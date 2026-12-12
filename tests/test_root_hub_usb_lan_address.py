@@ -5,11 +5,13 @@ LAN address.
 A stock Hub can report Wi-Fi "connected" over USB with an empty ip_address. The tool reads the
 status again for a while, then tries the address given with --hub-ip, but takes that address
 only when a Hub answers there: it did not come from the Hub and can be stale. When the Hub does
-not answer at its address, the subnet scan takes only a host that answers as a Hub: an open port
-8088 alone also matched a TP-Link Omada controller (8088 is its default HTTP port), and a
-Dropbear banner alone matches an OpenWrt router. Two Hubs found: none is taken. No USB or real
-network: the USB Hub is a fake class, the servers are local fakes on 127.0.0.1, and the port 22
-rule is checked with the banner and HTTP checks replaced (port 22 needs root to bind).
+not answer at its address, the subnet scan (ports 8088 and 22 together) takes only a host that
+answers as a stock Hub on 8088: an open port 8088 alone also matched a TP-Link Omada controller
+(8088 is its default HTTP port), and a host with only port 22 is a router or a Harmony-NG Hub,
+not the stock Hub on USB. The Hub's own address is scanned again when its first connects
+failed. Two Hubs found, on either port: none is taken. No USB or real network: the USB Hub is a
+fake class, the HTTP servers are local fakes on 127.0.0.1, and the scan's network calls are
+replaced.
 """
 
 from __future__ import annotations
@@ -100,6 +102,7 @@ class FakeHid:
 
 
 NO_ADDRESS = {"connect_status": "connected", "ssid": "net", "ip_address": ""}
+ZERO_ADDRESS = {"connect_status": "connected", "ssid": "net", "ip_address": "0.0.0.0"}
 WITH_ADDRESS = {"connect_status": "connected", "ssid": "net", "ip_address": "192.168.5.123"}
 
 
@@ -219,169 +222,134 @@ class StockHubHttpTest(unittest.TestCase):
         self.assertTrue(self.check(Slow))
 
 
-# --- the SSH banner and the port 22 rule --------------------------------------------------
+# --- which host counts as the Hub ------------------------------------------------------------
 
-def banner_server(banner: bytes) -> tuple[socket.socket, int]:
-    srv = socket.socket()
-    srv.bind(("127.0.0.1", 0))
-    srv.listen(4)
-
-    def run():
-        while True:
-            try:
-                conn, _ = srv.accept()
-            except OSError:
-                return
-            with conn:
-                conn.sendall(banner)
-
-    threading.Thread(target=run, daemon=True).start()
-    return srv, srv.getsockname()[1]
-
-
-class SshBannerTest(unittest.TestCase):
-    def banner(self, data: bytes) -> bytes:
-        srv, port = banner_server(data)
-        try:
-            return root_hub_usb.ssh_banner("127.0.0.1", port)
-        finally:
-            srv.close()
-
-    def test_first_line_only(self):
-        self.assertEqual(self.banner(b"SSH-2.0-dropbear_2026.94\r\n\x00\x00\x00\xfc"), b"SSH-2.0-dropbear_2026.94")
-
-    def test_closed_port(self):
-        self.assertEqual(root_hub_usb.ssh_banner("127.0.0.1", free_port()), b"")
-
-    def test_shipped_banner_read_from_the_binary(self):
-        if not root_hub_usb.DROPBEAR_MIPS_PATH.is_file():
-            self.skipTest("tools/bin/dropbearmulti_mips not in this checkout")
-        shipped = root_hub_usb.shipped_dropbear_banner()
-        self.assertIsNotNone(shipped)
-        self.assertRegex(shipped.decode(), r"^SSH-2\.0-dropbear_\d{4}\.\d+$")
-
-
-class Port22RuleTest(unittest.TestCase):
-    """looks_like_hub(ip, 22): a Dropbear banner alone is not a Hub."""
-
-    SHIPPED = b"SSH-2.0-dropbear_2026.94"
-
-    def rule(self, banner: bytes, http_hub: bool) -> tuple[bool, list]:
+class AnswersAsStockHubTest(unittest.TestCase):
+    def test_asks_the_local_api_on_8088(self):
         asked = []
-
-        def http(ip, port=8088, timeout_s=0):
-            asked.append(port)
-            return http_hub
-
-        Patch(self, ssh_banner=lambda ip, port=22, timeout_s=2.0: banner,
-              shipped_dropbear_banner=lambda: self.SHIPPED, is_stock_hub_http=http)
-        return root_hub_usb.looks_like_hub("192.0.2.1", 22), asked
-
-    def test_shipped_dropbear(self):
-        self.assertEqual(self.rule(self.SHIPPED, http_hub=False), (True, []))
-
-    def test_other_dropbear_without_the_hub_api(self):
-        # an OpenWrt router
-        self.assertEqual(self.rule(b"SSH-2.0-dropbear_2022.83", http_hub=False), (False, [8088]))
-
-    def test_other_dropbear_with_the_hub_api(self):
-        # a Hub rooted with an older Dropbear
-        self.assertEqual(self.rule(b"SSH-2.0-dropbear_2024.85", http_hub=True), (True, [8088]))
-
-    def test_openssh(self):
-        self.assertEqual(self.rule(b"SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8", http_hub=True), (False, []))
-
-    def test_dropbear_without_ssh_prefix(self):
-        self.assertEqual(self.rule(b"dropbear_2026.94", http_hub=True), (False, []))
-        self.assertEqual(self.rule(b"", http_hub=True), (False, []))
-
-    def test_port_8088_uses_the_http_check(self):
-        asked = []
-        Patch(self, ssh_banner=lambda *a, **k: self.fail("8088 must not read an SSH banner"),
-              is_stock_hub_http=lambda ip, port=8088, timeout_s=0: asked.append(port) or True)
-        self.assertTrue(root_hub_usb.looks_like_hub("192.0.2.1", 8088))
-        self.assertEqual(asked, [8088])
+        Patch(self, is_stock_hub_http=lambda ip, port=8088, timeout_s=0: asked.append((ip, port)) or True)
+        self.assertTrue(root_hub_usb.answers_as_stock_hub("192.0.2.1"))
+        self.assertEqual(asked, [("192.0.2.1", 8088)])
 
 
 # --- the scan --------------------------------------------------------------------------------
 
 class FindHubLanIpTest(unittest.TestCase):
-    """Through the real looks_like_hub(); only the network calls under it are fakes."""
+    """Through the real answers_as_stock_hub(); only the network calls under it are fakes."""
 
     def setUp(self):
         self.open_hosts = {8088: ["192.168.5.123", "192.168.5.2", "192.168.5.40"], 22: []}
         self.http_hubs = {"192.168.5.123"}
-        self.banners: dict[str, bytes] = {}
-        Patch(self,
-              get_local_subnets=lambda: ["192.168.5"],
-              # as_completed() gives the open hosts in any order
-              scan_subnet_for_port=lambda sub, port, timeout_s=0.25: list(self.open_hosts[port]),
-              check_tcp_port=lambda ip, port, timeout_s=1.0: ip in self.open_hosts[port],
-              is_stock_hub_http=lambda ip, port=8088, timeout_s=0: ip in self.http_hubs,
-              ssh_banner=lambda ip, port=22, timeout_s=2.0: self.banners.get(ip, b""),
-              shipped_dropbear_banner=lambda: b"SSH-2.0-dropbear_2026.94")
+        self.connect_fails: dict[str, int] = {}
+        self.identified: list[str] = []
+        self.scanned: list[tuple] = []
+
+        def check(ip, port, timeout_s=1.0):
+            if self.connect_fails.get(ip, 0) > 0:
+                self.connect_fails[ip] -= 1
+                return False
+            return ip in self.open_hosts[port]
+
+        def http(ip, port=8088, timeout_s=0):
+            self.identified.append(ip)
+            return port == 8088 and ip in self.http_hubs
+
+        def scan(sub, port, timeout_s=0.25):
+            self.scanned.append((port, timeout_s))
+            # as_completed() gives the open hosts in any order
+            return list(reversed(self.open_hosts[port]))
+
+        Patch(self, get_local_subnets=lambda: ["192.168.5"], scan_subnet_for_port=scan,
+              check_tcp_port=check, is_stock_hub_http=http)
 
     def find(self, **kwargs):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             return root_hub_usb.find_hub_lan_ip(**kwargs), out.getvalue()
 
     def test_skips_a_host_that_is_not_a_hub(self):
-        found, out = self.find(port=8088)
+        found, out = self.find()
         self.assertEqual(found, "192.168.5.123")
-        self.assertIn("192.168.5.2 has port 8088 open but does not answer as a Harmony Hub: skipped", out)
+        self.assertIn("192.168.5.2 has an open port but does not answer as a Harmony Hub: skipped", out)
 
-    def test_scan_connect_timeout(self):
-        timeouts = []
-        Patch(self, scan_subnet_for_port=lambda sub, port, timeout_s=0.25: timeouts.append(timeout_s) or [])
-        self.find(port=8088)
-        self.assertEqual(timeouts, [root_hub_usb.SCAN_CONNECT_TIMEOUT_S])
+    def test_scans_both_ports_with_the_scan_timeout(self):
+        self.find()
+        self.assertEqual(self.scanned, [(8088, root_hub_usb.SCAN_CONNECT_TIMEOUT_S),
+                                        (22, root_hub_usb.SCAN_CONNECT_TIMEOUT_S)])
         self.assertGreaterEqual(root_hub_usb.SCAN_CONNECT_TIMEOUT_S, 1.0)
 
-    def test_port_22_scan_skips_a_router_with_dropbear(self):
-        self.open_hosts[22] = ["192.168.5.1", "192.168.5.2"]
-        self.banners = {"192.168.5.1": b"SSH-2.0-dropbear_2022.83",
-                        "192.168.5.2": b"SSH-2.0-OpenSSH_10.2p1"}
-        found, out = self.find(port=22)
+    def test_hosts_with_only_port_22_are_skipped(self):
+        # an OpenWrt router, and a Harmony-NG Hub with its 8088 shim off
+        self.open_hosts = {8088: [], 22: ["192.168.5.1", "192.168.5.50"]}
+        found, out = self.find()
         self.assertIsNone(found)
-        self.assertIn("192.168.5.1 has port 22 open but does not answer as a Harmony Hub", out)
+        self.assertIn("192.168.5.1 has an open port but does not answer as a Harmony Hub", out)
+        self.assertIn("192.168.5.50 has an open port but does not answer as a Harmony Hub", out)
 
-    def test_port_22_scan_takes_a_rooted_hub(self):
-        self.open_hosts[22] = ["192.168.5.1", "192.168.5.123"]
-        self.banners = {"192.168.5.1": b"SSH-2.0-dropbear_2022.83",
-                        "192.168.5.123": b"SSH-2.0-dropbear_2026.94"}
-        self.assertEqual(self.find(port=22)[0], "192.168.5.123")
+    def test_hub_found_on_22_that_answers_on_8088(self):
+        # a stock Hub rooted before, whose 8088 missed the scan's connect
+        self.open_hosts = {8088: [], 22: ["192.168.5.1", "192.168.5.123"]}
+        self.assertEqual(self.find()[0], "192.168.5.123")
 
     def test_two_hubs_take_none(self):
         self.http_hubs = {"192.168.5.123", "192.168.5.40"}
-        found, out = self.find(port=8088)
+        found, out = self.find()
         self.assertIsNone(found)
-        self.assertIn("More than one Harmony Hub answers on port 8088: 192.168.5.40, 192.168.5.123", out)
+        self.assertIn("More than one Harmony Hub answers: 192.168.5.40, 192.168.5.123", out)
         self.assertIn("--hub-ip", out)
+
+    def test_two_hubs_on_different_ports_take_none(self):
+        # the stock Hub on 8088, a Harmony-NG Hub (8088 shim on) found only on 22
+        self.open_hosts = {8088: ["192.168.5.123"], 22: ["192.168.5.50"]}
+        self.http_hubs = {"192.168.5.123", "192.168.5.50"}
+        found, out = self.find()
+        self.assertIsNone(found)
+        self.assertIn("More than one Harmony Hub answers: 192.168.5.50, 192.168.5.123", out)
+
+    def test_a_host_open_on_both_ports_counts_once(self):
+        self.open_hosts = {8088: ["192.168.5.123"], 22: ["192.168.5.123"]}
+        self.assertEqual(self.find()[0], "192.168.5.123")
+        self.assertEqual(self.identified, ["192.168.5.123"])
 
     def test_two_hubs_and_hub_ip_names_one(self):
         self.http_hubs = {"192.168.5.123", "192.168.5.40"}
-        found, out = self.find(preferred_ip="192.168.5.123", port=8088)
+        found, out = self.find(preferred_ip="192.168.5.123")
         self.assertEqual(found, "192.168.5.123")
         self.assertNotIn("Scanning", out)
 
     def test_preferred_address_that_is_not_a_hub(self):
-        found, out = self.find(preferred_ip="192.168.5.2", port=8088)
+        found, out = self.find(preferred_ip="192.168.5.2")
         self.assertEqual(found, "192.168.5.123")
         self.assertIn("192.168.5.2 has port 8088 open but does not answer as a Harmony Hub.", out)
+        # checked once, not again in the scan
+        self.assertEqual(self.identified.count("192.168.5.2"), 1)
+
+    def test_preferred_address_that_missed_its_first_connects(self):
+        # a Hub busy on USB: its connects fail at first, then it answers during the scan
+        self.connect_fails = {"192.168.5.123": 2}
+        found, out = self.find(preferred_ip="192.168.5.123")
+        self.assertEqual(found, "192.168.5.123")
+        self.assertIn("Scanning", out)
+
+    def test_preferred_address_that_missed_and_a_harmony_ng_hub_on_22(self):
+        self.connect_fails = {"192.168.5.123": 2}
+        self.open_hosts = {8088: ["192.168.5.123"], 22: ["192.168.5.50"]}
+        self.assertEqual(self.find(preferred_ip="192.168.5.123")[0], "192.168.5.123")
 
     def test_no_open_host(self):
-        self.open_hosts[8088] = []
-        self.assertIsNone(self.find(port=8088)[0])
+        self.open_hosts = {8088: [], 22: []}
+        self.assertIsNone(self.find()[0])
+        self.assertEqual(self.identified, [])
 
 
 class VerifyHubAddressTest(unittest.TestCase):
     def setUp(self):
-        self.open = {("192.168.5.2", 8088), ("192.168.5.2", 22), ("192.168.5.123", 8088)}
+        self.open = {("192.168.5.2", 8088), ("192.168.5.2", 22), ("192.168.5.123", 8088),
+                     ("192.168.5.50", 22)}
+        self.asked: list[str] = []
         Patch(self,
               check_tcp_port=lambda ip, port, timeout_s=1.0: (ip, port) in self.open,
-              is_stock_hub_http=lambda ip, port=8088, timeout_s=0: ip == "192.168.5.123",
-              ssh_banner=lambda ip, port=22, timeout_s=2.0: b"SSH-2.0-OpenSSH_10.2p1",
-              shipped_dropbear_banner=lambda: b"SSH-2.0-dropbear_2026.94")
+              is_stock_hub_http=lambda ip, port=8088, timeout_s=0:
+                  self.asked.append(ip) or (port == 8088 and ip == "192.168.5.123"))
 
     def verify(self, ip, from_hub):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -389,10 +357,16 @@ class VerifyHubAddressTest(unittest.TestCase):
 
     def test_address_from_the_hub_needs_an_open_port(self):
         self.assertEqual(self.verify("192.168.5.2", True), 8088)
+        self.assertEqual(self.verify("192.168.5.50", True), 22)
+        self.assertEqual(self.asked, [])
 
     def test_address_not_from_the_hub_must_answer_as_one(self):
         self.assertIsNone(self.verify("192.168.5.2", False))
         self.assertEqual(self.verify("192.168.5.123", False), 8088)
+
+    def test_address_not_from_the_hub_with_only_port_22(self):
+        # a Harmony-NG Hub with Dropbear and no 8088: not the stock Hub on USB
+        self.assertIsNone(self.verify("192.168.5.50", False))
 
     def test_nothing_open(self):
         self.assertIsNone(self.verify("192.0.2.9", True))
@@ -404,10 +378,34 @@ class StopBeforePayload(Exception):
     pass
 
 
+def lan_fakes(test, open_ports, http_hubs, scan, connect_fails=None):
+    """The network calls under the LAN steps. scan: (ip, port) pairs the subnet scan finds.
+    input() is refused: a test that reaches a prompt fails instead of waiting for stdin."""
+    fails = dict(connect_fails or {})
+
+    def no_input(prompt=""):
+        raise AssertionError(f"input() asked: {prompt!r}")
+
+    import builtins
+    test.addCleanup(setattr, builtins, "input", builtins.input)
+    builtins.input = no_input
+
+    def check(ip, port, timeout_s=1.0):
+        if fails.get(ip, 0) > 0:
+            fails[ip] -= 1
+            return False
+        return (ip, port) in open_ports
+
+    Patch(test,
+          check_tcp_port=check,
+          is_stock_hub_http=lambda ip, port=8088, timeout_s=0: port == 8088 and ip in http_hubs,
+          get_local_subnets=lambda: ["192.168.5"],
+          scan_subnet_for_port=lambda sub, port, timeout_s=0.25: [ip for ip, p in scan if p == port])
+
+
 class MainTest(unittest.TestCase):
-    def run_main(self, answers, argv, open_ports, http_hubs, scan=()):
+    def run_main(self, answers, argv, open_ports, http_hubs, scan=(), usb_wait=0.0, connect_fails=None):
         hid = FakeHid(answers)
-        state = {"lan_ip": None}
 
         def stop(*args, **kwargs):
             raise StopBeforePayload()
@@ -415,13 +413,9 @@ class MainTest(unittest.TestCase):
         Patch(self,
               HarmonyHid=lambda pid=None: hid,
               resolve_ssh_key=stop,
-              USB_ADDRESS_WAIT_S=0.0,
-              WIFI_CONNECT_WAIT_S=0.05,
-              check_tcp_port=lambda ip, port, timeout_s=1.0: (ip, port) in open_ports,
-              is_stock_hub_http=lambda ip, port=8088, timeout_s=0: ip in http_hubs,
-              ssh_banner=lambda ip, port=22, timeout_s=2.0: b"",
-              get_local_subnets=lambda: ["192.168.5"],
-              scan_subnet_for_port=lambda sub, port, timeout_s=0.25: [ip for ip, p in scan if p == port])
+              USB_ADDRESS_WAIT_S=usb_wait,
+              WIFI_CONNECT_WAIT_S=0.05)
+        lan_fakes(self, open_ports, http_hubs, scan, connect_fails)
         self.addCleanup(setattr, sys, "argv", sys.argv)
         self.addCleanup(setattr, time, "sleep", time.sleep)
         time.sleep = lambda s: None
@@ -430,12 +424,12 @@ class MainTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             try:
                 root_hub_usb.main()
-                state["end"] = "returned"
+                end = "returned"
             except StopBeforePayload:
-                state["end"] = "payload"
+                end = "payload"
             except SystemExit as exc:
-                state["end"] = f"exit {exc.code}"
-        return state["end"], out.getvalue(), hid
+                end = f"exit {exc.code}"
+        return end, out.getvalue(), hid
 
     def test_hub_ip_taken_when_a_hub_answers_there(self):
         end, out, hid = self.run_main([NO_ADDRESS], ["--hub-ip", "192.168.5.123"],
@@ -452,6 +446,13 @@ class MainTest(unittest.TestCase):
         self.assertEqual(end, "exit 1", out)
         self.assertNotIn("Hub verified on LAN at 192.168.5.2", out)
         self.assertIn("ROOTING ABORTED", out)
+        # the messages do not call --hub-ip the Hub's own address
+        self.assertIn("SSID='net', no address over USB", out)
+        self.assertIn("No Hub answers at --hub-ip 192.168.5.2", out)
+        self.assertIn("Hub gives no address over USB", out)
+        self.assertNotIn("IP=192.168.5.2", out)
+        self.assertNotIn("Direct probe", out)
+        self.assertNotIn("Hub Wi-Fi reports IP", out)
 
     def test_stale_hub_ip_and_the_hub_found_by_the_scan(self):
         end, out, _ = self.run_main([NO_ADDRESS], ["--hub-ip", "192.168.5.2"],
@@ -466,20 +467,76 @@ class MainTest(unittest.TestCase):
                                     http_hubs=set())
         self.assertEqual(end, "payload", out)
         self.assertNotIn("--hub-ip", out)
+        self.assertIn("Verifying LAN reachability on the Hub's address 192.168.5.123", out)
+
+    def test_address_comes_on_a_later_usb_read(self):
+        end, out, hid = self.run_main([NO_ADDRESS, NO_ADDRESS, WITH_ADDRESS], [], usb_wait=5.0,
+                                      open_ports={("192.168.5.123", 8088)}, http_hubs=set())
+        self.assertEqual(end, "payload", out)
+        self.assertEqual(hid.reads, 3)
+        self.assertIn("IP=192.168.5.123", out)
+
+    def test_hub_address_missed_its_first_connects(self):
+        # finding 1 of the second review: the Hub, busy on USB, misses the direct probes and
+        # the preferred connect, and answers during the scan; a Harmony-NG Hub sits on 22
+        end, out, _ = self.run_main([WITH_ADDRESS], [],
+                                    open_ports={("192.168.5.123", 8088), ("192.168.5.50", 22)},
+                                    http_hubs={"192.168.5.123"},
+                                    scan=[("192.168.5.123", 8088), ("192.168.5.50", 22)],
+                                    connect_fails={"192.168.5.123": 4})
+        self.assertEqual(end, "payload", out)
+        self.assertIn("Discovered Hub on LAN at 192.168.5.123", out)
+
+    def test_two_hubs_on_different_ports(self):
+        # finding 2 of the second review: a stock Hub on 8088 and a Harmony-NG Hub (shim on,
+        # Dropbear on 22); the address the Hub reported does not answer
+        end, out, _ = self.run_main([dict(WITH_ADDRESS, ip_address="192.168.5.99")], [],
+                                    open_ports={("192.168.5.123", 8088), ("192.168.5.50", 8088),
+                                                ("192.168.5.50", 22)},
+                                    http_hubs={"192.168.5.123", "192.168.5.50"},
+                                    scan=[("192.168.5.123", 8088), ("192.168.5.50", 8088),
+                                          ("192.168.5.50", 22)])
+        self.assertEqual(end, "exit 1", out)
+        self.assertIn("More than one Harmony Hub answers", out)
+        self.assertNotIn("Discovered Hub", out)
+
+    def test_two_hubs_and_hub_ip_that_missed_the_direct_probe(self):
+        # --hub-ip names one of two Hubs; it misses the direct probe and answers a moment later
+        end, out, _ = self.run_main([NO_ADDRESS], ["--hub-ip", "192.168.5.123"],
+                                    open_ports={("192.168.5.123", 8088), ("192.168.5.40", 8088)},
+                                    http_hubs={"192.168.5.123", "192.168.5.40"},
+                                    scan=[("192.168.5.123", 8088), ("192.168.5.40", 8088)],
+                                    connect_fails={"192.168.5.123": 2})
+        self.assertEqual(end, "payload", out)
+        self.assertIn("Discovered Hub on LAN at 192.168.5.123", out)
+
+    def test_only_a_harmony_ng_hub_on_22(self):
+        end, out, _ = self.run_main([dict(WITH_ADDRESS, ip_address="192.168.5.99")], [],
+                                    open_ports={("192.168.5.50", 22)}, http_hubs=set(),
+                                    scan=[("192.168.5.50", 22)])
+        self.assertEqual(end, "exit 1", out)
+        self.assertNotIn("Discovered Hub", out)
+        self.assertIn("Hub Wi-Fi reports IP 192.168.5.99", out)
 
     def test_after_provisioning_connected_without_address(self):
-        end, out, hid = self.run_main([NO_ADDRESS], ["--hub-ip", "192.168.5.123", "--wifi-ssid", "net",
-                                                     "--wifi-pass", "secret"],
-                                      open_ports={("192.168.5.123", 8088)}, http_hubs={"192.168.5.123"})
-        self.assertEqual(hid.provisioned, [("net", "WPA2-PSK")])
-        self.assertEqual(end, "payload", out)
-        self.assertNotIn("failed to connect to Wi-Fi", out)
+        for answer in (NO_ADDRESS, ZERO_ADDRESS):
+            with self.subTest(ip_address=answer["ip_address"]):
+                end, out, hid = self.run_main([answer], ["--hub-ip", "192.168.5.123", "--wifi-ssid", "net",
+                                                         "--wifi-pass", "secret"],
+                                              open_ports={("192.168.5.123", 8088)},
+                                              http_hubs={"192.168.5.123"})
+                self.assertEqual(hid.provisioned, [("net", "WPA2-PSK")])
+                self.assertEqual(end, "payload", out)
+                self.assertNotIn("failed to connect to Wi-Fi", out)
+                self.assertNotIn("Wi-Fi connected!", out)
+                self.assertIn("trying --hub-ip 192.168.5.123", out)
 
 
 class RestoreStockTest(unittest.TestCase):
     """tools/restore_stock.py gain_root_over_usb(): the same address rules, stopped at the payload."""
 
-    def run_restore(self, answers, hub_ip, open_ports, http_hubs, scan=(), wifi_ssid=None):
+    def run_restore(self, answers, hub_ip, open_ports, http_hubs, scan=(), wifi_ssid=None,
+                    usb_wait=0.0, connect_fails=None):
         from tools import restore_stock
         import argparse
 
@@ -488,13 +545,8 @@ class RestoreStockTest(unittest.TestCase):
         def stop(*args, **kwargs):
             raise StopBeforePayload()
 
-        Patch(self,
-              USB_ADDRESS_WAIT_S=0.0,
-              check_tcp_port=lambda ip, port, timeout_s=1.0: (ip, port) in open_ports,
-              is_stock_hub_http=lambda ip, port=8088, timeout_s=0: ip in http_hubs,
-              ssh_banner=lambda ip, port=22, timeout_s=2.0: b"",
-              get_local_subnets=lambda: ["192.168.5"],
-              scan_subnet_for_port=lambda sub, port, timeout_s=0.25: [ip for ip, p in scan if p == port])
+        Patch(self, USB_ADDRESS_WAIT_S=usb_wait)
+        lan_fakes(self, open_ports, http_hubs, scan, connect_fails)
         for name, value in (("HarmonyHid", lambda pid=None: hid), ("build_payload", stop)):
             self.addCleanup(setattr, restore_stock, name, getattr(restore_stock, name))
             setattr(restore_stock, name, value)
@@ -511,25 +563,63 @@ class RestoreStockTest(unittest.TestCase):
                 end = "payload"
             except RuntimeError as exc:
                 end = f"error: {exc}"
-        return end, out.getvalue()
+        return end, out.getvalue(), hid
 
     def test_hub_ip_taken_when_a_hub_answers_there(self):
-        end, out = self.run_restore([NO_ADDRESS], "192.168.5.123", {("192.168.5.123", 8088)}, {"192.168.5.123"})
+        end, out, _ = self.run_restore([NO_ADDRESS], "192.168.5.123", {("192.168.5.123", 8088)}, {"192.168.5.123"})
         self.assertEqual(end, "payload", out)
         self.assertIn("trying --hub-ip 192.168.5.123", out)
         self.assertIn("Verified Hub reachability on LAN at 192.168.5.123", out)
 
     def test_stale_hub_ip_on_an_omada_controller(self):
-        end, out = self.run_restore([NO_ADDRESS], "192.168.5.2", {("192.168.5.2", 8088)}, set(),
-                                    scan=[("192.168.5.2", 8088)])
-        self.assertTrue(end.startswith("error: "), end)
+        end, out, _ = self.run_restore([NO_ADDRESS], "192.168.5.2", {("192.168.5.2", 8088)}, set(),
+                                       scan=[("192.168.5.2", 8088)])
+        self.assertTrue(end.startswith("error: Hub gives no address over USB"), end)
         self.assertNotIn("Verified Hub reachability", out)
+        self.assertIn("No Hub answers at --hub-ip 192.168.5.2", out)
+        self.assertNotIn("IP=192.168.5.2", out)
+
+    def test_address_comes_on_a_later_usb_read(self):
+        end, out, hid = self.run_restore([NO_ADDRESS, WITH_ADDRESS], None, {("192.168.5.123", 8088)}, set(),
+                                         usb_wait=5.0)
+        self.assertEqual(end, "payload", out)
+        self.assertEqual(hid.reads, 2)
+        self.assertIn("Verified Hub reachability on LAN at 192.168.5.123", out)
+
+    def test_hub_address_missed_its_first_connects(self):
+        end, out, _ = self.run_restore([WITH_ADDRESS], None,
+                                       {("192.168.5.123", 8088), ("192.168.5.50", 22)}, {"192.168.5.123"},
+                                       scan=[("192.168.5.123", 8088), ("192.168.5.50", 22)],
+                                       connect_fails={"192.168.5.123": 4})
+        self.assertEqual(end, "payload", out)
+        self.assertIn("Verified Hub reachability on LAN at 192.168.5.123", out)
+
+    def test_two_hubs_on_different_ports(self):
+        end, out, _ = self.run_restore([dict(WITH_ADDRESS, ip_address="192.168.5.99")], None,
+                                       {("192.168.5.123", 8088), ("192.168.5.50", 22)},
+                                       {"192.168.5.123", "192.168.5.50"},
+                                       scan=[("192.168.5.123", 8088), ("192.168.5.50", 22)])
+        self.assertTrue(end.startswith("error: Hub reports IP 192.168.5.99"), end)
+        self.assertIn("More than one Harmony Hub answers", out)
+
+    def test_two_hubs_and_hub_ip_that_missed_the_direct_probe(self):
+        end, out, _ = self.run_restore([NO_ADDRESS], "192.168.5.123",
+                                       {("192.168.5.123", 8088), ("192.168.5.40", 8088)},
+                                       {"192.168.5.123", "192.168.5.40"},
+                                       scan=[("192.168.5.123", 8088), ("192.168.5.40", 8088)],
+                                       connect_fails={"192.168.5.123": 2})
+        self.assertEqual(end, "payload", out)
+        self.assertIn("Verified Hub reachability on LAN at 192.168.5.123", out)
 
     def test_after_provisioning_connected_without_address(self):
         Patch(self, WIFI_CONNECT_WAIT_S=0.05)
-        end, out = self.run_restore([NO_ADDRESS], "192.168.5.123", {("192.168.5.123", 8088)},
-                                    {"192.168.5.123"}, wifi_ssid="net")
-        self.assertEqual(end, "payload", out)
+        for answer in (NO_ADDRESS, ZERO_ADDRESS):
+            with self.subTest(ip_address=answer["ip_address"]):
+                end, out, _ = self.run_restore([answer], "192.168.5.123", {("192.168.5.123", 8088)},
+                                               {"192.168.5.123"}, wifi_ssid="net")
+                self.assertEqual(end, "payload", out)
+                self.assertNotIn("Wi-Fi connected!", out)
+                self.assertIn("trying --hub-ip 192.168.5.123", out)
 
 
 if __name__ == "__main__":

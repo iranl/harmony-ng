@@ -25,7 +25,6 @@ import hashlib
 import json
 import os
 import pathlib
-import re
 import shlex
 import shutil
 import socket
@@ -381,101 +380,91 @@ def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIM
     return isinstance(data, dict) and "code" in data
 
 
-def ssh_banner(ip: str, port: int = 22, timeout_s: float = 2.0) -> bytes:
-    """The first line an SSH server sends (b"SSH-2.0-dropbear_2026.94"), b"" when none."""
-    try:
-        with socket.create_connection((ip, port), timeout=timeout_s) as s:
-            s.settimeout(timeout_s)
-            data = s.recv(256)
-    except OSError:
-        return b""
-    return data.split(b"\n", 1)[0].rstrip(b"\r")
+def answers_as_stock_hub(ip: str) -> bool:
+    """Whether a Hub with the stock firmware answers at ip: its local API on 8088.
 
-
-_SHIPPED_BANNER: list[bytes | None] = []
-
-
-def shipped_dropbear_banner() -> bytes | None:
-    """The SSH banner of the Dropbear this project installs on the Hub (tools/bin/dropbearmulti_mips)."""
-    if not _SHIPPED_BANNER:
-        found = None
-        try:
-            m = re.search(rb"SSH-2\.0-dropbear_[0-9][0-9.]*[0-9]", DROPBEAR_MIPS_PATH.read_bytes())
-            found = m.group(0) if m else None
-        except OSError:
-            pass
-        _SHIPPED_BANNER.append(found)
-    return _SHIPPED_BANNER[0]
-
-
-def looks_like_hub(ip: str, port: int) -> bool:
-    """Whether a host with port open is a Harmony Hub.
-
-    8088: it answers as the Hub's local API (is_stock_hub_http). 22: a Dropbear banner alone is
-    not enough (OpenWrt routers run Dropbear too); the banner must be that of the Dropbear this
-    project installs, or the host must also answer as a Hub on 8088."""
-    if port != 22:
-        return is_stock_hub_http(ip, port)
-    banner = ssh_banner(ip, port)
-    if not banner.startswith(b"SSH-") or b"dropbear" not in banner.lower():
-        return False
-    shipped = shipped_dropbear_banner()
-    if shipped and banner == shipped:
-        return True
+    The Hub on USB runs the stock firmware (both tools refuse a Hub that runs Harmony-NG), so
+    it answers on 8088, also when it was found on port 22 (a stock Hub rooted before). A host
+    that has only port 22, Dropbear included, is not that Hub: an OpenWrt router or another,
+    Harmony-NG Hub."""
     return is_stock_hub_http(ip, 8088)
 
 
-def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088,
-                    identify=looks_like_hub) -> str | None:
-    """preferred_ip when a Hub answers there, else the one Hub the local /24 networks have on
-    port (8088 or 22).
+# The ports the scan looks for: the stock Hub's local API, and SSH on a stock Hub rooted before.
+HUB_SCAN_PORTS = (8088, 22)
+
+
+def find_hub_lan_ips(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                     identify=answers_as_stock_hub) -> list[str]:
+    """[preferred_ip] when a Hub answers there, else every Hub the local /24 networks have,
+    found with any of ports open (lowest address first).
 
     Only a host that identify() takes for a Hub counts: an open port alone is not enough, other
-    devices (an Omada controller on 8088, any Linux machine on 22) have it too. Two or more Hubs
-    give None: the tool cannot tell which one is on USB, and --hub-ip names it."""
-    if preferred_ip and check_tcp_port(preferred_ip, port, timeout_s=1.5):
-        if identify(preferred_ip, port):
-            return preferred_ip
-        print(f"[*] {preferred_ip} has port {port} open but does not answer as a Harmony Hub.")
+    devices (an Omada controller on 8088, any Linux machine on 22) have it too. A preferred_ip
+    whose connects all failed was not checked and is scanned again with the rest: a Hub busy on
+    USB can miss the first connects and answer a moment later."""
+    preferred_refused = False
+    if preferred_ip:
+        open_ports = [p for p in ports if check_tcp_port(preferred_ip, p, timeout_s=1.5)]
+        if open_ports:
+            if identify(preferred_ip):
+                return [preferred_ip]
+            preferred_refused = True
+            print(f"[*] {preferred_ip} has port {open_ports[0]} open but does not answer as a Harmony Hub.")
 
     subnets = get_local_subnets()
-    print(f"[*] Scanning local subnet(s) {subnets} for Hub on port {port}...")
+    print(f"[*] Scanning local subnet(s) {subnets} for a Hub on port(s) {', '.join(map(str, ports))}...")
     candidates: list[str] = []
-    for sub in subnets:
-        for ip in scan_subnet_for_port(sub, port, timeout_s=SCAN_CONNECT_TIMEOUT_S):
-            if ip != preferred_ip and ip not in candidates:
-                candidates.append(ip)
+    for port in ports:
+        for sub in subnets:
+            for ip in scan_subnet_for_port(sub, port, timeout_s=SCAN_CONNECT_TIMEOUT_S):
+                if ip not in candidates and not (preferred_refused and ip == preferred_ip):
+                    candidates.append(ip)
     candidates.sort(key=lambda a: tuple(int(x) for x in a.split(".")))
     if not candidates:
-        return None
+        return []
     with ThreadPoolExecutor(max_workers=min(16, len(candidates))) as executor:
-        verdicts = list(executor.map(lambda ip: identify(ip, port), candidates))
+        verdicts = list(executor.map(identify, candidates))
     hubs = []
     for ip, is_hub in zip(candidates, verdicts):
         if is_hub:
             hubs.append(ip)
         else:
-            print(f"[*] {ip} has port {port} open but does not answer as a Harmony Hub: skipped.")
+            print(f"[*] {ip} has an open port but does not answer as a Harmony Hub: skipped.")
+    return hubs
+
+
+def find_hub_lan_ip(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                    identify=answers_as_stock_hub) -> str | None:
+    """The one Hub find_hub_lan_ips() finds. Two or more give None: the tool cannot tell which
+    one is on USB, and --hub-ip names it."""
+    hubs = find_hub_lan_ips(preferred_ip, ports, identify)
     if len(hubs) > 1:
-        print(f"[-] More than one Harmony Hub answers on port {port}: {', '.join(hubs)}.")
+        print(f"[-] More than one Harmony Hub answers: {', '.join(hubs)}.")
         print("    Give the address of the Hub on USB with --hub-ip.")
         return None
     return hubs[0] if hubs else None
 
 
-def verify_hub_address(ip: str, from_hub: bool) -> int | None:
+def verify_hub_address(ip: str, from_hub: bool, identify=answers_as_stock_hub) -> int | None:
     """The port (8088 or 22) at which the Hub answers at ip, None when it does not.
 
     An address the Hub reported itself over USB needs only an open port. One that did not come
-    from the Hub (--hub-ip, taken when the Hub gave none) must answer as a Hub (looks_like_hub):
-    it can be stale, the Hub may have a new lease."""
+    from the Hub (--hub-ip, taken when the Hub gave none) must answer as the stock Hub
+    (answers_as_stock_hub): it can be stale, the Hub may have a new lease."""
     for port in (8088, 22):
         if not check_tcp_port(ip, port, timeout_s=2.0):
             continue
-        if from_hub or looks_like_hub(ip, port):
+        if from_hub or identify(ip):
             return port
         print(f"[*] {ip} has port {port} open but does not answer as a Harmony Hub.")
+        return None
     return None
+
+
+def lan_address_source(ip: str, from_hub: bool) -> str:
+    """How the messages name the address: the Hub's own, or the one given with --hub-ip."""
+    return f"the Hub's address {ip}" if from_hub else f"--hub-ip {ip}"
 
 
 def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int = 20) -> bool:
@@ -981,11 +970,13 @@ def main() -> None:
                 print(f"\n[-] ERROR: Hub failed to connect to Wi-Fi within {WIFI_CONNECT_WAIT_S}s (status: '{conn_status}').")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without Wi-Fi.")
                 sys.exit(1)
-        else:
+        elif ip_from_hub:
             print(f"[+] Wi-Fi already connected: SSID='{ssid}', IP={hub_ip}")
+        else:
+            print(f"[+] Wi-Fi already connected: SSID='{ssid}', no address over USB")
 
         # 3. LAN Reachability & Port 8088 Scan
-        print(f"[*] Verifying LAN reachability on {hub_ip}...")
+        print(f"[*] Verifying LAN reachability on {lan_address_source(hub_ip, ip_from_hub)}...")
         lan_ip = None
         hub_port = verify_hub_address(hub_ip, ip_from_hub)
         if hub_port == 8088:
@@ -995,15 +986,16 @@ def main() -> None:
             print(f"[+] Hub verified on LAN at {hub_ip}:22 (Dropbear SSH active).")
             lan_ip = hub_ip
         else:
-            print(f"[*] Direct probe to {hub_ip} did not respond. Scanning local network for port 8088...")
-            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=8088)
-            if not discovered:
-                discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=22)
+            print(f"[*] No Hub answers at {lan_address_source(hub_ip, ip_from_hub)}. Scanning local network...")
+            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip)
             if discovered:
                 print(f"[+] Discovered Hub on LAN at {discovered}!")
                 lan_ip = discovered
             else:
-                print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                if ip_from_hub:
+                    print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                else:
+                    print(f"[-] ERROR: Hub gives no address over USB, and no Hub on the local network could be taken for it (--hub-ip {hub_ip}).")
                 print("    Ensure this PC and the Hub are on the same Wi-Fi network/subnet and AP isolation is OFF.")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without verified LAN reachability.")
                 sys.exit(1)

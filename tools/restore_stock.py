@@ -51,6 +51,7 @@ from tools.root_hub_usb import (
     HUB_BUSYBOX_LOOKUP,
     stage_stock_busybox,
     find_hub_lan_ip,
+    lan_address_source,
     hub_lan_address,
     read_usb_wifi,
     usb_wifi_address,
@@ -234,25 +235,27 @@ def gain_root_over_usb(
 
             if not is_connected:
                 raise RuntimeError(f"Hub failed to connect to Wi-Fi within {root_hub_usb.WIFI_CONNECT_WAIT_S}s (status: '{conn_status}').")
-        else:
+        elif ip_from_hub:
             print(f"[+] Wi-Fi already connected: SSID='{ssid}', IP={hub_ip}")
+        else:
+            print(f"[+] Wi-Fi already connected: SSID='{ssid}', no address over USB")
 
         # Verify LAN Reachability
-        print(f"[*] Verifying LAN reachability on {hub_ip}...")
+        print(f"[*] Verifying LAN reachability on {lan_address_source(hub_ip, ip_from_hub)}...")
         lan_ip = None
         if verify_hub_address(hub_ip, ip_from_hub):
             lan_ip = hub_ip
         else:
-            print(f"[*] Direct probe to {hub_ip} did not respond. Scanning local network...")
-            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=8088)
-            if not discovered:
-                discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=22)
+            print(f"[*] No Hub answers at {lan_address_source(hub_ip, ip_from_hub)}. Scanning local network...")
+            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip)
             if discovered:
                 lan_ip = discovered
             else:
                 raise RuntimeError(
-                    f"Hub reports IP {hub_ip}, but is not reachable on local LAN from this PC.\n"
-                    "Ensure PC and Hub are on the same subnet and AP isolation is OFF."
+                    (f"Hub reports IP {hub_ip}, but is not reachable on local LAN from this PC.\n"
+                     if ip_from_hub else
+                     f"Hub gives no address over USB, and no Hub on the local network could be taken for it (--hub-ip {hub_ip}).\n")
+                    + "Ensure PC and Hub are on the same subnet and AP isolation is OFF."
                 )
 
         print(f"[+] Verified Hub reachability on LAN at {lan_ip}")
