@@ -1734,10 +1734,16 @@ paths:
               example:
                 success: true
                 sent: true
+        '400':
+          description: A Home Assistant toggle refused for its value (12.4); the question stays open
+        '403':
+          description: A Home Assistant toggle refused (authentication off, or MQTT without a broker login); the question stays open
         '404':
           description: Device is not waiting for a Help answer
         '409':
-          description: The Help question is no longer valid (the Hub left the Help's activity, or it is older than 5 minutes)
+          description: The Help question is no longer valid (the Hub left the Help's activity, or it is older than 5 minutes), or a Home Assistant toggle that is not exported (the question stays open)
+        '503':
+          description: A Home Assistant toggle with no bridge connected; the question stays open
 
   /api/poweroff:
     post:

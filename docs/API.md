@@ -1836,6 +1836,9 @@ Answers the question for one device of the last Help. `"on": false` sends that d
 - **Error `404 Not Found`**: the device is not waiting for a Help answer.
 - **Error `409 Conflict`**: `The Help question is no longer valid`: the Hub has left the activity
   of that Help, or the Help is older than 300 s.
+- A Home Assistant power toggle (12.4) that is refused answers the refusal's code and text
+  (`403` authentication off or MQTT without a broker login, `409` not exported, `400`, `503` no
+  bridge), and the question stays open for another answer.
 
 ---
 
@@ -3029,7 +3032,9 @@ key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `d
 matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
 the topics without a reply send nothing. A command of a `HomeAssistant` device (12.1) is refused
 unless the Hub logs in to the broker with a user name and a password (`mqtt.json` `username` and
-`password`): `403` on `<base>/cmd`, a log line for the topics without a reply. A single tap on
+`password`): `403` on `<base>/cmd`, a log line for the topics without a reply. So is Help's
+answer (`activity_help_answer`) that would send such a device's power toggle; activities, and
+Help's repair of the running activity, send their Home Assistant steps (12.1). A single tap on
 `<base>/cmd` is answered when the integration's result comes (12.4, as 10.3). The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
 300 s per job). `<base>/remote/<n>/sleep` takes slot 1 to 6 only: there is no "all remotes" topic. Home Assistant
 discovery announces the sleep button of every slot.
@@ -3592,7 +3597,8 @@ running one; `dry_run` returns the steps as `preview` and sends nothing). `activ
 is `POST /api/activity/help/answer` (`device`, `on`): for `on: false` the device's power toggle is
 sent; only devices the last Help listed, one answer each (`404` otherwise). A Help on an activity
 that is not running gets `409`, and so does an answer that comes after the Hub left that activity
-or more than 300 s after the Help.
+or more than 300 s after the Help. A Home Assistant toggle that is refused (12.1, 12.4) answers
+the refusal's code and text, and the question stays open.
 ```json
 {"action": "activity_help", "msgId": 51}
 {"action": "activity_help_answer", "device": "2", "on": false, "msgId": 52}
@@ -4297,9 +4303,9 @@ exist, every path that sends device commands could reach Home Assistant. So:
 - REST and WebSocket follow the roles of 11.5, as for every device.
 - Activities are not device commands chosen by the caller (decided): an activity sends its Home
   Assistant steps whoever started it, as a normal user action. An activity started from port
-  8088 (`runactivity`), or over MQTT without a broker login, runs its Home Assistant steps, and so
-  does Help's repair of the running activity (4.11, `activity_help`: the activity's own steps
-  again). The refusal while authentication is off still holds for them.
+  8088 (`runactivity`), or over MQTT without a broker login, runs its Home Assistant steps. Help's
+  repair of the running activity (4.11, `activity_help`) sends the activity's own steps again and
+  follows the same rule. The refusal while authentication is off still holds for them.
 - Help's answer (`activity_help_answer` with `on: false`) sends one device's power toggle chosen
   by the caller: it is a device command and gets the refusals above (over MQTT without a broker
   login `403`; port 8088 has no Help). A refused answer is not used up: the question stays open

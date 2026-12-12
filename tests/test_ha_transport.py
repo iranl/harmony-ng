@@ -101,7 +101,7 @@ HEATER_NO_ON = dict(HEATER, commands=[cmd("tog", "HeatTog", "switch", "power_tog
 class FakeBridge:
     """The integration's side: one WebSocket with an admin token; a catalog, then a reader thread
     that answers each ha_command by its commandKey: "fail" ok false, slow* and "slowup" never,
-    "late" after the time limit, "busy" after 0.3 s, "twice" twice, anything else ok true at once."""
+    "late" after the time limit, "busy" after 0.7 s, "twice" twice, anything else ok true at once."""
 
     def __init__(self, tok):
         self.ws = WsClient(HOST, PORT, "/ws?token=%s" % tok, timeout=5.0)
@@ -160,7 +160,7 @@ class FakeBridge:
         elif key == "late":
             self.later.append((time.monotonic() + TIMEOUT_MS / 1000.0 + 0.4, res))
         elif key == "busy":
-            self.later.append((time.monotonic() + 0.3, res))
+            self.later.append((time.monotonic() + 0.7, res))
         elif key == "twice":
             self.out.put(res)
             self.out.put(dict(res, ok=False, error="second"))
@@ -574,6 +574,11 @@ def main():
         check(a and a.get("code") == 400 and a.get("error") == "value required", "WS list naming a slider: 400", str(a))
         a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "Nope"]})
         check(a and a.get("code") == 404, "WS list with an unknown command: 404", str(a))
+        a, el = wsc.ask({"action": "send_command", "deviceId": "nope", "command": "VolumeUp", "value": 1.5})
+        b, el = wsc.ask({"action": "send_command", "deviceId": "1", "command": "Nope", "value": 1.5})
+        check(a and a.get("code") == 400 and a.get("error") == "value must be an integer" and b and b.get("code") == 400
+              and b.get("error") == "value must be an integer",
+              "WS non-integer value to an unknown device or command: 400 as before", "%s %s" % (a, b))
         # a release of a slider while a job runs (so it is queued): no value needed, as at once
         a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "StepB"], "delay_secs": 0.6})
         b, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Brightness", "cmdAction": "release"})
@@ -582,7 +587,7 @@ def main():
         time.sleep(1.0)
 
         # ---- the main loop busy past the time limit (an activity step's 2 s device gap): the
-        # answer came after 0.3 s and waited in the socket, so it counts (200), not 504
+        # answer came after 0.7 s and waited in the socket, so it counts (200), not 504
         st, r = call("GET", "/api/devices", None, session)
         devs = (r or {}).get("devices") if isinstance(r, dict) else r
         d1 = next((d for d in devs or [] if str(d.get("id")) == "1"), None)
@@ -808,11 +813,16 @@ def main():
         hc = MockClient("127.0.0.1", broker.port, "helper")
         hc.subscribe(BASE + "/cmd/response")
         time.sleep(0.3)
+        m14a = br.mark()
         hc.publish(BASE + "/cmd", json.dumps({"action": "activity_help", "id": "h1"}), qos=1)
         mm = hc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"h1"' in p)
         hresp = json.loads(mm[1]) if mm else {}
         hdev = [d.get("id") for d in hresp.get("toggleDevices") or []]
         time.sleep(2.5)  # Help's own steps (origin repair, the activity's rule)
+        rep_steps = br.since(m14a)
+        check(any(x.get("origin") == "repair" for x in rep_steps),
+              "Help over MQTT without a broker login: the activity's own steps go out (origin repair)",
+              str([(x.get("command"), x.get("origin")) for x in rep_steps]))
         m14b = br.mark()
         hc.publish(BASE + "/cmd", json.dumps({"action": "activity_help_answer", "device": fan, "on": False,
                                               "id": "h2"}), qos=1)
@@ -861,10 +871,11 @@ def main():
         call("POST", "/api/device-delete", {"id": btbox}, session)
         # ---- an activity step naming a code for a HomeAssistant device that has no such command:
         # never sent as infrared (12.4)
-        code = "0000 006D 0000 0002 0010 0010 0010 0030"
+        code_ha = "0000 006D 0000 0002 0010 0010 0010 0030"
+        code_ir = "0000 006D 0000 0002 0020 0020 0020 0060"
         st, r = call("POST", "/api/activity-save", {"id": "35", "name": "Code step", "deviceIds": [],
-                                                    "startSequence": [{"type": "Command", "deviceId": heater, "command": code},
-                                                                      {"type": "Command", "deviceId": "1", "command": code}],
+                                                    "startSequence": [{"type": "Command", "deviceId": heater, "command": code_ha},
+                                                                      {"type": "Command", "deviceId": "1", "command": code_ir}],
                                                     "stopSequence": []}, session)
         lt0 = len(log_text(log))
         st2, r2 = call("POST", "/api/activity", {"activity": "35"}, session)
@@ -876,7 +887,8 @@ def main():
             time.sleep(0.2)
         time.sleep(0.3)
         delta = log_text(log)[lt0:]
-        check(st == 200 and st2 == 200 and delta.count("IR Keycode simulated: 0000 006D") == 1,
+        check(st == 200 and st2 == 200 and "IR Keycode simulated: " + code_ha not in delta
+              and "IR Keycode simulated: " + code_ir in delta,
               "a step naming a code: infrared for device 1, never for a HomeAssistant device without that command",
               "%s %s %s" % (st2, r2, delta[-400:]))
         call("POST", "/api/activity-delete", {"id": "35"}, session)
