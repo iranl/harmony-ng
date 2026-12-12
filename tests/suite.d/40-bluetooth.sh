@@ -21,7 +21,7 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
 # roadmap 3.3: hub_btstack's real sender and hub_daemon's real reader in one process (the line
 # formats of docs/API.md 6.9 agree on both sides)
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -pthread -DTEST_HARNESS=1 \
-    "-DBT_REPLY_SOCK=\"/tmp/hng_bt_ack_e2e.sock\"" -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    "-DBT_REPLY_SOCK=\"/tmp/hng_bt_ack_e2e.sock\"" -DREQ_KEPT_MAX_MS=400 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_ack_e2e" "$SCRIPT_DIR/test_bt_ack_e2e.c" "$REPO_ROOT/payload/source/bt_ack.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_reply.c" && timeout 60 "$BUILD_DIR/test_bt_ack_e2e"
 # HID pages per keyboard host: names, descriptor parts, class of device, key translation

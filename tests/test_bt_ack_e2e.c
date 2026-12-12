@@ -7,6 +7,9 @@
  * Started from the independent review's probe (release/tools/bt-acks/independent-review/probe_e2e.c).
  * Built in tests/suite.d/40-bluetooth.sh with -DBT_REPLY_SOCK=E2E_REPLY_SOCK; hub_btstack's command
  * socket is E2E_CMD_SOCK (HARMONY_TEST_BTSTACK_SOCK). Each suite group has its own /tmp. */
+#ifndef REQ_KEPT_MAX_MS
+#define REQ_KEPT_MAX_MS 400 /* bt_ack.c's 60 s reuse of a kept slot, short here (the build sets it too) */
+#endif
 #ifndef E2E_CMD_SOCK
 #define E2E_CMD_SOCK "/tmp/hng_bt_ack_e2e_cmd.sock"
 #endif
@@ -178,6 +181,29 @@ int main(void) {
     }
     CHECK(bt_ack_wait(tracked, 1000, &res) == BT_ACK_ACKED, "and its reply is kept for the waiter (state %d)", res.state);
     bt_ack_release(tracked);
+
+    printf("[-] a full table (32 requests): the oldest is reused\n");
+    uint32_t ids[40];
+    int all = 1;
+    for (int i = 0; i < 33; i++) {
+        ids[i] = bt_ack_begin("'Home' (Box)", 0); /* no reply ever comes for these */
+        if (!ids[i]) all = 0;
+    }
+    CHECK(all && ids[32] != ids[0], "33 unanswered requests: the 33rd still gets an id (%u)", (unsigned)ids[32]);
+    for (int i = 0; i < 32; i++) {
+        bt_ack_track_begin();
+        bt_ack_begin("'Home' (Box)", 0);
+        ids[i] = bt_ack_track_end(); /* kept, never released */
+    }
+    bt_ack_track_begin();
+    bt_ack_begin("'Home' (Box)", 0);
+    uint32_t none = bt_ack_track_end();
+    CHECK(ids[0] && ids[31] && none == 0, "32 kept and never released: the next goes untracked (%u)", (unsigned)none);
+    usleep((REQ_KEPT_MAX_MS + 100) * 1000);
+    bt_ack_track_begin();
+    bt_ack_begin("'Home' (Box)", 0);
+    uint32_t reused = bt_ack_track_end();
+    CHECK(reused != 0, "a kept slot older than %d ms is reused (%u)", REQ_KEPT_MAX_MS, (unsigned)reused);
 
     printf("replies sent %u, lost %u\n", bt_reply_sent_count(), bt_reply_lost_count());
     if (failed) {

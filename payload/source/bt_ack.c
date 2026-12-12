@@ -24,8 +24,11 @@
 /* Requests kept for a reply: one per Bluetooth line in flight. A remote key's request lives until
  * its reply (milliseconds; a kept wake key a few seconds); the oldest is reused when all are taken. */
 #define REQ_MAX 32
-/* A request kept by a waiter that never released it is reused after this long */
+/* A request kept by a waiter that never released it is reused after this long (a test build sets
+ * a short one) */
+#ifndef REQ_KEPT_MAX_MS
 #define REQ_KEPT_MAX_MS 60000
+#endif
 
 typedef struct {
     uint32_t id;
