@@ -50,7 +50,19 @@ static uint32_t s_next_id;
 static int s_fd = -1;
 static long s_pid;          /* 0: none (no HELLO, or it is gone) */
 static unsigned long s_seq; /* sequence number of its last HELLO or link event */
-static long long s_sync_ms; /* when link_sync was last sent */
+/* link_sync (the reader thread alone uses these): wanted after a lost event, sent at most once a
+ * second; every 5 s while no HELLO is known (one missed at a start), every 30 s anyway (a lost
+ * last event shows no gap) */
+static long long s_sync_ms;
+static int s_sync_wanted;
+#define SYNC_MIN_MS 1000
+static long long s_sync_no_hello_ms = 5000;
+static long long s_sync_every_ms = 30000;
+/* NACK log lines: at most one per 5 s, the others counted (reader thread only) */
+static long long s_nack_every_ms = 5000;
+static long long s_nack_log_ms;
+static int s_nack_quiet;
+static char s_nack_line[192];
 static bt_ack_link_t s_links[BT_ACK_LINKS_MAX];
 static int s_nlinks;
 static bt_ack_links_fn s_listener;
@@ -75,10 +87,6 @@ int bt_ack_active(void) {
     return on;
 }
 
-int bt_ack_links_live(void) {
-    return bt_ack_active();
-}
-
 /* ---- requests ---- */
 
 static req_t *find_req(uint32_t id) {
@@ -98,6 +106,7 @@ const char *bt_ack_reason_text(const char *r) {
     if (strcmp(r, "refused") == 0) return "refused by the Bluetooth stack";
     if (strcmp(r, "not_sent") == 0) return "nothing to send for it";
     if (strcmp(r, "timeout") == 0) return "still waiting after 5 s";
+    if (strcmp(r, "too_many") == 0) return "too many Bluetooth requests waiting";
     return "not sent";
 }
 
@@ -182,8 +191,9 @@ bt_ack_state_t bt_ack_wait(uint32_t id, int timeout_ms, bt_ack_result_t *out) {
     pthread_mutex_lock(&s_lock);
     req_t *r = find_req(id);
     while (r && r->state == BT_ACK_PENDING) {
-        if (pthread_cond_timedwait(&s_cond, &s_lock, &until) == ETIMEDOUT) break;
-        r = find_req(id);
+        int rc = pthread_cond_timedwait(&s_cond, &s_lock, &until);
+        r = find_req(id); /* the lock was let go: the slot may have changed */
+        if (rc == ETIMEDOUT) break;
     }
     copy_result(r, out);
     bt_ack_state_t st = r ? r->state : BT_ACK_GONE;
@@ -221,8 +231,10 @@ static void resolve(uint32_t id, bt_ack_state_t st, const char *reason, const ch
     r->state = st;
     snprintf(r->reason, sizeof(r->reason), "%s", reason ? reason : "");
     snprintf(r->addr, sizeof(r->addr), "%s", addr ? addr : "");
-    if (st == BT_ACK_NACKED && r->log_nack) {
-        printf("[!] Bluetooth key %s not sent: %s (%s)\n", r->label[0] ? r->label : "(unnamed)", bt_ack_reason_text(r->reason), r->reason);
+    if (st == BT_ACK_NACKED && r->log_nack && !s_nack_line[0]) {
+        /* printed by the reader once the lock is let go (handle_line) */
+        snprintf(s_nack_line, sizeof(s_nack_line), "Bluetooth key %s not sent: %s (%s)",
+                 r->label[0] ? r->label : "(unnamed)", bt_ack_reason_text(r->reason), r->reason);
     }
     if (!r->kept) memset(r, 0, sizeof(*r));
     pthread_cond_broadcast(&s_cond);
@@ -250,11 +262,11 @@ static const char *btstack_sock_path(void) {
     return HUB_BTSTACK_SOCK;
 }
 
-/* link_sync to hub_btstack: HELLO with every host's link comes back. At most once a second. */
-static void request_sync(int force) {
-    long long now = mono_ms();
-    if (!force && now - s_sync_ms < 1000) return;
+/* link_sync to hub_btstack: HELLO with every host's link comes back. Reader thread only, never
+ * under s_lock. */
+static void send_sync(long long now) {
     s_sync_ms = now;
+    s_sync_wanted = 0;
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (s < 0) return;
     struct sockaddr_un sun;
@@ -317,8 +329,38 @@ static void drop_link(const char *addr) {
 
 /* A new sequence number: a gap means a lost event, so the whole state is asked for again */
 static void check_seq(unsigned long seq) {
-    if (seq != s_seq + 1) request_sync(0);
+    if (seq != s_seq + 1) s_sync_wanted = 1;
     s_seq = seq;
+}
+
+/* Sends the link_sync that is due (reader thread) */
+static void sync_due(void) {
+    long long now = mono_ms();
+    pthread_mutex_lock(&s_lock);
+    long pid = s_pid;
+    pthread_mutex_unlock(&s_lock);
+    long long since = now - s_sync_ms;
+    if ((s_sync_wanted && since >= SYNC_MIN_MS) || (!pid && since >= s_sync_no_hello_ms) || since >= s_sync_every_ms) {
+        send_sync(now);
+    }
+}
+
+/* The NACK line resolve() left, at most one per s_nack_every_ms (reader thread) */
+static void log_nack_due(void) {
+    if (!s_nack_line[0]) return;
+    long long now = mono_ms();
+    if (s_nack_log_ms && now - s_nack_log_ms < s_nack_every_ms) {
+        s_nack_quiet++;
+    } else {
+        if (s_nack_quiet) {
+            printf("[!] %s (and %d more Bluetooth keys not sent since the last such line)\n", s_nack_line, s_nack_quiet);
+        } else {
+            printf("[!] %s\n", s_nack_line);
+        }
+        s_nack_quiet = 0;
+        s_nack_log_ms = now;
+    }
+    s_nack_line[0] = '\0';
 }
 
 static void notify(int alive) {
@@ -346,6 +388,7 @@ static void handle_line(char *line) {
         if (w[0] == 'A') resolve(rid, BT_ACK_ACKED, NULL, arg);
         else resolve(rid, BT_ACK_NACKED, arg ? arg : "not_sent", NULL);
         pthread_mutex_unlock(&s_lock);
+        log_nack_due();
         return;
     }
     if (strcmp(w, "HELLO") == 0) {
@@ -381,8 +424,8 @@ static void handle_line(char *line) {
         pthread_mutex_lock(&s_lock);
         if (!s_pid) {
             /* events of a hub_btstack whose HELLO was missed: ask for it */
+            s_sync_wanted = 1;
             pthread_mutex_unlock(&s_lock);
-            request_sync(0);
             return;
         }
         check_seq(strtoul(seq, NULL, 10));
@@ -418,6 +461,7 @@ static void *reader_thread(void *arg) {
     (void)arg;
     char buf[512];
     for (;;) {
+        sync_due(); /* first at once: the link_sync of the start */
         ssize_t n = recv(s_fd, buf, sizeof(buf) - 1, 0);
         if (n > 0) {
             buf[n] = '\0';
@@ -454,6 +498,20 @@ int bt_ack_start(const char *path) {
     struct timeval tv = {1, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     s_fd = fd;
+    /* ids differ per run: a reply to a hub_daemon that ran before must not answer a new request */
+    s_next_id = (uint32_t)mono_ms() ^ ((uint32_t)getpid() << 16);
+    /* a hub_btstack already running (hub_daemon restarted) says HELLO when asked: the reader
+     * thread asks at once */
+    s_sync_wanted = 1;
+#ifdef TEST_HARNESS
+    const char *e = getenv("HARMONY_TEST_BT_NACK_LOG_MS");
+    if (e && atoi(e) > 0) s_nack_every_ms = atoi(e);
+    e = getenv("HARMONY_TEST_BT_SYNC_MS"); /* the no-HELLO period; the every-time one 10 times it */
+    if (e && atoi(e) > 0) {
+        s_sync_no_hello_ms = atoi(e);
+        s_sync_every_ms = 10LL * atoi(e);
+    }
+#endif
 
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -467,7 +525,5 @@ int bt_ack_start(const char *path) {
         s_fd = -1;
         return -1;
     }
-    /* a hub_btstack already running (hub_daemon restarted) says HELLO when asked */
-    request_sync(1);
     return 0;
 }

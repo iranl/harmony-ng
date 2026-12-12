@@ -1694,13 +1694,26 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
 }
 
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
-    if (!target || !target[0] || !command || !command[0]) return 0;
+    return hw_device_command_is_bt_ref(target, match_mode, NULL, command);
+}
+
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command) {
+    int by_id = command_id && command_id[0];
+    if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
     struct cfg_snap *snap = NULL;
     const cJSON *root = get_device_list_acquire(&snap);
     if (!root) return 0;
     const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
-    int bt = dev ? device_command_is_bt(dev, command) : 0;
+    const char *name = command;
+    if (dev && by_id) {
+        /* the command the id names (its name, when the id is stale), as the sender finds it */
+        int ambig = 0;
+        const cJSON *c = find_device_command(dev, command_id, command, NULL, NULL, 0, &ambig);
+        const cJSON *cn = c ? cJSON_GetObjectItemCaseSensitive(c, "name") : NULL;
+        name = cJSON_IsString(cn) ? cn->valuestring : NULL;
+    }
+    int bt = dev && name && name[0] ? device_command_is_bt(dev, name) : 0;
     release_device_list(&snap);
     return bt;
 }

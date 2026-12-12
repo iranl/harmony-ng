@@ -87,6 +87,13 @@ static char g_removed[DS_REMOVED_MAX][32]; /* left the list since the last event
 static int g_n_removed;
 static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
+/* The links last fed by hub_btstack's link events (bt_ack.c), while they drive bt_link: a rebuild
+ * of the table applies them again to new or changed entries (the status file was read again every
+ * pass; the events come only on a change), and the status file is not fed meanwhile. */
+static bt_ack_link_t g_ev_links[BT_ACK_LINKS_MAX];
+static int g_ev_n;
+static int g_ev_on;
+static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now);
 
 /* Devices whose source runs as assumed, with the reason last logged: a rebuild logs only what
  * is new, not the same line at every save. Grows with the device list: a fixed size would forget
@@ -313,6 +320,9 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         }
     }
     free(seen);
+    /* new entries, and entries whose address or source changed, start unknown: give them the
+     * links hub_btstack last reported (a device saved for a host that is up is on at once) */
+    if (g_ev_on) ds_bt_links_locked(g_ev_links, g_ev_n, 1, now);
 }
 
 /* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
@@ -586,6 +596,17 @@ void device_state_tick(void) {
     if (logs) flush_logs();
 }
 
+/* The link events (alive) or the end of them (alive 0: hub_btstack is gone): kept for the rebuilds,
+ * and applied */
+static void ds_bt_events_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
+    if (n < 0) n = 0;
+    if (n > BT_ACK_LINKS_MAX) n = BT_ACK_LINKS_MAX;
+    g_ev_on = alive;
+    g_ev_n = alive ? n : 0;
+    if (g_ev_n) memcpy(g_ev_links, links, sizeof(bt_ack_link_t) * (size_t)g_ev_n);
+    ds_bt_links_locked(links, n, alive, now);
+}
+
 void device_state_feed_bt_status(const cJSON *bt) {
     const cJSON *jpid = bt ? cJSON_GetObjectItemCaseSensitive(bt, "pid") : NULL;
     int alive = bt != NULL; /* NULL: no status file, hub_btstack is not seen running */
@@ -593,13 +614,14 @@ void device_state_feed_bt_status(const cJSON *bt) {
         alive = kill((pid_t)jpid->valueint, 0) == 0 || errno == EPERM;
     }
     pthread_mutex_lock(&g_lock);
-    ds_bt_locked(bt, alive, mono_ms());
+    /* the events drive bt_link: a file read before they started must not overwrite them */
+    if (!g_ev_on) ds_bt_locked(bt, alive, mono_ms());
     pthread_mutex_unlock(&g_lock);
 }
 
 void device_state_feed_bt_links(const bt_ack_link_t *links, int n, int alive) {
     pthread_mutex_lock(&g_lock);
-    ds_bt_links_locked(links, n, alive, mono_ms());
+    ds_bt_events_locked(links, n, alive, mono_ms());
     pthread_mutex_unlock(&g_lock);
 }
 

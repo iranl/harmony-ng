@@ -157,6 +157,10 @@ class FakeBtstack:
         self.seq += 1
         self.send("LINK_DOWN %s %s %d %d" % (addr, end, ms, self.seq))
 
+    def link_gone(self, addr):
+        self.seq += 1
+        self.send("LINK_GONE %s %d" % (addr, self.seq))
+
     def close(self):
         self.stop = True
         time.sleep(0.1)
@@ -185,21 +189,21 @@ def mono_ms():
     return int(time.monotonic() * 1000)
 
 
-def box_state(hub):
-    st, r = hub.http_get("/api/device-state?device=3")
+def box_state(hub, dev="3"):
+    st, r = hub.http_get("/api/device-state?device=%s" % dev)
     if st != 200 or not isinstance(r, dict):
         return None
     for e in r.get("devices", []):
-        if str(e.get("device")) == "3":
+        if str(e.get("device")) == dev:
             return e
     return None
 
 
-def wait_power(hub, power, timeout):
+def wait_power(hub, power, timeout, dev="3"):
     deadline = time.time() + timeout
     e = None
     while time.time() < deadline:
-        e = box_state(hub)
+        e = box_state(hub, dev)
         if e and e.get("power") == power:
             return e
         time.sleep(0.1)
@@ -223,7 +227,9 @@ def main():
     cfg = config_dir()
     sleeper = subprocess.Popen(["sleep", "600"])
     sleeper2 = subprocess.Popen(["sleep", "600"])
-    env = {"HARMONY_TEST_BTSTACK_SOCK": cmd_sock, "HARMONY_TEST_BT_WAIT_MS": "600", "HARMONY_TEST_BT_HOLD_MS": "1500"}
+    sleeper3 = subprocess.Popen(["sleep", "600"])
+    env = {"HARMONY_TEST_BTSTACK_SOCK": cmd_sock, "HARMONY_TEST_BT_WAIT_MS": "1500", "HARMONY_TEST_BT_HOLD_MS": "1500",
+           "HARMONY_TEST_BT_NACK_LOG_MS": "1500", "HARMONY_TEST_BT_SYNC_MS": "1000"}
     fake = None
     try:
         # the fake's command socket first: hub_daemon sends link_sync as it starts
@@ -236,6 +242,8 @@ def main():
         print("[-] an older hub_btstack (no HELLO)")
         time.sleep(0.3)
         check("link_sync" in fake.take_cmds(), "hub_daemon asks a running hub_btstack for its links at start")
+        time.sleep(1.2)
+        check("link_sync" in fake.take_cmds(), "and asks again while no HELLO came (a HELLO missed at a start)")
         fake.take_lines()
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": True})
         lines = fake.take_lines(1)
@@ -243,6 +251,13 @@ def main():
         check(st == 200 and r.get("bt", {}).get("result") == "untracked" and dt < 0.5,
               "wait: true answers at once, untracked", "%s %s %.2f" % (st, r, dt))
         check(tline and tline[0] == "TARGET %s" % BOX, "the key line carries no req= (unchanged for it)", str(lines))
+        st, r = hub.http_get("/api/devices")
+        box = next((d for d in (r.get("devices", []) if isinstance(r, dict) else []) if d.get("id") == "3"), {})
+        home_id = next((c.get("id") for c in box.get("commands", []) if c.get("name") == "Home"), None)
+        st, r, dt = send(hub, {"deviceId": "3", "commandId": home_id, "wait": True})
+        fake.take_lines(1)
+        check(home_id and st == 200 and r.get("bt", {}).get("result") == "untracked",
+              "by commandId alone: untracked too", "%s %s %s" % (home_id, st, r))
         # bt_link from the status file while no events come
         with open(BT_STATUS_FILE + ".tmp", "w") as f:
             json.dump({"pid": os.getpid(), "hosts": [{"addr": BOX, "name": "Box", "connected": True, "link_end": None,
@@ -262,23 +277,26 @@ def main():
         lines = fake.take_lines(1)
         tline = [x for x in lines if x.startswith("TARGET ")]
         check(tline and tline[0].startswith("TARGET %s req=" % BOX), "the key line carries req=<id>", str(lines))
-        check(st == 200 and r.get("ok") is True and r.get("bt", {}).get("result") == "acked" and r["bt"].get("host") == BOX,
-              "ACK: 200, acked, the host", "%s %s" % (st, r))
+        check(tline and not tline[0].endswith(" req=1"),
+              "ids differ per run (a reply to the hub_daemon before must not answer a new request)", str(tline))
+        check(st == 200 and r.get("ok") is True and r.get("bt", {}).get("result") == "acked" and r["bt"].get("host") == BOX
+              and dt < 0.4, "ACK: 200, acked, the host, as soon as it comes", "%s %s %.2f" % (st, r, dt))
 
         fake.answer = lambda req, target, line: "NACK %s no_link" % req
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": True})
         check(st == 503 and r.get("ok") is False and r.get("bt", {}).get("result") == "nacked" and
-              r["bt"].get("reason") == "no_link" and "host not connected" in r.get("error", ""),
-              "NACK: 503, nacked, the reason and an error text", "%s %s" % (st, r))
+              r["bt"].get("reason") == "no_link" and "host not connected" in r.get("error", "") and dt < 0.4,
+              "NACK: 503, nacked, the reason and an error text, as soon as it comes", "%s %s %.2f" % (st, r, dt))
 
         fake.answer = None
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": True})
-        check(st == 202 and r.get("bt", {}).get("result") == "pending" and 0.5 < dt < 2.0,
+        check(st == 202 and r.get("bt", {}).get("result") == "pending" and 1.4 < dt < 2.5,
               "no reply within the limit: 202 pending", "%s %s %.2f" % (st, r, dt))
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home"})
         check(st == 200 and "bt" not in r and dt < 0.5, "without wait: 200 at once, no reply needed", "%s %s %.2f" % (st, r, dt))
 
-        print("[-] NACKs in the log")
+        print("[-] NACKs in the log (one line per 1.5 s here, 5 s on the Hub)")
+        time.sleep(0.2)  # the 503 check's line is 1.5 s old by now (the 202 check waited 1.5 s)
         fake.answer = lambda req, target, line: "NACK %s no_link" % req
         send(hub, {"deviceId": "3", "command": "Down", "action": "press"})
         send(hub, {"deviceId": "3", "command": "Down", "action": "release"})
@@ -287,6 +305,17 @@ def main():
         check("Bluetooth key 'Down' (Box) not sent: host not connected (no_link)" in text,
               "a NACK of a press is logged with the key, the device and the reason")
         check(text.count("'Down' (Box) not sent") == 1, "a NACK of a release is not logged (its host released the key itself)")
+        for cmd in ("Home", "Down", "Home"):
+            send(hub, {"deviceId": "3", "command": cmd, "action": "press"})
+        time.sleep(0.3)
+        text2 = open(log, errors="replace").read()
+        check(text2.count(" not sent: ") == text.count(" not sent: "), "three more within the window: no line")
+        time.sleep(1.4)
+        send(hub, {"deviceId": "3", "command": "Down", "action": "press"})
+        time.sleep(0.3)
+        text3 = open(log, errors="replace").read()
+        check("not sent: host not connected (no_link) (and 3 more Bluetooth keys not sent since the last such line)" in text3,
+              "the next line after the window counts them", text3[-400:])
 
         print("[-] keys that never wait")
         fake.answer = None  # nothing is ever answered
@@ -328,6 +357,11 @@ def main():
         fake.link_up(BOX, mono_ms(), seq_step=2)
         time.sleep(0.5)
         check("link_sync" in fake.take_cmds(), "a sequence gap (a lost event) asks for link_sync")
+        fake.link_up(BOX, mono_ms(), seq_step=2)
+        time.sleep(0.2)
+        check("link_sync" not in fake.take_cmds(), "a second gap within the second: not asked at once")
+        time.sleep(1.2)
+        check("link_sync" in fake.take_cmds(), "but remembered and asked once the second is over")
 
         print("[-] hub_btstack killed, then a new one")
         fake.answer = None
@@ -343,8 +377,8 @@ def main():
         sleeper.wait()
         th.join(5)
         st, r, dt = res.get("r", (None, {}, 0))
-        check(st == 202 and r.get("bt", {}).get("result") in ("unknown", "pending"),
-              "a wait open when hub_btstack dies answers 202", "%s %s" % (st, r))
+        check(st == 202 and r.get("bt", {}).get("result") == "unknown",
+              "a wait open when hub_btstack dies answers 202 unknown", "%s %s" % (st, r))
         os.unlink(BT_STATUS_FILE)
         e = wait_power(hub, "unknown", 4)
         check(e and e.get("power") == "unknown", "hub_btstack gone: bt_link unknown", str(e))
@@ -356,11 +390,37 @@ def main():
         check(e and e.get("power") == "on", "a new hub_btstack's HELLO brings its links back", str(e))
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": True})
         check(st == 200 and r.get("bt", {}).get("result") == "acked", "and its replies", "%s %s" % (st, r))
+
+        print("[-] the links reach devices saved later, and a third hub_btstack")
+        st, r = hub.http_post("/api/device-save", {"id": "44", "name": "Box two", "type": "BT", "bdaddr": BOX,
+                                                   "stateSource": "bt_link",
+                                                   "commands": [{"name": "Home", "raw": "HID:0C:0223"}]})
+        e = wait_power(hub, "on", 2, dev="44")
+        check(st == 200 and e and e.get("power") == "on",
+              "a device saved for a host whose link is up: on, with no new link event", "%s %s" % (st, e))
+        fake.answer = None
+        res = {}
+        th = threading.Thread(target=waiter)
+        th.start()
+        time.sleep(0.2)
+        fake.hello(sleeper3.pid, [])
+        th.join(5)
+        st, r, dt = res.get("r", (None, {}, 0))
+        check(st == 202 and r.get("bt", {}).get("result") == "unknown" and dt < 1.0,
+              "a HELLO of another process ends the open requests: 202 unknown at once", "%s %s %.2f" % (st, r, dt))
+        e = wait_power(hub, "unknown", 2)
+        check(e and e.get("power") == "unknown", "its HELLO without hosts replaces the links: unknown", str(e))
+        fake.link_up(BOX, mono_ms())
+        e = wait_power(hub, "on", 2)
+        check(e and e.get("power") == "on", "LINK_UP from the third: on", str(e))
+        fake.link_gone(BOX)
+        e = wait_power(hub, "unknown", 2)
+        check(e and e.get("power") == "unknown", "LINK_GONE (the host forgotten): unknown", str(e))
         hub.stop()
     finally:
         if fake:
             fake.close()
-        for p in (sleeper, sleeper2):
+        for p in (sleeper, sleeper2, sleeper3):
             if p.poll() is None:
                 p.kill()
                 p.wait()

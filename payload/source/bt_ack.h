@@ -60,8 +60,6 @@ typedef struct bt_ack_link {
 int bt_ack_start(const char *path);
 /* 1 while the running hub_btstack answers requests (it said HELLO and its process is alive) */
 int bt_ack_active(void);
-/* 1 while the link events drive the bt_link device state (the status file does otherwise) */
-int bt_ack_links_live(void);
 /* Called with every host's link on each change, from the reader thread; alive 0: hub_btstack
  * is gone (every bt_link device is unknown, API.md 13.2) */
 typedef void (*bt_ack_links_fn)(const bt_ack_link_t *links, int n, int alive);

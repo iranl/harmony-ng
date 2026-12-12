@@ -5,8 +5,8 @@
  * Whether or not a client is connected (MQTT and other sinks need the events too), it checks:
  *   - Bluetooth: hub_btstack's status file (same JSON as GET /api/bt-status), when inotify
  *     reports it written, and every 5 s (hub_btstack may die with the file unchanged)
- *       -> the device state's bt_link source (device_state_feed_bt_status), only while
- *          hub_btstack pushes no link events (an older one; bt_ack.c feeds it otherwise), then
+ *       -> the device state's bt_link source (device_state_feed_bt_status; ignored while
+ *          hub_btstack pushes link events, which bt_ack.c feeds instead), then
  *       -> HUB_EV_BT_STATUS, payload = the /api/bt-status object
  *   - RF remotes: pushed by hub_rf to POST /api/rf/status-changed (state_watch_offer_rf_status),
  *     fetched once from GET /api/rf/status on 127.0.0.1:8092 at start as the baseline
@@ -30,7 +30,6 @@
 #include "config_store.h"
 #include "http_api_ota.h"
 #include "device_state.h"
-#include "bt_ack.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -374,14 +373,14 @@ static void *state_watch_thread(void *arg) {
              * devices are then not seen (13.2). A file that is there but could not be read
              * (open error, no memory) feeds nothing, as a file that does not parse */
             /* while hub_btstack pushes its link events (bt_ack.c) they drive the bt_link
-             * state; the file does only for a hub_btstack that sends none (an older one) */
-            int file_feeds = !bt_ack_links_live();
-            if (!raw && missing && file_feeds) device_state_feed_bt_status(NULL);
+             * state and device_state ignores this feed; it counts for a hub_btstack that
+             * sends none (an older one) */
+            if (!raw && missing) device_state_feed_bt_status(NULL);
             cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
             free(raw);
             if (bt) {
                 /* the bt_link device state, also without a WebSocket or MQTT client (13.2) */
-                if (file_feeds) device_state_feed_bt_status(bt);
+                device_state_feed_bt_status(bt);
                 bt_status_normalize(bt); /* also catches hub_btstack dying with the file unchanged */
                 emit_if_changed(bt, HUB_EV_BT_STATUS, &last_bt, bt_drop, NULL);
             }

@@ -125,7 +125,7 @@ static void bt(const char *addr, int connected, const char *end, long long link_
         l.end = !end ? BT_ACK_END_NONE : strcmp(end, "host") == 0 ? BT_ACK_END_HOST : strcmp(end, "hub") == 0 ? BT_ACK_END_HUB :
                 strcmp(end, "timeout") == 0 ? BT_ACK_END_TIMEOUT : BT_ACK_END_FAILED;
         l.ms = link_ms;
-        ds_bt_links_locked(&l, 1, alive, now);
+        ds_bt_events_locked(&l, 1, alive, now);
         return;
     }
     cJSON *b = bt_file(addr, connected, end, link_ms);
@@ -382,6 +382,21 @@ static void test_bt_link(void) {
     ds_tick_locked(201000);
     pthread_mutex_unlock(&g_lock);
     CHECK(ent("2")->power == DS_P_OFF, "and off 10 s after the first feed, though a feed 5 s later saw it again");
+    if (g_bt_via_events) {
+        /* the events come only on a change: a rebuild gives a new entry the links last reported,
+         * and the status file does not overwrite them (Fable review, finding 1 and 9) */
+        bt(A, 1, NULL, 202000, 1, 202000);
+        load("{\"devices\": [{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"00:1a:2b:3c:4d:5e\", \"stateSource\": \"bt_link\"},"
+             " {\"id\": \"4\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:5E\", \"stateSource\": \"bt_link\"}]}", 203000);
+        CHECK(ent("4") && ent("4")->power == DS_P_ON && ent("4")->available,
+              "a device saved for a host whose link is up: on at once, with no new link event");
+        device_state_feed_bt_status(NULL);
+        CHECK(ent("2")->power == DS_P_ON, "the status file (here none: not running) is not fed while the events drive");
+        bt(A, 1, NULL, 204000, 0, 204000); /* hub_btstack gone: the events stop driving */
+        CHECK(ent("2")->power == DS_P_UNKNOWN, "hub_btstack gone: unknown");
+        load("{\"devices\": [{\"id\": \"5\", \"type\": \"BT\", \"bdaddr\": \"00:1a:2b:3c:4d:5e\", \"stateSource\": \"bt_link\"}]}", 205000);
+        CHECK(ent("5")->power == DS_P_UNKNOWN, "and a rebuild after that applies no old links");
+    }
 }
 
 static void test_probe(void) {
