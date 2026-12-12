@@ -82,7 +82,9 @@ LIGHTS = {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "g
               cmd("slow4", "Slow4"), cmd("slow5", "Slow5"),
               cmd("late", "Late"),
               cmd("twice", "Twice"),
-              cmd("a", "StepA"), cmd("b", "StepB"), cmd("c", "StepC")]}
+              cmd("a", "StepA"), cmd("b", "StepB"), cmd("c", "StepC"),
+              cmd("ff", "FastForward", cls="step"), cmd("fav", "Favourite scene"),
+              cmd("d1", "Digit one"), cmd("d2", "Digit two")]}
 MEDIA = {"key": "media_player.living_tv", "name": "Living TV", "group": "media_player", "area": "Living room", "state": False,
          "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2"])]}
 # a toggle named Flip and an action named PowerOn: power by class picks Flip, never the name
@@ -304,12 +306,16 @@ def settings_legacy():
 
 def legacy_hold(dev, command, status="press"):
     """holdAction on port 8088; the reply (or None)"""
-    ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % REMOTE_ID, timeout=5.0)
     act = '{"command":: "%s","type":: "IRCommand","deviceId":: "%s"}' % (command, dev)
-    rid = "hold-%d" % int(time.time() * 1000)
-    ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5,
-                  "hbus": {"cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction", "id": rid,
-                           "params": {"status": status, "timestamp": "0", "verb": "render", "action": act}}})
+    return legacy_cmd("vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction",
+                      {"status": status, "timestamp": "0", "verb": "render", "action": act})
+
+
+def legacy_cmd(command, params):
+    """one hbus command on port 8088; the reply (or None)"""
+    ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % REMOTE_ID, timeout=5.0)
+    rid = "cmd-%d" % int(time.time() * 1000)
+    ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5, "hbus": {"cmd": command, "id": rid, "params": params}})
     deadline = time.time() + 2.0
     reply = None
     while time.time() < deadline:
@@ -455,6 +461,17 @@ def main():
         f = (br.wait_cmds(m3, 1) or [{}])[0]
         check(st == 200 and f.get("value") == "HDMI 2" and f.get("device") == media, "select value sent",
               "%s %s %s" % (st, r, f))
+        # two slider values back to back are two requests (no 90 ms duplicate filter)
+        m3 = br.mark()
+        th1, b1 = in_thread(send, lights, "Brightness", session, value=0.3)
+        th2, b2 = in_thread(send, lights, "Brightness", session, value=0.8)
+        th1.join(4)
+        th2.join(4)
+        got = br.wait_cmds(m3, 2)
+        check(b1.get("r", (0,))[0] == 200 and b2.get("r", (0,))[0] == 200
+              and sorted(x.get("value") for x in got) == [0.3, 0.8],
+              "two slider values at once: both sent", "%s %s %s" % (b1, b2, got))
+        time.sleep(0.6)
         m3 = br.mark()
         st, r = send(lights, "PowerOn", session, value=3)
         f = (br.wait_cmds(m3, 1) or [{}])[0]
@@ -550,6 +567,19 @@ def main():
         resp = json.loads(mm[1]) if mm else {}
         check(resp.get("ok") is False and resp.get("code") == 403 and "user name and a password" in resp.get("error", ""),
               "MQTT without a broker login: 403", str(resp))
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": lights,
+                                                "command": ["StepA", "StepB"], "id": "m1b"}), qos=1)
+        mm = cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"m1b"' in p)
+        resp = json.loads(mm[1]) if mm else {}
+        check(resp.get("ok") is False and resp.get("code") == 403, "MQTT list without a broker login: 403", str(resp))
+        m8a = br.mark()
+        lt0 = len(log_text(log))
+        cmdc.publish(BASE + "/command/%s/StepC" % lights, "", qos=1)
+        cmdc.publish(BASE + "/send_command", json.dumps({"device_id": lights, "command": "StepA"}), qos=1)
+        time.sleep(1.0)
+        delta = log_text(log)[lt0:]
+        check(br.since(m8a) == [] and delta.count("Home Assistant devices take commands over MQTT only") >= 2,
+              "MQTT topics without a reply and no broker login: nothing sent, logged", "%s %s" % (br.since(m8a), delta[-300:]))
         st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
         check(st == 200, "MQTT login saved", "%s %s" % (st, r))
         time.sleep(1.5)
@@ -565,6 +595,17 @@ def main():
         got = br.wait_cmds(m8, 1)
         check(resp.get("ok") is True and got and got[0].get("origin") == "mqtt",
               "MQTT with a broker login: sent (origin mqtt), reply after the result", "%s %s" % (resp, got))
+        time.sleep(0.6)
+        m8b = br.mark()
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": lights,
+                                                "command": ["StepA", "StepB"], "delay_secs": 0.2, "id": "m3"}), qos=1)
+        cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"m3"' in p)
+        got = br.wait_cmds(m8b, 2, 3.0)
+        time.sleep(0.6)
+        cmdc.publish(BASE + "/command/%s/StepC" % lights, "", qos=1)
+        got = br.wait_cmds(m8b, 3, 3.0)
+        check([(x.get("command"), x.get("origin")) for x in got] == [("StepA", "mqtt"), ("StepB", "mqtt"), ("StepC", "mqtt")],
+              "MQTT queued job and topic with a broker login: sent, origin mqtt", str([(x.get("command"), x.get("origin")) for x in got]))
         cmdc.close()
 
         # ---- remote keys: origin remote + slot, never block the key channel, order per device
@@ -621,10 +662,21 @@ def main():
 
         # ---- activity: power by class, a held step, dry run and real
         act = {"id": "30", "name": "Fan time", "deviceIds": [fan, lights],
-               "startSequence": [{"type": "Command", "deviceId": lights, "command": "BrightUp", "hold": 1000}],
+               "startSequence": [{"type": "Command", "deviceId": lights, "command": "BrightUp", "hold": 1000},
+                                 {"type": "Command", "deviceId": lights, "command": "FastForward"},
+                                 {"type": "Command", "deviceId": lights, "command": "Favourite scene"}],
                "stopSequence": []}
         st, r = call("POST", "/api/activity-save", act, session)
         check(st == 200, "activity with Home Assistant devices saved", "%s %s" % (st, r))
+        # a test sequence (4.8): its Home Assistant step is sent at once, origin api
+        m13a = br.mark()
+        t0 = time.time()
+        st, r = call("POST", "/api/activity-test-sequence",
+                     {"steps": [{"type": "Command", "deviceId": lights, "command": "Slow2"}]}, session)
+        got = br.wait_cmds(m13a, 1)
+        check(st == 200 and time.time() - t0 < 0.8 and got and got[0].get("origin") == "api",
+              "a test sequence's Home Assistant step: sent, not waited for", "%s %s %.2f %s" % (st, r, time.time() - t0, got))
+        time.sleep(1.1)
         st, r = call("POST", "/api/activity", {"activity": "30", "dry_run": True}, session)
         steps = (r or {}).get("steps") or []
         sent = [(s.get("deviceId"), s.get("command")) for s in steps]
@@ -655,7 +707,7 @@ def main():
         tdev = [d.get("id") for d in (r or {}).get("toggleDevices") or []]
         check(st == 200 and fan in tdev, "Help asks about the device whose power is a toggle by class", "%s %s" % (st, r))
         st, r = call("POST", "/api/activity/help/answer", {"device": fan, "on": False}, session)
-        time.sleep(0.6)
+        time.sleep(2.5)  # Help's steps go out with the device gaps
         got = br.since(m14)
         check(st == 200 and any(x.get("device") == fan and x.get("commandKey") == "t" for x in got)
               and got and all(x.get("origin") == "repair" for x in got), "Help sends with origin repair",
@@ -677,6 +729,11 @@ def main():
         m15 = br.mark()
         st, r = send(combo, "LampOn", session, value=0.5)
         check(st == 200, "Combined ha command: value ignored for a button", "%s %s" % (st, r))
+        for name, k in (("FanAct", "x"), ("1", "d1"), ("2", "d2")):
+            dev_ = fan if k == "x" else lights
+            st, r = call("POST", "/api/command-save", {"deviceId": combo, "name": name, "transport": "ha",
+                                                       "ha": {"device": dev_, "key": k}}, session)
+            check(st == 200, "Combined ha command %s saved" % name, "%s %s" % (st, r))
 
         # ---- port 8088: a Home Assistant command is refused (403)
         time.sleep(0.2)
@@ -688,6 +745,29 @@ def main():
               and br.since(m16) == [], "port 8088 holdAction: 403, nothing sent", "%s %s %s" % (rep, rep2, br.since(m16)))
         rep3 = legacy_hold("1", "VolumeUp")
         check(rep3 is None, "port 8088 holdAction of another device: no reply, as before", str(rep3))
+        rep4 = legacy_hold("Living lights", "PowerOn")
+        check(rep4 is not None and rep4.get("code") == 403, "port 8088 holdAction naming a Home Assistant device: 403",
+              str(rep4))
+        # channel digits of a Combined device's ha commands, in a running activity: nothing sent
+        st, r = call("POST", "/api/activity-save", {"id": "32", "name": "Combo", "deviceIds": [combo],
+                                                    "startSequence": [], "stopSequence": []}, session)
+        st2, r2 = call("POST", "/api/activity", {"activity": "32"}, session)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            st3, r3 = call("GET", "/api/activity", None, session)
+            if (r3 or {}).get("activity") == "32" and not (r3 or {}).get("busy"):
+                break
+            time.sleep(0.2)
+        time.sleep(0.3)
+        m16b = br.mark()
+        lt0 = len(log_text(log))
+        rep5 = legacy_cmd("harmony.engine?changeChannel", {"timestamp": 0, "channel": "12"})
+        time.sleep(1.0)
+        delta = log_text(log)[lt0:]
+        check(rep5 is not None and rep5.get("code") == 200 and br.since(m16b) == []
+              and delta.count("not available on port 8088") >= 2,
+              "port 8088 changeChannel to a Combined device's ha digits: nothing sent, logged",
+              "%s %s %s" % (rep5, br.since(m16b), delta[-300:]))
 
         # ---- not exported: the device leaves the catalog while the activity keeps it: 409
         call("POST", "/api/poweroff", {}, session)
@@ -703,6 +783,18 @@ def main():
         st, r = send(fan, "PowerOn", session)
         check(ack and ack.get("ok") is True and st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
               "a command of a device left out of the catalog: 409", "%s %s %s" % (str(ack)[:120], st, r))
+        st, r = send(combo, "FanAct", session)
+        check(st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
+              "a Combined ha command pointing at a command left out of the catalog: 409", "%s %s" % (st, r))
+        rep6 = legacy_hold(fan, "PowerOn")
+        check(rep6 is not None and rep6.get("code") == 403, "port 8088 holdAction of a device not exported: 403", str(rep6))
+        wsc.collect(0.2)
+        call("POST", "/api/activity", {"activity": "31"}, session)
+        prog = wsc.collect(4.0, lambda m: m.get("type") == "activity_progress")
+        errs = [p.get("error") for p in prog if p.get("error")]
+        check(409 in errs, "an activity step of a command not exported: error 409 in activity_progress", str(errs))
+        call("POST", "/api/poweroff", {}, session)
+        time.sleep(1.0)
 
         # ---- the bridge leaves with a command waiting: 503 at once; later sends 503
         time.sleep(0.2)
@@ -738,8 +830,9 @@ def main():
         prog = wsc.collect(6.0, lambda m: m.get("type") == "activity_progress")
         errs = [p.get("error") for p in prog if p.get("error")]
         fails = [p.get("failedSteps") for p in prog if p.get("failedSteps") is not None]
-        check(st == 200 and 503 in errs and fails and max(fails) >= 2,
-              "real run without a bridge: step error 503, counted in failedSteps", "%s %s %s" % (st, errs, fails))
+        check(st == 200 and errs and set(errs) == {503} and fails and max(fails) >= 4,
+              "real run without a bridge: every Home Assistant step 503 (none tried as infrared), counted in failedSteps",
+              "%s %s %s" % (st, errs, fails))
         call("POST", "/api/poweroff", {}, session)
         time.sleep(1.0)
         wsc.close()
@@ -751,6 +844,11 @@ def main():
               "authentication off: 403", "%s %s %s %s" % (st, r, st2, r2))
         st3, r3 = send("1", "VolumeUp", None)
         check(st3 == 200, "authentication off: other devices still send", "%s %s" % (st3, r3))
+        lt0 = len(log_text(log))
+        key(1, "tap", lights, "PowerOn")
+        time.sleep(0.6)
+        delta = log_text(log)[lt0:]
+        check("need authentication" in delta, "authentication off: a remote key is refused too", delta[-300:])
 
     broker.close()
     shutil.rmtree(tmp, ignore_errors=True)
