@@ -131,6 +131,8 @@ await t.check('the editor has the table, drawn on open and sent on save', () => 
   const nav = readFileSync(new URL('../android-app/src/app/app_events_nav.js', import.meta.url), 'utf8');
   assert.match(nav, /inputs: inputRows \? inputsPayload\(inputRows\) : undefined/, 'the save does not send the list');
   assert.match(nav, /checkInputRows\(inputRows\)/, 'the save does not check the rows first');
+  assert.match(nav, /this\.devInputsDirty = false;\s*\n\s*if \(typeof this\.renderDeviceInputs === 'function'\) this\.renderDeviceInputs\(dev\);/,
+    'opening the editor does not drop edits left unsaved');
 });
 
 await t.check('a draw of the same device keeps the rows being edited; another device or a saved one shows its list', async () => {

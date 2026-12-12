@@ -449,6 +449,9 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         const curId = this.selectedIrDeviceId || sel?.value;
         const dev = (this.inventory.devices || []).find(d => String(d.id) === String(curId));
         if (dev) {
+          // opened by the user: edits left unsaved before are dropped, the stored list is shown
+          this.devInputsDirty = false;
+          if (typeof this.renderDeviceInputs === 'function') this.renderDeviceInputs(dev);
           if (typeof this.updateDeviceStudioPluginTypes === 'function') {
             this.updateDeviceStudioPluginTypes();
           }
