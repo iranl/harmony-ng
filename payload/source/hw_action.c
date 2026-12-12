@@ -1146,8 +1146,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
+    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
     if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
-        strncasecmp(keycode_str, "G:HID", 5) == 0 ||
+        strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
@@ -1677,6 +1678,7 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
     if (cJSON_IsString(type) && type->valuestring &&
         (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
+           strncasecmp(code, "PS3:", 4) == 0 ||
            strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
            strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
 }
