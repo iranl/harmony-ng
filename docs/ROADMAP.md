@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.44 (2026-12-12). Status: proposal for review. It collects the
+Version 0.45 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -157,7 +157,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 |---|---|---|---|---|
 | 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | done (agreed in discussion #452; `docs/ACTIVITY_FSM_DESIGN.md` 0.7 with the agreed changes in #453) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
-| 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
+| 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | in progress (request ids, replies and pushed link events, the capability `bt_ack` and `"wait"` on `/api/ir-send`, #466 open) |
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | done (formats in `docs/API.md` section 13, #420; the module with both sources, `GET /api/device-state`, #424); not yet tested on hardware |
 | 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | in progress (report format and rules in `docs/API.md` section 13, #420; reports of the `ha` source and the capability `device_state_reports` #436 merged, not yet tested on hardware; reports of the `plugin` source wait on 1.5) |
 | 3.6 | Verified steps and skipping: wait for a state instead of a delay; leave out a power or input command that is already satisfied | P1 | M | open |
@@ -340,3 +340,4 @@ state.
 | 0.42 | 2026-12-12 | 4.4: the `ha` transport (12.4) is taken over by alexdelprete while aurelmarius's account and discussion #351 are unreachable; the announcement of `ha_bridge` is asked in discussion #461 |
 | 0.43 | 2026-12-12 | Open pull requests of the integration recorded: 4.1 in progress, state reports to the Hub (ha-harmony-ng #89, waits for #436), also recorded in 4.5 (state back of exported entities); 4.7 records the power switch and input select (ha-harmony-ng #88) and stays in progress |
 | 0.44 | 2026-12-12 | #436 merged (device state, part 2): 3.5 records the reports of the `ha` source and the capability `device_state_reports`, not yet tested on hardware, and stays in progress (reports of the `plugin` source wait on 1.5); 4.1 no longer waits for it. #445 merged: 6.15 records the screen remotes' stock root squashfs mounted without a UBIFS attempt, not yet tested on hardware, and stays in progress |
+| 0.45 | 2026-12-12 | Open pull request recorded: 3.3 in progress, Bluetooth acknowledgements and link events (#466: request ids, replies and pushed link events from `hub_btstack`, the capability `bt_ack`) |
