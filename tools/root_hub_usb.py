@@ -142,8 +142,9 @@ def latest_firmware_for_skin(skin: int, default_skin: int, query) -> tuple[int, 
     Returns the skin the answer is for and the answer (None when neither has one). The flash step
     still refuses a bundle whose skin list does not include the Hub's skin.
     """
+    from tools.harmony_firmware import service_unreachable
     res = query(skin, silent_on_empty=skin != default_skin)
-    if (res and res.get("Id")) or skin == default_skin:
+    if (res and res.get("Id")) or skin == default_skin or service_unreachable():
         return skin, res
     print(f"[*] No firmware listed for skin {skin}, checking skin {default_skin}...")
     return default_skin, query(default_skin)
@@ -701,13 +702,31 @@ def main() -> None:
                 print(f"[*] Hub reports firmware version: {current_fw} (Skin {target_skin})")
                 try:
                     from tools.harmony_firmware import (
+                        confirm_continue_without_check,
+                        known_latest_firmware,
                         query_latest_firmware,
+                        service_unreachable,
                         download_file,
                         parse_hfw2_bundle,
                         flash_firmware,
                     )
-                    target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
-                    if res and res.get("Id"):
+                    res = None
+                    known = known_latest_firmware(target_skin, current_fw)
+                    if known:
+                        # The newest firmware Logitech published: no need to wait for its update service
+                        print(f"[+] Hub is running the latest official firmware ({known}).")
+                    else:
+                        target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
+                    if known:
+                        pass
+                    elif not (res and res.get("Id")) and service_unreachable():
+                        # The query for the default skin prints its error; one for another skin is silent
+                        if not confirm_continue_without_check(service_unreachable(), "Hub", current=current_fw,
+                                                              skin_id=target_skin,
+                                                              error_shown=target_skin == default_skin):
+                            print("[-] Stopped before any change to the Hub.")
+                            sys.exit(1)
+                    elif res and res.get("Id"):
                         latest_fw = res["Id"]
                         if current_fw != latest_fw:
                             print(f"\n[!] Hub firmware is {current_fw}, but latest official firmware is {latest_fw}.")
