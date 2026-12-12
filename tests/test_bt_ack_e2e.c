@@ -49,6 +49,29 @@ static const bt_ack_link_t *link_of(const char *addr) {
 
 static void settle(void) { usleep(150000); }
 
+/* hub_btstack's command socket, played by the test (link_sync arrives here) */
+static int bind_cmd(void) {
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    strcpy(sun.sun_path, E2E_CMD_SOCK);
+    unlink(sun.sun_path);
+    bind(fd, (struct sockaddr *)&sun, sizeof(sun));
+    return fd;
+}
+
+/* one line to hub_daemon's reply socket, as a hub_btstack would send it */
+static void raw_line(const char *line) {
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    strcpy(sun.sun_path, BT_REPLY_SOCK);
+    sendto(fd, line, strlen(line), 0, (struct sockaddr *)&sun, sizeof(sun));
+    close(fd);
+}
+
 /* one tracked request as hw_action.c makes it, answered by bt_reply.c as bt_cmd.c / bt_hid.c drive it */
 static uint32_t request(void) {
     bt_ack_track_begin();
@@ -62,13 +85,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setenv("HARMONY_TEST_BTSTACK_SOCK", E2E_CMD_SOCK, 1);
     /* hub_btstack's command socket, to see link_sync arrive */
-    int cmd = socket(AF_UNIX, SOCK_DGRAM, 0);
-    struct sockaddr_un sun;
-    memset(&sun, 0, sizeof(sun));
-    sun.sun_family = AF_UNIX;
-    strcpy(sun.sun_path, E2E_CMD_SOCK);
-    unlink(sun.sun_path);
-    bind(cmd, (struct sockaddr *)&sun, sizeof(sun));
+    int cmd = bind_cmd();
 
     bt_ack_set_links_listener(links_cb);
     if (bt_ack_start(BT_REPLY_SOCK) != 0) {
@@ -181,6 +198,18 @@ int main(void) {
     }
     CHECK(bt_ack_wait(tracked, 1000, &res) == BT_ACK_ACKED, "and its reply is kept for the waiter (state %d)", res.state);
     bt_ack_release(tracked);
+
+    printf("[-] a link_sync that could not be sent is tried again\n");
+    close(cmd);
+    unlink(E2E_CMD_SOCK); /* hub_btstack's command socket not there (or full) for a moment */
+    raw_line("LINK_UP 00:11:22:33:44:01 1000 999999"); /* a sequence gap: a lost event */
+    usleep(1300000);
+    cmd = bind_cmd();
+    usleep(1300000);
+    buf[0] = '\0';
+    n = recv(cmd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
+    if (n > 0) buf[n] = 0;
+    CHECK(strcmp(buf, "link_sync") == 0, "the gap's link_sync arrives once the socket is back ('%s')", buf);
 
     printf("[-] a full table (32 requests): the oldest is reused\n");
     uint32_t ids[40];

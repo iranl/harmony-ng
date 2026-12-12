@@ -266,18 +266,18 @@ static const char *btstack_sock_path(void) {
 }
 
 /* link_sync to hub_btstack: HELLO with every host's link comes back. Reader thread only, never
- * under s_lock. */
+ * under s_lock. A send that fails (its socket full or not there) keeps the wish: it is tried again
+ * a second later. */
 static void send_sync(long long now) {
     s_sync_ms = now;
-    s_sync_wanted = 0;
     int s = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (s < 0) return;
     struct sockaddr_un sun;
     memset(&sun, 0, sizeof(sun));
     sun.sun_family = AF_UNIX;
     strncpy(sun.sun_path, btstack_sock_path(), sizeof(sun.sun_path) - 1);
-    /* an older hub_btstack ignores the word; none running: nothing to ask */
-    (void)sendto(s, "link_sync", 9, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun));
+    /* an older hub_btstack ignores the word */
+    if (sendto(s, "link_sync", 9, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun)) == 9) s_sync_wanted = 0;
     close(s);
 }
 
