@@ -1972,6 +1972,12 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   With no `hub_btstack` running at all the key pipe has no reader and the answer is `500` "IR
   transmit failed", as without `wait`.
 
+  The usual first key to a sleeping host answers `202` `pending` after the full 2 s: the key is
+  kept until the host's link opens and goes out 1.5 s after that (6.9), and its reply comes
+  later. A second key sent while the first is kept answers `503` `no_link` at once (only one key
+  is kept per host), although the first one still goes out. A missing reply means "unknown",
+  never "not sent". A waiting request holds one of the Hub's 8 request workers for up to 2 s.
+
   A command of another kind (infrared, plugin, ...) and a `"live": true` press ignore `wait` and
   get no `bt` object. Without `wait` the answer is the same as before: `200` once the line is on
   the key pipe. `POST /api/ir-send` runs on a request thread, so a waiting request holds that
