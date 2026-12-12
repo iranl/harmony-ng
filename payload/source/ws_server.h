@@ -70,6 +70,9 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
                        void (*roles_of)(const char *const *creds, int n, int *roles));
 #ifdef TEST_HARNESS
 int ws_test_creds_left(void);
+/* called by a sender between the look-up of its client and the queueing (tests: a client that
+ * goes, and a new one that takes its fd number, right there) */
+extern void (*ws_test_after_lookup)(int client_fd);
 #endif
 /* Main loop: use(cred) with a copy of the credential the client upgraded with (wiped after);
  * nothing for a client without one */
