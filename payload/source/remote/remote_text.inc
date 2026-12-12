@@ -77,8 +77,8 @@ size_t fb_text_visual(const char *text, uint32_t *out, size_t cap) {
 
 static const glyph_aa_t *text_glyph(uint32_t cp, const font_aa_t **font) {
     if (cp>=32 && cp<=126) return &(*font)->glyphs[cp-32];
-    const font_aa_t *he=(*font)->height<=10 ? &he_font_10 : (*font)->height<=16 ? &he_font_15 : (*font)->height<=19 ? &he_font_19 :
-                        (*font)->height<=22 ? &he_font_22 : (*font)->height<=25 ? &he_font_25 : &he_font_29;
+    const font_aa_t *he=(*font)->height<=10 ? &he_font_10 : (*font)->height<=13 ? &he_font_13 : (*font)->height<=16 ? &he_font_15 : (*font)->height<=19 ? &he_font_19 :
+                        (*font)->height<=22 ? &he_font_22 : (*font)->height<=23 ? &he_font_23 : (*font)->height<=25 ? &he_font_25 : &he_font_29;
     *font=he;
     size_t count=sizeof(he_codepoints)/sizeof(he_codepoints[0]);
     for (size_t i=0;i<count;i++) if (he_codepoints[i]==cp) return &he->glyphs[i];
@@ -101,4 +101,32 @@ static size_t text_prev(const char *s, size_t n) {
     n--;
     while (n && (((unsigned char)s[n]&0xC0)==0x80)) n--;
     return n;
+}
+
+/* Local list appearance preferences. No RF polling or power changes. */
+#include "remote_font_list.h"
+const font_aa_t *fb_list_font(void) {
+    switch (g_list_text_size) {
+        case 1: return &list_font_13;
+        case 2: return &list_font_19;
+        case 3: return &list_font_23;
+        default: return &g_font_main;
+    }
+}
+uint16_t fb_list_color(bool selected) {
+    static const uint16_t colors[] = {0, 0xffff, 0x0000, 0x07ff, 0x07e0, 0xffe0, 0xfd20, 0xf81f, 0x5dff};
+    if (g_list_text_color > 0 && g_list_text_color < 9) return colors[g_list_text_color];
+    return selected ? RGB_WHITE : RGB_CYAN;
+}
+const char *fb_list_size_label(void) {
+    static const char *en[] = {"Normal", "Small", "Large", "Extra large"};
+    static const char *he[] = {"רגיל", "קטן", "גדול", "גדול מאוד"};
+    int n = g_list_text_size >= 0 && g_list_text_size < 4 ? g_list_text_size : 0;
+    return g_language == REMOTE_LANG_HE ? he[n] : en[n];
+}
+const char *fb_list_color_label(void) {
+    static const char *en[] = {"Theme", "White", "Black", "Cyan", "Green", "Yellow", "Orange", "Pink", "Blue"};
+    static const char *he[] = {"ערכת נושא", "לבן", "שחור", "תכלת", "ירוק", "צהוב", "כתום", "ורוד", "כחול"};
+    int n = g_list_text_color >= 0 && g_list_text_color < 9 ? g_list_text_color : 0;
+    return g_language == REMOTE_LANG_HE ? he[n] : en[n];
 }

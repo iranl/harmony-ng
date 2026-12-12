@@ -1067,6 +1067,8 @@ void load_settings_conf(void) {
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
             else if (strcmp(key, "timeout") == 0) g_timeout_seconds = val;
+            else if (strcmp(key, "list_text_size") == 0) g_list_text_size = (val >= 0 && val <= 3) ? val : 0;
+            else if (strcmp(key, "list_text_color") == 0) g_list_text_color = (val >= 0 && val <= 8) ? val : 0;
             else if (strcmp(key, "brightness") == 0) g_brightness_val = (val >= 1 && val <= 5) ? val : 2;
             else if (strcmp(key, "screen") == 0) g_screen_on = (val != 0);
             else if (strcmp(key, "confirm_act") == 0 || strcmp(key, "confirm") == 0) g_confirm_activity = (val != 0);
@@ -1138,6 +1140,8 @@ void save_settings_conf(void) {
         "night_start=%d\n"
         "night_end=%d\n"
         "timeout=%d\n"
+        "list_text_size=%d\n"
+        "list_text_color=%d\n"
         "brightness=%d\n"
         "screen=1\n"
         "no_screen=%d\n"
@@ -1166,6 +1170,8 @@ void save_settings_conf(void) {
         g_night_start_hour,
         g_night_end_hour,
         g_timeout_seconds,
+        g_list_text_size,
+        g_list_text_color,
         g_brightness_val,
         g_no_screen_mode ? 1 : 0,
         g_log_level,

@@ -115,7 +115,8 @@ typedef enum {
     SETTINGS_VIEW_UPDATE,
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
-    SETTINGS_VIEW_SUSPEND
+    SETTINGS_VIEW_SUSPEND,
+    SETTINGS_VIEW_TEXT
 } settings_subview_t;
 
 
@@ -324,6 +325,8 @@ extern bool g_clean_wake;
 extern int g_night_start_hour;
 extern int g_night_end_hour;
 extern int g_timeout_seconds;
+extern int g_list_text_size; /* 0 theme, 1 small, 2 large, 3 extra large */
+extern int g_list_text_color; /* 0 theme, 1..8 explicit RGB565 */
 extern int g_brightness_val;
 extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */

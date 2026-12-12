@@ -173,12 +173,16 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    int h = g_font_main.height + 25;
+    int fh = fb_list_font()->height;
+    if (fh < g_font_main.height) fh = g_font_main.height;
+    int h = fh + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
-    int h = g_font_main.height + 19;
+    int fh = fb_list_font()->height;
+    if (fh < g_font_main.height) fh = g_font_main.height;
+    int h = fh + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
 

@@ -167,13 +167,10 @@ void execute_settings_action(int idx) {
                 fb_set_blank(!g_screen_on);
                 save_settings_conf();
                 break;
-            case 5: {
-                char next[32];
-                theme_next_name(next, sizeof(next));
-                apply_theme(next);
-                save_settings_conf();
+            case 5:
+                g_settings_subview=SETTINGS_VIEW_TEXT;
+                g_selected_sub_item=0;
                 break;
-            }
             case 6:
                 if (g_physical_nav_enabled) {
                     show_notice("Layout locked to List by Physical Nav", 2500);
@@ -197,6 +194,20 @@ void execute_settings_action(int idx) {
                 break;
             default: break;
         }
+        return;
+    }
+
+    if (g_settings_subview == SETTINGS_VIEW_TEXT) {
+        switch (idx) {
+            case 0: g_list_text_size = (g_list_text_size + 1) % 4; break;
+            case 1: g_list_text_color = (g_list_text_color + 1) % 9; break;
+            case 2: { char next[32]; theme_next_name(next,sizeof(next)); apply_theme(next); break; }
+            case 3: g_list_text_size = 0; g_list_text_color = 0; break;
+            case 4: g_settings_subview = SETTINGS_VIEW_DISPLAY; g_selected_sub_item = 5; return;
+            default: return;
+        }
+        save_settings_conf();
+        g_screen_dirty = true;
         return;
     }
 

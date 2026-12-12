@@ -16,6 +16,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
         case SETTINGS_VIEW_DISPLAY:    return 9;
+        case SETTINGS_VIEW_TEXT:       return 5;
         case SETTINGS_VIEW_TOUCH:      return 5;
         case SETTINGS_VIEW_POWER:      return 5;
         case SETTINGS_VIEW_SYSTEM:     return 3;
@@ -60,6 +61,7 @@ static int settings_update_h(void) {
 #define SETTINGS_UPDATE_H     settings_update_h()
 
 static void settings_list_rows(int count, int *card_h, int *spacing) {
+    if (g_settings_subview == SETTINGS_VIEW_TEXT) { *card_h=36; *spacing=5; return; }
     int gap = (count >= 6) ? ((count >= 7) ? (count >= 9 ? 2 : 3) : 4) : 5;
     int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
     int target_h = g_font_main.height + 14;
@@ -454,8 +456,27 @@ void render_settings_screen(void) {
             render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
+        case SETTINGS_VIEW_TEXT: {
+            bool he = g_language == REMOTE_LANG_HE;
+            const char *labels[] = {he ? "גודל כתב" : "Text size", he ? "צבע כתב" : "Text color",
+                tr(STR_DISPLAY_THEME), he ? "איפוס כתב" : "Reset text", he ? "חזרה" : "Back"};
+            char values[5][32] = {{0}};
+            snprintf(values[0], sizeof(values[0]), "%s", fb_list_size_label());
+            snprintf(values[1], sizeof(values[1]), "%s", fb_list_color_label());
+            snprintf(values[2], sizeof(values[2]), "%s", g_theme.label);
+            render_settings_items(he ? "כתב ועיצוב" : "Text & theme", 5, labels, values, NULL, NULL, g_selected_sub_item);
+            /* Live sample uses the same font, fitting and colour as device/command rows. */
+            int y = SETTINGS_LIST_Y + 5 * 41 + 2;
+            fb_fill_rect(8, y, FB_WIDTH-16, 36, RGB_CARD);
+            fb_draw_rect(8, y, FB_WIDTH-16, 36, RGB_CARD_BORDER);
+            char fit[64]; const font_aa_t *font = fb_list_font();
+            fb_fit_text_aa(fit, sizeof(fit), he ? "מצב סרט Volume 25" : "Movie Volume 25", font, FB_WIDTH-32);
+            int x = he ? FB_WIDTH-16-fb_text_width_aa(fit,font) : 16;
+            fb_draw_text_aa(x,y+(36-font->height)/2,fit,fb_list_color(false),font);
+            break;
+        }
         case SETTINGS_VIEW_DISPLAY: {
-            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
+            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), (g_language == REMOTE_LANG_HE ? "כתב ועיצוב" : "Text & theme"), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
             static const char *const layouts[HOME_LAYOUT_COUNT] = { "THEME", "LIST", "GRID", "CAROUSEL" };
             const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
                                  : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
@@ -465,7 +486,7 @@ void render_settings_screen(void) {
             snprintf(values[2], sizeof(values[2]), "[ %s ]", g_btn_backlight_mode == 0 ? tr_he("OFF") : (g_btn_backlight_mode == 1 ? tr_he("ON") : tr_he("NIGHT")));
             snprintf(values[3], sizeof(values[3]), "[ %02d:00 ]", g_night_start_hour);
             snprintf(values[4], sizeof(values[4]), "[ %02d:00 ]", g_night_end_hour);
-            snprintf(values[5], sizeof(values[5]), "[ %s ]", g_theme.label);
+            snprintf(values[5], sizeof(values[5]), "[ ... ]");
             snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? tr_he("LIST") : tr_he(layouts[g_home_layout]));
             snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? tr_he("ON") : tr_he("OFF"));
             snprintf(values[8], sizeof(values[8]), "[ %s ]", font_val);

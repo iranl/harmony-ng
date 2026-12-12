@@ -106,3 +106,11 @@ for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     HARMONY_MOCK_DIR="$HEBREW_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_$hebrew_test"
     rm -rf "$HEBREW_DIR"
 done
+
+# Local list appearance: settings, rendering, persistence and touch geometry.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_appearance" "$SCRIPT_DIR/test_remote_appearance.c" \
+    "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=fb_draw_text_aa -lpthread -lm
+APPEARANCE_DIR=$(mktemp -d)
+HARMONY_MOCK_DIR="$APPEARANCE_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_appearance"
+rm -rf "$APPEARANCE_DIR"
