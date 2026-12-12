@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.42 (2026-12-12). Status: proposal for review. It collects the
+Version 0.43 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -185,13 +185,13 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open (step 3 of #351, after 3.5) |
+| 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | in progress (alexdelprete, step 3 of #351: reports of exported entities and of Hub devices with the `ha` source, ha-harmony-ng #89 open; waits for #436 of 3.5) |
 | 4.2 | The integration exposes `device_command` as events, so any key or step can start an automation (needs 3.7) | P1 | S | open |
 | 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
 | 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 merged, not yet tested on hardware; the `ha` transport (12.4) taken over by alexdelprete while aurelmarius's account is unreachable, discussion #461; legacy web UI open; when the capability `ha_bridge` is announced is asked in #461) |
-| 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
+| 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back of exported entities ha-harmony-ng #89 open) |
 | 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | in progress (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32 (#421 merged), a capability bit; the keys mapped to Home Assistant devices with their state on the screen open |
-| 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
+| 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select with the Hub's device state, ha-harmony-ng #88 open) |
 | 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | done (in the integration's repository: ha-harmony-ng #43, #46, #86; release 0.1.17, not released yet) |
 | 4.9 | MQTT command roles (which account may send which command) and MQTT over TLS | P2 | M | open (deferred in #220) |
 | 4.10 | Home Assistant UI Control Primitives: the controls the remote's touchscreen needs for Home Assistant entities (momentary button, toggle, segmented action with optional PIN, slider or stepper, option list, text input and checklist, date and time picker; optional colour picker and D-pad mapping), with the entity domains each one serves (design in the board item; builds on 4.4 to 4.6) | P2 | L | open; step 2 of #351 (aurelmarius) |
@@ -338,3 +338,4 @@ state.
 | 0.40 | 2026-12-12 | New task 3.13: a route that powers one device with the Hub's own steps, asked for by the integration's power switch (4.7) |
 | 0.41 | 2026-12-12 | 3.1 done: the design is agreed in discussion #452 (design 0.7 in #453). New task 3.14: a list of input names per device, which state reports, verified input steps and the integration's input select need |
 | 0.42 | 2026-12-12 | 4.4: the `ha` transport (12.4) is taken over by alexdelprete while aurelmarius's account and discussion #351 are unreachable; the announcement of `ha_bridge` is asked in discussion #461 |
+| 0.43 | 2026-12-12 | Open pull requests of the integration recorded: 4.1 in progress, state reports to the Hub (ha-harmony-ng #89, waits for #436), also recorded in 4.5 (state back of exported entities); 4.7 records the power switch and input select (ha-harmony-ng #88) and stays in progress |
