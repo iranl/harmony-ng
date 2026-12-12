@@ -1177,9 +1177,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             hctx.slot = origin_slot;
             hctx.value = raw_value;
             hctx.value_not_int = bad_value;
-            /* a single tap waits for the integration's result (12.4); everything else, and a
-             * live press, is answered as soon as it is handed over */
-            hctx.wait = live ? HA_WAIT_NONE : HA_WAIT_REST;
+            /* a single tap waits for the integration's result (12.4); everything else, a live
+             * press, and a remote's key that hub_rf or hub_btstack posts (origin remote or
+             * bt_remote: remote keys never wait) is answered as soon as it is handed over */
+            hctx.wait = (live || origin != HA_ORIGIN_API) ? HA_WAIT_NONE : HA_WAIT_REST;
             ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
             g_live_remote_key = live;
             rc = live

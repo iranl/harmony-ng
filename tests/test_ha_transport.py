@@ -488,6 +488,14 @@ def main():
               and o == [("BrightUp", "remote", 2), ("BrightDown", "bt_remote", None), ("StepA", "api", None)],
               "origin and slot from loopback (hub_rf, hub_btstack); other clients are api", str(o))
 
+        # a remote's key posted by hub_rf (a tap without "live") never waits for the result
+        time.sleep(0.2)
+        t0 = time.time()
+        st, r = send(lights, "Slow5", None, host="127.0.0.1", origin="remote", slot=1, action="tap")
+        el = time.time() - t0
+        check(st == 200 and el < 0.5, "a remote key posted by hub_rf is answered at once", "%s %s %.2f" % (st, r, el))
+        time.sleep(1.1)  # its entry expires
+
         # ---- 4 REST waiters, a fifth answered 503 at once
         time.sleep(0.2)
         m6 = br.mark()
