@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.38 (2026-12-11). Status: proposal for review. It collects the
+Version 0.39 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -161,7 +161,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | done (formats in `docs/API.md` section 13, #420; the module with both sources, `GET /api/device-state`, #424); not yet tested on hardware |
 | 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | in progress (report format and rules in `docs/API.md` section 13, #420; reports of the `ha` source and the capability `device_state_reports` #436 open; reports of the `plugin` source wait on 1.5) |
 | 3.6 | Verified steps and skipping: wait for a state instead of a delay; leave out a power or input command that is already satisfied | P1 | M | open |
-| 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | in progress (`device_state` event on WebSocket and MQTT, #424 merged, not yet tested on hardware; `device_command` open) |
+| 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | in progress (`device_state` event on WebSocket and MQTT, #424 merged, not yet tested on hardware; `device_command` formats proposed in `docs/API.md` section 14, #453 open; its code open) |
 | 3.8 | Repair: list of single fixes for the running activity with state hints, "resend what is needed" | P1 | M | open (today's Help resends the whole start sequence, #30; single fixes with state hints open) |
 | 3.9 | Step state on the remote's start screen and repair list on its Help screen | P2 | M | open |
 | 3.10 | Editors: completion rule and failure rule per step, state source per device, preview with criteria | P1 | M | open |
@@ -332,3 +332,4 @@ state.
 | 0.36 | 2026-12-11 | Open pull requests recorded in 6.15: smaller Hub and Elite kernels (#442), smaller root file systems (#443), USB storage and USB Wi-Fi as kernel module packages (#444), the screen remotes' stock root squashfs mounted without a UBIFS attempt (#445); 6.15 stays in progress |
 | 0.37 | 2026-12-11 | Open pull request recorded in 6.15: the shared C library in the screen remotes' Linux 6.18 root file system and a smaller `remote_ui` sent to them over RF (#446); 6.15 stays in progress |
 | 0.38 | 2026-12-11 | #423 merged: 4.4 records the bridge and catalog, Home Assistant devices on the Hub and the device limit 32 to 96, not yet tested on hardware; 4.4 stays in progress (the `ha` transport and legacy web UI open) |
+| 0.39 | 2026-12-12 | Open pull request recorded: 3.7 records the proposed `device_command` event formats (#453, `docs/API.md` section 14) and stays in progress (the `device_command` code open) |
