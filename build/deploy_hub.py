@@ -419,24 +419,25 @@ class HubDeployer:
             self.purge_obsolete_assets()
         return True
 
-    def push_migrated_config(self, out_dir: pathlib.Path, scp_push: list[str]) -> bool:
+    STOCK_IMPORT_FAILED = "stock configuration (not imported: the next deploy imports it again)"
+
+    def push_migrated_config(self, out_dir: pathlib.Path) -> bool:
         """Upload the stock configuration that migrate_hub_configs.py wrote to out_dir: config/*.json
         to /data/harmony/config/ and the remote maps (*.json) to /data/harmony/. Each copy is given
         its full name on the Hub: scp into a folder names the copy after the local path, and the
         Windows scp sends the whole path (C:\\...\\out\\config\\devices.json), so the Hub found no
-        devices.json. config/devices.json goes last and the first failed copy ends the upload: a
-        Hub without it imports again on the next deploy. False when a copy failed."""
+        devices.json. Each file goes through deploy_file_if_changed(): staged as <dst>.new, MD5
+        checked, then renamed, so a cut copy leaves no empty devices.json that would skip the next
+        import. config/devices.json goes last and the first failed copy ends the upload: a Hub
+        without it imports again on the next deploy. False when a copy failed."""
         uploads = [(f, f"/data/harmony/config/{f.name}") for f in sorted((out_dir / "config").glob("*.json"))]
         uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
         uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
         for src, dst in uploads:
-            res = subprocess.run(scp_push + [str(src), f"{self.hub_user}@{self.hub_host}:{dst}"],
-                                 capture_output=True, text=True)
-            if res.returncode != 0:
-                print(f"[-] Stock configuration not imported: uploading {dst} failed "
-                      f"({res.stderr.strip() or f'scp exit {res.returncode}'}). The next deploy imports it again.",
+            if not self.deploy_file_if_changed(src, dst, "644"):
+                print(f"[-] Stock configuration not imported: {dst} was not uploaded. The next deploy imports it again.",
                       file=sys.stderr)
-                self.deploy_failures.append(f"{dst} (upload failed)")
+                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
                 return False
         return True
 
@@ -939,7 +940,9 @@ class HubDeployer:
                         break
 
                 if has_stock and not mig_script:
-                    print("[!] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.")
+                    print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
+                          file=sys.stderr)
+                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
                 elif has_stock and mig_script and self.dry_run:
                     print("    [dry-run] would migrate stock configuration and upload")
                 elif has_stock and mig_script:
@@ -951,18 +954,23 @@ class HubDeployer:
                         if self.ssh_key and os.path.isfile(self.ssh_key):
                             scp_pull.extend(["-i", self.ssh_key])
                         scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
-                        subprocess.run(scp_pull, capture_output=True)
+                        pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
 
                         out_dir = tmp_p / "out"
-                        mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
-                        if (out_dir / "config" / "devices.json").is_file():
-                            scp_push = ["scp", "-O", "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
-                            if self.ssh_key and os.path.isfile(self.ssh_key):
-                                scp_push.extend(["-i", self.ssh_key])
-                            if self.push_migrated_config(out_dir, scp_push):
-                                print("[+] Stock configurations converted and uploaded successfully.")
+                        if pull_res.returncode != 0:
+                            print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
+                                  f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
+                                  "The next deploy imports it again.", file=sys.stderr)
+                            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
                         else:
-                            print(f"[!] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}")
+                            mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
+                            if (out_dir / "config" / "devices.json").is_file():
+                                if self.push_migrated_config(out_dir):
+                                    print("[+] Stock configurations converted and uploaded successfully.")
+                            else:
+                                print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
+                                      "The next deploy imports it again.", file=sys.stderr)
+                                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
             elif self.dry_run:
                 print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
 
