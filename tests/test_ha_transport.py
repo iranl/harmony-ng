@@ -788,6 +788,9 @@ def main():
               "a Combined ha command pointing at a command left out of the catalog: 409", "%s %s" % (st, r))
         rep6 = legacy_hold(fan, "PowerOn")
         check(rep6 is not None and rep6.get("code") == 403, "port 8088 holdAction of a device not exported: 403", str(rep6))
+        rep7 = legacy_hold(combo, "FanAct")
+        check(rep7 is not None and rep7.get("code") == 403,
+              "port 8088 holdAction of a Combined ha command pointing at a command not exported: 403", str(rep7))
         wsc.collect(0.2)
         call("POST", "/api/activity", {"activity": "31"}, session)
         prog = wsc.collect(4.0, lambda m: m.get("type") == "activity_progress")
