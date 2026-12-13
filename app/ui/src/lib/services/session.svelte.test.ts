@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HubError, HubHttpClient } from './http';
-import { SESSION_TOKEN_KEY, SessionStore, SignInError } from './session.svelte';
+import {
+  SESSION_TOKEN_KEY,
+  SessionStore,
+  SignInError,
+  sessionTokenKey,
+  type SessionHub,
+} from './session.svelte';
 import { LocalStorageStore, type StorageLike } from './storage';
 
 function memoryStorage(): StorageLike {
@@ -25,7 +31,11 @@ function json(status: number, body: unknown): Response {
 }
 
 /** A real HubHttpClient on a scripted fetch: the 401 hook and the token are the real ones. */
-function setup(replies: Record<string, (init: RequestInit) => Response>, token?: string) {
+function setup(
+  replies: Record<string, (init: RequestInit) => Response>,
+  token?: string,
+  hub?: SessionHub,
+) {
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     const reply = replies[`${init.method} ${url}`];
     if (!reply) throw new TypeError('Failed to fetch');
@@ -34,7 +44,7 @@ function setup(replies: Record<string, (init: RequestInit) => Response>, token?:
   const http = new HubHttpClient({ fetch });
   const storage = new LocalStorageStore(memoryStorage());
   if (token) storage.set(SESSION_TOKEN_KEY, token);
-  return { session: new SessionStore(http, storage), http, storage, fetch };
+  return { session: new SessionStore(http, storage, hub), http, storage, fetch };
 }
 
 const me = (body: object) => () => json(200, { ok: true, ...body });
@@ -125,6 +135,22 @@ describe('SessionStore', () => {
 
     await session.refresh();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again when the token changed during a read', async () => {
+    const { session, http, fetch } = setup(
+      {
+        'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, username: 'alice' }),
+      },
+      'hht_kept',
+    );
+
+    const first = session.start();
+    http.setToken('hht_new');
+    await Promise.all([first, session.refresh()]);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(session.status).toBe('signed-in');
   });
 
   it('signs in, keeps the token and sends it without the old one', async () => {
@@ -265,5 +291,77 @@ describe('SessionStore', () => {
 
     expect(session.status).toBe('unknown');
     expect(http.token).toBe('Bearer hht_signed_in_meanwhile');
+  });
+
+  describe('one session per Hub', () => {
+    const hubB = sessionTokenKey('hub-b');
+
+    it('keeps the active Hub token under its own key', async () => {
+      const { session, http, storage } = setup(
+        {
+          'GET /api/auth/me': signedIn,
+          'POST /api/auth/token': () =>
+            json(200, { ok: true, access_token: 'hht_b2', username: 'admin', role: 'admin' }),
+          'GET /api/devices': () => json(401, { ok: false }),
+        },
+        'hht_page',
+        { tokenKey: hubB },
+      );
+      storage.set(hubB, 'hht_b');
+
+      await session.start();
+      expect(http.token).toBe('Bearer hht_b');
+
+      await session.signIn('admin', 'secret');
+      expect([storage.get(hubB), storage.get(SESSION_TOKEN_KEY)]).toEqual(['hht_b2', 'hht_page']);
+
+      await http.get('/api/devices').catch(() => {});
+      expect([storage.get(hubB), storage.get(SESSION_TOKEN_KEY)]).toEqual([null, 'hht_page']);
+    });
+
+    it('takes the session of the Hub that became active', async () => {
+      const hub = { tokenKey: SESSION_TOKEN_KEY };
+      const { session, http, storage } = setup({ 'GET /api/auth/me': signedIn }, 'hht_page', hub);
+      storage.set(hubB, 'hht_b');
+      await session.start();
+
+      hub.tokenKey = hubB;
+      const answered = session.useHub();
+
+      expect([http.token, session.status]).toEqual(['Bearer hht_b', 'unknown']);
+      await answered;
+      expect(session.status).toBe('signed-in');
+    });
+
+    it('ignores an answer about the Hub it left meanwhile', async () => {
+      let answer: (response: Response) => void = () => {};
+      const { session, http } = setup({});
+      const pending = new Promise<Response>((resolve) => (answer = resolve));
+      vi.spyOn(http, 'get').mockImplementationOnce(async () => (await pending).json());
+
+      const refresh = session.start();
+      http.setBaseUrl('http://hub-b.local:8089');
+      answer(json(200, { ok: true, auth_enabled: true, authenticated: false }));
+      await refresh;
+
+      expect(session.status).toBe('unknown');
+    });
+
+    it('reads the Hub it switched to while a read of the previous one is under way', async () => {
+      let answer: (response: Response) => void = () => {};
+      const { session, http, fetch } = setup({
+        'GET http://hub-b.local:8089/api/auth/me': signedIn,
+      });
+      fetch.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+
+      const first = session.start();
+      http.setBaseUrl('http://hub-b.local:8089');
+      const second = session.useHub();
+      answer(json(200, { ok: true, auth_enabled: true, authenticated: false }));
+      await Promise.all([first, second]);
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(session.status).toBe('signed-in');
+    });
   });
 });
