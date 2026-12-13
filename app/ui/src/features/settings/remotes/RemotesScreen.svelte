@@ -79,6 +79,8 @@
   const paired = $derived(slots.filter((slot) => slot.active));
   const ota = $derived(otaView(status?.ota));
   const locked = $derived(rfActionsLocked(status));
+  /** From the download on: the Hub sends no sync during it, and its push worker skips a push. */
+  const updating = $derived(updateLocked(status));
   const running = $derived(status?.running === true);
   const hubAddress = $derived(status?.hub_rf_address ?? status?.rf_address);
 
@@ -281,7 +283,7 @@
   <Button
     variant="tonal"
     size="small"
-    disabled={!running}
+    disabled={!running || updating}
     onclick={() => void act(() => syncRemotes(http), t('rf.synced'))}
   >
     {t('rf.sync_now')}
@@ -289,7 +291,7 @@
   <Button
     variant="tonal"
     size="small"
-    disabled={!running || locked}
+    disabled={!running || updating}
     onclick={() => void act(() => pushRemoteConfig(http), t('rf.pushed'))}
   >
     {t('rf.push')}
@@ -314,7 +316,7 @@
       {ota}
       stopped={stoppedSlot === slot.slot && slotKind(slot) === 'screen'}
       locked={locked || !running}
-      updateLocked={updateLocked(status)}
+      updateLocked={updating}
       onaction={(action) => onslot(slot.slot, action)}
     />
   {/each}

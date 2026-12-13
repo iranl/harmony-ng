@@ -32,6 +32,7 @@ function setup({
   hubVersion = '4.0.1',
   refuse = null as HubError | null,
   pollMs = 60_000,
+  synced = { status: 'synced' } as unknown,
 }: {
   status?: RfStatus;
   services?: HubServices;
@@ -39,11 +40,15 @@ function setup({
   refuse?: HubError | null;
   /** null: the page's own interval. */
   pollMs?: number | null;
+  synced?: unknown;
 } = {}) {
   const posts: string[] = [];
   const bodies: unknown[] = [];
   const http = {
-    get: vi.fn(async (path: string) => (path === '/api/services' ? services : status)),
+    get: vi.fn(async (path: string) => {
+      if (path === '/api/services') return services;
+      return path === '/api/rf/sync' ? synced : status;
+    }),
     post: vi.fn(async (path: string, body?: unknown) => {
       if (refuse) throw refuse;
       posts.push(path);
@@ -220,6 +225,9 @@ describe('RemotesScreen', () => {
     hub.rfStatus = rf(ota({ slot: 1, status: 3 }), { ota_available: true });
     expect(await first.findByText('Downloading and checking the update…')).toBeTruthy();
     expect(first.getByRole('button', { name: 'Update' })).toBeDisabled();
+    // The Hub syncs nothing during an update and its push worker skips a push from the download on.
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Push settings' })).toBeDisabled();
 
     hub.rfStatus = rf(
       ota({
@@ -249,6 +257,19 @@ describe('RemotesScreen', () => {
       await first.findByText('The update stopped before the end. Update again to resume it.'),
     ).toBeTruthy();
     expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
+
+  it('says a sync the Hub did not send failed, not done', async () => {
+    const { snackbar } = setup({ synced: { status: 'ota_in_progress', ok: true } });
+    await screen.findByText('Harmony Ultimate');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('The action failed: RF OTA in progress', {
+        duration: 8000,
+      }),
+    );
+    expect(snackbar.show).not.toHaveBeenCalledWith('The remotes show the current activity again.');
   });
 
   it('shows why an update failed', async () => {
