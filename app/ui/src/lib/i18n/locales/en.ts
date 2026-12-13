@@ -227,6 +227,7 @@ const en = {
     create: 'Create an activity',
     empty: 'No activities yet.',
     load_failed: 'The activities could not be read from the Hub.',
+    refresh_failed: 'The list could not be read again: {reason}',
     running_now: 'Running now',
     starting: 'Starting…',
     stopping: 'Turning off…',

@@ -217,6 +217,7 @@ const it: Catalog = {
     create: 'Crea un’attività',
     empty: 'Ancora nessuna attività.',
     load_failed: 'Non è stato possibile leggere le attività dall’Hub.',
+    refresh_failed: 'Non è stato possibile rileggere l’elenco: {reason}',
     running_now: 'In corso',
     starting: 'Avvio…',
     stopping: 'Spegnimento…',

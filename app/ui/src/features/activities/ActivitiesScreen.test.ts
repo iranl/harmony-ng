@@ -274,4 +274,25 @@ describe('ActivitiesScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(http.get.mock.calls.length).toBeGreaterThan(2);
   });
+
+  it('says when Refresh cannot read the list again, over the list it keeps', async () => {
+    const { http, snackbar } = renderScreen();
+    await screen.findByRole('button', { name: 'Start Music' });
+    const answer = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/api/activities') throw new HubError('network', 'Cannot reach the Hub');
+      return answer(path);
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(snackbar.current?.message).toBe(
+      'The list could not be read again: Cannot reach the Hub',
+    );
+    expect(screen.getByRole('button', { name: 'Start Music' })).toBeInTheDocument();
+    http.get.mockImplementation(answer);
+    snackbar.current?.action?.onclick();
+    await tick();
+    expect(http.get).toHaveBeenLastCalledWith('/api/activities');
+  });
 });

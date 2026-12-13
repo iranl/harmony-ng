@@ -218,6 +218,7 @@ const es: Catalog = {
     create: 'Crear una actividad',
     empty: 'Aún no hay actividades.',
     load_failed: 'No se pudieron leer las actividades del Hub.',
+    refresh_failed: 'No se pudo volver a leer la lista: {reason}',
     running_now: 'En curso',
     starting: 'Iniciando…',
     stopping: 'Apagando…',

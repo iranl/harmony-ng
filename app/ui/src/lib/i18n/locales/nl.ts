@@ -218,6 +218,7 @@ const nl: Catalog = {
     create: 'Een activiteit maken',
     empty: 'Nog geen activiteiten.',
     load_failed: 'De activiteiten konden niet van de Hub worden gelezen.',
+    refresh_failed: 'De lijst kon niet opnieuw worden gelezen: {reason}',
     running_now: 'Nu actief',
     starting: 'Starten…',
     stopping: 'Uitschakelen…',

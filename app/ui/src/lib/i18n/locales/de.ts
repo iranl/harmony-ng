@@ -219,6 +219,7 @@ const de: Catalog = {
     create: 'Aktion erstellen',
     empty: 'Noch keine Aktionen.',
     load_failed: 'Die Aktionen konnten nicht vom Hub gelesen werden.',
+    refresh_failed: 'Die Liste konnte nicht neu gelesen werden: {reason}',
     running_now: 'Läuft gerade',
     starting: 'Wird gestartet…',
     stopping: 'Wird ausgeschaltet…',

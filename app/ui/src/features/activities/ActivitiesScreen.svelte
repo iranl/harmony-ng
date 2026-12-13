@@ -131,6 +131,14 @@
     }
   }
 
+  /** Reads the list and the devices again; a failure over the list shown says so, with Retry. */
+  function refresh(): void {
+    void inventory.load();
+    // A first read that failed already shows its error, with Retry, in place of the list.
+    if (activities === null) void load().catch(() => undefined);
+    else void act(load, (why) => t('activities.refresh_failed', { reason: why }));
+  }
+
   async function start(activity: Activity): Promise<void> {
     let answer: Awaited<ReturnType<typeof startActivity>> | undefined;
     const ok = await act(
@@ -207,11 +215,7 @@
 <ScreenTitle title={t('nav.activities')}>
   {#snippet action()}
     <div class="title-actions">
-      <IconButton
-        aria-label={t('activities.refresh')}
-        variant="ghost"
-        onclick={() => void Promise.all([load(), inventory.load()])}
-      >
+      <IconButton aria-label={t('activities.refresh')} variant="ghost" onclick={refresh}>
         {#snippet icon()}<Icon paths={paths.refresh} size={20} />{/snippet}
       </IconButton>
       {#if canEdit}

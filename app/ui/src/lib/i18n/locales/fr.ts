@@ -219,6 +219,7 @@ const fr: Catalog = {
     create: 'Créer une activité',
     empty: 'Aucune activité pour l’instant.',
     load_failed: 'Les activités n’ont pas pu être lues sur le Hub.',
+    refresh_failed: 'La liste n’a pas pu être relue : {reason}',
     running_now: 'En cours',
     starting: 'Démarrage…',
     stopping: 'Extinction…',
