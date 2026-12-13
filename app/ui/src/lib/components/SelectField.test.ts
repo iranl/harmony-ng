@@ -36,4 +36,15 @@ describe('SelectField', () => {
     expect(select).toHaveAccessibleDescription('Pick a log.');
     expect(select).toHaveAttribute('aria-invalid', 'true');
   });
+
+  it('takes two options of the same label', () => {
+    render(SelectField, {
+      label: 'Source',
+      options: [
+        { value: 'a', label: 'Same' },
+        { value: 'b', label: 'Same' },
+      ],
+    });
+    expect(screen.getAllByRole('option', { name: 'Same' })).toHaveLength(2);
+  });
 });

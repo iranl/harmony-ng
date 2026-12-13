@@ -59,7 +59,7 @@
       aria-describedby={message ? messageId : undefined}
       onchange={() => onchange?.(value)}
     >
-      {#each options as entry (entry.label)}
+      {#each options as entry ('options' in entry ? `g:${entry.label}` : `o:${entry.value}`)}
         {#if 'options' in entry}
           <optgroup label={entry.label}>
             {#each entry.options as option (option.value)}
