@@ -320,6 +320,12 @@ describe('LogsSection', () => {
     await waitFor(() => expect(logGets(http)).toBe(3));
     await vi.advanceTimersByTimeAsync(0);
     expect(top).toBe(1000);
+
+    top = 300; // reading higher up, then another log: it opens at its end
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'rf');
+    await waitFor(() => expect(log).toHaveTextContent('rf line'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(1000);
   });
 
   it('keeps the newer source when an older answer comes last', async () => {

@@ -36,6 +36,8 @@
   let chosenLevel = $derived<LogLevel | null>(confirmedLevel);
   let pre = $state<HTMLPreElement>();
   let reads = 0;
+  /** The source of the text shown. */
+  let shown: LogSource | null = null;
   /** The source of the read under way: one at a time, so a slow Hub does not pile them up. */
   let inFlight: LogSource | null = null;
 
@@ -48,8 +50,11 @@
       const logs = await getLogs(http, wanted);
       // The source changed meanwhile: the read of the new one is on its way.
       if (read !== reads) return;
-      // A reader at the end follows it; one who scrolled up stays where they are.
-      const atEnd = !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 16;
+      // A reader at the end follows it; one who scrolled up stays where they are. Another log
+      // opens at its end.
+      const atEnd =
+        wanted !== shown || !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 16;
+      shown = wanted;
       text = logs.logs;
       error = '';
       await tick();
