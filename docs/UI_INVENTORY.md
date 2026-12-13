@@ -165,9 +165,9 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☐ |
-| 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☐ |
-| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☐ |
+| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☐ list and device page: #508; the device-scoped remote comes with the remote engine (lots 05, 06) |
+| 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
+| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☐ Commands with search: #508; Remote, Keypad, Keyboard and Mouse plug into the device page with the remote engine (lots 05, 06) |
 
 ## 5. Dashboard
 

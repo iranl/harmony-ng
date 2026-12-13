@@ -22,14 +22,7 @@
   import { rebootHub } from '../../../lib/services/system';
   import type { HubSettings } from '../../../lib/services/types';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
-  import {
-    formChanges,
-    formErrors,
-    hubForm,
-    LED_MODES,
-    normalizeSource,
-    type HubForm,
-  } from './hub-form';
+  import { formChanges, formErrors, hubForm, LED_MODES, type HubForm } from './hub-form';
   import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
   import UpdateSection from './UpdateSection.svelte';
   import VersionsSection from './VersionsSection.svelte';
@@ -63,10 +56,8 @@
   const dirty = $derived(Object.keys(changes).length > 0);
   const errors = $derived(formErrors(form));
   const firstError = $derived(Object.values(errors)[0]);
-  const sourcePending = $derived(
-    saved !== null &&
-      normalizeSource(form.update_repo, saved.update_repo_default) !== saved.update_repo,
-  );
+  // Check and Install use the stored source: a new one waits for its save.
+  const sourcePending = $derived('update_repo' in changes);
 
   const timeZoneOptions = $derived([
     // A zone set elsewhere (a POSIX rule from the legacy UI) stays as it is until changed.

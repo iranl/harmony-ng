@@ -1,0 +1,204 @@
+import type { StatusTone } from '../../lib/components/StatusDot.svelte';
+import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
+import {
+  combinedTransport,
+  commandOf,
+  deviceTransports,
+  type DeviceTransport,
+} from '../../lib/services/devices';
+import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
+import { isMacro } from '../../lib/services/commands';
+import type { HubStore } from '../../lib/services/hub.svelte';
+import type {
+  CommandClass,
+  Device,
+  DeviceCommand,
+  DeviceStateEntry,
+} from '../../lib/services/types';
+
+const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
+  ir: 'devices.transport_ir',
+  bluetooth: 'devices.transport_bluetooth',
+  network: 'devices.transport_network',
+  mqtt: 'devices.transport_mqtt',
+  plugin: 'devices.transport_plugin',
+  ha: 'devices.transport_ha',
+};
+
+/** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
+export function transportBadge(device: Device): string {
+  return deviceTransports(device)
+    .map((transport) => t(TRANSPORT_LABELS[transport]))
+    .join(' · ');
+}
+
+/**
+ * Names a sequence as such, and the transport of a combined device's command, which may share its
+ * name with another; a transport the app does not know gets no badge rather than a wrong one.
+ */
+export function commandBadge(device: Device, command: DeviceCommand): string | undefined {
+  if (isMacro(command)) return t('commands.macro_badge');
+  if (device.type !== 'Combined' || typeof command.transport !== 'string') return undefined;
+  const transport = combinedTransport(command.transport);
+  return transport && t(TRANSPORT_LABELS[transport]);
+}
+
+const HOLD_CLASSES: Readonly<Record<CommandClass, MessageKey>> = {
+  auto: 'commands.hold_class_auto',
+  repeatable: 'commands.hold_class_repeatable',
+  fire_once: 'commands.hold_class_fire_once',
+};
+
+/** How a held key repeats a command (docs/API.md 3.5): `auto` without an override. */
+export function holdClassOf(command: DeviceCommand | null): CommandClass {
+  const value = command?.commandClass;
+  return value !== undefined && Object.hasOwn(HOLD_CLASSES, value) ? value : 'auto';
+}
+
+export function holdClassOptions(): RadioOption[] {
+  return (Object.keys(HOLD_CLASSES) as CommandClass[]).map((value) => ({
+    value,
+    label: t(HOLD_CLASSES[value]),
+  }));
+}
+
+/** Under a command: its steps when it is a sequence, and its hold behaviour when overridden. */
+export function commandDetails(command: DeviceCommand): string[] {
+  const holdClass = holdClassOf(command);
+  return [
+    ...(isMacro(command)
+      ? [t('commands.macro_steps_count', { count: command.macroSteps?.length ?? 0 })]
+      : []),
+    ...(holdClass === 'auto' ? [] : [t(HOLD_CLASSES[holdClass])]),
+  ];
+}
+
+/** A device's commands, each with its place on the device. */
+export function deviceCommands(device: Device): CommandMatch[] {
+  return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));
+}
+
+/** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
+export function shownDevices(devices: readonly Device[]): Device[] {
+  return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+export interface PowerState {
+  readonly label: string;
+  /** The status dot's tone: amber when the source cannot see the device (UI_DESIGN.md 9). */
+  readonly tone: StatusTone;
+}
+
+/**
+ * A device's state as the screens show it. While the Hub is not connected its last states may be
+ * out of date, so the device shows as unknown (docs/UI_DESIGN.md 9), not as it last was.
+ */
+export function shownState(
+  hub: Pick<HubStore, 'connection' | 'deviceStates'>,
+  deviceId: string,
+): DeviceStateEntry | undefined {
+  const state = hub.deviceStates[deviceId];
+  return state && hub.connection !== 'connected' ? { ...state, available: false } : state;
+}
+
+/**
+ * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
+ * unknown" when the source cannot see the device, "Off" only when a source says off.
+ */
+export function powerState(state: DeviceStateEntry | undefined): PowerState | null {
+  if (state === undefined) return null;
+  if (!state.available || state.power === 'unknown') {
+    return { label: t('devices.state_unknown'), tone: 'attention' };
+  }
+  return state.power === 'on'
+    ? { label: t('devices.state_on'), tone: 'live' }
+    : { label: t('devices.state_off'), tone: 'inactive' };
+}
+
+const PLAYING: Readonly<Record<NonNullable<DeviceStateEntry['playing']>, MessageKey>> = {
+  playing: 'devices.state_playing',
+  paused: 'devices.state_paused',
+  idle: 'devices.state_idle',
+};
+
+/**
+ * What the source reports of a device that is on: its input in lists, then on the device page
+ * the volume, mute, playback and app (`full`).
+ */
+export function stateDetails(state: DeviceStateEntry | undefined, full = false): string[] {
+  if (state?.available !== true || state.power !== 'on') return [];
+  const details = state.input ? [state.input] : [];
+  if (!full) return details;
+  if (typeof state.volume === 'number' && Number.isFinite(state.volume)) {
+    details.push(
+      t('devices.state_volume', { volume: formatNumber(Math.round(state.volume * 100)) }),
+    );
+  }
+  if (state.muted === true) details.push(t('devices.state_muted'));
+  // A playback state this app does not know yet is left out, not shown as a key.
+  if (state.playing && Object.hasOwn(PLAYING, state.playing))
+    details.push(t(PLAYING[state.playing]));
+  if (state.app) details.push(state.app);
+  return details;
+}
+
+/** "On · HDMI 1 · Example Panel-1 · 2 commands": the state first, when there is one. */
+export function deviceSubtitle(device: Device, state: DeviceStateEntry | undefined): string {
+  const model = [device.manufacturer, device.model].filter(Boolean).join(' ');
+  return [
+    powerState(state)?.label,
+    ...stateDetails(state),
+    model,
+    t('counts.commands', { count: device.commands.length }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Case and accents ignored: "recepteur" finds "Récepteur". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** A filter for the search field's text; every text matches an empty query. */
+export function matcher(query: string): (text: string | undefined) => boolean {
+  const folded = fold(query.trim());
+  return (text) => folded === '' || (text !== undefined && fold(text).includes(folded));
+}
+
+/**
+ * A command's key in a list: its device and its place there. Names repeat (two commands of one
+ * name, a combined device's transports) and ids are not on every command (docs/API.md 3.10).
+ */
+export function commandKey({ device, slot }: CommandMatch): string {
+  return `${device.id}:${slot}`;
+}
+
+export interface CommandMatch {
+  readonly device: Device;
+  readonly command: DeviceCommand;
+  /** Its index in the device's `commands`. */
+  readonly slot: number;
+}
+
+/**
+ * The devices whose name, maker or model match, and every matching command of the devices. An
+ * empty search lists every device and no command.
+ */
+export function searchDevices(
+  devices: readonly Device[],
+  query: string,
+): { devices: Device[]; commands: CommandMatch[] } {
+  const matches = matcher(query);
+  return {
+    devices: devices.filter(
+      (device) => matches(device.name) || matches(device.manufacturer) || matches(device.model),
+    ),
+    commands:
+      query.trim() === ''
+        ? []
+        : devices.flatMap((device) =>
+            deviceCommands(device).filter(({ command }) => matches(command.name)),
+          ),
+  };
+}

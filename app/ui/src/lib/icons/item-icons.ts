@@ -56,19 +56,15 @@ export type IconKeyword =
   | 'sunrise'
   | 'fan';
 
-/** `word` with no letter right before or after it: "ps" in "PS5", not in "Apps". */
-function hasWord(text: string, word: string): boolean {
-  return new RegExp(`(^|[^a-z])${word}($|[^a-z])`).test(text);
-}
-
 const has =
   (...parts: string[]) =>
   (text: string) =>
     parts.some((part) => text.includes(part));
-const word =
-  (...words: string[]) =>
-  (text: string) =>
-    words.some((w) => hasWord(text, w));
+/** Each word with no letter right before or after it: "ps" in "PS5", not in "Apps". */
+const word = (...words: string[]) => {
+  const patterns = words.map((w) => new RegExp(`(^|[^a-z])${w}($|[^a-z])`));
+  return (text: string) => patterns.some((pattern) => pattern.test(text));
+};
 const either =
   (...tests: ((text: string) => boolean)[]) =>
   (text: string) =>
@@ -191,6 +187,12 @@ const STOCK_IMAGES: Readonly<Record<string, IconKeyword>> = {
   '468668ab-2587-4662-9e89-cf66bd70f314': 'pc',
 };
 
+/** The keyword of a stock image GUID; an inherited name such as `constructor` is not one. */
+function stockImage(icon: string): IconKeyword | undefined {
+  const guid = icon.split('/').pop()!.toLowerCase();
+  return Object.hasOwn(STOCK_IMAGES, guid) ? STOCK_IMAGES[guid] : undefined;
+}
+
 /**
  * An activity's icon, found as the Hub finds it for the remotes (payload/source/rf_proto.h,
  * `rf_activity_icon_type`): from its stored icon, else its name, else its type, else a TV.
@@ -202,7 +204,7 @@ export function activityIconPaths(activity: {
 }): readonly string[] {
   const icon = activity.icon ?? '';
   const keyword =
-    STOCK_IMAGES[icon.split('/').pop()!.toLowerCase()] ??
+    stockImage(icon) ??
     iconKeyword(icon) ??
     iconKeyword(activity.name) ??
     iconKeyword(activity.type ?? '') ??

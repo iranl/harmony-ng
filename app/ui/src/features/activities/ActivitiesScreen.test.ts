@@ -85,6 +85,7 @@ function renderScreen(options: Options = {}) {
   const hub = {
     activityState: options.running ?? null,
     configChanged: null,
+    configRevisions: {},
     staleFiles: [],
     markFresh: vi.fn(),
   };

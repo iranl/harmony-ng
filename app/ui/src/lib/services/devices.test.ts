@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import type { HubHttpClient } from './http';
-import { commandOf, deviceTransports, getInventory, sendDeviceCommand } from './devices';
+import {
+  commandOf,
+  deviceTransports,
+  firstOfEachId,
+  getInventory,
+  powerCommands,
+  sendDeviceCommand,
+} from './devices';
 import type { Device } from './types';
 
 const device = (fields: Partial<Device>): Device => ({
@@ -71,6 +78,40 @@ describe('sendDeviceCommand', () => {
   });
 });
 
+describe('firstOfEachId', () => {
+  it('keeps the first device of an id, the one the Hub sends to', () => {
+    const first = device({ id: '1', name: 'First' });
+    const other = device({ id: '2' });
+
+    expect(firstOfEachId([first, other, device({ id: '1', name: 'Imported' })])).toEqual([
+      first,
+      other,
+    ]);
+  });
+});
+
+describe('sendDeviceCommand without a transport', () => {
+  it('sends no empty transport or plugin', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '12', { id: 'c_1', name: 'Play', transport: '', plugin: '' });
+    await sendDeviceCommand(client, '12', { name: 'Play', transport: 'ir', plugin: '' });
+
+    expect(http.post).toHaveBeenNthCalledWith(1, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      live: true,
+    });
+    expect(http.post).toHaveBeenNthCalledWith(2, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      transport: 'ir',
+      live: true,
+    });
+  });
+});
+
 describe('commandOf', () => {
   it('reads a bare command name as a command', () => {
     expect(commandOf('Mute')).toEqual({ name: 'Mute' });
@@ -100,5 +141,35 @@ describe('deviceTransports', () => {
     ['a combined device without a list', { type: 'Combined' }, ['ir']],
   ])('gives %s its badge', (_name, fields, expected) => {
     expect(deviceTransports(device(fields))).toEqual(expected);
+  });
+});
+
+describe('powerCommands', () => {
+  const byId = (id: string): Device => inventoryFixture.devices.find((d) => d.id === id)!;
+  const [tv, player, projector, lamp] = ['2001', '2002', '2003', '2005'].map(byId);
+
+  it('finds discrete power commands', () => {
+    expect(powerCommands(tv)).toEqual({
+      on: tv.commands[0],
+      off: tv.commands[1],
+    });
+  });
+
+  it('finds a toggle, also stored as a bare name', () => {
+    expect(powerCommands(player)).toEqual({ toggle: player.commands[1] });
+    expect(powerCommands(projector)).toEqual({ toggle: { name: 'PowerToggle' } });
+  });
+
+  it('reads the names the Hub treats as power, case ignored, and no others', () => {
+    const device = { ...lamp, commands: ['Power On', 'poweron', 'POWEROFF', 'Power'] };
+    expect(powerCommands(device)).toEqual({
+      on: { name: 'poweron' },
+      off: { name: 'POWEROFF' },
+      toggle: { name: 'Power' },
+    });
+  });
+
+  it('has none for a device without power commands', () => {
+    expect(powerCommands(lamp)).toEqual({});
   });
 });

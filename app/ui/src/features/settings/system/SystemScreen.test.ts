@@ -110,7 +110,10 @@ describe('SystemScreen', () => {
     const http = fakeHub();
     render(SystemScreen, {
       http: http,
-      hub: { activityState: { activity: activitiesFixture.activities[0].id } as never },
+      hub: {
+        activityState: { activity: activitiesFixture.activities[0].id } as never,
+        connection: 'connected',
+      },
     });
     const status = await screen.findByRole('list', { name: 'Status' });
     await waitFor(() => expect(within(status).getByText('1 d 4 h')).toBeInTheDocument());
@@ -138,7 +141,7 @@ describe('SystemScreen', () => {
       http: fakeHub({
         '/api/disk-space': { ...disk, cache_shared: true },
       }),
-      hub: { activityState: null },
+      hub: { activityState: null, connection: 'connected' },
     });
     const storage = await screen.findByRole('list', { name: 'Storage' });
     await waitFor(() => expect(within(storage).getByText('Data')).toBeInTheDocument());
@@ -147,7 +150,7 @@ describe('SystemScreen', () => {
 
   it('says when the Hub does not answer, and reads again on Refresh', async () => {
     const http = fakeHub({ '/api/system-info': new HubError('network', 'down') });
-    render(SystemScreen, { http: http, hub: { activityState: null } });
+    render(SystemScreen, { http: http, hub: { activityState: null, connection: 'connected' } });
     expect(
       await screen.findByText('The Hub did not answer: refresh to try again.'),
     ).toBeInTheDocument();
@@ -181,6 +184,49 @@ describe('ServicesSection', () => {
     expect(within(rf).getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
   });
 
+  it('reads a service again until it runs, for a few seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const http = fakeHub();
+    let reads = 0;
+    const get = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (path: string) => {
+      const answer = await get(path);
+      // Bluetooth takes a few seconds to start: the first two reads after the switch say so.
+      if (path === '/api/services' && (answer as HubServices).bt_enabled && (reads += 1) <= 2) {
+        return { ...(answer as HubServices), bt_running: false };
+      }
+      return answer;
+    });
+    render(ServicesSection, { http, retryMs: 1000 });
+    const bt = (await screen.findByText('Bluetooth')).closest('li')!;
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
+        name: 'Turn on',
+      }),
+    );
+    await waitFor(() => expect(within(bt).getByText('On, not running')).toBeInTheDocument());
+    await vi.advanceTimersByTimeAsync(2000);
+    await waitFor(() => expect(within(bt).getByText('Running')).toBeInTheDocument());
+  });
+
+  it('reads a refused service once, without waiting for it to start', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const http = fakeHub();
+    http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));
+    render(ServicesSection, { http, retryMs: 1000 });
+    const bt = (await screen.findByText('Bluetooth')).closest('li')!;
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
+        name: 'Turn on',
+      }),
+    );
+    await waitFor(() => expect(within(bt).getByRole('button', { name: 'Turn on' })).toBeEnabled());
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(http.get.mock.calls.filter(([path]) => path === '/api/services')).toHaveLength(2);
+  });
+
   it('turns Bluetooth on, and says why when the Hub refuses', async () => {
     const http = fakeHub();
     http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));
@@ -208,7 +254,7 @@ describe('LogsSection', () => {
   it('reads the chosen source, and again every few seconds only while auto refresh is on', async () => {
     const http = fakeHub();
     const { unmount } = render(LogsSection, { http, level: 1, refreshMs: 3000 });
-    const log = screen.getByLabelText('Log text');
+    const log = screen.getByRole('region', { name: 'Log text' });
     await waitFor(() => expect(log).toHaveTextContent('daemon line'));
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'rf');
@@ -234,6 +280,54 @@ describe('LogsSection', () => {
     expect(logGets(http)).toBe(before + 3);
   });
 
+  it('reads on the timer only while the Hub answers and the page is in view', async () => {
+    const http = fakeHub();
+    const { rerender } = render(LogsSection, { http, level: 1, connected: false, refreshMs: 3000 });
+    await waitFor(() => expect(logGets(http)).toBe(1));
+    await userEvent.click(screen.getByRole('switch', { name: 'Refresh every 3 seconds' }));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(logGets(http)).toBe(1);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await rerender({ connected: true });
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(logGets(http)).toBe(1);
+    hidden.mockRestore();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(logGets(http)).toBe(2);
+  });
+
+  it('keeps a reader where they scrolled to, and follows the end otherwise', async () => {
+    const http = fakeHub();
+    render(LogsSection, { http, level: 1 });
+    const log = screen.getByRole('region', { name: 'Log text' });
+    await waitFor(() => expect(log).toHaveTextContent('daemon line'));
+    let top = 0;
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => 1000 },
+      clientHeight: { get: () => 200 },
+      scrollTop: { get: () => top, set: (value: number) => (top = value) },
+    });
+
+    top = 300; // reading higher up
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(logGets(http)).toBe(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(300);
+
+    top = 800; // at the end
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(logGets(http)).toBe(3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(1000);
+
+    top = 300; // reading higher up, then another log: it opens at its end
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'rf');
+    await waitFor(() => expect(log).toHaveTextContent('rf line'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(1000);
+  });
+
   it('keeps the newer source when an older answer comes last', async () => {
     const http = fakeHub();
     let answerDaemon!: (logs: HubLogs) => void;
@@ -242,7 +336,7 @@ describe('LogsSection', () => {
     );
     render(LogsSection, { http, level: 1 });
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'system');
-    const log = screen.getByLabelText('Log text');
+    const log = screen.getByRole('region', { name: 'Log text' });
     await waitFor(() => expect(log).toHaveTextContent('system line'));
     answerDaemon({ ok: true, source: 'daemon', logs: 'stale daemon line' });
     await vi.advanceTimersByTimeAsync(0);
@@ -338,6 +432,51 @@ describe('RevertSection', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Type RESET' }), 'reset');
     await userEvent.click(screen.getByRole('button', { name: 'Revert now' }));
     expect(await screen.findByText('Not supported on this kernel')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('keeps the question open while the Hub receives the revert', async () => {
+    const http = fakeHub();
+    let accept!: (value: unknown) => void;
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (accept = resolve)));
+    render(RevertSection, { http, available: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Type RESET' }), 'RESET');
+    await userEvent.click(screen.getByRole('button', { name: 'Revert now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alertdialog', { name: 'Type RESET to revert' })).toBeInTheDocument();
+
+    accept({ ok: true });
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Reverting to the stock firmware' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the progress only once the Hub accepted, and announces a lost answer', async () => {
+    const http = fakeHub();
+    let fail!: (error: unknown) => void;
+    http.post.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    render(RevertSection, { http, available: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Type RESET' }), 'RESET');
+    await userEvent.click(screen.getByRole('button', { name: 'Revert now' }));
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Reverting to the stock firmware' }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Revert now' })).toBeDisabled();
+
+    fail(new HubError('network', 'The Hub did not answer'));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe(
+        'The Hub did not revert to the stock firmware: The Hub did not answer',
+      ),
+    );
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

@@ -68,7 +68,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
-  const store = { configChanged: null, staleFiles: [], markFresh: vi.fn() };
+  const store = { configChanged: null, configRevisions: {}, staleFiles: [], markFresh: vi.fn() };
   const { rerender } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {

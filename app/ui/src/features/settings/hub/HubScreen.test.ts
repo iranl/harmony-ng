@@ -90,6 +90,17 @@ describe('HubScreen', () => {
     await waitFor(() => expect(name).toBeEnabled());
   });
 
+  it('opens unchanged on a Hub that stores the default source by its address', async () => {
+    const { http } = fakeHub({
+      ...hubSettingsFixture,
+      update_repo: hubSettingsFixture.update_repo_default,
+    });
+    renderScreen(http);
+    expect(await screen.findByRole('textbox', { name: 'Address' })).toHaveValue('');
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
+  });
+
   it('keeps the input when the Hub refuses, with its message', async () => {
     const { http } = fakeHub();
     http.post.mockRejectedValueOnce(

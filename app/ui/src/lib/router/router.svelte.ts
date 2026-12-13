@@ -8,6 +8,7 @@ import {
   routes,
   type AppRoute,
   type Redirect,
+  type RouteLoader,
   type ScreenProps,
 } from './routes';
 
@@ -25,6 +26,8 @@ export interface NavigationEvent {
   readonly kind: NavigationKind;
   /** Window scroll to restore; `null` means leave the scroll position alone (first load). */
   readonly scroll: number | null;
+  /** The screen stays as it is (a tab of it was picked): no focus move, no scroll. */
+  readonly keepFocus?: boolean;
 }
 
 export interface RouterOptions {
@@ -58,7 +61,7 @@ function historyStateBase(): Record<string, unknown> {
 /**
  * A small hash router. The URL is the source of truth (`#/devices/tv-1`), so a deep route
  * survives a reload and the browser's own Back button works. Route components load on demand
- * and are cached once imported.
+ * and are cached once imported, by loader: routes that load one screen share it.
  *
  * The history entry carries an index, which tells the in-app back button whether it can go
  * back to the previous page or must fall back to the route's parent (a deep link opened in a
@@ -83,7 +86,7 @@ export class Router {
   private readonly routeTable: readonly AppRoute[];
   private readonly redirectTable: readonly Redirect[];
   private readonly notFound: AppRoute;
-  private readonly cache: Record<string, RouteComponent> = {};
+  private readonly cache = new WeakMap<RouteLoader, RouteComponent>();
   private readonly scrollByIndex: Record<number, number> = {};
   private loadToken = 0;
   private targetPath: string | null = null;
@@ -136,10 +139,14 @@ export class Router {
   }
 
   /**
-   * Navigates to a path, pushing a history entry unless `replace` is set. While a form has
-   * unsaved changes it asks first and resolves at once; "Discard" navigates then.
+   * Navigates to a path, pushing a history entry unless `replace` is set. `keepFocus` leaves the
+   * focus and the scroll where they are, for a screen that shows another tab of itself. While a
+   * form has unsaved changes it asks first and resolves at once; "Discard" navigates then.
    */
-  async navigate(to: string, options: { readonly replace?: boolean } = {}): Promise<void> {
+  async navigate(
+    to: string,
+    options: { readonly replace?: boolean; readonly keepFocus?: boolean } = {},
+  ): Promise<void> {
     const path = normalizePath(to);
     if (path !== this.path && this.mustAsk()) {
       this.pendingLeave = () => void this.navigate(to, options);
@@ -150,7 +157,7 @@ export class Router {
       this.saveScroll();
     }
     this.pushHistory(path, replace ? this.currentIndex : this.currentIndex + 1, replace);
-    await this.open(path, replace ? 'replace' : 'push');
+    await this.open(path, replace ? 'replace' : 'push', options.keepFocus);
   }
 
   /**
@@ -201,14 +208,14 @@ export class Router {
   /** Re-runs the current route without its cached component, for the error retry button. */
   async retry(): Promise<void> {
     if (this.route !== null) {
-      delete this.cache[this.route.name];
+      this.cache.delete(this.route.load);
     }
     this.component = null;
     await this.open(this.path, 'replace');
   }
 
   /** Loads a path. Public so tests and the shell can restore a route without a click. */
-  async open(rawPath: string, kind: NavigationKind = 'push'): Promise<void> {
+  async open(rawPath: string, kind: NavigationKind = 'push', keepFocus = false): Promise<void> {
     const path = normalizePath(rawPath);
     this.targetPath = path;
     const token = (this.loadToken += 1);
@@ -232,6 +239,7 @@ export class Router {
           : kind === 'initial'
             ? null
             : 0,
+      ...(keepFocus && { keepFocus }),
     };
 
     if (resolution.kind === 'not-found') {
@@ -268,7 +276,7 @@ export class Router {
     token: number,
     readyStatus: 'ready' | 'not-found',
   ): Promise<void> {
-    const cached = this.cache[route.name];
+    const cached = this.cache.get(route.load);
     if (cached !== undefined) {
       this.component = cached;
       this.status = readyStatus;
@@ -286,7 +294,7 @@ export class Router {
       // A screen that declares no props ignores `params`, so both kinds render as a screen that
       // takes them.
       const screen = module.default as RouteComponent;
-      this.cache[route.name] = screen;
+      this.cache.set(route.load, screen);
       this.component = screen;
       this.status = readyStatus;
     } catch (error) {

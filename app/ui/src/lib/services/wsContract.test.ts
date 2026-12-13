@@ -18,13 +18,6 @@ const fields = {
   ir_capture: 'irCapture',
   ir_received: 'irReceived',
 } as const satisfies Record<string, keyof HubStore>;
-/**
- * Recorded events the app does not consume yet. Each is still replayed and must leave the store
- * as it was; any other event without a field above fails the test.
- * - `device_state`: docs/API.md 13.5 (entries that changed, or `{"device", "removed": true}`).
- */
-const notConsumed: readonly string[] = ['device_state'];
-
 let store: HubStore | undefined;
 afterEach(() => {
   store?.dispose();
@@ -47,18 +40,16 @@ describe('recorded hub_daemon contract', () => {
       expect(store.snapshot).toEqual(JSON.parse(snapshotRaw));
       expect(store.rfStatus?.slots[0].gestures).toBe(false);
       expect(store.mqttStatus).not.toHaveProperty('v2');
+      expect(Object.values(store.deviceStates)).toEqual(JSON.parse(snapshotRaw).device_state);
       for (const line of raw.trim().split('\n')) {
         const frame: unknown = JSON.parse(line);
-        if (isRecord(frame) && typeof frame.type === 'string' && notConsumed.includes(frame.type)) {
-          const s = store;
-          const view = () => ({
-            snapshot: s.snapshot,
-            lastSeq: s.lastSeq,
-            ...Object.fromEntries(Object.values(fields).map((f) => [f, s[f]])),
-          });
-          const before: unknown = JSON.parse(JSON.stringify(view()));
+        // docs/API.md 10.13f: the changed entries, each whole, replace the device's state.
+        if (isRecord(frame) && frame.type === 'device_state' && Array.isArray(frame.devices)) {
           socket.message(line);
-          expect(view()).toEqual(before);
+          for (const entry of frame.devices as { device: string; removed?: true }[]) {
+            expect(store.deviceStates[entry.device]).toEqual(entry.removed ? undefined : entry);
+          }
+          expect(store.lastSeq).toBe(frame.seq);
           continue;
         }
         if (!isRecord(frame) || typeof frame.type !== 'string' || !(frame.type in fields)) {

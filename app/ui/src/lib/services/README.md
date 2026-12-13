@@ -17,7 +17,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `wsPolling.ts` — REST transition polling used only while a transition runs without a socket.
 - `hub.svelte.ts` — Svelte 5 runes store with the connection state of `docs/UI_DESIGN.md`
   section 9, the latest snapshot plus each pushed event, and `resyncCount` / `staleFiles` so a
-  screen knows to refetch over REST after a reconnect. `getHub()` creates the app's instance on
+  screen knows to refetch over REST after a reconnect. `deviceStates` holds the device state of
+  docs/API.md 13 by device id, from the snapshot and the `device_state` event. `getHub()` creates the app's instance on
   first call.
 - `config-changes.svelte.ts` — `followConfigChanges()` for a screen that edits config files
   (docs/UI_INVENTORY.md 19.04): a `config_changed` naming one of them, or one of them in
@@ -50,10 +51,14 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommandClass()` (how a
+  held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
+  (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
   (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
-  Home Assistant) from its `type`.
+  Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
+  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
