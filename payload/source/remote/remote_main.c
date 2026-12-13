@@ -885,6 +885,7 @@ int main(int argc, char **argv) {
 
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
+        theme_schedule_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         }

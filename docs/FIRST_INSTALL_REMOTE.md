@@ -265,6 +265,8 @@ HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
 ```
 
+On a host without kmod, `HOST_DEPMOD=/path/to/depmod` names the `depmod` of the kernel build (default `/sbin/depmod`).
+
 The root file system's SSH server (dropbear) takes **Ed25519 keys only** (no RSA or ECDSA). Root's
 `authorized_keys` on the remote (`/home/root/.ssh/authorized_keys`) must hold an Ed25519 key before
 the install: `install_remote_kernel6.py` checks this and stops, with what to do, when there is none.
