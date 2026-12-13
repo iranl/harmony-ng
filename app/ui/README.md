@@ -55,7 +55,9 @@ change makes the bundle grow, the report says why before it is merged.
 ## Offline rule
 
 Nothing is loaded from the internet to draw a screen: no CDN, no web font, no external icon
-service. Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
+service. Icons are Phosphor's SVG paths, bundled with the screens that use them
+(`src/lib/icons`), and the build writes the bundled packages' licences to `dist/licenses.txt`.
+Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
 internet (code database search, plugin marketplace) says so and fetches only when used.
 
 The `Content-Security-Policy` meta tag in `index.html` restricts code, styles and images to the
