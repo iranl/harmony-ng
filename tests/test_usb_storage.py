@@ -91,6 +91,109 @@ class UsbStorageScript(unittest.TestCase):
         self.assertEqual(self.run_it("disable").returncode, 0)
         self.assertEqual(list((self.root / "cache/kernel6").iterdir()), [])
 
+    def host_mode_stubs(self, ready_s=None):
+        """Host mode in the sandbox. Time is what the script sleeps; rmmod of the controller starts
+        the stick again from zero, which is ready (findfs) after ready_s seconds in host mode."""
+        r = self.root
+        role = r / "sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role"
+        role.parent.mkdir(parents=True)
+        role.write_text("host\n")
+        (r / "sys/bus/usb/devices").mkdir(parents=True)
+        (r / "tmp").mkdir()
+        for d in ("mnt/data/upper", "mnt/data/work", "mnt/cache"):
+            (r / d).mkdir(parents=True)
+        text = self.script.read_text()
+        for path in ("/sys/bus/", "/mnt", "/tmp/harmony_"):
+            text = text.replace(path, f"{r}{path}")
+        self.script.write_text(text)
+        (r / "up").write_text("0")
+        ready = 10 ** 6 if ready_s is None else ready_s
+        for cmd, body in (("modprobe", ""), ("mount", ""), ("kill", ""),
+                          ("rmmod", f'echo 0 > "{r}/up"'),
+                          ("sleep", f'echo $(($(cat "{r}/up") + $1)) > "{r}/up"'),
+                          ("findfs", f'[ "$(cat "{r}/up")" -ge {ready} ] && echo /dev/sda1')):
+            p = r / "stub" / cmd
+            p.write_text(f'#!/bin/sh\necho "{cmd} $*" >> "{r}/calls.log"\n{body}\n')
+            p.chmod(0o755)
+
+    def usb_device(self, name, cls):
+        d = self.root / "sys/bus/usb/devices" / name
+        d.mkdir()
+        (d / "bInterfaceClass").write_text(cls + "\n")
+
+    def calls(self):
+        return (self.root / "calls.log").read_text().splitlines()
+
+    def test_boot_stick_ready(self):
+        self.host_mode_stubs(ready_s=3)
+        res = self.run_it("boot", "1234-abcd")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("rmmod ci_hdrc_usb2", self.calls())
+        self.assertIn(f"mount -t ext4 -o noatime /dev/sda1 {self.root}/mnt", self.calls())
+
+    def test_boot_looks_again_before_the_reset(self):
+        """A stick that is there at the end of the 6 s is not reset"""
+        self.host_mode_stubs(ready_s=6)
+        self.assertEqual(self.run_it("boot", "1234-abcd").returncode, 0)
+        self.assertNotIn("rmmod ci_hdrc_usb2", self.calls())
+
+    def test_boot_reset_gives_the_full_time(self):
+        """No stick seen after 6 s: the controller starts again, and the stick has 20 s once more"""
+        self.host_mode_stubs(ready_s=18)
+        self.usb_device("1-0:1.0", "09")
+        res = self.run_it("boot", "1234-abcd")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = self.calls()
+        self.assertEqual(calls.count("rmmod ci_hdrc_usb2"), 1)
+        i = calls.index("rmmod ci_hdrc_usb2")
+        self.assertEqual(calls[i + 1:i + 4], ["rmmod phy_ath79_usb", "sleep 2", "modprobe phy-ath79-usb"])
+
+    def test_boot_slow_stick_is_not_reset(self):
+        """A stick the kernel saw (storage interface, no disk yet; or a disk) keeps its 20 s"""
+        for seen in ("interface", "disk"):
+            with self.subTest(seen):
+                self.tearDown()
+                self.setUp()
+                self.host_mode_stubs(ready_s=18)
+                if seen == "disk":
+                    (self.root / "sys/block/sda").mkdir()
+                    (self.root / "sys/block/sda/size").write_text("2048\n")
+                else:
+                    self.usb_device("1-1:1.0", "08")
+                res = self.run_it("boot", "1234-abcd")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertNotIn("rmmod ci_hdrc_usb2", self.calls())
+
+    def test_boot_no_stick(self):
+        self.host_mode_stubs()
+        res = self.run_it("boot", "1234-abcd")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("no stick with file system 1234-abcd", res.stderr)
+        self.assertEqual(self.calls().count("rmmod ci_hdrc_usb2"), 1)
+
+    def test_scan(self):
+        """The controller starts again only with nothing on the port: the Hub's network may run
+        over a USB adapter"""
+        for case, reset in (("nothing", True), ("hub", True), ("ethernet", False), ("wifi", False), ("stick", False)):
+            with self.subTest(case):
+                self.tearDown()
+                self.setUp()
+                self.host_mode_stubs()
+                if case == "hub":
+                    self.usb_device("1-1:1.0", "09")
+                elif case == "ethernet":
+                    self.usb_device("1-1:1.0", "09")
+                    self.usb_device("1-1.2:1.0", "ff")
+                elif case == "wifi":
+                    (self.root / "tmp/harmony_wifi_adapter").write_text("mt76x2u\n")
+                elif case == "stick":
+                    (self.root / "sys/block/sda").mkdir()
+                    (self.root / "sys/block/sda/size").write_text("2048\n")
+                res = self.run_it("scan")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual("rmmod ci_hdrc_usb2" in self.calls(), reset)
+                self.assertEqual(res.stdout, "/dev/sda 1024\n" if case == "stick" else "")
+
 
 FAKE = """#!/bin/sh
 case "$1" in
