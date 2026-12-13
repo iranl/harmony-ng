@@ -14,6 +14,7 @@
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
 #include "net_action.h"
@@ -1075,6 +1076,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
+        int wait_ms = 0; /* "wait": true or ms, wait for plugin reply datagram (roadmap 1.4) */
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1114,6 +1116,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
 
             live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "live"));
+
+            cJSON *jwait = cJSON_GetObjectItemCaseSensitive(req_j, "wait");
+            if (cJSON_IsTrue(jwait)) wait_ms = 2000;
+            else if (jwait && cJSON_IsNumber(jwait) && jwait->valueint > 0) {
+                wait_ms = jwait->valueint > 10000 ? 10000 : jwait->valueint;
+            }
 
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
@@ -1194,22 +1202,54 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
 
+        int http_code = 200;
+        int resp_ok = (rc == 0);
         cJSON *resp = cJSON_CreateObject();
-        cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
-                                                          rc == -6 ? "The device has no command of that name" :
-                                                          rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
-                                                          rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
-                                                          rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
-                                                          rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
-                                                          rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
-                                                          "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
+
+        if (rc == 0 && wait_ms > 0) {
+            char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+            hw_plugin_last_req_id(req_id, sizeof(req_id));
+            if (req_id[0]) {
+                int plug_ok = 0;
+                char plug_reason[PLUGIN_IPC_REASON_MAX] = {0};
+                int wrc = plugin_ipc_wait_reply(req_id, wait_ms, &plug_ok, plug_reason, sizeof(plug_reason));
+                cJSON *jrep = cJSON_CreateObject();
+                cJSON_AddStringToObject(jrep, "id", req_id);
+                if (wrc == 0) {
+                    cJSON_AddBoolToObject(jrep, "ok", plug_ok);
+                    if (plug_reason[0]) cJSON_AddStringToObject(jrep, "reason", plug_reason);
+                    if (!plug_ok) {
+                        resp_ok = 0;
+                        http_code = 502;
+                        cJSON_AddStringToObject(resp, "error", plug_reason[0] ? plug_reason : "plugin refused command");
+                    }
+                } else {
+                    cJSON_AddBoolToObject(jrep, "ok", 0);
+                    cJSON_AddBoolToObject(jrep, "timeout", 1);
+                    resp_ok = 0;
+                    http_code = 504;
+                    cJSON_AddStringToObject(resp, "error", "plugin reply timed out");
+                }
+                cJSON_AddItemToObject(resp, "reply", jrep);
+            }
+        } else if (rc != 0) {
+            http_code = rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
                         (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
-                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500, resp);
+                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500;
+            cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+                                                              rc == -6 ? "The device has no command of that name" :
+                                                              rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
+                                                              rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
+                                                              rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
+                                                              rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
+                                                              rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
+                                                              "IR transmit failed");
+        }
+        cJSON_AddBoolToObject(resp, "ok", resp_ok);
+        send_cjson_resp(client_fd, http_code, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

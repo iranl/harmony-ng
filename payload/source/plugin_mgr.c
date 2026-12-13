@@ -8,6 +8,7 @@
 #include "sha256.h"
 #include "harmony_version.h"
 #include "ota_source.h"
+#include "ota_verify.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -672,15 +673,16 @@ static int do_start(const char *plugin_id) {
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
     if (access(exe, X_OK) != 0) return -1;
 
-    char e_id[96], e_sock[160], e_data[288];
+    char e_id[96], e_sock[160], e_hub_sock[160], e_data[288];
     snprintf(e_id, sizeof(e_id), "HARMONY_PLUGIN_ID=%s", plugin_id);
     snprintf(e_sock, sizeof(e_sock), "HARMONY_SOCKET=%s", sock_path);
+    snprintf(e_hub_sock, sizeof(e_hub_sock), "HARMONY_HUB_SOCKET=%s/hub.sock", HARMONY_PLUGINS_RUN_DIR);
     snprintf(e_data, sizeof(e_data), "HARMONY_PLUGIN_DATA=%s", data_dir);
     snapshot_env();
     if (!s_env_path || !s_env_ldpath) return -1;
     size_t n_env = 0;
     while (s_base_env && s_base_env[n_env]) n_env++;
-    char **envp = calloc(n_env + 6, sizeof(char *));
+    char **envp = calloc(n_env + 7, sizeof(char *));
     if (!envp) return -1;
     size_t k = 0;
     for (size_t i = 0; i < n_env; i++) envp[k++] = s_base_env[i];
@@ -688,6 +690,7 @@ static int do_start(const char *plugin_id) {
     envp[k++] = s_env_ldpath;
     envp[k++] = e_id;
     envp[k++] = e_sock;
+    envp[k++] = e_hub_sock;
     envp[k++] = e_data;
     envp[k] = NULL;
     char *argv[] = { exe, sock_path, NULL };
@@ -2059,6 +2062,26 @@ static cJSON *read_catalog_cache(const char *cache_path) {
     return c_root;
 }
 
+int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const char *sig_bytes, size_t sig_len) {
+    if (!repo_bytes || repo_len == 0 || !sig_bytes || sig_len == 0) return 0;
+    unsigned char sig[OTA_SIG_BYTES];
+    if (sig_len == OTA_SIG_BYTES) {
+        memcpy(sig, sig_bytes, OTA_SIG_BYTES);
+    } else {
+        /* sig_bytes is NUL-terminated when read via read_file_text_alloc, or caller passes text */
+        char sig_buf[256];
+        size_t copy_len = sig_len < sizeof(sig_buf) - 1 ? sig_len : sizeof(sig_buf) - 1;
+        memcpy(sig_buf, sig_bytes, copy_len);
+        sig_buf[copy_len] = '\0';
+        if (!ota_parse_sig_hex(sig_buf, sig)) return 0;
+    }
+    return ota_verify_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
+}
+
+static int is_official_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
+}
+
 cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     const char *cache_path = HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json";
     struct stat st;
@@ -2082,7 +2105,31 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
             size_t rlen = 0;
             char *rtxt = read_file_text_alloc(tmp_repo, FETCH_SMALL_MAX_BYTES, &rlen);
             if (rtxt) {
-                cJSON *rjson = cJSON_Parse(rtxt);
+                int official = is_official_repo_url(repo_url->valuestring);
+                int verified = 0;
+                int sig_ok = !official;
+                if (official) {
+                    char sig_url[600], tmp_sig[128];
+                    snprintf(sig_url, sizeof(sig_url), "%s.sig", repo_url->valuestring);
+                    tmp_name(tmp_sig, sizeof(tmp_sig), HARMONY_PLUGINS_RUN_DIR "/repo_sig", ".sig");
+                    if (fetch_url(sig_url, tmp_sig, 512, FETCH_SMALL_MAX_MS) == 0 &&
+                        access(tmp_sig, R_OK) == 0) {
+                        size_t slen = 0;
+                        char *stxt = read_file_text_alloc(tmp_sig, 512, &slen);
+                        if (stxt) {
+                            if (plugin_mgr_verify_repo_sig(rtxt, rlen, stxt, slen)) {
+                                sig_ok = 1;
+                                verified = 1;
+                            }
+                            free(stxt);
+                        }
+                    }
+                    unlink(tmp_sig);
+                    if (!sig_ok) {
+                        printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
+                    }
+                }
+                cJSON *rjson = sig_ok ? cJSON_Parse(rtxt) : NULL;
                 free(rtxt);
                 if (rjson) {
                     cJSON *plugs = cJSON_GetObjectItemCaseSensitive(rjson, "plugins");
@@ -2095,6 +2142,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             /* the repository it was read from, never one the entry names */
                             cJSON_DeleteItemFromObjectCaseSensitive(e, "repository");
                             cJSON_AddStringToObject(e, "repository", repo_url->valuestring);
+                            cJSON_DeleteItemFromObjectCaseSensitive(e, "verified");
+                            cJSON_AddBoolToObject(e, "verified", verified);
                             apply_next_release(e);
                             cJSON_AddItemToArray(catalog, e);
                         }

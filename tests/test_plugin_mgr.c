@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
+#include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"
 
@@ -990,6 +991,34 @@ int main(void) {
         assert(plugin_mgr_uninstall("ha") == 0 && access(ROOT "/plugins/ha", F_OK) != 0);
     }
     printf("[+] The reserved id ha: refused at install (archive, dev), never started when already there.\n");
+
+    /* 22. Official repository.json Ed25519 signature verification (roadmap 1.3) */
+    {
+        unsigned char pk[32] = { OTA_EXTRA_PUBKEY };
+        unsigned char sk[64];
+        for (int i = 0; i < 32; i++) sk[i] = (unsigned char)(i + 1);
+        memcpy(sk + 32, pk, 32);
+
+        const char *repo = "{\"repo_name\":\"Official\",\"plugins\":[]}";
+        size_t rlen = strlen(repo);
+        unsigned char sm[256];
+        unsigned long long smlen = 0;
+        crypto_sign(sm, &smlen, (const unsigned char *)repo, rlen, sk);
+
+        char sig_hex[130];
+        for (int i = 0; i < 64; i++) snprintf(sig_hex + 2 * i, 3, "%02x", sm[i]);
+        sig_hex[128] = '\n';
+        sig_hex[129] = '\0';
+
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, sig_hex, strlen(sig_hex)) == 1);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, (const char *)sm, 64) == 1);
+
+        const char *tampered = "{\"repo_name\":\"Evil\",\"plugins\":[]}";
+        assert(plugin_mgr_verify_repo_sig(tampered, strlen(tampered), sig_hex, strlen(sig_hex)) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, "deadbeef", 8) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, NULL, 0) == 0);
+    }
+    printf("[+] Official repository.json Ed25519 signature verification passed.\n");
 
     sh("rm -rf " SRC " /tmp/test_mock_plug.tar.gz /tmp/test_dev_src /tmp/test_plug_env /tmp/test_plug_child");
 

@@ -43,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -117,7 +117,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
-    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
+    `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -4792,8 +4794,8 @@ and the key map format (the fixed `value` of a step or binding).
 **Status: implemented.** Two capabilities (`GET /api/status`, the snapshot's
 `hub.capabilities`) say how much of it a Hub has: `device_state` when the state can be read
 (13.5) and the measured sources work (13.2, 13.3), `device_state_reports` when reports of the
-`ha` source are accepted as well (13.4). One part still waits: reports of the `plugin` source wait
-for the plugin protocol's state datagram (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
+`ha` source are accepted as well (13.4), and `plugin_state` when plugins report over
+`HARMONY_HUB_SOCKET` (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
 holds the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
@@ -4962,8 +4964,7 @@ Ways in, all with the same object:
 - MQTT `<base>/device_state/report` (the broker is trusted as admin, 8.1; no reply). A report
   that comes with the retain flag is ignored, here and as the `device_state` action on `<base>/cmd`: the broker replays it at every subscribe, and after a
   Hub restart it would show an old state as fresh (rules 3 and 5);
-- for `plugin`, the plugin's state datagram once the plugin protocol has one (roadmap 1.5); until
-  then a `plugin` source stays `unknown`.
+- for `plugin`, the plugin's state datagram sent to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`, roadmap 1.5).
 
 A report must fit the way it travels: a WebSocket frame of at most 4095 bytes (a longer one
 closes the connection, section 10), or 65535 bytes on a connection that upgraded with an admin

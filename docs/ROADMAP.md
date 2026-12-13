@@ -109,9 +109,9 @@ the marketplace and run in an activity with power on, input and navigation.
 |---|---|---|---|---|
 | 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
-| 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | in progress (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; signed `repository.json` open) |
-| 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | open |
-| 1.5 | Optional state datagram: a plugin reports power, input and availability of its device | P1 | S | open |
+| 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | in progress (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; Hub-side Ed25519 `repository.json.sig` verification implemented; signing in `harmony-ng-plugins` workflow open) |
+| 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (`HARMONY_HUB_SOCKET`, `plugin_ipc.c`, `wait` on `/api/ir-send`, capability `plugin_reply`) |
+| 1.5 | Optional state datagram: a plugin reports power, input and availability of its device | P1 | S | done (`HARMONY_HUB_SOCKET` -> `device_state_report`, per-plugin reporter tracking, capability `plugin_state`) |
 | 1.6 | Android TV plugin on the Android TV Remote protocol: pairing code, discrete power, every key, app launch, power state | P1 | L | done (`android-tv` in `iranl/harmony-ng-plugins`) |
 | 1.7 | Wake-on-LAN as a command any plugin device can use for power on | P1 | S | done (`wol` in `iranl/harmony-ng-plugins`) |
 | 1.8 | Plugin for devices with a simple HTTP or TCP API described in the manifest (no code needed) | P2 | M | done (HTTP(S) and TCP devices #252; Combined devices and templates in 1.11) |

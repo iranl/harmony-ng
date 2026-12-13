@@ -213,6 +213,7 @@ The plugin directory (`/data/harmony/plugins/<id>`) is replaced on every install
 
 - `HARMONY_PLUGIN_ID`: The unique plugin ID (e.g. `roku-ecp`).
 - `HARMONY_SOCKET`: The absolute path for the UNIX domain datagram socket (`/tmp/plugins/<id>.sock`).
+- `HARMONY_HUB_SOCKET`: The absolute path for the Hub's inbound UNIX domain datagram socket (`/tmp/plugins/hub.sock`), used for optional command reply datagrams and device state datagrams.
 - `HARMONY_PLUGIN_DATA`: A directory for state that must survive updates (`/data/harmony/plugin-data/<id>`, created before the start). An install keeps a plugin's disabled state.
 - `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets. `/cache/bin/busybox --list` prints them. Not every BusyBox applet is there: to save flash the Hub's build leaves out, among others, `rev`, `tsort`, `dos2unix`, `unix2dos`, `base32`, `uuencode`, `uudecode`, `crc32`, `sha3sum`, `xz`, `bzip2`, `diff` and `patch`.
 
@@ -226,6 +227,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 
 ```json
 {
+  "id": "42",
   "plugin_id": "roku-ecp",
   "device_id": "1",
   "device_name": "Living Room Roku",
@@ -245,6 +247,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 
 | Key | Type | Description |
 | :--- | :--- | :--- |
+| `id` | `string` | Optional unique request ID for this command datagram. A plugin that supports reply datagrams echoes this `id` back to `HARMONY_HUB_SOCKET`. Legacy plugins ignore it. |
 | `plugin_id` | `string` | Target plugin ID receiving the command. |
 | `device_id` | `string` | Hub internal device ID. |
 | `device_name` | `string` | User-defined display name of the device. |
@@ -257,6 +260,48 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 
 #### Delivery
 `hub_daemon` sends with `MSG_DONTWAIT` and never waits for a plugin: when the plugin's socket queue is full (a plugin stuck on a slow or unreachable device), the datagram is dropped and logged as `Plugin '<id>' busy (queue full)`. A plugin must keep its receive loop short and must not block on network I/O for long.
+
+#### Optional Reply Datagram (to `HARMONY_HUB_SOCKET`)
+A plugin may confirm or refuse a command by sending an `AF_UNIX` `SOCK_DGRAM` JSON datagram to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`):
+
+```json
+{
+  "id": "42",
+  "ok": true,
+  "reason": ""
+}
+```
+
+| Key | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `string` | **Required.** The `id` from the command datagram being acknowledged. |
+| `ok` | `boolean` | **Required.** `true` if the device accepted the command, `false` if refused or failed. |
+| `reason` | `string` | Optional human-readable error/refusal reason (max 127 bytes, control characters stripped). |
+
+#### Optional Device State Datagram (to `HARMONY_HUB_SOCKET`)
+A plugin whose device has `"stateSource": "plugin"` may report device state (`available`, `power`, `input`, and display fields) to `HARMONY_HUB_SOCKET` using the exact `device_state` report format documented in `docs/API.md` section 13.4:
+
+```json
+{
+  "reporter": "roku-ecp",
+  "session": 1764769912000,
+  "seq": 17,
+  "states": [
+    {
+      "device": "1",
+      "available": true,
+      "power": "on",
+      "input": "HDMI 2",
+      "volume": 0.35,
+      "muted": false,
+      "playing": "playing",
+      "app": "Netflix"
+    }
+  ]
+}
+```
+
+Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`.
 
 #### KeyCode Overrides
 For custom keybindings, commands can specify a direct keycode override in the format:
@@ -518,7 +563,7 @@ an older one than the installed plugin.
 
 - A plugin runs as root. Installing one runs its code as root, so the install, pull and repository routes need authentication to be on and the admin role.
 - **What the authentication gate does not stop**: while authentication is off, any client on the LAN can turn it on with an account of its own (`POST /api/system-action`, action `auth`), sign in and install a plugin. The gate makes that visible (the owner is locked out of the Hub afterwards), it does not prevent it. Turn authentication on yourself before the Hub is on a network you do not control. Real protection against an untrusted LAN needs signed catalogs and archives (roadmap task 1.3).
-- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. It does not prove the archive is the published one: `repository.json`, which carries the checksums, comes over the same channel (`http://` is accepted, and an `https://` certificate is only as good as the CAs in the bundle). Someone who can change the traffic between the Hub and the repository can replace both. Signing `repository.json` in the release workflow and verifying it on the Hub (as firmware updates are verified) is planned (roadmap task 1.3); until then, add only repositories you trust, on a network you trust.
+- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `iranl/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`), rejecting tampered or unsigned official catalogs. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
 
 ---
 
