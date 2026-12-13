@@ -134,6 +134,17 @@ describe('HubUpdate', () => {
     expect(second.snackbar.show).not.toHaveBeenCalled();
   });
 
+  it('shows the step and the restart of an update it adopts from the first read', async () => {
+    const installing = setup([running('[2] Writing the system')]);
+    await installing.update.read();
+    expect(installing.update.step).toBe('Writing the system');
+
+    const restarting = setup([{ ...running(), update_state: 'restarting' }]);
+    await restarting.update.read();
+    expect(restarting.update.following).toBe(true);
+    expect(restarting.update.restarted).toBe(true);
+  });
+
   it('says why the Hub refused to start, in the user’s words', async () => {
     const { http, snackbar, update } = setup();
     http.post.mockRejectedValueOnce(

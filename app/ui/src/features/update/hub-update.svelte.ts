@@ -182,18 +182,20 @@ export class HubUpdate {
     }
   }
 
-  private startFollow(from: string): void {
+  private startFollow(from: string): Follow {
     this.follow = { from, startedAt: this.now(), restartedAt: null, idleSince: null };
     this.following = true;
     this.restarted = false;
     this.step = '';
+    return this.follow;
   }
 
   private advance(status: HubUpdateStatus): void {
-    const follow = this.follow;
+    let follow = this.follow;
     if (!follow) {
-      if (status.updating) this.startFollow(plainVersion(status.current_version));
-      return;
+      // Started elsewhere or before the page loaded: this answer already says how far it is.
+      if (!status.updating) return;
+      follow = this.startFollow(plainVersion(status.current_version));
     }
     // A Hub from before `update_state` only says whether it updates.
     const state = status.update_state ?? (status.updating ? 'running' : 'idle');
