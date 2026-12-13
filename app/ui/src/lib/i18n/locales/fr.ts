@@ -360,6 +360,7 @@ const fr: Catalog = {
     done: 'Le Hub fonctionne en version {version}.',
     reload: 'Recharger l’application',
     unchanged: 'La mise à jour est terminée, mais le Hub fonctionne toujours en version {version}.',
+    repair_failed: 'Le système n’est toujours pas écrit : installez la mise à jour de nouveau.',
     failed: 'La mise à jour a échoué : {error}',
     timed_out: 'Le Hub n’a pas terminé la mise à jour : vérifiez-le, puis redémarrez-le si besoin.',
     no_restart: 'Le Hub n’a pas lancé la mise à jour.',
@@ -474,6 +475,7 @@ const fr: Catalog = {
     running_title: 'Retour au firmware d’origine',
     running_message:
       'Le Hub redémarre sur le firmware Logitech et cette application ne répond plus. Reconfigurez-le avec l’application Logitech.',
+    failed: 'Le Hub n’est pas revenu au firmware d’origine : {error}',
   },
   discovery: {
     title: 'Découverte',

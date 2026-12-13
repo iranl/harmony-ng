@@ -131,6 +131,17 @@ describe('UpdateSection', () => {
     expect(hub.http.post).toHaveBeenCalledWith('/api/update-channel', { channel: 'pr', pr: 317 });
   });
 
+  it('leaves the build picker for the Hub’s channel without asking the Hub again', async () => {
+    const hub = setup({}, [build(317)]);
+    await renderSection(hub);
+    await userEvent.click(channel('Development build'));
+    await screen.findByRole('radio', { name: /^pull request #317/ });
+    await userEvent.click(channel('Stable'));
+    expect(channel('Stable')).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Follow this build' })).toBeNull();
+    expect(hub.http.post).not.toHaveBeenCalled();
+  });
+
   it('says why the build list could not be read', async () => {
     const hub = setup();
     hub.http.get.mockImplementation(async (path: string) => {

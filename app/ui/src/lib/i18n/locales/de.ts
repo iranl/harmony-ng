@@ -362,6 +362,8 @@ const de: Catalog = {
     done: 'Der Hub läuft mit Version {version}.',
     reload: 'App neu laden',
     unchanged: 'Das Update ist beendet, aber der Hub läuft weiter mit Version {version}.',
+    repair_failed:
+      'Das System ist immer noch nicht geschrieben: Installieren Sie das Update erneut.',
     failed: 'Das Update ist fehlgeschlagen: {error}',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
@@ -478,6 +480,7 @@ const de: Catalog = {
     running_title: 'Rückkehr zur Originalfirmware',
     running_message:
       'Der Hub startet mit der Logitech-Firmware neu und diese App antwortet nicht mehr. Richten Sie ihn mit der Logitech-App neu ein.',
+    failed: 'Der Hub ist nicht zur Originalfirmware zurückgekehrt: {error}',
   },
   discovery: {
     title: 'Erkennung',

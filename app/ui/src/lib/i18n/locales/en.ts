@@ -364,6 +364,7 @@ const en = {
     done: 'The Hub runs version {version}.',
     reload: 'Reload the app',
     unchanged: 'The update ended, but the Hub still runs version {version}.',
+    repair_failed: 'The system is still not written: install the update again.',
     failed: 'The update failed: {error}',
     timed_out: 'The Hub has not finished the update: check it, then restart it if needed.',
     no_restart: 'The Hub did not start the update.',
@@ -475,6 +476,7 @@ const en = {
     running_title: 'Reverting to the stock firmware',
     running_message:
       'The Hub restarts on Logitech’s firmware and this app stops answering. Set it up again with the Logitech app.',
+    failed: 'The Hub did not revert to the stock firmware: {error}',
   },
   discovery: {
     title: 'Discovery',
