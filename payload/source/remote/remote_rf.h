@@ -15,6 +15,7 @@ void rf_wake_for_key(void);
 int rf_send_frame(rf_frame_t *frame);
 extern bool g_rf_mute_acks;
 void rf_send_button_event(uint16_t key_code, int value);
+void remote_rf_note_key_ack(uint8_t seq);
 bool rf_kernel_has_time64(const char *release);
 extern const char *g_rf_libc_dir;
 uint8_t rf_rootfs_libc_id(void);
@@ -47,6 +48,7 @@ void rf_send_help_answer(const char *dev_id, bool on);
 void rf_send_sleep_request(const char *act_id, uint16_t minutes);
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label);
 void rf_send_favorite_button_press(const char *act_id, uint8_t btn_idx, const char *label);
+void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const char *label, bool is_fav, uint8_t action_flag);
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps, int max_steps, uint32_t *out_total_ms);
 
 #ifdef __cplusplus

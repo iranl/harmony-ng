@@ -444,6 +444,72 @@ export interface HttpHeader {
   value: string;
 }
 
+export type CommandClass = 'auto' | 'repeatable' | 'fire_once';
+
+export interface MacroStep {
+  type: 'command' | 'delay';
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  hold?: number;
+  delay?: number;
+}
+
+export interface RemoteBindingAction {
+  type?: string;
+  action?: string;
+  deviceId?: string;
+  targetDevice?: string;
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  activityId?: string;
+  targetActivity?: string;
+  minutes?: number;
+  layer?: string;
+  on?: { deviceId?: string; command?: string };
+  off?: { deviceId?: string; command?: string };
+  script?: string;
+}
+
+export interface RemoteKeyBinding extends RemoteBindingAction {
+  confirm?: boolean;
+  label?: string;
+  longPress?: RemoteBindingAction;
+  doublePress?: RemoteBindingAction;
+  longPressMs?: number;
+  doublePressMs?: number;
+}
+
+export interface RemoteSlotMap {
+  remote?: unknown;
+  activities: Record<
+    string,
+    Record<string, unknown> & {
+      screen_buttons?: RemoteKeyBinding[];
+      favorites?: RemoteKeyBinding[];
+    }
+  >;
+  devices?: Record<string, Record<string, RemoteKeyBinding>>;
+  layers?: Record<string, Record<string, RemoteKeyBinding>>;
+  [key: string]: unknown;
+}
+
+export interface RemoteSlotConfig {
+  keyAckEnabled?: boolean;
+  key_ack?: number;
+  longPressMs?: number;
+  long_press_ms?: number;
+  doublePressMs?: number;
+  double_press_ms?: number;
+  no_screen?: number;
+  noScreen?: boolean;
+  model?: string;
+  [key: string]: unknown;
+}
+
 /**
  * One device command (docs/API.md 3.1 and 3.4). Infrared commands carry `port` and `repeats`;
  * HTTP/TCP commands carry the `http*`/`tcp*` fields instead; plugin commands may carry an
@@ -457,6 +523,9 @@ export interface DeviceCommand {
   port?: number;
   repeats?: number;
   transport?: string;
+  plugin?: string;
+  commandClass?: CommandClass;
+  macroSteps?: MacroStep[];
   isMacro?: boolean;
   httpMethod?: string;
   httpPath?: string;

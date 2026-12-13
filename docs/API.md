@@ -1331,7 +1331,17 @@ Adds or updates a single command for a device.
     multiple same-named commands, specify `commandId` or `transport` (and `plugin` if two
     plugins share the name), else `409 Conflict` is returned.
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
-    Combined device.
+    Combined device, or `"macro"` for a device command sequence (`macroSteps`).
+  - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
+    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden), `"repeatable"` (repeat while held),
+    or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
+    removes any explicit override.
+  - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
+    referencing commands of the same device (including across any transport on a Combined device)
+    or delays:
+    - Command step: `{"type": "command", "command": "...", "commandId": "...", "transport": "...", "plugin": "...", "hold": 1500}` (`hold` optional, `0..10000` ms).
+    - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
+    - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`.
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
@@ -2723,10 +2733,13 @@ every setting each time.
     `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
-  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
-    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
-    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
-    back with its settings backup, and the Hub keeps them here.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
+    `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
+    frame ACK + 1 retry for remotes reporting `RF_CAP_KEY_ACK`), `longPressMs` (`long_press_ms`,
+    default `500` ms, `200..2000`), and `doublePressMs` (`double_press_ms`, default `280` ms,
+    `150..800`): `normal`, true, false, `500`, `280` when left out. Only a remote whose software
+    reports `RF_CAP_ACT_UI_OPTS` / `RF_CAP_KEY_ACK` uses the corresponding over-the-air flags;
+    the remote sends its own settings back with its backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2841,8 +2854,13 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
   width; favourites are always a third),
   `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
-  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
-  setting covers only taps on its activity list: a key asks only with its own `confirm`.
+  press within 4 s); a key, gesture, screen button or favourite binding may also carry
+  `longPress` (second action triggered at `longPressMs`, default `500` ms), `doublePress` (third
+  action triggered when pressed twice within `doublePressMs`, default `280` ms), and per-key
+  `longPressMs` / `doublePressMs` overrides. Keys without `longPress` or `doublePress` dispatch with
+  zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
+  remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
+  own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`

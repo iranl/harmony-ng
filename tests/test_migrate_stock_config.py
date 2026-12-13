@@ -126,8 +126,8 @@ MAP_LIST = {"ButtonMaps": [
         # client action, one with a command the device lacks
         gesture("SwipeUp", SOUNDBAR, "VolumeUp"),
         gesture("SwipeDown", SOUNDBAR, "VolumeDown"),
-        gesture("SwipeLeft", None, None, hold=(TV, "SkipBack")),
-        gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Pause")),
+        gesture("SwipeLeft", None, None, hold=(TV, "Return")),
+        gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Home")),
         {"__type": "GestureRemoteButton", "ButtonKey": "SwipeRight", "ButtonState": 4, "ButtonAction": None},
         # cleared on the remote although it still carries a command: the stock pad ignores it too
         {**gesture("SwipeRight", SOUNDBAR, "VolumeUp"), "ButtonState": 4},
@@ -217,23 +217,28 @@ class StockMigrationTest(unittest.TestCase):
                                            "command": "Mute"})
         self.assertEqual(m["Back"]["command"], "Return")
         self.assertEqual(m["Menu"]["command"], "SmartHub")
+        self.assertEqual(m["Menu"]["longPress"], {"type": "command", "action": "device_cmd",
+                                                  "deviceId": "1", "command": "Exit"})
         self.assertNotIn("TelevisionPower", m)
         self.assertTrue(self.warned("stock key 'TelevisionPower' has no hub_rf button name"))
         self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute", "1", "-"])
-        self.assertTrue(self.warned("1 long/double presses"))
 
     def test_stock_gestures(self):
         watch_id = self.activities["Watch TV"]["id"]
         m = self.slot1["activities"][watch_id]
-        gestures = {k: (v["deviceId"], v["command"]) for k, v in m.items() if k.startswith("Swipe") or k == "Tap"}
-        # SwipeLeft had only a hold, SwipeRight was cleared or a client action: no key
-        bar, player = self.devices["Soundbar"]["id"], self.devices["Player"]["id"]
+        gestures = {k: (v.get("deviceId"), v.get("command")) for k, v in m.items() if k.startswith("Swipe") or k == "Tap"}
+        # SwipeLeft had only a hold (now longPress), SwipeRight was cleared or a client action: no key
+        bar, tv, player = self.devices["Soundbar"]["id"], self.devices["TV"]["id"], self.devices["Player"]["id"]
         self.assertEqual(gestures, {"SwipeUp": (bar, "VolumeUp"), "SwipeDown": (bar, "VolumeDown"),
-                                    "Tap": (player, "Play")})
-        # what hub_rf has no place for is said, not dropped quietly
+                                    "SwipeLeft": (None, None), "Tap": (player, "Play")})
+        self.assertEqual(m["SwipeLeft"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": tv, "command": "Return"})
+        self.assertEqual(m["Tap"]["longPress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": tv, "command": "Mute"})
+        self.assertEqual(m["Tap"]["doublePress"],
+                         {"type": "command", "action": "device_cmd", "deviceId": player, "command": "Home"})
+        # what hub_rf still has no place for is said, not dropped quietly
         warning = next(w for w in self.stats["warnings"] if w.startswith(f"activity {watch_id}: not supported"))
-        self.assertIn("2 gesture holds", warning)
-        self.assertIn("1 gesture double taps", warning)
         self.assertIn("1 non-command gestures", warning)
         self.assertNotIn(" gestures,", warning.replace("non-command gestures", ""))
         # a gesture in a device map: reported, no key

@@ -159,6 +159,16 @@ const subPageRoutes: readonly AppRoute[] = [
     adminOnly: true,
     load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
   },
+  {
+    name: 'remote-buttons',
+    pattern: '/settings/remotes/:slot/buttons',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
+  },
 ];
 
 const galleryRoute: AppRoute = {

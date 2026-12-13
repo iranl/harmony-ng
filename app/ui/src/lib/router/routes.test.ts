@@ -29,6 +29,7 @@ describe('route table', () => {
 
     expect(adminOnly.sort()).toEqual([
       'activity-editor',
+      'remote-buttons',
       'remote-settings',
       'settings-remotes',
       'settings-section',
@@ -51,6 +52,7 @@ describe('route table', () => {
       ['/settings/app', 'settings-app', {}],
       ['/settings/remotes', 'settings-remotes', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
     ] as const;
 
     for (const [path, name, params] of cases) {
