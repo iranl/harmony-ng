@@ -27,7 +27,12 @@ describe('route table', () => {
   it('keeps to admins the pages whose calls the Hub refuses to the user role', () => {
     const adminOnly = routes.filter((route) => route.adminOnly).map((route) => route.name);
 
-    expect(adminOnly.sort()).toEqual(['activity-editor', 'remote-settings', 'settings-section']);
+    expect(adminOnly.sort()).toEqual([
+      'activity-editor',
+      'remote-settings',
+      'settings-remotes',
+      'settings-section',
+    ]);
   });
 
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
@@ -44,6 +49,7 @@ describe('route table', () => {
       ['/settings/network', 'settings-section', { section: 'network' }],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
+      ['/settings/remotes', 'settings-remotes', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
     ] as const;
 

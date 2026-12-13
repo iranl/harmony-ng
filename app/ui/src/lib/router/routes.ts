@@ -130,6 +130,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
+    name: 'settings-remotes',
+    pattern: '/settings/remotes',
+    tab: 'settings',
+    titleKey: 'settings.remotes',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotesScreen.svelte'),
+  },
+  {
     name: 'settings-section',
     pattern: '/settings/:section',
     tab: 'settings',
@@ -145,9 +155,9 @@ const subPageRoutes: readonly AppRoute[] = [
     tab: 'settings',
     titleKey: 'screen.remote_settings',
     subPage: true,
-    parent: '/settings',
+    parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
   },
 ];
 

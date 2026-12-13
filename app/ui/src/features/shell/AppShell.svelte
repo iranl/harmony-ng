@@ -22,12 +22,13 @@
   import SignInCard from '../session/SignInCard.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = Pick<
     HubStore,
-    'connection' | 'configChanged' | 'resyncCount' | 'start' | 'dispose' | 'retry'
+    'connection' | 'configChanged' | 'resyncCount' | 'rfStatus' | 'start' | 'dispose' | 'retry'
   >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
@@ -211,6 +212,7 @@
         onturnedoff={() =>
           shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
       />
+      <RfBanners {hub} canPush={session.role === 'admin'} />
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>

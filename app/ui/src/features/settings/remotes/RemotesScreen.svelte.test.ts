@@ -1,0 +1,282 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../../lib/i18n/index.svelte';
+import { HubError } from '../../../lib/services/http';
+import type { RfHttp } from '../../../lib/services/rf';
+import type {
+  HubServices,
+  HubSnapshot,
+  RfOtaState,
+  RfSlot,
+  RfStatus,
+  RfStatusEvent,
+} from '../../../lib/services/types';
+import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import RemotesScreen from './RemotesScreen.svelte';
+
+const [ultimate, companion] = rfStatusFixture.slots as [RfSlot, RfSlot];
+
+function rf(extra: Partial<RfStatus> = {}, slot1: Partial<RfSlot> = {}): RfStatusEvent {
+  return { ...rfStatusFixture, slots: [{ ...ultimate, ...slot1 }, companion], ...extra };
+}
+
+function ota(state: Partial<RfOtaState>): Partial<RfStatus> {
+  return { ota: { ...(rfStatusFixture.ota as RfOtaState), ...state } };
+}
+
+function setup({
+  status = rf(),
+  services = { ok: true, rf_enabled: true, rf_running: true, bt_enabled: true, bt_running: true },
+  hubVersion = '4.0.1',
+  refuse = null as HubError | null,
+}: {
+  status?: RfStatus;
+  services?: HubServices;
+  hubVersion?: string;
+  refuse?: HubError | null;
+} = {}) {
+  const posts: string[] = [];
+  const bodies: unknown[] = [];
+  const http = {
+    get: vi.fn(async (path: string) => (path === '/api/services' ? services : status)),
+    post: vi.fn(async (path: string, body?: unknown) => {
+      if (refuse) throw refuse;
+      posts.push(path);
+      bodies.push(body);
+      return { ok: true };
+    }),
+  };
+  const hub = $state({
+    rfStatus: null as RfStatusEvent | null,
+    snapshot: { hub: { version: hubVersion } } as HubSnapshot,
+  });
+  const snackbar = { show: vi.fn() };
+  render(RemotesScreen, { http: http as unknown as RfHttp, hub, snackbar, pollMs: 60_000 });
+  return { http, hub, posts, bodies, snackbar };
+}
+
+const slotGroup = (slot: number) => screen.getByRole('list', { name: `Slot ${slot}` });
+
+describe('RemotesScreen', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('shows the receiver and one card per slot, paired or empty', async () => {
+    setup();
+
+    expect(await screen.findByText('Harmony Ultimate')).toBeTruthy();
+    expect(screen.getByText('v1.00')).toBeTruthy();
+    expect(screen.getByText('A1B2C3D4')).toBeTruthy();
+    expect(screen.getByText('Closed')).toBeTruthy();
+
+    const first = within(slotGroup(1));
+    expect(first.getByText('Slot 1 · 87% · In sync')).toBeTruthy();
+    expect(first.getByText('2.4.2')).toBeTruthy();
+    expect(first.getByText('v34 · In sync')).toBeTruthy();
+    expect(first.getByText('87% · 3.98 V')).toBeTruthy();
+    expect(first.getByText(/1,520 frames received · 97% of 412 acknowledged/)).toBeTruthy();
+    expect(first.getByText(/3 of 640 key presses lost/)).toBeTruthy();
+    expect(first.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '#/settings/remotes/1',
+    );
+
+    // A Companion sends keys only: no firmware, battery or settings.
+    const second = within(slotGroup(2));
+    expect(second.getByText('Harmony Companion')).toBeTruthy();
+    expect(second.queryByText('Firmware')).toBeNull();
+    expect(second.queryByRole('link', { name: 'Settings' })).toBeNull();
+
+    for (const slot of [3, 4, 5, 6]) {
+      expect(
+        within(slotGroup(slot)).getByRole('button', { name: `Pair a remote to slot ${slot}` }),
+      ).toBeTruthy();
+    }
+  });
+
+  it('shows a remote that waits for its settings as out of sync', async () => {
+    setup({ status: rf({ hub_config_version: 35 }, { in_sync: false }) });
+
+    const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
+    expect(await first.findByText('v34 / v35 · Update pending')).toBeTruthy();
+  });
+
+  it('pairs into the chosen slot and cancels the pairing window', async () => {
+    const { hub, posts, snackbar } = setup();
+    await screen.findByText('Harmony Ultimate');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pair a remote to slot 4' }));
+    expect(posts).toEqual(['/api/rf/pair?slot=4']);
+    expect(snackbar.show).toHaveBeenCalledWith('Pairing open for slot 4.');
+
+    hub.rfStatus = rf({ pairing_active: true });
+    expect(
+      await screen.findByText('Open for 30 seconds: the next remote joins slot 4'),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel pairing' }));
+    expect(posts).toEqual(['/api/rf/pair?slot=4', '/api/rf/stop-pair']);
+  });
+
+  it('wakes, puts to sleep and pulls the settings of a remote from its menu', async () => {
+    const { posts } = setup();
+    await screen.findByText('Harmony Ultimate');
+    const menu = () => within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' });
+
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Wake' }));
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sleep' }));
+    await userEvent.click(menu());
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Get its settings' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Get the settings of the remote in slot 1?',
+    });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Get its settings' }));
+
+    expect(posts).toEqual([
+      '/api/rf/wake?slot=1',
+      '/api/rf/sleep?slot=1',
+      '/api/rf/pull-config?slot=1',
+    ]);
+  });
+
+  it('unpairs a remote and every remote only once confirmed', async () => {
+    const { posts } = setup();
+    await screen.findByText('Harmony Ultimate');
+
+    await userEvent.click(within(slotGroup(1)).getByRole('button', { name: 'Actions for slot 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Unpair' }));
+    let dialog = await screen.findByRole('alertdialog', { name: 'Unpair Harmony Ultimate?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(posts).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpair all' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'Unpair every remote?' });
+    expect(
+      within(dialog).getByText('2 remotes stop working with this Hub until they are paired again.'),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpair all' }));
+    expect(posts).toEqual(['/api/rf/unpair?slot=0']);
+  });
+
+  it('starts an offered update, follows it and locks the other RF actions meanwhile', async () => {
+    const { hub, posts } = setup({ status: rf({}, { ota_available: true }) });
+    const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
+
+    await userEvent.click(first.getByRole('button', { name: 'Update' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Update Harmony Ultimate?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Start the update' }));
+    expect(posts).toEqual(['/api/rf/ota-start?slot=1']);
+
+    hub.rfStatus = rf(ota({ slot: 1, status: 3 }), { ota_available: true });
+    expect(await first.findByText('Downloading and checking the update…')).toBeTruthy();
+    expect(first.getByRole('button', { name: 'Update' })).toBeDisabled();
+
+    hub.rfStatus = rf(
+      ota({
+        in_progress: true,
+        slot: 1,
+        status: 1,
+        sent_chunks: 45,
+        total_chunks: 100,
+        sent_bytes: 46080,
+        total_bytes: 102400,
+      }),
+      { ota_available: true },
+    );
+    expect(await first.findByText('Sending the update: 45% (45 of 100 KB)')).toBeTruthy();
+    expect(first.getByRole('progressbar', { name: 'Update of slot 1' })).toHaveAttribute(
+      'aria-valuenow',
+      '45',
+    );
+    expect(screen.getByText('Locked while the remote in slot 1 updates.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pair a remote to slot 3' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Unpair all' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Push settings' })).toBeDisabled();
+
+    // Back to idle without a result: the transfer stopped.
+    hub.rfStatus = rf({}, { ota_available: true });
+    expect(
+      await first.findByText('The update stopped before the end. Update again to resume it.'),
+    ).toBeTruthy();
+    expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
+
+  it('shows why an update failed', async () => {
+    setup({ status: rf(ota({ slot: 1, status: -1, error: 'Chunk 4 ACK timeout (can resume)' })) });
+
+    expect(
+      await screen.findByText('The update failed: Chunk 4 ACK timeout (can resume)'),
+    ).toBeTruthy();
+  });
+
+  it('says a development build may already be on the remote', async () => {
+    setup({
+      status: rf({}, { sw_version: '4.0.0', ota_available: true, ota_sent: null }),
+      hubVersion: '4.0.0.24',
+    });
+
+    expect(
+      await screen.findByText(/RF carries three version fields, so a development build/),
+    ).toBeTruthy();
+  });
+
+  it('sends a remote older than 2.4.0 to USB instead of an update', async () => {
+    setup({ status: rf({}, { sw_version: '2.3.0', needs_usb: true, ota_available: false }) });
+
+    expect(await screen.findByText(/Older than 2.4.0: install one update over USB/)).toBeTruthy();
+    expect(within(slotGroup(1)).queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('turns the RF service on when it is off', async () => {
+    const { posts, bodies } = setup({
+      services: {
+        ok: true,
+        rf_enabled: false,
+        rf_running: false,
+        bt_enabled: true,
+        bt_running: true,
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    expect(posts).toEqual(['/api/services/rf-toggle']);
+    expect(bodies).toEqual([{ enable: true }]);
+  });
+
+  it('reports a failed read only when Refresh asked for it', async () => {
+    const { http, snackbar } = setup();
+    await screen.findByText('Harmony Ultimate');
+    http.get.mockRejectedValue(new HubError('network', 'Cannot reach the Hub'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Push settings' }));
+    await waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/rf/status'));
+    expect(snackbar.show).not.toHaveBeenCalledWith(expect.stringContaining('Cannot reach'), {
+      duration: 8000,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('The action failed: Cannot reach the Hub', {
+        duration: 8000,
+      }),
+    );
+    // The page keeps the last status it had.
+    expect(screen.getByText('Harmony Ultimate')).toBeTruthy();
+  });
+
+  it('shows the Hub refusing an action', async () => {
+    const refuse = new HubError('http', 'RF OTA in progress', { status: 409 });
+    const { snackbar } = setup({ refuse });
+    await screen.findByText('Harmony Ultimate');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Push settings' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith('The action failed: RF OTA in progress', {
+        duration: 8000,
+      }),
+    );
+  });
+});

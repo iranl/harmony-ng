@@ -1,0 +1,422 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Button from '../../../lib/components/Button.svelte';
+  import Dialog from '../../../lib/components/Dialog.svelte';
+  import EmptyState from '../../../lib/components/EmptyState.svelte';
+  import ListGroup from '../../../lib/components/ListGroup.svelte';
+  import ListRow from '../../../lib/components/ListRow.svelte';
+  import RadioGroup, { type RadioOption } from '../../../lib/components/RadioGroup.svelte';
+  import SectionLabel from '../../../lib/components/SectionLabel.svelte';
+  import Sheet from '../../../lib/components/Sheet.svelte';
+  import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+  import Stepper from '../../../lib/components/Stepper.svelte';
+  import SwitchRow from '../../../lib/components/SwitchRow.svelte';
+  import { LOCALES, t, type MessageKey } from '../../../lib/i18n/index.svelte';
+  import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../../lib/router/routes';
+  import { appHubHttp } from '../../../lib/services/app-hub';
+  import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
+  import { getRemoteConfig, saveRemoteConfig, type RfHttp } from '../../../lib/services/rf';
+  import type { RfRemoteConfig } from '../../../lib/services/types';
+  import {
+    changedSettings,
+    FONT_SIZES,
+    HOME_LAYOUTS,
+    readRemoteSettings,
+    REMOTE_LANGUAGES,
+    REMOTE_THEMES,
+    remoteConfigBody,
+    SCREEN_TIMEOUTS,
+    type ButtonBacklight,
+    type RemoteSettings,
+    type TouchSensitivity,
+  } from './remote-config';
+  import { RF_SLOT_COUNT, rfActionsLocked } from './rf-model';
+
+  /**
+   * The settings of the touchscreen remote in one slot (docs/UI_DESIGN.md 7.6 and 10.2, Settings
+   * page): read from the Hub, saved with the Save bar, which stores them and pushes them over RF.
+   */
+  interface Props extends ScreenProps {
+    http?: RfHttp;
+    hub?: Pick<HubStore, 'rfStatus'>;
+    snackbar?: Pick<SnackbarService, 'show'>;
+  }
+
+  let { params, http = appHubHttp, hub = getHub(), snackbar = appSnackbar() }: Props = $props();
+
+  const slot = $derived(Number(params['slot']));
+  const validSlot = $derived(Number.isInteger(slot) && slot >= 1 && slot <= RF_SLOT_COUNT);
+  const remote = $derived(hub.rfStatus?.slots.find((candidate) => candidate.slot === slot));
+
+  let config = $state<RfRemoteConfig | null>(null);
+  let stored = $state<RemoteSettings | null>(null);
+  let edited = $state<RemoteSettings | null>(null);
+  let screenless = $state(false);
+  let loadFailed = $state(false);
+  let saving = $state(false);
+  /** The two questions before headless mode: 1, then 2. */
+  let headlessStep = $state(0);
+  type ChoiceName =
+    | 'language'
+    | 'timeout'
+    | 'btnBacklight'
+    | 'nightStart'
+    | 'nightEnd'
+    | 'theme'
+    | 'layout'
+    | 'fontSize'
+    | 'touchSensitivity';
+  let choosing = $state<ChoiceName | null>(null);
+
+  const dirty = $derived(
+    stored !== null && edited !== null && changedSettings(stored, edited).length > 0,
+  );
+  const locked = $derived(rfActionsLocked(hub.rfStatus));
+  guardUnsavedChanges(() => dirty);
+
+  async function load(): Promise<void> {
+    loadFailed = false;
+    try {
+      const answer = await getRemoteConfig(http, slot);
+      // A Companion or Smart Control slot answers with its capabilities instead.
+      screenless = answer['has_screen'] === false;
+      config = answer;
+      stored = readRemoteSettings(answer);
+      edited = { ...stored };
+    } catch {
+      loadFailed = true;
+    }
+  }
+
+  async function save(): Promise<void> {
+    if (!config || !stored || !edited) return;
+    saving = true;
+    try {
+      await saveRemoteConfig(http, slot, remoteConfigBody(config, stored, edited, slot));
+      // The Hub is the source of truth: show what it stored.
+      await load();
+      snackbar.show(t('remote_settings.saved'));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      snackbar.show(t('remote_settings.save_failed', { error: message }), { duration: 8000 });
+    } finally {
+      saving = false;
+    }
+  }
+
+  function setHeadless(on: boolean): void {
+    if (!on || !edited) return;
+    // Off until both questions are answered.
+    edited.noScreen = false;
+    headlessStep = 1;
+  }
+
+  function setPhysicalNav(on: boolean): void {
+    if (on && edited) edited.layout = 'list';
+  }
+
+  const BACKLIGHT: Record<ButtonBacklight, MessageKey> = {
+    0: 'remote_settings.backlight_off',
+    1: 'remote_settings.backlight_awake',
+    2: 'remote_settings.backlight_night',
+  };
+  const SENSITIVITY: Record<TouchSensitivity, MessageKey> = {
+    1: 'remote_settings.sensitivity_low',
+    2: 'remote_settings.sensitivity_normal',
+    3: 'remote_settings.sensitivity_high',
+  };
+  const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+  const labelled = <T extends string | number>(
+    values: readonly T[],
+    label: (value: T) => string,
+  ): RadioOption[] => values.map((value) => ({ value, label: label(value) }));
+  const hour = (value: number) => `${String(value).padStart(2, '0')}:00`;
+
+  const choices = $derived.by((): Record<ChoiceName, { title: string; options: RadioOption[] }> => {
+    // A timeout another client stored stays one of the choices.
+    const timeouts = [...new Set([...SCREEN_TIMEOUTS, edited?.timeout ?? 10])].sort(
+      (a, b) => a - b,
+    );
+    const language = (code: string) => LOCALES.find((locale) => locale.code === code)?.name ?? code;
+    return {
+      language: {
+        title: t('remote_settings.language'),
+        options: labelled(REMOTE_LANGUAGES, language),
+      },
+      timeout: {
+        title: t('remote_settings.timeout'),
+        options: labelled(timeouts, (count) => t('remote_settings.seconds', { count })),
+      },
+      btnBacklight: {
+        title: t('remote_settings.backlight'),
+        options: labelled([0, 1, 2] as const, (value) => t(BACKLIGHT[value])),
+      },
+      nightStart: { title: t('remote_settings.night_start'), options: labelled(HOURS, hour) },
+      nightEnd: { title: t('remote_settings.night_end'), options: labelled(HOURS, hour) },
+      theme: {
+        title: t('remote_settings.theme'),
+        options: labelled(REMOTE_THEMES, (theme) => t(`remote_settings.theme_${theme}`)),
+      },
+      layout: {
+        title: t('remote_settings.layout'),
+        options: labelled(HOME_LAYOUTS, (layout) => t(`remote_settings.layout_${layout}`)),
+      },
+      fontSize: {
+        title: t('remote_settings.font_size'),
+        options: labelled(FONT_SIZES, (size) => t(`remote_settings.font_${size}`)),
+      },
+      touchSensitivity: {
+        title: t('remote_settings.sensitivity'),
+        options: labelled([1, 2, 3] as const, (value) => t(SENSITIVITY[value])),
+      },
+    };
+  });
+
+  const choiceLabel = (name: ChoiceName) =>
+    choices[name].options.find((option) => option.value === edited?.[name])?.label ?? '';
+
+  function choose(value: string | number): void {
+    // The value is one of the options built above for this setting.
+    if (edited && choosing) edited[choosing] = value as never;
+    choosing = null;
+  }
+
+  onMount(() => {
+    if (validSlot) void load();
+  });
+</script>
+
+{#snippet choice(name: ChoiceName, disabled = false, subtitle?: string)}
+  <ListRow
+    title={choices[name].title}
+    value={choiceLabel(name)}
+    {subtitle}
+    {disabled}
+    chevron
+    onclick={() => (choosing = name)}
+  />
+{/snippet}
+
+{#if !validSlot}
+  <EmptyState message={t('remote_settings.no_remote', { slot: params['slot'] ?? '' })} />
+{:else if loadFailed}
+  <EmptyState message={t('remote_settings.load_failed')}>
+    {#snippet action()}
+      <Button onclick={() => void load()}>{t('actions.retry')}</Button>
+    {/snippet}
+  </EmptyState>
+{:else if screenless}
+  <EmptyState message={t('remote_settings.no_settings')} />
+{:else if edited}
+  <p class="intro">
+    {[remote?.model_name, t('rf.slot', { slot })].filter(Boolean).join(' · ')}
+  </p>
+
+  <section class="group">
+    <SectionLabel label={t('remote_settings.activities')} id="rs-activities" />
+    <ListGroup labelledby="rs-activities">
+      {@render choice('language')}
+      <li>
+        <SwitchRow
+          label={t('remote_settings.confirm_activity')}
+          description={t('remote_settings.confirm_activity_detail')}
+          bind:checked={edited.confirmActivity}
+        />
+      </li>
+      <li>
+        <SwitchRow
+          label={t('remote_settings.numpad')}
+          description={t('remote_settings.numpad_detail')}
+          bind:checked={edited.numpadEnabled}
+        />
+      </li>
+      <li>
+        <SwitchRow
+          label={t('remote_settings.headless')}
+          description={t('remote_settings.headless_detail')}
+          bind:checked={edited.noScreen}
+          onchange={setHeadless}
+        />
+      </li>
+    </ListGroup>
+  </section>
+
+  <section class="group">
+    <SectionLabel label={t('remote_settings.display')} id="rs-display" />
+    <ListGroup labelledby="rs-display">
+      <li class="field">
+        <Stepper
+          label={t('remote_settings.brightness')}
+          decrementLabel={t('remote_settings.brightness_less')}
+          incrementLabel={t('remote_settings.brightness_more')}
+          min={1}
+          max={5}
+          bind:value={edited.brightness}
+        />
+      </li>
+      {@render choice('timeout')}
+      {@render choice('btnBacklight')}
+      {@render choice('nightStart')}
+      {@render choice('nightEnd')}
+      {@render choice('theme')}
+      {@render choice(
+        'layout',
+        edited.physicalNavEnabled,
+        edited.physicalNavEnabled ? t('remote_settings.layout_locked') : undefined,
+      )}
+      {@render choice('fontSize')}
+    </ListGroup>
+  </section>
+
+  <section class="group">
+    <SectionLabel label={t('remote_settings.touch')} id="rs-touch" />
+    <ListGroup labelledby="rs-touch">
+      <li>
+        <SwitchRow
+          label={t('remote_settings.touchscreen')}
+          description={t('remote_settings.touchscreen_detail')}
+          bind:checked={edited.touchEnabled}
+        />
+      </li>
+      <li>
+        <SwitchRow
+          label={t('remote_settings.cap_buttons')}
+          description={t('remote_settings.cap_buttons_detail')}
+          bind:checked={edited.capButtonsEnabled}
+        />
+      </li>
+      {@render choice('touchSensitivity')}
+      <li>
+        <SwitchRow
+          label={t('remote_settings.physical_nav')}
+          description={t('remote_settings.physical_nav_detail')}
+          bind:checked={edited.physicalNavEnabled}
+          onchange={setPhysicalNav}
+        />
+      </li>
+    </ListGroup>
+  </section>
+
+  <section class="group">
+    <SectionLabel label={t('remote_settings.power')} id="rs-power" />
+    <ListGroup labelledby="rs-power">
+      <li>
+        <SwitchRow
+          label={t('remote_settings.gyro')}
+          description={t('remote_settings.gyro_detail')}
+          bind:checked={edited.gyroEnabled}
+        />
+      </li>
+    </ListGroup>
+  </section>
+
+  <section class="group">
+    <SectionLabel label={t('remote_settings.system')} id="rs-system" />
+    <ListGroup labelledby="rs-system">
+      <li>
+        <SwitchRow
+          label={t('remote_settings.debug')}
+          description={t('remote_settings.debug_detail')}
+          bind:checked={edited.debugLogging}
+        />
+      </li>
+    </ListGroup>
+  </section>
+
+  <div class="save-bar">
+    {#if locked}
+      <p>{t('rf.locked', { slot: hub.rfStatus?.ota?.slot ?? '' })}</p>
+    {/if}
+    <Button disabled={!dirty || locked} loading={saving} onclick={() => void save()}>
+      {t('remote_settings.save')}
+    </Button>
+  </div>
+{/if}
+
+{#if choosing}
+  <Sheet
+    open
+    title={choices[choosing].title}
+    closeLabel={t('actions.close')}
+    onclose={() => (choosing = null)}
+  >
+    <RadioGroup
+      label={choices[choosing].title}
+      options={choices[choosing].options}
+      value={edited?.[choosing]}
+      onchange={choose}
+    />
+  </Sheet>
+{/if}
+
+<Dialog
+  open={headlessStep === 1}
+  destructive
+  title={t('remote_settings.headless_title')}
+  message={t('remote_settings.headless_message')}
+  confirmLabel={t('remote_settings.headless_continue')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => (headlessStep = 2)}
+  oncancel={() => (headlessStep = 0)}
+/>
+<Dialog
+  open={headlessStep === 2}
+  destructive
+  title={t('remote_settings.headless_confirm_title')}
+  message={t('remote_settings.headless_confirm_message')}
+  confirmLabel={t('remote_settings.headless_confirm')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => {
+    headlessStep = 0;
+    if (edited) edited.noScreen = true;
+  }}
+  oncancel={() => (headlessStep = 0)}
+/>
+
+<style>
+  .intro {
+    margin: 0 0 var(--space-2);
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
+  .group + .group {
+    margin-top: var(--space-5);
+  }
+
+  /* A control in a list group, with the hairline a list row has above it. */
+  li {
+    list-style: none;
+  }
+
+  li:not(:first-child) {
+    border-top: 1px solid var(--divider);
+  }
+
+  .field {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  /* The Save bar of docs/UI_DESIGN.md 10.2, kept in view at the bottom of the page. */
+  .save-bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+    padding: var(--space-3) 0;
+    background: var(--canvas);
+  }
+
+  .save-bar p {
+    flex: 1;
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+</style>

@@ -39,6 +39,9 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
+  push and pull, a remote's stored settings and the RF firmware update. The status itself also
+  comes pushed as `rf_status` in `hub.svelte.ts`.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

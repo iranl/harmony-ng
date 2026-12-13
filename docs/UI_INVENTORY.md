@@ -113,8 +113,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.2.02 | Transition card: name, step N of M, progress bar while an activity starts or stops | `#bannerTransitionCard` | 🟡 "Switching activity" with Cancel, no step count or bar | 7.2 | ☐ |
 | 2.2.03 | Hub update overlay: blocks the UI while the Hub installs an update and restarts | `#hubUpdatingOverlay`, `showUpdatingOverlay` | ❌ | 9, 10.2 | ☐ |
 | 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version | `#hubUpdateBanner`, `checkBanners` | ❌ | 9 | ☐ |
-| 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☐ |
-| 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☐ |
+| 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #TBD |
+| 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☑ #TBD |
 | 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☐ |
 | 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☐ |
 | 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☐ |
@@ -327,14 +327,14 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 11.1.01 | RF service off: warning with "Enable RF service" | `#rfDisabledBanner` | ❌ | 7.6 Remotes | ☐ |
-| 11.1.02 | Receiver: firmware, Hub RF address, pairing state | `refreshRfStatus` | 🟡 pairing state only | 7.6 Remotes | ☐ |
-| 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☐ |
-| 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☐ |
-| 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☐ |
-| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress | 7.6 Remotes | ☐ |
-| 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☐ |
-| 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☐ |
+| 11.1.01 | RF service off: warning with "Enable RF service" | `#rfDisabledBanner` | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.1.02 | Receiver: firmware, Hub RF address, pairing state | `refreshRfStatus` | 🟡 pairing state only | 7.6 Remotes | ☑ #TBD |
+| 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☑ #TBD |
+| 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☑ #TBD |
+| 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☑ #TBD |
+| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress | 7.6 Remotes | ☑ #TBD |
+| 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☑ #TBD |
 
 ### 11.2 Remote settings (per slot)
 
@@ -342,18 +342,18 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 | ID | Function | `frontend/` | Target | New app |
 |---|---|---|---|---|
-| 11.2.01 | Remote language | ❌ | 7.6 Remotes | ☐ |
-| 11.2.02 | Confirm activity switch | ❌ | 7.6 Remotes | ☐ |
-| 11.2.03 | Headless mode (no screen), with two confirmations | ❌ | 7.6 Remotes | ☐ |
-| 11.2.04 | Display brightness (1 to 5) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.05 | Screen timeout (10 to 120 s) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.06 | Button backlight (always off, on when awake, night schedule only) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.07 | Night start and end hours | ❌ | 7.6 Remotes | ☐ |
-| 11.2.08 | Home layout (theme, list, grid, carousel) | ✅ | 7.6 Remotes | ☐ |
-| 11.2.09 | Touchscreen on or off, capacitive buttons, touch sensitivity (1 to 3) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.10 | Physical button navigation | ✅ | 7.6 Remotes | ☐ |
-| 11.2.11 | Motion (gyro) wake | ❌ | 7.6 Remotes | ☐ |
-| 11.2.12 | Power debug log | ❌ | 7.6 Remotes | ☐ |
+| 11.2.01 | Remote language | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.02 | Confirm activity switch | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.03 | Headless mode (no screen), with two confirmations | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.04 | Display brightness (1 to 5) | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.05 | Screen timeout (10 to 120 s) | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.06 | Button backlight (always off, on when awake, night schedule only) | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.07 | Night start and end hours | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.08 | Home layout (theme, list, grid, carousel) | ✅ | 7.6 Remotes | ☑ #TBD |
+| 11.2.09 | Touchscreen on or off, capacitive buttons, touch sensitivity (1 to 3) | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.10 | Physical button navigation | ✅ | 7.6 Remotes | ☑ #TBD |
+| 11.2.11 | Motion (gyro) wake | ❌ | 7.6 Remotes | ☑ #TBD |
+| 11.2.12 | Power debug log | ❌ | 7.6 Remotes | ☑ #TBD |
 
 ### 11.3 Button map
 
