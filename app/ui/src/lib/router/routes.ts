@@ -117,7 +117,17 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'settings.users',
     subPage: true,
     parent: '/settings',
-    load: () => import('../../features/settings/UsersScreen.svelte'),
+    load: () => import('../../features/settings/users/UsersScreen.svelte'),
+  },
+  {
+    // Which Hub this app talks to is kept on this device: open to every role.
+    name: 'settings-hubs',
+    pattern: '/settings/hubs',
+    tab: 'settings',
+    titleKey: 'settings.hubs',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
   },
   {
     // The app's own preferences (theme, language), kept on this device: open to every role.

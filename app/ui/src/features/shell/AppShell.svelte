@@ -16,8 +16,10 @@
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import { appHubHttp, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
@@ -38,11 +40,16 @@
     hub = getHub(),
     session = appSession(),
     dryRun = new DryRunState(appHubHttp),
+    hubs = appHubs(),
+    wrapped = !servedByHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
+    hubs?: Pick<HubsStore, 'active'>;
+    /** A wrapped app: no Hub served the page, so the user picks one first. */
+    wrapped?: boolean;
     update?: HubUpdate;
   } = $props();
 
@@ -85,10 +92,12 @@
     unauthorized: null,
   };
 
-  const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
+  const needsHub = $derived(wrapped && hubs.active === null);
+  const connectionBanner = $derived(needsHub ? null : connectionBanners[hub.connection]);
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
-    session.status === 'signed-out' || hub.connection === 'unauthorized',
+    !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -105,7 +114,7 @@
   const compact = $derived(windowSize.current === 'compact');
   const activeTab = $derived(router.route?.tab ?? '');
   const subPage = $derived(router.route?.subPage === true);
-  const showBottomBar = $derived(!(compact && subPage));
+  const showBottomBar = $derived(!needsHub && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -186,7 +195,7 @@
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded}
+  {#if expanded && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -196,7 +205,7 @@
   {/if}
 
   <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
-    {#if subPage && router.route}
+    {#if subPage && router.route && !needsHub}
       <TopBar
         title={t(router.route.titleKey)}
         backLabel={t('actions.back')}
@@ -214,14 +223,16 @@
             : undefined}
         />
       {/if}
-      <DryRunBanner
-        {hub}
-        {dryRun}
-        canTurnOff={session.role === 'admin'}
-        onturnedoff={() =>
-          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
-      />
-      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+      {#if !needsHub}
+        <DryRunBanner
+          {hub}
+          {dryRun}
+          canTurnOff={session.role === 'admin'}
+          onturnedoff={() =>
+            shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
+        />
+        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+      {/if}
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
@@ -253,7 +264,12 @@
 />
 
 {#snippet screen()}
-  {#if signInNeeded}
+  {#if needsHub}
+    <!-- Only the wrapped apps ever show it: the web app does not load it. -->
+    {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
+      <ConnectScreen />
+    {/await}
+  {:else if signInNeeded}
     <SignInCard {session} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->

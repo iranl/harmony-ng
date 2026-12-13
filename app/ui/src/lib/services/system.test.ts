@@ -23,13 +23,18 @@ describe('system requests', () => {
       async () => ({}),
     );
     await getHubStatus(http);
+    await getHubStatus(http, { auth: false, timeoutMs: 1500 });
     await setServiceEnabled(http, 'rf', false);
     await setServiceEnabled(http, 'bt', true);
     await getLogs(http, 'btstack');
     await setLogLevel(http, 3);
     await rebootHub(http);
     await revertToStock(http);
-    expect(http.get.mock.calls).toEqual([['/api/status'], ['/api/logs?source=btstack']]);
+    expect(http.get.mock.calls).toEqual([
+      ['/api/status', {}],
+      ['/api/status', { auth: false, timeoutMs: 1500 }],
+      ['/api/logs?source=btstack'],
+    ]);
     expect(http.post.mock.calls).toEqual([
       ['/api/services/rf-toggle', { enable: false }],
       ['/api/services/bt-toggle', { enable: true }],

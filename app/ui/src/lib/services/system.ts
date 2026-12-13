@@ -1,4 +1,4 @@
-import type { HubHttpClient } from './http';
+import type { HubHttpClient, HubRequestOptions } from './http';
 import type {
   DiskSpace,
   HubLogs,
@@ -17,9 +17,15 @@ export function getSystemInfo(http: SystemHttp): Promise<SystemInfo> {
   return http.get<SystemInfo>('/api/system-info');
 }
 
-/** Uptime and free space at a glance (docs/API.md 1.1). */
-export function getHubStatus(http: Pick<HubHttpClient, 'get'>): Promise<HubStatus> {
-  return http.get<HubStatus>('/api/status');
+/**
+ * Uptime and free space at a glance (docs/API.md 1.1). The scan passes `options` to ask a Hub it
+ * has no token for, with its own timeout and cancel.
+ */
+export function getHubStatus(
+  http: Pick<HubHttpClient, 'get'>,
+  options: Pick<HubRequestOptions, 'signal' | 'timeoutMs' | 'auth'> = {},
+): Promise<HubStatus> {
+  return http.get<HubStatus>('/api/status', options);
 }
 
 export function getDiskSpace(http: SystemHttp): Promise<DiskSpace> {

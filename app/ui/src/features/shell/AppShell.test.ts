@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { hubSettingsFixture } from '../../test/fixtures/settings';
@@ -90,11 +91,16 @@ function renderShell(
     refresh: vi.fn(),
   },
   settingsHttp = fakeSettingsHttp(false),
+  hubs: { wrapped: boolean; hubs: Pick<HubsStore, 'active'> } = {
+    wrapped: false,
+    hubs: { active: null },
+  },
 ) {
   return render(AppShell, {
     hub,
     session,
     dryRun: new DryRunState(settingsHttp as unknown as DryRunHttp),
+    ...hubs,
   });
 }
 
@@ -291,6 +297,33 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(hub.retry).toHaveBeenCalledOnce();
+  });
+
+  it('opens a wrapped app with no Hub chosen on the connect screen alone', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    renderShell(createHub('unreachable'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: null },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Connect to your Hub' })).toBeTruthy();
+    expect(screen.queryByText('Hub unreachable')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the screens of a wrapped app once a Hub is chosen', async () => {
+    renderShell(createHub('connected'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connect to your Hub' })).toBeNull();
   });
 
   it('shows no connection banner while the Hub is connecting', async () => {
