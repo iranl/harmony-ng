@@ -29,7 +29,7 @@
    */
   interface Props {
     http?: HubHttpClient;
-    hub?: Pick<HubStore, 'activityState'>;
+    hub?: Pick<HubStore, 'activityState' | 'connection'>;
   }
 
   let { http = appHubHttp, hub = getHub() }: Props = $props();
@@ -156,7 +156,7 @@
 
 <ServicesSection {http} />
 
-<LogsSection {http} level={info?.log_level ?? null} />
+<LogsSection {http} level={info?.log_level ?? null} connected={hub.connection === 'connected'} />
 
 <RevertSection {http} available={info ? canRevertToStock(info.kernel) : null} />
 

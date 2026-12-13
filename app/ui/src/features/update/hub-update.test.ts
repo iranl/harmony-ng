@@ -103,6 +103,103 @@ describe('HubUpdate', () => {
     );
   });
 
+  it('ends a repair once the new daemon dropped the record of its run', async () => {
+    const { http, snackbar, update, answer } = setup([idle('4.0.0', { kernel_incomplete: true })]);
+    http.post.mockResolvedValueOnce({ ok: true, update_run: 'run-1' });
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    answer({ ...running(), update_run: 'run-1' });
+    await update.read();
+    // The ~1 s `restarting` went by between two reads; the restart left no record of the run.
+    answer(idle('4.0.0'));
+    await update.read();
+    expect(update.following).toBe(false);
+    expect(snackbar.show).toHaveBeenCalledWith('The Hub runs version 4.0.0.', expect.anything());
+  });
+
+  it('says when a repair left the system unfinished again', async () => {
+    const { http, snackbar, update, answer } = setup([idle('4.0.0', { kernel_incomplete: true })]);
+    http.post.mockResolvedValueOnce({ ok: true, update_run: 'run-1' });
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    answer(idle('4.0.0', { kernel_incomplete: true }));
+    await update.read();
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'The system is still not written: install the update again.',
+      expect.anything(),
+    );
+  });
+
+  it('keeps waiting while the Hub still has the record of the run', async () => {
+    const { http, update, answer } = setup([idle('4.0.0')]);
+    http.post.mockResolvedValueOnce({ ok: true, update_run: 'run-1' });
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    answer(idle('4.0.0', { update_run: 'run-1' }));
+    await update.read();
+    expect(update.following).toBe(true);
+    expect(update.restarted).toBe(false);
+  });
+
+  it('takes a pushed state for the restart, and leaves an idle one to the read', () => {
+    const { update } = setup();
+    update.pushed({ type: 'update_state', seq: 1, ts: 1, updating: true, update_state: 'running' });
+    expect(update.following).toBe(true);
+    update.pushed({
+      type: 'update_state',
+      seq: 2,
+      ts: 2,
+      updating: true,
+      update_state: 'restarting',
+    });
+    expect(update.restarted).toBe(true);
+    update.pushed({ type: 'update_state', seq: 3, ts: 3, updating: false, update_state: 'idle' });
+    expect(update.following).toBe(true);
+  });
+
+  it('lets a pushed state overtake a read already under way', async () => {
+    const { http, update } = setup([idle('4.0.0')]);
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    let answer!: (status: HubUpdateStatus) => void;
+    http.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const reading = update.read();
+    update.pushed({
+      type: 'update_state',
+      seq: 1,
+      ts: 1,
+      updating: true,
+      update_state: 'restarting',
+    });
+    answer(running());
+    await reading;
+    expect(update.restarted).toBe(true);
+  });
+
+  it('learns the version from before when the first news of an update was pushed', async () => {
+    const { snackbar, update, answer } = setup();
+    update.pushed({ type: 'update_state', seq: 1, ts: 1, updating: true, update_state: 'running' });
+    answer(running());
+    await update.read();
+    update.pushed({
+      type: 'update_state',
+      seq: 2,
+      ts: 2,
+      updating: true,
+      update_state: 'restarting',
+    });
+    answer(idle('4.0.0'));
+    await update.read();
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'The update ended, but the Hub still runs version 4.0.0.',
+      expect.anything(),
+    );
+  });
+
   it('takes a connection lost during the download for a blip', async () => {
     const { update, answer } = setup([idle('4.0.0')]);
     await update.read();
@@ -186,6 +283,28 @@ describe('HubUpdate', () => {
     restart.advance(5 * 60_000 + 1);
     restart.update.tick();
     expect(restart.update.following).toBe(false);
+  });
+
+  it('waits for the sign-in without counting the time against the restart', async () => {
+    const { snackbar, update, answer, advance } = setup([idle('4.0.0')]);
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    update.connectionLost();
+    advance(4 * 60_000);
+    update.tick();
+    // The Hub answers but asks to sign in: its restart is over, the user takes their time.
+    for (let minute = 0; minute < 10; minute += 1) {
+      advance(60_000);
+      update.tick(true);
+    }
+    advance(30_000);
+    update.tick();
+    expect(update.following).toBe(true);
+
+    answer(idle('4.1.0'));
+    await update.read();
+    expect(snackbar.show).toHaveBeenCalledWith('The Hub runs version 4.1.0.', expect.anything());
   });
 
   it('ends a follow the Hub never started after a minute of idle answers', async () => {

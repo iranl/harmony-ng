@@ -23,6 +23,21 @@ describe('hub form', () => {
     expect(normalizeSource('https://example.com/ota4/', saved.update_repo_default)).toBe('');
   });
 
+  it('takes the source of the v3 releases for the official one, as the Hub does', () => {
+    expect(
+      normalizeSource(
+        'https://raw.githubusercontent.com/iranl/harmony-ng/ota/',
+        saved.update_repo_default,
+      ),
+    ).toBe('');
+  });
+
+  it('opens unchanged on a Hub that stores the default source by its address', () => {
+    const stored = { ...saved, update_repo: saved.update_repo_default };
+    expect(hubForm(stored).update_repo).toBe('');
+    expect(formChanges(hubForm(stored), stored)).toEqual({});
+  });
+
   it('sends only the fields that changed, trimmed as the Hub stores them', () => {
     const form = hubForm(saved);
     expect(formChanges(form, saved)).toEqual({});
