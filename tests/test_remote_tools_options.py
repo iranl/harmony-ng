@@ -17,6 +17,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -187,6 +188,29 @@ class SetupRemoteOptions(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking accept-new", cfg)
         self.assertIn("UserKnownHostsFile", cfg)
         self.assertNotIn("/dev/null", cfg)
+
+    def test_ssh_config_quotes_paths_with_spaces(self):
+        home = self.base / "First Last"
+        ssh_dir = home / ".ssh"
+        ssh_dir.mkdir(parents=True)
+        key = ssh_dir / "harmony_owner_test"
+        key.write_text("private\n")
+        (ssh_dir / "harmony_owner_test.pub").write_text("ssh-ed25519 AAAAtest user@test\n")
+        kh = ssh_dir / "harmony_ng_known_hosts"
+        with mock.patch.dict(os.environ, {"HARMONY_KNOWN_HOSTS": str(kh)}), \
+             mock.patch.object(self.mod.pathlib.Path, "home", lambda: home):
+            self.mod.update_ssh_config(key, write=True)
+        cfg_path = ssh_dir / "config"
+        cfg = cfg_path.read_text()
+        self.assertIn(f'IdentityFile "{key.as_posix() if sys.platform == "win32" else str(key)}"', cfg)
+        self.assertIn(f'UserKnownHostsFile "{kh.as_posix() if sys.platform == "win32" else str(kh)}"', cfg)
+        if shutil.which("ssh"):
+            res = subprocess.run(["ssh", "-G", "-F", str(cfg_path), "harmony-remote"],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            parsed = dict(line.split(" ", 1) for line in res.stdout.splitlines() if " " in line)
+            self.assertEqual(pathlib.Path(parsed.get("identityfile", "")), key)
+            self.assertEqual(pathlib.Path(parsed.get("userknownhostsfile", "")), kh)
 
 
 if __name__ == "__main__":
