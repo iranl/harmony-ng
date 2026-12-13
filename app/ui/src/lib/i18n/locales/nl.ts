@@ -94,6 +94,7 @@ const nl: Catalog = {
     remote_later:
       'De afstandsbediening voor dit apparaat is nog niet beschikbaar. Verstuur de opdrachten via Opdrachten.',
     show_commands: 'Opdrachten tonen',
+    edit_command: '{command} bewerken',
   },
   kpkg: {
     title: "Stuurprogramma's",
@@ -148,17 +149,16 @@ const nl: Catalog = {
     sign_out_message: 'Je hebt je wachtwoord nodig om de app op dit apparaat weer te gebruiken.',
   },
   commands: {
-    title: "Opdrachten en macro's",
-    empty: 'Dit apparaat heeft nog geen opgeslagen opdrachten.',
-    not_found: 'Apparaat niet gevonden.',
     new_macro: 'Nieuwe reeks',
     edit_macro: 'Reeks bewerken',
     edit_behavior: 'Vasthoudgedrag bewerken',
-    test: 'Testen',
-    edit: 'Bewerken',
     remove: 'Verwijderen',
+    remove_step: 'Stap verwijderen',
     macro_badge: 'Macro',
-    macro_steps_count: '{count} stappen',
+    macro_steps_count: {
+      one: '{count} stap',
+      other: '{count} stappen',
+    },
     hold_class_label: 'Vasthoudgedrag',
     hold_class_auto: 'Auto (protocolstandaard)',
     hold_class_repeatable: 'Herhaalbaar (herhaal zolang ingedrukt)',
@@ -176,7 +176,6 @@ const nl: Catalog = {
     move_down: 'Omlaag',
     save_and_test: 'Opslaan en testen',
     saved: 'Opdracht opgeslagen.',
-    sent: 'Opdracht verzonden.',
     deleted: 'Opdracht verwijderd.',
     need_name_and_step: 'Voer een naam in en voeg minstens één stap toe.',
     no_base_commands: 'Voeg eerst een opdracht toe aan het apparaat.',

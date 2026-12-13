@@ -8,8 +8,15 @@ import {
   type DeviceTransport,
   type PowerAction,
 } from '../../lib/services/devices';
+import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
+import { isMacro } from '../../lib/services/commands';
 import type { HubStore } from '../../lib/services/hub.svelte';
-import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
+import type {
+  CommandClass,
+  Device,
+  DeviceCommand,
+  DeviceStateEntry,
+} from '../../lib/services/types';
 
 const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
   ir: 'devices.transport_ir',
@@ -28,13 +35,44 @@ export function transportBadge(device: Device): string {
 }
 
 /**
- * Names the transport of a combined device's command, which may share its name with another; a
- * transport the app does not know gets no badge rather than a wrong one.
+ * Names a sequence as such, and the transport of a combined device's command, which may share its
+ * name with another; a transport the app does not know gets no badge rather than a wrong one.
  */
 export function commandBadge(device: Device, command: DeviceCommand): string | undefined {
+  if (isMacro(command)) return t('commands.macro_badge');
   if (device.type !== 'Combined' || typeof command.transport !== 'string') return undefined;
   const transport = combinedTransport(command.transport);
   return transport && t(TRANSPORT_LABELS[transport]);
+}
+
+const HOLD_CLASSES: Readonly<Record<CommandClass, MessageKey>> = {
+  auto: 'commands.hold_class_auto',
+  repeatable: 'commands.hold_class_repeatable',
+  fire_once: 'commands.hold_class_fire_once',
+};
+
+/** How a held key repeats a command (docs/API.md 3.5): `auto` without an override. */
+export function holdClassOf(command: DeviceCommand | null): CommandClass {
+  const value = command?.commandClass;
+  return value !== undefined && Object.hasOwn(HOLD_CLASSES, value) ? value : 'auto';
+}
+
+export function holdClassOptions(): RadioOption[] {
+  return (Object.keys(HOLD_CLASSES) as CommandClass[]).map((value) => ({
+    value,
+    label: t(HOLD_CLASSES[value]),
+  }));
+}
+
+/** Under a command: its steps when it is a sequence, and its hold behaviour when overridden. */
+export function commandDetails(command: DeviceCommand): string[] {
+  const holdClass = holdClassOf(command);
+  return [
+    ...(isMacro(command)
+      ? [t('commands.macro_steps_count', { count: command.macroSteps?.length ?? 0 })]
+      : []),
+    ...(holdClass === 'auto' ? [] : [t(HOLD_CLASSES[holdClass])]),
+  ];
 }
 
 /** A device's commands, each with its place on the device. */

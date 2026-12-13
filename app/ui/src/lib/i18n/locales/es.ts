@@ -94,6 +94,7 @@ const es: Catalog = {
     remote_later:
       'El mando de este dispositivo aún no está disponible. Envíe sus comandos desde Comandos.',
     show_commands: 'Mostrar comandos',
+    edit_command: 'Editar {command}',
   },
   kpkg: {
     title: 'Controladores',
@@ -149,17 +150,16 @@ const es: Catalog = {
     sign_out_message: 'Necesitarás tu contraseña para volver a usar la app en este dispositivo.',
   },
   commands: {
-    title: 'Comandos y macros',
-    empty: 'Este dispositivo aún no tiene comandos guardados.',
-    not_found: 'Dispositivo no encontrado.',
     new_macro: 'Nueva secuencia',
     edit_macro: 'Editar secuencia',
     edit_behavior: 'Editar comportamiento al mantener',
-    test: 'Probar',
-    edit: 'Editar',
     remove: 'Eliminar',
+    remove_step: 'Quitar paso',
     macro_badge: 'Macro',
-    macro_steps_count: '{count} pasos',
+    macro_steps_count: {
+      one: '{count} paso',
+      other: '{count} pasos',
+    },
     hold_class_label: 'Comportamiento al mantener',
     hold_class_auto: 'Auto (predeterminado del protocolo)',
     hold_class_repeatable: 'Repetible (repetir al mantener)',
@@ -176,7 +176,6 @@ const es: Catalog = {
     move_down: 'Bajar',
     save_and_test: 'Guardar y probar',
     saved: 'Comando guardado.',
-    sent: 'Comando enviado.',
     deleted: 'Comando eliminado.',
     need_name_and_step: 'Introduce un nombre y añade al menos un paso.',
     no_base_commands: 'Añade un comando al dispositivo antes de crear una macro.',

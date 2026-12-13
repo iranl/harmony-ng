@@ -94,6 +94,7 @@ const it: Catalog = {
     remote_later:
       'Il telecomando di questo dispositivo non è ancora disponibile. Invia i suoi comandi da Comandi.',
     show_commands: 'Mostra comandi',
+    edit_command: 'Modifica {command}',
   },
   kpkg: {
     title: 'Driver',
@@ -149,17 +150,16 @@ const it: Catalog = {
     sign_out_message: 'Ti servirà la password per usare di nuovo l’app su questo dispositivo.',
   },
   commands: {
-    title: 'Comandi e macro',
-    empty: 'Questo dispositivo non ha ancora comandi salvati.',
-    not_found: 'Dispositivo non trovato.',
     new_macro: 'Nuova sequenza',
     edit_macro: 'Modifica sequenza',
     edit_behavior: 'Modifica pressione prolungata',
-    test: 'Testa',
-    edit: 'Modifica',
     remove: 'Elimina',
+    remove_step: 'Rimuovi passaggio',
     macro_badge: 'Macro',
-    macro_steps_count: '{count} passaggi',
+    macro_steps_count: {
+      one: '{count} passaggio',
+      other: '{count} passaggi',
+    },
     hold_class_label: 'Comportamento alla pressione',
     hold_class_auto: 'Auto (predefinito protocollo)',
     hold_class_repeatable: 'Ripetibile (ripeti finché premuto)',
@@ -176,7 +176,6 @@ const it: Catalog = {
     move_down: 'Sposta giù',
     save_and_test: 'Salva e testa',
     saved: 'Comando salvato.',
-    sent: 'Comando inviato.',
     deleted: 'Comando eliminato.',
     need_name_and_step: 'Inserisci un nome e aggiungi almeno un passaggio.',
     no_base_commands: 'Aggiungi prima un comando al dispositivo.',

@@ -115,7 +115,6 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
-    // The device's settings: its commands' hold behaviour and its sequences (macros).
     name: 'device-settings',
     pattern: '/devices/:id/settings',
     tab: 'devices',
@@ -123,7 +122,7 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/devices/:id',
     adminOnly: true,
-    load: () => import('../../features/devices/DeviceCommandsScreen.svelte'),
+    load: () => import('../../features/devices/DeviceSettingsScreen.svelte'),
   },
   {
     name: 'settings-users',

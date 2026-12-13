@@ -1,11 +1,15 @@
 <script lang="ts">
   import sendIcon from '@phosphor-icons/core/assets/regular/paper-plane-tilt.svg?raw';
+  import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import Icon from '../../lib/components/Icon.svelte';
+  import IconButton from '../../lib/components/IconButton.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { CommandSender } from './command-sender.svelte';
-  import { commandBadge, commandKey, type CommandMatch } from './devices';
+  import { t } from '../../lib/i18n/index.svelte';
+  import type { DeviceCommand } from '../../lib/services/types';
+  import { commandBadge, commandDetails, commandKey, type CommandMatch } from './devices';
 
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {
@@ -17,11 +21,21 @@
     sender: Pick<CommandSender, 'send'>;
     /** The Hub is out of reach: the commands stay visible but cannot be sent. */
     disabled?: boolean;
+    /** An edit button beside each command, for administrators. */
+    onedit?: (command: DeviceCommand) => void;
   }
 
-  let { matches, labelledby, showDevice = false, sender, disabled = false }: Props = $props();
+  let {
+    matches,
+    labelledby,
+    showDevice = false,
+    sender,
+    disabled = false,
+    onedit,
+  }: Props = $props();
 
   const sendPaths = phosphorPaths(sendIcon);
+  const editPaths = phosphorPaths(editIcon);
 </script>
 
 <ListGroup {labelledby}>
@@ -29,15 +43,27 @@
     {@const { device, command } = match}
     <ListRow
       title={command.name}
-      subtitle={showDevice ? device.name : undefined}
+      subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(command)].join(' · ') ||
+        undefined}
       badge={commandBadge(device, command)}
       {disabled}
       onclick={() => void sender.send(device, command)}
+      trailing={onedit ? editButton : undefined}
     >
       {#snippet leading()}<span class="send"><Icon paths={sendPaths} size={20} /></span>{/snippet}
     </ListRow>
+    {#snippet editButton()}
+      <IconButton
+        variant="ghost"
+        aria-label={t('devices.edit_command', { command: command.name })}
+        icon={editGlyph}
+        onclick={() => onedit?.(command)}
+      />
+    {/snippet}
   {/each}
 </ListGroup>
+
+{#snippet editGlyph()}<Icon paths={editPaths} size={20} />{/snippet}
 
 <style>
   .send {

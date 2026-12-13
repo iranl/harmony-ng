@@ -322,7 +322,10 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "commands.macro_steps_count",
+    "devices.edit_command",
+    "commands.remove_step"
   ],
   "es": [
     "terms.activity",
@@ -648,7 +651,10 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "commands.macro_steps_count",
+    "devices.edit_command",
+    "commands.remove_step"
   ],
   "fr": [
     "terms.activity",
@@ -975,7 +981,10 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "commands.macro_steps_count",
+    "devices.edit_command",
+    "commands.remove_step"
   ],
   "it": [
     "terms.activity",
@@ -1301,7 +1310,10 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "commands.macro_steps_count",
+    "devices.edit_command",
+    "commands.remove_step"
   ],
   "nl": [
     "terms.activity",
@@ -1628,6 +1640,9 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "commands.macro_steps_count",
+    "devices.edit_command",
+    "commands.remove_step"
   ]
 }

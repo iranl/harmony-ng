@@ -105,6 +105,7 @@ const en = {
     remote_later:
       'The remote for this device is not available yet. Send its commands from Commands.',
     show_commands: 'Show commands',
+    edit_command: 'Edit {command}',
   },
   kpkg: {
     title: 'Drivers',
@@ -159,17 +160,16 @@ const en = {
     sign_out_message: 'You will need your password to use the app again on this device.',
   },
   commands: {
-    title: 'Commands & Macros',
-    empty: 'This device has no saved commands yet.',
-    not_found: 'Device not found.',
     new_macro: 'New sequence',
     edit_macro: 'Edit sequence',
     edit_behavior: 'Edit hold behavior',
-    test: 'Test',
-    edit: 'Edit',
     remove: 'Delete',
+    remove_step: 'Remove step',
     macro_badge: 'Macro',
-    macro_steps_count: '{count} steps',
+    macro_steps_count: {
+      one: '{count} step',
+      other: '{count} steps',
+    },
     hold_class_label: 'Hold behavior',
     hold_class_auto: 'Auto (Protocol default)',
     hold_class_repeatable: 'Repeatable (repeat while held)',
@@ -186,7 +186,6 @@ const en = {
     move_down: 'Move down',
     save_and_test: 'Save & test',
     saved: 'Command saved.',
-    sent: 'Command sent.',
     deleted: 'Command deleted.',
     need_name_and_step: 'Enter a command name and add at least one step.',
     no_base_commands: 'Add a device command before creating a macro.',

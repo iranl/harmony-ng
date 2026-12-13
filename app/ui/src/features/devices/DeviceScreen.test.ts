@@ -2,14 +2,14 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from '../../lib/router/router.svelte';
-import type { UserRole } from '../../lib/services/types';
+import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 
 function renderDevice(
   hash: string,
-  { role = 'admin', tab = devicesTab() } = {} as {
+  { role = 'user', tab = devicesTab() } = {} as {
     role?: UserRole;
     tab?: ReturnType<typeof devicesTab>;
   },
@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe('DeviceScreen', () => {
   it('puts the device name, its settings and its power in the top bar', async () => {
-    renderDevice('#/devices/2001');
+    renderDevice('#/devices/2001', { role: 'admin' });
 
     expect(await screen.findByRole('heading', { name: 'TV' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Device settings' })).toBeTruthy();
@@ -82,7 +82,7 @@ describe('DeviceScreen', () => {
   });
 
   it('opens the settings of the device', async () => {
-    renderDevice('#/devices/2001');
+    renderDevice('#/devices/2001', { role: 'admin' });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Device settings' }));
 
@@ -279,5 +279,64 @@ describe('DeviceScreen', () => {
     expect(within(await commandList()).getByRole('button', { name: /PowerOn/ })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Power' }));
     expect(screen.getByRole('menuitem', { name: 'Turn on' })).toBeDisabled();
+  });
+
+  describe('command editors', () => {
+    const livingTv: Device = {
+      id: '3001',
+      name: 'Living TV',
+      type: 'Combined',
+      transports: ['ir', 'bt'],
+      commands: [
+        { id: '1', name: 'PowerOn', transport: 'ir' },
+        { id: '2', name: 'Home', transport: 'bt', commandClass: 'repeatable' },
+        {
+          id: '3',
+          name: 'Movie',
+          transport: 'macro',
+          macroSteps: [
+            { type: 'command', command: 'PowerOn', commandId: '1', transport: 'ir' },
+            { type: 'delay', delay: 500 },
+          ],
+        },
+      ],
+    };
+    const tab = () => devicesTab([livingTv]);
+
+    it('names a sequence and an overridden hold behaviour under the command', async () => {
+      renderDevice('#/devices/3001/commands', { tab: tab() });
+
+      const rows = within(await commandList()).getAllByRole('button');
+      expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'PowerOn IR',
+        'Home Repeatable (repeat while held) Bluetooth',
+        'Movie 2 steps Macro',
+      ]);
+    });
+
+    it('lets an administrator set a hold behaviour and edit or add a sequence', async () => {
+      renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit Home' }));
+      expect(screen.getByRole('dialog', { name: 'Edit hold behavior: Home' })).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Movie' }));
+      expect(screen.getByRole('dialog', { name: 'Edit sequence' })).toBeTruthy();
+      expect(screen.getByLabelText('Command name')).toHaveValue('Movie');
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'New sequence' }));
+      expect(screen.getByRole('dialog', { name: 'New sequence' })).toBeTruthy();
+      expect(screen.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('offers no editor to the user role', async () => {
+      renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+
+      expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();
+    });
   });
 });

@@ -95,6 +95,7 @@ const de: Catalog = {
     remote_later:
       'Die Fernbedienung für dieses Gerät ist noch nicht verfügbar. Senden Sie seine Befehle unter Befehle.',
     show_commands: 'Befehle anzeigen',
+    edit_command: '{command} bearbeiten',
   },
   kpkg: {
     title: 'Treiber',
@@ -149,17 +150,16 @@ const de: Catalog = {
     sign_out_message: 'Sie brauchen Ihr Passwort, um die App auf diesem Gerät wieder zu nutzen.',
   },
   commands: {
-    title: 'Befehle & Makros',
-    empty: 'Dieses Gerät hat noch keine gespeicherten Befehle.',
-    not_found: 'Gerät nicht gefunden.',
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
     edit_behavior: 'Halteverhalten bearbeiten',
-    test: 'Test',
-    edit: 'Bearbeiten',
     remove: 'Löschen',
+    remove_step: 'Schritt entfernen',
     macro_badge: 'Makro',
-    macro_steps_count: '{count} Schritte',
+    macro_steps_count: {
+      one: '{count} Schritt',
+      other: '{count} Schritte',
+    },
     hold_class_label: 'Halteverhalten',
     hold_class_auto: 'Auto (Protokoll-Standard)',
     hold_class_repeatable: 'Wiederholbar (bei Halten wiederholen)',
@@ -177,7 +177,6 @@ const de: Catalog = {
     move_down: 'Nach unten',
     save_and_test: 'Speichern & testen',
     saved: 'Befehl gespeichert.',
-    sent: 'Befehl gesendet.',
     deleted: 'Befehl gelöscht.',
     need_name_and_step:
       'Geben Sie einen Befehlsnamen ein und fügen Sie mindestens einen Schritt hinzu.',

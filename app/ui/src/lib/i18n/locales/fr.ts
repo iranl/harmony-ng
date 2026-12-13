@@ -94,6 +94,7 @@ const fr: Catalog = {
     remote_later:
       'La télécommande de cet appareil n’est pas encore disponible. Envoyez ses commandes depuis Commandes.',
     show_commands: 'Afficher les commandes',
+    edit_command: 'Modifier {command}',
   },
   kpkg: {
     title: 'Pilotes',
@@ -150,17 +151,16 @@ const fr: Catalog = {
       'Il vous faudra votre mot de passe pour utiliser de nouveau l’app sur cet appareil.',
   },
   commands: {
-    title: 'Commandes et macros',
-    empty: "Cet appareil n'a pas encore de commandes enregistrées.",
-    not_found: 'Appareil introuvable.',
     new_macro: 'Nouvelle séquence',
     edit_macro: 'Modifier la séquence',
     edit_behavior: 'Modifier le maintien',
-    test: 'Tester',
-    edit: 'Modifier',
     remove: 'Supprimer',
+    remove_step: 'Retirer l’étape',
     macro_badge: 'Macro',
-    macro_steps_count: '{count} étapes',
+    macro_steps_count: {
+      one: '{count} étape',
+      other: '{count} étapes',
+    },
     hold_class_label: 'Comportement au maintien',
     hold_class_auto: 'Auto (défaut du protocole)',
     hold_class_repeatable: 'Répétable (répéter tant que maintenu)',
@@ -178,7 +178,6 @@ const fr: Catalog = {
     move_down: 'Descendre',
     save_and_test: 'Enregistrer et tester',
     saved: 'Commande enregistrée.',
-    sent: 'Commande envoyée.',
     deleted: 'Commande supprimée.',
     need_name_and_step: 'Saisissez un nom et ajoutez au moins une étape.',
     no_base_commands: "Ajoutez d'abord une commande à l'appareil.",

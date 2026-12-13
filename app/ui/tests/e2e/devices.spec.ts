@@ -70,6 +70,8 @@ const snapshot = {
 interface FakeHub {
   /** The bodies of the commands the app sent (docs/API.md 5.1). */
   readonly sent: unknown[];
+  /** The bodies of the commands the app saved (docs/API.md 3.5). */
+  readonly saved: unknown[];
   /** How many times the app read the inventory. */
   readonly reads: () => number;
   /** Pushes a frame on the open socket. */
@@ -82,6 +84,7 @@ interface FakeHub {
  */
 async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<FakeHub> {
   const sent: unknown[] = [];
+  const saved: unknown[] = [];
   let reads = 0;
   let socket: { send(message: string): void } | null = null;
   await page.routeWebSocket('**/ws', (ws) => {
@@ -105,8 +108,13 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     sent.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });
   });
+  await page.route('**/api/command-save', (route) => {
+    saved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, commandId: 'c_9' } });
+  });
   return {
     sent,
+    saved,
     reads: () => reads,
     push: (frame) => socket!.send(JSON.stringify(frame)),
   };
@@ -157,7 +165,7 @@ for (const layout of layouts) {
       await page.getByRole('tab', { name: 'Commands (3)' }).click();
       await expect(page).toHaveURL(/#\/devices\/2001\/commands$/);
       await page.getByRole('searchbox', { name: 'Search commands' }).fill('on');
-      await page.getByRole('button', { name: /PowerOn/ }).click();
+      await page.getByRole('button', { name: /^PowerOn/ }).click();
       await expect(page.getByText('Sent PowerOn to TV')).toBeVisible();
 
       await page.getByRole('button', { name: 'Power', exact: true }).click();
@@ -177,6 +185,40 @@ for (const layout of layouts) {
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
+    });
+
+    test('sets a hold behaviour and adds a sequence as an administrator', async ({ page }) => {
+      const hub = await fakeHub(page, () => inventory);
+      await page.goto('/#/devices/2001/commands');
+
+      await page.getByRole('button', { name: 'Edit PowerOff' }).click();
+      const behaviour = page.getByRole('dialog', { name: 'Edit hold behavior: PowerOff' });
+      await behaviour.getByRole('radio', { name: /Fire once/ }).check();
+      await behaviour.getByRole('button', { name: 'Save' }).click();
+      await expect(behaviour).toBeHidden();
+
+      await page.getByRole('button', { name: 'New sequence' }).click();
+      const sequence = page.getByRole('dialog', { name: 'New sequence' });
+      await sequence.getByLabel('Command name').fill('Movie');
+      await sequence.getByRole('button', { name: 'Add wait' }).click();
+      await sequence.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(sequence).toBeHidden();
+
+      expect(hub.saved).toEqual([
+        { deviceId: '2001', name: 'PowerOff', commandClass: 'fire_once' },
+        {
+          deviceId: '2001',
+          name: 'Movie',
+          transport: 'macro',
+          commandClass: 'auto',
+          macroSteps: [
+            { type: 'command', command: 'PowerOn' },
+            { type: 'delay', delay: 500 },
+          ],
+        },
+      ]);
+      // Each save reads the list again, for the command as the Hub now stores it.
+      await expect.poll(hub.reads).toBe(3);
     });
   });
 }

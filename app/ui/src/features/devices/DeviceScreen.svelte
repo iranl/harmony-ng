@@ -18,15 +18,20 @@
   import { fillPattern } from '../../lib/router/match';
   import { getRouter } from '../../lib/router/router.svelte';
   import type { ScreenProps } from '../../lib/router/routes';
-  import { appInventory, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appInventory, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { PowerAction } from '../../lib/services/devices';
-  import type { Device } from '../../lib/services/types';
+  import type { Device, DeviceCommand } from '../../lib/services/types';
   import { useTopBar } from '../shell/top-bar.svelte';
   import { CommandSender } from './command-sender.svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import { isMacro, macroTargets } from '../../lib/services/commands';
+  import type { HubHttpClient } from '../../lib/services/http';
+  import CommandBehaviourSheet from './CommandBehaviourSheet.svelte';
   import CommandList from './CommandList.svelte';
+  import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
   import {
     deviceCommands,
@@ -42,13 +47,16 @@
   /**
    * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
    * `/devices/<id>/commands` on its Commands tab: its name, settings and power in the top bar,
-   * its state, and its commands sent straight to it, outside any activity.
+   * its state, and its commands sent straight to it, outside any activity. Administrators also
+   * set how a held key repeats each command and edit the device's sequences there.
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     session?: Pick<SessionStore, 'role'>;
     sender?: Pick<CommandSender, 'send' | 'status'>;
+    /** The client the command editors save with. */
+    http?: Pick<HubHttpClient, 'post'>;
   }
 
   let {
@@ -57,6 +65,7 @@
     hub = getHub(),
     session = appSession(),
     sender = new CommandSender(),
+    http = appHubHttp,
   }: Props = $props();
 
   const router = getRouter();
@@ -89,6 +98,21 @@
   );
 
   let query = $state('');
+  const admin = $derived(session.role === 'admin');
+  // The command editors: a command's hold behaviour, or a sequence (new while `macro` is null).
+  let behaviourOf = $state<DeviceCommand | null>(null);
+  let macroOpen = $state(false);
+  let macro = $state<DeviceCommand | null>(null);
+
+  function editCommand(command: DeviceCommand): void {
+    if (isMacro(command)) editMacro(command);
+    else behaviourOf = command;
+  }
+
+  function editMacro(command: DeviceCommand | null): void {
+    macro = command;
+    macroOpen = true;
+  }
   // The shell keeps this screen when only the device changes (#/devices/2 typed over
   // #/devices/1): the next device opens with an empty search and no status line. The id, not
   // `params`: every navigation brings a new `params`, a switch of tab included.
@@ -97,6 +121,8 @@
     untrack(() => {
       query = '';
       sender.status = '';
+      behaviourOf = null;
+      macroOpen = false;
     });
   });
   const commands = $derived(device ? deviceCommands(device) : []);
@@ -196,7 +222,18 @@
     {:else if commands.length === 0}
       <EmptyState message={t('devices.no_commands')} />
     {:else}
-      <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
+      <div class="tools">
+        <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
+        {#if admin}
+          <Button
+            variant="tonal"
+            disabled={macroTargets(commands.map(({ command }) => command)).length === 0}
+            onclick={() => editMacro(null)}
+          >
+            {t('commands.new_macro')}
+          </Button>
+        {/if}
+      </div>
       {#if found.length > 0}
         <section>
           <SectionLabel label={t('devices.commands')} id="device-commands-label" />
@@ -205,6 +242,7 @@
             labelledby="device-commands-label"
             {sender}
             disabled={unreachable}
+            onedit={admin ? editCommand : undefined}
           />
         </section>
       {:else}
@@ -216,6 +254,25 @@
   </div>
   <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
   <SendStatus {sender} />
+
+  {#if admin}
+    <CommandBehaviourSheet
+      {device}
+      command={behaviourOf}
+      onclose={() => (behaviourOf = null)}
+      {http}
+      {inventory}
+    />
+    <MacroEditor
+      {device}
+      open={macroOpen}
+      {macro}
+      onclose={() => (macroOpen = false)}
+      {sender}
+      {http}
+      {inventory}
+    />
+  {/if}
 {/snippet}
 
 {#snippet settingsGlyph()}<Icon paths={gearPaths} />{/snippet}
@@ -247,5 +304,17 @@
     flex-direction: column;
     gap: var(--space-4);
     margin-top: var(--space-4);
+  }
+
+  /* The search takes the row; "New sequence" sits beside it, or under it on a narrow screen. */
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .tools > :global(:first-child) {
+    flex: 1 1 16rem;
   }
 </style>
