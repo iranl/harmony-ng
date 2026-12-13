@@ -407,7 +407,7 @@ describe('AppShell', () => {
     'This page is for administrators: sign in with an administrator account to open it.';
 
   it('shows "Admin only" to the user role instead of an admin page opened by its address', async () => {
-    setHash('#/settings/backup');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), {
       status: 'signed-in',
       role: 'user',
@@ -436,7 +436,7 @@ describe('AppShell', () => {
     };
     const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
     const started = session.start();
-    setHash('#/settings/backup');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), session);
     // The page's screen is loaded, so only the unknown role keeps it from mounting.
     await import('../settings/SettingsSectionScreen.svelte');
@@ -454,7 +454,7 @@ describe('AppShell', () => {
   });
 
   it('opens an admin page for an admin', async () => {
-    setHash('#/settings/backup');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), {
       status: 'signed-in',
       role: 'admin',

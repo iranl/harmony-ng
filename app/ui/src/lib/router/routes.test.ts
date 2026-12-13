@@ -49,7 +49,7 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
-      ['/settings/backup', 'settings-section', { section: 'backup' }],
+      ['/settings/later', 'settings-section', { section: 'later' }],
       ['/settings/network', 'settings-network', {}],
       ['/settings/integrations', 'settings-integrations', {}],
       ['/settings/hub', 'settings-hub', {}],
