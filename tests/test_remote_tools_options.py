@@ -237,6 +237,28 @@ class SetupRemoteOptions(unittest.TestCase):
         self.assertIn(f'    IdentityFile "{key}"', repaired)
         self.assertIn("    IdentityFile /tmp/other dir/id", repaired)
 
+    def test_ssh_config_repair_keeps_lines_ssh_can_read(self):
+        for line in ("UserKnownHostsFile ~/.ssh/known_hosts ~/.ssh/known_hosts2",
+                     "IdentityFile ~/.ssh/id # remote key",
+                     "IdentityFile /home/First\\ Last/.ssh/id",
+                     "IdentityFile = ~/.ssh/id",
+                     'IdentityFile "/home/First Last/.ssh/id" # remote key',
+                     "IdentityFile ~/.ssh/id"):
+            with self.subTest(line=line):
+                text = f"Host 192.168.2.1\n    {line}\n"
+                self.assertEqual(self.mod._repair_unquoted_ssh_paths(text), text)
+
+    @unittest.skipIf(sys.platform == "win32", "the path is printed with forward slashes there")
+    def test_success_text_quotes_the_key_path(self):
+        key = pathlib.Path("/home/First Last/.ssh/harmony_owner_test")
+        for stock in (False, True):
+            with self.subTest(stock=stock), mock.patch.object(self.mod, "STOCK_KERNEL", stock):
+                out = io.StringIO()
+                with mock.patch("sys.stdout", out):
+                    self.mod.print_success(key)
+                self.assertIn(f'ssh -i "{key}" root@', out.getvalue())
+                self.assertIn(f'deploy_remote.py --key "{key}"', out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

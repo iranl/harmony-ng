@@ -730,7 +730,12 @@ def ensure_ssh_key(key_path: pathlib.Path | None = None) -> pathlib.Path:
 
 
 def _repair_unquoted_ssh_paths(config_text: str) -> str:
-    """Quote unquoted IdentityFile/UserKnownHostsFile paths with spaces in the REMOTE_IP Host block."""
+    """Quote an unquoted IdentityFile path with spaces in the REMOTE_IP Host block, as older
+    versions of this tool wrote it (#482).
+
+    IdentityFile takes one path, so ssh refuses such a line and with it the whole file. Lines ssh
+    can read stay as they are: a quoted path, escaped spaces, a comment after the path, and
+    UserKnownHostsFile, which takes a list of files."""
     lines = config_text.splitlines(keepends=True)
     out: list[str] = []
     in_remote_block = False
@@ -740,10 +745,11 @@ def _repair_unquoted_ssh_paths(config_text: str) -> str:
             tokens = stripped.split()[1:]
             in_remote_block = REMOTE_IP in tokens
         elif in_remote_block:
-            m = re.match(r'^(\s*)(IdentityFile|UserKnownHostsFile)(\s+)(.+?)(\r?\n?)$', line, re.IGNORECASE)
+            m = re.match(r'^(\s*)(IdentityFile)(\s+)(.+?)(\r?\n?)$', line, re.IGNORECASE)
             if m:
                 val = m.group(4).rstrip()
-                if not (val.startswith('"') and val.endswith('"')) and any(c.isspace() for c in val):
+                readable = '"' in val or "\\ " in val or val.startswith("=") or re.search(r"\s#", val)
+                if not readable and any(c.isspace() for c in val):
                     line = f'{m.group(1)}{m.group(2)}{m.group(3)}"{val}"{m.group(5)}'
         out.append(line)
     return "".join(out)
@@ -1302,7 +1308,7 @@ def print_success(priv_path: pathlib.Path):
         print(f"    python remote/deploy_remote.py --key {priv_q}")
     else:
         print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
-        print(f"    python remote/deploy_remote.py --key {priv_path}")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
     print("=" * 70 + "\n")
 
 
