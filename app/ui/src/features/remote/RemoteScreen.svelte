@@ -42,9 +42,10 @@
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
-  // follows the inventory it opened with: the shell never passes another one.
+  // follows the inventory it opened with: the shell never passes another one. With no Hub there
+  // is nothing to read, and the bundle's own origin would answer with an error.
   // svelte-ignore state_referenced_locally
-  inventory.follow();
+  if (!noHub) inventory.follow();
 
   function devicesLine(activity: Activity): string | undefined {
     const names = activity.deviceIds.flatMap((id) => inventory.device(id)?.name ?? []);

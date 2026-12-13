@@ -49,8 +49,9 @@ describe('RemoteScreen', () => {
     for (const stop of stops.splice(0)) stop();
   });
 
-  it('offers to add a Hub when the app has none', () => {
-    setup({ noHub: true });
+  it('offers to add a Hub when the app has none, and reads nothing', () => {
+    const { http } = setup({ noHub: true });
+    expect(http.get).not.toHaveBeenCalledWith('/api/inventory');
 
     expect(screen.getByText('No Hub yet: add the Hub this app controls.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage Hubs' })).toHaveAttribute(
