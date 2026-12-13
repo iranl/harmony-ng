@@ -51,6 +51,7 @@ import ssh_hostkeys  # noqa: E402
 from tools.usb_state import (
     detect_remote_usb_state,
     print_usb_state_banner,
+    probe_tcp_route,
     require_firmware_or_exit,
     UsbMode,
     UsbState,
@@ -265,27 +266,8 @@ def _is_usb_network_ip(ip: str) -> bool:
     return ip.startswith("192.168.2.")
 
 
-def _probe_tcp_route(ip: str, port: int, timeout_s: float = 1.0) -> tuple[bool, str | None]:
-    """Probe TCP port; return (reachable_via_usb, non_usb_local_ip_if_routed_elsewhere)."""
-    s = socket.socket()
-    s.settimeout(timeout_s)
-    try:
-        s.connect((ip, port))
-        local_ip = s.getsockname()[0]
-        if _is_usb_network_ip(ip) and not _is_usb_network_ip(local_ip):
-            return False, local_ip
-        return True, None
-    except Exception:
-        return False, None
-    finally:
-        try:
-            s.close()
-        except Exception:
-            pass
-
-
 def probe_tcp(ip: str, port: int, timeout_s: float = 1.0) -> bool:
-    ok, wrong_local_ip = _probe_tcp_route(ip, port, timeout_s=timeout_s)
+    ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=timeout_s)
     if wrong_local_ip:
         print(
             f"[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
@@ -298,7 +280,7 @@ def wait_for_ssh(ip: str = REMOTE_IP, port: int = 22, timeout_s: int = 60) -> bo
     t_end = time.time() + timeout_s
     warned_wrong_route = False
     while time.time() < t_end:
-        ok, wrong_local_ip = _probe_tcp_route(ip, port, timeout_s=1.0)
+        ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=1.0)
         if ok:
             return True
         if wrong_local_ip and not warned_wrong_route:
@@ -1083,15 +1065,30 @@ def verify_ssh_login(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> bool:
     if res.returncode != 0:
         if not ssh_hostkeys.report_failure(res.stderr, ip):
             print(f"[-] Cannot log in to the remote over SSH: {(res.stderr or '').strip()}")
+            print(f"    (Another device on your network may use {ip}.)")
         return False
     return True
 
 
-def _print_driver_error_and_exit() -> None:
+def _print_driver_error() -> None:
     print("[-] Windows RNDIS driver error detected (remote bound as COM/serial or missing driver).")
     print("    Install the RNDIS driver before continuing:")
     print("        powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1")
+
+
+def _print_driver_error_and_exit() -> None:
+    _print_driver_error()
     sys.exit(1)
+
+
+def _poll_driver_settle(initial: UsbState, timeout_s: float = 25.0) -> UsbState:
+    """Poll USB state while Windows finishes setting up the RNDIS adapter."""
+    st = initial
+    deadline = time.time() + timeout_s
+    while st.mode == UsbMode.DRIVER_ERROR and time.time() < deadline:
+        time.sleep(2)
+        st = detect_remote_usb_state(check_firmware=False)
+    return st
 
 
 def wait_for_usb_transition() -> bool:
@@ -1105,19 +1102,20 @@ def wait_for_usb_transition() -> bool:
     while time.time() < t_end:
         st = detect_remote_usb_state(check_firmware=False)
         if st.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
+            if st.mode == UsbMode.DRIVER_ERROR:
+                st = _poll_driver_settle(st, timeout_s=25.0)
             trans_state = st
             print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
             if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
                 if check_and_fix_windows_driver():
-                    trans_state = detect_remote_usb_state(check_firmware=False)
+                    trans_state = _poll_driver_settle(detect_remote_usb_state(check_firmware=False), timeout_s=25.0)
             break
         time.sleep(2)
         print(".", end="", flush=True)
 
     if trans_state is not None and trans_state.mode == UsbMode.DRIVER_ERROR:
-        print("\n[-] Windows RNDIS driver error detected (remote bound as COM/serial or missing driver).")
-        print("    Install the RNDIS driver before continuing:")
-        print("        powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1")
+        print()
+        _print_driver_error()
         return False
     return True
 

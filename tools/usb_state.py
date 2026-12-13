@@ -68,23 +68,29 @@ def _is_usb_network_ip(ip: str) -> bool:
     return ip.startswith("192.168.2.")
 
 
-def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
-    """Probe if TCP port is open (and routed via USB network for 192.168.2.x targets)."""
+def probe_tcp_route(ip: str, port: int, timeout_s: float = 0.5) -> tuple[bool, Optional[str]]:
+    """Probe if TCP port is open; return (reachable_via_usb, non_usb_local_ip_if_routed_elsewhere)."""
     s = socket.socket()
     s.settimeout(timeout_s)
     try:
         s.connect((ip, port))
         local_ip = s.getsockname()[0]
         if _is_usb_network_ip(ip) and not _is_usb_network_ip(local_ip):
-            return False
-        return True
+            return False, local_ip
+        return True, None
     except Exception:
-        return False
+        return False, None
     finally:
         try:
             s.close()
         except Exception:
             pass
+
+
+def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
+    """Probe if TCP port is open (and routed via USB network for 192.168.2.x targets)."""
+    ok, _ = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    return ok
 
 
 def _query_windows_state() -> tuple[Optional[str], Optional[dict], list[dict], list[dict]]:

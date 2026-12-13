@@ -63,7 +63,7 @@ class ProbeTcpRouteTests(unittest.TestCase):
     def test_setup_remote_probe_tcp_rejects_non_usb_route_and_reports(self):
         mod = load_setup_remote()
         out = io.StringIO()
-        with mock.patch.object(mod.socket, "socket", return_value=FakeSocket("192.168.1.50")), \
+        with mock.patch.object(usb_state.socket, "socket", return_value=FakeSocket("192.168.1.50")), \
              contextlib.redirect_stdout(out):
             ok = mod.probe_tcp("192.168.2.1", 22)
         self.assertFalse(ok)
@@ -73,7 +73,7 @@ class ProbeTcpRouteTests(unittest.TestCase):
     def test_setup_remote_probe_remote_rejects_non_usb_route(self):
         mod = load_setup_remote()
         out = io.StringIO()
-        with mock.patch.object(mod.socket, "socket", return_value=FakeSocket("192.168.1.50")), \
+        with mock.patch.object(usb_state.socket, "socket", return_value=FakeSocket("192.168.1.50")), \
              contextlib.redirect_stdout(out):
             ok = mod.probe_remote("192.168.2.1", 8088)
         self.assertFalse(ok)
@@ -83,7 +83,7 @@ class ProbeTcpRouteTests(unittest.TestCase):
         mod = load_setup_remote()
         out = io.StringIO()
         t_vals = iter([0.0, 0.1, 0.5, 1.5])
-        with mock.patch.object(mod.socket, "socket", side_effect=lambda: FakeSocket("192.168.1.50")), \
+        with mock.patch.object(usb_state.socket, "socket", side_effect=lambda: FakeSocket("192.168.1.50")), \
              mock.patch.object(mod.time, "time", side_effect=lambda: next(t_vals, 2.0)), \
              mock.patch.object(mod.time, "sleep", lambda _s: None), \
              contextlib.redirect_stdout(out):
@@ -93,7 +93,7 @@ class ProbeTcpRouteTests(unittest.TestCase):
 
     def test_setup_remote_probe_tcp_accepts_usb_route(self):
         mod = load_setup_remote()
-        with mock.patch.object(mod.socket, "socket", return_value=FakeSocket("192.168.2.2")):
+        with mock.patch.object(usb_state.socket, "socket", return_value=FakeSocket("192.168.2.2")):
             self.assertTrue(mod.probe_tcp("192.168.2.1", 22))
 
 
@@ -165,11 +165,22 @@ class DriverErrorAndSshVerifyTests(unittest.TestCase):
         wait_ssh = mock.MagicMock(side_effect=AssertionError("wait_for_ssh should not be called"))
         backup = mock.MagicMock(side_effect=AssertionError("backup_remote should not be called"))
         fix_driver = mock.MagicMock(return_value=True)
+        calls = iter([hid_state, driver_err])
+        t_now = [0.0]
+
+        def fake_time():
+            return t_now[0]
+
+        def fake_sleep(secs):
+            t_now[0] += secs
+
         code, out = self._run_main(
             ["--step", "1"],
             [
                 mock.patch.object(mod.sys, "platform", "win32"),
-                mock.patch.object(mod, "detect_remote_usb_state", side_effect=[hid_state, driver_err, driver_err]),
+                mock.patch.object(mod.time, "time", side_effect=fake_time),
+                mock.patch.object(mod.time, "sleep", side_effect=fake_sleep),
+                mock.patch.object(mod, "detect_remote_usb_state", side_effect=lambda **_k: next(calls, driver_err)),
                 mock.patch.object(mod, "step1_enable_usb_debug", return_value=True),
                 mock.patch.object(mod, "check_and_fix_windows_driver", fix_driver),
                 mock.patch.object(mod, "wait_for_ssh", wait_ssh),
@@ -180,6 +191,37 @@ class DriverErrorAndSshVerifyTests(unittest.TestCase):
         fix_driver.assert_called_once()
         self.assertIn("tools/setup_remote_driver.ps1", out)
         self.assertNotIn("REMOTE IS PERMANENTLY ROOTED", out)
+
+    def test_step1_recovers_when_adapter_comes_up_after_driver_script(self):
+        mod = self.mod
+        hid_state = mod.UsbState(mode=mod.UsbMode.USB_HID)
+        driver_err = mod.UsbState(mode=mod.UsbMode.DRIVER_ERROR, driver_ok=False)
+        eth_state = mod.UsbState(mode=mod.UsbMode.USB_ETHERNET, ip_valid=True)
+        ok_ssh = subprocess.CompletedProcess(["ssh"], 0, "", "")
+        fix_driver = mock.MagicMock(return_value=True)
+        # pre_state=hid, transition=driver_err -> settle still driver_err -> driver script -> driver_err once -> eth_state -> post_state=eth_state
+        states = iter([hid_state] + [driver_err] * 14 + [driver_err, eth_state, eth_state])
+        t_now = [0.0]
+
+        def fake_sleep(secs):
+            t_now[0] += secs
+
+        code, out = self._run_main(
+            ["--step", "1", "--no-backup"],
+            [
+                mock.patch.object(mod.sys, "platform", "win32"),
+                mock.patch.object(mod.time, "time", side_effect=lambda: t_now[0]),
+                mock.patch.object(mod.time, "sleep", side_effect=fake_sleep),
+                mock.patch.object(mod, "detect_remote_usb_state", side_effect=lambda **_k: next(states, eth_state)),
+                mock.patch.object(mod, "step1_enable_usb_debug", return_value=True),
+                mock.patch.object(mod, "check_and_fix_windows_driver", fix_driver),
+                mock.patch.object(mod, "wait_for_ssh", return_value=True),
+                mock.patch.object(mod.subprocess, "run", return_value=ok_ssh),
+            ],
+        )
+        self.assertEqual(code, 0)
+        fix_driver.assert_called_once()
+        self.assertIn("REMOTE IS PERMANENTLY ROOTED", out)
 
     def test_step1_does_not_report_rooted_when_ssh_login_fails(self):
         mod = self.mod
