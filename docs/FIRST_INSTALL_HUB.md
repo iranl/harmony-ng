@@ -155,6 +155,8 @@ backups/stock_hub_backup_<timestamp>.tar
 backups/stock_hub_backup_latest.tar
 ```
 
+`backups/` is the folder in the checkout or release bundle the tools run from. Every tool that writes or reads backups takes `--backup-dir <folder>` to use another folder, and the `HNG_BACKUP_DIR` environment variable does the same for every run; `--backup-dir` comes first and is handed on to the tools a tool runs (`factory_reset.py` runs `restore_stock.py`). Tools installed outside a checkout or bundle, for example by a distribution package, keep their backups in `$XDG_STATE_HOME/harmony-ng/backups` (`~/.local/state/harmony-ng/backups` when `XDG_STATE_HOME` is not set), a folder only your account can open. When the backups are kept outside the checkout or bundle, a `backups/<name>` path from this guide that is not in the current folder is looked up in that folder.
+
 When `backups/golden_hub_backup.tar` does not exist yet, the root tool also copies the archive to that name; later runs never replace it. Every rooting run replaces `stock_hub_backup_latest.tar` (`--backup-only` keeps an existing one): after a factory reset and a new rooting it holds the reset Hub, and the backup with your stock configuration is the dated file (or the golden one).
 
 > [!NOTE]

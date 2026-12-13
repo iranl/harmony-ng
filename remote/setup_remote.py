@@ -48,6 +48,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
             sys.path.append(str(_hk_dir))
         break
 import ssh_hostkeys  # noqa: E402
+from tools import backup_location  # noqa: E402
 
 from tools.usb_state import (
     detect_remote_usb_state,
@@ -89,9 +90,18 @@ DROPBEAR_PATH = find_candidate([
 ])
 DEFAULT_KEY_PATH = None
 
-# Backup of the rooted remote, before the Harmony-NG runtime is installed
-BACKUP_DIR = REPO_DIR / "backups" / "remote"
+# Backup of the rooted remote, before the Harmony-NG runtime is installed: backups/remote of the
+# checkout or release bundle (decided by where this file is)
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
 BACKUP_PATHS = ["data", "opt/luadraws", "etc"]
+
+
+def backup_folder() -> pathlib.Path:
+    """remote/ in backups/ of the checkout or release bundle; installed elsewhere, or with
+    HNG_BACKUP_DIR set, in the folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE) / "remote"
+
+
 # BusyBox binaries on the remote that may have a tar applet (stock /bin/busybox has none)
 REMOTE_BUSYBOX_CANDIDATES = ["/data/busybox", "/tmp/busybox", "/bin/busybox"]
 
@@ -409,8 +419,10 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         else:
             print(f"[*] Using {bb} on the remote.")
 
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        out = BACKUP_DIR / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
+        backup_dir = backup_folder()
+        backup_location.mkdir(backup_dir.parent)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        out = backup_dir / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
         tar_cmd = (
             f"cd / && p=''; for d in {' '.join(BACKUP_PATHS)}; do [ -e \"$d\" ] && p=\"$p $d\"; done; "
             f"{bb} tar -cf - $p 2>/dev/null"
@@ -432,7 +444,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         size_mb = out.stat().st_size / (1024 * 1024)
         note = "" if res.returncode == 0 else f", tar exit code {res.returncode}: some files could not be read"
         print(f"[+] Backup saved: {out} ({size_mb:.1f} MB, {entries} entries, {time.time() - t0:.0f} s{note})")
-        golden = BACKUP_DIR / "golden_remote_backup.tar"
+        golden = backup_dir / "golden_remote_backup.tar"
         if not golden.exists():
             shutil.copyfile(out, golden)
             print(f"[+] First backup also kept as {golden.name}")
@@ -1185,7 +1197,9 @@ def main():
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
     ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
 
     # Pre-execution USB & Network State Detection
     pre_state = detect_remote_usb_state(check_firmware=True, query_service=not args.skip_fw_check)

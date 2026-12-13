@@ -45,6 +45,7 @@ _HK_DIR = pathlib.Path(__file__).resolve().parent
 if str(_HK_DIR) not in sys.path:
     sys.path.append(str(_HK_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -271,7 +272,10 @@ def main() -> None:
     parser.add_argument("--restore-backup", nargs="?", const="latest", help="Restore stock Hub configuration from backup using all-in-one restore tool")
     parser.add_argument("--force", action="store_true", help="Bypass interactive confirmation prompt")
     ssh_hostkeys.add_reset_option(parser, "each device the tool connects to")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    # the backup before the reset and restore_stock.py (run from here) use this folder
+    backup_location.use_option(args.backup_dir)
     # Before any USB or device work: a stop here leaves the device untouched
     ssh_hostkeys.require_known_hosts()
 
