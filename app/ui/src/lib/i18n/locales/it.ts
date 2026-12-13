@@ -105,6 +105,11 @@ const it: Catalog = {
     sign_out_title: 'Uscire?',
     sign_out_message: 'Ti servirà la password per usare di nuovo l’app su questo dispositivo.',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Questa pagina è riservata agli amministratori: accedi con un account amministratore per aprirla.',
+  },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',

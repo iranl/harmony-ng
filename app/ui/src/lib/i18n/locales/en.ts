@@ -115,6 +115,11 @@ const en = {
     sign_out_title: 'Sign out?',
     sign_out_message: 'You will need your password to use the app again on this device.',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'This page is for administrators: sign in with an administrator account to open it.',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

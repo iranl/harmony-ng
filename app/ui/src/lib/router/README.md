@@ -3,15 +3,21 @@
 The hash router, route definitions and redirects shared by the four destinations. Views are
 loaded on demand so the Remote tab is usable before the rest of the code arrives.
 
-| File               | Role                                                                           |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `match.ts`         | Pure path normalization, pattern matching and `:param` filling.                |
-| `routes.ts`        | Route table (patterns, tab, title key, parent, lazy loader), legacy redirects. |
-| `router.svelte.ts` | Reactive router: URL is the source of truth, history-aware back, lazy loading. |
+| File               | Role                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `match.ts`         | Pure path normalization, pattern matching and `:param` filling.                     |
+| `routes.ts`        | Route table (patterns, tab, title key, parent, admin only, lazy loader), redirects. |
+| `router.svelte.ts` | Reactive router: URL is the source of truth, history-aware back, lazy loading.      |
 
 Routes live in the URL (`#/devices/tv-1/commands`), so a deep route survives a reload and the
 browser Back button works. The in-app back button returns to the previous page when there is
 one, and falls back to the route's parent for a deep link opened in a fresh tab.
+
+A route marked `adminOnly` is a page whose calls the Hub refuses to the `user` role (docs/API.md
+11.5): the shell shows "Admin only" in its place to that role, also when it comes by the
+address, and `isAdminOnly(path)` lets a list leave such pages out. A page open to every role
+under a section of admin pages gets a route of its own before the section's (`/settings/users`,
+`/settings/app`).
 
 Old addresses redirect from the table in `routes.ts`; add an entry there with the reason
 instead of keeping a stale view alive. The component gallery at `#/dev/gallery` is only part of

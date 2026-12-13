@@ -3,9 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * A Hub with sign-in on (docs/API.md 11.2): `/api/auth/me` knows only the token the login gave,
  * until a logout ends it. `vite preview` has no Hub, so these routes answer as one. Returns the
- * Authorization headers the logouts came with.
+ * Authorization headers the logouts came with. `role` is the account's.
  */
-async function fakeHub(page: Page): Promise<string[]> {
+async function fakeHub(page: Page, role: 'admin' | 'user' = 'admin'): Promise<string[]> {
   let valid = true;
   const logouts: string[] = [];
   await page.route('**/health', (route) =>
@@ -21,7 +21,7 @@ async function fakeHub(page: Page): Promise<string[]> {
               auth_enabled: true,
               authenticated: true,
               username: 'admin',
-              role: 'admin',
+              role,
             },
           }
         : { status: 401, json: { ok: false, error: 'Unauthorized' } },
@@ -38,7 +38,7 @@ async function fakeHub(page: Page): Promise<string[]> {
               token_type: 'Bearer',
               expires_in: 86400,
               username: 'admin',
-              role: 'admin',
+              role,
             },
           }
         : { status: 401, json: { ok: false, error: 'Invalid username or password' } },
@@ -97,4 +97,16 @@ test('signs out from Settings, Users and access, after a confirmation', async ({
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('keeps the admin pages from the user role, also by their address', async ({ page }) => {
+  await fakeHub(page, 'user');
+  await page.goto('/#/settings');
+  await signIn(page);
+
+  const rows = page.getByRole('list', { name: 'Settings' }).getByRole('link');
+  await expect(rows).toHaveText([/Users and access/, /App/]);
+
+  await page.goto('/#/settings/network');
+  await expect(page.getByText('This page is for administrators', { exact: false })).toBeVisible();
 });

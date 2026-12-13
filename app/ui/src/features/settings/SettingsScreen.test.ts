@@ -1,12 +1,20 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { SessionStatus } from '../../lib/services/session.svelte';
+import type { UserRole } from '../../lib/services/types';
 import SettingsScreen from './SettingsScreen.svelte';
 
-function renderScreen(status: SessionStatus, username: string | null = null) {
-  render(SettingsScreen, { session: { status, username } });
+function renderScreen(
+  status: SessionStatus,
+  username: string | null = null,
+  role: UserRole | null = null,
+) {
+  render(SettingsScreen, { session: { status, username, role } });
   return within(screen.getByRole('list', { name: 'Settings' }));
 }
+
+const hrefs = (list: ReturnType<typeof renderScreen>) =>
+  list.getAllByRole('link').map((link) => link.getAttribute('href'));
 
 describe('SettingsScreen', () => {
   it('lists the pages of docs/UI_DESIGN.md 7.6 in order, each a link to its page', () => {
@@ -46,5 +54,28 @@ describe('SettingsScreen', () => {
     expect(list.getByRole('link', { name: /Users and access/ })).toHaveTextContent(
       /^Users and access$/,
     );
+  });
+
+  it('shows the user role only the pages it may open, without badges', () => {
+    const list = renderScreen('signed-in', 'guest', 'user');
+
+    expect(hrefs(list)).toEqual(['#/settings/users', '#/settings/app']);
+    expect(list.queryByText('Admin')).toBeNull();
+  });
+
+  it('marks the admin-only pages for a signed-in admin', () => {
+    const list = renderScreen('signed-in', 'alice', 'admin');
+
+    expect(hrefs(list)).toHaveLength(11);
+    expect(list.getByRole('link', { name: /^Network/ })).toHaveTextContent('Admin');
+    expect(list.getByRole('link', { name: /^Users and access/ })).not.toHaveTextContent('Admin');
+    expect(list.getByRole('link', { name: /^App/ })).not.toHaveTextContent('Admin');
+  });
+
+  it('marks nothing when sign-in is off, as everybody is admin', () => {
+    const list = renderScreen('open', 'admin', 'admin');
+
+    expect(hrefs(list)).toHaveLength(11);
+    expect(list.queryByText('Admin')).toBeNull();
   });
 });

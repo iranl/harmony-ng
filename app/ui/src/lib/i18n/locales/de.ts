@@ -104,6 +104,11 @@ const de: Catalog = {
     sign_out_title: 'Abmelden?',
     sign_out_message: 'Sie brauchen Ihr Passwort, um die App auf diesem Gerät wieder zu nutzen.',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Diese Seite ist Administratoren vorbehalten: Melden Sie sich mit einem Administratorkonto an, um sie zu öffnen.',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',
