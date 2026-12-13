@@ -275,14 +275,17 @@ test('pushes pending remote settings from the banner', async ({ page }) => {
     rfStatus({
       sync_pending: true,
       sync_pending_slot: 1,
-      sync_pending_diff: 'Theme: classic -> dark',
+      sync_pending_diff: 'Theme: classic -> dark\nLanguage: en -> fr',
     }),
   );
   await expect(
     page.getByText('Remote settings changed for slot 1: push them to the remote.'),
   ).toBeVisible();
   await page.getByText('Pending changes').click();
-  await expect(page.getByText('Theme: classic -> dark')).toBeVisible();
+  // One change per line, as the Hub wrote them.
+  const diff = page.getByText(/^Theme: classic -> dark/);
+  await expect(diff).toBeVisible();
+  expect(await diff.innerText()).toBe('Theme: classic -> dark\nLanguage: en -> fr');
   await page.getByRole('button', { name: 'Push to remote' }).click();
 
   await expect(page.getByText('Settings sent to the remotes.')).toBeVisible();

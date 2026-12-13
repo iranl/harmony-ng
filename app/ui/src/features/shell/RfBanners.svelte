@@ -107,5 +107,6 @@
 
   details p {
     margin: var(--space-1) 0 0;
+    white-space: pre-line;
   }
 </style>
