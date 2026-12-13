@@ -110,7 +110,10 @@ describe('SystemScreen', () => {
     const http = fakeHub();
     render(SystemScreen, {
       http: http,
-      hub: { activityState: { activity: activitiesFixture.activities[0].id } as never },
+      hub: {
+        activityState: { activity: activitiesFixture.activities[0].id } as never,
+        connection: 'connected',
+      },
     });
     const status = await screen.findByRole('list', { name: 'Status' });
     await waitFor(() => expect(within(status).getByText('1 d 4 h')).toBeInTheDocument());
@@ -138,7 +141,7 @@ describe('SystemScreen', () => {
       http: fakeHub({
         '/api/disk-space': { ...disk, cache_shared: true },
       }),
-      hub: { activityState: null },
+      hub: { activityState: null, connection: 'connected' },
     });
     const storage = await screen.findByRole('list', { name: 'Storage' });
     await waitFor(() => expect(within(storage).getByText('Data')).toBeInTheDocument());
@@ -147,7 +150,7 @@ describe('SystemScreen', () => {
 
   it('says when the Hub does not answer, and reads again on Refresh', async () => {
     const http = fakeHub({ '/api/system-info': new HubError('network', 'down') });
-    render(SystemScreen, { http: http, hub: { activityState: null } });
+    render(SystemScreen, { http: http, hub: { activityState: null, connection: 'connected' } });
     expect(
       await screen.findByText('The Hub did not answer: refresh to try again.'),
     ).toBeInTheDocument();
@@ -232,6 +235,48 @@ describe('LogsSection', () => {
     unmount();
     await vi.advanceTimersByTimeAsync(9000);
     expect(logGets(http)).toBe(before + 3);
+  });
+
+  it('reads on the timer only while the Hub answers and the page is in view', async () => {
+    const http = fakeHub();
+    const { rerender } = render(LogsSection, { http, level: 1, connected: false, refreshMs: 3000 });
+    await waitFor(() => expect(logGets(http)).toBe(1));
+    await userEvent.click(screen.getByRole('switch', { name: 'Refresh every 3 seconds' }));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(logGets(http)).toBe(1);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await rerender({ connected: true });
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(logGets(http)).toBe(1);
+    hidden.mockRestore();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(logGets(http)).toBe(2);
+  });
+
+  it('keeps a reader where they scrolled to, and follows the end otherwise', async () => {
+    const http = fakeHub();
+    render(LogsSection, { http, level: 1 });
+    const log = screen.getByLabelText('Log text');
+    await waitFor(() => expect(log).toHaveTextContent('daemon line'));
+    let top = 0;
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => 1000 },
+      clientHeight: { get: () => 200 },
+      scrollTop: { get: () => top, set: (value: number) => (top = value) },
+    });
+
+    top = 300; // reading higher up
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(logGets(http)).toBe(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(300);
+
+    top = 800; // at the end
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(logGets(http)).toBe(3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(top).toBe(1000);
   });
 
   it('keeps the newer source when an older answer comes last', async () => {

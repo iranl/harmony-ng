@@ -19,10 +19,12 @@
     http: Pick<HubHttpClient, 'get' | 'post'>;
     /** The level the Hub runs at, from its system info; null until read. */
     level: LogLevel | null;
+    /** The Hub answers: the timer reads only then. */
+    connected?: boolean;
     refreshMs?: number;
   }
 
-  let { http, level, refreshMs = 3000 }: Props = $props();
+  let { http, level, connected = true, refreshMs = 3000 }: Props = $props();
 
   let source = $state<LogSource>('daemon');
   let text = $state('');
@@ -46,10 +48,12 @@
       const logs = await getLogs(http, wanted);
       // The source changed meanwhile: the read of the new one is on its way.
       if (read !== reads) return;
+      // A reader at the end follows it; one who scrolled up stays where they are.
+      const atEnd = !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 16;
       text = logs.logs;
       error = '';
       await tick();
-      if (pre) pre.scrollTop = pre.scrollHeight;
+      if (pre && atEnd) pre.scrollTop = pre.scrollHeight;
     } catch (failure) {
       if (read === reads) error = failure instanceof Error ? failure.message : '';
     } finally {
@@ -62,7 +66,9 @@
   // Cleared when the switch goes off and when the page is left.
   $effect(() => {
     if (!autoRefresh) return;
-    const timer = setInterval(() => void read(), refreshMs);
+    const timer = setInterval(() => {
+      if (connected && !document.hidden) void read();
+    }, refreshMs);
     return () => clearInterval(timer);
   });
 
