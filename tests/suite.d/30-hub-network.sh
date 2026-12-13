@@ -32,3 +32,6 @@ python3 "$SCRIPT_DIR/test_usb_hid_relay.py"
 python3 "$SCRIPT_DIR/test_init_network_once.py"
 # hub_util CLI tests (subcommands validated; standalone mknod and eth_fix removed)
 python3 "$SCRIPT_DIR/test_hub_util_cli.py"
+# Hostname sanitization for SSH and DHCP leases (net_sanitize_hostname)
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hostname" "$SCRIPT_DIR/test_hostname.c" \
+    "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_hostname"
