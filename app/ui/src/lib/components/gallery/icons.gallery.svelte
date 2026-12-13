@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { phosphorPaths } from '../../icons/phosphor';
+  import { phosphorPaths, type IconWeights } from '../../icons/phosphor';
+  import { remoteIcon } from '../../icons/remote';
   import Icon from '../Icon.svelte';
 
   interface Candidate {
@@ -7,6 +8,8 @@
     readonly name: string;
     /** What the app would use it for. */
     readonly use: string;
+    /** Drawn for the app, when Phosphor has none. */
+    readonly drawn?: IconWeights;
   }
 
   interface Group {
@@ -21,16 +24,16 @@
     {
       title: 'Tabs',
       icons: [
-        { name: 'device-mobile', use: 'Remote' },
-        { name: 'hand-tap', use: 'Remote (other)' },
+        { name: 'remote', use: 'Remote (drawn for the app)', drawn: remoteIcon },
+        { name: 'device-mobile', use: 'Phosphor, next to it' },
         { name: 'play-circle', use: 'Activities' },
         { name: 'squares-four', use: 'Activities (other)' },
-        { name: 'devices', use: 'Devices' },
-        { name: 'television', use: 'Devices (other)' },
-        { name: 'gear', use: 'Settings' },
-        { name: 'gear-six', use: 'Settings (other)' },
+        { name: 'television', use: 'Devices' },
+        { name: 'devices', use: 'Devices (other)' },
+        { name: 'gear-six', use: 'Settings' },
+        { name: 'gear', use: 'Settings (other)' },
       ],
-      missing: 'no remote control: a phone or a tapping hand stands in',
+      missing: 'no remote control: src/lib/icons/remote.ts draws one on the same grid',
     },
     {
       title: 'TV and inputs',
@@ -135,7 +138,10 @@
   }
 
   const names = [
-    ...new Set([...groups.flatMap((g) => g.icons.map((i) => i.name)), ...buttonIcons]),
+    ...new Set([
+      ...groups.flatMap((g) => g.icons.filter((i) => !i.drawn).map((i) => i.name)),
+      ...buttonIcons,
+    ]),
   ];
 
   let paths = $state<Record<string, readonly string[]>>({});
@@ -185,7 +191,10 @@
               {#each [24, 20] as const as size (size)}
                 {#each weights as weight (weight)}
                   <span class="icons__cell">
-                    <Icon paths={paths[`${weight}:${icon.name}`] ?? []} {size} />
+                    <Icon
+                      paths={icon.drawn?.[weight] ?? paths[`${weight}:${icon.name}`] ?? []}
+                      {size}
+                    />
                   </span>
                 {/each}
               {/each}

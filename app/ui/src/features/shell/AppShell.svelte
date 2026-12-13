@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -7,9 +7,9 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import type { TabId } from '../../lib/router/routes';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
@@ -25,13 +25,6 @@
   let shellElement = $state<HTMLElement | null>(null);
   let handledNavigation = 0;
   let firstLoad = true;
-
-  const tabIcons: Record<TabId, Snippet> = {
-    remote: remoteIcon,
-    activities: activitiesIcon,
-    devices: devicesIcon,
-    settings: settingsIcon,
-  };
 
   const navigationItems = $derived<NavigationItem[]>(
     tabs.map((tab) => ({
@@ -174,35 +167,6 @@
   {:else}
     <p class="shell__status" role="status">{t('app.loading')}</p>
   {/if}
-{/snippet}
-
-{#snippet remoteIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <rect x="6" y="3" width="12" height="18" rx="3" />
-    <circle cx="12" cy="8" r="2" />
-    <path d="M9.5 15h5" stroke-linecap="round" />
-  </svg>
-{/snippet}
-
-{#snippet activitiesIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <path d="m13 3-9 11h6l-1 7 9-11h-6l1-7Z" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
-{#snippet devicesIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <rect x="3" y="4" width="18" height="12" rx="2" />
-    <path d="M8 20h8M12 16v4" stroke-linecap="round" />
-  </svg>
-{/snippet}
-
-{#snippet settingsIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <path d="M4 7h9M18 7h2M4 17h2M11 17h9" stroke-linecap="round" />
-    <circle cx="15.5" cy="7" r="2" />
-    <circle cx="8.5" cy="17" r="2" />
-  </svg>
 {/snippet}
 
 {#snippet markIcon()}

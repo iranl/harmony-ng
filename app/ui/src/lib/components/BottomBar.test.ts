@@ -1,17 +1,16 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { createRawSnippet } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import BottomBar, { type NavigationItem } from './BottomBar.svelte';
 
-const icon = createRawSnippet(() => ({ render: () => '<svg></svg>' }));
-
-const items: readonly NavigationItem[] = [
-  { id: 'remote', label: 'Remote', href: '#/remote', icon },
-  { id: 'activities', label: 'Activities', href: '#/activities', icon },
-  { id: 'devices', label: 'Devices', href: '#/devices', icon },
-  { id: 'settings', label: 'Settings', href: '#/settings', icon },
-];
+const items: readonly NavigationItem[] = ['remote', 'activities', 'devices', 'settings'].map(
+  (id) => ({
+    id,
+    label: id[0].toUpperCase() + id.slice(1),
+    href: `#/${id}`,
+    icon: { regular: [`M0,0H${id}`], fill: [`M0,0F${id}`] },
+  }),
+);
 
 describe('BottomBar', () => {
   it('renders four labelled links in a named navigation', () => {
@@ -32,6 +31,15 @@ describe('BottomBar', () => {
     expect(screen.getByRole('link', { name: 'Remote' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Activities' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('draws the selected item in fill and the others in regular', () => {
+    const { container } = render(BottomBar, { items, selectedId: 'devices', ariaLabel: 'Primary' });
+
+    const drawn = [...container.querySelectorAll('.bottom-bar__icon path')].map((p) =>
+      p.getAttribute('d'),
+    );
+    expect(drawn).toEqual(['M0,0Hremote', 'M0,0Hactivities', 'M0,0Fdevices', 'M0,0Hsettings']);
   });
 
   it('is reachable by keyboard', async () => {

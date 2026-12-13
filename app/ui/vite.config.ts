@@ -9,6 +9,9 @@ export default defineConfig({
   // It keeps the build usable on the "phone from 2018" of docs/UI_DESIGN.md section 16.
   build: {
     target: ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'],
+    // The licences of the packages in the bundle (Svelte, the Phosphor icons...), served next to
+    // the app: their MIT licences ask for the notice to come with the copies.
+    license: { fileName: 'licenses.txt' },
   },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {
