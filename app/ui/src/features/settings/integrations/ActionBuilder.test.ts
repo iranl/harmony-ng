@@ -22,6 +22,10 @@ function renderBuilder(devices: Device[] | null = inventoryFixture.devices, erro
 
 const yaml = () => screen.getByLabelText('Generated YAML');
 
+async function chooseDevice(name: string): Promise<void> {
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), name);
+}
+
 async function add(command: string): Promise<void> {
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Command' }), command);
   await userEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -33,8 +37,7 @@ describe('ActionBuilder', () => {
   it('builds the automation step from the queued commands', async () => {
     const { inventory } = renderBuilder();
     expect(inventory.follow).toHaveBeenCalled();
-    // Devices sorted by name: Media Player first.
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'TV');
+    await chooseDevice('TV');
     expect(screen.queryByLabelText('Generated YAML')).toBeNull();
     await add('PowerOff');
     await add('PowerOn');
@@ -56,7 +59,7 @@ describe('ActionBuilder', () => {
 
   it('moves, removes and clears the queued commands', async () => {
     renderBuilder();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'TV');
+    await chooseDevice('TV');
     await add('PowerOn');
     await add('PowerOff');
     await userEvent.click(screen.getByRole('button', { name: 'Move PowerOff up' }));
@@ -74,6 +77,7 @@ describe('ActionBuilder', () => {
 
   it('names the device and drops the indent on request', async () => {
     renderBuilder();
+    await chooseDevice('Media Player');
     await add('KEY_ENTER');
     await userEvent.click(screen.getByRole('switch', { name: 'Indent for an automation' }));
     await userEvent.click(screen.getByRole('switch', { name: 'Name the device by id' }));
@@ -83,6 +87,7 @@ describe('ActionBuilder', () => {
 
   it('tests the sequence on the Hub with the same timing', async () => {
     const { hub } = renderBuilder();
+    await chooseDevice('Media Player');
     await add('KEY_ENTER');
     await add('KEY_ENTER');
     await userEvent.click(screen.getByRole('button', { name: 'Longer delay' }));
@@ -108,5 +113,22 @@ describe('ActionBuilder', () => {
     const { inventory } = renderBuilder(null, new Error('offline'));
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(inventory.load).toHaveBeenCalled();
+  });
+
+  it('lists the devices by name and a name shared by two transports once', async () => {
+    renderBuilder();
+    const devices = screen.getByRole('combobox', { name: 'Device' });
+    expect(
+      within(devices)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Lamp', 'Media Player', 'Projector', 'Receiver', 'TV']);
+    await chooseDevice('Receiver');
+    const commands = screen.getByRole('combobox', { name: 'Command' });
+    expect(
+      within(commands)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Play']);
   });
 });

@@ -50,7 +50,11 @@
     [...(inventory.devices ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
   );
   const device = $derived(devices.find((d) => d.id === deviceId) ?? devices[0]);
-  const commandNames = $derived(device ? device.commands.map((c) => commandOf(c).name) : []);
+  // A Combined device can hold one name on several transports (docs/API.md 3.10): `send_command`
+  // names a command, so each name is offered once.
+  const commandNames = $derived([
+    ...new Set(device ? device.commands.map((c) => commandOf(c).name) : []),
+  ]);
   const chosenCommand = $derived(commandNames.includes(command) ? command : commandNames[0]);
   // A Home Assistant device is found by id only (docs/API.md 8.1): its name would be refused.
   const namedById = $derived(byId || device?.type === 'HomeAssistant');
