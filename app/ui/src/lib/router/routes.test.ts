@@ -27,7 +27,12 @@ describe('route table', () => {
   it('keeps to admins the pages whose calls the Hub refuses to the user role', () => {
     const adminOnly = routes.filter((route) => route.adminOnly).map((route) => route.name);
 
-    expect(adminOnly.sort()).toEqual(['activity-editor', 'remote-settings', 'settings-section']);
+    expect(adminOnly.sort()).toEqual([
+      'activity-editor',
+      'device-settings',
+      'remote-settings',
+      'settings-section',
+    ]);
   });
 
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
@@ -41,6 +46,7 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
+      ['/devices/tv-1/settings', 'device-settings', { id: 'tv-1' }],
       ['/settings/network', 'settings-section', { section: 'network' }],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
@@ -187,6 +193,15 @@ describe('lazy loading', () => {
 
     const module = await route.load();
     expect(module.default).toBeTruthy();
+  });
+
+  it('opens a device on either of its tabs with one screen, Back going to the list', async () => {
+    const [device, commands] = await Promise.all(
+      ['device', 'device-commands'].map(async (name) => (await routeNamed(name).load()).default),
+    );
+
+    expect(commands).toBe(device);
+    expect(routeNamed('device-commands').parent).toBe('/devices');
   });
 
   it('gives each tab its own component', async () => {

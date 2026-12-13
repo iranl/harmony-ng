@@ -15,6 +15,7 @@
     startHubUpdate,
   } from '../../lib/services/kernelPackages';
   import type { KernelPackage, KernelPackagesStatus } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
 
   // The driver packages of docs/KERNEL_PACKAGES.md on the Settings pages that use them: their
   // state, and the one action that resolves a stuck one. Nothing for a Hub without packages.
@@ -73,7 +74,7 @@
       await startHubUpdate(http);
       updating = true;
     } catch (error) {
-      updateError = error instanceof Error ? error.message : String(error);
+      updateError = errorMessage(error);
     }
     acting = false;
     if (updating && !destroyed) timer = setTimeout(() => void followUpdate(), pollMs);

@@ -5,6 +5,8 @@ import {
   type ActivityStateEvent,
   type ActivityStateName,
   type ConfigFileName,
+  type DeviceStateEntry,
+  type DeviceStateEvent,
   type HubEventName,
   type HubSnapshot,
 } from './types';
@@ -60,6 +62,23 @@ export function activityStateFromRest(state: ActivityCurrentState): ActivityStat
 
 export function isHubEventName(value: string): value is HubEventName {
   return (HUB_EVENT_NAMES as readonly string[]).includes(value);
+}
+
+/** Device states by device id, as the snapshot lists them (docs/API.md 10.14). */
+export type DeviceStates = Readonly<Record<string, DeviceStateEntry>>;
+
+export function deviceStatesFromSnapshot(snapshot: HubSnapshot): DeviceStates {
+  return Object.fromEntries((snapshot.device_state ?? []).map((entry) => [entry.device, entry]));
+}
+
+/** The states after a `device_state` event: its entries replace theirs, `removed` drops one. */
+export function applyDeviceStates(states: DeviceStates, event: DeviceStateEvent): DeviceStates {
+  const next = { ...states };
+  for (const entry of event.devices) {
+    if ('removed' in entry) delete next[entry.device];
+    else next[entry.device] = entry;
+  }
+  return next;
 }
 
 /** Config files whose tracked mtime differs between two snapshots (docs/API.md 10.14). */

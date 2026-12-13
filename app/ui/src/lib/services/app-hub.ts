@@ -1,6 +1,7 @@
 import { HubHttpClient } from './http';
 import { getHub, type HubStore } from './hub.svelte';
 import { HubsStore } from './hubs.svelte';
+import { InventoryStore } from './inventory.svelte';
 import { SessionStore } from './session.svelte';
 import { appStorage } from './storage';
 
@@ -13,6 +14,7 @@ export const appHubHttp = new HubHttpClient();
 
 let hubs: HubsStore | null = null;
 let session: SessionStore | null = null;
+let inventory: InventoryStore | null = null;
 
 /** The Hubs the app knows and the active one, created on first use. */
 export function appHubs(): HubsStore {
@@ -24,6 +26,15 @@ export function appHubs(): HubsStore {
 export function appSession(): SessionStore {
   session ??= new SessionStore(appHubHttp, appStorage(), appHubs());
   return session;
+}
+
+/**
+ * The active Hub's devices, created on first use, after {@link configureAppHub}. It follows the
+ * Hub store of that time, which lives as long as the app.
+ */
+export function appInventory(): InventoryStore {
+  inventory ??= new InventoryStore(appHubHttp, getHub());
+  return inventory;
 }
 
 /**

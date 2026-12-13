@@ -19,6 +19,8 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: {} }));
+  // The Devices tab reads the inventory: a Hub without devices.
+  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices: [] } }));
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     const text = message.text();

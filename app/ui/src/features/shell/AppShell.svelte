@@ -23,6 +23,7 @@
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
   import { tabs } from './nav';
+  import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = Pick<
@@ -40,6 +41,8 @@
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
+  const topBar = new TopBarSlot();
+  setTopBarContext(topBar);
   const windowSize = createWindowSize();
   let shellElement = $state<HTMLElement | null>(null);
   let frameElement = $state<HTMLElement | null>(null);
@@ -96,6 +99,9 @@
   const compact = $derived(windowSize.current === 'compact');
   const activeTab = $derived(router.route?.tab ?? '');
   const subPage = $derived(router.route?.subPage === true);
+  const title = $derived(
+    topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
+  );
   const showBottomBar = $derived(!(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
@@ -116,9 +122,7 @@
   });
 
   $effect(() => {
-    const route = router.route;
-    document.title =
-      route === null ? t('app.name') : `${t(route.titleKey)} \u2013 ${t('app.name')}`;
+    document.title = router.route === null ? t('app.name') : `${title} \u2013 ${t('app.name')}`;
   });
 
   // The account is read once at start (main.ts). When the Hub was out of reach then, it is read
@@ -162,6 +166,8 @@
       firstLoad = false;
       return;
     }
+    // Another tab of the same screen: the focus stays on the tab that was picked.
+    if (navigation.keepFocus) return;
 
     const heading = shellElement?.querySelector<HTMLElement>('h1');
     heading?.focus({ preventScroll: true });
@@ -189,9 +195,11 @@
   <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
     {#if subPage && router.route}
       <TopBar
-        title={t(router.route.titleKey)}
+        {title}
         backLabel={t('actions.back')}
         onback={() => router.back(backTarget)}
+        actions={topBar.content?.actions}
+        menu={topBar.content?.menu}
       />
     {/if}
     <main class="shell__content">

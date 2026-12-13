@@ -1,0 +1,157 @@
+import type { StatusTone } from '../../lib/components/StatusDot.svelte';
+import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
+import { commandOf, deviceTransports, type DeviceTransport } from '../../lib/services/devices';
+import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
+
+const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
+  ir: 'devices.transport_ir',
+  bluetooth: 'devices.transport_bluetooth',
+  network: 'devices.transport_network',
+  mqtt: 'devices.transport_mqtt',
+  plugin: 'devices.transport_plugin',
+  ha: 'devices.transport_ha',
+};
+
+/** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
+export function transportBadge(device: Device): string {
+  return deviceTransports(device)
+    .map((transport) => t(TRANSPORT_LABELS[transport]))
+    .join(' · ');
+}
+
+/** Names the transport of a combined device's command, which may share its name with another. */
+export function commandBadge(device: Device, command: DeviceCommand): string | undefined {
+  if (device.type !== 'Combined' || typeof command.transport !== 'string') return undefined;
+  return transportBadge({ ...device, transports: [command.transport] });
+}
+
+export function deviceCommands(device: Device): DeviceCommand[] {
+  return device.commands.map(commandOf);
+}
+
+/** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
+export function shownDevices(devices: readonly Device[]): Device[] {
+  return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+export interface PowerState {
+  readonly label: string;
+  /** The status dot's tone: amber when the source cannot see the device (UI_DESIGN.md 9). */
+  readonly tone: StatusTone;
+}
+
+/**
+ * The power state of docs/UI_DESIGN.md section 9: none without a source (no entry), "State
+ * unknown" when the source cannot see the device, "Off" only when a source says off.
+ */
+export function powerState(state: DeviceStateEntry | undefined): PowerState | null {
+  if (state === undefined) return null;
+  if (!state.available || state.power === 'unknown') {
+    return { label: t('devices.state_unknown'), tone: 'attention' };
+  }
+  return state.power === 'on'
+    ? { label: t('devices.state_on'), tone: 'live' }
+    : { label: t('devices.state_off'), tone: 'inactive' };
+}
+
+const PLAYING: Readonly<Record<NonNullable<DeviceStateEntry['playing']>, MessageKey>> = {
+  playing: 'devices.state_playing',
+  paused: 'devices.state_paused',
+  idle: 'devices.state_idle',
+};
+
+/**
+ * What the source reports of a device that is on: its input in lists, then on the device page
+ * the volume, mute, playback and app (`full`).
+ */
+export function stateDetails(state: DeviceStateEntry | undefined, full = false): string[] {
+  if (state?.available !== true || state.power !== 'on') return [];
+  const details = state.input ? [state.input] : [];
+  if (!full) return details;
+  if (typeof state.volume === 'number') {
+    details.push(
+      t('devices.state_volume', { volume: formatNumber(Math.round(state.volume * 100)) }),
+    );
+  }
+  if (state.muted === true) details.push(t('devices.state_muted'));
+  if (state.playing) details.push(t(PLAYING[state.playing]));
+  if (state.app) details.push(state.app);
+  return details;
+}
+
+/** "On · HDMI 1 · Example Panel-1 · 2 commands": the state first, when there is one. */
+export function deviceSubtitle(device: Device, state: DeviceStateEntry | undefined): string {
+  const model = [device.manufacturer, device.model].filter(Boolean).join(' ');
+  return [
+    powerState(state)?.label,
+    ...stateDetails(state),
+    model,
+    t('counts.commands', { count: device.commands.length }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Case and accents ignored: "recepteur" finds "Récepteur". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** A filter for the search field's text; every text matches an empty query. */
+export function matcher(query: string): (text: string | undefined) => boolean {
+  const folded = fold(query.trim());
+  return (text) => folded === '' || (text !== undefined && fold(text).includes(folded));
+}
+
+/** A command's key in a list: its stable id, else its slot on the device (docs/API.md 3.10). */
+export function commandKey({ device, command }: CommandMatch): string {
+  return `${device.id}\u0000${command.id ?? `${command.transport ?? ''}\u0000${command.name}`}`;
+}
+
+export interface CommandMatch {
+  readonly device: Device;
+  readonly command: DeviceCommand;
+}
+
+/** The devices whose name, maker or model match, and every matching command of the devices. */
+export function searchDevices(
+  devices: readonly Device[],
+  query: string,
+): { devices: Device[]; commands: CommandMatch[] } {
+  const matches = matcher(query);
+  return {
+    devices: devices.filter(
+      (device) => matches(device.name) || matches(device.manufacturer) || matches(device.model),
+    ),
+    commands: devices.flatMap((device) =>
+      deviceCommands(device)
+        .filter((command) => matches(command.name))
+        .map((command) => ({ device, command })),
+    ),
+  };
+}
+
+export type PowerAction = 'on' | 'off' | 'toggle';
+
+/**
+ * The command names each power action looks for, case ignored: the names the Hub itself treats
+ * as power commands (payload/source/orchestrator_queue.c).
+ */
+const POWER_NAMES: Readonly<Record<PowerAction, readonly string[]>> = {
+  on: ['poweron'],
+  off: ['poweroff'],
+  toggle: ['powertoggle', 'power'],
+};
+
+/**
+ * The power actions a device has: its discrete PowerOn and PowerOff, and its toggle.
+ */
+export function powerCommands(device: Device): Partial<Record<PowerAction, DeviceCommand>> {
+  const commands = deviceCommands(device);
+  const found: Partial<Record<PowerAction, DeviceCommand>> = {};
+  for (const [action, names] of Object.entries(POWER_NAMES) as [PowerAction, string[]][]) {
+    const command = commands.find((c) => names.includes(c.name.toLowerCase()));
+    if (command) found[action] = command;
+  }
+  return found;
+}
