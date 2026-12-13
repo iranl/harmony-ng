@@ -85,7 +85,7 @@ export class ActivityControl {
   failure = $state<TransitionFailure | null>(null);
   /** Why the last read of the list failed; null once a read succeeds. */
   loadError = $state<string | null>(null);
-  /** A new object for every failed request, so a reader sees each one. */
+  /** The last failed request, until the activity banner reports it. */
   error = $state<ActivityActionError | null>(null);
 
   /**

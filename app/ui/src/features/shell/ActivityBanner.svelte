@@ -65,10 +65,13 @@
   }
 
   // The banner is over every view: the one place that reports the requests every screen makes.
+  // It takes each error as it shows it, so a banner mounted again (after a sign-in) does not
+  // report it twice.
   $effect(() => {
     const error = control.error;
     if (!error) return;
     untrack(() => {
+      control.error = null;
       const retry = retryOf(error);
       snackbar.show(errorText(error), {
         action: retry ? { label: t('actions.retry'), onclick: retry } : undefined,

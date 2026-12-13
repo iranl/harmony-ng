@@ -184,6 +184,17 @@ describe('ActivityBanner', () => {
     expect(http.post).toHaveBeenCalledTimes(2);
   });
 
+  it('reports an error once, also when the banner is mounted again', async () => {
+    const { control, http, snackbar, user } = await setup();
+    http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    await user.click(screen.getByRole('button', { name: 'Watch TV' }));
+    await waitFor(() => expect(snackbar.show).toHaveBeenCalledOnce());
+    expect(control.error).toBeNull();
+
+    render(ActivityBanner, { control, canRepair: true, details: true, snackbar });
+    expect(snackbar.show).toHaveBeenCalledOnce();
+  });
+
   describe('sleep timer', () => {
     function withSleepTimer({ hub, push }: Awaited<ReturnType<typeof setup>>): void {
       push({
