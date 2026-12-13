@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canRevertToStock,
+  getHubStatus,
   getLogs,
   kernelRelease,
   loadAverages,
@@ -16,18 +17,19 @@ const KERNEL_6 =
 const KERNEL_STOCK = 'Linux version 2.6.31 (logitech@build) (gcc version 4.3.3) #1 Mon Jan 1 2018';
 
 describe('system requests', () => {
-  it('sends the actions of docs/API.md 1.6, 1.7 and 1.10', async () => {
+  it('sends the requests of docs/API.md 1.1, 1.6, 1.7 and 1.10', async () => {
     const http = mockHubHttp(
       async () => ({}),
       async () => ({}),
     );
+    await getHubStatus(http);
     await setServiceEnabled(http, 'rf', false);
     await setServiceEnabled(http, 'bt', true);
     await getLogs(http, 'btstack');
     await setLogLevel(http, 3);
     await rebootHub(http);
     await revertToStock(http);
-    expect(http.get.mock.calls).toEqual([['/api/logs?source=btstack']]);
+    expect(http.get.mock.calls).toEqual([['/api/status'], ['/api/logs?source=btstack']]);
     expect(http.post.mock.calls).toEqual([
       ['/api/services/rf-toggle', { enable: false }],
       ['/api/services/bt-toggle', { enable: true }],

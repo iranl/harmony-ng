@@ -13,6 +13,7 @@ import {
   checkForUpdate,
   getUpdateStatus,
   isDismissible,
+  plainVersion,
   setUpdateChannel,
   updateOffer,
   type ChannelRequest,
@@ -36,10 +37,6 @@ interface Follow {
   restartedAt: number | null;
   /** When the Hub said idle without a restart or a new version. */
   idleSince: number | null;
-}
-
-function plainVersion(version: string | undefined): string {
-  return (version ?? '').trim().replace(/^v/, '');
 }
 
 /** The Hub's own refusal (docs/API.md 2.3) as the user's words, else its message. */

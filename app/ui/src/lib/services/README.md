@@ -40,8 +40,10 @@ store. Feature-specific logic stays in `src/features/`.
   the channel choice and the development builds the picker lists. The app reads no release
   feed of its own: whether an update exists is the Hub's answer. Check and Install send a token
   only when one is typed, and never a source: the Hub uses the one it stores.
-- `system.ts` — system info, storage, the RF and Bluetooth services, logs, the log level, the
-  restart and the revert to the stock firmware (docs/API.md 1.3 to 1.10).
+- `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
+  restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
+  (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), one session token per Hub in the app storage (`session.token`
   for the page's Hub, `session.token.<hub id>` for a saved one), `useHub()` after a switch, `signIn()` with its

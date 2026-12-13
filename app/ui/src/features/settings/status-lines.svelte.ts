@@ -4,6 +4,9 @@ import { appHubHttp, appHubs } from '../../lib/services/app-hub';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import type { HubsStore } from '../../lib/services/hubs.svelte';
+import { getNetworkStatus } from '../../lib/services/network';
+import { getPlugins } from '../../lib/services/plugins';
+import { getHubStatus } from '../../lib/services/system';
 import type { HubStatus, NetworkStatus, PluginList } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
 import { formatMegabytes, formatUptime } from './system/format';
@@ -42,12 +45,12 @@ export class SettingsStatus {
 
   /** Reads what the event stream does not carry; a part the Hub does not answer stays empty. */
   load(): void {
-    const read = <T>(path: string, apply: (value: T) => void): void => {
-      this.http.get<T>(path).then(apply, () => undefined);
+    const read = <T>(request: Promise<T>, apply: (value: T) => void): void => {
+      request.then(apply, () => undefined);
     };
-    read<HubStatus>('/api/status', (value) => (this.status = value));
-    read<NetworkStatus>('/api/network-status', (value) => (this.network = value));
-    read<PluginList>('/api/plugins', (value) => (this.plugins = value));
+    read(getHubStatus(this.http), (value) => (this.status = value));
+    read(getNetworkStatus(this.http), (value) => (this.network = value));
+    read(getPlugins(this.http), (value) => (this.plugins = value));
   }
 
   readonly lines: Readonly<Record<string, string | undefined>> = $derived.by(() => ({

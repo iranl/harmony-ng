@@ -56,7 +56,8 @@ export function isValidToken(token: string): boolean {
   return /^[A-Za-z0-9_-]*$/.test(token);
 }
 
-function plainVersion(version: string | undefined): string {
+/** A version as the Hub writes it (`v4.1.0 `), without the `v` and the spaces. */
+export function plainVersion(version: string | undefined): string {
   return (version ?? '').trim().replace(/^v/, '');
 }
 

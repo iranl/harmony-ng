@@ -3,6 +3,7 @@ import type {
   DiskSpace,
   HubLogs,
   HubServices,
+  HubStatus,
   LogLevel,
   LogLevelState,
   LogSource,
@@ -14,6 +15,11 @@ type SystemHttp = Pick<HubHttpClient, 'get' | 'post'>;
 /** The Hub's own system: state, storage, services, logs and the actions of docs/API.md 1.3 to 1.10. */
 export function getSystemInfo(http: SystemHttp): Promise<SystemInfo> {
   return http.get<SystemInfo>('/api/system-info');
+}
+
+/** Uptime and free space at a glance (docs/API.md 1.1). */
+export function getHubStatus(http: Pick<HubHttpClient, 'get'>): Promise<HubStatus> {
+  return http.get<HubStatus>('/api/status');
 }
 
 export function getDiskSpace(http: SystemHttp): Promise<DiskSpace> {
