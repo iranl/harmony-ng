@@ -15,6 +15,8 @@
     /** Paints the confirm button on the power container for a destructive action. */
     destructive?: boolean;
     confirmLabel: string;
+    /** Keeps the confirm button off until the question is answered (a word to type). */
+    confirmDisabled?: boolean;
     onconfirm: () => void;
     oncancel: () => void;
     children?: Snippet;
@@ -34,6 +36,7 @@
     variant = 'confirm',
     destructive = false,
     confirmLabel,
+    confirmDisabled = false,
     cancelLabel,
     onconfirm,
     oncancel,
@@ -86,7 +89,11 @@
         {#if showCancel}
           <Button variant="tonal" onclick={oncancel}>{cancelLabel}</Button>
         {/if}
-        <Button variant={destructive ? 'power' : 'filled'} onclick={onconfirm}>
+        <Button
+          variant={destructive ? 'power' : 'filled'}
+          disabled={confirmDisabled}
+          onclick={onconfirm}
+        >
           {confirmLabel}
         </Button>
       </div>

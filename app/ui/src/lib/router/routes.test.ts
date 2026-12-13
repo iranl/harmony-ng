@@ -31,7 +31,9 @@ describe('route table', () => {
       'activity-editor',
       'device-settings',
       'remote-settings',
+      'settings-hub',
       'settings-section',
+      'settings-system',
     ]);
   });
 
@@ -48,6 +50,8 @@ describe('route table', () => {
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/devices/tv-1/settings', 'device-settings', { id: 'tv-1' }],
       ['/settings/network', 'settings-section', { section: 'network' }],
+      ['/settings/hub', 'settings-hub', {}],
+      ['/settings/system', 'settings-system', {}],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
