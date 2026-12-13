@@ -211,7 +211,7 @@ describe('LogsSection', () => {
   it('reads the chosen source, and again every few seconds only while auto refresh is on', async () => {
     const http = fakeHub();
     const { unmount } = render(LogsSection, { http, level: 1, refreshMs: 3000 });
-    const log = screen.getByLabelText('Log text');
+    const log = screen.getByRole('region', { name: 'Log text' });
     await waitFor(() => expect(log).toHaveTextContent('daemon line'));
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'rf');
@@ -257,7 +257,7 @@ describe('LogsSection', () => {
   it('keeps a reader where they scrolled to, and follows the end otherwise', async () => {
     const http = fakeHub();
     render(LogsSection, { http, level: 1 });
-    const log = screen.getByLabelText('Log text');
+    const log = screen.getByRole('region', { name: 'Log text' });
     await waitFor(() => expect(log).toHaveTextContent('daemon line'));
     let top = 0;
     Object.defineProperties(log, {
@@ -287,7 +287,7 @@ describe('LogsSection', () => {
     );
     render(LogsSection, { http, level: 1 });
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Log' }), 'system');
-    const log = screen.getByLabelText('Log text');
+    const log = screen.getByRole('region', { name: 'Log text' });
     await waitFor(() => expect(log).toHaveTextContent('system line'));
     answerDaemon({ ok: true, source: 'daemon', logs: 'stale daemon line' });
     await vi.advanceTimersByTimeAsync(0);

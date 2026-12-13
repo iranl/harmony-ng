@@ -118,7 +118,7 @@
 {/if}
 <!-- A scrolling region: keyboard users reach it to scroll the log. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<pre class="log" bind:this={pre} tabindex="0" aria-label={t('logs.text')}>{text ||
+<pre class="log" bind:this={pre} role="region" tabindex="0" aria-label={t('logs.text')}>{text ||
     t('logs.empty')}</pre>
 
 <SectionLabel label={t('logs.level')} />
