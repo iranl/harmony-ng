@@ -9,6 +9,9 @@ describe('normalizeHubUrl', () => {
     ['https://hub.example.com', 'https://hub.example.com'],
     ['HTTP://Hub.Local', 'http://hub.local'],
     ['[fd00::1]', 'http://[fd00::1]:8089'],
+    ['hub.local:80', 'http://hub.local'],
+    ['10.0.0.5:80/', 'http://10.0.0.5'],
+    ['[fd00::1]:80', 'http://[fd00::1]'],
   ])('takes %s as %s', (address, url) => {
     expect(normalizeHubUrl(address)).toBe(url);
   });

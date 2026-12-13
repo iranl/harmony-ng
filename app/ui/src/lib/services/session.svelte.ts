@@ -130,6 +130,8 @@ export class SessionStore {
 
   /** `POST /api/auth/token`; rejects with a {@link SignInError}. */
   async signIn(username: string, password: string): Promise<void> {
+    const { baseUrl } = this.http;
+    const { tokenKey } = this.hub;
     let reply: AuthToken;
     try {
       reply = await this.http.post<AuthToken>(
@@ -140,7 +142,10 @@ export class SessionStore {
     } catch (error) {
       throw new SignInError(signInFailure(error));
     }
-    this.storage.set(this.hub.tokenKey, reply.access_token);
+    // Another Hub chosen meanwhile: this token belongs to the one left, whose session is kept as
+    // it was; the new Hub's own session is already being read (useHub).
+    if (this.http.baseUrl !== baseUrl) return;
+    this.storage.set(tokenKey, reply.access_token);
     this.http.setToken(reply.access_token);
     this.set('signed-in', reply.username, reply.role);
   }

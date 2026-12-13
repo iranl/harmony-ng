@@ -319,6 +319,23 @@ describe('SessionStore', () => {
       expect([storage.get(hubB), storage.get(SESSION_TOKEN_KEY)]).toEqual([null, 'hht_page']);
     });
 
+    it('keeps a token answered by the Hub it left meanwhile out of the new Hub', async () => {
+      let answer: (response: Response) => void = () => {};
+      const hub = { tokenKey: SESSION_TOKEN_KEY };
+      const { session, http, storage, fetch } = setup({}, undefined, hub);
+      fetch.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+
+      const signingIn = session.signIn('admin', 'secret');
+      http.setBaseUrl('http://hub-b.local:8089');
+      hub.tokenKey = hubB;
+      answer(json(200, { ok: true, access_token: 'hht_a', username: 'admin', role: 'admin' }));
+      await signingIn;
+
+      expect([storage.get(hubB), storage.get(SESSION_TOKEN_KEY)]).toEqual([null, null]);
+      expect(http.token).toBeNull();
+      expect(session.status).toBe('unknown');
+    });
+
     it('takes the session of the Hub that became active', async () => {
       const hub = { tokenKey: SESSION_TOKEN_KEY };
       const { session, http, storage } = setup({ 'GET /api/auth/me': signedIn }, 'hht_page', hub);

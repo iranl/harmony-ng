@@ -35,6 +35,7 @@ function readSavedHubs(storage: KeyValueStorage): SavedHub[] {
     (hub): hub is SavedHub =>
       isRecord(hub) &&
       typeof hub.id === 'string' &&
+      hub.id !== '' &&
       typeof hub.name === 'string' &&
       typeof hub.url === 'string' &&
       normalizeHubUrl(hub.url) === hub.url,

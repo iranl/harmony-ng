@@ -103,6 +103,7 @@ describe('HubsStore', () => {
         { id: 'hub-a', name: 'A', url: 'http://a.local:8089' },
         { id: 'hub-b', name: 'B', url: 'not a url' },
         { id: 3, name: 'C', url: 'http://c.local:8089' },
+        { id: '', name: 'D', url: 'http://d.local:8089' },
         null,
       ]),
     );

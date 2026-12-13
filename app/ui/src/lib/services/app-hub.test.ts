@@ -58,6 +58,19 @@ describe('the active Hub of the app', () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it('neither reads the session again nor reconnects for the Hub already in use', async () => {
+    const { appHubs, selectAppHub, fetch, retry } = await loadApp();
+    const hub = appHubs().add('B', 'b.local');
+    await selectAppHub(hub.id);
+    const reads = fetch.mock.calls.length;
+
+    expect(await selectAppHub(hub.id)).toBe(true);
+    expect(await selectAppHub(hub.id)).toBe(true);
+
+    expect(fetch).toHaveBeenCalledTimes(reads);
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('changes nothing for an unknown Hub', async () => {
     const { appHubHttp, selectAppHub, retry } = await loadApp();
 

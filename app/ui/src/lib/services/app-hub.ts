@@ -40,9 +40,12 @@ export function configureAppHub(): HubStore {
  * Talks to another Hub: a saved one, or the page's (null). In the order the Hub store needs
  * (services/README.md): the base URL, then that Hub's own session token, then a reconnect when
  * the token stayed the same, which no token change reconnects. Resolves once the session knows
- * the Hub's answer. False for an unknown id: nothing changes.
+ * the Hub's answer. False for an unknown id: nothing changes. The Hub already in use: nothing
+ * changes either, and the connection is not restarted.
  */
 export async function selectAppHub(id: string | null): Promise<boolean> {
+  // Already the active Hub and the client on it (removeAppHub() unsets the active Hub first).
+  if (appHubs().activeId === id && appHubHttp.baseUrl === appHubs().baseUrl) return true;
   if (!appHubs().select(id)) return false;
   const previousToken = appHubHttp.token;
   appHubHttp.setBaseUrl(appHubs().baseUrl);

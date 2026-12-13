@@ -19,5 +19,8 @@ export function normalizeHubUrl(address: string): string | null {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
-  return !hasScheme && !url.port ? `${url.origin}:${HUB_PORT}` : url.origin;
+  // URL drops the port that is the scheme's default (`hub:80` has no url.port): an address without
+  // a scheme gets port 8089 only when it names none.
+  const namesPort = /:\d+\/?$/.test(text);
+  return !hasScheme && !namesPort ? `${url.origin}:${HUB_PORT}` : url.origin;
 }
