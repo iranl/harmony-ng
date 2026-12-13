@@ -53,7 +53,7 @@
   const name = $derived(remoteName(slot));
   const battery = $derived(batteryReport(slot));
   const offer = $derived(updateOffer(slot));
-  const sync = $derived(t(slot.in_sync === false ? 'rf.update_pending' : 'rf.in_sync'));
+  const sync = $derived(t(slot.in_sync === false ? 'status.sync_pending' : 'status.in_sync'));
   const ownOta = $derived(ota.slot === slot.slot && ota.phase !== 'idle');
 
   const batteryText = $derived(

@@ -1,8 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SessionStatus } from '../../lib/services/session.svelte';
-import type { RfSlot, RfStatusEvent, UserRole } from '../../lib/services/types';
-import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
+import type { UserRole } from '../../lib/services/types';
 import SettingsScreen from './SettingsScreen.svelte';
 
 function renderScreen(
@@ -13,16 +12,6 @@ function renderScreen(
   render(SettingsScreen, { session: { status, username, role } });
   return within(screen.getByRole('list', { name: 'Settings' }));
 }
-
-function remotesRow(rfStatus: RfStatusEvent | null): HTMLElement {
-  render(SettingsScreen, {
-    session: { status: 'open', username: null, role: 'admin' },
-    hub: { rfStatus },
-  });
-  return screen.getByRole('link', { name: /Remotes/ });
-}
-
-const [ultimate, companion] = rfStatusFixture.slots as [RfSlot, RfSlot];
 
 const hrefs = (list: ReturnType<typeof renderScreen>) =>
   list.getAllByRole('link').map((link) => link.getAttribute('href'));
@@ -59,30 +48,6 @@ describe('SettingsScreen', () => {
     expect(list.getByRole('link', { name: /Users and access/ })).toHaveTextContent(text);
   });
 
-  it.each<[string, RfStatusEvent | null, RegExp]>([
-    ['before the Hub sent it', null, /^Remotes$/],
-    ['with the RF service off', rfStatusStoppedFixture, /RF service off$/],
-    ['without a remote', { ...rfStatusFixture, slots: [] }, /No remote paired$/],
-    [
-      'for one remote',
-      { ...rfStatusFixture, slots: [ultimate] },
-      /Harmony Ultimate · 87% · In sync$/,
-    ],
-    ['for a remote without a screen', { ...rfStatusFixture, slots: [companion] }, /Companion$/],
-    [
-      'leaving a USB dongle out',
-      { ...rfStatusFixture, slots: [ultimate, { ...companion, model: 'usb_dongle' }] },
-      /Harmony Ultimate · 87% · In sync$/,
-    ],
-    [
-      'for several remotes',
-      { ...rfStatusFixture, slots: [ultimate, { ...companion, in_sync: false }] },
-      /2 remotes · Update pending$/,
-    ],
-  ])('sums up the RF remotes on their row %s', (_, rfStatus, text) => {
-    expect(remotesRow(rfStatus)).toHaveTextContent(text);
-  });
-
   it('says nothing about the account before the Hub answered', () => {
     const list = renderScreen('unknown');
 
@@ -112,5 +77,41 @@ describe('SettingsScreen', () => {
 
     expect(hrefs(list)).toHaveLength(11);
     expect(list.queryByText('Admin')).toBeNull();
+  });
+
+  it('reads the status lines once for an admin and shows each under its page', () => {
+    const status = {
+      lines: { hub: 'Test Hub · 4.0.0 · Update available' },
+      load: vi.fn(),
+      connected: true,
+    };
+    render(SettingsScreen, { session: { status: 'open', username: null, role: 'admin' }, status });
+    const list = within(screen.getByRole('list', { name: 'Settings' }));
+
+    expect(list.getAllByRole('link')[0]).toHaveTextContent('Test Hub · 4.0.0 · Update available');
+    expect(status.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing for a user who cannot open those pages', () => {
+    const status = { lines: {}, load: vi.fn(), connected: true };
+    render(SettingsScreen, {
+      session: { status: 'signed-in', username: 'guest', role: 'user' },
+      status,
+    });
+
+    expect(status.load).not.toHaveBeenCalled();
+  });
+
+  it('waits for the Hub to answer before reading the status lines', async () => {
+    const session = { status: 'open', username: null, role: 'admin' } as const;
+    const load = vi.fn();
+    const { rerender } = render(SettingsScreen, {
+      session,
+      status: { lines: {}, load, connected: false },
+    });
+    expect(load).not.toHaveBeenCalled();
+
+    await rerender({ session, status: { lines: {}, load, connected: true } });
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

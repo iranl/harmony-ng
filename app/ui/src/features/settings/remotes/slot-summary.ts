@@ -8,7 +8,7 @@ export function remoteName(slot: RfSlot): string {
 }
 
 /**
- * "Harmony Elite · 87% · In sync" (docs/UI_DESIGN.md 7.6): the caller's label, then the battery
+ * "Harmony Elite · 87% · in sync" (docs/UI_DESIGN.md 7.6): the caller's label, then the battery
  * and the sync of a touchscreen remote; a remote without a screen reports neither.
  */
 export function slotSummary(slot: RfSlot, label: string): string {
@@ -17,7 +17,7 @@ export function slotSummary(slot: RfSlot, label: string): string {
   return [
     label,
     battery && formatNumber(battery.percent / 100, { style: 'percent' }),
-    t(slot.in_sync === false ? 'rf.update_pending' : 'rf.in_sync'),
+    t(slot.in_sync === false ? 'status.sync_pending' : 'status.in_sync'),
   ]
     .filter(Boolean)
     .join(' · ');

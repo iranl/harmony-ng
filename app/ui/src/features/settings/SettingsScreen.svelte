@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
@@ -7,20 +8,28 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { isAdminOnly } from '../../lib/router/routes';
   import { appSession } from '../../lib/services/app-hub';
-  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
+  import { getHub } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import { isRemote } from '../../lib/services/rf-status';
-  import type { RfSlot } from '../../lib/services/types';
-  import { remoteName, slotSummary } from './remotes/slot-summary';
+  import { appHubUpdate } from '../update/hub-update.svelte';
   import { settingsSections } from './sections';
+  import { SettingsStatus } from './status-lines.svelte';
 
   let {
     session = appSession(),
-    hub = getHub(),
+    status = new SettingsStatus(getHub(), appHubUpdate()),
   }: {
     session?: Pick<SessionStore, 'status' | 'username' | 'role'>;
-    hub?: Pick<HubStore, 'rfStatus'>;
+    status?: Pick<SettingsStatus, 'lines' | 'load' | 'connected'>;
   } = $props();
+
+  // The rows these lines describe are an admin's, and their reads are admin only; they wait for
+  // the Hub to answer.
+  let loaded = false;
+  $effect(() => {
+    if (session.role !== 'admin' || !status.connected || loaded) return;
+    loaded = true;
+    untrack(() => status.load());
+  });
 
   // The user role sees only the pages it may open; a signed-in admin sees which ones it alone has
   // (docs/UI_DESIGN.md 8, Badge). With sign-in off everybody is admin, so nothing is marked.
@@ -33,7 +42,7 @@
   );
   const markAdminOnly = $derived(session.status === 'signed-in' && session.role === 'admin');
 
-  // Each row gets its status line with its page; Users and access and Remotes have theirs.
+  // Each row gets its status line with its page; Users and access already has the session.
   const usersStatus = $derived(
     session.status === 'signed-in'
       ? t('account.signed_in', { name: session.username ?? '' })
@@ -41,25 +50,6 @@
         ? t('account.open')
         : undefined,
   );
-
-  // "Harmony Elite · 87% · In sync" (docs/UI_DESIGN.md 7.6), from the pushed RF status.
-  const remotesStatus = $derived.by(() => {
-    const status = hub.rfStatus;
-    if (!status) return undefined;
-    if (!status.running) return t('rf.summary_off');
-    const paired = status.slots.filter(isRemote);
-    if (paired.length === 0) return t('rf.summary_none');
-    if (paired.length === 1) {
-      const [remote] = paired as [RfSlot];
-      return slotSummary(remote, remoteName(remote));
-    }
-    const sync = paired.some((slot) => slot.in_sync === false) ? 'rf.update_pending' : 'rf.in_sync';
-    return `${t('rf.summary_count', { count: paired.length })} · ${t(sync)}`;
-  });
-  const statusLines: Record<string, string | undefined> = $derived({
-    users: usersStatus,
-    remotes: remotesStatus,
-  });
 </script>
 
 <ScreenTitle title={t('nav.settings')} />
@@ -67,7 +57,7 @@
   {#each sections as section (section.id)}
     <ListRow
       title={t(section.titleKey)}
-      subtitle={statusLines[section.id]}
+      subtitle={section.id === 'users' ? usersStatus : status.lines[section.id]}
       badge={markAdminOnly && section.adminOnly ? t('access.admin') : undefined}
       href={`#/settings/${section.id}`}
       chevron

@@ -182,7 +182,7 @@ test('pairs, updates and unpairs the remotes of the Hub', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/settings');
 
-  await page.getByRole('link', { name: /Remotes.*Harmony Elite · 73% · In sync/ }).click();
+  await page.getByRole('link', { name: /Remotes.*Harmony Elite · 73% · in sync/ }).click();
   const slot1 = page.getByRole('list', { name: 'Slot 1' });
   await expect(slot1.getByText('Battery')).toBeVisible();
   await expect(slot1.getByText('73% · 4.03 V · charging')).toBeVisible();

@@ -1,13 +1,14 @@
-<script lang="ts" generics="P extends Record<string, unknown>">
+<script lang="ts" generics="Props extends Record<string, unknown>">
   import type { Component } from 'svelte';
-  import { setRouterContext, type Router } from '../../lib/router/router.svelte';
+  import { createRouter, setRouterContext, type Router } from '../../lib/router/router.svelte';
 
-  // A screen rendered as the app shell renders it, under a router of the test's own.
+  // A screen that needs the router context (a form's unsaved-changes guard) without the shell;
+  // a test that drives the router passes its own.
   let {
-    router,
     screen: Screen,
     props,
-  }: { router: Router; screen: Component<P>; props: P } = $props();
+    router = createRouter(),
+  }: { screen: Component<Props>; props: Props; router?: Router } = $props();
   // svelte-ignore state_referenced_locally
   setRouterContext(router);
 </script>

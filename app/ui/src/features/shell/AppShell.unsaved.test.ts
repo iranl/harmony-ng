@@ -26,6 +26,7 @@ async function openForm(): Promise<HTMLInputElement> {
       configChanged: null,
       resyncCount: 0,
       rfStatus: null,
+      updateState: null,
       start: vi.fn(),
       dispose: vi.fn(),
       retry: vi.fn(),

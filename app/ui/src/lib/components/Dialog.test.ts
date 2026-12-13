@@ -98,6 +98,24 @@ describe('Dialog', () => {
     expect(oncancel).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the confirm button off while confirmDisabled is set', async () => {
+    const onconfirm = vi.fn();
+    render(Dialog, {
+      open: true,
+      title: 'Type RESET',
+      confirmLabel: 'Revert',
+      cancelLabel: 'Cancel',
+      confirmDisabled: true,
+      onconfirm,
+      oncancel: vi.fn(),
+    });
+    await tick();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Revert' }));
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeDisabled();
+    expect(onconfirm).not.toHaveBeenCalled();
+  });
+
   it('treats a destructive question as an alert dialog', async () => {
     render(Dialog, {
       open: true,

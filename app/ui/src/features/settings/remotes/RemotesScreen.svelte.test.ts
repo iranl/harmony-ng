@@ -106,9 +106,9 @@ describe('RemotesScreen', () => {
     expect(screen.getByText('Closed')).toBeTruthy();
 
     const first = within(slotGroup(1));
-    expect(first.getByText('Slot 1 · 87% · In sync')).toBeTruthy();
+    expect(first.getByText('Slot 1 · 87% · in sync')).toBeTruthy();
     expect(first.getByText('2.4.2')).toBeTruthy();
-    expect(first.getByText('v34 · In sync')).toBeTruthy();
+    expect(first.getByText('v34 · in sync')).toBeTruthy();
     expect(first.getByText('87% · 3.98 V')).toBeTruthy();
     expect(first.getByText(/1,520 frames received · 97% of 412 acknowledged/)).toBeTruthy();
     expect(first.getByText(/3 of 640 key presses lost/)).toBeTruthy();
@@ -139,7 +139,7 @@ describe('RemotesScreen', () => {
     setup({ status: rf({ hub_config_version: 35 }, { in_sync: false }) });
 
     const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
-    expect(await first.findByText('v34 / v35 · Update pending')).toBeTruthy();
+    expect(await first.findByText('v34 / v35 · update pending')).toBeTruthy();
   });
 
   it('pairs into the chosen slot and cancels the pairing window', async () => {
