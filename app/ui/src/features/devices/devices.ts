@@ -4,7 +4,9 @@ import {
   combinedTransport,
   commandOf,
   deviceTransports,
+  POWER_NAMES,
   type DeviceTransport,
+  type PowerAction,
 } from '../../lib/services/devices';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
@@ -164,18 +166,6 @@ export function searchDevices(
           ),
   };
 }
-
-export type PowerAction = 'on' | 'off' | 'toggle';
-
-/**
- * The command names each power action looks for, case ignored: the names the Hub itself treats
- * as power commands (payload/source/orchestrator_queue.c).
- */
-const POWER_NAMES: Readonly<Record<PowerAction, readonly string[]>> = {
-  on: ['poweron'],
-  off: ['poweroff'],
-  toggle: ['powertoggle', 'power'],
-};
 
 /**
  * The power actions a device has: its discrete PowerOn and PowerOff, and its toggle.

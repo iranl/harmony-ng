@@ -15,9 +15,37 @@ export function firstOfEachId(devices: readonly Device[]): Device[] {
   return devices.filter((device) => !seen.has(device.id) && seen.add(device.id));
 }
 
+export type PowerAction = 'on' | 'off' | 'toggle';
+
+/**
+ * The command names each power action looks for, case ignored: the names the Hub itself treats
+ * as power commands (payload/source/orchestrator_queue.c).
+ */
+export const POWER_NAMES: Readonly<Record<PowerAction, readonly string[]>> = {
+  on: ['poweron'],
+  off: ['poweroff'],
+  toggle: ['powertoggle', 'power'],
+};
+
 /** A command as a client sends it: the legacy client still accepts bare names (docs/API.md 3.1). */
 export function commandOf(command: DeviceCommand | string): DeviceCommand {
   return typeof command === 'string' ? { name: command } : command;
+}
+
+/**
+ * What picks one command among same-named ones of a device (docs/API.md 3.5, 3.10): its stable
+ * id, its transport and its plugin, each when it has one.
+ */
+export function commandSlot({ id, transport, plugin }: DeviceCommand): {
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+} {
+  return {
+    ...(id !== undefined && { commandId: String(id) }),
+    ...(typeof transport === 'string' && transport !== '' && { transport }),
+    ...(typeof plugin === 'string' && plugin !== '' && { plugin }),
+  };
 }
 
 /**
@@ -31,16 +59,9 @@ export function sendDeviceCommand(
   deviceId: string,
   command: DeviceCommand,
 ): Promise<unknown> {
-  const { name, id, transport, plugin } = command;
   const slot =
-    typeof transport === 'string' && transport !== ''
-      ? {
-          ...(id !== undefined && { commandId: String(id) }),
-          transport,
-          ...(typeof plugin === 'string' && plugin !== '' && { plugin }),
-        }
-      : {};
-  return http.post('/api/ir-send', { deviceId, command: name, ...slot, live: true });
+    typeof command.transport === 'string' && command.transport !== '' ? commandSlot(command) : {};
+  return http.post('/api/ir-send', { deviceId, command: command.name, ...slot, live: true });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

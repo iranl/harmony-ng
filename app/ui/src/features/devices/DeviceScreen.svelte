@@ -22,6 +22,7 @@
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
+  import type { PowerAction } from '../../lib/services/devices';
   import type { Device } from '../../lib/services/types';
   import { useTopBar } from '../shell/top-bar.svelte';
   import { CommandSender } from './command-sender.svelte';
@@ -34,7 +35,6 @@
     powerState,
     shownState,
     stateDetails,
-    type PowerAction,
   } from './devices';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
