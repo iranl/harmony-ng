@@ -31,7 +31,7 @@
   // While the Hub is out of reach its state is not known: the connection banner says so.
   const status = $derived(hub.connection === 'connected' ? hub.rfStatus : null);
   const pending = $derived(pendingPushTarget(status));
-  const ota = $derived(otaView(status?.ota));
+  const ota = $derived(otaView(status));
   const updating = $derived(ota.phase === 'preparing' || ota.phase === 'sending');
   let pushing = $state(false);
 

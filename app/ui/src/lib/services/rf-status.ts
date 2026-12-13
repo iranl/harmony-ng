@@ -88,8 +88,18 @@ const OTA_PHASES: Record<RfOtaState['status'], OtaPhase> = {
   3: 'preparing',
 };
 
-export function otaView(ota: RfOtaState | undefined): OtaView {
-  const phase = ota?.in_progress ? 'sending' : (OTA_PHASES[ota?.status ?? 0] ?? 'idle');
+/**
+ * The RF update as the status gives it. After a transfer the Hub stays on "installing" (status 2)
+ * until hub_rf restarts: the install is over once the remote no longer has the update offered,
+ * which it reports with its new version.
+ */
+export function otaView(status: RfStatus | null): OtaView {
+  const ota = status?.ota;
+  let phase = ota?.in_progress ? 'sending' : (OTA_PHASES[ota?.status ?? 0] ?? 'idle');
+  if (phase === 'installing') {
+    const target = status?.slots.find((slot) => slot.slot === ota?.slot);
+    if (target?.ota_available !== true) phase = 'idle';
+  }
   const sentChunks = ota?.sent_chunks ?? 0;
   const totalChunks = ota?.total_chunks ?? 0;
   return {
@@ -115,7 +125,7 @@ export function rfActionsLocked(status: RfStatus | null): boolean {
 
 /** One update at a time: a second start is refused from the download on. */
 export function updateLocked(status: RfStatus | null): boolean {
-  const phase = otaView(status?.ota).phase;
+  const phase = otaView(status).phase;
   return phase === 'preparing' || phase === 'sending';
 }
 

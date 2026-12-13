@@ -77,7 +77,7 @@
 
   const slots = $derived(rfSlots(status));
   const paired = $derived(slots.filter((slot) => slot.active));
-  const ota = $derived(otaView(status?.ota));
+  const ota = $derived(otaView(status));
   const locked = $derived(rfActionsLocked(status));
   /** From the download on: the Hub sends no sync during it, and its push worker skips a push. */
   const updating = $derived(updateLocked(status));

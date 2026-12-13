@@ -75,25 +75,34 @@ describe('rf-status', () => {
   });
 
   it('follows an RF update from download to install or failure', () => {
-    expect(otaView(undefined).phase).toBe('idle');
-    expect(otaView({ ...idleOta, slot: 1 }).slot).toBe(0);
-    const preparing = otaView({ ...idleOta, slot: 1, status: 3, error: 'Preparing OTA update...' });
+    expect(otaView(null).phase).toBe('idle');
+    expect(otaView(withOta({ slot: 1 })).slot).toBe(0);
+    const preparing = otaView(withOta({ slot: 1, status: 3, error: 'Preparing OTA update...' }));
     expect(preparing).toMatchObject({ phase: 'preparing', slot: 1, error: '' });
-    const sending = otaView({
-      ...idleOta,
-      in_progress: true,
-      slot: 2,
-      status: 1,
-      sent_chunks: 45,
-      total_chunks: 100,
-      sent_bytes: 46080,
-      total_bytes: 102400,
-    });
+    const sending = otaView(
+      withOta({
+        in_progress: true,
+        slot: 2,
+        status: 1,
+        sent_chunks: 45,
+        total_chunks: 100,
+        sent_bytes: 46080,
+        total_bytes: 102400,
+      }),
+    );
     expect(sending).toMatchObject({ phase: 'sending', slot: 2, percent: 45, sentKb: 45 });
     expect(sending.totalKb).toBe(100);
-    expect(otaView({ ...idleOta, slot: 2, status: 2 }).phase).toBe('installing');
-    const failed = otaView({ ...idleOta, slot: 2, status: -1, error: 'Chunk 4 ACK timeout' });
+    const failed = otaView(withOta({ slot: 2, status: -1, error: 'Chunk 4 ACK timeout' }));
     expect(failed).toMatchObject({ phase: 'failed', error: 'Chunk 4 ACK timeout' });
+  });
+
+  it('ends the install once the remote no longer has the update offered', () => {
+    const installing = withOta({ slot: 1, status: 2 });
+    const offered = { ...installing, slots: [{ ...ultimate, ota_available: true }, companion] };
+
+    expect(otaView(offered).phase).toBe('installing');
+    // The Hub stays on status 2 until hub_rf restarts; the remote reported its new version.
+    expect(otaView(installing).phase).toBe('idle');
   });
 
   it('locks the other RF actions while sending, and a second update from the download on', () => {
