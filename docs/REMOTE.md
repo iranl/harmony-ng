@@ -157,12 +157,39 @@ and from then on 300 s before the next one.
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
   with `remote_ui`, `remote_sync`, `rcS.local`,
-  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. After an RF
+  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. The same
+  build makes `remote_ui-shared.ota.gz` with `remote_ui` and `remote_sync` linked to the shared
+  C library (`remote/bin/shared/`, with `-z now`). The Linux 6.18 root file system ships that
+  library in `/lib` (`build/build_rootfs6_remote.sh`, which also links BusyBox and dropbear to
+  it). The Hub sends the shared package to a remote whose root file system reports that very
+  library version (`VERSION_REPORT` `payload[6]`, docs/HARMONY_RF_PROTOCOL.md), and the static
+  one to the others. A remote reports it only once it runs a `remote_ui` that knows the byte and
+  a root file system with the library: on an older 6.18 root file system, after
+  `tools/install_remote_kernel6.py` installs the new one, and the first RF update after that is
+  still the static package. The package sent over RF from a release has `remote_ui` and the
+  scripts only (`scripts/publish_ota.py`): the shared build saves about 180 KB in `/data` for
+  `remote_ui` and as much for `remote_ui.bak`. After an RF
   transfer the remote checks the SHA-256 digest, unpacks to `/tmp/remote_ota_pkg`, checks that
-  `remote_ui` is an ELF file, writes every file as `<target>.new` next to its target, replaces
+  `remote_ui` is an ELF file and, for a shared-library build, that its loader (`PT_INTERP`)
+  exists on this system and that it starts (`remote_ui --check`: it returns before anything
+  else, so getting there proves the libraries and, with `-z now`, every symbol), writes every
+  file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
   `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
-  battery.
+  battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
+  `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
+  later shared-library updates leave alone; installing a static build removes it). When
+  `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
+  kept. When no static build can be kept (no room, or none is there), the remote refuses the
+  shared-library one before it replaces any file, and the Hub sends the static image at the next
+  update (docs/API.md). `/data` outlives the root file system (an older
+  image booted as `rootfs.sqfs.old`, or put back by `tools/install_remote_kernel6.py`), and
+  without the C library no shared-library build starts: `init.sh` and `remote_watchdog.sh` start
+  `remote_ui.bak` when `remote_ui` cannot start here (`/lib/ld-uClibc.so.0` missing) or fails 3
+  times right after start, and `remote_ui.static` when that one cannot start either or fails
+  twice more. `install_remote_kernel6.py` puts the bundle's static `remote_ui` there when the
+  remote's `remote_ui` is a shared-library build without one; `deploy_remote.py` (a static
+  `remote_ui`), `rollback_remote_kernel6.py` and the factory reset remove it.
 
 ---
 
@@ -433,6 +460,8 @@ settings does not restore the schedule. No RF protocol change or new assets are 
 ### 5. `SYSTEM`
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
   - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair.
+  - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
+  - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **`Reboot Remote`**: Clean reboot confirmation -> flushes flash buffers and executes `reboot -f`.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.

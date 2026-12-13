@@ -82,6 +82,7 @@ typedef enum {
     STR_CONTROL_ACTS_DEVS,
     STR_TAP_BUTTON_TO_PAIR,
     STR_PAIR_TO_HUB,
+    STR_HOLD_KEYS_TO_PAIR,
 
     /* Settings categories */
     STR_CAT_CONFIG,

@@ -99,6 +99,10 @@ typedef struct {
     char sw_version[32];
     uint8_t config_version;
     uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
+    uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
+                               * saved: until the first report after a hub_rf start, the static image */
+    uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next
+                               * update sends the static one (not saved) */
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */
@@ -133,6 +137,7 @@ typedef struct {
     uint16_t sent_chunks;
     int status_code; /* 0=idle, 1=running, 2=complete, -1=error */
     char error_msg[192];   /* the whole needs_kernel6 text fits */
+    char image[8];         /* the image being sent: "static", "shared" (library), "" before one is chosen */
 } rf_ota_state_t;
 
 /* Globals */
@@ -162,6 +167,20 @@ bool rf_any_slot_active(void);
  * 2.6.37 kernel has no 64-bit time system calls: the image would not start there) */
 bool rf_image_runs_on(const char *platform, uint16_t caps);
 bool rf_remote_can_run_image(uint8_t slot);
+/* The platform of the Hub's remote images: HARMONY_OTA_PLATFORM (ota_source.h); tests set it */
+extern const char *g_rf_image_platform;
+/* The C library the Hub's shared-library remote image links: HARMONY_REMOTE_LIBC_ID; tests set it */
+extern uint8_t g_rf_image_libc;
+/* A remote with these caps and this reported C library (RF_LIBC_ID) runs the shared-library
+ * remote image (RF_OTA_SHARED_IMAGE, rf_ota.h) of a Hub of this platform built for image_libc:
+ * a v4-time64 Hub, a remote on the Linux 6.18 kernel (RF_CAP_TIME64_KERNEL) whose library is
+ * exactly that one (another uClibc-ng version may lack a symbol the image needs) */
+bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc);
+/* The remote in this slot takes the shared-library image, the smaller one to send */
+bool rf_remote_takes_shared_image(uint8_t slot);
+/* An update of the slot's remote ended: refused is true when it could not install the shared-library
+ * image, so rf_remote_takes_shared_image says no until the next update has ended */
+void rf_state_note_shared_refused(uint8_t slot, bool refused);
 extern rf_ota_state_t g_rf_ota;
 extern pthread_mutex_t g_ota_lock;
 extern int g_debug_logging;
@@ -196,6 +215,9 @@ void rf_battery_restore(void);
  * are those of a remote that is gone. All of them are cleared (the version file too), so a remote
  * paired into the slot later starts from nothing. The slot's settings and key map stay. */
 void rf_slot_forget(uint8_t slot);
+/* The remote of this slot is gone (unpaired here or there, moved to another slot, not in the
+ * CC2544's table any more): rf_slot_forget(), and a push waiting for it and the paired state */
+void rf_slot_release(uint8_t slot);
 /* Gives a report made before the clock was set its reported_at; returns 1 when it changed one */
 int rf_battery_fix_times(void);
 void mark_remote_slot_active(uint8_t slot);
@@ -223,6 +245,9 @@ int rf_slot_map_follow_file(void);
 void rf_slot_map_set_pair_target(uint8_t slot, bool new_window);
 /* A pipe-table reply: whether the pipe holds a remote (EquadID), or an unpair emptied it */
 void rf_slot_map_note_table(uint8_t pipe, bool has_remote);
+/* The pipe the last pairing since the start filled (it held no remote when the window opened).
+ * Tells which of two pipes with the same remote is the old one. */
+bool rf_slot_map_is_new_pipe(uint8_t pipe);
 /* The CC2544 reported a completed pairing: the chosen slot is kept 15 s more for the pipe-table
  * reply that decides (a frame never moves a pipe) */
 void rf_slot_map_note_pair_success(void);

@@ -156,6 +156,7 @@ void gestures_touch_woke(void);
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
+void ui_open_pairing_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);
 

@@ -36,6 +36,13 @@ void execute_pairing_menu_opt(int idx) {
     render_screen();
 }
 
+void ui_open_pairing_screen(void) {
+    g_current_view = VIEW_PAIRING;
+    g_selected_pair_opt = 0;
+    g_unpair_confirm_active = false;
+    rf_query_device_info();
+}
+
 void render_pairing_screen(void) {
     int start_y = 42;
     int card_h = 104;
@@ -71,6 +78,9 @@ void render_pairing_screen(void) {
     if (g_remote_own_addr[0] || g_remote_own_addr[1] || g_remote_own_addr[2] || g_remote_own_addr[3]) {
         snprintf(remote_addr_str, sizeof(remote_addr_str), "Remote RF: %02X%02X%02X%02X (Slot %d)",
                  g_remote_own_addr[0], g_remote_own_addr[1], g_remote_own_addr[2], g_remote_own_addr[3], g_remote_slot);
+    } else if (g_rf_open_errno) {
+        /* the radio's device did not open: no address comes and pairing cannot start */
+        snprintf(remote_addr_str, sizeof(remote_addr_str), "Remote RF: [ NO RADIO, error %d ]", g_rf_open_errno);
     } else {
         snprintf(remote_addr_str, sizeof(remote_addr_str), "Remote RF: [ READING... ] (Slot %d)", g_remote_slot);
     }
@@ -131,7 +141,7 @@ void render_not_paired_screen(void) {
     int card_x = 10;
     int card_y = 42;
     int card_w = FB_WIDTH - 20;
-    int card_h = 232;
+    int card_h = 242;
 
     fb_fill_rect(card_x, card_y, card_w, card_h, RGB_CARD);
     fb_draw_rect(card_x, card_y, card_w, card_h, RGB_CARD_BORDER);
@@ -164,4 +174,8 @@ void render_not_paired_screen(void) {
 
     int bw = fb_text_width_aa(tr(STR_PAIR_TO_HUB), &g_font_title);
     fb_draw_text_aa((FB_WIDTH - bw) / 2, btn_y + 13, tr(STR_PAIR_TO_HUB), RGB_WHITE, &g_font_title);
+
+    /* without a working touchscreen the keys start the pairing (pair_combo_check) */
+    int hw = fb_text_width_aa(tr(STR_HOLD_KEYS_TO_PAIR), &g_font_main);
+    fb_draw_text_aa((FB_WIDTH - hw) / 2, btn_y + btn_h + 4, tr(STR_HOLD_KEYS_TO_PAIR), RGB_TEXT_MUTED, &g_font_main);
 }

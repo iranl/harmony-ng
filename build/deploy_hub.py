@@ -419,6 +419,56 @@ class HubDeployer:
             self.purge_obsolete_assets()
         return True
 
+    def local_libc_versions(self) -> tuple[str, str]:
+        """The C library version of the local Hub binaries and of the shared-library remote_ui, as
+        build/compile_all.sh wrote them; "" when there is none."""
+        versions = []
+        for path in (self.repo_root / "build" / "output" / "libc",
+                     self.repo_root / "remote" / "bin" / "shared" / "libc"):
+            versions.append(path.read_text(encoding="utf-8").strip() if path.is_file() else "")
+        return versions[0], versions[1]
+
+    def stage_remote_ota_images(self) -> None:
+        """Local remote OTA images into the Hub's /tmp (RAM only, no flash wear) with
+        --stage-remote-ota: the static one and, when built (build/compile_all.sh
+        remote/bin/shared), the shared-library one that hub_rf sends to remotes whose root file
+        system has its C library (rf_ota.h). A staged image wins over a download, so a shared one
+        not built here is removed: an older staged one would go to those remotes instead. The same
+        for one that links another C library version than the Hub binaries (publish_ota.py stops a
+        release for that): hub_rf would send it to remotes that report the Hub's version. Both
+        together take about 1.5 MB of the Hub's RAM (with themes) until hub_rf ages them out
+        (2 hours). Without --stage-remote-ota, staged images are removed."""
+        if not self.stage_remote_ota:
+            if not self.dry_run:
+                self.run_ssh("rm -f /tmp/remote_ui.ota.gz /tmp/remote_ui-shared.ota.gz /tmp/remote_manifest.json 2>/dev/null || true")
+            return
+        for image in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
+            candidates = [
+                self.repo_root / "remote" / "bin" / image,
+                self.bin_dir / image,
+                self.repo_root / "remote" / image,
+            ]
+            staged = False
+            if image == "remote_ui-shared.ota.gz" and not self.bundle_layout and any(c.is_file() for c in candidates):
+                hub_libc, image_libc = self.local_libc_versions()
+                if not hub_libc or hub_libc != image_libc:
+                    print(f"[-] Warning: {image} not staged: it links uClibc-ng {image_libc or 'unknown'}, the Hub "
+                          f"binaries were built with {hub_libc or 'unknown'} (build/compile_all.sh, the same "
+                          "toolchain version for both). Remotes get the static image.", file=sys.stderr)
+                    candidates = []
+            for cand in candidates:
+                if cand.is_file():
+                    print(f"[*] Staging local {cand} to Hub /tmp/{image} (RAM tmpfs)...")
+                    if not self.dry_run:
+                        self.deploy_file_if_changed(cand, f"/tmp/{image}", "644")
+                        self.run_ssh("rm -f /tmp/remote_manifest.json 2>/dev/null || true")
+                    staged = True
+                    break
+            if not staged and image == "remote_ui.ota.gz":
+                print("[-] Warning: --stage-remote-ota requested but no remote_ui.ota.gz found locally", file=sys.stderr)
+            elif not staged and not self.dry_run:
+                self.run_ssh(f"rm -f /tmp/{image} 2>/dev/null || true")
+
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
         it replaces dst; it ends the install with "selftest-failed"."""
@@ -1132,27 +1182,7 @@ class HubDeployer:
                              "cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || "
                              "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true")
 
-            # Stage local remote OTA image into /tmp (RAM only, no flash wear) if requested
-            if self.stage_remote_ota:
-                candidates = [
-                    self.repo_root / "remote" / "bin" / "remote_ui.ota.gz",
-                    self.bin_dir / "remote_ui.ota.gz",
-                    self.repo_root / "remote" / "remote_ui.ota.gz",
-                ]
-                staged = False
-                for cand in candidates:
-                    if cand.is_file():
-                        print(f"[*] Staging local {cand} to Hub /tmp/remote_ui.ota.gz (RAM tmpfs)...")
-                        if not self.dry_run:
-                            self.deploy_file_if_changed(cand, "/tmp/remote_ui.ota.gz", "644")
-                            self.run_ssh("rm -f /tmp/remote_manifest.json 2>/dev/null || true")
-                        staged = True
-                        break
-                if not staged:
-                    print("[-] Warning: --stage-remote-ota requested but no remote_ui.ota.gz found locally", file=sys.stderr)
-            else:
-                if not self.dry_run:
-                    self.run_ssh("rm -f /tmp/remote_ui.ota.gz /tmp/remote_manifest.json 2>/dev/null || true")
+            self.stage_remote_ota_images()
 
             # Deploy configs
             if self.config_dir.is_dir():

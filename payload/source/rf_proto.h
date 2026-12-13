@@ -54,6 +54,9 @@
 #define RF_MSG_OTA_CHUNK           0x23  /* Hub -> Remote: 24-byte binary chunk */
 #define RF_MSG_OTA_BLOCK_ACK       0x24  /* Remote -> Hub: ACK per block */
 #define RF_MSG_OTA_END             0x25  /* Hub -> Remote: complete / verify checksum */
+/* Status of the remote's ACK of RF_MSG_OTA_END: the image is good but could not be installed, the
+ * current one is kept */
+#define RF_OTA_INSTALL_FAILED      0x07
 /* payload[4] of the OTA_START ACK and of every OTA data ACK from a remote that supports the
  * windowed transfer with RF_OTA_DATA frames (below); its ACKs then carry the number of contiguous
  * 26-byte chunks it has in payload[2..3], and the OTA_START ACK the chunk to resume from in
@@ -212,6 +215,16 @@
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
+/* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
+ * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
+ * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub
+ * sends the shared-library remote image (RF_OTA_SHARED_IMAGE) only to a remote whose byte equals
+ * the library that image was built with (HARMONY_REMOTE_LIBC_ID, ota_source.h). A byte, not a
+ * capability bit: a bit says only "a library is there", not which one, and the library has no
+ * symbol versions. Older remotes send 0 (the frame is zero-filled). */
+#define RF_LIBC_NONE               0
+/* uClibc-ng major.minor.sub as its RF_LIBC_ID: 1.0.N for N in 1..254, else RF_LIBC_NONE */
+#define RF_LIBC_ID(maj, min, sub)  (((maj) == 1 && (min) == 0 && (sub) >= 1 && (sub) <= 254) ? (sub) : RF_LIBC_NONE)
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
