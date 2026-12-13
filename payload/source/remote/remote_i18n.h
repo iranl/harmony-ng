@@ -225,6 +225,8 @@ typedef enum {
 
     STR_HOME_KEY,
 
+    STR_KEY_HINT_HOME_ACTIVITIES,
+
     STR_COUNT
 } remote_str_id_t;
 

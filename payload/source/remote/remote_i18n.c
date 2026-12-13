@@ -354,6 +354,9 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_HOME_KEY */
     { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home" },
 
+    /* STR_KEY_HINT_HOME_ACTIVITIES */
+    { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita" },
+
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {
