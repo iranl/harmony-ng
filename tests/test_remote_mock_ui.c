@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <limits.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -69,6 +70,43 @@ int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     assert(g_fb_mem != NULL);
+
+    /* Clip once without writing beyond the visible intersection, even for extreme
+       off-screen coordinates whose sums would overflow a signed int. */
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(2, 4);
+    fb_fill_rect(-2, 1, 5, 4, 0x1234);
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 6; x++)
+            assert(g_backbuffer[y * FB_WIDTH + x] ==
+                   ((y >= 2 && y < 4 && x < 3) ? 0x1234 : 0));
+    fb_fill_rect(INT_MAX, INT_MAX, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(INT_MIN, INT_MIN, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(0, 2, -1, 1, 0xffff);
+    assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
+    assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    /* Compare the optimized fill to a per-pixel coverage reference. */
+    unsigned int fill_seed = 0x12345678u;
+    for (int sample = 0; sample < 512; sample++) {
+        int v[4];
+        for (int k = 0; k < 4; k++) {
+            fill_seed = fill_seed * 1664525u + 1013904223u;
+            v[k] = (int)((fill_seed >> 8) % 700) - 200;
+        }
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(7, 301);
+        fb_fill_rect(v[0], v[1], v[2], v[3], 0x5aa5);
+        for (int y = 0; y < FB_HEIGHT; y++)
+            for (int x = 0; x < FB_WIDTH; x++) {
+                bool covered = v[2] > 0 && v[3] > 0 && x >= v[0] &&
+                    (int64_t)x < (int64_t)v[0] + v[2] && y >= v[1] &&
+                    (int64_t)y < (int64_t)v[1] + v[3] && y >= 7 && y < 301;
+                assert(g_backbuffer[y * FB_WIDTH + x] == (covered ? 0x5aa5 : 0));
+            }
+    }
+    fb_clip_reset();
 
     /* Initialize wallpaper & font */
     load_wallpaper_asset();
