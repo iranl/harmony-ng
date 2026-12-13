@@ -340,4 +340,29 @@ describe('RevertSection', () => {
     expect(await screen.findByText('Not supported on this kernel')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
+
+  it('shows the progress only once the Hub accepted, and announces a lost answer', async () => {
+    const http = fakeHub();
+    let fail!: (error: unknown) => void;
+    http.post.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    render(RevertSection, { http, available: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Type RESET' }), 'RESET');
+    await userEvent.click(screen.getByRole('button', { name: 'Revert now' }));
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Reverting to the stock firmware' }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Revert now' })).toBeDisabled();
+
+    fail(new HubError('network', 'The Hub did not answer'));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe(
+        'The Hub did not revert to the stock firmware: The Hub did not answer',
+      ),
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });

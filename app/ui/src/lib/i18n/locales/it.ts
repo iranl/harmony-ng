@@ -337,6 +337,7 @@ const it: Catalog = {
     running_title: 'Ritorno al firmware originale',
     running_message:
       'L’Hub si riavvia con il firmware Logitech e questa app non risponde più. Configuralo di nuovo con l’app Logitech.',
+    failed: 'L’Hub non è tornato al firmware originale: {error}',
   },
   discovery: {
     title: 'Rilevamento',

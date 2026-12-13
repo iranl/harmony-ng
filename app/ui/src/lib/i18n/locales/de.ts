@@ -346,6 +346,7 @@ const de: Catalog = {
     running_title: 'Rückkehr zur Originalfirmware',
     running_message:
       'Der Hub startet mit der Logitech-Firmware neu und diese App antwortet nicht mehr. Richten Sie ihn mit der Logitech-App neu ein.',
+    failed: 'Der Hub ist nicht zur Originalfirmware zurückgekehrt: {error}',
   },
   discovery: {
     title: 'Erkennung',

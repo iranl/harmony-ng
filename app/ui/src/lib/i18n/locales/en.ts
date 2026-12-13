@@ -345,6 +345,7 @@ const en = {
     running_title: 'Reverting to the stock firmware',
     running_message:
       'The Hub restarts on Logitech’s firmware and this app stops answering. Set it up again with the Logitech app.',
+    failed: 'The Hub did not revert to the stock firmware: {error}',
   },
   discovery: {
     title: 'Discovery',

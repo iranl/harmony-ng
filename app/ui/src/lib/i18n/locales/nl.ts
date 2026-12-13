@@ -339,6 +339,7 @@ const nl: Catalog = {
     running_title: 'Terug naar de originele firmware',
     running_message:
       'De Hub herstart met de firmware van Logitech en deze app antwoordt niet meer. Stel hem opnieuw in met de app van Logitech.',
+    failed: 'De Hub is niet teruggezet naar de originele firmware: {error}',
   },
   discovery: {
     title: 'Detectie',

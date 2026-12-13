@@ -338,6 +338,7 @@ const es: Catalog = {
     running_title: 'Volviendo al firmware original',
     running_message:
       'El Hub se reinicia con el firmware de Logitech y esta aplicación deja de responder. Configúralo de nuevo con la aplicación de Logitech.',
+    failed: 'El Hub no volvió al firmware original: {error}',
   },
   discovery: {
     title: 'Detección',
