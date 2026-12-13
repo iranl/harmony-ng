@@ -51,6 +51,7 @@ import ssh_hostkeys  # noqa: E402
 from tools.usb_state import (
     detect_remote_usb_state,
     print_usb_state_banner,
+    probe_tcp_route,
     require_firmware_or_exit,
     UsbMode,
     UsbState,
@@ -179,15 +180,8 @@ def printf_commands(data: bytes, dest: str, max_len: int = 3000) -> list[str]:
 
 
 def probe_remote(ip: str = REMOTE_IP, port: int = REMOTE_PORT, timeout: float = 1.0) -> bool:
-    """Check if remote HTTP port is reachable."""
-    s = socket.socket()
-    s.settimeout(timeout)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    """Check if remote HTTP port is reachable over the USB network."""
+    return probe_tcp(ip, port, timeout_s=timeout)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -268,22 +262,33 @@ def build_payload(pubkey_str: str) -> bytes:
     return script + arm_binary
 
 
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
 def probe_tcp(ip: str, port: int, timeout_s: float = 1.0) -> bool:
-    s = socket.socket()
-    s.settimeout(timeout_s)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    if wrong_local_ip:
+        print(
+            f"[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+            f"(not the USB network 192.168.2.0/24); ignoring."
+        )
+    return ok
 
 
 def wait_for_ssh(ip: str = REMOTE_IP, port: int = 22, timeout_s: int = 60) -> bool:
     t_end = time.time() + timeout_s
+    warned_wrong_route = False
     while time.time() < t_end:
-        if probe_tcp(ip, port, timeout_s=1.0):
+        ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=1.0)
+        if ok:
             return True
+        if wrong_local_ip and not warned_wrong_route:
+            print(
+                f"\n[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+                f"(not the USB network 192.168.2.0/24); ignoring."
+            )
+            warned_wrong_route = True
         time.sleep(1.0)
         print(".", end="", flush=True)
     return False
@@ -1049,6 +1054,86 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
 # Main Orchestrator
 # ==============================================================================
 
+def verify_ssh_login(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> bool:
+    """Verify that SSH login to the remote succeeds with the owner key."""
+    ssh = remote_ssh_cmd(priv_path, ip)
+    try:
+        res = subprocess.run(ssh + ["true"], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[-] SSH login verification failed: {e}")
+        return False
+    if res.returncode != 0:
+        if not ssh_hostkeys.report_failure(res.stderr, ip):
+            print(f"[-] Cannot log in to the remote over SSH: {(res.stderr or '').strip()}")
+            print(f"    (Another device on your network may use {ip}.)")
+        return False
+    return True
+
+
+def _print_driver_error() -> None:
+    print("[-] Windows RNDIS driver error detected (remote bound as COM/serial or missing driver).")
+    print("    Install the RNDIS driver before continuing:")
+    print("        powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1")
+
+
+def _print_driver_error_and_exit() -> None:
+    _print_driver_error()
+    sys.exit(1)
+
+
+def _poll_driver_settle(initial: UsbState, timeout_s: float = 25.0) -> UsbState:
+    """Poll USB state while Windows finishes setting up the RNDIS adapter."""
+    st = initial
+    deadline = time.time() + timeout_s
+    while st.mode == UsbMode.DRIVER_ERROR and time.time() < deadline:
+        time.sleep(2)
+        st = detect_remote_usb_state(check_firmware=False)
+    return st
+
+
+def wait_for_usb_transition() -> bool:
+    """Wait for the remote to reboot into USB Ethernet; offer Windows driver install if needed.
+
+    Returns False if the device ends in DRIVER_ERROR (caller should stop before SSH wait/backup).
+    """
+    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
+    t_end = time.time() + 60
+    trans_state = None
+    while time.time() < t_end:
+        st = detect_remote_usb_state(check_firmware=False)
+        if st.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
+            if st.mode == UsbMode.DRIVER_ERROR:
+                st = _poll_driver_settle(st, timeout_s=25.0)
+            trans_state = st
+            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
+            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
+                if check_and_fix_windows_driver():
+                    trans_state = _poll_driver_settle(detect_remote_usb_state(check_firmware=False), timeout_s=25.0)
+            break
+        time.sleep(2)
+        print(".", end="", flush=True)
+
+    if trans_state is not None and trans_state.mode == UsbMode.DRIVER_ERROR:
+        print()
+        _print_driver_error()
+        return False
+    return True
+
+
+def _finish_ssh_setup(priv_path: pathlib.Path, no_backup: bool, no_screen: bool) -> bool:
+    if not verify_ssh_login(priv_path):
+        print("[-] SSH login to the remote failed; setup is NOT complete.")
+        return False
+    if not no_backup:
+        backup_remote(priv_path)
+    if no_screen:
+        write_no_screen(priv_path)
+    post_state = detect_remote_usb_state(check_firmware=False)
+    print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
+    print_success(priv_path)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logitech Harmony remote all-in-one setup tool.")
     parser.add_argument("--step", type=int, choices=[1, 2], help="Run step 1 or 2 individually.")
@@ -1128,6 +1213,8 @@ def main():
     pub_str = pub_path.read_text(encoding="utf-8").strip()
 
     if args.backup:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_tcp(REMOTE_IP, 22, timeout_s=2.0):
             print(f"[-] No SSH on {REMOTE_IP}:22. Root the remote first (setup_remote.py), then retry.")
             sys.exit(1)
@@ -1138,22 +1225,22 @@ def main():
             print(f"[!] Note: Device currently in {pre_state.mode} mode, Step 1 will attempt USB HID staging.")
         if not step1_enable_usb_debug(pub_str, skip_fw_check=args.skip_fw_check):
             sys.exit(1)
+        if not wait_for_usb_transition():
+            sys.exit(1)
         print(f"[*] Waiting for Dropbear SSH on {REMOTE_IP}:22...")
         if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
             print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-            if not args.no_backup:
-                backup_remote(priv_path)
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+                sys.exit(1)
         else:
             print(f"\n[-] Timed out waiting for Dropbear SSH on {REMOTE_IP}:22.")
             print_step1_instructions()
+            sys.exit(1)
         return
 
     if args.step == 2:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_remote():
             print(f"[-] Cannot reach {REMOTE_IP}:{REMOTE_PORT}. Ensure USB Ethernet is enabled.")
             if pre_state.remediation_cmd:
@@ -1175,9 +1262,7 @@ def main():
         sys.exit(1)
 
     if pre_state.mode == UsbMode.DRIVER_ERROR:
-        print("[-] Windows RNDIS driver error detected.")
-        print("    Please follow driver installation instructions above before continuing.")
-        sys.exit(1)
+        _print_driver_error_and_exit()
 
     if pre_state.mode == UsbMode.USB_ETHERNET:
         if not pre_state.ip_valid and pre_state.remediation_cmd:
@@ -1186,11 +1271,8 @@ def main():
 
         if probe_tcp(REMOTE_IP, 22, timeout_s=0.5):
             print(f"[+] Remote is ALREADY online with SSH active at {REMOTE_IP}:22!")
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=True, no_screen=args.no_screen):
+                sys.exit(1)
             return
 
         if probe_remote():
@@ -1208,28 +1290,14 @@ def main():
         print("[-] USB HID staging failed. Aborting.")
         sys.exit(1)
 
-    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
-    t_end = time.time() + 60
-    while time.time() < t_end:
-        trans_state = detect_remote_usb_state(check_firmware=False)
-        if trans_state.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
-            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
-            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
-                check_and_fix_windows_driver()
-            break
-        time.sleep(2)
-        print(".", end="", flush=True)
+    if not wait_for_usb_transition():
+        sys.exit(1)
 
     print(f"\n[*] Waiting for Dropbear SSH on {REMOTE_IP}:22 (up to 60s)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
 
     print(f"\n[-] Timed out waiting for SSH. Network adapter may need static IP.")
@@ -1237,13 +1305,8 @@ def main():
     print("[*] Re-checking for SSH connection (press Ctrl+C to cancel)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
     sys.exit(1)
 

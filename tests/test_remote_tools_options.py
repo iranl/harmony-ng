@@ -155,6 +155,7 @@ class SetupRemoteOptions(unittest.TestCase):
              mock.patch.object(mod, "detect_remote_usb_state", lambda **k: state), \
              mock.patch.object(mod, "print_usb_state_banner", lambda *a, **k: None), \
              mock.patch.object(mod, "step1_enable_usb_debug", lambda *a, **k: True), \
+             mock.patch.object(mod, "wait_for_usb_transition", lambda *a, **k: True), \
              mock.patch.object(mod, "wait_for_ssh", lambda *a, **k: True), \
              mock.patch.object(mod, "backup_remote", lambda *a, **k: True), \
              mock.patch.object(mod.subprocess, "run", self.fake_run), \
