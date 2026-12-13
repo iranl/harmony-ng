@@ -683,6 +683,41 @@ done
         self.assertNotIn("on /cache", r.stdout)
         self.assertEqual(self.version(), NEW_VER)
 
+    def test_new_app_replaced_whole(self):
+        """The new app (www/app, served at /app/) replaces the installed one whole: its old hashed
+        bundle goes, and counts as freed in the room check (/cache has no room for both)"""
+        self.stock_layout()
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        self.write(self.root / "cache/www/app/assets/index-old-app.js.gz", "o" * 300 * 1024)
+        self.new_files["www/app/index.html.gz"] = "new app\n"
+        self.new_files["www/app/assets/index-new-app.js.gz"] = "n" * 300 * 1024
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        used = sum(f.stat().st_size for f in (self.root / "cache").rglob("*") if f.is_file())
+        r = self.run_apply(cache_budget=used + 100 * 1024 + self.RESERVE, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.root / "cache/www/app/index.html.gz").read_text(), "new app\n")
+        self.assertTrue((self.root / "cache/www/app/assets/index-new-app.js.gz").exists())
+        self.assertFalse((self.root / "cache/www/app/assets/index-old-app.js.gz").exists())
+        self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
+        self.assertEqual(self.version(), NEW_VER)
+
+    def test_web_ui_without_the_new_app_removes_it(self):
+        """A web UI without the app (an older version) leaves no app newer than itself at /app/,
+        and the app's files count as freed in the room check"""
+        self.stock_layout()
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        self.write(self.root / "cache/www/app/assets/index-old-app.js.gz", "o" * 300 * 1024)
+        self.new_files["www/assets/index-big.js.gz"] = "n" * 300 * 1024
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        used = sum(f.stat().st_size for f in (self.root / "cache").rglob("*") if f.is_file())
+        r = self.run_apply(cache_budget=used + 100 * 1024 + self.RESERVE, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse((self.root / "cache/www/app").exists())
+        self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
+        self.assertEqual(self.version(), NEW_VER)
+
     def test_room_check_follows_the_peak(self):
         """The check asks for the highest point of the one-at-a-time install (plus 64 KB), not
         for every new file at once: /data with room for the largest new file beside the others
@@ -837,13 +872,14 @@ done
         self.assertEqual(self.leftovers(), [])
 
     def test_modular_fallback_counts_the_web_ui_unpacked_over_the_old_one(self):
-        """www.tar.gz is unpacked over /cache/www with nothing removed first: a new hashed bundle
-        adds its whole size beside the old one. /cache without room for it is refused before
-        anything is written"""
+        """www.tar.gz is unpacked over /cache/www with nothing removed first but the new app,
+        which comes whole with the web UI: a new hashed bundle adds its whole size beside the old
+        one. /cache without room for it is refused before anything is written"""
         self.stock_layout()
         listed = ["hub_util", "hub_daemon"]
         self.serve_modular(listed, listed)
         self.write(self.root / "cache/www/assets/index-old.js.gz", "o" * 300 * 1024)
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             data = b"n" * (300 * 1024)
@@ -857,10 +893,13 @@ done
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("KB on /cache", r.stdout)
         self.assertEqual(self.installed(), before)
-        # with room: installed, and the old bundle stays (the fallback removes nothing)
+        self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
+        # with room: installed, the old bundle stays, and the old app goes (this web UI has none)
         r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024 + self.RESERVE)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
+        self.assertTrue((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
 
     def test_modular_fallback_keeps_the_applet_links(self):

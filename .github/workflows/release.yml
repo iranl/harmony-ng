@@ -125,7 +125,9 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: 'android-app/package-lock.json'
+          cache-dependency-path: |
+            android-app/package-lock.json
+            app/ui/package-lock.json
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
@@ -142,6 +144,8 @@ jobs:
           mkdir -p payload/www
           cp -rf android-app/dist/* payload/www/
           python build/gzip_assets.py payload/www
+      - name: Build the new app (served at /app/)
+        run: python build/build_webui.py --app-only
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:
