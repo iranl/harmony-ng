@@ -2,11 +2,12 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
 import { LocalStorageStore } from '../../../lib/services/storage';
 import type { HubSettings } from '../../../lib/services/types';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import WithRouter from '../../../test/harness/WithRouter.svelte';
 import { HubUpdate } from '../../update/hub-update.svelte';
 import HubScreen from './HubScreen.svelte';
 import { mockHubHttp } from '../../../test/mock-hub-http';
@@ -32,7 +33,7 @@ function renderScreen(http: ReturnType<typeof fakeHub>['http']) {
     hub: { rfStatus: null, configChanged: null, staleFiles: [], markFresh: vi.fn() },
     update: new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() }),
   };
-  render(WithRouter<typeof props>, { props: { screen: HubScreen, props } });
+  render(HubScreen, { props, context: routerContext(createRouter()) });
 }
 
 const save = () => screen.getByRole('button', { name: 'Save' });
