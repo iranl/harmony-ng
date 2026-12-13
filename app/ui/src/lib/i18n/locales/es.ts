@@ -141,6 +141,7 @@ const es: Catalog = {
     led_red: 'Roja',
     led_off: 'Apagada',
     source: 'Origen de las actualizaciones',
+    source_address: 'Dirección',
     source_hint: 'Vacío: el origen oficial. Un espejo es una dirección http:// o https://.',
     source_invalid: 'Escribe una dirección http:// o https:// sin espacios ni comillas.',
     saved: 'Ajustes del Hub guardados',

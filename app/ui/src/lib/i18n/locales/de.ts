@@ -140,6 +140,7 @@ const de: Catalog = {
     led_red: 'Rot',
     led_off: 'Aus',
     source: 'Update-Quelle',
+    source_address: 'Adresse',
     source_hint:
       'Leer: die offizielle Quelle. Ein Spiegel ist eine http://- oder https://-Adresse.',
     source_invalid:

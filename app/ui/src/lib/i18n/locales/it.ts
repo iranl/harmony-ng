@@ -140,6 +140,7 @@ const it: Catalog = {
     led_red: 'Rossa',
     led_off: 'Spenta',
     source: 'Origine degli aggiornamenti',
+    source_address: 'Indirizzo',
     source_hint: 'Vuoto: l’origine ufficiale. Un mirror è un indirizzo http:// o https://.',
     source_invalid: 'Inserisci un indirizzo http:// o https:// senza spazi né virgolette.',
     saved: 'Impostazioni dell’Hub salvate',

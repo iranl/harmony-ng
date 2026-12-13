@@ -204,10 +204,11 @@
 
   <UpdateSection {update} {sourcePending} {http} />
 
+  <SectionLabel label={t('hub_page.source')} />
   <div class="fields">
     <TextField
       type="url"
-      label={t('hub_page.source')}
+      label={t('hub_page.source_address')}
       hint={t('hub_page.source_hint')}
       error={errors.update_repo && t(errors.update_repo)}
       placeholder={saved.update_repo_default}

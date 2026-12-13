@@ -140,6 +140,7 @@ const nl: Catalog = {
     led_red: 'Rood',
     led_off: 'Uit',
     source: 'Updatebron',
+    source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',
     source_invalid: 'Geef een http://- of https://-adres op zonder spaties of aanhalingstekens.',
     saved: 'Hub-instellingen opgeslagen',

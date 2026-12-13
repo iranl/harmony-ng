@@ -141,6 +141,7 @@ const fr: Catalog = {
     led_red: 'Rouge',
     led_off: 'Éteint',
     source: 'Source des mises à jour',
+    source_address: 'Adresse',
     source_hint: 'Vide : la source officielle. Un miroir est une adresse http:// ou https://.',
     source_invalid: 'Saisissez une adresse http:// ou https:// sans espaces ni guillemets.',
     saved: 'Réglages du Hub enregistrés',

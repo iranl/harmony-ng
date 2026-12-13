@@ -150,6 +150,7 @@ const en = {
     led_red: 'Red',
     led_off: 'Off',
     source: 'Update source',
+    source_address: 'Address',
     source_hint: 'Empty: the official source. A mirror is an http:// or https:// address.',
     source_invalid: 'Enter an http:// or https:// address without spaces or quotes.',
     saved: 'Hub settings saved',
