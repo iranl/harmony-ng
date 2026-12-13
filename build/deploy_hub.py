@@ -748,7 +748,9 @@ class HubDeployer:
         if "harmony" not in rel:
             # always refused (also with --skip-kernel-check): these binaries do not start on it
             install_tool = self.find_install_kernel_tool()
-            if install_tool and not self.dry_run:
+            # not offered with --webui-only: the switch would leave the Hub on 6.18 with only the
+            # web UI uploaded (install_kernel6.py deploys everything when run on its own)
+            if install_tool and not self.dry_run and not self.webui_only:
                 try:
                     reply = input(f"[?] {self.hub_host} runs the stock kernel ({rel or 'no answer'}). "
                                   "Run install_kernel6.py now? [y/N] ")
@@ -773,6 +775,11 @@ class HubDeployer:
         if wrong:
             print(f"[-] Not built for the Hub (MIPS) in {self.bin_dir}: {', '.join(wrong)}. Nothing was changed.",
                   file=sys.stderr)
+            return False
+        local_pf = "" if self.webui_only else self.local_platform()
+        if not self.webui_only and not local_pf:
+            print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
+                  "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
             return False
 
         if not self.build_web():
@@ -833,11 +840,6 @@ class HubDeployer:
         # offered this tree's images, the way out this refusal names. Only exit status 0 is an
         # answer (no mark prints v4): a failed SSH call is not read as v4.
         if not self.webui_only:
-            local_pf = self.local_platform()
-            if not local_pf:
-                print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
-                      "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
-                return False
             rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
             if getattr(rom, "returncode", 1) != 0:
                 msg = "The Hub's root file system platform could not be read (SSH failed)."

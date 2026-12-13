@@ -138,6 +138,19 @@ class DeployHubRestart(unittest.TestCase):
             self.assertTrue(d.build_web())
         self.assertIn("/app/ is removed", err.getvalue())
 
+    def test_dry_run_builds_nothing(self):
+        """A dry run only reads the Hub: no npm, no build of the web UI or the app"""
+        d = self.make(ui="legacy")
+        d.dry_run = True
+        builder = mock.Mock()
+        with mock.patch.dict(sys.modules, {"build_webui": builder}), \
+             mock.patch.object(deploy_hub.subprocess, "run") as run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(d.build_web())
+        builder.build_ui.assert_not_called()
+        builder.build_app.assert_not_called()
+        run.assert_not_called()
+
     def test_web_ui_folders_hashed_and_made_readable(self):
         """Without the new app's folders in the hash query every deploy uploads all its files
         again; the chmod covers the same folders"""

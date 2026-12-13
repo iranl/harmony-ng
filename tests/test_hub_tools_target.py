@@ -214,6 +214,9 @@ class DeployHubTarget(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        # the binaries' platform, as the Hub's root without a mark (v4): a fresh checkout has
+        # no build/output/platform, and the deploy would stop at that check
+        d.local_platform = lambda: "v4"
         d.deploy_file_if_changed = lambda *a, **k: True
         return d
 
@@ -253,14 +256,16 @@ class DeployHubTarget(unittest.TestCase):
 
     def test_failed_backup_stops_before_the_hub_is_touched(self):
         d = self.make(no_backup=False)
-        with mock.patch.object(backup_hub, "backup_hub", return_value=False):
+        with mock.patch.object(backup_hub, "backup_hub", return_value=False) as backup:
             self.assertFalse(self.deploy(d))
+        backup.assert_called_once()
         self.assertFalse(self.stopped(), "services stopped although no backup was made")
 
     def test_backup_exception_stops_too(self):
         d = self.make(no_backup=False)
-        with mock.patch.object(backup_hub, "backup_hub", side_effect=OSError("disk full")):
+        with mock.patch.object(backup_hub, "backup_hub", side_effect=OSError("disk full")) as backup:
             self.assertFalse(self.deploy(d))
+        backup.assert_called_once()
         self.assertFalse(self.stopped())
 
 
