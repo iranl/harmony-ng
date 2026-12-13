@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
@@ -76,8 +77,9 @@ function createHub(connection: HubConnectionState) {
 
 function renderShell(
   hub = createHub('connected'),
-  session: Pick<SessionStore, 'status' | 'signIn' | 'refresh'> = {
+  session: Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'> = {
     status: 'open',
+    role: 'admin',
     signIn: vi.fn(),
     refresh: vi.fn(),
   },
@@ -298,7 +300,7 @@ describe('AppShell', () => {
     ['connecting', 0],
     ['unreachable', 0],
   ])('asks for the account again when it is unknown and the Hub is %s', async (state, calls) => {
-    const session = { status: 'unknown' as const, signIn: vi.fn(), refresh: vi.fn() };
+    const session = { status: 'unknown' as const, role: null, signIn: vi.fn(), refresh: vi.fn() };
     renderShell(createHub(state), session);
 
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
@@ -363,6 +365,82 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     const heading = await screen.findByRole('heading', { name: 'Devices' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  const adminOnlyText =
+    'This page is for administrators: sign in with an administrator account to open it.';
+
+  it('shows "Admin only" to the user role instead of an admin page opened by its address', async () => {
+    setHash('#/settings/network');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'user',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    const note = (await screen.findByText(adminOnlyText)).closest('.empty-state') as HTMLElement;
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+
+    expect(within(note).queryByRole('button')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(await screen.findByRole('list', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('waits for the role before it opens an admin page', async () => {
+    let answer: (me: unknown) => void = () => {};
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn(),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      post: vi.fn(),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    const started = session.start();
+    setHash('#/settings/network');
+    renderShell(createHub('connected'), session);
+    // The page's screen is loaded, so only the unknown role keeps it from mounting.
+    await import('../settings/SettingsSectionScreen.svelte');
+    await tick();
+
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+
+    answer({ ok: true, auth_enabled: true, authenticated: true, username: 'bob', role: 'user' });
+    await started;
+
+    expect(await screen.findByText(adminOnlyText)).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+    expect(http.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an admin page for an admin', async () => {
+    setHash('#/settings/network');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'admin',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(screen.queryByText(adminOnlyText)).toBeNull();
+  });
+
+  it('opens the pages of every role for the user role', async () => {
+    setHash('#/settings/app');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'user',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(screen.queryByText(adminOnlyText)).toBeNull();
   });
 
   it.each<[HubConnectionState, string | null, boolean]>([

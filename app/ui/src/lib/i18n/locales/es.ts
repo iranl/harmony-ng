@@ -194,6 +194,11 @@ const es: Catalog = {
     edit_key: 'Editar tecla',
     unmapped: 'Sin asignar',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Esta página es para administradores: inicia sesión con una cuenta de administrador para abrirla.',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',

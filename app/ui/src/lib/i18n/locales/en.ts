@@ -204,6 +204,11 @@ const en = {
     edit_key: 'Edit key',
     unmapped: 'Unmapped',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'This page is for administrators: sign in with an administrator account to open it.',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

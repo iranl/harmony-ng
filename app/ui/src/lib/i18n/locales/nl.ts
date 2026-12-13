@@ -194,6 +194,11 @@ const nl: Catalog = {
     edit_key: 'Toets bewerken',
     unmapped: 'Niet toegewezen',
   },
+  access: {
+    admin: 'Beheerder',
+    admin_only_page:
+      'Deze pagina is voor beheerders: meld je aan met een beheerdersaccount om haar te openen.',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

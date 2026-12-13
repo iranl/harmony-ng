@@ -194,6 +194,11 @@ const it: Catalog = {
     edit_key: 'Modifica tasto',
     unmapped: 'Non assegnato',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Questa pagina è riservata agli amministratori: accedi con un account amministratore per aprirla.',
+  },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',

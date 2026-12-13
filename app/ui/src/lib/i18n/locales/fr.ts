@@ -196,6 +196,11 @@ const fr: Catalog = {
     edit_key: 'Modifier la touche',
     unmapped: 'Non assigné',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Cette page est réservée aux administrateurs : connectez-vous avec un compte administrateur pour l’ouvrir.',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',
