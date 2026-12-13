@@ -31,13 +31,19 @@ describe('Button', () => {
 
   it('draws a link with the button look when given an address', () => {
     render(Button, {
-      props: { children: text('Manage Hubs'), href: '#/settings/hubs', variant: 'tonal' },
+      props: {
+        children: text('Manage Hubs'),
+        href: '#/settings/hubs',
+        variant: 'tonal',
+        'aria-describedby': 'hint',
+      },
     });
 
     const link = screen.getByRole('link', { name: 'Manage Hubs' });
     expect(link).toHaveAttribute('href', '#/settings/hubs');
     expect(link).toHaveClass('button');
     expect(link).toHaveAttribute('data-variant', 'tonal');
+    expect(link).toHaveAttribute('aria-describedby', 'hint');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 

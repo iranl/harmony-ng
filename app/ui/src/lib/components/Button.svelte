@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { HTMLButtonAttributes } from 'svelte/elements';
+  import type { HTMLAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
   export type ButtonVariant = 'filled' | 'tonal' | 'outlined' | 'text' | 'power' | 'inverse';
   export type ButtonSize = 'small' | 'medium' | 'large';
@@ -34,6 +34,10 @@
     ...rest
   }: Props = $props();
 
+  // A link takes the attributes every element has (aria-*, data-*, id, title); the button-only
+  // ones (form, name, value) mean nothing on it.
+  const linkAttributes = $derived(rest as HTMLAttributes<HTMLElement>);
+
   function handleClick(event: MouseEvent): void {
     if (disabled || loading) {
       event.preventDefault();
@@ -46,7 +50,14 @@
 
 {#if href}
   <!-- A link opens its screen: it has no disabled or loading state. -->
-  <a {href} class="button {className}" data-variant={variant} data-size={size} {onclick}>
+  <a
+    {...linkAttributes}
+    {href}
+    class="button {className}"
+    data-variant={variant}
+    data-size={size}
+    {onclick}
+  >
     <span class="label">{@render children()}</span>
   </a>
 {:else}
