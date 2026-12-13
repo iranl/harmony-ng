@@ -295,4 +295,21 @@ describe('ActivitiesScreen', () => {
     await tick();
     expect(http.get).toHaveBeenLastCalledWith('/api/activities');
   });
+
+  it('reads the list again and confirms when Retry deletes after a failure', async () => {
+    const { http, snackbar } = renderScreen();
+    http.post.mockRejectedValueOnce(new HubError('http', 'Activity is running'));
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(snackbar.current?.message).toBe('Could not delete Music: Activity is running');
+
+    const reads = http.get.mock.calls.length;
+    // The snackbar host closes it when its action is chosen.
+    const retry = snackbar.current?.action;
+    snackbar.dismiss();
+    retry?.onclick();
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music deleted'));
+    expect(http.get.mock.calls.length).toBeGreaterThan(reads);
+  });
 });

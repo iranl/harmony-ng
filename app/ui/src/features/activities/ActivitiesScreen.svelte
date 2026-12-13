@@ -112,20 +112,23 @@
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** Runs one change on the Hub; a failure says what and why, and offers to try again. */
-  async function act(
-    run: () => Promise<unknown>,
+  /**
+   * Runs one change on the Hub, then `done` with its answer. A failure says what and why, and
+   * Retry runs the whole of it again, `done` included.
+   */
+  async function act<T>(
+    run: () => Promise<T>,
     failure: (why: string) => string,
-  ): Promise<boolean> {
+    done?: (answer: T) => void,
+  ): Promise<void> {
     busy = true;
     try {
-      await run();
-      return true;
+      const answer = await run();
+      done?.(answer);
     } catch (error) {
       snackbar.show(failure(reason(error)), {
-        action: { label: t('actions.retry'), onclick: () => void act(run, failure) },
+        action: { label: t('actions.retry'), onclick: () => void act(run, failure, done) },
       });
-      return false;
     } finally {
       busy = false;
     }
@@ -139,15 +142,15 @@
     else void act(load, (why) => t('activities.refresh_failed', { reason: why }));
   }
 
-  async function start(activity: Activity): Promise<void> {
-    let answer: Awaited<ReturnType<typeof startActivity>> | undefined;
-    const ok = await act(
-      async () => (answer = await startActivity(http, activity.id)),
+  function start(activity: Activity): void {
+    void act(
+      () => startActivity(http, activity.id),
       (why) => t('activities.start_failed', { name: activity.name, reason: why }),
+      (answer) => {
+        if (answer.state === 'queued')
+          snackbar.show(t('activities.queued', { name: activity.name }));
+      },
     );
-    if (ok && answer?.state === 'queued') {
-      snackbar.show(t('activities.queued', { name: activity.name }));
-    }
   }
 
   function turnOff(): void {
@@ -157,20 +160,24 @@
     );
   }
 
-  async function saveChanges(
+  function saveChanges(
     changes: Array<{ activity: Activity; patch: { order?: number; icon?: string } }>,
-  ): Promise<boolean> {
-    const ok = await act(
+    done?: () => void,
+  ): Promise<void> {
+    return act(
       async () => {
-        for (const { activity, patch } of changes) {
-          await saveActivity(http, { ...saveRequest(draftFromActivity(activity)), ...patch });
+        try {
+          for (const { activity, patch } of changes) {
+            await saveActivity(http, { ...saveRequest(draftFromActivity(activity)), ...patch });
+          }
+        } finally {
+          // Read back what the Hub stored, also after a failure half-way through a reorder.
+          await load().catch(() => undefined);
         }
       },
       (why) => t('activities.save_failed', { reason: why }),
+      done,
     );
-    // Read back what the Hub stored, also after a failure half-way through a reorder.
-    await load().catch(() => undefined);
-    return ok;
   }
 
   async function move(index: number, delta: -1 | 1): Promise<void> {
@@ -185,21 +192,26 @@
     const activity = iconFor;
     iconFor = null;
     if (!activity || key === activity.icon) return;
-    if (await saveChanges([{ activity, patch: { icon: key } }])) {
-      snackbar.show(t('activities.icon_saved', { name: activity.name }));
-    }
+    await saveChanges([{ activity, patch: { icon: key } }], () =>
+      snackbar.show(t('activities.icon_saved', { name: activity.name })),
+    );
   }
 
   async function confirmDelete(): Promise<void> {
     const activity = deleting;
     deleting = null;
     if (!activity) return;
-    const ok = await act(
-      () => deleteActivity(http, activity.id),
+    await act(
+      async () => {
+        try {
+          await deleteActivity(http, activity.id);
+        } finally {
+          await load().catch(() => undefined);
+        }
+      },
       (why) => t('activities.delete_failed', { name: activity.name, reason: why }),
+      () => snackbar.show(t('activities.deleted', { name: activity.name })),
     );
-    if (ok) snackbar.show(t('activities.deleted', { name: activity.name }));
-    await load().catch(() => undefined);
   }
 
   function onaction(activity: Activity, index: number, action: ActivityAction): void {
@@ -273,7 +285,7 @@
               {canEdit}
               first={index === 0}
               last={index === entries.length - 1}
-              onstart={() => void start(activity)}
+              onstart={() => start(activity)}
               onturnoff={turnOff}
               onaction={(action) => onaction(activity, index, action)}
             />
