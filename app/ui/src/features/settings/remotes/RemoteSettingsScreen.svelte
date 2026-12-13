@@ -156,10 +156,6 @@
     headlessStep = 1;
   }
 
-  function setPhysicalNav(on: boolean): void {
-    if (on && edited) edited.layout = 'list';
-  }
-
   const BACKLIGHT: Record<ButtonBacklight, MessageKey> = {
     0: 'remote_settings.backlight_off',
     1: 'remote_settings.backlight_awake',
@@ -218,8 +214,12 @@
     };
   });
 
+  // The remote shows a list while its buttons navigate, and the Hub stores one (rf_api.c); the
+  // chosen layout stays, for when they stop.
+  const shown = (name: ChoiceName) =>
+    name === 'layout' && edited?.physicalNavEnabled ? 'list' : edited?.[name];
   const choiceLabel = (name: ChoiceName) =>
-    choices[name].options.find((option) => option.value === edited?.[name])?.label ?? '';
+    choices[name].options.find((option) => option.value === shown(name))?.label ?? '';
 
   function choose(value: string | number): void {
     // The value is one of the options built above for this setting.
@@ -337,7 +337,6 @@
             label={t('remote_settings.physical_nav')}
             description={t('remote_settings.physical_nav_detail')}
             bind:checked={edited.physicalNavEnabled}
-            onchange={setPhysicalNav}
           />
         </li>
       </ListGroup>

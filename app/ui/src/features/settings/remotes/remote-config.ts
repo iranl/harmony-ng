@@ -144,12 +144,9 @@ function readSetting<K extends RemoteSettingName>(
 
 /** The settings in a stored file; a missing or unreadable one takes the Hub's default. */
 export function readRemoteSettings(config: RfRemoteConfig): RemoteSettings {
-  const settings = Object.fromEntries(
+  return Object.fromEntries(
     SETTING_NAMES.map((name) => [name, readSetting(config, name)]),
   ) as unknown as RemoteSettings;
-  // The remote shows a list while its buttons navigate, whatever the file says.
-  if (settings.physicalNavEnabled) settings.layout = 'list';
-  return settings;
 }
 
 /** The settings the user changed. */

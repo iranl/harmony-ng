@@ -141,6 +141,11 @@ describe('RemoteSettingsScreen', () => {
     expect(row(/Home layout/)).toHaveTextContent('List');
     expect(row(/Home layout/)).toHaveTextContent('A list while the physical buttons navigate');
     expect(row(/Home layout/)).toBeDisabled();
+
+    // Off again: the chosen layout is back, and nothing is left to save.
+    await userEvent.click(screen.getByRole('switch', { name: /Physical button navigation/ }));
+    expect(row(/Home layout/)).toHaveTextContent('Grid');
+    expect(save()).toBeDisabled();
   });
 
   it('asks before leaving with unsaved changes', async () => {

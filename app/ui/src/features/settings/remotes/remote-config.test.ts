@@ -57,10 +57,6 @@ describe('remote-config', () => {
     expect(readRemoteSettings({})).toEqual(DEFAULT_REMOTE_SETTINGS);
   });
 
-  it('shows a list layout while the physical buttons navigate', () => {
-    expect(readRemoteSettings({ physical_nav: 1, layout: 'grid' }).layout).toBe('list');
-  });
-
   it('sends the stored file back with the changed settings under every name', () => {
     const stored = readRemoteSettings(remoteConfigFixture);
     const edited = { ...stored, language: 'de' as const, touchEnabled: false, debugLogging: true };
