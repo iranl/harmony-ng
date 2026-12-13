@@ -29,7 +29,9 @@ describe('route table', () => {
 
     expect(adminOnly.sort()).toEqual([
       'activity-editor',
+      'bt-remote',
       'remote-settings',
+      'settings-bluetooth',
       'settings-hub',
       'settings-section',
       'settings-system',
@@ -53,6 +55,8 @@ describe('route table', () => {
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/bluetooth', 'settings-bluetooth', {}],
+      ['/settings/remotes/b25', 'bt-remote', {}],
     ] as const;
 
     for (const [path, name, params] of cases) {
@@ -106,7 +110,7 @@ describe('legacy android-app views', () => {
     ['network', '/settings/network'],
     ['overview', '/settings/system'],
     ['plugins', '/settings/plugins'],
-    ['remotes', '/settings/remotes'],
+    ['remotes', '/settings/remotes/b25'],
     ['rf-remote', '/settings/remotes'],
     ['system', '/settings/system'],
   ] as const;
@@ -149,7 +153,7 @@ describe('legacy redirects', () => {
     ['/setup/harmony-search', '/devices'],
     ['/setup/ir-lab', '/devices'],
     ['/setup/rf-remote', '/settings/remotes'],
-    ['/setup/b25-remote', '/settings/remotes'],
+    ['/setup/b25-remote', '/settings/remotes/b25'],
     ['/setup/bt-hosts', '/settings/bluetooth'],
     ['/setup/network', '/settings/network'],
     ['/setup/backup', '/settings/backup'],
