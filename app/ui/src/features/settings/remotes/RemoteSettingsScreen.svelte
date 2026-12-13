@@ -256,120 +256,123 @@
     {[remote?.model_name, t('rf.slot', { slot })].filter(Boolean).join(' · ')}
   </p>
 
-  <section class="group">
-    <SectionLabel label={t('remote_settings.activities')} id="rs-activities" />
-    <ListGroup labelledby="rs-activities">
-      {@render choice('language')}
-      <li>
-        <SwitchRow
-          label={t('remote_settings.confirm_activity')}
-          description={t('remote_settings.confirm_activity_detail')}
-          bind:checked={edited.confirmActivity}
-        />
-      </li>
-      <li>
-        <SwitchRow
-          label={t('remote_settings.numpad')}
-          description={t('remote_settings.numpad_detail')}
-          bind:checked={edited.numpadEnabled}
-        />
-      </li>
-      <li>
-        <SwitchRow
-          label={t('remote_settings.headless')}
-          description={t('remote_settings.headless_detail')}
-          bind:checked={edited.noScreen}
-          onchange={setHeadless}
-        />
-      </li>
-    </ListGroup>
-  </section>
+  <!-- Off while saving: the save reads the stored file again, which would replace new edits. -->
+  <fieldset disabled={saving}>
+    <section class="group">
+      <SectionLabel label={t('remote_settings.activities')} id="rs-activities" />
+      <ListGroup labelledby="rs-activities">
+        {@render choice('language')}
+        <li>
+          <SwitchRow
+            label={t('remote_settings.confirm_activity')}
+            description={t('remote_settings.confirm_activity_detail')}
+            bind:checked={edited.confirmActivity}
+          />
+        </li>
+        <li>
+          <SwitchRow
+            label={t('remote_settings.numpad')}
+            description={t('remote_settings.numpad_detail')}
+            bind:checked={edited.numpadEnabled}
+          />
+        </li>
+        <li>
+          <SwitchRow
+            label={t('remote_settings.headless')}
+            description={t('remote_settings.headless_detail')}
+            bind:checked={edited.noScreen}
+            onchange={setHeadless}
+          />
+        </li>
+      </ListGroup>
+    </section>
 
-  <section class="group">
-    <SectionLabel label={t('remote_settings.display')} id="rs-display" />
-    <ListGroup labelledby="rs-display">
-      <li class="field">
-        <Stepper
-          label={t('remote_settings.brightness')}
-          decrementLabel={t('remote_settings.brightness_less')}
-          incrementLabel={t('remote_settings.brightness_more')}
-          min={1}
-          max={5}
-          bind:value={edited.brightness}
-        />
-      </li>
-      {@render choice('timeout')}
-      {@render choice('btnBacklight')}
-      {@render choice('nightStart')}
-      {@render choice('nightEnd')}
-      {@render choice('theme')}
-      {@render choice(
-        'layout',
-        edited.physicalNavEnabled,
-        edited.physicalNavEnabled ? t('remote_settings.layout_locked') : undefined,
-      )}
-      {@render choice('fontSize')}
-    </ListGroup>
-  </section>
+    <section class="group">
+      <SectionLabel label={t('remote_settings.display')} id="rs-display" />
+      <ListGroup labelledby="rs-display">
+        <li class="field">
+          <Stepper
+            label={t('remote_settings.brightness')}
+            decrementLabel={t('remote_settings.brightness_less')}
+            incrementLabel={t('remote_settings.brightness_more')}
+            min={1}
+            max={5}
+            bind:value={edited.brightness}
+          />
+        </li>
+        {@render choice('timeout')}
+        {@render choice('btnBacklight')}
+        {@render choice('nightStart')}
+        {@render choice('nightEnd')}
+        {@render choice('theme')}
+        {@render choice(
+          'layout',
+          edited.physicalNavEnabled,
+          edited.physicalNavEnabled ? t('remote_settings.layout_locked') : undefined,
+        )}
+        {@render choice('fontSize')}
+      </ListGroup>
+    </section>
 
-  <section class="group">
-    <SectionLabel label={t('remote_settings.touch')} id="rs-touch" />
-    <ListGroup labelledby="rs-touch">
-      <li>
-        <SwitchRow
-          label={t('remote_settings.touchscreen')}
-          description={t('remote_settings.touchscreen_detail')}
-          bind:checked={edited.touchEnabled}
-        />
-      </li>
-      <li>
-        <SwitchRow
-          label={t('remote_settings.cap_buttons')}
-          description={t('remote_settings.cap_buttons_detail')}
-          bind:checked={edited.capButtonsEnabled}
-        />
-      </li>
-      {@render choice('touchSensitivity')}
-      <li>
-        <SwitchRow
-          label={t('remote_settings.physical_nav')}
-          description={t('remote_settings.physical_nav_detail')}
-          bind:checked={edited.physicalNavEnabled}
-          onchange={setPhysicalNav}
-        />
-      </li>
-    </ListGroup>
-  </section>
+    <section class="group">
+      <SectionLabel label={t('remote_settings.touch')} id="rs-touch" />
+      <ListGroup labelledby="rs-touch">
+        <li>
+          <SwitchRow
+            label={t('remote_settings.touchscreen')}
+            description={t('remote_settings.touchscreen_detail')}
+            bind:checked={edited.touchEnabled}
+          />
+        </li>
+        <li>
+          <SwitchRow
+            label={t('remote_settings.cap_buttons')}
+            description={t('remote_settings.cap_buttons_detail')}
+            bind:checked={edited.capButtonsEnabled}
+          />
+        </li>
+        {@render choice('touchSensitivity')}
+        <li>
+          <SwitchRow
+            label={t('remote_settings.physical_nav')}
+            description={t('remote_settings.physical_nav_detail')}
+            bind:checked={edited.physicalNavEnabled}
+            onchange={setPhysicalNav}
+          />
+        </li>
+      </ListGroup>
+    </section>
 
-  <section class="group">
-    <SectionLabel label={t('remote_settings.power')} id="rs-power" />
-    <ListGroup labelledby="rs-power">
-      <li>
-        <SwitchRow
-          label={t('remote_settings.gyro')}
-          description={t('remote_settings.gyro_detail')}
-          bind:checked={edited.gyroEnabled}
-        />
-      </li>
-    </ListGroup>
-  </section>
+    <section class="group">
+      <SectionLabel label={t('remote_settings.power')} id="rs-power" />
+      <ListGroup labelledby="rs-power">
+        <li>
+          <SwitchRow
+            label={t('remote_settings.gyro')}
+            description={t('remote_settings.gyro_detail')}
+            bind:checked={edited.gyroEnabled}
+          />
+        </li>
+      </ListGroup>
+    </section>
 
-  <section class="group">
-    <SectionLabel label={t('remote_settings.system')} id="rs-system" />
-    <ListGroup labelledby="rs-system">
-      <li>
-        <SwitchRow
-          label={t('remote_settings.debug')}
-          description={t('remote_settings.debug_detail')}
-          bind:checked={edited.debugLogging}
-        />
-      </li>
-    </ListGroup>
-  </section>
+    <section class="group">
+      <SectionLabel label={t('remote_settings.system')} id="rs-system" />
+      <ListGroup labelledby="rs-system">
+        <li>
+          <SwitchRow
+            label={t('remote_settings.debug')}
+            description={t('remote_settings.debug_detail')}
+            bind:checked={edited.debugLogging}
+          />
+        </li>
+      </ListGroup>
+    </section>
+  </fieldset>
 
   <div class="save-bar">
     {#if locked}
-      <p>{t('rf.locked', { slot: hub.rfStatus?.ota?.slot ?? '' })}</p>
+      <p>{t('rf.locked', { slot: status?.ota?.slot ?? '' })}</p>
     {/if}
     <Button disabled={!dirty || locked} loading={saving} onclick={() => void save()}>
       {t('remote_settings.save')}
@@ -422,6 +425,13 @@
     margin: 0 0 var(--space-2);
     color: var(--text-variant);
     font-size: var(--size-subtitle);
+  }
+
+  fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .group + .group {

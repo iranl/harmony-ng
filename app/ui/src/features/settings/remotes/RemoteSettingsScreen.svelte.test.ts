@@ -152,6 +152,21 @@ describe('RemoteSettingsScreen', () => {
     expect(router.leavePending).toBe(true);
   });
 
+  it('keeps the form off while it saves, as the save reads the stored file again', async () => {
+    const { http } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    let stored: (reply: { status: string; ok: boolean }) => void = () => {};
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (stored = resolve)));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+    await userEvent.click(save());
+    expect(screen.getByRole('button', { name: 'Brighter' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: /Number pad/ })).toBeDisabled();
+
+    stored({ status: 'saved_and_pushed', ok: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Brighter' })).toBeEnabled());
+  });
+
   it('keeps the input and shows the Hub refusing a save', async () => {
     const refuse = new HubError('http', 'RF OTA in progress', { status: 409 });
     const { snackbar } = setup({ refuse });
