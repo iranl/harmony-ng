@@ -306,7 +306,9 @@ export class ActivityControl {
       this.failure = null;
       this.stepsClosed = false;
       this.stepsTarget = progress.activityId;
-      this.from = this.hub.activityState?.activity ?? null;
+      // Off is no activity: a failed power off from there has no sequence to fix.
+      const from = this.hub.activityState?.activity ?? null;
+      this.from = from === POWER_OFF_ID ? null : from;
     }
     const step: TransitionStep = {
       step: progress.currentStep,

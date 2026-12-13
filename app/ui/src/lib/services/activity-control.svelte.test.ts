@@ -245,6 +245,15 @@ describe('ActivityControl', () => {
       expect(control.failure!.steps[0].failure).toBe('device');
     });
 
+    it('points a failed power off from off at no activity', () => {
+      const { control, push } = setup({ state: activityState('-1', 3) });
+      push({ activityProgress: stepFrame('-1', 1, 1, 'Amp PowerOff', -6) });
+      push({ activityState: activityState('-1', 0), activityProgress: null });
+      push({ activityProgress: completedFrame('-1', 1) });
+
+      expect(control.failure).toMatchObject({ target: '-1', activity: null, count: 1 });
+    });
+
     it('sends the start sequence again and says which toggles it left out', async () => {
       const { http, control, push } = setup({ state: activityState('-1', 1) });
       push({ activityProgress: stepFrame('1001', 1, 1, 'TV PowerOn', -1) });
