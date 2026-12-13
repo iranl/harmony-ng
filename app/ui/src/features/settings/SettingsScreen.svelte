@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
@@ -7,11 +8,28 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { isAdminOnly } from '../../lib/router/routes';
   import { appSession } from '../../lib/services/app-hub';
+  import { getHub } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
+  import { appHubUpdate } from '../update/hub-update.svelte';
   import { settingsSections } from './sections';
+  import { SettingsStatus } from './status-lines.svelte';
 
-  let { session = appSession() }: { session?: Pick<SessionStore, 'status' | 'username' | 'role'> } =
-    $props();
+  let {
+    session = appSession(),
+    status = new SettingsStatus(getHub(), appHubUpdate()),
+  }: {
+    session?: Pick<SessionStore, 'status' | 'username' | 'role'>;
+    status?: Pick<SettingsStatus, 'lines' | 'load' | 'connected'>;
+  } = $props();
+
+  // The rows these lines describe are an admin's, and their reads are admin only; they wait for
+  // the Hub to answer.
+  let loaded = false;
+  $effect(() => {
+    if (session.role !== 'admin' || !status.connected || loaded) return;
+    loaded = true;
+    untrack(() => status.load());
+  });
 
   // The user role sees only the pages it may open; a signed-in admin sees which ones it alone has
   // (docs/UI_DESIGN.md 8, Badge). With sign-in off everybody is admin, so nothing is marked.
@@ -39,7 +57,7 @@
   {#each sections as section (section.id)}
     <ListRow
       title={t(section.titleKey)}
-      subtitle={section.id === 'users' ? usersStatus : undefined}
+      subtitle={section.id === 'users' ? usersStatus : status.lines[section.id]}
       badge={markAdminOnly && section.adminOnly ? t('access.admin') : undefined}
       href={`#/settings/${section.id}`}
       chevron

@@ -98,6 +98,7 @@ function createHub(connection: HubConnectionState) {
     connection,
     configChanged: null,
     resyncCount: 0,
+    updateState: null,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),

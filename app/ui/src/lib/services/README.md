@@ -33,6 +33,17 @@ store. Feature-specific logic stays in `src/features/`.
   choosing another Hub is for the wrapped apps and development on `localhost`. In `app-hub.ts`,
   `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()` and
   `removeAppHub()` switch Hubs in the order below.
+- `hubSettings.ts` — `GET` and `POST /api/settings` (docs/API.md 1.11); a save sends only the
+  fields that changed and returns what the Hub stored.
+- `update.ts` — the software update requests (docs/API.md 2.1 to 2.5) and what the app makes of
+  the Hub's answers: the offer (an update, a repair, a version that needs the release bundle),
+  the channel choice and the development builds the picker lists. The app reads no release
+  feed of its own: whether an update exists is the Hub's answer. Check and Install send a token
+  only when one is typed, and never a source: the Hub uses the one it stores.
+- `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
+  restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
+  (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), one session token per Hub in the app storage (`session.token`
   for the page's Hub, `session.token.<hub id>` for a saved one), `useHub()` after a switch, `signIn()` with its
@@ -43,7 +54,8 @@ store. Feature-specific logic stays in `src/features/`.
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 
 Fixtures shared by contract tests live in `src/test/fixtures/`. They use placeholder names,
-ids and addresses only.
+ids and addresses only. `src/test/mock-hub-http.ts` gives a test a Hub client whose `get` and
+`post` are mocks, typed as the app's client.
 
 Connection recovery reads `http.token` on every socket attempt. After two upgrades fail before
 opening while `/health` answers, the store checks `/api/auth/me`; a 401 reaches the HTTP auth

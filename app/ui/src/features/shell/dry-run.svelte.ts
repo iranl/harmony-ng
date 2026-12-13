@@ -1,4 +1,5 @@
 import type { HubHttpClient } from '../../lib/services/http';
+import { getHubSettings, saveHubSettings } from '../../lib/services/hubSettings';
 import type { HubSettings } from '../../lib/services/types';
 
 export type DryRunHttp = Pick<HubHttpClient, 'get' | 'post'>;
@@ -21,7 +22,7 @@ export class DryRunState {
     const read = (this.reads += 1);
     let settings: HubSettings;
     try {
-      settings = await this.http.get<HubSettings>('/api/settings');
+      settings = await getHubSettings(this.http);
     } catch {
       return;
     }
@@ -38,7 +39,7 @@ export class DryRunState {
     // A read under way was asked before the change: its answer must not bring the banner back.
     this.reads += 1;
     try {
-      const settings = await this.http.post<HubSettings>('/api/settings', { dry_run: false });
+      const settings = await saveHubSettings(this.http, { dry_run: false });
       this.active = settings.dry_run;
     } catch {
       // Unchanged as far as the app knows.
