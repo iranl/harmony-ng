@@ -57,6 +57,8 @@ describe('activityIconPaths', () => {
     );
     expect(activityIconPaths({ name: 'Evening', type: 'PlayGame' })).toEqual(paths(gameController));
     expect(activityIconPaths({ name: 'Evening' })).toEqual(paths(television));
+    // A name every object inherits is no stock image.
+    expect(activityIconPaths({ icon: 'constructor', name: 'Evening' })).toEqual(paths(television));
   });
 
   it('lists the keywords in the order of the legacy picker', () => {

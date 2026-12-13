@@ -234,6 +234,20 @@ describe('InventoryStore', () => {
     expect(http.get).toHaveBeenCalledTimes(3);
   });
 
+  it('reads a Hub again when it comes back after a switch whose read failed', async () => {
+    const { http, store } = setup();
+    await store.load();
+    http.baseUrl = 'http://hub-b:8089';
+    http.get.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    await store.load();
+
+    http.baseUrl = '';
+    follow(store);
+
+    await vi.waitFor(() => expect(store.devices).toEqual(inventoryFixture.devices));
+    expect(http.get).toHaveBeenCalledTimes(3);
+  });
+
   it('drops the previous Hub list and its late reply after a switch', async () => {
     const { http, store } = setup();
     await store.load();

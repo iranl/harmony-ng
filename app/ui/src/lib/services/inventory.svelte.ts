@@ -86,10 +86,12 @@ export class InventoryStore {
   }
 
   private async read(baseUrl: string): Promise<void> {
-    // Another Hub's devices and error are not shown while this one's are read.
+    // Another Hub's devices and error are not shown while this one's are read, and that Hub's
+    // list is no longer here: going back to it reads it again.
     if (this.loadedFrom !== baseUrl) {
       this.devices = null;
       this.error = null;
+      this.loadedFrom = null;
     }
     this.readStale = this.hub.staleFiles.includes('devices');
     // A failed read still covers this change: its error offers Retry.
