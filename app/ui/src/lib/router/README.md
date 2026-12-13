@@ -37,6 +37,35 @@ context:
 </script>
 ```
 
+## Unsaved changes
+
+A screen with a form declares when it has unsaved changes; leaving it then asks "Discard
+changes?" (docs/UI_DESIGN.md 10.2), and the guard goes away with the screen:
+
+```svelte
+<script lang="ts">
+  import { guardUnsavedChanges } from '../../lib/router/router.svelte';
+
+  let name = $state(saved.name);
+  guardUnsavedChanges(() => name !== saved.name);
+</script>
+```
+
+Every way out asks, and the shell shows the dialog, with "Keep editing" focused:
+
+- `navigate()` and the top bar Back (`back()`) ask before they move;
+- a link (bottom bar, navigation rail, a list row) or the browser's Back and Forward have already
+  changed the address: the router puts it back (`history.go()` for a history step,
+  `history.back()` over the link's new entry) and asks. "Keep editing" leaves the URL and the
+  history as they were; "Discard" repeats the move (the same history step, or the link as a new
+  entry);
+- a reload or a closed tab gets the browser's own prompt (`beforeunload`).
+
+A language change only redraws the texts, so the unsaved values stay
+(docs/UI_INVENTORY.md 19.06). A screen whose data the Hub can change meanwhile uses
+`followConfigChanges()` from `../services/config-changes.svelte.ts` so a live refresh does not
+overwrite the input (19.04).
+
 A legacy address that already names a route (`#activities`) is rewritten to its canonical form
 (`#/activities`) in place, without a new history entry.
 

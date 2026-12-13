@@ -120,6 +120,12 @@ const en = {
     admin_only_page:
       'This page is for administrators: sign in with an administrator account to open it.',
   },
+  unsaved: {
+    title: 'Discard changes?',
+    message: 'The changes on this page are not saved yet.',
+    discard: 'Discard',
+    keep_editing: 'Keep editing',
+  },
   dry_run: {
     banner: 'Dry run on: nothing goes out over infrared, Bluetooth or MQTT.',
     turn_off: 'Turn off',

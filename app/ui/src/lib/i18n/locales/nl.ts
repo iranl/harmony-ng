@@ -109,6 +109,12 @@ const nl: Catalog = {
     admin_only_page:
       'Deze pagina is voor beheerders: meld je aan met een beheerdersaccount om haar te openen.',
   },
+  unsaved: {
+    title: 'Wijzigingen negeren?',
+    message: 'De wijzigingen op deze pagina zijn nog niet opgeslagen.',
+    discard: 'Negeren',
+    keep_editing: 'Verder bewerken',
+  },
   dry_run: {
     banner: 'Dry-run aan: er gaat niets uit via infrarood, Bluetooth of MQTT.',
     turn_off: 'Uitschakelen',

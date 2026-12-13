@@ -110,6 +110,12 @@ const it: Catalog = {
     admin_only_page:
       'Questa pagina è riservata agli amministratori: accedi con un account amministratore per aprirla.',
   },
+  unsaved: {
+    title: 'Scartare le modifiche?',
+    message: 'Le modifiche di questa pagina non sono ancora salvate.',
+    discard: 'Scarta',
+    keep_editing: 'Continua a modificare',
+  },
   dry_run: {
     banner: 'Dry-run attivo: non viene inviato nulla via infrarossi, Bluetooth o MQTT.',
     turn_off: 'Disattiva',

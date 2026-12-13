@@ -111,6 +111,12 @@ const fr: Catalog = {
     admin_only_page:
       'Cette page est réservée aux administrateurs : connectez-vous avec un compte administrateur pour l’ouvrir.',
   },
+  unsaved: {
+    title: 'Abandonner les modifications ?',
+    message: 'Les modifications de cette page ne sont pas encore enregistrées.',
+    discard: 'Abandonner',
+    keep_editing: 'Continuer à modifier',
+  },
   dry_run: {
     banner: 'Dry-run actif : rien ne part en infrarouge, Bluetooth ou MQTT.',
     turn_off: 'Désactiver',
