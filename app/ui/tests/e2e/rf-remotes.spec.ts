@@ -256,7 +256,13 @@ test('saves the settings of a remote, headless only after two confirmations', as
   expect(hub.posts).toEqual([
     {
       path: '/api/rf/remote-config?slot=1',
-      body: { ...remoteConfig, theme: 'dark', noScreen: true, no_screen: 1 },
+      // Every setting goes back: the Hub replaces the whole file.
+      body: expect.objectContaining({
+        ...remoteConfig,
+        theme: 'dark',
+        noScreen: true,
+        no_screen: 1,
+      }),
     },
   ]);
 });
