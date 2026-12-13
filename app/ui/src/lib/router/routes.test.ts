@@ -29,6 +29,7 @@ describe('route table', () => {
 
     expect(adminOnly.sort()).toEqual([
       'activity-editor',
+      'device-settings',
       'remote-settings',
       'settings-hub',
       'settings-integrations',
@@ -49,6 +50,7 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
+      ['/devices/tv-1/settings', 'device-settings', { id: 'tv-1' }],
       ['/settings/backup', 'settings-section', { section: 'backup' }],
       ['/settings/network', 'settings-network', {}],
       ['/settings/integrations', 'settings-integrations', {}],
@@ -199,6 +201,15 @@ describe('lazy loading', () => {
 
     const module = await route.load();
     expect(module.default).toBeTruthy();
+  });
+
+  it('opens a device on either of its tabs with one screen, Back going to the list', async () => {
+    const [device, commands] = await Promise.all(
+      ['device', 'device-commands'].map(async (name) => (await routeNamed(name).load()).default),
+    );
+
+    expect(commands).toBe(device);
+    expect(routeNamed('device-commands').parent).toBe('/devices');
   });
 
   it('gives each tab its own component', async () => {

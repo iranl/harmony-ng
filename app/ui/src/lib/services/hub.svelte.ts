@@ -9,7 +9,13 @@ import { HubError, HubHttpClient } from './http';
 import { HubWsClient } from './ws';
 import { webSocketUrlFromBase } from './wsUrl';
 import type { HubWebSocket, HubWsState, ReconnectOptions, VisibilitySource } from './wsTypes';
-import { changedConfigFiles, type ResyncInfo } from './wsProtocol';
+import {
+  applyDeviceStates,
+  changedConfigFiles,
+  deviceStatesFromSnapshot,
+  type DeviceStates,
+  type ResyncInfo,
+} from './wsProtocol';
 import {
   CONFIG_FILE_NAMES,
   type ActivityCurrentState,
@@ -84,6 +90,8 @@ export class HubStore {
   mqttStatus = $state<MqttStatusEvent | null>(null);
   irReceived = $state<IrReceivedEvent | null>(null);
   irCapture = $state<IrCaptureEvent | null>(null);
+  /** Device states (docs/API.md 13) by device id; empty for a Hub that publishes none. */
+  deviceStates = $state.raw<DeviceStates>({});
   lastSeq = $state<number | null>(null);
   /** Number of snapshots that did not follow the last processed sequence (docs/API.md 10.14). */
   resyncCount = $state(0);
@@ -161,6 +169,7 @@ export class HubStore {
     ws.on('mqtt_status', (event) => this.applyEvent(event));
     ws.on('ir_received', (event) => this.applyEvent(event));
     ws.on('ir_capture', (event) => this.applyEvent(event));
+    ws.on('device_state', (event) => this.applyEvent(event));
     return ws;
   }
 
@@ -237,6 +246,7 @@ export class HubStore {
     this.mqttStatus = null;
     this.irReceived = null;
     this.irCapture = null;
+    this.deviceStates = {};
     this.lastSeq = null;
     this.resyncCount = 0;
     this.staleFiles = [...CONFIG_FILE_NAMES];
@@ -383,6 +393,7 @@ export class HubStore {
     this.btStatus = snapshot.bt_status;
     this.rfStatus = snapshot.rf_status;
     this.mqttStatus = snapshot.mqtt_status;
+    this.deviceStates = deviceStatesFromSnapshot(snapshot);
     if (snapshot.activity_state?.state !== 1 && snapshot.activity_state?.state !== 3) {
       this.activityProgress = null;
     }
@@ -470,6 +481,9 @@ export class HubStore {
         break;
       case 'ir_capture':
         this.irCapture = event;
+        break;
+      case 'device_state':
+        this.deviceStates = applyDeviceStates(this.deviceStates, event);
         break;
     }
   }
