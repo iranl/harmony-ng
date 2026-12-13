@@ -144,7 +144,8 @@
     proposedFor = key;
     const { startSequence, filled } = proposeInputs(draft, devices);
     if (filled === 0) return;
-    beforeProposal = draft.startSequence;
+    // Undo goes back to the steps from before the first proposal, not the one before.
+    beforeProposal ??= draft.startSequence;
     draft.startSequence = startSequence;
   }
 

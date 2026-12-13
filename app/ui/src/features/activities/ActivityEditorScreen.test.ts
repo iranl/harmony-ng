@@ -16,6 +16,7 @@ const inventory: Inventory = {
     { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['InputGame', 'InputCd'] },
     { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
     { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
+    { id: '7', name: 'Lamp', type: 'Light', commands: ['InputScene'] },
   ],
 };
 
@@ -177,6 +178,27 @@ describe('ActivityEditorScreen, a new activity', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await next('Next: Review');
+    await next('Save activity');
+
+    expect(saves[0].startSequence).toEqual([]);
+  });
+
+  it('undoes every proposal back to the steps from before the first one', async () => {
+    const { saves } = open({});
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Console' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
+    await next();
+    await next('Back');
+    await userEvent.click(screen.getByRole('button', { name: 'Add Lamp' }));
+    await next();
+    expect(
+      await screen.findByText('We filled these in from the devices you picked. 2 of 2 set.'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await next('Next: Review');
     await next('Save activity');
 
