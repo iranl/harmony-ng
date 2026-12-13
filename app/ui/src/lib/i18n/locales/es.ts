@@ -116,6 +116,12 @@ const es: Catalog = {
     discard: 'Descartar',
     keep_editing: 'Seguir editando',
   },
+  dry_run: {
+    banner: 'Dry-run activo: no se envía nada por infrarrojos, Bluetooth ni MQTT.',
+    turn_off: 'Desactivar',
+    turn_off_failed:
+      'El dry-run sigue activo: el Hub no ha podido desactivarlo. Inténtalo de nuevo.',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',

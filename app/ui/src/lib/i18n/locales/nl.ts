@@ -115,6 +115,12 @@ const nl: Catalog = {
     discard: 'Negeren',
     keep_editing: 'Verder bewerken',
   },
+  dry_run: {
+    banner: 'Dry-run aan: er gaat niets uit via infrarood, Bluetooth of MQTT.',
+    turn_off: 'Uitschakelen',
+    turn_off_failed:
+      'Dry-run staat nog aan: de Hub kon hem niet uitschakelen. Probeer het opnieuw.',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

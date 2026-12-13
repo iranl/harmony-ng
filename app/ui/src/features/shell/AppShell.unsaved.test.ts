@@ -21,7 +21,14 @@ function setWidth(width: number): void {
 /** Opens Devices, then the form through a link, so the in-app Back has a page to return to. */
 async function openForm(): Promise<HTMLInputElement> {
   render(AppShell, {
-    hub: { connection: 'connected', start: vi.fn(), dispose: vi.fn(), retry: vi.fn() },
+    hub: {
+      connection: 'connected',
+      configChanged: null,
+      resyncCount: 0,
+      start: vi.fn(),
+      dispose: vi.fn(),
+      retry: vi.fn(),
+    },
     session: { status: 'open', role: 'admin', signIn: vi.fn(), refresh: vi.fn() },
   });
   await screen.findByRole('heading', { name: 'Devices' });

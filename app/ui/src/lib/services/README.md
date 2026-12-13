@@ -26,8 +26,16 @@ store. Feature-specific logic stays in `src/features/`.
   the screen say so and offer its `reload()` instead of overwriting the input
   (docs/UI_DESIGN.md 10.2, Saves). A reload that read the files calls `markFresh()`; one that
   fails shows its own error and leaves them stale.
+- `hubs.svelte.ts` — `HubsStore`: the saved Hubs (`hubs.saved`) and the active one
+  (`hubs.active`), none meaning the Hub that serves the page; `hubUrl.ts` turns an address as
+  typed into the Hub's origin (`normalizeHubUrl()`, a bare host gets port 8089). The web app served by a Hub only talks to that
+  Hub, which refuses requests from another site's page (docs/API.md, "Requests from web pages"):
+  choosing another Hub is for the wrapped apps and development on `localhost`. In `app-hub.ts`,
+  `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()` and
+  `removeAppHub()` switch Hubs in the order below.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
-  off, `signed-in`, `signed-out`), the session token kept in the app storage, `signIn()` with its
+  off, `signed-in`, `signed-out`), one session token per Hub in the app storage (`session.token`
+  for the page's Hub, `session.token.<hub id>` for a saved one), `useHub()` after a switch, `signIn()` with its
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
@@ -86,6 +94,9 @@ http.setBaseUrl(nextHub.baseUrl);
 http.setToken(nextHub.token ?? null);
 if (http.token === previousToken) getHub().retry();
 ```
+
+`selectAppHub()` in `app-hub.ts` is this sequence for the app, with the session's `useHub()`
+setting the new Hub's own token.
 
 Set the base URL before the token because token changes reconnect immediately. Do not retry
 between those two setters: that would send the previous Hub's token to the new Hub. Any custom

@@ -126,6 +126,11 @@ const en = {
     discard: 'Discard',
     keep_editing: 'Keep editing',
   },
+  dry_run: {
+    banner: 'Dry run on: nothing goes out over infrared, Bluetooth or MQTT.',
+    turn_off: 'Turn off',
+    turn_off_failed: 'Dry run is still on: the Hub could not turn it off. Try again.',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

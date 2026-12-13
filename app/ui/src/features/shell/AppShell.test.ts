@@ -2,11 +2,14 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
+import { hubSettingsFixture } from '../../test/fixtures/settings';
 import AppShell from './AppShell.svelte';
+import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
 interface FakeViewport {
   setWidth(width: number): void;
@@ -69,6 +72,8 @@ function minWidth(query: string): number {
 function createHub(connection: HubConnectionState) {
   return {
     connection,
+    configChanged: null,
+    resyncCount: 0,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
@@ -83,8 +88,23 @@ function renderShell(
     signIn: vi.fn(),
     refresh: vi.fn(),
   },
+  settingsHttp = fakeSettingsHttp(false),
 ) {
-  return render(AppShell, { hub, session });
+  return render(AppShell, {
+    hub,
+    session,
+    dryRun: new DryRunState(settingsHttp as unknown as DryRunHttp),
+  });
+}
+
+function fakeSettingsHttp(dryRun: boolean) {
+  return {
+    get: vi.fn(async () => ({ ...hubSettingsFixture, dry_run: dryRun })),
+    post: vi.fn(async (_path: string, body: { dry_run: boolean }) => ({
+      ...hubSettingsFixture,
+      dry_run: body.dry_run,
+    })),
+  };
 }
 
 function setWidth(width: number): void {
@@ -100,6 +120,20 @@ function setScroll(y: number): void {
   Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
 }
 
+/** jsdom lays nothing out: gives the elements of these classes a size. */
+function stubLayout(sizes: Record<string, [width: number, height: number]>): void {
+  for (const [property, axis] of [
+    ['offsetWidth', 0],
+    ['offsetHeight', 1],
+  ] as const) {
+    vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return sizes[this.classList[0] ?? '']?.[axis] ?? 0;
+    });
+  }
+}
+
 let viewport: FakeViewport;
 
 beforeEach(() => {
@@ -110,6 +144,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  appSnackbar().clear();
   vi.restoreAllMocks();
   await setLocale('en');
 });
@@ -461,6 +496,32 @@ describe('AppShell', () => {
     expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
   });
 
+  const dryRunText = 'Dry run on: nothing goes out over infrared, Bluetooth or MQTT.';
+
+  it('warns of a dry run and turns it off for an admin, then the focus goes to the heading', async () => {
+    const http = fakeSettingsHttp(true);
+    renderShell(createHub('connected'), undefined, http);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+
+    await waitFor(() => expect(screen.queryByText(dryRunText)).toBeNull());
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/settings', { dry_run: false });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Remote' }));
+  });
+
+  it('warns the user role of a dry run without Turn off', async () => {
+    const session = {
+      status: 'signed-in' as const,
+      role: 'user' as const,
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    };
+    renderShell(createHub('connected'), session, fakeSettingsHttp(true));
+
+    expect(await screen.findByText(dryRunText)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+  });
+
   it('starts the Hub on mount and disposes it on teardown', async () => {
     const hub = createHub('connected');
     const { unmount } = renderShell(hub);
@@ -475,5 +536,31 @@ describe('AppShell', () => {
     renderShell();
 
     expect(await screen.findByRole('heading', { name: 'Component gallery' })).toBeTruthy();
+  });
+
+  it('shows the app snackbars in a polite live region until they are dismissed', async () => {
+    renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    appSnackbar().show('Saved.');
+
+    const message = await screen.findByText('Saved.');
+    expect(message).toHaveAttribute('aria-live', 'polite');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+
+  it.each<[string, number, [number, number], string, string]>([
+    ['bottom bar', 360, [360, 720], '0px', '80px'],
+    ['rail', 1024, [936, 800], '88px', '0px'],
+  ])('keeps the snackbar off the %s', async (_bar, width, main, left, bottom) => {
+    setWidth(width);
+    stubLayout({ shell: [width, 800], shell__main: main });
+    const { container } = renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    const host = container.querySelector<HTMLElement>('.snackbar')?.parentElement;
+    expect(host?.style.getPropertyValue('--snackbar-inset-left')).toBe(left);
+    expect(host?.style.getPropertyValue('--snackbar-inset-bottom')).toBe(bottom);
   });
 });

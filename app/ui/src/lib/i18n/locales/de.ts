@@ -115,6 +115,12 @@ const de: Catalog = {
     discard: 'Verwerfen',
     keep_editing: 'Weiter bearbeiten',
   },
+  dry_run: {
+    banner: 'Dry-Run aktiv: Es wird nichts über Infrarot, Bluetooth oder MQTT gesendet.',
+    turn_off: 'Ausschalten',
+    turn_off_failed:
+      'Dry-Run ist noch aktiv: Der Hub konnte ihn nicht ausschalten. Versuchen Sie es erneut.',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',

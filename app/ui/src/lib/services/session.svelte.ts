@@ -10,8 +10,20 @@ import { HubError, type HubHttpClient } from './http';
 import type { KeyValueStorage } from './storage';
 import type { AuthMe, AuthToken, UserRole } from './types';
 
-/** Key within the app storage prefix. */
+/** Key within the app storage prefix of the token for the Hub that serves the page. */
 export const SESSION_TOKEN_KEY = 'session.token';
+
+/** The storage key of a Hub's session token: one per saved Hub (hubs.svelte.ts), null the page's. */
+export function sessionTokenKey(hubId: string | null): string {
+  return hubId === null ? SESSION_TOKEN_KEY : `${SESSION_TOKEN_KEY}.${hubId}`;
+}
+
+/** Which Hub the session is for: `HubsStore` gives the active one. */
+export interface SessionHub {
+  readonly tokenKey: string;
+}
+
+const PAGE_HUB: SessionHub = { tokenKey: SESSION_TOKEN_KEY };
 
 /**
  * `unknown` until the Hub answered (or while it is out of reach), `open` when sign-in is off on
@@ -35,7 +47,7 @@ export class SignInError extends Error {
 
 export type SessionHttp = Pick<
   HubHttpClient,
-  'token' | 'setToken' | 'setOnUnauthorized' | 'get' | 'post'
+  'baseUrl' | 'token' | 'setToken' | 'setOnUnauthorized' | 'get' | 'post'
 >;
 
 function signInFailure(error: unknown): SignInFailure {
@@ -53,37 +65,55 @@ export class SessionStore {
   status = $state<SessionStatus>('unknown');
   username = $state<string | null>(null);
   role = $state<UserRole | null>(null);
-  private refreshing: Promise<void> | null = null;
+  private reading: { baseUrl: string; token: string | null; done: Promise<void> } | null = null;
 
   constructor(
     private readonly http: SessionHttp,
     private readonly storage: KeyValueStorage,
+    private readonly hub: SessionHub = PAGE_HUB,
   ) {}
 
   /**
-   * Gives the HTTP client the stored token and ends the session on any 401, then asks the Hub who
-   * the user is. Call once before the shell mounts: the Hub store's socket then opens with the
-   * token.
+   * Ends the session on any 401, then takes the active Hub's session ({@link useHub}). Call once
+   * before the shell mounts: the Hub store's socket then opens with the token.
    */
   start(): Promise<void> {
-    const token = this.storage.get(SESSION_TOKEN_KEY);
-    if (token) this.http.setToken(token);
     this.http.setOnUnauthorized(() => this.end());
+    return this.useHub();
+  }
+
+  /**
+   * Gives the HTTP client the token kept for the active Hub, at once, then asks that Hub who the
+   * user is. After a Hub switch, call it right after the client's `setBaseUrl()`, as
+   * `selectAppHub()` does.
+   */
+  useHub(): Promise<void> {
+    this.http.setToken(this.storage.get(this.hub.tokenKey));
+    this.set('unknown', null, null);
     return this.refresh();
   }
 
   /**
    * Reads `GET /api/auth/me`. Out of reach: the status stays as it is (the banner says so). A call
-   * while a read is under way shares it: the shell asks again when the Hub connects, which often
-   * happens before the read of start() is back.
+   * while a read of the same Hub with the same token is under way shares it: the shell asks again
+   * when the Hub connects, which often happens before the read of start() is back. After a Hub
+   * switch or a new token, a new read starts: the one under way answers for the previous state.
    */
   refresh(): Promise<void> {
-    this.refreshing ??= this.readMe().finally(() => (this.refreshing = null));
-    return this.refreshing;
+    const { baseUrl, token } = this.http;
+    const current = this.reading;
+    if (current !== null && current.baseUrl === baseUrl && current.token === token) {
+      return current.done;
+    }
+    const reading = { baseUrl, token, done: Promise.resolve() };
+    reading.done = this.readMe(baseUrl, token).finally(() => {
+      if (this.reading === reading) this.reading = null;
+    });
+    this.reading = reading;
+    return reading.done;
   }
 
-  private async readMe(): Promise<void> {
-    const token = this.http.token;
+  private async readMe(baseUrl: string, token: string | null): Promise<void> {
     let me: AuthMe;
     try {
       me = await this.http.get<AuthMe>('/api/auth/me');
@@ -91,8 +121,8 @@ export class SessionStore {
       // A 401 already ended the session through the hook.
       return;
     }
-    // Signed in or out meanwhile: this answer is about the previous token.
-    if (this.http.token !== token) return;
+    // Signed in or out, or another Hub, meanwhile: this answer is about the previous one.
+    if (this.http.token !== token || this.http.baseUrl !== baseUrl) return;
     if (!me.auth_enabled) this.set('open', me.username ?? null, 'admin');
     else if (me.authenticated) this.set('signed-in', me.username ?? null, me.role ?? 'user');
     else this.end();
@@ -100,6 +130,8 @@ export class SessionStore {
 
   /** `POST /api/auth/token`; rejects with a {@link SignInError}. */
   async signIn(username: string, password: string): Promise<void> {
+    const { baseUrl } = this.http;
+    const { tokenKey } = this.hub;
     let reply: AuthToken;
     try {
       reply = await this.http.post<AuthToken>(
@@ -110,7 +142,10 @@ export class SessionStore {
     } catch (error) {
       throw new SignInError(signInFailure(error));
     }
-    this.storage.set(SESSION_TOKEN_KEY, reply.access_token);
+    // Another Hub chosen meanwhile: this token belongs to the one left, whose session is kept as
+    // it was; the new Hub's own session is already being read (useHub).
+    if (this.http.baseUrl !== baseUrl) return;
+    this.storage.set(tokenKey, reply.access_token);
     this.http.setToken(reply.access_token);
     this.set('signed-in', reply.username, reply.role);
   }
@@ -134,7 +169,7 @@ export class SessionStore {
   }
 
   private end(): void {
-    this.storage.remove(SESSION_TOKEN_KEY);
+    this.storage.remove(this.hub.tokenKey);
     this.http.setToken(null);
     this.set('signed-out', null, null);
   }

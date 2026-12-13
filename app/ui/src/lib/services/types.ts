@@ -400,6 +400,21 @@ export interface HubStatus {
   uptime_sec: number;
 }
 
+/** docs/API.md 1.9 (`GET` and `POST /api/settings`). */
+export interface HubSettings {
+  ok: boolean;
+  hub_name: string;
+  /** The running daemon's state, never stored: the Hub always starts with it off. */
+  dry_run: boolean;
+  ntp_server: string;
+  timezone: string;
+  led_mode: string;
+  mdns_enabled: boolean;
+  legacy_enabled: boolean;
+  update_repo: string;
+  update_repo_default: string;
+}
+
 export interface HttpHeader {
   name: string;
   value: string;

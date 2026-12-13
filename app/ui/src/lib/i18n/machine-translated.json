@@ -64,7 +64,10 @@
     "unsaved.title",
     "unsaved.message",
     "unsaved.discard",
-    "unsaved.keep_editing"
+    "unsaved.keep_editing",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "es": [
     "terms.activity",
@@ -132,7 +135,10 @@
     "unsaved.title",
     "unsaved.message",
     "unsaved.discard",
-    "unsaved.keep_editing"
+    "unsaved.keep_editing",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "fr": [
     "terms.activity",
@@ -201,7 +207,10 @@
     "unsaved.title",
     "unsaved.message",
     "unsaved.discard",
-    "unsaved.keep_editing"
+    "unsaved.keep_editing",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "it": [
     "terms.activity",
@@ -269,7 +278,10 @@
     "unsaved.title",
     "unsaved.message",
     "unsaved.discard",
-    "unsaved.keep_editing"
+    "unsaved.keep_editing",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "nl": [
     "terms.activity",
@@ -338,6 +350,9 @@
     "unsaved.title",
     "unsaved.message",
     "unsaved.discard",
-    "unsaved.keep_editing"
+    "unsaved.keep_editing",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ]
 }

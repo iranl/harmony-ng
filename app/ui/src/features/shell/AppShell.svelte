@@ -9,24 +9,33 @@
   import Icon from '../../lib/components/Icon.svelte';
   import NavRail from '../../lib/components/NavRail.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
+  import Snackbar from '../../lib/components/Snackbar.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import { appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
+  import { DryRunState } from './dry-run.svelte';
+  import DryRunBanner from './DryRunBanner.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
+  type ShellHub = Pick<
+    HubStore,
+    'connection' | 'configChanged' | 'resyncCount' | 'start' | 'dispose' | 'retry'
+  >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
-  let { hub = getHub(), session = appSession() }: { hub?: ShellHub; session?: ShellSession } =
-    $props();
+  let {
+    hub = getHub(),
+    session = appSession(),
+    dryRun = new DryRunState(appHubHttp),
+  }: { hub?: ShellHub; session?: ShellSession; dryRun?: DryRunState } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -34,6 +43,12 @@
   const windowSize = createWindowSize();
   let shellElement = $state<HTMLElement | null>(null);
   let frameElement = $state<HTMLElement | null>(null);
+  // The main column is the shell minus the rail or the bottom bar: the difference keeps the
+  // snackbar off them, whatever size the user's text size gives them.
+  let shellWidth = $state(0);
+  let shellHeight = $state(0);
+  let mainWidth = $state(0);
+  let mainHeight = $state(0);
   let handledNavigation = 0;
   let firstLoad = true;
 
@@ -159,6 +174,8 @@
   class:shell--expanded={expanded}
   class:shell--stacked={!expanded}
   bind:this={shellElement}
+  bind:offsetWidth={shellWidth}
+  bind:offsetHeight={shellHeight}
 >
   {#if expanded}
     <NavRail
@@ -169,7 +186,7 @@
     />
   {/if}
 
-  <div class="shell__main">
+  <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
     {#if subPage && router.route}
       <TopBar
         title={t(router.route.titleKey)}
@@ -187,6 +204,13 @@
             : undefined}
         />
       {/if}
+      <DryRunBanner
+        {hub}
+        {dryRun}
+        canTurnOff={session.role === 'admin'}
+        onturnedoff={() =>
+          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
+      />
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
@@ -207,6 +231,12 @@
   cancelLabel={t('unsaved.keep_editing')}
   onconfirm={() => router.confirmLeave()}
   oncancel={() => router.cancelLeave()}
+/>
+
+<Snackbar
+  dismissLabel={t('actions.close')}
+  --snackbar-inset-left="{shellWidth - mainWidth}px"
+  --snackbar-inset-bottom="{shellHeight - mainHeight}px"
 />
 
 {#snippet screen()}
@@ -273,8 +303,12 @@
     min-width: 0;
   }
 
+  /* A column, so the banners and the screen keep apart. */
   .shell__content {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-4);
     width: 100%;
     padding: var(--space-5) var(--gutter);
   }
