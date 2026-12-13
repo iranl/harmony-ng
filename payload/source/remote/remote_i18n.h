@@ -215,6 +215,13 @@ typedef enum {
     STR_SLEEP_HOURS,
     STR_SLEEP_HOURS_MINUTES,
 
+    STR_THEME_MANUAL,
+    STR_THEME_AUTO,
+    STR_THEME_DAY,
+    STR_THEME_NIGHT,
+    STR_THEME_ON,
+    STR_THEME_OFF,
+
     STR_COUNT
 } remote_str_id_t;
 

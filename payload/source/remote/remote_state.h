@@ -114,7 +114,8 @@ typedef enum {
     SETTINGS_VIEW_UPDATE,
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
-    SETTINGS_VIEW_SUSPEND
+    SETTINGS_VIEW_SUSPEND,
+    SETTINGS_VIEW_THEME_SCHEDULE
 } settings_subview_t;
 
 
@@ -320,6 +321,8 @@ extern bool g_gyro_enabled;
 extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
 extern bool g_clean_wake;
+extern bool g_theme_auto;
+extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
 extern int g_night_start_hour;
 extern int g_night_end_hour;
 extern int g_timeout_seconds;

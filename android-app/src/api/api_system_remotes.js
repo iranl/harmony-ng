@@ -235,7 +235,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
         port: data.port || cfg.port || 1883,
         username: data.username || cfg.username || '',
         baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
-        clientId: data.clientId || cfg.clientId || 'harmony_hub',
+        clientId: data.clientId || cfg.clientId || data.defaultClientId || '',
         discoveryPrefix: data.discoveryPrefix || cfg.discoveryPrefix || 'homeassistant',
         haDiscovery: data.haDiscovery !== undefined ? Boolean(data.haDiscovery) : (cfg.haDiscovery !== undefined ? Boolean(cfg.haDiscovery) : true),
         v2: Boolean(data.v2)

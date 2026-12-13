@@ -1279,6 +1279,59 @@ class KernelSha256Check(unittest.TestCase):
             self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
             self.assertEqual(called, ["/cache/k6_flash.uImage"])
 
+    def test_from_stock_stops_services_before_backup_and_after_room_check(self):
+        events = []
+
+        class Stop(Exception):
+            pass
+
+        class Hub(FakeHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote.startswith("ls /lib/firmware"):
+                    return "ok\n"
+                return ""
+
+            def pull(self, remote, local):
+                events.append(("pull", remote))
+                local.write_bytes(b"")
+
+            def mtd(self, name):
+                return f"/dev/mtd_{name}"
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            inst = ik.Installer(Hub(), root, root, None, root / "bk")
+            inst.prepare_staged = lambda _p: events.append("prepare_staged")
+            inst.from_stock_room = lambda: events.append("room") or 100
+            inst.stop_services = lambda: events.append("stop")
+            inst.make_room = lambda *a, **kw: (_ for _ in ()).throw(Stop())
+            with self.assertRaises(Stop):
+                inst.from_stock()
+        self.assertEqual(events[:3], ["prepare_staged", "room", "stop"])
+        self.assertEqual(events[3:], [("pull", f"/dev/mtd_{p}") for p in ik.BACKUP_PARTS])
+
+    def test_from_stock_room_refusal_does_not_stop_services(self):
+        stopped = []
+
+        class Hub(FakeHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                return "ok\n" if remote.startswith("ls /lib/firmware") else ""
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            inst = ik.Installer(Hub(), root, root, None, root / "bk")
+            inst.prepare_staged = lambda _p: None
+            inst.from_stock_room = lambda: (_ for _ in ()).throw(SystemExit("no room"))
+            inst.stop_services = lambda: stopped.append(True)
+            with self.assertRaises(SystemExit):
+                inst.from_stock()
+        self.assertEqual(stopped, [])
+
     def test_kernel_goes_to_tmp_when_cache_takes_no_copy(self):
         class Hub(FakeHub):
             def push(self, local, remote):

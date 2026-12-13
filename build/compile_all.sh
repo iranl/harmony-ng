@@ -261,6 +261,9 @@ build_daemon() {
         payload/source/tls_client.c \
         payload/source/http_client.c \
         payload/source/net_action.c \
+        payload/source/ha_catalog.c \
+        payload/source/ha_bridge.c \
+        payload/source/ha_bridge_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 

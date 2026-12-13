@@ -1,6 +1,6 @@
 /* remote_platform.c: remote_ui records its own platform in <data>/platform at start, only when
  * it runs from <data>/ (installed, or the remote_ui.bak fallback), never from /tmp (a test build),
- * and writes only when the file differs. */
+ * and writes only when the file differs. Also remote_volume_is_squashfs(). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,7 +59,24 @@ int main(void) {
     chmod(dir, 0755);
     if (geteuid() != 0) CHECK(ro == -1 && strcmp(content(), "v4-time64\r\n") == 0, "a read-only data dir: -1, the old file stays");
 
+    /* remote_volume_is_squashfs: which way the stock root volume is mounted */
+    static const struct { const char *data; size_t len; bool yes; const char *name; } vol[] = {
+        {"hsqs\x10\x00", 6, true, "squashfs (little-endian, 4.0)"},
+        {"\x31\x18\x10\x06\x00", 5, false, "a UBIFS superblock node"},
+        {"sqsh\x00\x00", 6, false, "a big-endian squashfs"},
+        {"hsq", 3, false, "three bytes"},
+        {"hsqX\x00", 5, false, "another fourth byte"},
+        {"", 0, false, "an empty volume"},
+    };
+    for (size_t i = 0; i < sizeof(vol) / sizeof(vol[0]); i++) {
+        f = fopen(path, "w");
+        fwrite(vol[i].data, 1, vol[i].len, f);
+        fclose(f);
+        CHECK(remote_volume_is_squashfs(path) == vol[i].yes, vol[i].name);
+    }
     unlink(path);
+    CHECK(!remote_volume_is_squashfs(path), "no such volume");
+    CHECK(!remote_volume_is_squashfs(dir), "a directory");
     rmdir(dir);
     printf("%s\n", failed ? "FAILED" : "All remote_platform checks passed");
     return failed ? 1 : 0;

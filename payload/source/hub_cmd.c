@@ -18,6 +18,8 @@
 #include "hub_info.h"
 #include "bt_common.h"
 #include "remote_slots.h"
+#include "device_state.h"
+#include "ha_bridge.h"
 #include <pthread.h>
 
 #include <stdio.h>
@@ -318,6 +320,22 @@ static cJSON *ack_with(const cJSON *req, const char *action, int code, const cJS
     return r;
 }
 
+/* An ack carrying every field of a REST answer, a refusal's too (its last_seq, last_session or
+ * retry_after): ack_with() keeps only the error of a refusal */
+static cJSON *ack_all(const cJSON *req, const char *action, int code, const cJSON *rest) {
+    int ok = (code >= 200 && code < 300);
+    const cJSON *e = rest ? cJSON_GetObjectItemCaseSensitive(rest, "error") : NULL;
+    cJSON *r = ack(req, action, ok, code, cJSON_IsString(e) ? e->valuestring : NULL);
+    if (!r || !rest) return r;
+    const cJSON *it;
+    cJSON_ArrayForEach(it, rest) {
+        if (!it->string || strcmp(it->string, "ok") == 0 || strcmp(it->string, "success") == 0) continue;
+        if (cJSON_GetObjectItemCaseSensitive(r, it->string)) continue;
+        cJSON_AddItemToObject(r, it->string, cJSON_Duplicate(it, 1));
+    }
+    return r;
+}
+
 /* update_check: the check, then the GET /api/update-status fields (spec 5.3) */
 static cJSON *update_check_reply(const cJSON *req) {
     cJSON *chk = ota_update_check(req);
@@ -417,6 +435,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "update_channel") == 0) rest_path = "/api/update-channel";
         else if (strcmp(action, "activity_help") == 0) rest_path = "/api/activity/help";
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
+        else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -453,6 +472,14 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         const char *id = json_str(req, "id", NULL, NULL);
         if (id && id[0]) cJSON_AddStringToObject(snap, "id", id);
         return snap;
+    }
+    if (strcmp(action, "device_state") == 0) {
+        /* a device state report (docs/API.md 13.4): the request is the report object itself */
+        cJSON *ans = NULL;
+        int code = device_state_report(req, origin, &ans);
+        cJSON *r = ack_all(req, action, code, ans);
+        cJSON_Delete(ans);
+        return r;
     }
     if (strcmp(action, "send_command") == 0 || strcmp(action, "ir_send") == 0) {
         char dev_buf[64] = {0};
@@ -531,6 +558,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
+            if (rc == HW_ERR_HA_BY_NAME) return ack(req, action, 0, 400, "address Home Assistant devices by id");
+            if (rc == HW_ERR_HA_NOT_EXPORTED) return ack(req, action, 0, 409, HW_ERR_HA_NOT_EXPORTED_TEXT);
+            if (rc == HW_ERR_HA_NOT_SENT) return ack(req, action, 0, 409, HW_ERR_HA_NOT_SENT_TEXT);
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
@@ -782,6 +812,12 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;
+    }
+    /* The Home Assistant bridge's catalog (API.md 12.2): WebSocket only, never MQTT. Applied on
+     * a thread of its own; the ack comes from ha_bridge_tick() once applied. */
+    if (strcmp(action, "ha_catalog") == 0 && origin >= 0) {
+        int may = role == (int)ROLE_ADMIN && (ws_client_flags(origin) & WS_FLAG_ADMIN_TOKEN);
+        return ha_bridge_catalog(req, origin, ws_client_gen(origin), may);
     }
     return ack(req, action[0] ? action : "unknown", 0, 400, "unknown action");
 }

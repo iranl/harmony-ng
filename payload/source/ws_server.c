@@ -32,6 +32,9 @@ static time_t g_client_ping_sent[WS_MAX_CLIENTS];
 static char g_client_cred[WS_MAX_CLIENTS][WS_CRED_MAX];
 static int g_client_checked[WS_MAX_CLIENTS];
 static unsigned int g_client_auth_gen[WS_MAX_CLIENTS];
+/* WS_FLAG_* given at the upgrade, and a keepalive period of the client's own (0: the default) */
+static int g_client_flags[WS_MAX_CLIENTS];
+static int g_client_ping_s[WS_MAX_CLIENTS];
 
 /* Overwrites a kept credential; volatile stores, so the compiler does not drop them as dead */
 static void cred_wipe(void *p, size_t n) {
@@ -203,9 +206,11 @@ static void release_slot(int slot) {
 
 /* Publish the client with its final role and legacy flag in one step, after the 101 went
  * out: the main loop, broadcasts and the snapshot see it only from here on. */
-static void commit_slot(int slot, int fd, int role, int legacy, const char *cred, unsigned int auth_gen) {
+static void commit_slot(int slot, int fd, int role, int legacy, const char *cred, unsigned int auth_gen, int flags) {
     pthread_mutex_lock(&g_clients_lock);
     g_client_roles[slot] = role;
+    g_client_flags[slot] = flags;
+    g_client_ping_s[slot] = 0;
     g_client_checked[slot] = cred != NULL;
     snprintf(g_client_cred[slot], sizeof(g_client_cred[slot]), "%s", cred ? cred : "");
     g_client_auth_gen[slot] = auth_gen;
@@ -265,7 +270,7 @@ void ws_close_all(void) {
 }
 
 static int handle_upgrade(int client_fd, const char *http_req, int role, int legacy,
-                          const char *cred, unsigned int auth_gen) {
+                          const char *cred, unsigned int auth_gen, int flags) {
     const char *key_hdr = strcasestr(http_req, "Sec-WebSocket-Key: ");
     if (!key_hdr) return -1;
     key_hdr += 19;
@@ -309,16 +314,45 @@ static int handle_upgrade(int client_fd, const char *http_req, int role, int leg
         release_slot(slot);
         return -1;
     }
-    commit_slot(slot, client_fd, role, legacy, cred, auth_gen);
+    commit_slot(slot, client_fd, role, legacy, cred, auth_gen, flags);
     return 0;
 }
 
 int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy) {
-    return handle_upgrade(client_fd, http_req, role, legacy, NULL, 0);
+    return handle_upgrade(client_fd, http_req, role, legacy, NULL, 0, 0);
 }
 
 int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen) {
-    return handle_upgrade(client_fd, http_req, role, 0, cred ? cred : "", auth_gen);
+    return handle_upgrade(client_fd, http_req, role, 0, cred ? cred : "", auth_gen, 0);
+}
+
+int ws_handle_upgrade_cred_flags(int client_fd, const char *http_req, int role, const char *cred,
+                                 unsigned int auth_gen, int flags) {
+    return handle_upgrade(client_fd, http_req, role, 0, cred ? cred : "", auth_gen, flags);
+}
+
+int ws_client_flags(int client_fd) {
+    int flags = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (g_clients[i] == client_fd) {
+            flags = g_client_flags[i];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    return flags;
+}
+
+void ws_set_client_ping_interval(int client_fd, unsigned int gen, int secs) {
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (g_clients[i] == client_fd && g_client_gen[i] == gen) {
+            g_client_ping_s[i] = secs > 0 ? secs : 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_clients_lock);
 }
 
 /* Output queue of each client. Frames are written with MSG_DONTWAIT; what the socket does not
@@ -519,6 +553,10 @@ static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
     }
     pthread_mutex_unlock(&q->lock);
     close(client_fd);
+}
+
+void ws_close_client(int client_fd, unsigned int gen, int code) {
+    close_client_with(client_fd, gen, (uint16_t)code);
 }
 
 void ws_client_use_cred(int client_fd, void (*use)(const char *cred)) {
@@ -816,7 +854,8 @@ int ws_server_tick(void) {
         if (g_clients[i] < 0) continue;
         if (g_client_ping_sent[i]) {
             if (now - g_client_ping_sent[i] >= WS_PONG_TIMEOUT_S) to_drop[n_drop++] = g_clients[i];
-        } else if (now - g_client_last_rx[i] >= WS_PING_INTERVAL_S) {
+        } else if (now - g_client_last_rx[i] >= (g_client_ping_s[i] > 0 && g_client_ping_s[i] < WS_PING_INTERVAL_S
+                                                     ? g_client_ping_s[i] : WS_PING_INTERVAL_S)) {
             g_client_ping_sent[i] = now;
             to_ping[n_ping++] = g_clients[i];
         }

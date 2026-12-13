@@ -705,7 +705,14 @@ void http_handle_client(int client_fd) {
             }
             /* A failed upgrade (bad request, no free client slot, send error) leaves the socket
              * unregistered: close it here, nobody else will */
-            int up = ws_handle_upgrade_cred(client_fd, init_buf, (int)ws_role, ws_cred, auth_gen);
+            /* an admin's session or access token while authentication is on: the connection may
+             * be the Home Assistant bridge and send frames of up to 65535 bytes (API.md 12.1).
+             * Not a loopback caller ("L"), not one opened while authentication is off ("A", or a
+             * token kept while off), not a Basic password ("B"). */
+            int ws_flags = 0;
+            if (ws_role == ROLE_ADMIN && (ws_cred[0] == 'S' || ws_cred[0] == 'P') && http_auth_is_enabled())
+                ws_flags |= WS_FLAG_ADMIN_TOKEN;
+            int up = ws_handle_upgrade_cred_flags(client_fd, init_buf, (int)ws_role, ws_cred, auth_gen, ws_flags);
             http_auth_wipe(ws_cred, sizeof(ws_cred)); /* a plain memset here is a dead store */
             if (up != 0) {
                 close(client_fd);

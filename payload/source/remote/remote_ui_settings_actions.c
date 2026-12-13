@@ -167,13 +167,10 @@ void execute_settings_action(int idx) {
                 fb_set_blank(!g_screen_on);
                 save_settings_conf();
                 break;
-            case 5: {
-                char next[32];
-                theme_next_name(next, sizeof(next));
-                apply_theme(next);
-                save_settings_conf();
+            case 5:
+                g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
+                g_selected_sub_item = 0;
                 break;
-            }
             case 6:
                 if (g_physical_nav_enabled) {
                     show_notice("Layout locked to List by Physical Nav", 2500);
@@ -197,6 +194,42 @@ void execute_settings_action(int idx) {
                 break;
             default: break;
         }
+        return;
+    }
+
+    if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
+        char next[32];
+        switch (idx) {
+            case 0:
+                theme_next_after(g_theme_manual, next, sizeof(next));
+                g_theme_auto = false;
+                apply_theme(next);
+                break;
+            case 1:
+                g_theme_auto = !g_theme_auto;
+                if (!g_theme_auto) apply_theme(g_theme_manual);
+                break;
+            case 2:
+                theme_next_after(g_theme_day, next, sizeof(next));
+                snprintf(g_theme_day, sizeof(g_theme_day), "%s", next);
+                break;
+            case 3:
+                theme_next_after(g_theme_night, next, sizeof(next));
+                snprintf(g_theme_night, sizeof(g_theme_night), "%s", next);
+                break;
+            case 4:
+                g_night_start_hour = (g_night_start_hour + 1) % 24;
+                fb_set_blank(!g_screen_on);
+                break;
+            case 5:
+                g_night_end_hour = (g_night_end_hour + 1) % 24;
+                fb_set_blank(!g_screen_on);
+                break;
+            default: return;
+        }
+        theme_schedule_tick(time(NULL));
+        save_settings_conf();
+        g_screen_dirty = true;
         return;
     }
 

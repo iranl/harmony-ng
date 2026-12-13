@@ -153,6 +153,49 @@ int main(int argc, char **argv) {
     cJSON_Delete(cfg);
     CHECK(g_held == 0, "every acquired configuration tree was released");
 
+    /* a Home Assistant device is not listed on port 8088, nor in an activity's controls (API.md
+     * 12.1): added to the sample with an activity naming it */
+    cJSON *ha = cJSON_Parse("{\"id\":\"77\",\"name\":\"HA Lamp\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"lamp\"},"
+                            "\"commands\":[{\"id\":\"c1\",\"name\":\"Toggle\",\"ha\":{\"key\":\"t\"}},"
+                            "{\"id\":\"c2\",\"name\":\"5\",\"ha\":{\"key\":\"five\"}}]}");
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(g_devs, "devices"), ha);
+    /* the same device after a downgrade (12.3): type kept, ha dropped: a plain device, listed */
+    cJSON *plain = cJSON_Parse("{\"id\":\"78\",\"name\":\"Old lamp\",\"type\":\"HomeAssistant\","
+                               "\"commands\":[{\"id\":\"c1\",\"name\":\"Toggle\"},{\"id\":\"c2\",\"name\":\"7\"}]}");
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(g_devs, "devices"), plain);
+    cJSON *ha_act = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(g_acts, "activities"), 0);
+    cJSON *dids = cJSON_GetObjectItemCaseSensitive(ha_act, "deviceIds");
+    if (!dids) dids = cJSON_AddArrayToObject(ha_act, "deviceIds");
+    cJSON_AddItemToArray(dids, cJSON_CreateString("77"));
+    cfg = hbus_build_config("1234567", "0a1b2c3d");
+    int ha_listed = 0, ha_control = 0, plain_listed = 0;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(cfg, "device")) {
+        if (strcmp(s_of(it, "id"), "77") == 0) ha_listed = 1;
+        if (strcmp(s_of(it, "id"), "78") == 0) plain_listed = 1;
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(cfg, "activity")) {
+        if (cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(it, "fixit"), "77")) ha_control = 1;
+    }
+    CHECK(!ha_listed, "a HomeAssistant device is not in the device list");
+    CHECK(!ha_control, "a HomeAssistant device is not in an activity's fixit/controls");
+    CHECK(plain_listed, "a HomeAssistant-typed device without ha.key is a plain device, listed");
+    cJSON_Delete(cfg);
+    CHECK(g_held == 0, "every acquired configuration tree was released (Home Assistant)");
+
+    /* the channel device (hbus_server.c, a channel change over 8088): the activity's first device
+     * with a digit command, a Home Assistant device skipped even when it has one (12.1) */
+    {
+        cJSON *acts = cJSON_Parse("{\"activities\":[{\"id\":\"500\",\"deviceIds\":[\"77\",\"78\"]},"
+                                  "{\"id\":\"501\",\"deviceIds\":[\"77\"]}]}");
+        char chan[32] = "";
+        CHECK(hbus_channel_device_in(acts, g_devs, "500", chan, sizeof(chan)) == 1 && strcmp(chan, "78") == 0,
+              "channel device: the plain device, the Home Assistant one skipped");
+        chan[0] = '\0';
+        CHECK(hbus_channel_device_in(acts, g_devs, "501", chan, sizeof(chan)) == 0 && !chan[0],
+              "channel device: none when only a Home Assistant device has digits");
+        cJSON_Delete(acts);
+    }
+
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);
         return 1;
