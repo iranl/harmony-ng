@@ -491,6 +491,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         else if (mapping.type === 'activity_start' || mapping.action === 'activity_start') typeSel.value = 'activity_start';
         else if (mapping.type === 'activity_stop' || mapping.action === 'activity_stop' || mapping.action === 'poweroff') typeSel.value = 'activity_stop';
         else if (mapping.action === 'sleep_timer') typeSel.value = 'sleep_timer';
+        else if (mapping.type === 'sequence') typeSel.value = 'none'; // was offered, never did anything
         else if (mapping.type) typeSel.value = mapping.type;
         else if (mapping.action === 'device_cmd' || mapping.command) typeSel.value = 'command';
         else typeSel.value = 'none';
@@ -517,10 +518,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
     this.fillSleepMinutesSelect(document.getElementById('remoteSleepMinutes'),
       mapping && mapping.action === 'sleep_timer' ? mapping.minutes : undefined);
-    if (mapping && mapping.sequence) {
-      const seqSel = document.getElementById('remoteTargetSequence');
-      if (seqSel) seqSel.value = mapping.sequence;
-    }
     if (mapping && mapping.script) {
       const scrField = document.getElementById('remoteTargetScript');
       if (scrField) scrField.value = mapping.script;
@@ -579,12 +576,10 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const t = document.getElementById('remoteActionType')?.value;
     const wCmd = document.getElementById('remoteCommandFields');
     const wAct = document.getElementById('remoteActivityFields');
-    const wSeq = document.getElementById('remoteSequenceFields');
     const wScr = document.getElementById('remoteScriptFields');
 
     if (wCmd) wCmd.style.display = t === 'command' ? 'block' : 'none';
     if (wAct) wAct.style.display = t === 'activity_start' ? 'block' : 'none';
-    if (wSeq) wSeq.style.display = t === 'sequence' ? 'block' : 'none';
     if (wScr) wScr.style.display = t === 'script' ? 'block' : 'none';
     const wSleep = document.getElementById('remoteSleepFields');
     if (wSleep) wSleep.style.display = t === 'sleep_timer' ? 'block' : 'none';
@@ -664,12 +659,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       };
     } else if (type === 'sleep_timer') {
       mapObj = this.sleepTimerBinding(document.getElementById('remoteSleepMinutes')?.value || 'menu');
-    } else if (type === 'sequence') {
-      mapObj = {
-        type: 'sequence',
-        action: 'sequence',
-        sequence: document.getElementById('remoteTargetSequence')?.value
-      };
     } else if (type === 'script') {
       mapObj = {
         type: 'script',

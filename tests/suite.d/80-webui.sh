@@ -46,3 +46,5 @@ webui_node_test test_webui_bt_pair_poll.mjs
 webui_node_test test_webui_remote_drag.mjs
 # Visual & functional RF remote improvements: font size, numpad/favorites settings, copy slot, widths, confirm
 webui_node_test test_webui_rf_visual_improvements.mjs
+# Legacy UI: an activity's remote uses the activity's devices, also where the old default was saved (#473)
+webui_node_test test_webui_activity_scope.mjs
