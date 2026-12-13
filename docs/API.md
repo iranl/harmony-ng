@@ -4990,7 +4990,8 @@ a stored instance any admin client may report as `ha`.
 
 A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
 `ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
-plugin protocol"`). `ha` is reserved: no plugin can have it as its id.
+plugin protocol"`). `ha` is reserved: no plugin can have it as its id (nor `hub`, the name of the
+Hub's own socket).
 
 `"states": []` is a valid report: every device that reporter reported before goes to `unknown`,
 and the report counts for `seq` and the 90 s rule like any other.

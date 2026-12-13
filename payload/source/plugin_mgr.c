@@ -629,7 +629,7 @@ static int do_start(const char *plugin_id) {
         static int logged;
         if (!logged) {
             logged = 1;
-            printf("[!] Plugin '%s' is not started: the id is reserved for Home Assistant state reports; uninstall it\n",
+            printf("[!] Plugin '%s' is not started: the id is reserved for the Hub; uninstall it\n",
                    plugin_id);
         }
         return -1;
@@ -1388,7 +1388,7 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         return -1;
     }
     if (plugin_mgr_id_reserved(j_id->valuestring)) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for Home Assistant state reports", j_id->valuestring);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for the Hub", j_id->valuestring);
         return -1;
     }
     const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(m, "version");
@@ -2082,6 +2082,22 @@ static int is_official_repo_url(const char *url) {
     return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
 }
 
+/* Adds the official entries of a cached catalog whose signature was valid to out (NULL: only
+ * counts them). Returns how many there are. */
+static int verified_official_entries(const cJSON *cache, cJSON *out) {
+    int n = 0;
+    const cJSON *e = NULL;
+    if (!cJSON_IsArray(cache)) return 0;
+    cJSON_ArrayForEach(e, cache) {
+        const cJSON *repo = cJSON_GetObjectItemCaseSensitive(e, "repository");
+        if (!cJSON_IsString(repo) || !is_official_repo_url(repo->valuestring) ||
+            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified"))) continue;
+        n++;
+        if (out) cJSON_AddItemToArray(out, cJSON_Duplicate(e, 1));
+    }
+    return n;
+}
+
 cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     const char *cache_path = HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json";
     struct stat st;
@@ -2102,7 +2118,7 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         tmp_name(tmp_repo, sizeof(tmp_repo), HARMONY_PLUGINS_RUN_DIR "/repo_tmp", ".json");
 
         int official = is_official_repo_url(repo_url->valuestring);
-        int sig_rejected = 0;
+        int listed = 0; /* its plugin list was read and accepted */
 
         if (fetch_url(repo_url->valuestring, tmp_repo, FETCH_SMALL_MAX_BYTES, FETCH_SMALL_MAX_MS) == 0 &&
             access(tmp_repo, R_OK) == 0) {
@@ -2127,13 +2143,16 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             free(stxt);
                         }
                         if (!sig_ok) {
-                            sig_rejected = 1;
                             printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
                         }
+                    } else if (verified_official_entries(stale_cache, NULL) > 0) {
+                        /* the signature was there before: a failed download (or one that somebody
+                         * blocks) must not replace the verified entries by unverified ones */
+                        printf("[!] Official plugin repository signature could not be downloaded; the last verified catalog is kept\n");
                     } else {
-                        /* repository.json.sig not published yet (404): accept as unverified */
+                        /* Until repository.json.sig is published: accepted, marked unverified. To be
+                         * removed then (roadmap 1.3): a missing file proves nothing. */
                         sig_ok = 1;
-                        verified = 0;
                     }
                     unlink(tmp_sig);
                 }
@@ -2142,6 +2161,7 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                 if (rjson) {
                     cJSON *plugs = cJSON_GetObjectItemCaseSensitive(rjson, "plugins");
                     if (plugs && cJSON_IsArray(plugs)) {
+                        listed = 1;
                         cJSON *p = NULL;
                         cJSON_ArrayForEach(p, plugs) {
                             /* a null or malformed entry broke the whole list in the UIs */
@@ -2162,17 +2182,9 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         }
         unlink(tmp_repo);
 
-        /* Keep last verified official entries if signature verification failed (e.g. CDN skew) */
-        if (official && sig_rejected && stale_cache && cJSON_IsArray(stale_cache)) {
-            cJSON *ce = NULL;
-            cJSON_ArrayForEach(ce, stale_cache) {
-                const cJSON *cr = cJSON_GetObjectItemCaseSensitive(ce, "repository");
-                const cJSON *cv = cJSON_GetObjectItemCaseSensitive(ce, "verified");
-                if (cJSON_IsString(cr) && is_official_repo_url(cr->valuestring) && cJSON_IsTrue(cv)) {
-                    cJSON_AddItemToArray(catalog, cJSON_Duplicate(ce, 1));
-                }
-            }
-        }
+        /* The official list could not be read or was refused (the CDN can serve a new catalog with
+         * the old signature for a while): its last verified entries stay */
+        if (official && !listed) verified_official_entries(stale_cache, catalog);
     }
     cJSON_Delete(repos);
 
