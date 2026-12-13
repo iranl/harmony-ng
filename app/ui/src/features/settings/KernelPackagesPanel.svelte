@@ -6,8 +6,9 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
-  import type { HubHttpClient } from '../../lib/services/http';
+  import { HubError, type HubHttpClient } from '../../lib/services/http';
   import {
+    getHubUpdateStatus,
     getKernelPackages,
     kernelPackageAction,
     kernelPackageState,
@@ -29,6 +30,9 @@
 
   let status = $state<KernelPackagesStatus | null>(null);
   let acting = $state(false);
+  // the update this panel started: running, and why it failed
+  let updating = $state(false);
+  let updateError = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
 
@@ -62,6 +66,39 @@
     await load();
   }
 
+  async function update(): Promise<void> {
+    acting = true;
+    updateError = '';
+    try {
+      await startHubUpdate(http);
+      updating = true;
+    } catch (error) {
+      updateError = error instanceof Error ? error.message : String(error);
+    }
+    acting = false;
+    if (updating && !destroyed) timer = setTimeout(() => void followUpdate(), pollMs);
+  }
+
+  // until the update failed or the restarted Hub answers; a Hub that restarts does not answer
+  async function followUpdate(): Promise<void> {
+    let state: string | undefined = 'running';
+    try {
+      const st = await getHubUpdateStatus(http);
+      state = st.update_state;
+      if (state === 'failed') updateError = st.update_error ?? '';
+    } catch (error) {
+      // the restart ended the login: asking again would reopen the sign-in each time
+      if (error instanceof HubError && error.kind === 'unauthorized') state = undefined;
+    }
+    if (destroyed) return;
+    if (state === 'running' || state === 'restarting') {
+      timer = setTimeout(() => void followUpdate(), pollMs);
+      return;
+    }
+    updating = false;
+    await load();
+  }
+
   const titleKey = (name: string): MessageKey =>
     name === 'usb-storage' ? 'kpkg.usb_storage' : 'kpkg.usb_wifi';
 
@@ -78,7 +115,10 @@
       case 'restart':
         return t('kpkg.restart');
       case 'update':
-        return t('kpkg.update_required');
+        if (updating) return t('kpkg.updating');
+        return updateError
+          ? t('kpkg.update_required') + '. ' + t('kpkg.failed', { message: updateError })
+          : t('kpkg.update_required');
       default: {
         let text = pkg.needed
           ? pkg.reason === 'adapter'
@@ -109,8 +149,8 @@
             <Button
               size="small"
               variant="tonal"
-              disabled={acting}
-              onclick={() => act(() => startHubUpdate(http))}
+              disabled={acting || updating}
+              onclick={() => void update()}
             >
               {t('kpkg.update')}
             </Button>

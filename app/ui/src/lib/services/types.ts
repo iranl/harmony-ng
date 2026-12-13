@@ -585,6 +585,14 @@ export interface KernelPackage {
   restart_needed?: boolean;
 }
 
+/** docs/API.md 2.1 `GET /api/update-status`: the fields that follow a running update. */
+export interface HubUpdateStatus {
+  /** Left out by a Hub from before the field. */
+  update_state?: 'idle' | 'running' | 'restarting' | 'failed';
+  /** With `failed`: the first error line, untranslated. */
+  update_error?: string;
+}
+
 /** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
 export interface KernelPackagesStatus {
   ok: boolean;

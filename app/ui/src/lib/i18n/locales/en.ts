@@ -77,6 +77,7 @@ const en = {
     install: 'Install',
     remove: 'Remove',
     update: 'Update the Hub',
+    updating: 'Update started: the Hub restarts when it is installed',
   },
   errors: {
     generic: 'Something went wrong: {error}',

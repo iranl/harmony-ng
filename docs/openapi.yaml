@@ -4529,6 +4529,12 @@ paths:
           description: Ethernet configuration saved
           content:
             application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  message: {type: string}
+                  package_install: {type: boolean, description: "true when turning usb_wifi_adapter on started the install of the usb-wifi driver package (GET /api/kernel-packages shows it); left out otherwise"}
               example:
                 ok: true
                 message: Ethernet configuration saved

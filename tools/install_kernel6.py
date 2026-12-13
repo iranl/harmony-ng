@@ -482,8 +482,9 @@ class Installer:
         return sum(p.stat().st_size * 5 // 4 // 1024 + 32 for _, p, _ in self.kpkg_plan)
 
     def push_packages(self) -> None:
-        """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, then
-        renamed over it), with the SHA-256 of their tarball as update.sh writes it, and the mark
+        """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, which is
+        renamed away and goes only when the new one is in its place, as kpkg_unpack of update.sh
+        does), with the SHA-256 of their tarball as update.sh writes it, and the mark
         that the staged root file system has its packages (update.sh kpkg-sync then has nothing
         to do). A failure: the staged root file system goes and nothing is written (the new
         system would lack a driver the Hub uses)."""
@@ -494,17 +495,24 @@ class Installer:
             print(f"  kernel module package {name} (build {build})")
             try:
                 self.hub.push(path, tmp)
-                self.hub.run(f"mkdir -p '{d}' && rm -rf '{d}/.{name}.new' && mkdir '{d}/.{name}.new' && "
-                             f"tar -xzf '{tmp}' -C '{d}/.{name}.new' && echo {sha} > '{d}/.{name}.new/.sha256' && "
-                             f"rm -rf '{d}/{name}' && mv '{d}/.{name}.new' '{d}/{name}'; r=$?; rm -f '{tmp}'; exit $r")
+                new, old, dst = f"'{d}/.{name}.new'", f"'{d}/.{name}.old'", f"'{d}/{name}'"
+                self.hub.run(f"mkdir -p '{d}' && rm -rf {new} {old} && mkdir {new} && "
+                             f"tar -xzf '{tmp}' -C {new} && echo {sha} > {new}/.sha256 && "
+                             f"{{ [ ! -d {dst} ] || mv {dst} {old}; }} && "
+                             f"if mv {new} {dst}; then rm -rf {old}; "
+                             f"else [ ! -d {old} ] || mv {old} {dst}; false; fi; "
+                             f"r=$?; rm -rf '{tmp}' {new}; exit $r")
             except SystemExit as e:
                 self.hub.run("rm -f /cache/kernel6/rootfs.sqfs; true", check=False)
                 self.start_services()
                 raise SystemExit(f"{e}\nError: the Hub uses the {name} package, and the new system's could not be "
                                  "stored: the staged root file system was removed and the kernel not written. "
                                  "Nothing else was changed: free space and run this again.") from None
-        if self.kpkg_plan and not self.rootfs_staged:
-            self.hub.run(f"echo {md5_file(self.rootfs)} > /cache/kernel6/rootfs.sqfs.kpkg; true", check=False)
+        if self.kpkg_plan:
+            # also for an image an earlier run staged (it may have stopped before this mark); no
+            # image is staged when the root partition holds it already
+            self.hub.run(f"[ ! -f /cache/kernel6/rootfs.sqfs ] || echo {md5_file(self.rootfs)} > "
+                         "/cache/kernel6/rootfs.sqfs.kpkg; true", check=False)
 
     def push_busybox(self, kernel6_dir: str) -> None:
         """The rescue BusyBox as busybox.new, then renamed: a cut copy never replaces a good one."""

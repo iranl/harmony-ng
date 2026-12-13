@@ -38,7 +38,8 @@
     "kpkg.update_required",
     "kpkg.install",
     "kpkg.remove",
-    "kpkg.update"
+    "kpkg.update",
+    "kpkg.updating"
   ],
   "es": [
     "terms.activity",
@@ -78,7 +79,8 @@
     "kpkg.update_required",
     "kpkg.install",
     "kpkg.remove",
-    "kpkg.update"
+    "kpkg.update",
+    "kpkg.updating"
   ],
   "fr": [
     "terms.activity",
@@ -118,7 +120,8 @@
     "kpkg.update_required",
     "kpkg.install",
     "kpkg.remove",
-    "kpkg.update"
+    "kpkg.update",
+    "kpkg.updating"
   ],
   "it": [
     "terms.activity",
@@ -158,7 +161,8 @@
     "kpkg.update_required",
     "kpkg.install",
     "kpkg.remove",
-    "kpkg.update"
+    "kpkg.update",
+    "kpkg.updating"
   ],
   "nl": [
     "terms.activity",
@@ -198,6 +202,7 @@
     "kpkg.update_required",
     "kpkg.install",
     "kpkg.remove",
-    "kpkg.update"
+    "kpkg.update",
+    "kpkg.updating"
   ]
 }

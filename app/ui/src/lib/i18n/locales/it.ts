@@ -67,6 +67,7 @@ const it: Catalog = {
     install: 'Installa',
     remove: 'Rimuovi',
     update: "Aggiorna l'Hub",
+    updating: "Aggiornamento avviato: l'Hub si riavvia al termine",
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

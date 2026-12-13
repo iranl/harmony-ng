@@ -67,6 +67,7 @@ const fr: Catalog = {
     install: 'Installer',
     remove: 'Supprimer',
     update: 'Mettre le Hub à jour',
+    updating: 'Mise à jour lancée : le Hub redémarre à la fin',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',

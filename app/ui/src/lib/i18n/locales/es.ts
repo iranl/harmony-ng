@@ -67,6 +67,7 @@ const es: Catalog = {
     install: 'Instalar',
     remove: 'Quitar',
     update: 'Actualizar el Hub',
+    updating: 'Actualización iniciada: el Hub se reinicia al terminar',
   },
   errors: {
     generic: 'Algo ha ido mal: {error}',

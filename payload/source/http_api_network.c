@@ -183,7 +183,6 @@ static cJSON *usb_storage_json(void) {
     cJSON_AddItemToObject(o, "disks", disks);
     int rc, busy = bg_job_state("usb_storage", &rc);
     cJSON_AddBoolToObject(o, "busy", busy);
-    if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
     char last[256] = "";
     f = fopen(job_path(path, sizeof(path), "usb_storage.log"), "r");
     if (f) {
@@ -194,8 +193,16 @@ static cJSON *usb_storage_json(void) {
         fclose(f);
     }
     cJSON_AddStringToObject(o, "message", last);
-    /* the package came with a newer system (usb_storage.sh, update.sh kpkg-install exit 4) */
-    if (!busy && rc > 0 && strstr(last, "update_required")) cJSON_AddBoolToObject(o, "update_required", 1);
+    /* update_required: the package came with a newer system (usb_storage.sh, update.sh
+     * kpkg-install exit 4). That failure is over once the package is there, installed another way
+     * since (POST /api/kernel-packages) */
+    const char *pkg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "package"));
+    int wants_update = strstr(last, "update_required") != NULL;
+    int missing = pkg && strcmp(pkg, "missing") == 0;
+    if (!busy && rc > 0 && (!wants_update || missing)) {
+        cJSON_AddBoolToObject(o, "failed", 1);
+        if (wants_update) cJSON_AddBoolToObject(o, "update_required", 1);
+    }
     return o;
 }
 

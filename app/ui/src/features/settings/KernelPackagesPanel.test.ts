@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HubHttpClient } from '../../lib/services/http';
+import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { kernelPackageState } from '../../lib/services/kernelPackages';
 import type { KernelPackagesStatus } from '../../lib/services/types';
 import KernelPackagesPanel from './KernelPackagesPanel.svelte';
@@ -99,6 +99,56 @@ describe('KernelPackagesPanel', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
     await settle();
     expect(posts).toEqual([{ path: '/api/update-apply', body: {} }]);
+    expect(screen.getByText(/Update started/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeDisabled();
+  });
+
+  it('follows the update: a restart without answers, then a failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http } = fakeHttp([status({ failed: true, update_required: true })]);
+      const states = [
+        { update_state: 'running' },
+        new HubError('network', 'no answer'),
+        { update_state: 'failed', update_error: '[-] No room' },
+      ];
+      const packages = http.get;
+      http.get = vi.fn(async (path: string) => {
+        if (path !== '/api/update-status') return packages(path);
+        const next = states.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      }) as unknown as HubHttpClient['get'];
+      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
+      await settle();
+      await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
+      await settle();
+      for (let i = 0; i < 2; i++) {
+        await vi.advanceTimersByTimeAsync(50);
+        await settle();
+        expect(screen.getByText(/Update started/)).toBeInTheDocument();
+      }
+      await vi.advanceTimersByTimeAsync(50);
+      await settle();
+      expect(screen.getByText(/No room/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeEnabled();
+      expect(states).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an update that does not start says why', async () => {
+    const { http } = fakeHttp([status({ failed: true, update_required: true })]);
+    http.post = vi.fn(async () => {
+      throw new HubError('http', 'A software update is already running', { status: 409 });
+    }) as unknown as HubHttpClient['post'];
+    render(KernelPackagesPanel, { names: ['usb-wifi'], http });
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
+    await settle();
+    expect(screen.getByText(/already running/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeEnabled();
   });
 
   it('Remove for an installed package that nothing uses, and why it was refused', async () => {

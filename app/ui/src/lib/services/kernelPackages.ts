@@ -1,5 +1,5 @@
 import type { HubHttpClient } from './http';
-import type { KernelPackage, KernelPackagesStatus } from './types';
+import type { HubUpdateStatus, KernelPackage, KernelPackagesStatus } from './types';
 
 /**
  * Kernel module packages (docs/KERNEL_PACKAGES.md, docs/API.md 1.5): drivers the Hub downloads
@@ -21,6 +21,10 @@ export function kernelPackageAction(
 /** The Hub's software update from its update source (docs/API.md 2.3), which brings the packages. */
 export function startHubUpdate(http: HubHttpClient): Promise<unknown> {
   return http.post('/api/update-apply', {});
+}
+
+export function getHubUpdateStatus(http: HubHttpClient): Promise<HubUpdateStatus> {
+  return http.get<HubUpdateStatus>('/api/update-status');
 }
 
 /** What a package row shows, and the action it offers (`install`, `update` or none). */

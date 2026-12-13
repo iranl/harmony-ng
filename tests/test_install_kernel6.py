@@ -748,7 +748,62 @@ class KernelPackages(unittest.TestCase):
         unpack = next(c for c in hub.cmds if "tar -xzf" in c)
         self.assertIn(f"'/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new'", unpack)
         self.assertIn(f"mv '/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new' '/cache/kernel6/pkg/{self.BUILD}/usb-storage'", unpack)
-        self.assertTrue(any(c.startswith("echo ") and "rootfs.sqfs.kpkg" in c for c in hub.cmds), hub.cmds)
+        self.assertTrue(any("rootfs.sqfs.kpkg" in c for c in hub.cmds), hub.cmds)
+
+    def sandbox_hub(self, mv: str = ""):
+        """A hub whose commands run in self.root/hub; mv: a shell function in place of mv"""
+        import shutil
+        import subprocess
+        box = self.root / "hub"
+        (box / "tmp").mkdir(parents=True)
+        (box / "cache/kernel6").mkdir(parents=True)
+        hub = self.hub("usb-storage\n")
+
+        def run(remote, check=True, timeout=600):
+            if remote == ik.KPKG_WANTED_CMD:
+                return "usb-storage\n"
+            cmd = remote.replace("/cache/", f"{box}/cache/").replace("/tmp/kpkg-", f"{box}/tmp/kpkg-")
+            res = subprocess.run(["sh", "-c", mv + cmd], capture_output=True, text=True)
+            if check and res.returncode:
+                raise SystemExit(f"Error: {res.stderr}")
+            return res.stdout
+        hub.run = run
+        hub.push = lambda local, remote: shutil.copy(local, f"{box}{remote}")
+        return hub, box / "cache/kernel6"
+
+    def test_replaced_package_stays_until_the_new_one_is_there(self):
+        # the second rename fails: the installed package is back in its place
+        for mv, kept in (("", False), ('mv() { case "$1" in *.new) return 1 ;; esac; command mv "$@"; }; ', True)):
+            with self.subTest(kept=kept):
+                hub, k6 = self.sandbox_hub(mv)
+                d = k6 / "pkg" / self.BUILD
+                (d / "usb-storage").mkdir(parents=True)
+                (d / "usb-storage" / "installed").write_text("before\n")
+                inst = self.installer(hub)
+                inst.plan_packages()
+                if kept:
+                    with self.assertRaises(SystemExit):
+                        inst.push_packages()
+                else:
+                    inst.push_packages()
+                self.assertEqual((d / "usb-storage" / "installed").exists(), kept)
+                self.assertEqual((d / "usb-storage" / "PACKAGE").exists(), not kept)
+                self.assertEqual([p.name for p in d.iterdir()], ["usb-storage"], "no .new or .old left")
+                self.assertEqual(list((self.root / "hub/tmp").iterdir()), [])
+                import shutil
+                shutil.rmtree(self.root / "hub")
+
+    def test_an_image_staged_by_an_earlier_run_is_marked(self):
+        # that run may have stopped before the mark: kpkg-sync would look for the release again
+        hub, k6 = self.sandbox_hub()
+        inst = self.installer(hub)
+        inst.rootfs_staged = True
+        inst.plan_packages()
+        inst.push_packages()
+        self.assertFalse((k6 / "rootfs.sqfs.kpkg").exists(), "no staged image: the root partition holds it")
+        (k6 / "rootfs.sqfs").write_bytes(inst.rootfs.read_bytes())
+        inst.push_packages()
+        self.assertEqual((k6 / "rootfs.sqfs.kpkg").read_text().strip(), ik.md5_file(inst.rootfs))
 
     def refused(self, wanted: str) -> str:
         hub = self.hub(wanted)

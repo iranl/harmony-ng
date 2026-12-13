@@ -66,6 +66,7 @@ const nl: Catalog = {
     install: 'Installeren',
     remove: 'Verwijderen',
     update: 'Hub bijwerken',
+    updating: 'Update gestart: de Hub herstart als die klaar is',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',

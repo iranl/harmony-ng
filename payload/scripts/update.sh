@@ -2893,7 +2893,7 @@ do_kpkg_install() {
     return 1
   fi
   rm -f /cache/kernel6/usb-pkg-missing 2>/dev/null
-  /cache/bin/sync 2>/dev/null || sync 2>/dev/null
+  /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
   echo "[+] Installed the $_n package (build $KPKG_BUILD)."
   [ "$_n" = usb-wifi ] && echo "[*] A USB Wi-Fi adapter is taken at the next restart."
   kpkg_end 0
@@ -2963,7 +2963,7 @@ do_kpkg_sync() {
   fi
   kpkg_bring_optional "$_pf"
   kpkg_mark_synced
-  /cache/bin/sync 2>/dev/null || sync 2>/dev/null
+  /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
   kpkg_end 0
 }
 

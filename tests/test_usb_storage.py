@@ -214,6 +214,17 @@ class UsbStorageApi(unittest.TestCase):
                 self.assertEqual(r["message"], "usb_storage: /dev/sda is too small")
                 self.assertEqual((r["mode"], r["device"], r["total_kb"], r["free_kb"], r["package"]),
                                  ("usb", "/dev/sda1", 7800000, 7799000, "installed"))
+                self.assertNotIn("update_required", r)
+
+                # a scan that needed the package of a newer system; over once the package is there
+                with open(os.path.join(tmp, "usb_storage.log"), "w") as f:
+                    f.write("usb_storage: [-] update_required: the update source holds a newer system\n")
+                for package in ("missing", "installed"):
+                    with open(os.path.join(tmp, "status"), "w") as f:
+                        f.write(f"mode=flash\npackage={package}\n")
+                    st, r = hub.http_get("/api/usb-storage")
+                    self.assertEqual((r["package"], r.get("failed", False), r.get("update_required", False)),
+                                     (package, package == "missing", package == "missing"))
 
 
 if __name__ == "__main__":
