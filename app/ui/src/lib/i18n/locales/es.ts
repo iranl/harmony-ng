@@ -216,6 +216,7 @@ const es: Catalog = {
     unknown_title: 'Estado desconocido',
     unknown_subtitle: 'El Hub no responde: no se sabe qué está encendido.',
     unreachable: 'El Hub no responde: sus actividades se mostrarán cuando vuelva.',
+    load_failed: 'No se pudieron leer las actividades: {error}',
     no_devices: 'Este Hub aún no tiene dispositivos.',
     add_first_device: 'Añadir tu primer dispositivo',
     no_activities: 'Aún no hay actividades.',

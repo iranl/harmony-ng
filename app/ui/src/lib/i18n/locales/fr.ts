@@ -217,6 +217,7 @@ const fr: Catalog = {
     unknown_title: 'État inconnu',
     unknown_subtitle: 'Le Hub ne répond pas : on ne sait pas ce qui est allumé.',
     unreachable: 'Le Hub ne répond pas : ses activités s’affichent dès son retour.',
+    load_failed: 'Impossible de lire les activités : {error}',
     no_devices: 'Ce Hub n’a encore aucun appareil.',
     add_first_device: 'Ajouter votre premier appareil',
     no_activities: 'Aucune activité pour l’instant.',

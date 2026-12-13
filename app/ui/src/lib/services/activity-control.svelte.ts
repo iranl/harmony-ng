@@ -83,6 +83,8 @@ export class ActivityControl {
   /** The steps of the transition under way, or of the last one. */
   steps = $state<TransitionStep[]>([]);
   failure = $state<TransitionFailure | null>(null);
+  /** Why the last read of the list failed; null once a read succeeds. */
+  loadError = $state<string | null>(null);
   /** A new object for every failed request, so a reader sees each one. */
   error = $state<ActivityActionError | null>(null);
 
@@ -190,7 +192,7 @@ export class ActivityControl {
     return id === null ? undefined : this.activities?.find((activity) => activity.id === id);
   }
 
-  /** Reads `GET /api/activities`; out of reach, the list stays as it was. */
+  /** Reads `GET /api/activities`; on a failure the list stays as it was. */
   async load(): Promise<void> {
     const read = (this.reads += 1);
     const stale = this.activitiesStale;
@@ -199,9 +201,10 @@ export class ActivityControl {
       // A read started since, or another Hub: this answer is older.
       if (read !== this.reads) return;
       this.activities = response.activities.filter((activity) => !isPowerOffEntry(activity));
+      this.loadError = null;
       if (stale) this.hub.markFresh(['activities']);
-    } catch {
-      // The connection banner says the Hub is out of reach.
+    } catch (error) {
+      if (read === this.reads) this.loadError = errorMessage(error);
     }
   }
 
@@ -317,6 +320,7 @@ export class ActivityControl {
   private forget(): void {
     this.reads += 1;
     this.activities = null;
+    this.loadError = null;
     this.steps = [];
     this.failure = null;
     this.request = null;

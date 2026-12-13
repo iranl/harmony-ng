@@ -216,6 +216,7 @@ const nl: Catalog = {
     unknown_title: 'Status onbekend',
     unknown_subtitle: 'De Hub antwoordt niet: wat aan staat is onbekend.',
     unreachable: 'De Hub antwoordt niet: de activiteiten verschijnen zodra hij terug is.',
+    load_failed: 'Kan de activiteiten niet lezen: {error}',
     no_devices: 'Deze Hub heeft nog geen apparaten.',
     add_first_device: 'Je eerste apparaat toevoegen',
     no_activities: 'Nog geen activiteiten.',

@@ -217,6 +217,7 @@ const de: Catalog = {
     unknown_title: 'Zustand unbekannt',
     unknown_subtitle: 'Der Hub antwortet nicht: Was eingeschaltet ist, ist unbekannt.',
     unreachable: 'Der Hub antwortet nicht: Seine Aktivitäten erscheinen, sobald er wieder da ist.',
+    load_failed: 'Die Aktivitäten konnten nicht gelesen werden: {error}',
     no_devices: 'Dieser Hub hat noch keine Geräte.',
     add_first_device: 'Erstes Gerät hinzufügen',
     no_activities: 'Noch keine Aktivitäten.',

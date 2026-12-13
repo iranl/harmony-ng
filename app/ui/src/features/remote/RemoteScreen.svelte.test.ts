@@ -69,6 +69,23 @@ describe('RemoteScreen', () => {
     expect(http.get).not.toHaveBeenCalledWith('/api/activities');
   });
 
+  it('offers Retry when the Hub answers but its activities cannot be read', async () => {
+    const { http, push, user } = setup({ connected: false });
+    const answer = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/api/activities') throw new Error('Internal error');
+      return answer(path);
+    });
+    push({ connection: 'connected' });
+
+    expect(
+      await screen.findByText('Could not read the activities: Internal error'),
+    ).toBeInTheDocument();
+    http.get.mockImplementation(answer);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
+  });
+
   it('lists the activities to start when everything is off, with their devices', async () => {
     const { http, user } = setup();
 

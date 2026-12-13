@@ -62,6 +62,17 @@ describe('ActivityControl', () => {
       expect(hub.staleFiles).toEqual([]);
     });
 
+    it('keeps why a read failed until a read succeeds', async () => {
+      const { http, control } = setup();
+      http.get.mockRejectedValueOnce(new HubError('http', 'Internal error', { status: 500 }));
+      await vi.waitFor(() => expect(control.loadError).toBe('Internal error'));
+      expect(control.activities).toBeNull();
+
+      await control.load();
+      expect(control.loadError).toBeNull();
+      expect(control.activities).toHaveLength(2);
+    });
+
     it('forgets the list of another Hub', async () => {
       const { control, push } = setup();
       await vi.waitFor(() => expect(control.activities).not.toBeNull());

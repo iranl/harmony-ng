@@ -225,6 +225,7 @@ const en = {
     unknown_title: 'State unknown',
     unknown_subtitle: 'The Hub does not answer: what is on is not known.',
     unreachable: 'The Hub does not answer: its activities show once it is back.',
+    load_failed: 'Could not read the activities: {error}',
     no_devices: 'This Hub has no devices yet.',
     add_first_device: 'Add your first device',
     no_activities: 'No activities yet.',

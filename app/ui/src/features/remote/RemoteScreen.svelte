@@ -61,6 +61,12 @@
   <ScreenTitle title={t('nav.remote')} />
   {#if control.hub.connection === 'unreachable'}
     <p class="note">{t('remote.unreachable')}</p>
+  {:else if control.loadError !== null}
+    <!-- The Hub answers but its list could not be read: the socket will not bring it. -->
+    <p class="note" role="alert">{t('remote.load_failed', { error: control.loadError })}</p>
+    <div>
+      <Button variant="tonal" onclick={() => void control.load()}>{t('actions.retry')}</Button>
+    </div>
   {:else}
     <p class="note" role="status">{t('app.loading')}</p>
   {/if}
