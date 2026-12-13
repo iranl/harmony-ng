@@ -10,6 +10,7 @@ vi.mock('./lib/services/hub.svelte', () => ({
     activityProgress: null,
     sleepTimer: null,
     configChanged: null,
+    configRevisions: {},
     staleFiles: [],
     markFresh: vi.fn(),
     start: vi.fn(),
