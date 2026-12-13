@@ -83,7 +83,10 @@
   }
 
   const host = (url: string) => new URL(url).host;
-  const pageName = $derived(hub.snapshot?.hub.hub_name || t('status.this_hub'));
+  // The snapshot is the active Hub's: it names the page's Hub only while that one is active.
+  const pageName = $derived(
+    (hubs.activeId === null && hub.snapshot?.hub.hub_name) || t('status.this_hub'),
+  );
 </script>
 
 <SectionLabel label={t('hubs.title')} id="hubs-label" />

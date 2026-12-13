@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HubHttpClient } from '../../../lib/services/http';
+import type { HubStore } from '../../../lib/services/hub.svelte';
 import { HubScan } from '../../../lib/services/hub-scan.svelte';
 import { HubsStore } from '../../../lib/services/hubs.svelte';
 import { memoryStore } from '../../../test/memory-storage';
@@ -20,14 +21,14 @@ function hubAt20() {
   return new HubScan({ clientFor: (baseUrl) => new HubHttpClient({ baseUrl, fetch }) });
 }
 
-function renderScreen(canChoose = true) {
+function renderScreen(canChoose = true, snapshot: HubStore['snapshot'] = null) {
   const hubs = new HubsStore(memoryStore());
   const living = hubs.add('Living room', '192.168.4.10');
   hubs.select(living.id);
   const select = vi.fn(async () => true);
   const remove = vi.fn(async () => true);
   const scan = hubAt20();
-  render(HubsScreen, { hubs, hub: { snapshot: null }, canChoose, select, remove, scan });
+  render(HubsScreen, { hubs, hub: { snapshot }, canChoose, select, remove, scan });
   return { hubs, living, select, remove, scan };
 }
 
@@ -45,6 +46,15 @@ describe('HubsScreen', () => {
     await userEvent.click(within(list).getByRole('button', { name: /This Hub/ }));
 
     expect(select).toHaveBeenCalledWith(null);
+  });
+
+  it("keeps the page's Hub named as this Hub while a saved Hub is active", () => {
+    // The shell's snapshot then describes the saved Hub, not the page's.
+    renderScreen(true, { hub: { hub_name: 'Harmony Hub' } } as HubStore['snapshot']);
+
+    const list = screen.getByRole('list', { name: 'Hubs' });
+    expect(within(list).getByRole('button', { name: /This Hub/ })).toBeInTheDocument();
+    expect(list).not.toHaveTextContent('Harmony Hub');
   });
 
   it('scans the network and adds a Hub found only once the user says so', async () => {
