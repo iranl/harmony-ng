@@ -209,9 +209,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     listContainer.className = 'commands-category-list';
     view.appendChild(listContainer);
 
-    const targetDevices = this.currentScope === 'device'
-      ? (this.currentTarget ? [this.currentTarget] : [])
-      : this.availableDevices;
+    const targetDevices = this.getRelevantScopeDevices();
 
     const renderList = (filterText) => {
       listContainer.innerHTML = '';

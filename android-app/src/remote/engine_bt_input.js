@@ -3,6 +3,11 @@ import { t, tf } from '../i18n.js';
 import { escapeHtml } from '../html_escape.js';
 
 export class RemoteEngineBtInput extends RemoteEngineBase {
+  getBluetoothTarget(btDev) {
+    if (!btDev) return '';
+    return btDev.btMac || btDev.mac || btDev.addr || btDev.bt_mac || btDev.bdaddr || btDev.btHost || '';
+  }
+
   renderKeyboardView() {
     const view = document.createElement('div');
     view.className = 'keyboard-panel';
@@ -10,6 +15,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
     const btDev = this.getBluetoothDevice();
     const devName = btDev ? (btDev.name || btDev.label || t('bluetooth_device_default')) : 'Bluetooth';
     const devId = btDev ? btDev.id : null;
+    const btTarget = this.getBluetoothTarget(btDev);
 
     view.innerHTML = `
       <div class="keyboard-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
@@ -167,7 +173,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
       let sent = false;
       try {
         if (this.client && typeof this.client.sendBtKey === 'function') {
-          await this.client.sendBtKey(code, 'tap');
+          await this.client.sendBtKey(code, 'tap', btTarget);
           sent = true;
         }
       } catch {
@@ -194,7 +200,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
       releaseAllBtn.addEventListener('click', async () => {
         await this.triggerHaptic();
         if (this.client && typeof this.client.sendBtKey === 'function') {
-          await this.client.sendBtKey('release_all', 'tap');
+          await this.client.sendBtKey('release_all', 'tap', btTarget);
           showFeedback(t('released_all_held_keys'));
         }
       });
@@ -206,7 +212,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
       sendBtn.disabled = true;
       try {
         if (this.client && typeof this.client.sendBtText === 'function') {
-          const res = await this.client.sendBtText(text);
+          const res = await this.client.sendBtText(text, btTarget);
           if (res && res.error) {
             showFeedback(tf('error_msg', { error: res.error }), true);
           } else {
@@ -266,7 +272,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
     const btDev = this.getBluetoothDevice();
     const devName = btDev ? (btDev.name || btDev.label || t('bluetooth_device_default')) : 'Bluetooth';
     const devId = btDev ? btDev.id : null;
-    const btTarget = btDev ? (btDev.btMac || btDev.mac || btDev.addr || btDev.bt_mac || '') : '';
+    const btTarget = this.getBluetoothTarget(btDev);
 
     view.innerHTML = `
       <div class="keyboard-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
@@ -575,7 +581,7 @@ export class RemoteEngineBtInput extends RemoteEngineBase {
         let sent = false;
         try {
           if (this.client && typeof this.client.sendBtKey === 'function') {
-            await this.client.sendBtKey(code, 'tap');
+            await this.client.sendBtKey(code, 'tap', btTarget);
             sent = true;
           }
         } catch {
