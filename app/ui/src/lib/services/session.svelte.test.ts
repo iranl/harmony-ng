@@ -109,6 +109,24 @@ describe('SessionStore', () => {
     expect(storage.get(SESSION_TOKEN_KEY)).toBe('hht_kept');
   });
 
+  it('shares a read under way and reads again once it is back', async () => {
+    const { session, fetch } = setup(
+      {
+        'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, username: 'alice' }),
+      },
+      'hht_kept',
+    );
+
+    const first = session.start();
+    const second = session.refresh();
+    await Promise.all([first, second]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(session.status).toBe('signed-in');
+
+    await session.refresh();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('signs in, keeps the token and sends it without the old one', async () => {
     const { session, http, storage, fetch } = setup({
       'POST /api/auth/token': () =>
@@ -180,6 +198,53 @@ describe('SessionStore', () => {
 
     expect(session.status).toBe('signed-out');
     expect(storage.get(SESSION_TOKEN_KEY)).toBeNull();
+  });
+
+  const signedIn = me({ auth_enabled: true, authenticated: true, username: 'admin' });
+
+  it('signs out here first, then on the Hub with the token it held', async () => {
+    let whenAsked: unknown[] = [];
+    const { session, http, storage, fetch } = setup(
+      {
+        'GET /api/auth/me': signedIn,
+        'POST /api/auth/logout': () => {
+          whenAsked = [session.status, storage.get(SESSION_TOKEN_KEY)];
+          return json(200, { ok: true });
+        },
+      },
+      'hht_valid',
+    );
+    await session.start();
+
+    await session.signOut();
+
+    expect(whenAsked).toEqual(['signed-out', null]);
+    const [url, init] = fetch.mock.calls[1];
+    expect(url).toBe('/api/auth/logout');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer hht_valid');
+    expect([session.status, session.username, http.token]).toEqual(['signed-out', null, null]);
+  });
+
+  it.each([
+    ['refuses', { 'POST /api/auth/logout': () => json(401, { ok: false }) }],
+    ['is out of reach', {}],
+  ])('stays signed out when the Hub %s the logout', async (_case, logout) => {
+    const { session, storage } = setup({ 'GET /api/auth/me': signedIn, ...logout }, 'hht_valid');
+    await session.start();
+
+    await session.signOut();
+
+    expect(session.status).toBe('signed-out');
+    expect(storage.get(SESSION_TOKEN_KEY)).toBeNull();
+  });
+
+  it('asks the Hub nothing when there is no token to end', async () => {
+    const { session, fetch } = setup({});
+
+    await session.signOut();
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(session.status).toBe('signed-out');
   });
 
   it('ignores an answer about a token replaced meanwhile', async () => {

@@ -18,7 +18,7 @@
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
-  type ShellSession = Pick<SessionStore, 'status' | 'signIn'>;
+  type ShellSession = Pick<SessionStore, 'status' | 'signIn' | 'refresh'>;
 
   let { hub = getHub(), session = appSession() }: { hub?: ShellHub; session?: ShellSession } =
     $props();
@@ -28,6 +28,7 @@
   setRouterContext(router);
   const windowSize = createWindowSize();
   let shellElement = $state<HTMLElement | null>(null);
+  let frameElement = $state<HTMLElement | null>(null);
   let handledNavigation = 0;
   let firstLoad = true;
 
@@ -88,6 +89,24 @@
     const route = router.route;
     document.title =
       route === null ? t('app.name') : `${t(route.titleKey)} \u2013 ${t('app.name')}`;
+  });
+
+  // The account is read once at start (main.ts). When the Hub was out of reach then, it is read
+  // again once the connection is back: Settings and Users and access would stay without it.
+  $effect(() => {
+    if (hub.connection === 'connected' && session.status === 'unknown') {
+      untrack(() => void session.refresh());
+    }
+  });
+
+  // The sign-in card replacing the screen (signed out, or the session ran out), and the screen
+  // coming back once signed in, move the focus to the new heading, as a route change does.
+  let signInShown: boolean | undefined;
+  $effect(() => {
+    const shown = signInNeeded;
+    const changed = signInShown !== undefined && shown !== signInShown;
+    signInShown = shown;
+    if (changed) frameElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   });
 
   // A route change is announced by moving the focus to the new screen heading, then the
@@ -153,7 +172,7 @@
             : undefined}
         />
       {/if}
-      <div class="shell__frame">
+      <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
     </main>

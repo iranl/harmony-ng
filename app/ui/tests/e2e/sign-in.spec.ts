@@ -1,17 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /**
- * A Hub with sign-in on (docs/API.md 11.2): `/api/auth/me` knows only the token the login gave.
- * `vite preview` has no Hub, so these routes answer as one.
+ * A Hub with sign-in on (docs/API.md 11.2): `/api/auth/me` knows only the token the login gave,
+ * until a logout ends it. `vite preview` has no Hub, so these routes answer as one. Returns the
+ * Authorization headers the logouts came with.
  */
-test('signs in over the current screen, then keeps the session after a reload', async ({
-  page,
-}) => {
+async function fakeHub(page: Page): Promise<string[]> {
+  let valid = true;
+  const logouts: string[] = [];
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
   await page.route('**/api/auth/me', (route) => {
-    const signedIn = route.request().headers().authorization === 'Bearer hht_e2e';
+    const signedIn = valid && route.request().headers().authorization === 'Bearer hht_e2e';
     return route.fulfill(
       signedIn
         ? {
@@ -43,21 +44,57 @@ test('signs in over the current screen, then keeps the session after a reload', 
         : { status: 401, json: { ok: false, error: 'Invalid username or password' } },
     );
   });
+  await page.route('**/api/auth/logout', (route) => {
+    logouts.push(route.request().headers().authorization ?? '');
+    valid = false;
+    return route.fulfill({ json: { ok: true } });
+  });
+  return logouts;
+}
+
+async function signIn(page: Page, password = 'secret'): Promise<void> {
+  await page.getByLabel('User name').fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+test('signs in over the current screen, then keeps the session after a reload', async ({
+  page,
+}) => {
+  await fakeHub(page);
 
   await page.goto('/#/devices');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 
-  await page.getByLabel('User name').fill('admin');
-  await page.getByLabel('Password', { exact: true }).fill('wrong');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await signIn(page, 'wrong');
   await expect(page.getByRole('alert')).toHaveText('Wrong user name or password.');
 
-  await page.getByLabel('Password', { exact: true }).fill('secret');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await signIn(page);
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
   await expect(page).toHaveURL(/#\/devices$/);
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+});
+
+test('signs out from Settings, Users and access, after a confirmation', async ({ page }) => {
+  const logouts = await fakeHub(page);
+  await page.goto('/#/settings');
+  await signIn(page);
+
+  await page.getByRole('link', { name: /Users and access/ }).click();
+  await expect(page.getByRole('list', { name: 'Account' })).toContainText('admin');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page
+    .getByRole('dialog', { name: 'Sign out?' })
+    .getByRole('button', { name: 'Sign out' })
+    .click();
+
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/settings\/users$/);
+  expect(logouts).toEqual(['Bearer hht_e2e']);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });

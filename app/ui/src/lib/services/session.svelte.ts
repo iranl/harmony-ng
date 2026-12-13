@@ -53,6 +53,7 @@ export class SessionStore {
   status = $state<SessionStatus>('unknown');
   username = $state<string | null>(null);
   role = $state<UserRole | null>(null);
+  private refreshing: Promise<void> | null = null;
 
   constructor(
     private readonly http: SessionHttp,
@@ -71,8 +72,17 @@ export class SessionStore {
     return this.refresh();
   }
 
-  /** Reads `GET /api/auth/me`. Out of reach: the status stays as it is (the banner says so). */
-  async refresh(): Promise<void> {
+  /**
+   * Reads `GET /api/auth/me`. Out of reach: the status stays as it is (the banner says so). A call
+   * while a read is under way shares it: the shell asks again when the Hub connects, which often
+   * happens before the read of start() is back.
+   */
+  refresh(): Promise<void> {
+    this.refreshing ??= this.readMe().finally(() => (this.refreshing = null));
+    return this.refreshing;
+  }
+
+  private async readMe(): Promise<void> {
     const token = this.http.token;
     let me: AuthMe;
     try {
@@ -103,6 +113,24 @@ export class SessionStore {
     this.storage.set(SESSION_TOKEN_KEY, reply.access_token);
     this.http.setToken(reply.access_token);
     this.set('signed-in', reply.username, reply.role);
+  }
+
+  /**
+   * Ends the session on this device first, so a slow or failed call never leaves the user signed
+   * in here, then ends it on the Hub (`POST /api/auth/logout`) with the token it held.
+   */
+  async signOut(): Promise<void> {
+    const token = this.http.token;
+    this.end();
+    if (!token) return;
+    try {
+      await this.http.post('/api/auth/logout', undefined, {
+        auth: false,
+        headers: { Authorization: token },
+      });
+    } catch {
+      // The session still ends on the Hub when it runs out, 24 h after the login.
+    }
   }
 
   private end(): void {

@@ -30,6 +30,7 @@ describe('route table', () => {
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/settings/network', 'settings-section', { section: 'network' }],
+      ['/settings/users', 'settings-users', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
     ] as const;
 

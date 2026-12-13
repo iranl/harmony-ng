@@ -1,5 +1,9 @@
 <script lang="ts">
+  import eyeSlash from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
+  import eye from '@phosphor-icons/core/assets/regular/eye.svg?raw';
   import type { HTMLInputAttributes } from 'svelte/elements';
+  import { phosphorPaths } from '../icons/phosphor';
+  import Icon from './Icon.svelte';
 
   type InputType = 'text' | 'password' | 'email' | 'number' | 'search' | 'tel' | 'url';
 
@@ -58,6 +62,8 @@
     type === 'password' && Boolean(showPasswordLabel && hidePasswordLabel),
   );
   const toggleLabel = $derived(revealed ? hidePasswordLabel : showPasswordLabel);
+  // The icon shows what a press does: the eye shows the password, the struck eye hides it.
+  const toggleIcon = $derived(phosphorPaths(revealed ? eyeSlash : eye));
 </script>
 
 <div class="field {className}">
@@ -81,9 +87,10 @@
         class="toggle"
         {disabled}
         aria-label={toggleLabel}
+        title={toggleLabel}
         onclick={() => (revealed = !revealed)}
       >
-        {toggleLabel}
+        <Icon paths={toggleIcon} size={20} />
       </button>
     {/if}
   </div>
@@ -157,17 +164,20 @@
   }
 
   .toggle {
+    display: grid;
+    place-items: center;
     align-self: stretch;
     min-width: var(--touch-min);
-    padding: 0 var(--space-3);
+    padding: 0;
     border: 0;
-    border-left: 1px solid var(--divider);
     border-radius: 0 var(--radius-chip) var(--radius-chip) 0;
     background: transparent;
-    color: var(--primary);
-    font-size: var(--size-label);
-    font-weight: 500;
+    color: var(--text-variant);
     cursor: pointer;
+  }
+
+  .toggle:hover:not(:disabled) {
+    color: var(--text);
   }
 
   .toggle:disabled {
