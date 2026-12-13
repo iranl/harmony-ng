@@ -51,7 +51,7 @@ describe('route table', () => {
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/devices/tv-1/settings', 'device-settings', { id: 'tv-1' }],
-      ['/settings/network', 'settings-section', { section: 'network' }],
+      ['/settings/later', 'settings-section', { section: 'later' }],
       ['/settings/hub', 'settings-hub', {}],
       ['/settings/system', 'settings-system', {}],
       ['/settings/users', 'settings-users', {}],
