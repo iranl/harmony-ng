@@ -40,7 +40,6 @@ const en = {
   screen: {
     activity_editor: 'Edit activity',
     device: 'Device',
-    device_settings: 'Device settings',
     settings_section: 'Settings',
     remote_settings: 'Remote',
     bt_remote: 'Bluetooth remote',
