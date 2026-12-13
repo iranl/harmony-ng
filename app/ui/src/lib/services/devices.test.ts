@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import type { HubHttpClient } from './http';
-import { commandOf, deviceTransports, getInventory, sendDeviceCommand } from './devices';
+import {
+  commandOf,
+  deviceTransports,
+  firstOfEachId,
+  getInventory,
+  sendDeviceCommand,
+} from './devices';
 import type { Device } from './types';
 
 const device = (fields: Partial<Device>): Device => ({
@@ -66,6 +72,40 @@ describe('sendDeviceCommand', () => {
     expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
       deviceId: '1',
       command: 'Mute',
+      live: true,
+    });
+  });
+});
+
+describe('firstOfEachId', () => {
+  it('keeps the first device of an id, the one the Hub sends to', () => {
+    const first = device({ id: '1', name: 'First' });
+    const other = device({ id: '2' });
+
+    expect(firstOfEachId([first, other, device({ id: '1', name: 'Imported' })])).toEqual([
+      first,
+      other,
+    ]);
+  });
+});
+
+describe('sendDeviceCommand without a transport', () => {
+  it('sends no empty transport or plugin', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '12', { id: 'c_1', name: 'Play', transport: '', plugin: '' });
+    await sendDeviceCommand(client, '12', { name: 'Play', transport: 'ir', plugin: '' });
+
+    expect(http.post).toHaveBeenNthCalledWith(1, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      live: true,
+    });
+    expect(http.post).toHaveBeenNthCalledWith(2, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      transport: 'ir',
       live: true,
     });
   });
