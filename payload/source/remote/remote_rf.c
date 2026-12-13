@@ -517,7 +517,7 @@ void send_remote_config_backup_rf(void) {
     payload[17] = (uint8_t)(g_cap_buttons_enabled ? 1 : 0);
     payload[18] = 0;
     payload[19] = (uint8_t)(g_language & 0xFF);
-    payload[20] = rf_theme_id(g_theme.name); /* 0 for a theme the Hub has no id for */
+    payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
     payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));

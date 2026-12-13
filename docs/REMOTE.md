@@ -366,7 +366,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
   └── 6. FIRMWARE UPDATE --> Pull firmware OTA from Hub, check for updates
 ```
 
-Pages have no Back item: swipe left to right, or press `Back`, to return to the categories. From the categories the same goes back to the home screen. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
+Pages have no Back item: swipe left to right, or press `Back`, to return to the categories (the Theme subpage returns to Display). From the categories the same goes back to the home screen. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
 
 ### 1. `CONFIG`
 - **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, a tap on the activity list asks for confirmation first ("Press OK or tap to confirm" for 3 s); a second tap, or `OK`, within 4 s starts the switch. Keys no longer follow this setting (they did before this release): a hard key, number pad key, gesture, on-screen button or favourite asks only when it has `"confirm": true` in the remote map (set per key in the web UI, for an activity, the fallback `-1` that covers every activity not binding the key itself, or a device page; `RF_MSG_CONFIRM_KEY`, `RF_MSG_BUTTON_ICON`). It then shows "Press again to confirm" for 4 s, and a second press, or `OK`, within 4 s acts. A start or stop key that should ask needs that flag, also on a remote that had Confirm Switch on.
@@ -383,12 +383,33 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
   - `ON`: Keypad LEDs illuminated while screen is awake.
   - `NIGHT`: Keypad LEDs illuminated only during the night window below.
 - **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
-- **`Theme`**: cycles through Classic and the installed themes.
+- **`Theme`**: opens the manual/day/night theme settings described below.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways). Shows `[ LIST ]` while Physical Button Nav is on.
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the screen wakes without a flash of static; takes effect from the next blank.
 - **`Font Size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again and lights the backlight while it still shows noise: a short flash of static before the first frame.
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery.
+
+#### Day and night themes
+
+Display > Theme opens a subpage with Manual theme, Auto switch, Day theme, Night theme,
+Night Starts and Night Ends. Auto switch is off by default. Each theme row cycles through
+installed theme packages. Selecting a manual theme turns automatic switching off; turning
+Auto switch off restores the manual choice. Back or a back swipe returns to Display.
+
+The schedule shares the existing night hours with Button Backlight. Start is inclusive and
+end is exclusive, including windows across midnight. Equal hours mean no night period.
+The remote uses its local clock and time zone. An awake screen switches in the existing main
+loop; a sleeping remote is not woken to switch and chooses the current theme when it wakes.
+An automatic switch does not write flash, change font size, or replace the manual preference.
+A missing/invalid theme leaves the current theme displayed (restart after reinstalling it).
+
+`theme_auto`, `theme_day` and `theme_night` are local keys in `/data/remote_settings.conf`.
+They survive a runtime update but are not included in the Hub's RF settings backup. The
+existing `theme` key and RF theme backup retain the manual choice, not the scheduled theme.
+A settings push from the Hub can update that manual choice without disabling the local
+schedule. A full remote backup includes these local settings; restoring only the Hub's
+settings does not restore the schedule. No RF protocol change or new assets are required.
 
 ### 3. `TOUCH`
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.

@@ -38,7 +38,7 @@ screen_place_t screen_place(void) {
             p.section = SECTION_SETTINGS;
             p.id = (int)g_settings_subview;
             p.depth = g_settings_subview == SETTINGS_VIEW_CATEGORIES ? 0
-                    : (g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
+                    : (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE || g_settings_subview == SETTINGS_VIEW_REBOOT || g_settings_subview == SETTINGS_VIEW_FACTORY_RESET ||
                        g_settings_subview == SETTINGS_VIEW_SUSPEND) ? 2 : 1;
             break;
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;

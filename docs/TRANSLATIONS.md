@@ -1,7 +1,8 @@
 # Translating the web UIs
 
-The web UIs show their texts in English, German, French, Dutch, Spanish and Italian. This page is for
-translators and for contributors who add or change a text.
+The legacy and new web UIs show their texts in English, German, French, Dutch, Spanish, Italian and
+Norwegian (Bokmål and Nynorsk); the unified app in the first six. This page is for translators and
+for contributors who add or change a text.
 
 | UI | Language files | Look-up functions |
 |---|---|---|
@@ -9,11 +10,11 @@ translators and for contributors who add or change a text.
 | New UI | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
 | Unified app (roadmap phase 5) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`. In the legacy and new UIs each file is a flat
-object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
+`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`, and in the legacy and new UIs also `nb` or `nn`. In
+the legacy and new UIs each file is a flat object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
 keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English one, and
 [`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English is the
-reference: every key in it must exist in the five other files.
+reference: every key in it must exist in the other files of that UI.
 
 ## How keys work
 
@@ -54,8 +55,8 @@ Rules for texts:
   (MB, KB, ms), code samples, and names that are stored on the Hub (a default token or activity
   name).
 - German uses "Sie", French "vous", Dutch "u", Spanish "usted", Italian the informal imperative
-  ("Seleziona"). Use the terms the file already uses for the same thing (device, activity,
-  remote, slot).
+  ("Seleziona"), Bokmål and Nynorsk "du" and the imperative ("Velg", "Vel"). Use the terms the
+  file already uses for the same thing (device, activity, remote, slot).
 
 ## Texts that stay as they are
 
@@ -131,7 +132,8 @@ together with the tests named above.
    `android-app/src/i18n.js` and `frontend/src/i18n/index.js`.
 3. Add an `<option>` for it to every language select (`class="lang-select"`): two in
    `android-app/index.html`, one in `frontend/index.html`.
-4. Add the language code to `LANGS` in `frontend/scripts/i18n-check.js`.
+4. Nothing to do for the checker: `frontend/scripts/i18n-check.js` checks every `<code>.js` it finds
+   in the UI's `i18n` folder.
 5. If the texts were translated by machine, add a list for the language to each UI's
    `machine-translated.json`.
 6. Unified app: add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`

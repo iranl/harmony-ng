@@ -99,3 +99,15 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 PAIR_ENTRY_DIR="$(mktemp -d /tmp/hng_pair_entry.XXXXXX)"
 HARMONY_MOCK_DIR="$PAIR_ENTRY_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_pairing_entry"
 rm -rf "$PAIR_ENTRY_DIR"
+
+# Local day/night themes: schedule boundaries, persistence, no wake/write on a switch,
+# manual preference in RF backup, and navigation. Minimal themes need no downloaded assets.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_theme_schedule" "$SCRIPT_DIR/test_remote_theme_schedule.c" \
+    "${REMOTE_TEST_SRCS[@]}" -Wl,--wrap=fb_draw_text_aa -lpthread -lm
+THEME_SCHEDULE_DIR=$(mktemp -d)
+mkdir -p "$THEME_SCHEDULE_DIR/data/themes/light" "$THEME_SCHEDULE_DIR/data/themes/dark"
+printf '{"name":"Light"}' > "$THEME_SCHEDULE_DIR/data/themes/light/theme.json"
+printf '{"name":"Dark"}' > "$THEME_SCHEDULE_DIR/data/themes/dark/theme.json"
+HARMONY_MOCK_DIR="$THEME_SCHEDULE_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_theme_schedule"
+rm -rf "$THEME_SCHEDULE_DIR"

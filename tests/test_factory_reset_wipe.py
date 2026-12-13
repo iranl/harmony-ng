@@ -402,7 +402,7 @@ class WebUiText(unittest.TestCase):
         self.assertNotIn("remain safely stored", modal)
         keys = re.findall(r'data-i18n="([^"]+)"', modal)
         self.assertIn("revert_factory_warn_2", keys)
-        for lang in ("en", "de", "fr", "nl", "es", "it"):
+        for lang in ("en", "de", "fr", "nl", "es", "it", "nb", "nn"):
             text = (REPO_DIR / "android-app" / "src" / "i18n" / f"{lang}.js").read_text()
             for key in keys:
                 self.assertRegex(text, rf'\n    "{key}": "', f"{key} missing in {lang}")
