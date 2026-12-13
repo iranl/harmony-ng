@@ -37,6 +37,8 @@ interface Follow {
   restartedAt: number | null;
   /** When the Hub said idle without a restart or a new version. */
   idleSince: number | null;
+  /** The last {@link HubUpdate.tick}: the time since then is held while the sign-in waits. */
+  tickedAt: number;
 }
 
 /** The Hub's own refusal (docs/API.md 2.3) as the user's words, else its message. */
@@ -166,11 +168,22 @@ export class HubUpdate {
     this.restarted = true;
   }
 
-  /** Called every few seconds during the follow: ends one the Hub never finishes. */
-  tick(): void {
+  /**
+   * Called every few seconds during the follow: ends one the Hub never finishes. `signInPending`:
+   * the Hub answers but asks to sign in, so it is up; the limits wait for the sign-in.
+   */
+  tick(signInPending = false): void {
     const follow = this.follow;
     if (!follow) return;
     const now = this.now();
+    const held = now - follow.tickedAt;
+    follow.tickedAt = now;
+    if (signInPending) {
+      follow.startedAt += held;
+      if (follow.restartedAt !== null) follow.restartedAt += held;
+      if (follow.idleSince !== null) follow.idleSince += held;
+      return;
+    }
     if (
       follow.restartedAt === null
         ? now - follow.startedAt > INSTALL_LIMIT_MS
@@ -183,7 +196,8 @@ export class HubUpdate {
   }
 
   private startFollow(from: string): Follow {
-    this.follow = { from, startedAt: this.now(), restartedAt: null, idleSince: null };
+    const now = this.now();
+    this.follow = { from, startedAt: now, restartedAt: null, idleSince: null, tickedAt: now };
     this.following = true;
     this.restarted = false;
     this.step = '';

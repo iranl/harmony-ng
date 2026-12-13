@@ -188,6 +188,28 @@ describe('HubUpdate', () => {
     expect(restart.update.following).toBe(false);
   });
 
+  it('waits for the sign-in without counting the time against the restart', async () => {
+    const { snackbar, update, answer, advance } = setup([idle('4.0.0')]);
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    update.connectionLost();
+    advance(4 * 60_000);
+    update.tick();
+    // The Hub answers but asks to sign in: its restart is over, the user takes their time.
+    for (let minute = 0; minute < 10; minute += 1) {
+      advance(60_000);
+      update.tick(true);
+    }
+    advance(30_000);
+    update.tick();
+    expect(update.following).toBe(true);
+
+    answer(idle('4.1.0'));
+    await update.read();
+    expect(snackbar.show).toHaveBeenCalledWith('The Hub runs version 4.1.0.', expect.anything());
+  });
+
   it('ends a follow the Hub never started after a minute of idle answers', async () => {
     const { snackbar, update, answer, advance } = setup([idle('4.0.0')]);
     await update.read();

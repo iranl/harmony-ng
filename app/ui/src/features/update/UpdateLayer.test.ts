@@ -66,6 +66,18 @@ describe('UpdateLayer', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('holds the time limits while the Hub asks to sign in', async () => {
+    vi.useFakeTimers();
+    const { update } = setup([{ ...available, updating: true, update_state: 'running' }]);
+    const tick = vi.spyOn(update, 'tick');
+    const { rerender } = render(UpdateLayer, { hub: hubIn('connected'), update, pollMs: 100 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tick).toHaveBeenLastCalledWith(false);
+    await rerender({ hub: hubIn('unauthorized') });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tick).toHaveBeenLastCalledWith(true);
+  });
+
   it('polls while it follows, and stops when it unmounts', async () => {
     vi.useFakeTimers();
     const { http, update } = setup([{ ...available, updating: true, update_state: 'running' }]);

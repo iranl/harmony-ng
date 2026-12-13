@@ -42,7 +42,7 @@
   $effect(() => {
     if (!update.following) return;
     const timer = setInterval(() => {
-      update.tick();
+      update.tick(hub.connection === 'unauthorized');
       if (hub.connection === 'connected') void update.read();
     }, pollMs);
     return () => clearInterval(timer);
