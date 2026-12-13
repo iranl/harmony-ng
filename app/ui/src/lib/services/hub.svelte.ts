@@ -19,12 +19,14 @@ import {
   type ButtonEvent,
   type ConfigChangedEvent,
   type ConfigFileName,
+  type HubAck,
   type HubEvent,
   type HubSnapshot,
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
   type RfStatusEvent,
+  type SendCommandRequest,
   type SleepTimerEvent,
   type UpdateStateEvent,
 } from './types';
@@ -68,6 +70,12 @@ export class HubStore {
   activityState = $state<ActivityStateEvent | null>(null);
   activityProgress = $state<ActivityProgressEvent | null>(null);
   configChanged = $state<ConfigChangedEvent | null>(null);
+  /**
+   * How many `config_changed` events named each file. A reader that kept the count of its last
+   * read knows the file changed since, even when events about other files came after. It only
+   * grows, across Hub switches too, so a count from before a switch never matches by chance.
+   */
+  configRevisions = $state.raw<Readonly<Partial<Record<ConfigFileName, number>>>>({});
   lastButton = $state<ButtonEvent | null>(null);
   updateState = $state<UpdateStateEvent | null>(null);
   sleepTimer = $state<SleepTimerEvent | null>(null);
@@ -234,6 +242,15 @@ export class HubStore {
     this.staleFiles = [...CONFIG_FILE_NAMES];
     this.resyncPending = false;
     this.rejectedFor = null;
+  }
+
+  /**
+   * Sends device commands over the socket (docs/API.md 10.3): the one route that takes a list,
+   * repeats, a delay and a hold, as the MQTT `send_command` topic does. Resolves with the Hub's
+   * ack, `ok` false when it refused; rejects when the socket is not open or the ack is late.
+   */
+  sendCommand(request: SendCommandRequest): Promise<HubAck> {
+    return this.ws.request<HubAck>('send_command', { ...request });
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -423,6 +440,12 @@ export class HubStore {
         break;
       case 'config_changed':
         this.configChanged = event;
+        this.configRevisions = {
+          ...this.configRevisions,
+          ...Object.fromEntries(
+            event.files.map((file) => [file, (this.configRevisions[file] ?? 0) + 1]),
+          ),
+        };
         break;
       case 'button':
         this.lastButton = event;
