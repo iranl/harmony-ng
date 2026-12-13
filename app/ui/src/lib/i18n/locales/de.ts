@@ -30,7 +30,6 @@ const de: Catalog = {
     activity_editor: 'Aktion bearbeiten',
     activity_new: 'Neue Aktion',
     device: 'Gerät',
-    device_settings: 'Geräteeinstellungen',
     settings_section: 'Einstellungen',
     remote_settings: 'Fernbedienung',
     gallery: 'Komponentengalerie',

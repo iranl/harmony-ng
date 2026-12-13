@@ -30,7 +30,6 @@ const es: Catalog = {
     activity_editor: 'Editar actividad',
     activity_new: 'Nueva actividad',
     device: 'Dispositivo',
-    device_settings: 'Ajustes del dispositivo',
     settings_section: 'Ajustes',
     remote_settings: 'Mando',
     gallery: 'Galería de componentes',

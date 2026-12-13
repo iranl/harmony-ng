@@ -30,7 +30,6 @@ const nl: Catalog = {
     activity_editor: 'Activiteit bewerken',
     activity_new: 'Nieuwe activiteit',
     device: 'Apparaat',
-    device_settings: 'Apparaatinstellingen',
     settings_section: 'Instellingen',
     remote_settings: 'Afstandsbediening',
     gallery: 'Componentengalerij',

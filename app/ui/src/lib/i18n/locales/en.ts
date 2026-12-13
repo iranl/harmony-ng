@@ -41,7 +41,6 @@ const en = {
     activity_editor: 'Edit activity',
     activity_new: 'New activity',
     device: 'Device',
-    device_settings: 'Device settings',
     settings_section: 'Settings',
     remote_settings: 'Remote',
     gallery: 'Component gallery',
