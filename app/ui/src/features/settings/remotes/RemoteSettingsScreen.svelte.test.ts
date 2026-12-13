@@ -17,10 +17,11 @@ function setup({
   answers = [remoteConfigFixture] as (RfRemoteConfig | Error)[],
   refuse = null as HubError | null,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
+  hub = { rfStatus } as { rfStatus: RfStatusEvent | null },
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
   const http = {
-    get: vi.fn(async () => {
+    get: vi.fn<(path: string) => Promise<unknown>>(async () => {
       const next = answers.length > 1 ? answers.shift()! : answers[0]!;
       if (next instanceof Error) throw next;
       return next;
@@ -40,7 +41,7 @@ function setup({
       props: {
         params: { slot },
         http: http as unknown as RfHttp,
-        hub: { rfStatus },
+        hub,
         snackbar,
       },
     },
@@ -168,21 +169,51 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeEnabled();
   });
 
-  it('says so for a remote without a screen, and for a slot that does not exist', async () => {
-    // Before the status arrives, the Hub's answer tells.
-    setup({
-      slot: '2',
-      answers: [{ slot: 2, model: 'companion', has_screen: false }],
-      rfStatus: null,
-    });
-    expect(
-      await screen.findByText('This remote has no screen, so it has no settings.'),
-    ).toBeTruthy();
-    document.body.innerHTML = '';
+  it.each([
+    [
+      'a remote without a screen',
+      '2',
+      rfStatusFixture,
+      'This remote has no screen, so it has no settings.',
+    ],
+    ['an empty slot', '3', rfStatusFixture, 'No remote in slot 3.'],
+    ['a slot that does not exist', '9', rfStatusFixture, 'No remote in slot 9.'],
+    [
+      'the RF service stopped',
+      '1',
+      { ...rfStatusFixture, running: false },
+      'The RF service is not running: remotes come back once it has started.',
+    ],
+  ])('says so, without reading, for %s', (_, slot, rfStatus, text) => {
+    const { http } = setup({ slot, rfStatus: rfStatus as RfStatusEvent });
 
-    const { http } = setup({ slot: '9' });
-    expect(screen.getByText('No remote in slot 9.')).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
     expect(http.get).not.toHaveBeenCalled();
+  });
+
+  it('reads the status first when it opens before the Hub pushed one', async () => {
+    const { http } = setup({ rfStatus: null, answers: [rfStatusFixture, remoteConfigFixture] });
+
+    expect(await screen.findByText('Harmony Ultimate · Slot 1')).toBeTruthy();
+    expect(http.get.mock.calls.map(([path]) => path)).toEqual([
+      '/api/rf/status',
+      '/api/rf/remote-config?slot=1',
+    ]);
+  });
+
+  it('takes the form away when the RF service stops', async () => {
+    const hub = $state({ rfStatus: rfStatusFixture as RfStatusEvent });
+    setup({ hub });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    hub.rfStatus = { ...rfStatusFixture, running: false } as RfStatusEvent;
+    expect(
+      await screen.findByText(
+        'The RF service is not running: remotes come back once it has started.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
   });
 
   it('trusts the status for a slot without a screen: a USB dongle would get a settings file', async () => {

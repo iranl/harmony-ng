@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
@@ -20,8 +20,13 @@
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp } from '../../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
-  import { getRemoteConfig, saveRemoteConfig, type RfHttp } from '../../../lib/services/rf';
-  import type { RfRemoteConfig } from '../../../lib/services/types';
+  import {
+    getRemoteConfig,
+    getRfStatus,
+    saveRemoteConfig,
+    type RfHttp,
+  } from '../../../lib/services/rf';
+  import type { RfRemoteConfig, RfStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import {
     changedSettings,
@@ -52,16 +57,29 @@
 
   const slot = $derived(Number(params['slot']));
   const validSlot = $derived(Number.isInteger(slot) && slot >= 1 && slot <= RF_SLOT_COUNT);
-  const remote = $derived(hub.rfStatus?.slots.find((candidate) => candidate.slot === slot));
+  /** Read when the page opens before the Hub pushed a status (a reload on this URL). */
+  let readStatus = $state<RfStatus | null>(null);
+  const status = $derived(hub.rfStatus ?? readStatus);
+  const remote = $derived(status?.slots.find((candidate) => candidate.slot === slot));
+  /**
+   * Why there is no form, from the status, before and after the settings are read: the Hub serves
+   * a settings file to any slot but a Companion's, an empty one or a USB dongle's included
+   * (rf_api.c), and answers with the stopped status while hub_rf does not run.
+   */
+  const unavailable = $derived.by(() => {
+    if (!validSlot || (status && !remote?.active)) {
+      return t('remote_settings.no_remote', { slot: params['slot'] ?? '' });
+    }
+    if (status && !status.running) return t('rf.service_stopped');
+    if (remote?.has_screen === false) return t('remote_settings.no_settings');
+    return null;
+  });
+  const ready = $derived(status !== null && unavailable === null);
 
   let config = $state<RfRemoteConfig | null>(null);
   let stored = $state<RemoteSettings | null>(null);
   let edited = $state<RemoteSettings | null>(null);
-  /** The Hub answered with capabilities instead of settings (a Companion slot). */
-  let answeredScreenless = $state(false);
-  // The status says it first: the Hub serves a settings file to any slot but a Companion's, a USB
-  // dongle's included (rf_api.c), and this page is reachable by its URL.
-  const screenless = $derived(answeredScreenless || remote?.has_screen === false);
+  let loading = false;
   let loadFailed = $state(false);
   let saving = $state(false);
   /** The two questions before headless mode: 1, then 2. */
@@ -81,25 +99,43 @@
   const dirty = $derived(
     stored !== null && edited !== null && changedSettings(stored, edited).length > 0,
   );
-  const locked = $derived(rfActionsLocked(hub.rfStatus));
+  const locked = $derived(rfActionsLocked(status));
   guardUnsavedChanges(() => dirty);
 
   async function load(): Promise<void> {
-    loadFailed = false;
+    loading = true;
     try {
       const answer = await getRemoteConfig(http, slot);
-      // A Companion or Smart Control slot answers with its capabilities instead.
-      answeredScreenless = answer['has_screen'] === false;
       config = answer;
       stored = readRemoteSettings(answer);
       edited = { ...stored };
     } catch {
       loadFailed = true;
+    } finally {
+      loading = false;
     }
   }
 
+  async function readStatusOnce(): Promise<void> {
+    try {
+      readStatus = await getRfStatus(http);
+    } catch {
+      loadFailed = true;
+    }
+  }
+
+  function retry(): void {
+    loadFailed = false;
+    if (!status) void readStatusOnce();
+  }
+
+  // The settings are read once the status says there is a remote with a screen to read them from.
+  $effect(() => {
+    if (ready && config === null && !loadFailed && !loading) untrack(() => void load());
+  });
+
   async function save(): Promise<void> {
-    if (!config || !stored || !edited) return;
+    if (!ready || !config || !stored || !edited) return;
     saving = true;
     try {
       await saveRemoteConfig(http, slot, remoteConfigBody(config, stored, edited, slot));
@@ -192,7 +228,7 @@
   }
 
   onMount(() => {
-    if (validSlot && !screenless) void load();
+    if (validSlot && !status) void readStatusOnce();
   });
 </script>
 
@@ -207,14 +243,12 @@
   />
 {/snippet}
 
-{#if !validSlot}
-  <EmptyState message={t('remote_settings.no_remote', { slot: params['slot'] ?? '' })} />
-{:else if screenless}
-  <EmptyState message={t('remote_settings.no_settings')} />
+{#if unavailable}
+  <EmptyState message={unavailable} />
 {:else if loadFailed}
   <EmptyState message={t('remote_settings.load_failed')}>
     {#snippet action()}
-      <Button onclick={() => void load()}>{t('actions.retry')}</Button>
+      <Button onclick={retry}>{t('actions.retry')}</Button>
     {/snippet}
   </EmptyState>
 {:else if edited}

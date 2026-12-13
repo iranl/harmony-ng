@@ -14,14 +14,19 @@ import {
   syncRemotes,
   unpairRemote,
   wakeRemote,
+  RfStoppedError,
   type RfHttp,
 } from './rf';
 
-function fakeHttp() {
+function fakeHttp(answer: unknown = { status: 'synced' }) {
   const calls: unknown[][] = [];
+  const record = (method: string, args: unknown[]) => {
+    calls.push([method, ...args]);
+    return answer;
+  };
   const http = {
-    get: vi.fn(async (...args: unknown[]) => void calls.push(['GET', ...args])),
-    post: vi.fn(async (...args: unknown[]) => void calls.push(['POST', ...args])),
+    get: vi.fn(async (...args: unknown[]) => record('GET', args)),
+    post: vi.fn(async (...args: unknown[]) => record('POST', args)),
   };
   return { http: http as unknown as RfHttp, calls };
 }
@@ -63,5 +68,20 @@ describe('rf service', () => {
       ['POST', '/api/rf/remote-config?slot=6', { brightness: 3 }, { timeoutMs: 20000 }],
       ['POST', '/api/rf/ota-start?slot=1'],
     ]);
+  });
+
+  it('rejects the stopped status hub_daemon answers for hub_rf, except as the status', async () => {
+    const { http } = fakeHttp({ ok: true, running: false, slots: [] });
+
+    await expect(getRfStatus(http)).resolves.toMatchObject({ running: false });
+    await expect(getRemoteConfig(http, 1)).rejects.toBeInstanceOf(RfStoppedError);
+    await expect(saveRemoteConfig(http, 1, {})).rejects.toBeInstanceOf(RfStoppedError);
+    await expect(pushRemoteConfig(http)).rejects.toBeInstanceOf(RfStoppedError);
+  });
+
+  it('rejects a sync the Hub did not send, during an RF update', async () => {
+    const { http } = fakeHttp({ status: 'ota_in_progress', ok: true });
+
+    await expect(syncRemotes(http)).rejects.toThrow('RF OTA in progress');
   });
 });
