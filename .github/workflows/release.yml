@@ -513,6 +513,9 @@ jobs:
               mkdir -p staging_hub/tools/bin
               cp -f artifacts/stock-tools/* staging_hub/tools/bin/
             fi
+            # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
+            mkdir -p staging_hub/tools/udev
+            cp -f tools/udev/60-harmony.rules staging_hub/tools/udev/
             cp -f tools/root_hub_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/icon_pack.py tools/install_kernel6.py tools/rollback_kernel6.py tools/uboot_mm_load.py staging_hub/tools/
             # the Linux 6.18 system for tools/install_kernel6.py (bundle layout: kernel6/)
             if [ -d artifacts/kernel6-images ]; then
@@ -544,6 +547,9 @@ jobs:
             cp -f remote/deploy_remote.py staging_remote/
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
+            # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
+            mkdir -p staging_remote/tools/udev
+            cp -f tools/udev/60-harmony.rules staging_remote/tools/udev/
             # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/)
             if [ -d artifacts/kernel6-remote-images ]; then
               mkdir -p staging_remote/kernel6
