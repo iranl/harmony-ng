@@ -160,6 +160,46 @@ describe('HubUpdate', () => {
     expect(update.following).toBe(true);
   });
 
+  it('lets a pushed state overtake a read already under way', async () => {
+    const { http, update } = setup([idle('4.0.0')]);
+    await update.read();
+    update.askInstall();
+    await update.confirmInstall();
+    let answer!: (status: HubUpdateStatus) => void;
+    http.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const reading = update.read();
+    update.pushed({
+      type: 'update_state',
+      seq: 1,
+      ts: 1,
+      updating: true,
+      update_state: 'restarting',
+    });
+    answer(running());
+    await reading;
+    expect(update.restarted).toBe(true);
+  });
+
+  it('learns the version from before when the first news of an update was pushed', async () => {
+    const { snackbar, update, answer } = setup();
+    update.pushed({ type: 'update_state', seq: 1, ts: 1, updating: true, update_state: 'running' });
+    answer(running());
+    await update.read();
+    update.pushed({
+      type: 'update_state',
+      seq: 2,
+      ts: 2,
+      updating: true,
+      update_state: 'restarting',
+    });
+    answer(idle('4.0.0'));
+    await update.read();
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'The update ended, but the Hub still runs version 4.0.0.',
+      expect.anything(),
+    );
+  });
+
   it('takes a connection lost during the download for a blip', async () => {
     const { update, answer } = setup([idle('4.0.0')]);
     await update.read();

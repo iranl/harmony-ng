@@ -177,6 +177,8 @@ export class HubUpdate {
    */
   pushed(event: UpdateStateEvent): void {
     if (event.update_state === 'idle') return;
+    // Newer than any read under way: that read's answer is dropped.
+    this.reads += 1;
     const { updating, update_state, update_run, update_target, update_error } = event;
     this.status = {
       ...this.status,
@@ -247,6 +249,9 @@ export class HubUpdate {
       if (!status.updating) return;
       follow = this.startFollow(plainVersion(status.current_version), status.update_run ?? null);
     }
+    // A follow that began with a pushed state, which has no versions: the old daemon still runs
+    // while the update does, so its version is the one from before.
+    if (!follow.from && status.updating) follow.from = plainVersion(status.current_version);
     // A Hub that answered the apply without an id may still name the run in its state.
     if (follow.run === null && status.updating && status.update_run) follow.run = status.update_run;
     // A Hub from before `update_state` only says whether it updates.
