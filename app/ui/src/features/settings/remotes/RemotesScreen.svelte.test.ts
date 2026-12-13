@@ -89,6 +89,11 @@ describe('RemotesScreen', () => {
     expect(second.getByText('Harmony Companion')).toBeTruthy();
     expect(second.queryByText('Firmware')).toBeNull();
     expect(second.queryByRole('link', { name: 'Settings' })).toBeNull();
+    // Every remote has its button map.
+    expect(second.getByRole('link', { name: 'Button map' })).toHaveAttribute(
+      'href',
+      '#/settings/remotes/2/buttons',
+    );
 
     for (const slot of [3, 4, 5, 6]) {
       expect(

@@ -20,6 +20,7 @@
     ackPercent,
     batteryReport,
     hasAddress,
+    isRemote,
     lastSeenAgo,
     mayRunHubBuild,
     slotKind,
@@ -227,6 +228,13 @@
 
     {#if kind === 'screen'}
       <ListRow title={t('rf.settings')} href={`#/settings/remotes/${slot.slot}`} chevron />
+    {/if}
+    {#if isRemote(slot)}
+      <ListRow
+        title={t('screen.remote_buttons')}
+        href={`#/settings/remotes/${slot.slot}/buttons`}
+        chevron
+      />
     {/if}
   {/if}
 </ListGroup>
