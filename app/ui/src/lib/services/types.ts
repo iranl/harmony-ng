@@ -569,3 +569,39 @@ export interface HubPong {
   activity: string;
   state: ActivityStateCode;
 }
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`: one driver package of the running system. */
+export interface KernelPackage {
+  name: string;
+  installed: boolean;
+  /** The Hub uses it and it is missing. */
+  needed: boolean;
+  /** The Hub cannot do without it (the data on a stick, the adapter switch on): not removable. */
+  used?: boolean;
+  reason?: 'usb-data' | 'adapter';
+  /** With `reason: 'adapter'`: the adapter's driver. */
+  driver?: string;
+  /** Installed after the boot found the adapter: taken at the next restart. */
+  restart_needed?: boolean;
+}
+
+/** docs/API.md 2.1 `GET /api/update-status`: the fields that follow a running update. */
+export interface HubUpdateStatus {
+  /** Left out by a Hub from before the field. */
+  update_state?: 'idle' | 'running' | 'restarting' | 'failed';
+  /** With `failed`: the first error line, untranslated. */
+  update_error?: string;
+}
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
+export interface KernelPackagesStatus {
+  ok: boolean;
+  build: string;
+  packages: KernelPackage[];
+  /** An install or remove runs. */
+  busy: boolean;
+  failed?: boolean;
+  /** The update source holds a newer system: an update installs the package with it. */
+  update_required?: boolean;
+  message: string;
+}

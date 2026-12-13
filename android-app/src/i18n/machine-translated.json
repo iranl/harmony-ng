@@ -1065,7 +1065,17 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "fr": [
     "map_action_help",
@@ -2129,7 +2139,17 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "nl": [
     "map_action_help",
@@ -3196,7 +3216,17 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "es": [
     "map_action_help",
@@ -4263,7 +4293,17 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "it": [
     "map_action_help",
@@ -5330,7 +5370,17 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "nb": [
     "plg_upload_too_large",
@@ -7642,7 +7692,17 @@
     "copy_option_settings",
     "copy_non_comparable_note",
     "copy_now_btn",
-    "select_copy_option_err"
+    "select_copy_option_err",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ],
   "nn": [
     "plg_upload_too_large",
@@ -9954,6 +10014,16 @@
     "copy_option_settings",
     "copy_non_comparable_note",
     "copy_now_btn",
-    "select_copy_option_err"
+    "select_copy_option_err",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn",
+    "kpkg_remove_btn"
   ]
 }

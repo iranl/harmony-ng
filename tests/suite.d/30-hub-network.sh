@@ -6,6 +6,7 @@ build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_
 # Wi-Fi and static Ethernet settings the Hub cannot use get 400 (daemon on a private mock root, port 9143)
 python3 "$SCRIPT_DIR/test_network_settings_api.py"
 python3 "$SCRIPT_DIR/test_usb_storage.py"
+python3 "$SCRIPT_DIR/test_kernel_packages.py"
 # network_manager.sh: Ethernet settings read, DNS list, wpa_supplicant configuration file
 python3 "$SCRIPT_DIR/test_network_manager_sh.py"
 # mDNS and SSDP answer unicast queries only from senders on the Hub's own links
