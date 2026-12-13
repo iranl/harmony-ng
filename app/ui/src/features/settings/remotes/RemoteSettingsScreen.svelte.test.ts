@@ -16,6 +16,7 @@ function setup({
   slot = '1',
   answers = [remoteConfigFixture] as (RfRemoteConfig | Error)[],
   refuse = null as HubError | null,
+  rfStatus = rfStatusFixture as RfStatusEvent | null,
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
   const http = {
@@ -39,7 +40,7 @@ function setup({
       props: {
         params: { slot },
         http: http as unknown as RfHttp,
-        hub: { rfStatus: rfStatusFixture as RfStatusEvent },
+        hub: { rfStatus },
         snackbar,
       },
     },
@@ -168,7 +169,12 @@ describe('RemoteSettingsScreen', () => {
   });
 
   it('says so for a remote without a screen, and for a slot that does not exist', async () => {
-    setup({ slot: '2', answers: [{ slot: 2, model: 'companion', has_screen: false }] });
+    // Before the status arrives, the Hub's answer tells.
+    setup({
+      slot: '2',
+      answers: [{ slot: 2, model: 'companion', has_screen: false }],
+      rfStatus: null,
+    });
     expect(
       await screen.findByText('This remote has no screen, so it has no settings.'),
     ).toBeTruthy();
@@ -176,6 +182,19 @@ describe('RemoteSettingsScreen', () => {
 
     const { http } = setup({ slot: '9' });
     expect(screen.getByText('No remote in slot 9.')).toBeTruthy();
+    expect(http.get).not.toHaveBeenCalled();
+  });
+
+  it('trusts the status for a slot without a screen: a USB dongle would get a settings file', async () => {
+    const [remote] = rfStatusFixture.slots;
+    const dongle = { ...remote!, slot: 3, model: 'usb_dongle', has_screen: false };
+    const { http } = setup({
+      slot: '3',
+      rfStatus: { ...rfStatusFixture, slots: [...rfStatusFixture.slots, dongle] } as RfStatusEvent,
+    });
+
+    expect(screen.getByText('This remote has no screen, so it has no settings.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
     expect(http.get).not.toHaveBeenCalled();
   });
 

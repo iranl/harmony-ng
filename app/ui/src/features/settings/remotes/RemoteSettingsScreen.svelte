@@ -52,7 +52,11 @@
   let config = $state<RfRemoteConfig | null>(null);
   let stored = $state<RemoteSettings | null>(null);
   let edited = $state<RemoteSettings | null>(null);
-  let screenless = $state(false);
+  /** The Hub answered with capabilities instead of settings (a Companion slot). */
+  let answeredScreenless = $state(false);
+  // The status says it first: the Hub serves a settings file to any slot but a Companion's, a USB
+  // dongle's included (rf_api.c), and this page is reachable by its URL.
+  const screenless = $derived(answeredScreenless || remote?.has_screen === false);
   let loadFailed = $state(false);
   let saving = $state(false);
   /** The two questions before headless mode: 1, then 2. */
@@ -80,7 +84,7 @@
     try {
       const answer = await getRemoteConfig(http, slot);
       // A Companion or Smart Control slot answers with its capabilities instead.
-      screenless = answer['has_screen'] === false;
+      answeredScreenless = answer['has_screen'] === false;
       config = answer;
       stored = readRemoteSettings(answer);
       edited = { ...stored };
@@ -184,7 +188,7 @@
   }
 
   onMount(() => {
-    if (validSlot) void load();
+    if (validSlot && !screenless) void load();
   });
 </script>
 
@@ -201,14 +205,14 @@
 
 {#if !validSlot}
   <EmptyState message={t('remote_settings.no_remote', { slot: params['slot'] ?? '' })} />
+{:else if screenless}
+  <EmptyState message={t('remote_settings.no_settings')} />
 {:else if loadFailed}
   <EmptyState message={t('remote_settings.load_failed')}>
     {#snippet action()}
       <Button onclick={() => void load()}>{t('actions.retry')}</Button>
     {/snippet}
   </EmptyState>
-{:else if screenless}
-  <EmptyState message={t('remote_settings.no_settings')} />
 {:else if edited}
   <p class="intro">
     {[remote?.model_name, t('rf.slot', { slot })].filter(Boolean).join(' · ')}
