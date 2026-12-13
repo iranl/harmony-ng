@@ -412,9 +412,9 @@ Legacy: `#view-backup`, `app/app_settings_system.js`. `frontend/`: `views/setup/
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 14.01 | Download: full bundle, activities, devices, MQTT, Wi-Fi, Ethernet, Bluetooth, BT remote map, web UI auth, Hub id (the Hub id download fails: section 22) | `exportBackupItem` | 🟡 bundle, activities, devices; its "Export Remotes" fails (section 22) | 7.6 Backup | ☐ |
-| 14.02 | Restore: type (bundle, activities, devices, mqtt, wifi, ethernet, bluetooth, remote-mapping, auth, hub_id), file or pasted text (`hub_id` fails: section 22) | `#backupImportForm` | 🟡 file or text, no type | 7.6 Backup | ☐ |
-| 14.03 | Restore network settings too (off by default), with a warning | `#restoreNetworkCheckbox` | ❌ | 7.6 Backup | ☐ |
+| 14.01 | Download: full bundle, activities, devices, MQTT, Wi-Fi, Ethernet, Bluetooth, BT remote map, web UI auth, Hub id (the Hub id download fails: section 22) | `exportBackupItem` | 🟡 bundle, activities, devices; its "Export Remotes" fails (section 22) | 7.6 Backup | ☑ #PR24 |
+| 14.02 | Restore: type (bundle, activities, devices, mqtt, wifi, ethernet, bluetooth, remote-mapping, auth, hub_id), file or pasted text (`hub_id` fails: section 22) | `#backupImportForm` | 🟡 file or text, no type | 7.6 Backup | ☑ #PR24 |
+| 14.03 | Restore network settings too (off by default), with a warning | `#restoreNetworkCheckbox` | ❌ | 7.6 Backup | ☑ #PR24 |
 
 ## 15. Plugins and marketplace
 
@@ -422,13 +422,13 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☐ |
-| 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☐ |
-| 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☐ |
-| 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins | ☐ |
-| 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☐ |
-| 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☐ |
-| 15.07 | Repositories: add by URL, remove | `renderRepositories` | ✅ | 7.6 Plugins | ☐ |
+| 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #PR24 |
+| 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☑ #PR24 |
+| 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☐ Pair with TV: #PR24; Add device waits for the device wizard (lot 12) |
+| 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins | ☑ #PR24 |
+| 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☑ #PR24 |
+| 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☑ #PR24 |
+| 15.07 | Repositories: add by URL, remove | `renderRepositories` | ✅ | 7.6 Plugins | ☑ #PR24 |
 
 ## 16. System
 
@@ -555,11 +555,12 @@ Found while compiling this list. The new app should not copy them.
 - **Legacy, Hub id backup.** The Hub id button asks for `/export/hub-id` and the restore type
   sends `hub_id`. The Hub knows `hub_id` only inside the full bundle
   (`payload/source/http_api_backup.c`): the download gets a 404 and ends in the "no saved data"
-  toast, the restore gets `400 Import failed`.
+  toast, the restore gets `400 Import failed`. The new app has no Hub id action of its own: the
+  Hub id is downloaded and restored with the full bundle (#PR24).
 - **`frontend/`, backup.** "Export Remotes" (`views/setup/backup.js`) asks for
   `/export/remotes`. The Hub has no such target (`payload/source/http_api_backup.c` knows
   `remote-mapping`, `bt_remote_map`, `remote_slotN_map`, `rf_slot_map`, `ui-remote-layout`) and
-  answers `404 Export target not found`.
+  answers `404 Export target not found`. The new app offers only the targets the Hub has (#PR24).
 
 ## 23. Dead code
 

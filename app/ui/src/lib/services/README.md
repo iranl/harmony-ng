@@ -50,6 +50,13 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
+  the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
+  installs with the browser download fallback, pairing, and the rules the screens show
+  (`marketplaceOffer()`, `pluginState()`).
+- `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
+  Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
+  before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

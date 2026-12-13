@@ -30,7 +30,9 @@ describe('route table', () => {
     expect(adminOnly.sort()).toEqual([
       'activity-editor',
       'remote-settings',
+      'settings-backup',
       'settings-hub',
+      'settings-plugins',
       'settings-section',
       'settings-system',
     ]);
@@ -52,6 +54,8 @@ describe('route table', () => {
       ['/settings/system', 'settings-system', {}],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
+      ['/settings/plugins', 'settings-plugins', {}],
+      ['/settings/backup', 'settings-backup', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
     ] as const;
 
