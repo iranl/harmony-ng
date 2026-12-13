@@ -276,7 +276,42 @@ export interface SleepTimerEvent extends SleepTimerState, HubEventEnvelope {
   type: 'sleep_timer';
 }
 
-/** The pushed messages this client routes (docs/API.md 10.8 to 10.13e). */
+/**
+ * One device's state (docs/API.md 13.5), listed only for a device whose `stateSource` is not
+ * `assumed`. The display fields are null or left out when the source cannot read them.
+ */
+export interface DeviceStateEntry {
+  device: string;
+  source: 'bt_link' | 'probe' | 'ha' | 'plugin' | (string & {});
+  /** False when the source cannot see the device: `power` is then `unknown`. */
+  available: boolean;
+  power: 'on' | 'off' | 'unknown';
+  input: string | null;
+  /** 0 to 1. */
+  volume?: number | null;
+  muted?: boolean | null;
+  playing?: 'playing' | 'paused' | 'idle' | null;
+  app?: string | null;
+  /** 0 to 1: brightness, position or speed. */
+  level?: number | null;
+  /** Hub clock, seconds; null while the clock is not set. */
+  since: number | null;
+  age: number | null;
+}
+
+/** docs/API.md 10.13f: a device that left the list of devices with a state. */
+export interface DeviceStateRemoved {
+  device: string;
+  removed: true;
+}
+
+/** docs/API.md 10.13f. `devices` holds only the entries that changed, each whole. */
+export interface DeviceStateEvent extends HubEventEnvelope {
+  type: 'device_state';
+  devices: Array<DeviceStateEntry | DeviceStateRemoved>;
+}
+
+/** The pushed messages this client routes (docs/API.md 10.8 to 10.13f). */
 export interface HubEventMap {
   activity_state: ActivityStateEvent;
   activity_progress: ActivityProgressEvent;
@@ -289,6 +324,7 @@ export interface HubEventMap {
   mqtt_status: MqttStatusEvent;
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
+  device_state: DeviceStateEvent;
 }
 
 export const HUB_EVENT_NAMES = [
@@ -303,6 +339,7 @@ export const HUB_EVENT_NAMES = [
   'mqtt_status',
   'ir_received',
   'ir_capture',
+  'device_state',
 ] as const;
 
 export type HubEventName = keyof HubEventMap;
@@ -358,6 +395,8 @@ export interface HubSnapshot extends HubEventEnvelope {
   mqtt_status: MqttStatusEvent | null;
   config: { files: Partial<Record<ConfigFileName, number>> };
   sleep_timer?: SleepTimerState | null;
+  /** Every device state entry; left out by a Hub without the `device_state` capability. */
+  device_state?: DeviceStateEntry[];
   seq: number;
   ts: number;
 }

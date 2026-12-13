@@ -4,6 +4,7 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { initTheme } from '../../lib/design/theme.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { errorMessage } from '../../lib/util/errors';
 
   interface GalleryModule {
     readonly default: Component;
@@ -50,7 +51,7 @@
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          loadError = error instanceof Error ? error.message : String(error);
+          loadError = errorMessage(error);
           loaded = true;
         }
       });
