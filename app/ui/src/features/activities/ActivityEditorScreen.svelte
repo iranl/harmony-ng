@@ -207,10 +207,12 @@
     }
   }
 
+  // Past the last step there is none to name: the button saves (and Advanced shows none).
+  const nextStep = $derived<StepId | undefined>(steps[current + 1]);
   const nextLabel = $derived(
-    step === 'review'
-      ? t('activity_editor.save')
-      : t('activity_editor.next', { step: t(STEP_TITLES[steps[current + 1]].label) }),
+    nextStep
+      ? t('activity_editor.next', { step: t(STEP_TITLES[nextStep].label) })
+      : t('activity_editor.save'),
   );
 </script>
 
