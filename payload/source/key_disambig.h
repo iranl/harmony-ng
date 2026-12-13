@@ -21,6 +21,7 @@
 #define KD_MIN_DOUBLE_MS     150
 #define KD_MAX_DOUBLE_MS     800
 #define KD_STALE_MS          2000
+#define KD_STALE_ACTIVE_MS   35000
 
 typedef enum {
     KD_EV_RELEASE = 0,
@@ -283,7 +284,7 @@ static inline int kd_tick(kd_table_t *tbl, uint64_t now_ms, kd_emit_t *out, int 
             }
         } else if (e->state == KD_STATE_SHORT_ACTIVE || e->state == KD_STATE_LONG_ACTIVE ||
                    e->state == KD_STATE_DOUBLE_ACTIVE) {
-            if (now_ms >= e->last_frame_ts_ms && (now_ms - e->last_frame_ts_ms) >= KD_STALE_MS) {
+            if (now_ms >= e->last_frame_ts_ms && (now_ms - e->last_frame_ts_ms) >= KD_STALE_ACTIVE_MS) {
                 kd_push_emit(out, &n_out, max_out, e, kd_stage_for_active(e->state), KD_OUT_RELEASE, now_ms);
                 e->in_use = 0;
                 e->state = KD_STATE_IDLE;
