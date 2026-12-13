@@ -16,7 +16,14 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { ActivityStep, Device } from '../../lib/services/types';
-  import { checkDraft, draftChanged, inputCount, proposeInputs, type ActivityDraft } from './draft';
+  import {
+    checkDraft,
+    draftChanged,
+    draftFromActivity,
+    inputCount,
+    proposeInputs,
+    type ActivityDraft,
+  } from './draft';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
   import NameStep from './editor/NameStep.svelte';
@@ -80,6 +87,12 @@
 
   guardUnsavedChanges(() => changed && !saving);
 
+  /** Edits a copy of `from`, which stays as it was to tell what changed. */
+  function edit(from: ActivityDraft): void {
+    saved = from;
+    draft = structuredClone($state.snapshot(from)) as ActivityDraft;
+  }
+
   async function load(): Promise<void> {
     const address = opening;
     try {
@@ -90,8 +103,7 @@
       failed = false;
       // A copy or a new activity is not on the Hub: a change made there leaves it as it is.
       if (opened && (saved === null || editId !== undefined)) {
-        saved = opened;
-        draft = structuredClone($state.snapshot(opened)) as ActivityDraft;
+        edit(opened);
         if (editId !== undefined) reached = steps.length - 1;
       }
     } catch (error) {
@@ -167,7 +179,8 @@
     saveError = null;
     try {
       const stored = await saveDraft(http, draft);
-      saved = draft;
+      // What the Hub stored is the new starting point, with the id it gave a new activity.
+      edit(draftFromActivity(stored));
       snackbar.show(t('activity_editor.saved', { name: stored.name }));
       router.back('/activities');
     } catch (error) {
@@ -184,7 +197,7 @@
     saveError = null;
     try {
       await deleteActivity(http, draft.id);
-      saved = draft;
+      edit($state.snapshot(draft) as ActivityDraft);
       snackbar.show(t('activities.deleted', { name: draft.name }));
       router.back('/activities');
     } catch (error) {

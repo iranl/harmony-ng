@@ -81,7 +81,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
       ),
     },
   });
-  return { ...hub, back, snackbar, rerender };
+  return { ...hub, back, snackbar, rerender, router };
 }
 
 const next = (name: RegExp | string = /^Next/) =>
@@ -358,5 +358,19 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', deviceIds: ['1'] });
     expect(saves[0].id).toBeUndefined();
+  });
+
+  it('still asks before leaving changes made after a save', async () => {
+    const { router, back } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    await vi.waitFor(() => expect(back).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Name and icon' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' room');
+    await router.navigate('/remote');
+
+    expect(router.leavePending).toBe(true);
   });
 });
