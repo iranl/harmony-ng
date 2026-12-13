@@ -68,6 +68,8 @@ store. Feature-specific logic stays in `src/features/`.
   comes pushed as `rf_status` in `hub.svelte.ts`.
 - `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
   update's phase and the locks it puts on the other actions, the update offer, a pending push.
+- `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
+  for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

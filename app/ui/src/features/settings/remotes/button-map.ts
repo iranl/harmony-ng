@@ -1,4 +1,5 @@
 import { t } from '../../../lib/i18n/index.svelte';
+import { commandOf } from '../../../lib/services/devices';
 import type {
   Activity,
   Device,
@@ -118,7 +119,7 @@ export function startableActivities(activities: readonly Activity[]): Activity[]
 }
 
 export function commandsOf(device: Device | null | undefined): DeviceCommand[] {
-  return (device?.commands ?? []).map((c) => (typeof c === 'string' ? { name: c } : c));
+  return (device?.commands ?? []).map(commandOf);
 }
 
 export const deviceById = (devices: readonly Device[], id: string): Device | null =>

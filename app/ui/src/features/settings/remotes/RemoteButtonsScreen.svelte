@@ -6,13 +6,13 @@
   import type { RouteParams } from '../../../lib/router/match';
   import { appHubHttp } from '../../../lib/services/app-hub';
   import { getButtonMap, isBluetoothSlot, saveButtonMap } from '../../../lib/services/button-maps';
+  import { getInventory } from '../../../lib/services/devices';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getRemoteConfig, pushRemoteConfig } from '../../../lib/services/rf';
   import type {
     ActivitiesResponse,
     Activity,
     Device,
-    Inventory,
     RemoteKeyBinding,
     RemoteSlotConfig,
     RemoteSlotMap,
@@ -115,7 +115,7 @@
   async function load(): Promise<void> {
     try {
       const [inventory, list, map, config] = await Promise.all([
-        http.get<Inventory>('/api/inventory'),
+        getInventory(http),
         http.get<ActivitiesResponse>('/api/activities'),
         getButtonMap(http, slot),
         // Only what a screen remote shows depends on it: a slot without one still has its map.
