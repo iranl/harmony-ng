@@ -88,7 +88,10 @@
   confirmDisabled={!wordTyped || sending}
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void run()}
-  oncancel={close}
+  oncancel={() => {
+    // Sent: the Hub's answer decides what comes next.
+    if (!sending) close();
+  }}
 >
   <TextField
     label={t('revert.word', { word: FACTORY_RESET_WORD })}

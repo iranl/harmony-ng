@@ -429,6 +429,26 @@ describe('RevertSection', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('keeps the question open while the Hub receives the revert', async () => {
+    const http = fakeHub();
+    let accept!: (value: unknown) => void;
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (accept = resolve)));
+    render(RevertSection, { http, available: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Continue' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Type RESET' }), 'RESET');
+    await userEvent.click(screen.getByRole('button', { name: 'Revert now' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alertdialog', { name: 'Type RESET to revert' })).toBeInTheDocument();
+
+    accept({ ok: true });
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Reverting to the stock firmware' }),
+    ).toBeInTheDocument();
+  });
+
   it('shows the progress only once the Hub accepted, and announces a lost answer', async () => {
     const http = fakeHub();
     let fail!: (error: unknown) => void;
