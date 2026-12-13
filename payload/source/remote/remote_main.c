@@ -527,7 +527,7 @@ int main(int argc, char **argv) {
      * thread. remote_ui must be the sole process accessing RFSPI_DEV; supervisor
      * scripts must killall -9 any previous instances prior to starting this process.
      */
-    g_rf_fd = open(RFSPI_DEV, O_RDWR | O_CLOEXEC);
+    g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
@@ -586,7 +586,6 @@ int main(int argc, char **argv) {
             usleep(50000);
         }
     } else {
-        perror("[-] Failed to open " RFSPI_DEV);
         load_rf_config();
         if (!g_has_hub_config) {
             load_activities();
@@ -678,14 +677,7 @@ int main(int argc, char **argv) {
         }
 
 
-        static uint64_t last_info_query_ms = 0;
-        if (g_current_view == VIEW_PAIRING && g_rf_fd >= 0 &&
-            !g_remote_own_addr[0] && !g_remote_own_addr[1] && !g_remote_own_addr[2] && !g_remote_own_addr[3] &&
-            (now_ms - last_info_query_ms >= 2000)) {
-            rf_query_device_info();
-            last_info_query_ms = now_ms;
-        }
-
+        if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
         pair_combo_check(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {

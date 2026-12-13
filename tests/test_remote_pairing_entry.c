@@ -1,7 +1,9 @@
 /* Pairing entry fixes (issue #432): device info query on VIEW_PAIRING entry,
  * error notice when /dev/rfspi is unavailable, and Exit + Menu hold combo when unpaired. */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -38,6 +40,13 @@ static int drain_info_queries(int rfd, int *saw_own, int *saw_hub) {
     return total;
 }
 
+static void *late_device(void *path) {
+    usleep(250000);
+    int fd = open((const char *)path, O_RDWR | O_CREAT, 0600);
+    if (fd >= 0) close(fd);
+    return NULL;
+}
+
 int main(void) {
     /* 1. rf_start_pairing() with g_rf_fd < 0 sets a visible notice instead of failing silently */
     g_rf_fd = -1;
@@ -46,6 +55,19 @@ int main(void) {
     rf_start_pairing();
     CHECK(g_pairing_state == 0, "rf_start_pairing with g_rf_fd < 0 does not enter pairing state");
     CHECK(g_notice_msg[0] != '\0', "rf_start_pairing with g_rf_fd < 0 sets a notice");
+
+    /* The radio's device: a late one is opened, one that never comes says why */
+    char dev[64];
+    snprintf(dev, sizeof(dev), "/tmp/test_pairing_entry_%d", (int)getpid());
+    unlink(dev);
+    CHECK(rf_open_device(dev, 2) == -1 && g_rf_open_errno == ENOENT, "a missing radio device gives its error");
+    pthread_t late;
+    if (pthread_create(&late, NULL, late_device, dev) != 0) return 1;
+    int fd = rf_open_device(dev, 30);
+    pthread_join(late, NULL);
+    CHECK(fd >= 0 && g_rf_open_errno == 0, "a radio device that comes late is opened");
+    if (fd >= 0) close(fd);
+    unlink(dev);
 
     /* 2. ui_open_pairing_screen() queries both pipe 0x03 (own addr) and pipe 0x20 (paired hub) */
     int p[2];
@@ -57,6 +79,18 @@ int main(void) {
     drain_info_queries(p[0], &saw_own, &saw_hub);
     CHECK(g_current_view == VIEW_PAIRING, "ui_open_pairing_screen switches to VIEW_PAIRING");
     CHECK(saw_own == 1 && saw_hub == 1, "ui_open_pairing_screen queries own RF addr and paired hub");
+
+    /* The retry while the own address is not known: not right after the query above, then every 2 s */
+    uint64_t now = get_monotonic_ms();
+    rf_retry_device_info(now);
+    CHECK(drain_info_queries(p[0], &saw_own, &saw_hub) == 0, "opening the screen does not query twice");
+    rf_retry_device_info(now + 2100);
+    drain_info_queries(p[0], &saw_own, &saw_hub);
+    CHECK(saw_own == 1 && saw_hub == 1, "the query is sent again after 2 s");
+    g_remote_own_addr[0] = 0x12;
+    rf_retry_device_info(now + 9000);
+    CHECK(drain_info_queries(p[0], &saw_own, &saw_hub) == 0, "no query once the address is known");
+    g_remote_own_addr[0] = 0;
 
     /* 3. Exit (174) + Menu (127) hold when unpaired enters pairing mode after PAIR_COMBO_HOLD_MS */
     g_running = true;

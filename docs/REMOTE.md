@@ -433,6 +433,8 @@ settings does not restore the schedule. No RF protocol change or new assets are 
 ### 5. `SYSTEM`
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
   - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair.
+  - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
+  - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **`Reboot Remote`**: Clean reboot confirmation -> flushes flash buffers and executes `reboot -f`.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.

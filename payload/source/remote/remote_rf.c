@@ -141,8 +141,32 @@ static void *rf_pairing_worker(void *arg) {
     return NULL;
 }
 
+int rf_open_device(const char *path, int tries) {
+    for (int i = 0; i < tries; i++) {
+        if (i) usleep(100000);
+        int fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0) {
+            g_rf_open_errno = 0;
+            if (i) printf("[+] %s opened after %d tries\n", path, i + 1);
+            return fd;
+        }
+        g_rf_open_errno = errno;
+    }
+    printf("[-] Failed to open %s in %d tries: %s (errno %d)\n", path, tries, strerror(g_rf_open_errno), g_rf_open_errno);
+    return -1;
+}
+
+static uint64_t s_info_query_ms; /* the last rf_query_device_info() */
+
+void rf_retry_device_info(uint64_t now_ms) {
+    if (g_rf_fd < 0 || now_ms - s_info_query_ms < 2000) return;
+    if (g_remote_own_addr[0] || g_remote_own_addr[1] || g_remote_own_addr[2] || g_remote_own_addr[3]) return;
+    rf_query_device_info();
+}
+
 void rf_query_device_info(void) {
     if (g_rf_fd < 0) return;
+    s_info_query_ms = get_monotonic_ms();
     uint8_t q_own[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
     pthread_mutex_lock(&g_rf_write_mutex);
     if (write(g_rf_fd, q_own, sizeof(q_own)) < 0) {}
