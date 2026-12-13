@@ -43,6 +43,15 @@ static inline int cmd_class_name_is_fire_once_default(const char *name) {
     return 0;
 }
 
+static inline int cmd_class_contains_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return 0;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        if (strncasecmp(p, needle, nlen) == 0) return 1;
+    }
+    return 0;
+}
+
 static inline int cmd_class_dev_is_mqtt(const cJSON *dev) {
     if (!dev) return 0;
     const cJSON *j_men = cJSON_GetObjectItemCaseSensitive(dev, "mqttEnabled");
@@ -52,9 +61,9 @@ static inline int cmd_class_dev_is_mqtt(const cJSON *dev) {
         if (cJSON_IsString(j_men) && (strcmp(j_men->valuestring, "1") == 0 || strcasecmp(j_men->valuestring, "true") == 0)) return 1;
     }
     const cJSON *jt = cJSON_GetObjectItemCaseSensitive(dev, "type");
-    if (cJSON_IsString(jt) && jt->valuestring && strcasestr(jt->valuestring, "mqtt")) return 1;
+    if (cJSON_IsString(jt) && jt->valuestring && cmd_class_contains_ci(jt->valuestring, "mqtt")) return 1;
     const cJSON *jm = cJSON_GetObjectItemCaseSensitive(dev, "manufacturer");
-    if (cJSON_IsString(jm) && jm->valuestring && strcasestr(jm->valuestring, "mqtt")) return 1;
+    if (cJSON_IsString(jm) && jm->valuestring && cmd_class_contains_ci(jm->valuestring, "mqtt")) return 1;
     const cJSON *jtop = cJSON_GetObjectItemCaseSensitive(dev, "mqttTopic");
     if (cJSON_IsString(jtop) && jtop->valuestring && jtop->valuestring[0]) return 1;
     return 0;
