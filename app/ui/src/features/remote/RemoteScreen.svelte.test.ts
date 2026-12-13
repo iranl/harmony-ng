@@ -28,12 +28,15 @@ function setup({
   admin?: boolean;
   noHub?: boolean;
   activities?: typeof activitiesFixture.activities;
-  devices?: typeof inventoryFixture.devices;
+  /** The devices the inventory read answers with, or a promise to hold that answer back. */
+  devices?: typeof inventoryFixture.devices | Promise<typeof inventoryFixture.devices>;
 } = {}) {
   const harness = activityHarness({ state, connected });
   stops.push(harness.stop);
   harness.http.get.mockImplementation(async (path: string) =>
-    structuredClone(path === '/api/inventory' ? { devices } : { ...activitiesFixture, activities }),
+    structuredClone(
+      path === '/api/inventory' ? { devices: await devices } : { ...activitiesFixture, activities },
+    ),
   );
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
   render(RemoteScreen, { control: harness.control, inventory, admin, noHub });
@@ -146,6 +149,19 @@ describe('RemoteScreen', () => {
       '#/devices',
     );
     expect(screen.queryByText('No activities yet.')).toBeNull();
+  });
+
+  it('waits for the devices before it says which step an empty Hub needs first', async () => {
+    let devicesRead!: () => void;
+    setup({
+      activities: [],
+      devices: new Promise((resolve) => (devicesRead = () => resolve([]))),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
+    expect(screen.queryByText('No activities yet.')).toBeNull();
+    devicesRead();
+    expect(await screen.findByText('This Hub has no devices yet.')).toBeInTheDocument();
   });
 
   it('has no Add for the user role on an empty Hub', async () => {

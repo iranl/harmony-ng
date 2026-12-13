@@ -25,7 +25,7 @@
 
   interface Props {
     control?: ActivityControl;
-    inventory?: Pick<InventoryStore, 'devices' | 'device' | 'follow'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow'>;
     /** Creating an activity is for admins (docs/API.md 11.5). */
     admin?: boolean;
     /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
@@ -96,7 +96,10 @@
     />
     {@render failure()}
     <!-- An empty Hub offers one step at a time: a device, then an activity (UI_DESIGN.md 7.7). -->
-    {#if control.activities.length === 0 && inventory.devices?.length === 0}
+    {#if control.activities.length === 0 && inventory.devices === null && inventory.error === null}
+      <!-- Which step comes first is not known until the devices are read. -->
+      <p class="note" role="status">{t('app.loading')}</p>
+    {:else if control.activities.length === 0 && inventory.devices?.length === 0}
       <EmptyState message={t('remote.no_devices')} action={admin ? addDevice : undefined} />
     {:else if control.activities.length === 0}
       <EmptyState message={t('remote.no_activities')} action={admin ? createActivity : undefined} />
