@@ -324,7 +324,8 @@ const nl: Catalog = {
     title: 'Originele firmware',
     row: 'Terug naar de originele firmware',
     row_hint: 'Verwijdert de Harmony-NG-installatie en herstart met de firmware van Logitech.',
-    unavailable: 'Niet op het Linux 6.18-systeem: ga terug met tools/rollback_kernel6.py via SSH.',
+    unavailable:
+      'Niet beschikbaar op het Linux 6.18-systeem: ga terug met tools/rollback_kernel6.py via SSH.',
     start: 'Terugzetten',
     warn_title: 'Terug naar de originele firmware?',
     warn_message:

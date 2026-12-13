@@ -330,7 +330,7 @@ const de: Catalog = {
     row: 'Zur Originalfirmware zurückkehren',
     row_hint: 'Löscht die Harmony-NG-Einrichtung und startet mit der Logitech-Firmware neu.',
     unavailable:
-      'Nicht auf dem Linux-6.18-System: Kehren Sie per SSH mit tools/rollback_kernel6.py zurück.',
+      'Auf dem Linux-6.18-System nicht verfügbar: Kehren Sie per SSH mit tools/rollback_kernel6.py zurück.',
     start: 'Zurückkehren',
     warn_title: 'Zur Originalfirmware zurückkehren?',
     warn_message:

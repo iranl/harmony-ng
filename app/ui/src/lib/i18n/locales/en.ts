@@ -330,7 +330,8 @@ const en = {
     title: 'Stock firmware',
     row: 'Revert to the stock firmware',
     row_hint: 'Deletes the Harmony-NG setup and restarts on Logitech’s firmware.',
-    unavailable: 'Not on the Linux 6.18 system: go back with tools/rollback_kernel6.py over SSH.',
+    unavailable:
+      'Not available on the Linux 6.18 system: go back with tools/rollback_kernel6.py over SSH.',
     start: 'Revert',
     warn_title: 'Revert to the stock firmware?',
     warn_message:

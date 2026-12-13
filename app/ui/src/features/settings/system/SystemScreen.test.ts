@@ -294,7 +294,7 @@ describe('RevertSection', () => {
     expect(screen.getByRole('button', { name: 'Revert' })).toBeDisabled();
     expect(
       screen.getByText(
-        'Not on the Linux 6.18 system: go back with tools/rollback_kernel6.py over SSH.',
+        'Not available on the Linux 6.18 system: go back with tools/rollback_kernel6.py over SSH.',
       ),
     ).toBeInTheDocument();
   });

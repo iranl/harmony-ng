@@ -323,7 +323,7 @@ const it: Catalog = {
     row: 'Torna al firmware originale',
     row_hint: 'Elimina la configurazione Harmony-NG e riavvia con il firmware Logitech.',
     unavailable:
-      'Non possibile sul sistema Linux 6.18: torna indietro con tools/rollback_kernel6.py via SSH.',
+      'Non disponibile sul sistema Linux 6.18: torna indietro con tools/rollback_kernel6.py via SSH.',
     start: 'Torna indietro',
     warn_title: 'Tornare al firmware originale?',
     warn_message:
