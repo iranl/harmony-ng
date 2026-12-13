@@ -300,7 +300,10 @@ export class ActivityControl {
           : null;
       return;
     }
-    if (this.stepsClosed || progress.activityId !== this.stepsTarget) {
+    // A first step after later ones starts again: a transition to the same target that was
+    // cancelled or lost its last frame is over.
+    const restarted = progress.currentStep === 1 && this.steps.some((known) => known.step > 1);
+    if (this.stepsClosed || progress.activityId !== this.stepsTarget || restarted) {
       // A new transition: the previous one's steps and failure are over.
       this.steps = [];
       this.failure = null;

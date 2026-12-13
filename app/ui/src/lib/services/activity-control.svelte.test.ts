@@ -248,6 +248,15 @@ describe('ActivityControl', () => {
       expect(control.steps).toHaveLength(1);
     });
 
+    it('starts the steps again when a transition to the same target restarts', () => {
+      const { control, push } = setup({ state: activityState('-1', 1) });
+      push({ activityProgress: stepFrame('1001', 1, 3, 'TV PowerOn') });
+      push({ activityProgress: stepFrame('1001', 2, 3, 'Amp PowerOn') });
+      push({ activityProgress: stepFrame('1001', 1, 3, 'TV PowerOn') });
+
+      expect(control.steps.map((step) => step.step)).toEqual([1]);
+    });
+
     it('points a failed power off at the activity that was turned off', () => {
       const { control, push } = setup({ state: activityState('1002', 3) });
       push({ activityProgress: stepFrame('-1', 1, 1, 'Amp PowerOff', -5) });
