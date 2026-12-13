@@ -7,7 +7,11 @@ import { t } from '../../lib/i18n/index.svelte';
 import { appHubHttp } from '../../lib/services/app-hub';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { appStorage, type KeyValueStorage } from '../../lib/services/storage';
-import type { HubUpdateStatus, UpdateCheckResult } from '../../lib/services/types';
+import type {
+  HubUpdateStatus,
+  UpdateCheckResult,
+  UpdateStateEvent,
+} from '../../lib/services/types';
 import {
   applyUpdate,
   checkForUpdate,
@@ -39,6 +43,10 @@ interface Follow {
   idleSince: number | null;
   /** The last {@link HubUpdate.tick}: the time since then is held while the sign-in waits. */
   tickedAt: number;
+  /** The id of the run (docs/API.md 2.1 `update_run`); null from a Hub that gives none. */
+  run: string | null;
+  /** The same version installed again after an unfinished system write. */
+  repair: boolean;
 }
 
 /** The Hub's own refusal (docs/API.md 2.3) as the user's words, else its message. */
@@ -141,8 +149,10 @@ export class HubUpdate {
     this.pendingInstall = null;
     if (!pending) return;
     const from = plainVersion(this.status?.current_version);
+    const repair = this.offer?.kind === 'repair';
+    let run: string | null = null;
     try {
-      await applyUpdate(this.http, pending.token);
+      run = (await applyUpdate(this.http, pending.token)).update_run ?? null;
     } catch (error) {
       // Started elsewhere meanwhile (another tab): follow that one.
       if (!isBusy(error)) {
@@ -150,7 +160,7 @@ export class HubUpdate {
         return;
       }
     }
-    this.startFollow(from);
+    this.startFollow(from, run, repair);
   }
 
   /** Hides the offer the banner shows until a newer version comes. */
@@ -159,6 +169,24 @@ export class HubUpdate {
     if (!offer || !isDismissible(offer)) return;
     this.dismissed = offer.version;
     this.storage.set(DISMISSED_KEY, offer.version);
+  }
+
+  /**
+   * A pushed update state (docs/API.md 10.13d), which can show a `restarting` too short for the
+   * reads. It carries no versions: an idle one waits for the read that follows it.
+   */
+  pushed(event: UpdateStateEvent): void {
+    if (event.update_state === 'idle') return;
+    const { updating, update_state, update_run, update_target, update_error } = event;
+    this.status = {
+      ...this.status,
+      updating,
+      update_state,
+      update_run,
+      update_target,
+      update_error,
+    };
+    this.advance(this.status);
   }
 
   /** The Hub went out of reach during the follow: its services restart. */
@@ -195,9 +223,17 @@ export class HubUpdate {
     }
   }
 
-  private startFollow(from: string): Follow {
+  private startFollow(from: string, run: string | null = null, repair = false): Follow {
     const now = this.now();
-    this.follow = { from, startedAt: now, restartedAt: null, idleSince: null, tickedAt: now };
+    this.follow = {
+      from,
+      startedAt: now,
+      restartedAt: null,
+      idleSince: null,
+      tickedAt: now,
+      run,
+      repair,
+    };
     this.following = true;
     this.restarted = false;
     this.step = '';
@@ -209,8 +245,10 @@ export class HubUpdate {
     if (!follow) {
       // Started elsewhere or before the page loaded: this answer already says how far it is.
       if (!status.updating) return;
-      follow = this.startFollow(plainVersion(status.current_version));
+      follow = this.startFollow(plainVersion(status.current_version), status.update_run ?? null);
     }
+    // A Hub that answered the apply without an id may still name the run in its state.
+    if (follow.run === null && status.updating && status.update_run) follow.run = status.update_run;
     // A Hub from before `update_state` only says whether it updates.
     const state = status.update_state ?? (status.updating ? 'running' : 'idle');
     const current = plainVersion(status.current_version);
@@ -229,20 +267,33 @@ export class HubUpdate {
       case 'failed':
         this.finish(t('update.failed', { error: status.update_error ?? '' }));
         return;
-      default:
+      default: {
+        // The new daemon removes the record of the run before it answers: idle without it means
+        // the services restarted, however short the restart was.
+        const restarted =
+          this.restarted || (follow.run !== null && status.update_run !== follow.run);
         // Another version than before (the way back from a development build is a lower one).
         // Without the version from before, only a restart tells that the update ended.
-        if (current && current !== follow.from && (follow.from || this.restarted)) {
-          this.finish(t('update.done', { version: current }), {
-            label: t('update.reload'),
-            onclick: () => window.location.reload(),
-          });
-        } else if (this.restarted) {
+        if (current && current !== follow.from && (follow.from || restarted)) {
+          this.finishDone(current);
+        } else if (restarted && follow.repair) {
+          // A repair installs the same version: whether the system is written now tells.
+          if (status.kernel_incomplete) this.finish(t('update.repair_failed'));
+          else this.finishDone(current);
+        } else if (restarted) {
           this.finish(t('update.unchanged', { version: current }));
         } else {
           follow.idleSince ??= this.now();
         }
+      }
     }
+  }
+
+  private finishDone(version: string): void {
+    this.finish(t('update.done', { version }), {
+      label: t('update.reload'),
+      onclick: () => window.location.reload(),
+    });
   }
 
   private finish(message: string, action?: { label: string; onclick: () => void }): void {

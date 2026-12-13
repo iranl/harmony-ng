@@ -224,6 +224,7 @@ const nl: Catalog = {
     done: 'De Hub draait versie {version}.',
     reload: 'De app opnieuw laden',
     unchanged: 'De update is klaar, maar de Hub draait nog versie {version}.',
+    repair_failed: 'Het systeem is nog steeds niet geschreven: installeer de update opnieuw.',
     failed: 'De update is mislukt: {error}',
     timed_out: 'De Hub heeft de update niet afgerond: controleer hem en herstart hem zo nodig.',
     no_restart: 'De Hub is niet aan de update begonnen.',

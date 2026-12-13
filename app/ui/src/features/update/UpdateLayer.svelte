@@ -33,8 +33,15 @@
     if (hub.connection === 'connected') untrack(() => void update.read());
   });
 
+  // A pushed `restarting` can be over before the next read.
   $effect(() => {
-    if (update.following && hub.connection === 'unreachable')
+    const event = hub.updateState;
+    if (event) untrack(() => update.pushed(event));
+  });
+
+  // A short services restart only reconnects; a long one leaves the Hub out of reach.
+  $effect(() => {
+    if (update.following && (hub.connection === 'connecting' || hub.connection === 'unreachable'))
       untrack(() => update.connectionLost());
   });
 

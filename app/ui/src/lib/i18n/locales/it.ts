@@ -223,6 +223,7 @@ const it: Catalog = {
     done: 'L’Hub funziona con la versione {version}.',
     reload: 'Ricarica l’app',
     unchanged: 'L’aggiornamento è finito, ma l’Hub funziona ancora con la versione {version}.',
+    repair_failed: 'Il sistema non è ancora scritto: installa di nuovo l’aggiornamento.',
     failed: 'L’aggiornamento non è riuscito: {error}',
     timed_out: 'L’Hub non ha completato l’aggiornamento: controllalo e riavvialo se serve.',
     no_restart: 'L’Hub non ha avviato l’aggiornamento.',

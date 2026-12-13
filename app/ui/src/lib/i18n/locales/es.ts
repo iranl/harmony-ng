@@ -224,6 +224,7 @@ const es: Catalog = {
     done: 'El Hub funciona con la versión {version}.',
     reload: 'Recargar la aplicación',
     unchanged: 'La actualización terminó, pero el Hub sigue con la versión {version}.',
+    repair_failed: 'El sistema sigue sin escribirse: instala la actualización de nuevo.',
     failed: 'La actualización falló: {error}',
     timed_out: 'El Hub no ha terminado la actualización: compruébalo y reinícialo si hace falta.',
     no_restart: 'El Hub no inició la actualización.',

@@ -228,6 +228,8 @@ const de: Catalog = {
     done: 'Der Hub läuft mit Version {version}.',
     reload: 'App neu laden',
     unchanged: 'Das Update ist beendet, aber der Hub läuft weiter mit Version {version}.',
+    repair_failed:
+      'Das System ist immer noch nicht geschrieben: Installieren Sie das Update erneut.',
     failed: 'Das Update ist fehlgeschlagen: {error}',
     timed_out:
       'Der Hub hat das Update nicht abgeschlossen: Prüfen Sie ihn und starten Sie ihn bei Bedarf neu.',
