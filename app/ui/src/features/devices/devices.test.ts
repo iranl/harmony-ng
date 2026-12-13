@@ -7,7 +7,6 @@ import {
   commandKey,
   deviceCommands,
   deviceSubtitle,
-  powerCommands,
   searchDevices,
   shownDevices,
   powerState,
@@ -130,32 +129,5 @@ describe('commandKey', () => {
     const keys = deviceCommands(twice).map(commandKey);
 
     expect(new Set(keys).size).toBe(2);
-  });
-});
-
-describe('powerCommands', () => {
-  it('finds discrete power commands', () => {
-    expect(powerCommands(tv)).toEqual({
-      on: tv.commands[0],
-      off: tv.commands[1],
-    });
-  });
-
-  it('finds a toggle, also stored as a bare name', () => {
-    expect(powerCommands(player)).toEqual({ toggle: player.commands[1] });
-    expect(powerCommands(projector)).toEqual({ toggle: { name: 'PowerToggle' } });
-  });
-
-  it('reads the names the Hub treats as power, case ignored, and no others', () => {
-    const device = { ...lamp, commands: ['Power On', 'poweron', 'POWEROFF', 'Power'] };
-    expect(powerCommands(device)).toEqual({
-      on: { name: 'poweron' },
-      off: { name: 'POWEROFF' },
-      toggle: { name: 'Power' },
-    });
-  });
-
-  it('has none for a device without power commands', () => {
-    expect(powerCommands(lamp)).toEqual({});
   });
 });

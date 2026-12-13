@@ -4,9 +4,7 @@ import {
   combinedTransport,
   commandOf,
   deviceTransports,
-  POWER_NAMES,
   type DeviceTransport,
-  type PowerAction,
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
@@ -203,17 +201,4 @@ export function searchDevices(
             deviceCommands(device).filter(({ command }) => matches(command.name)),
           ),
   };
-}
-
-/**
- * The power actions a device has: its discrete PowerOn and PowerOff, and its toggle.
- */
-export function powerCommands(device: Device): Partial<Record<PowerAction, DeviceCommand>> {
-  const commands = deviceCommands(device);
-  const found: Partial<Record<PowerAction, DeviceCommand>> = {};
-  for (const [action, names] of Object.entries(POWER_NAMES) as [PowerAction, string[]][]) {
-    const match = commands.find(({ command }) => names.includes(command.name.toLowerCase()));
-    if (match) found[action] = match.command;
-  }
-  return found;
 }

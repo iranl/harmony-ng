@@ -32,6 +32,17 @@ export function commandOf(command: DeviceCommand | string): DeviceCommand {
   return typeof command === 'string' ? { name: command } : command;
 }
 
+/** The power actions a device has: its discrete PowerOn and PowerOff, and its toggle. */
+export function powerCommands(device: Device): Partial<Record<PowerAction, DeviceCommand>> {
+  const commands = device.commands.map(commandOf);
+  const found: Partial<Record<PowerAction, DeviceCommand>> = {};
+  for (const [action, names] of Object.entries(POWER_NAMES) as [PowerAction, string[]][]) {
+    const command = commands.find(({ name }) => names.includes(name.toLowerCase()));
+    if (command) found[action] = command;
+  }
+  return found;
+}
+
 /**
  * What picks one command among same-named ones of a device (docs/API.md 3.5, 3.10): its stable
  * id, its transport and its plugin, each when it has one.
