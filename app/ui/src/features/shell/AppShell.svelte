@@ -8,6 +8,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import NavRail from '../../lib/components/NavRail.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
+  import Snackbar from '../../lib/components/Snackbar.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -41,6 +42,12 @@
   const windowSize = createWindowSize();
   let shellElement = $state<HTMLElement | null>(null);
   let frameElement = $state<HTMLElement | null>(null);
+  // The main column is the shell minus the rail or the bottom bar: the difference keeps the
+  // snackbar off them, whatever size the user's text size gives them.
+  let shellWidth = $state(0);
+  let shellHeight = $state(0);
+  let mainWidth = $state(0);
+  let mainHeight = $state(0);
   let handledNavigation = 0;
   let firstLoad = true;
 
@@ -166,6 +173,8 @@
   class:shell--expanded={expanded}
   class:shell--stacked={!expanded}
   bind:this={shellElement}
+  bind:offsetWidth={shellWidth}
+  bind:offsetHeight={shellHeight}
 >
   {#if expanded}
     <NavRail
@@ -176,7 +185,7 @@
     />
   {/if}
 
-  <div class="shell__main">
+  <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
     {#if subPage && router.route}
       <TopBar
         title={t(router.route.titleKey)}
@@ -211,6 +220,12 @@
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
+
+<Snackbar
+  dismissLabel={t('actions.close')}
+  --snackbar-inset-left="{shellWidth - mainWidth}px"
+  --snackbar-inset-bottom="{shellHeight - mainHeight}px"
+/>
 
 {#snippet screen()}
   {#if signInNeeded}

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
@@ -119,6 +120,20 @@ function setScroll(y: number): void {
   Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
 }
 
+/** jsdom lays nothing out: gives the elements of these classes a size. */
+function stubLayout(sizes: Record<string, [width: number, height: number]>): void {
+  for (const [property, axis] of [
+    ['offsetWidth', 0],
+    ['offsetHeight', 1],
+  ] as const) {
+    vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return sizes[this.classList[0] ?? '']?.[axis] ?? 0;
+    });
+  }
+}
+
 let viewport: FakeViewport;
 
 beforeEach(() => {
@@ -129,6 +144,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  appSnackbar().clear();
   vi.restoreAllMocks();
   await setLocale('en');
 });
@@ -520,5 +536,31 @@ describe('AppShell', () => {
     renderShell();
 
     expect(await screen.findByRole('heading', { name: 'Component gallery' })).toBeTruthy();
+  });
+
+  it('shows the app snackbars in a polite live region until they are dismissed', async () => {
+    renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    appSnackbar().show('Saved.');
+
+    const message = await screen.findByText('Saved.');
+    expect(message).toHaveAttribute('aria-live', 'polite');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+
+  it.each<[string, number, [number, number], string, string]>([
+    ['bottom bar', 360, [360, 720], '0px', '80px'],
+    ['rail', 1024, [936, 800], '88px', '0px'],
+  ])('keeps the snackbar off the %s', async (_bar, width, main, left, bottom) => {
+    setWidth(width);
+    stubLayout({ shell: [width, 800], shell__main: main });
+    const { container } = renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    const host = container.querySelector<HTMLElement>('.snackbar')?.parentElement;
+    expect(host?.style.getPropertyValue('--snackbar-inset-left')).toBe(left);
+    expect(host?.style.getPropertyValue('--snackbar-inset-bottom')).toBe(bottom);
   });
 });

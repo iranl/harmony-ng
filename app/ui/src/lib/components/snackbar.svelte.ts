@@ -109,4 +109,10 @@ export class SnackbarService {
   }
 }
 
-export const snackbar = new SnackbarService();
+let instance: SnackbarService | null = null;
+
+/** The app's snackbar queue, shown by the app shell's snackbar host. Created on first call. */
+export function appSnackbar(): SnackbarService {
+  instance ??= new SnackbarService();
+  return instance;
+}

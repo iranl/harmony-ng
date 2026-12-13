@@ -3,6 +3,7 @@ import {
   SNACKBAR_ACTION_DURATION,
   SNACKBAR_INFO_DURATION,
   SnackbarService,
+  appSnackbar,
 } from './snackbar.svelte.js';
 
 beforeEach(() => {
@@ -138,5 +139,12 @@ describe('SnackbarService', () => {
     vi.advanceTimersByTime(SNACKBAR_ACTION_DURATION);
 
     expect(service.current).toBeNull();
+  });
+});
+
+describe('appSnackbar', () => {
+  it('returns the same queue on every call', () => {
+    expect(appSnackbar()).toBeInstanceOf(SnackbarService);
+    expect(appSnackbar()).toBe(appSnackbar());
   });
 });
