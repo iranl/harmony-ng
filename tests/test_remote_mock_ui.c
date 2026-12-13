@@ -1041,17 +1041,18 @@ int main(void) {
         /* Contrasting category glyphs preserve alpha, coloured art and cache reuse. */
         static const unsigned char tint_white[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,14,73,68,65,84,120,156,99,248,15,4,12,64,0,0,25,239,3,253,108,200,148,8,0,0,0,0,73,69,78,68,174,66,96,130};
         static const unsigned char tint_red[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,15,73,68,65,84,120,156,99,248,207,192,0,68,12,12,0,12,252,1,255,92,253,20,149,0,0,0,0,73,69,78,68,174,66,96,130};
-        const unsigned char *tint_data[] = {tint_white, tint_red};
-        size_t tint_sizes[] = {sizeof(tint_white), sizeof(tint_red)};
-        for (int n = 0; n < 2; n++) {
+        static const unsigned char tint_edge[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,18,73,68,65,84,120,156,99,248,244,229,199,255,39,159,126,218,0,0,33,164,6,233,6,56,176,217,0,0,0,0,73,69,78,68,174,66,96,130};
+        const unsigned char *tint_data[] = {tint_white, tint_red, tint_edge};
+        size_t tint_sizes[] = {sizeof(tint_white), sizeof(tint_red), sizeof(tint_edge)};
+        for (int n = 0; n < 3; n++) {
             char path[80]; snprintf(path, sizeof(path), "/data/assets/custom/tint-%d.png", n);
             FILE *f = fopen(path, "wb"); assert(f);
             assert(fwrite(tint_data[n], 1, tint_sizes[n], f) == tint_sizes[n]); fclose(f);
             fb_clip_reset(); fb_fill_rect(0, 0, 2, 1, 0x1234);
             int decodes, scales; fb_png_work_take(&decodes, &scales);
             assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
-            assert(g_backbuffer[0] == (n == 0 ? 0x18e3 : 0xf800));
-            assert(g_backbuffer[1] == 0x1234);
+            assert(g_backbuffer[0] == (n == 1 ? 0xf800 : 0x18e3));
+            assert(g_backbuffer[1] == (n == 2 ? 0x11cf : 0x1234));
             fb_png_work_take(&decodes, &scales); assert(decodes == 1 && scales == 1);
             assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
             fb_png_work_take(&decodes, &scales); assert(decodes == 0 && scales == 0);
