@@ -69,6 +69,11 @@
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
   // (docs/UI_DESIGN.md 10.3), also when it comes by the page's address.
   const adminOnlyRefused = $derived(router.route?.adminOnly === true && session.role === 'user');
+  // Until the account is read, the role is not known: an admin page waits rather than make calls
+  // the Hub may refuse. The shell reads the account again once the Hub connects.
+  const adminOnlyWaiting = $derived(
+    router.route?.adminOnly === true && session.status === 'unknown',
+  );
   const lockPaths = phosphorPaths(lockIcon);
 
   const expanded = $derived(windowSize.current === 'expanded');
@@ -196,18 +201,16 @@
   {#if signInNeeded}
     <SignInCard {session} />
   {:else if adminOnlyRefused}
+    <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
     <EmptyState message={t('access.admin_only_page')}>
       {#snippet icon()}<Icon paths={lockPaths} />{/snippet}
-      {#snippet action()}
-        <Button variant="tonal" onclick={() => router.back(backTarget)}>{t('actions.back')}</Button>
-      {/snippet}
     </EmptyState>
   {:else if router.status === 'error'}
     <div class="shell__state">
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
     </div>
-  {:else if router.component}
+  {:else if router.component && !adminOnlyWaiting}
     {@const Screen = router.component}
     <Screen params={router.params} />
   {:else}

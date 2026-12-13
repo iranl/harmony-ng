@@ -302,7 +302,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Snackbar | inverse surface at the bottom; 4 s for information, 8 s with an action for errors |
 | Banner | full-width strip under the top bar for a standing condition: dry run on, Hub unreachable, update ready |
 | Progress | thin indeterminate bar under the top bar for saves; a stepped meter for runs with known length (update, Send all, RF update) |
-| Empty state | icon, one sentence, one button |
+| Empty state | icon, one sentence, one button (none on a sub-page when Back in the top bar is the way out) |
 | Remote keys | key, icon key, captioned key, D-pad ring and OK, rocker, colour key, number key |
 | Step list | rows with device, command and a state glyph, used by start, stop, repair and the dry run |
 | Command picker | sheet with device chips on top, a search field, the command list with a check on the current one; closes on pick |

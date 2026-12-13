@@ -30,6 +30,12 @@ describe('route table', () => {
     expect(adminOnly.sort()).toEqual(['activity-editor', 'remote-settings', 'settings-section']);
   });
 
+  it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
+    for (const route of routes.filter((candidate) => candidate.adminOnly)) {
+      expect(route.subPage, route.name).toBe(true);
+    }
+  });
+
   it('resolves deep routes and their parameters', () => {
     const cases = [
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],

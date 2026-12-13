@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
@@ -382,9 +383,38 @@ describe('AppShell', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
     expect(screen.queryByText('This screen is not available yet.')).toBeNull();
 
-    await userEvent.click(within(note).getByRole('button', { name: 'Back' }));
+    expect(within(note).queryByRole('button')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(await screen.findByRole('list', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('waits for the role before it opens an admin page', async () => {
+    let answer: (me: unknown) => void = () => {};
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn(),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      post: vi.fn(),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    const started = session.start();
+    setHash('#/settings/network');
+    renderShell(createHub('connected'), session);
+    // The page's screen is loaded, so only the unknown role keeps it from mounting.
+    await import('../settings/SettingsSectionScreen.svelte');
+    await tick();
+
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+
+    answer({ ok: true, auth_enabled: true, authenticated: true, username: 'bob', role: 'user' });
+    await started;
+
+    expect(await screen.findByText(adminOnlyText)).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+    expect(http.get).toHaveBeenCalledTimes(1);
   });
 
   it('opens an admin page for an admin', async () => {
