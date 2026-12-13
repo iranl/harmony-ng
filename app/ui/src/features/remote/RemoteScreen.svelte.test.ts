@@ -109,8 +109,9 @@ describe('RemoteScreen', () => {
       http.get.mock.calls.filter(([path]) => path === '/api/inventory').length;
     await vi.waitFor(() => expect(inventoryReads()).toBe(1));
 
-    push({ configChanged: { type: 'config_changed', files: ['settings'] } });
-    push({ configChanged: { type: 'config_changed', files: ['devices'] } });
+    // The Hub store counts each `config_changed` per file it names.
+    push({ configRevisions: { settings: 1 } });
+    push({ configRevisions: { settings: 1, devices: 1 } });
     await vi.waitFor(() => expect(inventoryReads()).toBe(2));
   });
 

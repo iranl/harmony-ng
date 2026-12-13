@@ -2,6 +2,7 @@ import { flushSync } from 'svelte';
 import { vi } from 'vitest';
 import type { ActivitiesHttp } from '../../lib/services/activities';
 import { ActivityControl, type ActivityHub } from '../../lib/services/activity-control.svelte';
+import type { HubStore } from '../../lib/services/hub.svelte';
 import type {
   ActivityProgressEvent,
   ActivityStateCode,
@@ -73,13 +74,15 @@ export function completedFrame(activity: string, failedSteps = 0): ActivityProgr
 export function activityHarness(
   options: { state?: ActivityStateEvent | null; connected?: boolean } = {},
 ) {
-  const hub: ActivityHub = $state({
+  // `configRevisions` too, so a screen test can hand the same store to the inventory.
+  const hub: ActivityHub & Pick<HubStore, 'configRevisions'> = $state({
     connection: options.connected === false ? 'unreachable' : 'connected',
     snapshot: snapshotFixture,
     activityState: options.state === undefined ? activityState('-1', 0) : options.state,
     activityProgress: null,
     sleepTimer: null,
     configChanged: null,
+    configRevisions: {},
     staleFiles: [],
     markFresh: vi.fn((files: readonly ConfigFileName[]) => {
       hub.staleFiles = hub.staleFiles.filter((file) => !files.includes(file));
@@ -107,7 +110,7 @@ export function activityHarness(
   const stop = control.start();
 
   /** Sets Hub store fields as its socket would, one event at a time. */
-  function push(change: Partial<ActivityHub>): void {
+  function push(change: Partial<typeof hub>): void {
     Object.assign(hub, change);
     flushSync();
   }

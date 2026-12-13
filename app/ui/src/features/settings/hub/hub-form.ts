@@ -33,13 +33,20 @@ export function ledMode(stored: string): LedMode {
   return LEGACY_LED[mode] ?? (LED_MODES as readonly string[]).find((m) => m === mode) ?? 'green';
 }
 
-/** A source as the Hub stores it: no trailing slash or `/bin/mips`, the default as empty. */
+// The v3 releases' source: the Hub reads it as its official one (HARMONY_OTA_V3_URL, ota_source.h).
+const V3_SOURCE = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota';
+
+/**
+ * A source as the Hub reads it (`ota_source_normalize`): no trailing slash or `/bin/mips`; the
+ * official one, by its address or the v3 one, as empty.
+ */
 export function normalizeSource(source: string, defaultSource: string): string {
   const clean = source
     .trim()
     .replace(/\/+$/, '')
-    .replace(/\/bin\/mips$/, '');
-  return clean === defaultSource ? '' : clean;
+    .replace(/\/bin\/mips$/, '')
+    .replace(/\/+$/, '');
+  return clean === defaultSource || clean === V3_SOURCE ? '' : clean;
 }
 
 export function hubForm(settings: HubSettings): HubForm {
@@ -48,7 +55,7 @@ export function hubForm(settings: HubSettings): HubForm {
     timezone: settings.timezone,
     ntp_server: settings.ntp_server,
     led_mode: ledMode(settings.led_mode),
-    update_repo: settings.update_repo,
+    update_repo: normalizeSource(settings.update_repo, settings.update_repo_default),
   };
 }
 
