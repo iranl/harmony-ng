@@ -63,6 +63,15 @@ store. Feature-specific logic stays in `src/features/`.
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
+- `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
+  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+- `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
+  the transition under way (target, steps, failed steps, the queued "Next" request), followed from
+  the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell
+  creates one and hands it down by context (`getActivityControl()`), so a start from any screen
+  shows in the activity banner over every view. A refused request lands in `error` until the
+  activity banner reports it.
+- `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 
