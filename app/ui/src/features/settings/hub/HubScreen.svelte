@@ -174,6 +174,7 @@
       label={t('hub_page.name')}
       error={errors.hub_name && t(errors.hub_name)}
       autocomplete="off"
+      disabled={saving}
       bind:value={form.hub_name}
     />
     <div>
@@ -181,10 +182,11 @@
         label={t('hub_page.timezone')}
         options={timeZoneOptions}
         hint={detectNote || undefined}
+        disabled={saving}
         bind:value={form.timezone}
       />
       <div class="inline-action">
-        <Button size="small" variant="text" onclick={detect}>
+        <Button size="small" variant="text" disabled={saving} onclick={detect}>
           {t('hub_page.timezone_detect')}
         </Button>
       </div>
@@ -195,12 +197,18 @@
       error={errors.ntp_server && t(errors.ntp_server)}
       placeholder="pool.ntp.org"
       autocomplete="off"
+      disabled={saving}
       bind:value={form.ntp_server}
     />
   </div>
 
   <SectionLabel label={t('hub_page.led')} />
-  <RadioGroup label={t('hub_page.led')} options={ledOptions} bind:value={form.led_mode} />
+  <RadioGroup
+    label={t('hub_page.led')}
+    options={ledOptions}
+    disabled={saving}
+    bind:value={form.led_mode}
+  />
 
   <UpdateSection {update} {sourcePending} {http} />
 
@@ -213,6 +221,7 @@
       error={errors.update_repo && t(errors.update_repo)}
       placeholder={saved.update_repo_default}
       autocomplete="off"
+      disabled={saving}
       bind:value={form.update_repo}
     />
   </div>

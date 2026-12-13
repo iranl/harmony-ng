@@ -66,6 +66,29 @@ describe('HubScreen', () => {
     expect(appSnackbar().current?.message).toBe('Hub settings saved');
   });
 
+  it('locks the form while the Hub saves it', async () => {
+    const { http } = fakeHub();
+    let answer!: (value: unknown) => void;
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    renderScreen(http);
+    const name = await screen.findByRole('textbox', { name: 'Hub name' });
+    await userEvent.type(name, ' 2');
+    await userEvent.click(save());
+
+    for (const field of [
+      name,
+      screen.getByRole('combobox', { name: 'Time zone' }),
+      screen.getByRole('button', { name: 'Use this device’s time zone' }),
+      screen.getByRole('textbox', { name: 'Time server' }),
+      screen.getByRole('radio', { name: 'Amber' }),
+      screen.getByRole('textbox', { name: 'Address' }),
+    ]) {
+      expect(field).toBeDisabled();
+    }
+    answer({ ...hubSettingsFixture, hub_name: 'Test Hub 2' });
+    await waitFor(() => expect(name).toBeEnabled());
+  });
+
   it('keeps the input when the Hub refuses, with its message', async () => {
     const { http } = fakeHub();
     http.post.mockRejectedValueOnce(
