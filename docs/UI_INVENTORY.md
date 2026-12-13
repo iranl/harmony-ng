@@ -191,23 +191,23 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 6.01 | Current Hub state card: running activity, status badge | `#actCurrentBanner` | ❌ | 7.4 | ☑ #PR |
-| 6.02 | List of activities, Refresh, "+ New Activity" | `loadActivitiesView` | 🟡 no Refresh button (the list loads when the page opens) | 7.4 | ☑ #PR |
-| 6.03 | Activity cards: icon, name, status (running, standby), number of turn-on and turn-off steps, participating devices | `loadActivitiesView` | 🟡 icon, name, device count | 7.4 | ☑ #PR |
-| 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☑ #PR |
-| 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☑ #PR |
-| 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☑ #PR |
-| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #PR: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step and the control roles come with lot 07 (the Buttons editor) |
-| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ name, order, the 28 icons: #PR |
-| 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☑ #PR |
-| 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☑ #PR |
-| 6.11 | Step types: command (tap or hold, hold seconds), delay (ms), Switched (marks the activity started early, the rest runs in the background) | `addSequenceStep` | 🟡 no Switched step | 7.4 | ☑ #PR |
-| 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☑ #PR |
+| 6.01 | Current Hub state card: running activity, status badge | `#actCurrentBanner` | ❌ | 7.4 | ☑ #510 |
+| 6.02 | List of activities, Refresh, "+ New Activity" | `loadActivitiesView` | 🟡 no Refresh button (the list loads when the page opens) | 7.4 | ☑ #510 |
+| 6.03 | Activity cards: icon, name, status (running, standby), number of turn-on and turn-off steps, participating devices | `loadActivitiesView` | 🟡 icon, name, device count | 7.4 | ☑ #510 |
+| 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☑ #510 |
+| 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☑ #510 |
+| 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☑ #510 |
+| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step and the control roles come with lot 07 (the Buttons editor) |
+| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ name, order, the 28 icons: #510 |
+| 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☑ #510 |
+| 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☑ #510 |
+| 6.11 | Step types: command (tap or hold, hold seconds), delay (ms), Switched (marks the activity started early, the rest runs in the background) | `addSequenceStep` | 🟡 no Switched step | 7.4 | ☑ #510 |
+| 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☑ #510 |
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☐ |
-| 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #PR |
-| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #PR |
+| 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
+| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
 | 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ |
-| 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #PR |
+| 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
 ## 7. Devices setup (Device Studio)
 
@@ -501,7 +501,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☐ |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☐ |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ activity editing: #PR |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ activity editing: #510 |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☐ |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☐ |
 
