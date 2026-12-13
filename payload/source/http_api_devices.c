@@ -8,6 +8,7 @@
 #include "config_store.h"
 #include "resource_cache.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "config_sanitize.h"
@@ -2391,7 +2392,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
                 config_store_unlock();
                 /* its own page in the remote maps: a new device given the same id would inherit it */
-                if (success) remote_maps_drop_section("devices", dev_id);
+                if (success) {
+                    hw_macro_cancel_device(dev_id);
+                    remote_maps_drop_section("devices", dev_id);
+                }
                 /* a Home Assistant device or command only this device (or its map page) named goes
                  * with it (12.3); while a catalog is applied, that catalog removes it */
                 if (success && config_store_lock_for_write() == 0) {

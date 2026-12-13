@@ -19,8 +19,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: {} }));
-  // The Devices tab reads the inventory: a Hub without devices.
-  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices: [] } }));
+  // The Devices tab reads the inventory: one device, for the deep link below.
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
+  );
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     const text = message.text();
@@ -81,14 +83,15 @@ for (const layout of layouts) {
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
 
       await page.goto('/#/devices/tv-1');
-      await expect(page.getByRole('heading', { name: 'Device' })).toBeVisible();
+      // The device page titles itself with the device's name once the inventory is read.
+      await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
       if (layout.name === 'compact') {
         await expect(page.locator('.bottom-bar')).toHaveCount(0);
       }
 
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'Device' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
 
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);

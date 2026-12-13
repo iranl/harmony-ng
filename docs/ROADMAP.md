@@ -129,20 +129,20 @@ toggle fires once from every input.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 2.1 | Input model document: the life of a key (press, hold, release, tap), timings, what each output does with each, per input source | P1 | S | open |
-| 2.2 | One implementation of that model in the Hub, used by every input path; tests per input and output pair | P1 | L | in progress (key path #207, held IR keys #208, key loss counter #209, wake key #210, stock press on every route #288, #353, held sequence steps #301; one shared implementation for every input and tests per pair open) |
-| 2.3 | Command classes: which commands repeat while held, which fire once; per-command override in the device editor | P1 | M | open |
+| 2.1 | Input model note (`docs/INPUT_MODEL.md`): press, tap, hold, release, long press and double press across remotes, touchscreen buttons, gestures, BLE, API, WebSocket and MQTT | P1 | S | done (implemented in `docs/INPUT_MODEL.md`; host/mock verified, not yet tested on hardware) |
+| 2.2 | Hub `key` action and hold queue: hold cadence, release timing and multi-protocol dispatch across IR, BT, Plugin, HTTP/TCP, MQTT and device macros | P1 | M | done (`hw_action`, `hw_macro`; host/mock verified, not yet tested on hardware) |
+| 2.3 | Command classes (`auto`, `repeatable`, `fire_once`): protocol defaults and per-command overrides across Hub and editors | P1 | M | done (`cmd_class.h`, `http_api_commands`, legacy & Svelte editors; host/mock verified, not yet tested on hardware) |
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
-| 2.5 | Long press: a second action per hard key and per on-screen button (map format, RF key handling, remote interface, editors) | P1 | L | open |
+| 2.5 | Long press: a second action per hard key, gesture, and on-screen/favorite button (`longPress`, RF screen-button `PRESS`/`HOLD`/`RELEASE`, `key_disambig.h`, editors) | P1 | L | done (Hub, RF, BLE & legacy/Svelte editors; host/mock verified, not yet tested on hardware) |
 | 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | done (#355); not yet tested on hardware |
 | 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318) |
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | done (pages built from the device commands, on-screen buttons per device edited in the web UI and used by the Hub and the remote since #392); not yet tested on hardware |
-| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | in progress (number pad #330; gestures, without their holds and double taps, #355; long presses open) |
-| 2.10 | Double press as a third action per key | P2 | M | open |
+| 2.9 | Stock migration keeps long-press, double-press, gesture and number-pad entries of the stock maps | P1 | M | done (`tools/migrate_hub_configs.py` imports `ButtonLongPressAction` & `ButtonDoublePressAction` on hard keys & gestures; verified in unit tests) |
+| 2.10 | Double press as a third action per key (`doublePress`, zero-latency fast path when unbound) | P2 | M | done (`key_disambig.h`, RF, BLE, HTTP & legacy/Svelte editors; host/mock verified, not yet tested on hardware) |
 | 2.11 | Favourite channels on the touch remotes | P2 | M | done (Favorites page per activity with its editor, #421) |
-| 2.12 | Screenless remotes (Companion, Smart Control): long press on the activity keys, same editor as the touch remotes | P2 | M | open (unpair of screenless remotes, #263; long press open) |
-| 2.13 | Acknowledged key delivery over RF, if the loss counter of #209 shows losses in real use | P2 | M | open |
-| 2.14 | Key layers: a set of key bindings per remote slot that comes before the running activity's own while it is on, turned on and off by a key or over the API (map format, RF key handling, API; the editors are open) | P2 | M | done (#285); the editors are open |
+| 2.12 | Screenless remotes (Companion, Smart Control): long & double press on the activity keys (`WatchTVActivity`, `MovieActivity`, `MusicActivity`, `PowerOffActivity`), same editor as the touch remotes | P2 | M | done (`rf_keymap.c` & legacy/Svelte editors; host/mock verified, not yet tested on hardware) |
+| 2.13 | Acknowledged key delivery over RF (`RF_CAP_KEY_ACK`, `RF_SET_KEY_ACK_ENABLED`, `RF_FLAG_ACK_REQ` + 1 retry and retry dedup) | P2 | M | done (`rf_main.c`, `remote_rf.c`, config modal & Svelte settings; host/mock verified, not yet tested on hardware) |
+| 2.14 | Key layers: a set of key bindings per remote slot that comes before the running activity's own while it is on, turned on and off by a key or over the API (map format, RF key handling, API, and legacy/Svelte editors) | P2 | M | done (#285 + key layer & `layer_toggle` editors in legacy & Svelte UIs; host/mock verified) |
 
 ## Phase 3. Activity engine
 

@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include "mono_cond.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -290,6 +291,22 @@ void rf_unpair(void) {
     rf_perform_unpair_cleanup(true);
 }
 
+static pthread_mutex_t s_key_ack_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_key_ack_cv;
+static int s_key_ack_init = 0;
+static bool s_key_ack_waiting = false;
+static uint8_t s_key_ack_seq = 0;
+static bool s_key_ack_got = false;
+
+void remote_rf_note_key_ack(uint8_t seq) {
+    pthread_mutex_lock(&s_key_ack_lock);
+    if (s_key_ack_waiting && seq == s_key_ack_seq) {
+        s_key_ack_got = true;
+        pthread_cond_signal(&s_key_ack_cv);
+    }
+    pthread_mutex_unlock(&s_key_ack_lock);
+}
+
 void rf_send_button_event(uint16_t key_code, int value) {
     if (key_code == 0 || g_rf_fd < 0) return;
     if (value < 0 || value > 2) return;
@@ -316,13 +333,37 @@ void rf_send_button_event(uint16_t key_code, int value) {
      * main loop sends presses and releases, the repeat thread sends holds, and two frames
      * written out of order would be counted as lost. */
     static pthread_mutex_t s_key_lock = PTHREAD_MUTEX_INITIALIZER;
+
     static uint8_t s_key_counter = 0;
+    bool want_ack = g_key_ack_enabled && g_rf_link_connected && (value == 1 || value == 0);
     pthread_mutex_lock(&s_key_lock);
     s_key_counter = rf_key_counter_next(s_key_counter);
     uint8_t counter = s_key_counter;
     payload[RF_KEY_COUNTER_OFF] = counter;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, ++g_tx_seq, 0, payload, sizeof(payload));
+    uint8_t seq = ++g_tx_seq;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, want_ack ? RF_FLAG_ACK_REQ : 0, payload, sizeof(payload));
+    if (want_ack) {
+        pthread_mutex_lock(&s_key_ack_lock);
+        if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
+        s_key_ack_seq = seq;
+        s_key_ack_got = false;
+        s_key_ack_waiting = true;
+        pthread_mutex_unlock(&s_key_ack_lock);
+    }
     rf_send_frame(&f);
+    if (want_ack) {
+        pthread_mutex_lock(&s_key_ack_lock);
+        struct timespec dl = mono_deadline(45);
+        while (!s_key_ack_got) {
+            if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
+        }
+        bool got = s_key_ack_got;
+        s_key_ack_waiting = false;
+        pthread_mutex_unlock(&s_key_ack_lock);
+        if (!got) {
+            rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+        }
+    }
     pthread_mutex_unlock(&s_key_lock);
 
     printf("[*] RF TX BUTTON_PRESS: 0x%04X %s %s dev=%s #%u\n", key_code,
@@ -389,6 +430,11 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     rf_send_frame(&f);
     printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
            (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);
+}
+
+void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const char *label, bool is_fav, uint8_t action_flag) {
+    uint8_t flags = (uint8_t)((is_fav ? RF_CMD_FLAG_FAVORITE : 0) | action_flag);
+    send_act_btn_press(act_id, btn_idx, label, flags);
 }
 
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
@@ -544,7 +590,8 @@ void send_remote_config_backup_rf(void) {
     payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
     payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
-    payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));
+    payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
+                            (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
     rf_send_frame(&f);
     printf("[*] Sent remote config backup over RF to Hub (slot %d): bright=%d touch=%d cap=%d gyro=%d timeout=%d lang=%d\n",
@@ -617,7 +664,7 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS) >> 8); /* the second byte of the capabilities */
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS | RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK) >> 8); /* the second byte of the capabilities */
     /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
      * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock

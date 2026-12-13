@@ -424,6 +424,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_buttons[idx].width = bf & RF_BTN_WIDTH_MASK;
                 g_rf_buttons[idx].icon_only = (bf & RF_BTN_FLAG_ICON_ONLY) ? 1 : 0;
                 g_rf_buttons[idx].confirm = (bf & RF_BTN_FLAG_CONFIRM) ? 1 : 0;
+                g_rf_buttons[idx].has_long = (bf & RF_BTN_FLAG_HAS_LONG) ? 1 : 0;
+                g_rf_buttons[idx].has_double = (bf & RF_BTN_FLAG_HAS_DOUBLE) ? 1 : 0;
             }
             rf_frame_t ack;
             rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
@@ -494,6 +496,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_buttons[idx].width = RF_BTN_WIDTH_FULL;
                 g_rf_buttons[idx].icon_only = 0;
                 g_rf_buttons[idx].confirm = 0;
+                g_rf_buttons[idx].has_long = 0;
+                g_rf_buttons[idx].has_double = 0;
                 if (idx >= g_rf_button_count) g_rf_button_count = idx + 1;
 
                 add_act_trigger(&g_rf_buttons[idx]);
@@ -632,7 +636,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 theme_apply_font_size(g_font_size);
                 pthread_mutex_unlock(&g_render_mutex);
             }
-            if (ui_opts) g_numpad_enabled = (f->payload[24] & RF_SET_NUMPAD_DISABLED) == 0;
+            if (ui_opts) {
+                g_numpad_enabled = (f->payload[24] & RF_SET_NUMPAD_DISABLED) == 0;
+                g_key_ack_enabled = (f->payload[24] & RF_SET_KEY_ACK_ENABLED) != 0;
+            }
 
             if (g_no_screen_mode) {
                 set_backlight_level(0);
@@ -829,6 +836,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
         }
 
         case RF_MSG_ACK:
+            remote_rf_note_key_ack(f->payload[0]);
             break;
 
         case RF_MSG_PING: {

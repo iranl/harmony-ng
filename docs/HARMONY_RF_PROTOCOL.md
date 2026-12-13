@@ -304,9 +304,13 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
+  - `0x20` (`RF_CAP_LONG_PRESS`, `0x2000`): remote sends `RF_CMD_FLAG_PRESS` / `RF_CMD_FLAG_HOLD` /
+    `RF_CMD_FLAG_RELEASE` on held on-screen and favourite buttons and understands
+    `RF_BTN_FLAG_HAS_LONG` / `RF_BTN_FLAG_HAS_DOUBLE` in `RF_MSG_BUTTON_ICON`.
+  - `0x40` (`RF_CAP_KEY_ACK`, `0x4000`): remote supports `RF_SET_KEY_ACK_ENABLED` and sets
+    `RF_FLAG_ACK_REQ` on `RF_MSG_BUTTON_PRESS` frames (with 1 retry after 45 ms timeout).
 
-  The Hub stores both bytes as one 16-bit `caps`. Bits `0x2000`, `0x4000` and `0x8000` are not
-  defined here; a change that takes one names it in this list.
+  The Hub stores both bytes as one 16-bit `caps`. Bit `0x8000` is reserved and not defined here.
 - `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
   with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
   read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
@@ -492,9 +496,11 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)
 - `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
-  (bit 2, `0x04`), and `0x80` (`RF_SET_UI_OPTS_VALID`), which a Hub that sends the byte always
-  sets. From an older Hub the byte is `0`, and the remote keeps its own Font Size and Number Pad.
-  Remotes without `RF_CAP_ACT_UI_OPTS` ignore it.
+  (bit 2, `0x04` `RF_SET_NUMPAD_DISABLED`), Key Delivery ACK (bit 3, `0x08`
+  `RF_SET_KEY_ACK_ENABLED`: `1` asks `RF_CAP_KEY_ACK` remotes to set `RF_FLAG_ACK_REQ` and retry
+  once on `RF_MSG_BUTTON_PRESS`), and `0x80` (`RF_SET_UI_OPTS_VALID`), which a Hub that sends the
+  byte always sets. From an older Hub the byte is `0`, and the remote keeps its own Font Size and
+  Number Pad. Remotes without `RF_CAP_ACT_UI_OPTS` ignore it.
 
 #### `RF_MSG_REMOTE_CONFIG_BACKUP` (`0x19`)
 Remote -> Hub, 24 bytes (23 from older remotes), sent without the ACK request flag (the Hub ACKs it all the same, except
@@ -643,7 +649,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - Hub sends one right after the `RF_MSG_BUTTON_LIST_CHUNK` of an on-screen button that has an icon (`"icon"` of the button in the remote map), only to a remote that reports `RF_CAP_BUTTON_ICONS` (ACK'd):
   - `payload[0]`: The button's entry index (`payload[0]` of its `RF_MSG_BUTTON_LIST_CHUNK`).
   - `payload[1..2]`: Icon ID, little endian: a stock icon ID (`remote_stock_icons.c`, the same numbers as the activity and device icons), or a custom icon ID (`0x8000` set). A custom icon is sent after the push with `RF_MSG_ICON_START`, as the activity and device icons are. `0` for a frame that carries only layout flags.
-  - `payload[3]`: Layout, only to remotes that report `RF_CAP_BUTTON_LAYOUT` (else `0`): bits 0..1 the width (`0` full, `1` half, `2` a third; favourites are always a third), `0x04` icon only (no label), `0x08` confirm (a second tap within 4 s). A remote with the bit then also gets a frame for a button with flags and no icon.
+  - `payload[3]`: Layout, only to remotes that report `RF_CAP_BUTTON_LAYOUT` (else `0`): bits 0..1 the width (`0` full, `1` half, `2` a third; favourites are always a third), `0x04` (`RF_BTN_FLAG_ICON_ONLY`) icon only (no label), `0x08` (`RF_BTN_FLAG_CONFIRM`) confirm (a second tap within 4 s), `0x10` (`RF_BTN_FLAG_HAS_LONG`) has a `longPress` binding, `0x20` (`RF_BTN_FLAG_HAS_DOUBLE`) has a `doublePress` binding. A remote with the bit then also gets a frame for a button with flags and no icon.
 - A button whose icon name is neither an uploaded icon nor a stock image gets no frame. The remote draws the icon in front of the button's label in the activity's on-screen list; without one it keeps guessing an icon from the label.
 - Each `RF_MSG_BUTTON_LIST_CHUNK` clears the icon of its entry, so a button that lost its icon on the Hub loses it on the remote too.
 
@@ -675,7 +681,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[10]`: Button index.
   - `payload[11..22]`: Button label (first 12 chars).
   - `payload[23]`: Flags: `0x02` (`RF_CMD_FLAG_FAVORITE`) the index is one of the activity's
-    favourites, not its on-screen buttons. `0` from older remotes.
+    favourites, not its on-screen buttons; `0x04` (`RF_CMD_FLAG_PRESS`), `0x08` (`RF_CMD_FLAG_HOLD`),
+    `0x10` (`RF_CMD_FLAG_RELEASE`) report sustained hold/release on screen buttons from
+    `RF_CAP_LONG_PRESS` remotes. `0` from older remotes (treated as tap).
   - The Hub sends the button's command from the remote's key map; a button that is not in the map sends nothing.
 - Direct device command execution (flags bit 0 clear). The Hub still accepts it; today's `remote_ui` does not send it:
   - `payload[0..3]`: Shortened Device ID (4 bytes, null-terminated).
