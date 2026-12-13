@@ -27,6 +27,7 @@
     updateOffer,
     type OtaView,
   } from '../../../lib/services/rf-status';
+  import { remoteName, slotSummary } from './slot-summary';
 
   interface Props {
     slot: RfSlot;
@@ -49,11 +50,11 @@
     $props();
 
   const kind = $derived(slotKind(slot));
-  const name = $derived(slot.model_name ?? t('rf.unknown_remote'));
+  const name = $derived(remoteName(slot));
   const battery = $derived(batteryReport(slot));
   const offer = $derived(updateOffer(slot));
-  const ownOta = $derived(ota.slot === slot.slot && ota.phase !== 'idle');
   const sync = $derived(t(slot.in_sync === false ? 'rf.update_pending' : 'rf.in_sync'));
+  const ownOta = $derived(ota.slot === slot.slot && ota.phase !== 'idle');
 
   const batteryText = $derived(
     battery
@@ -65,16 +66,7 @@
   );
 
   const subtitle = $derived(
-    kind === 'empty'
-      ? t('rf.empty')
-      : [
-          t('rf.slot', { slot: slot.slot }),
-          ...(kind === 'screen'
-            ? [battery ? formatNumber(battery.percent / 100, { style: 'percent' }) : null, sync]
-            : []),
-        ]
-          .filter(Boolean)
-          .join(' · '),
+    kind === 'empty' ? t('rf.empty') : slotSummary(slot, t('rf.slot', { slot: slot.slot })),
   );
 
   const moreIconPaths = phosphorPaths(moreIcon);

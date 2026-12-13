@@ -68,6 +68,7 @@ describe('SettingsScreen', () => {
       { ...rfStatusFixture, slots: [ultimate] },
       /Harmony Ultimate · 87% · In sync$/,
     ],
+    ['for a remote without a screen', { ...rfStatusFixture, slots: [companion] }, /Companion$/],
     [
       'leaving a USB dongle out',
       { ...rfStatusFixture, slots: [ultimate, { ...companion, model: 'usb_dongle' }] },

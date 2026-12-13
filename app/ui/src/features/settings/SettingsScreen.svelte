@@ -4,12 +4,14 @@
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
-  import { formatNumber, t } from '../../lib/i18n/index.svelte';
+  import { t } from '../../lib/i18n/index.svelte';
   import { isAdminOnly } from '../../lib/router/routes';
   import { appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import { batteryReport, isRemote } from '../../lib/services/rf-status';
+  import { isRemote } from '../../lib/services/rf-status';
+  import type { RfSlot } from '../../lib/services/types';
+  import { remoteName, slotSummary } from './remotes/slot-summary';
   import { settingsSections } from './sections';
 
   let {
@@ -47,19 +49,12 @@
     if (!status.running) return t('rf.summary_off');
     const paired = status.slots.filter(isRemote);
     if (paired.length === 0) return t('rf.summary_none');
-    const sync = t(
-      paired.some((slot) => slot.in_sync === false) ? 'rf.update_pending' : 'rf.in_sync',
-    );
-    if (paired.length > 1) return `${t('rf.summary_count', { count: paired.length })} · ${sync}`;
-    const [remote] = paired;
-    const battery = batteryReport(remote!);
-    return [
-      remote!.model_name ?? t('rf.unknown_remote'),
-      battery && formatNumber(battery.percent / 100, { style: 'percent' }),
-      sync,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    if (paired.length === 1) {
+      const [remote] = paired as [RfSlot];
+      return slotSummary(remote, remoteName(remote));
+    }
+    const sync = paired.some((slot) => slot.in_sync === false) ? 'rf.update_pending' : 'rf.in_sync';
+    return `${t('rf.summary_count', { count: paired.length })} · ${t(sync)}`;
   });
   const statusLines: Record<string, string | undefined> = $derived({
     users: usersStatus,
