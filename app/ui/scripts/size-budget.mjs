@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// Sums the gzip size of every file in dist/ and fails when the total exceeds the budget.
-// The budget and the offline rule come from docs/UI_DESIGN.md section 16.
+// Gzips every file in dist/ and checks two budgets (docs/UI_DESIGN.md section 16):
+// - the first load: index.html, what it loads (scripts, preloads, stylesheets) and the largest
+//   translation, the most a browser fetches before the Remote tab works;
+// - the whole app, every file the Hub's image carries.
 import { readdir, readFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET_BYTES = 250 * 1024;
+const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
+const WHOLE_APP_BUDGET_BYTES = 500 * 1024;
 const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
+const LOCALES_DIR = fileURLToPath(new URL('../src/lib/i18n/locales/', import.meta.url));
 
 async function collectFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -27,6 +31,38 @@ async function collectFiles(directory) {
 
 function kibibytes(bytes) {
   return (bytes / 1024).toFixed(1);
+}
+
+/** The dist/ files index.html loads itself: its scripts, module preloads and stylesheets. */
+async function firstLoadFiles() {
+  const html = await readFile(join(DIST_DIR, 'index.html'), 'utf8');
+  const references = [...html.matchAll(/\b(?:src|href)="\.?\/?([^"#?]+)"/g)].map(
+    (match) => match[1],
+  );
+  return new Set(['index.html', ...references.filter((path) => !/^[a-z]+:/i.test(path))]);
+}
+
+/**
+ * The translations loaded on demand: Vite names a dynamic import's chunk after its module
+ * (`assets/fr-<hash>.js` for `locales/fr.ts`). English is in the first load already.
+ */
+async function translationFiles(rows) {
+  const codes = (await readdir(LOCALES_DIR))
+    .filter((name) => name.endsWith('.ts') && name !== 'en.ts')
+    .map((name) => name.slice(0, -'.ts'.length));
+  return rows.filter((row) =>
+    codes.some((code) => new RegExp(`^${code}-[\\w-]+\\.js$`).test(basename(row.file))),
+  );
+}
+
+function check(name, bytes, budget) {
+  const line = `${name}: ${kibibytes(bytes)} KiB of ${kibibytes(budget)} KiB gzipped.`;
+  if (bytes > budget) {
+    console.error(`Over budget, ${line}`);
+    return false;
+  }
+  console.log(`Within budget, ${line}`);
+  return true;
 }
 
 async function main() {
@@ -55,6 +91,15 @@ async function main() {
     });
   }
 
+  const first = await firstLoadFiles();
+  const translations = await translationFiles(rows);
+  if (translations.length === 0) {
+    // Without them the first load would be measured without a translation: say so, not pass.
+    console.error('No translation chunk found in dist/assets: the first load cannot be measured.');
+    process.exitCode = 1;
+    return;
+  }
+
   const totalRaw = rows.reduce((sum, row) => sum + row.raw, 0);
   const totalGzip = rows.reduce((sum, row) => sum + row.gzip, 0);
   const fileWidth = Math.max('File'.length, ...rows.map((row) => row.file.length));
@@ -62,28 +107,24 @@ async function main() {
   const gzipWidth = Math.max('Gzip'.length, ...rows.map((row) => kibibytes(row.gzip).length));
 
   console.log(
-    `${'File'.padEnd(fileWidth)}  ${'Raw'.padStart(rawWidth)}  ${'Gzip'.padStart(gzipWidth)}`,
+    `${'File'.padEnd(fileWidth)}  ${'Raw'.padStart(rawWidth)}  ${'Gzip'.padStart(gzipWidth)}  First load`,
   );
   for (const row of rows) {
+    const mark = first.has(row.file) ? 'yes' : translations.includes(row) ? 'one of' : '';
     console.log(
-      `${row.file.padEnd(fileWidth)}  ${kibibytes(row.raw).padStart(rawWidth)}  ${kibibytes(row.gzip).padStart(gzipWidth)}`,
+      `${row.file.padEnd(fileWidth)}  ${kibibytes(row.raw).padStart(rawWidth)}  ${kibibytes(row.gzip).padStart(gzipWidth)}  ${mark}`,
     );
   }
   console.log(
     `${'Total'.padEnd(fileWidth)}  ${kibibytes(totalRaw).padStart(rawWidth)}  ${kibibytes(totalGzip).padStart(gzipWidth)}`,
   );
 
-  if (totalGzip > BUDGET_BYTES) {
-    console.error(
-      `Over budget: ${kibibytes(totalGzip)} KiB gzipped, budget is ${kibibytes(BUDGET_BYTES)} KiB.`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log(
-    `Within budget: ${kibibytes(totalGzip)} KiB of ${kibibytes(BUDGET_BYTES)} KiB gzipped.`,
-  );
+  const firstGzip =
+    rows.filter((row) => first.has(row.file)).reduce((sum, row) => sum + row.gzip, 0) +
+    Math.max(...translations.map((row) => row.gzip));
+  const firstOk = check('first load', firstGzip, FIRST_LOAD_BUDGET_BYTES);
+  const wholeOk = check('whole app', totalGzip, WHOLE_APP_BUDGET_BYTES);
+  if (!firstOk || !wholeOk) process.exitCode = 1;
 }
 
 await main();

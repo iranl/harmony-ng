@@ -441,8 +441,10 @@ need USB or SSH and exist only in the desktop app.
 
 ## 16. Budget
 
-- Everything the web app needs is in the Hub's image: one page, one script, one stylesheet,
-  icons inline. Target: under 250 KB compressed for the whole app, measured at each release.
+- Everything the web app needs is in the Hub's image: one page, its scripts and stylesheets,
+  icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
+  load (the page, what it loads and one translation), under 500 KiB for the whole app with
+  every translation.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
