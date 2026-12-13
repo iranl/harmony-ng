@@ -129,7 +129,8 @@
   async function changeChannel(value: string): Promise<void> {
     try {
       const request = channelRequest(value);
-      if (request) await update.setChannel(request);
+      if (!request) return;
+      await update.setChannel(request);
       appSnackbar().show(t('update.channel_changed'));
     } catch (error) {
       choice = hubChoice;
