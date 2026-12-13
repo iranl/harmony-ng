@@ -784,7 +784,7 @@ def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_
         return "NOT MADE"
     print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {ip}:22!")
     priv_key_file = private_key_path(pub_path)
-    print(f"    Connect: ssh -i {priv_key_file} root@{ip}")
+    print(f"    Connect: ssh -i {ssh_hostkeys.format_ssh_path(priv_key_file)} root@{ip}")
     if reset_host_key:
         ssh_hostkeys.reset_host(ip)
     if no_backup:
