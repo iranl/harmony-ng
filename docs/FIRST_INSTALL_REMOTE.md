@@ -296,6 +296,8 @@ python tools/rollback_remote_kernel6.py --kernel2
 
 Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
 
+If `remote_ui` needs to be held off on Linux 6.18 (for example, to keep USB and SSH up while debugging a UI or driver issue), create `/kernel6/no-ui` on the stock system before switching (or `/mnt/data/kernel6/no-ui` on 6.18) and remove it once done. Without `remote_ui`, holding the **Off** (power) button for 8 seconds restarts the 6.18 system (`harmony_msp430`).
+
 A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock kernel cannot run)
 first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and
 SSH on the stock kernel. The previous `remote_ui` an RF update kept (`/data/remote_ui.bak`, a

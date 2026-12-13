@@ -434,12 +434,17 @@ int main(int argc, char **argv) {
     load_settings_conf();
     load_activity_usage();
 
-    g_usb_connected = is_usb_hardware_connected();
-    log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
-    if (!g_usb_connected) {
-        stop_usbeth_and_dropbear();
+    bool usb_known = read_usb_hardware_connected(&g_usb_connected);
+    if (!usb_known) {
+        g_usb_connected = true;
+        log_power_debug("[*] remote_ui INIT: powersource unreadable, keeping USB network up\n");
     } else {
-        start_usbeth_and_dropbear();
+        log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
+        if (!g_usb_connected) {
+            stop_usbeth_and_dropbear();
+        } else {
+            start_usbeth_and_dropbear();
+        }
     }
 
     sync_time_from_rtc();
@@ -732,8 +737,8 @@ int main(int argc, char **argv) {
         uint32_t usb_check_interval = g_usb_connected ? 1000 : 2500;
         if (now_ms - last_usb_check_ms >= usb_check_interval) {
             last_usb_check_ms = now_ms;
-            bool usb_now = is_usb_hardware_connected();
-            if (usb_now != g_usb_connected) {
+            bool usb_now = g_usb_connected;
+            if (read_usb_hardware_connected(&usb_now) && usb_now != g_usb_connected) {
                 g_usb_connected = usb_now;
                 if (g_usb_connected) {
                     log_power_debug("[+] USB cable plugged: starting USB Ethernet and Dropbear...\n");
