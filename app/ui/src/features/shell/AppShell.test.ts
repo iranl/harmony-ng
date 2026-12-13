@@ -76,7 +76,11 @@ function createHub(connection: HubConnectionState) {
 
 function renderShell(
   hub = createHub('connected'),
-  session: Pick<SessionStore, 'status' | 'signIn'> = { status: 'open', signIn: vi.fn() },
+  session: Pick<SessionStore, 'status' | 'signIn' | 'refresh'> = {
+    status: 'open',
+    signIn: vi.fn(),
+    refresh: vi.fn(),
+  },
 ) {
   return render(AppShell, { hub, session });
 }
@@ -287,6 +291,78 @@ describe('AppShell', () => {
 
     expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
+  });
+
+  it.each<[HubConnectionState, number]>([
+    ['connected', 1],
+    ['connecting', 0],
+    ['unreachable', 0],
+  ])('asks for the account again when it is unknown and the Hub is %s', async (state, calls) => {
+    const session = { status: 'unknown' as const, signIn: vi.fn(), refresh: vi.fn() };
+    renderShell(createHub(state), session);
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(session.refresh).toHaveBeenCalledTimes(calls);
+  });
+
+  it('shows the account once the Hub is back after a start out of reach', async () => {
+    const account = {
+      ok: true,
+      auth_enabled: true,
+      authenticated: true,
+      username: 'alice',
+      role: 'admin',
+    };
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn(),
+      setOnUnauthorized: vi.fn(),
+      get: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValue(account),
+      post: vi.fn(),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    expect(session.status).toBe('unknown');
+    renderShell(createHub('connected'), session);
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    await waitFor(() => expect(session.status).toBe('signed-in'));
+    expect(session.username).toBe('alice');
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the focus to the sign-in card, then back to the screen once signed in', async () => {
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn((token: string | null) => void (http.token = token)),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(async () => ({
+        ok: true,
+        auth_enabled: true,
+        authenticated: true,
+        username: 'a',
+        role: 'admin',
+      })),
+      post: vi.fn(async () => ({ ok: true, access_token: 'hht_x', username: 'a', role: 'admin' })),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    setHash('#/devices');
+    renderShell(createHub('connected'), session);
+    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
+
+    await session.signOut();
+    const card = await screen.findByRole('heading', { name: 'Sign in' });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+
+    await userEvent.type(screen.getByLabelText('User name'), 'a');
+    await userEvent.type(screen.getByLabelText('Password'), 'b');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const heading = await screen.findByRole('heading', { name: 'Devices' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it.each<[HubConnectionState, string | null, boolean]>([

@@ -109,6 +109,24 @@ describe('SessionStore', () => {
     expect(storage.get(SESSION_TOKEN_KEY)).toBe('hht_kept');
   });
 
+  it('shares a read under way and reads again once it is back', async () => {
+    const { session, fetch } = setup(
+      {
+        'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, username: 'alice' }),
+      },
+      'hht_kept',
+    );
+
+    const first = session.start();
+    const second = session.refresh();
+    await Promise.all([first, second]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(session.status).toBe('signed-in');
+
+    await session.refresh();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('signs in, keeps the token and sends it without the old one', async () => {
     const { session, http, storage, fetch } = setup({
       'POST /api/auth/token': () =>
