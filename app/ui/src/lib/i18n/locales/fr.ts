@@ -111,6 +111,11 @@ const fr: Catalog = {
     admin_only_page:
       'Cette page est réservée aux administrateurs : connectez-vous avec un compte administrateur pour l’ouvrir.',
   },
+  dry_run: {
+    banner: 'Dry-run actif : rien ne part en infrarouge, Bluetooth ou MQTT.',
+    turn_off: 'Désactiver',
+    turn_off_failed: 'Le dry-run est toujours actif : le Hub n’a pas pu le désactiver. Réessayez.',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',

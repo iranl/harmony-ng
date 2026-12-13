@@ -14,18 +14,26 @@
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import { appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
+  import { DryRunState } from './dry-run.svelte';
+  import DryRunBanner from './DryRunBanner.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
+  type ShellHub = Pick<
+    HubStore,
+    'connection' | 'configChanged' | 'resyncCount' | 'start' | 'dispose' | 'retry'
+  >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
-  let { hub = getHub(), session = appSession() }: { hub?: ShellHub; session?: ShellSession } =
-    $props();
+  let {
+    hub = getHub(),
+    session = appSession(),
+    dryRun = new DryRunState(appHubHttp),
+  }: { hub?: ShellHub; session?: ShellSession; dryRun?: DryRunState } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -186,6 +194,13 @@
             : undefined}
         />
       {/if}
+      <DryRunBanner
+        {hub}
+        {dryRun}
+        canTurnOff={session.role === 'admin'}
+        onturnedoff={() =>
+          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
+      />
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
@@ -261,8 +276,12 @@
     min-width: 0;
   }
 
+  /* A column, so the banners and the screen keep apart. */
   .shell__content {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-4);
     width: 100%;
     padding: var(--space-5) var(--gutter);
   }
