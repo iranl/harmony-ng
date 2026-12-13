@@ -40,7 +40,7 @@ export function createView() {
     const paired = n => {
       const s = st?.slots?.find(x => x.slot === n);
       const addr = s?.address || s?.rf_address || '';
-      return Boolean(s?.active && addr && addr !== 'None' && addr !== '00000000');
+      return Boolean(s?.active || (addr && addr !== 'None' && addr !== '00000000'));
     };
     const buttonsForSlots = [];
     for (let n = 1; n <= RF_SLOT_COUNT; n++) {

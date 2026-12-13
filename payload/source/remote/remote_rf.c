@@ -141,8 +141,49 @@ static void *rf_pairing_worker(void *arg) {
     return NULL;
 }
 
-void rf_start_pairing(void) {
+int rf_open_device(const char *path, int tries) {
+    for (int i = 0; i < tries; i++) {
+        if (i) usleep(100000);
+        int fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0) {
+            g_rf_open_errno = 0;
+            if (i) printf("[+] %s opened after %d tries\n", path, i + 1);
+            return fd;
+        }
+        g_rf_open_errno = errno;
+    }
+    printf("[-] Failed to open %s in %d tries: %s (errno %d)\n", path, tries, strerror(g_rf_open_errno), g_rf_open_errno);
+    return -1;
+}
+
+static uint64_t s_info_query_ms; /* the last rf_query_device_info() */
+
+void rf_retry_device_info(uint64_t now_ms) {
+    if (g_rf_fd < 0 || now_ms - s_info_query_ms < 2000) return;
+    if (g_remote_own_addr[0] || g_remote_own_addr[1] || g_remote_own_addr[2] || g_remote_own_addr[3]) return;
+    rf_query_device_info();
+}
+
+void rf_query_device_info(void) {
     if (g_rf_fd < 0) return;
+    s_info_query_ms = get_monotonic_ms();
+    uint8_t q_own[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_own, sizeof(q_own)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+    usleep(10000);
+    uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_hub, sizeof(q_hub)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
+void rf_start_pairing(void) {
+    if (g_rf_fd < 0) {
+        printf("[-] Cannot start pairing: RF device is not open\n");
+        show_notice("RF device unavailable", 2500);
+        return;
+    }
     g_pairing_state = 1;
     g_rf_link_connected = false;
 
@@ -500,7 +541,7 @@ void send_remote_config_backup_rf(void) {
     payload[17] = (uint8_t)(g_cap_buttons_enabled ? 1 : 0);
     payload[18] = 0;
     payload[19] = (uint8_t)(g_language & 0xFF);
-    payload[20] = rf_theme_id(g_theme.name); /* 0 for a theme the Hub has no id for */
+    payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
     payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
     payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));
@@ -534,6 +575,36 @@ bool rf_kernel_has_time64(const char *release) {
     return release && atoi(release) >= 5;
 }
 
+/* The directory of the shared C library of the Linux 6.18 root file system (tests move it) */
+const char *g_rf_libc_dir = "/lib";
+
+/* The shared C library of the root file system (build/build_rootfs6_remote.sh) as RF_LIBC_ID:
+ * the loader under both names uClibc-ng 1.0.59 programs use (ld-uClibc.so.0, and
+ * ld-uClibc.so.1 as a library), and libc.so.0, whose link names the version
+ * (libuClibc-1.0.59.so). RF_LIBC_NONE when one is missing or the version is not a uClibc-ng 1.0
+ * one: the stock system's /lib (uClibc 0.9.30.1), a library copied without its link. */
+uint8_t rf_rootfs_libc_id(void) {
+    static const char *const loaders[] = { "ld-uClibc.so.0", "ld-uClibc.so.1" };
+    char p[256];
+    for (size_t i = 0; i < sizeof(loaders) / sizeof(loaders[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", g_rf_libc_dir, loaders[i]);
+        if (access(p, R_OK) != 0) return RF_LIBC_NONE;
+    }
+    snprintf(p, sizeof(p), "%s/libc.so.0", g_rf_libc_dir);
+    if (access(p, R_OK) != 0) return RF_LIBC_NONE;
+    char target[128];
+    ssize_t n = readlink(p, target, sizeof(target) - 1);
+    if (n <= 0) return RF_LIBC_NONE;
+    target[n] = '\0';
+    const char *base = strrchr(target, '/');
+    base = base ? base + 1 : target;
+    unsigned int maj, min, sub;
+    char tail[8];
+    if (sscanf(base, "libuClibc-%u.%u.%u%7s", &maj, &min, &sub, tail) != 4 || strcmp(tail, ".so") != 0)
+        return RF_LIBC_NONE;
+    return (uint8_t)RF_LIBC_ID(maj, min, sub);
+}
+
 void send_version_report_rf(void) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -552,10 +623,18 @@ void send_version_report_rf(void) {
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock
      * never claims it. */
     struct utsname un;
-    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
+    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) {
+        payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
+        /* payload[6]: the root file system's shared C library (RF_LIBC_ID), so the Hub may send
+         * the remote image that links it (smaller over RF) when it is the one that image was
+         * built with. Only with the Linux 6.18 kernel: the stock system's /lib has another C
+         * library. */
+        payload[6] = rf_rootfs_libc_id();
+    }
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
+           payload[6]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

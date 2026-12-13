@@ -116,6 +116,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Tap button below to pair:", "Unten tippen zum Koppeln:", "Toucher ci-dessous pour pairer:", "Tik hieronder om te koppelen:", "Toque abajo para vincular:", "Tocca sotto per abbinare:" },
     /* STR_PAIR_TO_HUB */
     { "PAIR TO HUB", "MIT HUB KOPPELN", "PAIRER AU HUB", "KOPPELEN MET HUB", "VINCULAR AL HUB", "ABBINA ALL'HUB" },
+    /* STR_HOLD_KEYS_TO_PAIR */
+    { "or hold Exit + Menu for 3 s", "oder Exit + Menu 3 s halten", "ou Exit + Menu pendant 3 s", "of houd Exit + Menu 3 s vast", "o mantenga Exit + Menu 3 s", "o tieni Exit + Menu per 3 s" },
 
     /* STR_CAT_CONFIG */
     { "CONFIG", "CONFIG", "CONFIG", "CONFIG", "CONFIG", "CONFIG" },
@@ -337,6 +339,18 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h" },
     /* STR_SLEEP_HOURS_MINUTES */
     { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d" },
+    /* STR_THEME_MANUAL */
+    { "Manual theme", "Manuelles Design", "Theme manuel", "Handmatig thema", "Tema manual", "Tema manuale" },
+    /* STR_THEME_AUTO */
+    { "Auto switch", "Automatisch", "Automatique", "Automatisch", "Automatico", "Automatico" },
+    /* STR_THEME_DAY */
+    { "Day theme", "Tagdesign", "Theme de jour", "Dagthema", "Tema de dia", "Tema giorno" },
+    /* STR_THEME_NIGHT */
+    { "Night theme", "Nachtdesign", "Theme de nuit", "Nachtthema", "Tema de noche", "Tema notte" },
+    /* STR_THEME_ON */
+    { "ON", "EIN", "ACTIF", "AAN", "SI", "SI" },
+    /* STR_THEME_OFF */
+    { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

@@ -55,7 +55,9 @@ change makes the bundle grow, the report says why before it is merged.
 ## Offline rule
 
 Nothing is loaded from the internet to draw a screen: no CDN, no web font, no external icon
-service. Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
+service. Icons are Phosphor's SVG paths, bundled with the screens that use them
+(`src/lib/icons`), and the build writes the bundled packages' licences to `dist/licenses.txt`.
+Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
 internet (code database search, plugin marketplace) says so and fetches only when used.
 
 The `Content-Security-Policy` meta tag in `index.html` restricts code, styles and images to the
@@ -91,6 +93,16 @@ src/
 
 `src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
 and loads the language before mounting; the shell starts the Hub connection.
+
+## On the Hub
+
+The Hub serves this app at `/app/`, next to the legacy web UI at `/`, until it becomes the
+default. `build/build_webui.py`, `build/deploy_hub.py`, the release and the development builds
+build it into `payload/www/app` (gzipped), and the Hub installs it in `/cache/www/app`, whole: a
+web UI without it removes the Hub's. `/app`, and an address with a folder below `/app/`, are
+redirected to `/app/` because every asset URL is relative (`base: './'`); an address under
+`/app/` with no file name opens the app's page. The app calls the API of the Hub it is served
+from.
 
 ## Continuous integration
 

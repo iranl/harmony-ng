@@ -204,6 +204,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
+        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
         if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
           throw err;
         }
@@ -221,6 +222,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
+        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
         if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
           throw err;
         }
@@ -243,7 +245,9 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
       try {
         const j = await this.sendWsCommand('cancel_activity', {});
         if (j.ok) return j;
-      } catch (_) {}
+      } catch (err) {
+        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
+      }
     }
     return this.postJson('/api/activity-cancel', {});
   }
@@ -298,6 +302,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return { ok: true, ws: true };
       } catch (err) {
+        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
         /* If WS socket is still connected, don't duplicate request over HTTP unless WS rejected */
         if (this.isWsConnected() && !err?.message?.includes('failed') && !err?.message?.includes('Unknown action')) {
           throw err;

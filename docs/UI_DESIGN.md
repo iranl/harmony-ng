@@ -412,9 +412,10 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 14. Icons
 
-One outline icon set with a matching filled variant for the selected tab, under a licence that
-allows bundling (the set is chosen with upstream; Material Symbols is the default candidate),
-inlined as SVG paths. 24 px in rows and bars, 20 px in buttons. No emoji as icons: they differ
+Phosphor (MIT), at the version the remote themes pin (`@phosphor-icons/core` 2.1.1, discussion
+#433): regular in rows, bars and buttons, fill for the selected tab, inlined as SVG paths
+(`app/ui/src/lib/icons`). An icon Phosphor lacks, such as the remote control, is drawn for the
+app on the same grid (256 units, 16-unit stroke). 24 px in rows and bars, 20 px in buttons. No emoji as icons: they differ
 per platform and cannot be themed. Activity and device icons come from the existing icon
 picker, drawn in the same tile.
 
@@ -483,7 +484,6 @@ The legacy web UI stays the default until the new app has every function it has,
 
 ## 19. Open questions
 
-- Icon set and its licence, to settle with upstream before step 1.
 - Whether the light theme is wanted in the first release or after step 6.
 - Signing: Windows (SignPath Foundation offers free signing to open-source projects), macOS and
   iOS (Apple developer account). Until then macOS builds are unsigned and documented.

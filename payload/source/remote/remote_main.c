@@ -298,8 +298,10 @@ static bool dir_has_entries(const char *path) {
     return any;
 }
 
-/* rcS of the Linux 6.18 system mounts the tree at each boot; this covers a 6.18 system from
- * before that rcS (it is only updated over USB, remote_ui also over RF) */
+/* Mounts the stock system's asset tree on Linux 6.18, at every boot when the stock root is
+ * squashfs: that needs a UBI block device, which only this program creates (the 6.18 root file
+ * system has no ubiblock tool). rcS mounts a UBIFS stock root itself; this covers that too on a
+ * 6.18 system from before that rcS (it is only updated over USB, remote_ui also over RF). */
 static void mount_stock_assets_if_needed(void) {
     if (getenv("HARMONY_MOCK_DIR")) return;
     if (dir_has_entries("/opt/luadraws/appscommon/asset")) return;
@@ -320,14 +322,20 @@ static void mount_stock_assets_if_needed(void) {
         if (strcmp(vname, "root") != 0 && strcmp(vname, "rootfs") != 0 && strcmp(vname, "rom") != 0) continue;
 
         mkdir_p_simple("/mnt/stock_root");
-        char src[64];
-        snprintf(src, sizeof(src), "ubi0:%s", vname);
-        bool mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        const char *vol_idx = ent->d_name + 5;
+        char blk_dev[64], ubi_dev[64];
+        snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
+        snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
+        /* The stock root is a squashfs image ("hsqs" at the start of the volume): mounted through
+         * a UBI block device. A mount attempt as UBIFS first failed with a UBIFS error and a stack
+         * dump in the kernel log at every boot; UBIFS only for a volume without that magic. */
+        bool mounted = false;
+        if (!remote_volume_is_squashfs(ubi_dev)) {
+            char src[64];
+            snprintf(src, sizeof(src), "ubi0:%s", vname);
+            mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        }
         if (!mounted) {
-            const char *vol_idx = ent->d_name + 5;
-            char blk_dev[64], ubi_dev[64];
-            snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
-            snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
             if (access(blk_dev, F_OK) != 0) {
                 int ufd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
                 if (ufd >= 0) {
@@ -365,6 +373,10 @@ static void mount_stock_assets_if_needed(void) {
 }
 
 int main(int argc, char **argv) {
+    /* The RF installer's start test (remote_rf_ota.c ota_check_new_binary): getting here means the
+     * loader found every library and, built with -z now, resolved every symbol. Nothing else
+     * runs: no lock, no file, no device. */
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) return 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
@@ -519,7 +531,7 @@ int main(int argc, char **argv) {
      * thread. remote_ui must be the sole process accessing RFSPI_DEV; supervisor
      * scripts must killall -9 any previous instances prior to starting this process.
      */
-    g_rf_fd = open(RFSPI_DEV, O_RDWR | O_CLOEXEC);
+    g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
@@ -530,13 +542,6 @@ int main(int argc, char **argv) {
          * test menu, and each one steps the CC2544 to its next test mode (reply byte = mode:
          * RX sweep, unmodulated carriers, modulated carriers, ...). Sent at every start, it left
          * the remote at "No Hub" from the fifth start since boot until a reboot. */
-        uint8_t pkt_pipe[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_pipe, sizeof(pkt_pipe)) < 0) {}
-        usleep(20000);
-        uint8_t pkt_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_hub, sizeof(pkt_hub)) < 0) {}
-        usleep(20000);
-
         uint8_t pkt_power[7] = {0x20, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00};
         if (write(g_rf_fd, pkt_power, sizeof(pkt_power)) < 0) {}
         usleep(30000);
@@ -544,6 +549,10 @@ int main(int argc, char **argv) {
         pthread_t th_rf_rx;
         start_thread(&th_rf_rx, rf_rx_worker, "RF receive"); /* without it: "No Hub" */
         usleep(30000);
+
+        /* Query own RF address (pipe 0x03) and paired Hub (pipe 0x20) after rf_rx_worker is
+         * running so the CC2544 replies are never missed before the reader starts. */
+        rf_query_device_info();
 
         if (do_pairing) {
             rf_start_pairing();
@@ -671,6 +680,9 @@ int main(int argc, char **argv) {
             last_reconnect_pulse_ms = now_ms;
         }
 
+
+        if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
+        pair_combo_check(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
@@ -873,6 +885,7 @@ int main(int argc, char **argv) {
 
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
+        theme_schedule_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         }
@@ -930,6 +943,7 @@ int main(int argc, char **argv) {
                      * change or a blank screen would drop it below, and the hold repeats would
                      * go on until the next key */
                     if (ev.value == 0) remote_key_held_reset();
+                    pair_combo_key_event(ev.code, ev.value);
                     if (ev.value == 0 && remote_release_held_rf_key(ev.code)) continue;
                     if (ev.value == 0 && ev.code == s_nav_hold_code) s_nav_hold_code = 0;
 

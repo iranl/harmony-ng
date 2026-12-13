@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
+import { LocalStorageStore } from '../../lib/services/storage';
 import AppShell from './AppShell.svelte';
 
 interface FakeViewport {
@@ -72,8 +74,11 @@ function createHub(connection: HubConnectionState) {
   };
 }
 
-function renderShell(hub = createHub('connected')) {
-  return render(AppShell, { hub });
+function renderShell(
+  hub = createHub('connected'),
+  session: Pick<SessionStore, 'status' | 'signIn'> = { status: 'open', signIn: vi.fn() },
+) {
+  return render(AppShell, { hub, session });
 }
 
 function setWidth(width: number): void {
@@ -253,11 +258,41 @@ describe('AppShell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('shows the sign-in card instead of the screen when the Hub refuses the socket', async () => {
+    const { container } = renderShell(createHub('unauthorized'));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(container.querySelectorAll('.banner')).toHaveLength(0);
+    expect(screen.getByText('Sign-in required on this Hub')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+  });
+
+  it('brings back the same screen once signed in', async () => {
+    const http = {
+      token: null as string | null,
+      setToken: vi.fn((token: string | null) => void (http.token = token)),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(async () => ({ ok: true, auth_enabled: true, authenticated: false })),
+      post: vi.fn(async () => ({ ok: true, access_token: 'hht_x', username: 'a', role: 'admin' })),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    setHash('#/devices');
+    renderShell(createHub('connected'), session);
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('User name'), 'a');
+    await userEvent.type(screen.getByLabelText('Password'), 'b');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
+  });
+
   it.each<[HubConnectionState, string | null, boolean]>([
     ['connecting', null, false],
     ['connected', null, false],
     ['unreachable', 'Hub unreachable', true],
-    ['unauthorized', 'Sign-in required on this Hub', false],
   ])('shows the banner of the %s state', async (state, message, retry) => {
     const { container } = renderShell(createHub(state));
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();

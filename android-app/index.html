@@ -36,6 +36,8 @@
           <option value="nl">NL</option>
           <option value="es">ES</option>
           <option value="it">IT</option>
+          <option value="nb">NB</option>
+          <option value="nn">NN</option>
         </select>
         <div class="hub-status-pill" id="hubStatusPill" title="Hub Status" data-i18n-title="hub_status_title">
           <span id="activeHubStatusDot" class="hub-status-dot online"></span>
@@ -268,6 +270,8 @@
         <option value="nl">Nederlands (NL)</option>
         <option value="es">Español (ES)</option>
         <option value="it">Italiano (IT)</option>
+        <option value="nb">Norsk bokmål (NB)</option>
+        <option value="nn">Norsk nynorsk (NN)</option>
       </select>
     </div>
 
@@ -3717,7 +3721,6 @@
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
                 <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
-                <option value="sequence" data-i18n="opt_run_sequence">Run Sequence</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
             </div>
@@ -3746,12 +3749,6 @@
             <div id="remoteSleepFields" style="display: none;">
               <label for="remoteSleepMinutes" data-i18n="sleep_timer_minutes_lbl">Power off the activity after:</label>
               <select id="remoteSleepMinutes" class="form-control"></select>
-            </div>
-
-            <!-- Sequence Fields -->
-            <div id="remoteSequenceFields" style="display: none;">
-              <label for="remoteTargetSequence" data-i18n="sequence_lbl">Sequence:</label>
-              <select id="remoteTargetSequence" class="form-control"></select>
             </div>
 
             <!-- Script Fields -->
@@ -4179,6 +4176,10 @@ harmony_send_command:
             </label>
             <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_adapter_desc">A USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks.</div>
             <div id="usbWifiAdapterState" class="subtle" style="margin-top: 4px;"></div>
+            <div id="usbWifiPackage" style="margin-top: 4px; display: none;">
+              <span id="usbWifiPackageState" class="subtle"></span>
+              <div id="usbWifiPackageActions" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px;"></div>
+            </div>
           </div>
 
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px;">

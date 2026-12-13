@@ -10,6 +10,10 @@ typedef void (*mqtt_msg_cb)(const char *topic, const char *payload, size_t paylo
 extern "C" {
 #endif
 
+/* In a message callback: 1 when the message came with the retain flag, i.e. the broker replays a
+ * retained message at a subscribe (MQTT 3.1.1 3.3.1.3); a live message is 0 */
+int mqtt_message_retained(void);
+
 /* Initialize MQTT client parameters */
 int mqtt_init(const char *host, int port, const char *client_id, const char *user, const char *pass);
 

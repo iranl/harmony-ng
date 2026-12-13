@@ -269,10 +269,12 @@ def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
     return None, None, False
 
 
-def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
+def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = True) -> UsbState:
     """Detect remote connection state across Windows, Linux, and macOS.
 
     Returns a UsbState object describing USB mode, network, drivers, and firmware.
+    check_firmware: read the skin and firmware version in USB HID mode. query_service: also ask
+    Logitech's update service for the newest firmware (--skip-fw-check turns only this off).
     """
     state = UsbState(mode=UsbMode.DISCONNECTED)
 
@@ -337,8 +339,20 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                 state.fw_version = sw_version if sw_version else None
                 state.fw_skin = skin_id
 
-                if state.fw_version:
-                    from tools.harmony_firmware import query_latest_firmware, query_latest_remote_firmware
+                from tools.harmony_firmware import (
+                    is_unreachable_error,
+                    known_latest_firmware,
+                    known_newest_firmware,
+                    query_latest_firmware,
+                    query_latest_remote_firmware,
+                )
+                newest = known_newest_firmware(skin_id)
+                known = known_latest_firmware(skin_id, state.fw_version)
+                if known:
+                    # already the newest firmware Logitech published: no need to ask its service
+                    state.fw_latest = known
+                    state.fw_up_to_date = True
+                elif state.fw_version and query_service:
                     query_errors: list = []
                     latest_res = query_latest_firmware(skin_id, silent_on_empty=True, record_error=query_errors)
                     if not latest_res or not latest_res.get("Id"):
@@ -346,8 +360,17 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                     if latest_res and latest_res.get("Id"):
                         state.fw_latest = latest_res["Id"]
                         state.fw_up_to_date = (state.fw_version == state.fw_latest)
+                    elif query_errors and is_unreachable_error(query_errors[-1]):
+                        state.error_details = (f"Logitech's update service could not be reached ({query_errors[-1]}); "
+                                               + (f"newest official firmware {newest}" if newest
+                                                  else "newest firmware unknown"))
                     elif query_errors:
                         state.error_details = f"Firmware query error: {query_errors[-1]}"
+                if state.fw_version and not state.fw_latest and newest:
+                    # Not asked (--skip-fw-check) or no answer: the newest firmware Logitech published
+                    # for this skin is known, and this remote does not run it
+                    state.fw_latest = newest
+                    state.fw_up_to_date = False
             except Exception as e:
                 state.error_details = f"Firmware query error: {e}"
         hid_instance.close()
@@ -516,6 +539,9 @@ def print_usb_state_banner(state: UsbState, label: str = "USB DEVICE & NETWORK S
                 print(f" Firmware Status:  {status_str}")
         else:
             print(" Firmware Version: [-] NOT RETRIEVED (Device did not return sysinfo)")
+        if state.error_details:
+            # e.g. Logitech's update service could not be reached
+            print(f" Details:          {state.error_details}")
 
     elif state.mode == UsbMode.USB_ETHERNET:
         print(" Connection Mode:  [+] USB Ethernet (RNDIS Gadget)")

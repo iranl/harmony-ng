@@ -398,6 +398,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
 
         with mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
              mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(d, "build_web", return_value=True), \
              mock.patch.object(d, "deploy_webui_files", return_value=True), \
              contextlib.redirect_stdout(io.StringIO()), \
              contextlib.redirect_stderr(io.StringIO()):

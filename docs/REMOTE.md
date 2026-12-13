@@ -157,12 +157,39 @@ and from then on 300 s before the next one.
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
   with `remote_ui`, `remote_sync`, `rcS.local`,
-  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. After an RF
+  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. The same
+  build makes `remote_ui-shared.ota.gz` with `remote_ui` and `remote_sync` linked to the shared
+  C library (`remote/bin/shared/`, with `-z now`). The Linux 6.18 root file system ships that
+  library in `/lib` (`build/build_rootfs6_remote.sh`, which also links BusyBox and dropbear to
+  it). The Hub sends the shared package to a remote whose root file system reports that very
+  library version (`VERSION_REPORT` `payload[6]`, docs/HARMONY_RF_PROTOCOL.md), and the static
+  one to the others. A remote reports it only once it runs a `remote_ui` that knows the byte and
+  a root file system with the library: on an older 6.18 root file system, after
+  `tools/install_remote_kernel6.py` installs the new one, and the first RF update after that is
+  still the static package. The package sent over RF from a release has `remote_ui` and the
+  scripts only (`scripts/publish_ota.py`): the shared build saves about 180 KB in `/data` for
+  `remote_ui` and as much for `remote_ui.bak`. After an RF
   transfer the remote checks the SHA-256 digest, unpacks to `/tmp/remote_ota_pkg`, checks that
-  `remote_ui` is an ELF file, writes every file as `<target>.new` next to its target, replaces
+  `remote_ui` is an ELF file and, for a shared-library build, that its loader (`PT_INTERP`)
+  exists on this system and that it starts (`remote_ui --check`: it returns before anything
+  else, so getting there proves the libraries and, with `-z now`, every symbol), writes every
+  file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
   `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
-  battery.
+  battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
+  `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
+  later shared-library updates leave alone; installing a static build removes it). When
+  `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
+  kept. When no static build can be kept (no room, or none is there), the remote refuses the
+  shared-library one before it replaces any file, and the Hub sends the static image at the next
+  update (docs/API.md). `/data` outlives the root file system (an older
+  image booted as `rootfs.sqfs.old`, or put back by `tools/install_remote_kernel6.py`), and
+  without the C library no shared-library build starts: `init.sh` and `remote_watchdog.sh` start
+  `remote_ui.bak` when `remote_ui` cannot start here (`/lib/ld-uClibc.so.0` missing) or fails 3
+  times right after start, and `remote_ui.static` when that one cannot start either or fails
+  twice more. `install_remote_kernel6.py` puts the bundle's static `remote_ui` there when the
+  remote's `remote_ui` is a shared-library build without one; `deploy_remote.py` (a static
+  `remote_ui`), `rollback_remote_kernel6.py` and the factory reset remove it.
 
 ---
 
@@ -366,7 +393,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
   └── 6. FIRMWARE UPDATE --> Pull firmware OTA from Hub, check for updates
 ```
 
-Pages have no Back item: swipe left to right, or press `Back`, to return to the categories. From the categories the same goes back to the home screen. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
+Pages have no Back item: swipe left to right, or press `Back`, to return to the categories (the Theme subpage returns to Display). From the categories the same goes back to the home screen. A change made on the remote is sent to the Hub as a settings backup while the RF link is up (`RF_MSG_REMOTE_CONFIG_BACKUP`, kept in `/data/harmony/remote_slot<slot>_config.json`).
 
 ### 1. `CONFIG`
 - **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, a tap on the activity list asks for confirmation first ("Press OK or tap to confirm" for 3 s); a second tap, or `OK`, within 4 s starts the switch. Keys no longer follow this setting (they did before this release): a hard key, number pad key, gesture, on-screen button or favourite asks only when it has `"confirm": true` in the remote map (set per key in the web UI, for an activity, the fallback `-1` that covers every activity not binding the key itself, or a device page; `RF_MSG_CONFIRM_KEY`, `RF_MSG_BUTTON_ICON`). It then shows "Press again to confirm" for 4 s, and a second press, or `OK`, within 4 s acts. A start or stop key that should ask needs that flag, also on a remote that had Confirm Switch on.
@@ -383,12 +410,33 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
   - `ON`: Keypad LEDs illuminated while screen is awake.
   - `NIGHT`: Keypad LEDs illuminated only during the night window below.
 - **`Night Starts`**, **`Night Ends`**: `[ HH:00 ]`, one hour per tap. The window of the `NIGHT` backlight.
-- **`Theme`**: cycles through Classic and the installed themes.
+- **`Theme`**: opens the manual/day/night theme settings described below.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways). Shows `[ LIST ]` while Physical Button Nav is on.
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the screen wakes without a flash of static; takes effect from the next blank.
 - **`Font Size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again and lights the backlight while it still shows noise: a short flash of static before the first frame.
   - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery.
+
+#### Day and night themes
+
+Display > Theme opens a subpage with Manual theme, Auto switch, Day theme, Night theme,
+Night Starts and Night Ends. Auto switch is off by default. Each theme row cycles through
+installed theme packages. Selecting a manual theme turns automatic switching off; turning
+Auto switch off restores the manual choice. Back or a back swipe returns to Display.
+
+The schedule shares the existing night hours with Button Backlight. Start is inclusive and
+end is exclusive, including windows across midnight. Equal hours mean no night period.
+The remote uses its local clock and time zone. An awake screen switches in the existing main
+loop; a sleeping remote is not woken to switch and chooses the current theme when it wakes.
+An automatic switch does not write flash, change font size, or replace the manual preference.
+A missing/invalid theme leaves the current theme displayed (restart after reinstalling it).
+
+`theme_auto`, `theme_day` and `theme_night` are local keys in `/data/remote_settings.conf`.
+They survive a runtime update but are not included in the Hub's RF settings backup. The
+existing `theme` key and RF theme backup retain the manual choice, not the scheduled theme.
+A settings push from the Hub can update that manual choice without disabling the local
+schedule. A full remote backup includes these local settings; restoring only the Hub's
+settings does not restore the schedule. No RF protocol change or new assets are required.
 
 ### 3. `TOUCH`
 - **`Touchscreen`**: `[ ON ]` or `[ OFF ]`.
@@ -412,6 +460,8 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 ### 5. `SYSTEM`
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
   - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair.
+  - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
+  - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **`Reboot Remote`**: Clean reboot confirmation -> flushes flash buffers and executes `reboot -f`.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.

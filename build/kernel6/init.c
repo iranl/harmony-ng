@@ -331,10 +331,13 @@ static void move_mount(const char *from, const char *to) {
 }
 
 /* the stick of USB_FLAG on /usb, through usb_storage.sh boot chrooted in /rom (its BusyBox,
- * modprobe and drivers): 0 when it is there, -1 when not */
+ * modprobe and drivers): 0 when it is there, -1 when not. The flash's /cache is bound there too:
+ * the drivers are a kernel module package in /cache/kernel6/pkg (docs/KERNEL_PACKAGES.md), and
+ * usb_storage.sh notes a missing package in /cache/kernel6 (usb-pkg-missing). */
 static int usb_storage(void) {
     static char *const env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
-    const char *binds[] = { "/proc", "/sys", "/dev" };
+    const char *binds[] = { "/proc", "/sys", "/dev", "/cache" };
+    enum { NBINDS = sizeof(binds) / sizeof(binds[0]) };
     char uuid[64] = "", dst[16];
     int st = -1, fd;
     pid_t pid;
@@ -347,7 +350,7 @@ static int usb_storage(void) {
     }
     uuid[strcspn(uuid, "\r\n")] = 0;
     if (!uuid[0]) return -1;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NBINDS; i++) {
         snprintf(dst, sizeof(dst), "/rom%s", binds[i]);
         if (mount(binds[i], dst, NULL, MS_BIND, NULL) != 0) msg("cannot bind", dst, errno);
     }
@@ -358,7 +361,7 @@ static int usb_storage(void) {
         _exit(127);
     }
     if (pid > 0) waitpid(pid, &st, 0);
-    for (int i = 2; i >= 0; i--) {
+    for (int i = NBINDS - 1; i >= 0; i--) {
         snprintf(dst, sizeof(dst), "/rom%s", binds[i]);
         umount2(dst, MNT_DETACH);
     }

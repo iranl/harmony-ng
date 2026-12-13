@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import Button from '../../lib/components/Button.svelte';
@@ -7,16 +7,21 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import type { TabId } from '../../lib/router/routes';
+  import { appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import type { SessionStore } from '../../lib/services/session.svelte';
+  import SignInCard from '../session/SignInCard.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
+  type ShellSession = Pick<SessionStore, 'status' | 'signIn'>;
 
-  let { hub = getHub() }: { hub?: ShellHub } = $props();
+  let { hub = getHub(), session = appSession() }: { hub?: ShellHub; session?: ShellSession } =
+    $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -25,13 +30,6 @@
   let shellElement = $state<HTMLElement | null>(null);
   let handledNavigation = 0;
   let firstLoad = true;
-
-  const tabIcons: Record<TabId, Snippet> = {
-    remote: remoteIcon,
-    activities: activitiesIcon,
-    devices: devicesIcon,
-    settings: settingsIcon,
-  };
 
   const navigationItems = $derived<NavigationItem[]>(
     tabs.map((tab) => ({
@@ -44,20 +42,24 @@
 
   interface ConnectionBanner {
     tone: 'error' | 'warning';
-    messageKey: 'errors.hub_unreachable' | 'errors.hub_sign_in';
+    messageKey: 'errors.hub_unreachable';
     retry: boolean;
   }
 
   // One entry per connection state: a new state fails the type check until the shell says what
-  // it shows for it. Unauthorized gets a standing banner until the sign-in card arrives.
+  // it shows for it. Unauthorized shows the sign-in card instead of a banner.
   const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
     connecting: null,
     connected: null,
     unreachable: { tone: 'error', messageKey: 'errors.hub_unreachable', retry: true },
-    unauthorized: { tone: 'warning', messageKey: 'errors.hub_sign_in', retry: false },
+    unauthorized: null,
   };
 
   const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // Over the current screen, which comes back once signed in: the route does not change.
+  const signInNeeded = $derived(
+    session.status === 'signed-out' || hub.connection === 'unauthorized',
+  );
 
   const expanded = $derived(windowSize.current === 'expanded');
   const compact = $derived(windowSize.current === 'compact');
@@ -163,7 +165,9 @@
 </div>
 
 {#snippet screen()}
-  {#if router.status === 'error'}
+  {#if signInNeeded}
+    <SignInCard {session} />
+  {:else if router.status === 'error'}
     <div class="shell__state">
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
@@ -174,35 +178,6 @@
   {:else}
     <p class="shell__status" role="status">{t('app.loading')}</p>
   {/if}
-{/snippet}
-
-{#snippet remoteIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <rect x="6" y="3" width="12" height="18" rx="3" />
-    <circle cx="12" cy="8" r="2" />
-    <path d="M9.5 15h5" stroke-linecap="round" />
-  </svg>
-{/snippet}
-
-{#snippet activitiesIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <path d="m13 3-9 11h6l-1 7 9-11h-6l1-7Z" stroke-linejoin="round" />
-  </svg>
-{/snippet}
-
-{#snippet devicesIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <rect x="3" y="4" width="18" height="12" rx="2" />
-    <path d="M8 20h8M12 16v4" stroke-linecap="round" />
-  </svg>
-{/snippet}
-
-{#snippet settingsIcon()}
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-    <path d="M4 7h9M18 7h2M4 17h2M11 17h9" stroke-linecap="round" />
-    <circle cx="15.5" cy="7" r="2" />
-    <circle cx="8.5" cy="17" r="2" />
-  </svg>
 {/snippet}
 
 {#snippet markIcon()}
