@@ -1,5 +1,4 @@
 <script lang="ts">
-  import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import { tick, untrack } from 'svelte';
@@ -39,7 +38,7 @@
 
   /**
    * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
-   * `/devices/<id>/commands` on its Commands tab: its name, settings and power in the top bar,
+   * `/devices/<id>/commands` on its Commands tab: its name and power in the top bar,
    * its state, and its commands sent straight to it, outside any activity. Administrators also
    * set how a held key repeats each command and edit the device's sequences there.
    */
@@ -124,7 +123,6 @@
     return commands.filter(({ command }) => matches(command.name));
   });
 
-  const gearPaths = phosphorPaths(gearIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const searchPaths = phosphorPaths(searchIcon);
 
@@ -148,16 +146,8 @@
   }
 
   useTopBar(() => {
+    // Device settings (the device editor) join these actions with it.
     const actions: TopBarAction[] = [];
-    // Device settings are for administrators; the route refuses the others too.
-    if (device && session.role === 'admin') {
-      actions.push({
-        id: 'settings',
-        label: t('screen.device_settings'),
-        icon: settingsGlyph,
-        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
-      });
-    }
     // One power command is a button; more open a menu.
     if (powerItems.length === 1) {
       actions.push({
@@ -268,7 +258,6 @@
   {/if}
 {/snippet}
 
-{#snippet settingsGlyph()}<Icon paths={gearPaths} />{/snippet}
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 
 {#snippet powerMenu()}

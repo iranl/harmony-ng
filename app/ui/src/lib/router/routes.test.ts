@@ -29,7 +29,6 @@ describe('route table', () => {
 
     expect(adminOnly.sort()).toEqual([
       'activity-editor',
-      'device-settings',
       'remote-settings',
       'settings-hub',
       'settings-integrations',
@@ -50,7 +49,6 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
-      ['/devices/tv-1/settings', 'device-settings', { id: 'tv-1' }],
       ['/settings/backup', 'settings-section', { section: 'backup' }],
       ['/settings/network', 'settings-network', {}],
       ['/settings/integrations', 'settings-integrations', {}],

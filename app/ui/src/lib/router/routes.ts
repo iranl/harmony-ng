@@ -115,16 +115,6 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
-    name: 'device-settings',
-    pattern: '/devices/:id/settings',
-    tab: 'devices',
-    titleKey: 'screen.device_settings',
-    subPage: true,
-    parent: '/devices/:id',
-    adminOnly: true,
-    load: () => import('../../features/devices/DeviceSettingsScreen.svelte'),
-  },
-  {
     name: 'settings-users',
     pattern: '/settings/users',
     tab: 'settings',

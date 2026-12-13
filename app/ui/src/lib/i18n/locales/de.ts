@@ -29,7 +29,6 @@ const de: Catalog = {
   screen: {
     activity_editor: 'Aktion bearbeiten',
     device: 'Gerät',
-    device_settings: 'Geräteeinstellungen',
     settings_section: 'Einstellungen',
     remote_settings: 'Fernbedienung',
     gallery: 'Komponentengalerie',
