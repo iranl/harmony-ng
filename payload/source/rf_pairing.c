@@ -207,9 +207,9 @@ void unpair_device(int slot) {
     for (int fs = 1; fs <= MAX_PAIRED_REMOTES; fs++)
         held[fs] = slot == fs || (slot == 0 && g_paired_remotes[fs - 1].active);
     for (int target = first_slot; target <= last_slot; target++) {
-        /* the notice only for a touchscreen remote: a Companion or Smart Control does not
-         * handle it */
-        if (held[target] && !is_companion_slot((uint8_t)target)) {
+        /* the notice only for an active touchscreen remote: a Companion or Smart Control does not
+         * handle it, and an empty slot has no remote to notify */
+        if (g_paired_remotes[target - 1].active && !is_companion_slot((uint8_t)target)) {
             rf_frame_t unpair_msg;
             memset(&unpair_msg, 0, sizeof(unpair_msg));
             unpair_msg.report_id = 0x20;

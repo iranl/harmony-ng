@@ -76,6 +76,19 @@ int main(void) {
     }
     CHECK(access("/data/harmony/rf_sync_pending.flag", F_OK) != 0, "the push pending for the unpaired slot 2 stayed");
 
+    /* An empty slot (active == false) gets no unpair notice, only the hardware unpair command */
+    g_paired_remotes[4].active = false;
+    g_paired_remotes[4].model = REMOTE_MODEL_UNKNOWN;
+    unpair_device(5);
+    {
+        uint8_t o5[64];
+        ssize_t n = recv(sv[1], o5, sizeof(o5), MSG_DONTWAIT);
+        CHECK(n == 7 && o5[0] == 0x10 && o5[2] == 0x80 && o5[3] == 0xB2 && o5[5] == 0x05,
+              "Empty slot unpair: first write was not hardware unpair (%zd bytes)", n);
+        n = recv(sv[1], o5, sizeof(o5), MSG_DONTWAIT);
+        CHECK(n < 0, "Empty slot unpair wrote %zd extra bytes", n);
+    }
+
     /* hub_rf reads a screenless slot's key map again when hub_daemon saved a new one */
     g_paired_remotes[2].model = REMOTE_MODEL_COMPANION;
     FILE *mf = fopen("/data/harmony/remote_slot3_map.json", "w");

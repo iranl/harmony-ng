@@ -153,11 +153,23 @@ int main(void) {
     CHECK(rf_slot_to_pipe(3) == 4 && rf_slot_to_pipe(2) == 3, "the second request's slot is used (pipe of 3: %d)",
           rf_slot_to_pipe(3));
 
-    /* Unpairing slot 4 clears pipe 2 */
+    /* Unpairing slot 4 clears pipe 2; a late TX completion report (0x42) on pipe 2 must not
+     * mark slot 4 active again */
     while (recv(s_radio, out, sizeof(out), MSG_DONTWAIT) > 0) {}
     unpair_device(4);
     uint8_t unpair2[6] = {0x10, 0xFF, 0x80, 0xB2, 0x03, 0x02};
     CHECK(hub_wrote(unpair2, 6, out) == 7, "unpair of slot 4 names pipe 2");
+    CHECK(!g_paired_remotes[3].active, "slot 4 inactive after unpair");
+    uint8_t tx_done2[7] = {0x20, 0x02, 0x42, 0x00, 0x00, 0x00, 0x00};
+    radio_says(tx_done2, sizeof(tx_done2));
+    CHECK(!g_paired_remotes[3].active, "TX completion 0x42 does not mark unpaired slot 4 active");
+
+    /* Unpairing an already-empty slot sends the hardware unpair command, not UNPAIR_NOTIFY */
+    g_paired_remotes[4].active = false;
+    while (recv(s_radio, out, sizeof(out), MSG_DONTWAIT) > 0) {}
+    unpair_device(5);
+    uint8_t unpair5[6] = {0x10, 0xFF, 0x80, 0xB2, 0x03, 0x05};
+    CHECK(hub_wrote(unpair5, 6, out) == 7, "unpair of empty slot 5 sends hardware unpair");
 
     /* Read back at start; a broken table is ignored */
     rf_slot_map_load();
@@ -166,6 +178,25 @@ int main(void) {
     if (bad) { fputs("1 1 3 4 5 6\n", bad); fclose(bad); }
     rf_slot_map_load();
     CHECK(rf_slot_to_pipe(4) == 4 && rf_slot_to_pipe(2) == 2, "a broken table means the same numbers");
+
+    /* Moving a remote from slot 2 to slot 1 clears slot 2 when its address moves or zeroes out */
+    g_paired_remotes[1].active = true;
+    g_paired_remotes[1].equad_id = RF_EQUAD_JUNIPER;
+    g_paired_remotes[1].model = REMOTE_MODEL_JUNIPER;
+    g_paired_remotes[1].rf_addr[0] = 0xAA; g_paired_remotes[1].rf_addr[1] = 0xBB;
+    g_paired_remotes[1].rf_addr[2] = 0xCC; g_paired_remotes[1].rf_addr[3] = 0xDD;
+    uint8_t addr1_moved[20] = {0x11, 0xFF, 0x83, 0xB5, 0x30, 0xAA, 0xBB, 0xCC, 0xDD};
+    radio_says(addr1_moved, sizeof(addr1_moved));
+    CHECK(g_paired_remotes[0].active && !g_paired_remotes[1].active && g_paired_remotes[1].equad_id == 0,
+          "remote moving to slot 1 releases slot 2");
+    g_paired_remotes[2].active = true;
+    g_paired_remotes[2].equad_id = RF_EQUAD_JUNIPER;
+    g_paired_remotes[2].model = REMOTE_MODEL_JUNIPER;
+    uint8_t addr3_zero[20] = {0x11, 0xFF, 0x83, 0xB5, 0x32, 0x00, 0x00, 0x00, 0x00};
+    radio_says(addr3_zero, sizeof(addr3_zero));
+    CHECK(!g_paired_remotes[2].active && g_paired_remotes[2].equad_id == 0 &&
+          g_paired_remotes[2].model == REMOTE_MODEL_UNKNOWN,
+          "zero RF address forgets stale slot 3 state");
 
     g_running = false;
     if (write(s_radio, link3, sizeof(link3)) != (ssize_t)sizeof(link3)) printf("  [FAIL] radio write\n"); /* wakes rx_worker to see g_running */

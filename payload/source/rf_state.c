@@ -188,6 +188,8 @@ void rf_slot_forget(uint8_t slot) {
     paired_remote_t *p = &g_paired_remotes[i];
     p->active = false;
     p->heard = false;
+    p->link_lost = false;
+    p->last_seen_ms = 0;
     memset(p->rf_addr, 0, sizeof(p->rf_addr));
     p->name[0] = '\0';
     p->equad_id = 0;

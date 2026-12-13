@@ -266,7 +266,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
     }
 
     uint8_t active_slot = 0;
-    if (pkt[0] == 0x20 && (pkt[1] & 0x0F) > 0 && (pkt[1] & 0x0F) <= MAX_PAIRED_REMOTES) {
+    if (pkt[0] == 0x20 && pkt[2] != 0x42 && (pkt[1] & 0x0F) > 0 && (pkt[1] & 0x0F) <= MAX_PAIRED_REMOTES) {
         active_slot = pkt[1] & 0x0F;
         mark_remote_slot_active(active_slot);
     } else if (pkt[0] == 0x12 && pkt[1] >= 1 && pkt[1] <= MAX_PAIRED_REMOTES) {
@@ -278,10 +278,10 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         bool need_addr = !pr->rf_addr[0] && !pr->rf_addr[1] && !pr->rf_addr[2] && !pr->rf_addr[3];
         bool need_equad = !pr->equad_id;
         if (need_addr || need_equad) {
-            static uint32_t s_last_info_req_ms = 0;
+            static uint32_t s_last_info_req_ms[MAX_PAIRED_REMOTES] = {0};
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
-            if (now_ms - s_last_info_req_ms > 2000) {
-                s_last_info_req_ms = now_ms;
+            if (now_ms - s_last_info_req_ms[active_slot - 1] > 2000) {
+                s_last_info_req_ms[active_slot - 1] = now_ms;
                 uint8_t pipe = rf_slot_to_pipe(active_slot);
                 if (need_equad) {
                     uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, (uint8_t)(0x20 + pipe - 1), 0x00, 0x00};
@@ -495,17 +495,37 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                 return;
             }
             if (pipe >= 0x30 && pipe <= 0x35) {
-                int sidx = rf_pipe_to_slot((uint8_t)(pipe - 0x30 + 1)) - 1;
+                uint8_t pnum = (uint8_t)(pipe - 0x30 + 1);
+                int sidx = rf_pipe_to_slot(pnum) - 1;
                 if (sidx < MAX_PAIRED_REMOTES) {
                     bool addr_changed = (memcmp(g_paired_remotes[sidx].rf_addr, &pkt[5], 4) != 0);
-                    memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
                     bool has_addr = (pkt[5] != 0 || pkt[6] != 0 || pkt[7] != 0 || pkt[8] != 0);
-                    g_paired_remotes[sidx].active = has_addr;
-                    if (has_addr) g_has_paired_device = true;
-                    if (sidx == 0 && has_addr) memcpy(g_paired_addr, &pkt[5], 4);
-                    printf("[+] Slot %d RF Address: %02X %02X %02X %02X (active=%d)\n",
-                           sidx + 1, pkt[5], pkt[6], pkt[7], pkt[8], g_paired_remotes[sidx].active);
-                    if (has_addr && addr_changed) rf_state_save_version_file(sidx + 1);
+                    if (has_addr) {
+                        /* A remote that moved to a new slot must not stay held on its old slot */
+                        for (int other = 0; other < MAX_PAIRED_REMOTES; other++) {
+                            if (other != sidx && memcmp(g_paired_remotes[other].rf_addr, &pkt[5], 4) == 0) {
+                                rf_slot_map_note_table(rf_slot_to_pipe((uint8_t)(other + 1)), false);
+                                rf_slot_forget((uint8_t)(other + 1));
+                            }
+                        }
+                        memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
+                        g_paired_remotes[sidx].active = true;
+                        g_has_paired_device = true;
+                        if (sidx == 0) memcpy(g_paired_addr, &pkt[5], 4);
+                        printf("[+] Slot %d RF Address: %02X %02X %02X %02X (active=1)\n",
+                               sidx + 1, pkt[5], pkt[6], pkt[7], pkt[8]);
+                        if (addr_changed) rf_state_save_version_file(sidx + 1);
+                    } else {
+                        rf_slot_map_note_table(pnum, false);
+                        if (g_paired_remotes[sidx].active || addr_changed ||
+                            g_paired_remotes[sidx].equad_id != 0 ||
+                            g_paired_remotes[sidx].model != REMOTE_MODEL_UNKNOWN ||
+                            g_paired_remotes[sidx].name[0] != '\0') {
+                            rf_slot_forget((uint8_t)(sidx + 1));
+                        }
+                        g_has_paired_device = rf_any_slot_active();
+                        printf("[+] Slot %d RF Address: 00 00 00 00 (active=0)\n", sidx + 1);
+                    }
                 }
                 return;
             }
