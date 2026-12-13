@@ -29,7 +29,6 @@ const it: Catalog = {
   screen: {
     activity_editor: 'Modifica attività',
     device: 'Dispositivo',
-    device_settings: 'Impostazioni del dispositivo',
     settings_section: 'Impostazioni',
     remote_settings: 'Telecomando',
     gallery: 'Galleria dei componenti',

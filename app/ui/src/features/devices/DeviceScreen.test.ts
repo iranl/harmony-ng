@@ -34,11 +34,10 @@ afterEach(() => {
 });
 
 describe('DeviceScreen', () => {
-  it('puts the device name, its settings and its power in the top bar', async () => {
-    renderDevice('#/devices/2001', { role: 'admin' });
+  it('puts the device name and its power in the top bar', async () => {
+    renderDevice('#/devices/2001');
 
     expect(await screen.findByRole('heading', { name: 'TV' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Device settings' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Power' }));
     const menu = screen.getByRole('menu', { name: 'Power' });
     expect(
@@ -79,21 +78,6 @@ describe('DeviceScreen', () => {
 
     await screen.findByRole('heading', { name: 'Lamp' });
     expect(screen.queryByRole('button', { name: /Power/ })).toBeNull();
-  });
-
-  it('opens the settings of the device', async () => {
-    renderDevice('#/devices/2001', { role: 'admin' });
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Device settings' }));
-
-    await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/settings'));
-  });
-
-  it('offers no settings to the user role', async () => {
-    renderDevice('#/devices/2001', { role: 'user' });
-
-    await screen.findByRole('heading', { name: 'TV' });
-    expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
   });
 
   it('shows the state the Hub reports', async () => {
