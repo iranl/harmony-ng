@@ -1934,6 +1934,14 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   the range the device's command of that name had, `null` or `[]` removes it (a removed range
   stays removed), and a command the device did not have gets the one of the plugin manifest's
   `default_commands` or `optional_commands` entry of the same name.
+  *Note on `wait` (plugin commands, capability `plugin_reply` 1.2):* `"wait": true` (or a positive
+  millisecond count, capped at `2000`) makes `POST /api/ir-send` wait up to 2 s for the plugin's
+  reply datagram on `HARMONY_HUB_SOCKET`, returning a `"reply"` object:
+  - `200` with `"ok": true`, `"reply": {"id": "<req_id>", "ok": true}` (and optional `"reason"`);
+  - `503` with `"ok": false`, `"error": "<reason>"`, `"reply": {"id": "<req_id>", "ok": false, "reason": "..."}` when the plugin refused the command;
+  - `202` with `"ok": true`, `"reply": {"id": "<req_id>", "pending": true}` when no reply arrived within the wait window (the command was already sent).
+  A `"live": true` press ignores `"wait"` and returns immediately with no `"reply"` object.
+
 - **Lists, repeats, delays and holds are not taken by this route.** `num_repeats`, `delay_secs`
   and `hold_secs` are ignored here. They work with the `send_command` action of the WebSocket
   (10.3) and MQTT (8.1), which takes this form:

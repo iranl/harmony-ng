@@ -365,6 +365,7 @@ int main(void) {
         assert(plugin_mgr_device_plugin_id(d, id, sizeof(id)) == 0);
         cJSON_Delete(d);
         assert(plugin_mgr_is_safe_id("android-tv") && !plugin_mgr_is_safe_id("../x") && !plugin_mgr_is_safe_id(""));
+        assert(plugin_mgr_id_reserved("ha") == 1 && plugin_mgr_id_reserved("hub") == 1 && plugin_mgr_id_reserved("kodi") == 0);
     }
     printf("[+] Device binding by plugin field / plugin:<id> type only, safe ids only.\n");
 

@@ -165,18 +165,23 @@ def main():
             check(st == 200 and res.get("ok") is True and res.get("reply", {}).get("ok") is True,
                   "OkCmd wait=true returns 200 with reply.ok=true", str((st, res)))
 
-            # 1.4 Reply ok: false with reason
+            # 1.4 Reply ok: false with reason -> 503 (matches #466)
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "FailCmd", "wait": True})
-            check(st == 502 and res.get("ok") is False and res.get("error") == "tv unreachable" and
+            check(st == 503 and res.get("ok") is False and res.get("error") == "tv unreachable" and
                   res.get("reply", {}).get("reason") == "tv unreachable",
-                  "FailCmd wait=true returns 502 with refusal reason", str((st, res)))
+                  "FailCmd wait=true returns 503 with refusal reason", str((st, res)))
 
-            # 1.4 Timeout on silent command
+            # 1.4 Timeout on silent command -> 202 pending (matches #466)
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SilentCmd", "wait": 250})
-            check(st == 504 and res.get("ok") is False and res.get("reply", {}).get("timeout") is True,
-                  "SilentCmd wait=250 returns 504 timeout", str((st, res)))
+            check(st == 202 and res.get("ok") is True and res.get("reply", {}).get("pending") is True,
+                  "SilentCmd wait=250 returns 202 pending", str((st, res)))
 
-            check(len(sock.seen_ids) == 3, "command datagrams carry unique request ids", str(sock.seen_ids))
+            # 1.4 live=true ignores wait
+            st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SilentCmd", "wait": True, "live": True})
+            check(st == 200 and res.get("ok") is True and "reply" not in res,
+                  "live=true ignores wait and returns 200 without reply", str((st, res)))
+
+            check(len(sock.seen_ids) == 4, "command datagrams carry unique request ids", str(sock.seen_ids))
 
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})

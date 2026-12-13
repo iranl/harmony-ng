@@ -41,6 +41,16 @@ static pthread_cond_t s_cond = PTHREAD_COND_INITIALIZER;
 static int s_cond_init = 0;
 static plugin_ipc_req_t s_reqs[PLUGIN_IPC_MAX_PENDING];
 static uint64_t s_next_id = 1;
+static unsigned s_run_tag = 0;
+static __thread int t_track_wait = 0;
+
+void plugin_ipc_track_begin(void) {
+    t_track_wait = 1;
+}
+
+void plugin_ipc_track_end(void) {
+    t_track_wait = 0;
+}
 
 static long long mono_ms(void) {
     struct timespec ts;
@@ -147,8 +157,17 @@ int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const cha
     pthread_mutex_lock(&s_lock);
     ensure_cond_init_locked();
 
+    if (s_run_tag == 0) {
+        s_run_tag = ((unsigned)time(NULL) ^ (unsigned)getpid());
+        if (s_run_tag == 0) s_run_tag = 1;
+    }
     uint64_t seq = s_next_id++;
-    snprintf(out_id, out_sz, "%llu", (unsigned long long)seq);
+    snprintf(out_id, out_sz, "%u-%llu", s_run_tag, (unsigned long long)seq);
+
+    if (!t_track_wait) {
+        pthread_mutex_unlock(&s_lock);
+        return 0;
+    }
 
     int slot = -1;
     int oldest_slot = 0;
@@ -187,7 +206,7 @@ int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
                           char *out_reason, size_t reason_sz) {
     if (!req_id || !req_id[0]) return -1;
     if (timeout_ms <= 0) timeout_ms = 2000;
-    if (timeout_ms > 10000) timeout_ms = 10000;
+    if (timeout_ms > 2000) timeout_ms = 2000;
 
     struct timespec deadline;
     clock_gettime(CLOCK_MONOTONIC, &deadline);

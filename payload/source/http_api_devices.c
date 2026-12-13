@@ -1120,7 +1120,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON *jwait = cJSON_GetObjectItemCaseSensitive(req_j, "wait");
             if (cJSON_IsTrue(jwait)) wait_ms = 2000;
             else if (jwait && cJSON_IsNumber(jwait) && jwait->valueint > 0) {
-                wait_ms = jwait->valueint > 10000 ? 10000 : jwait->valueint;
+                wait_ms = jwait->valueint > 2000 ? 2000 : jwait->valueint;
             }
 
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
@@ -1176,6 +1176,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
+            if (wait_ms > 0 && !live) plugin_ipc_track_begin();
             rc = live
                 ? hw_device_command_send_ref(dev_id, 0,
                                              cmd_id[0] ? cmd_id : NULL,
@@ -1189,6 +1190,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                  cmd_tr[0] ? cmd_tr : NULL,
                                                  cmd_plug[0] ? cmd_plug : NULL,
                                                  btn_action, has_value ? value : HW_VALUE_NONE);
+            plugin_ipc_track_end();
             g_live_remote_key = 0;
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
@@ -1209,7 +1211,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
 
-        if (rc == 0 && wait_ms > 0) {
+        if (rc == 0 && wait_ms > 0 && !live) {
             char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
             hw_plugin_last_req_id(req_id, sizeof(req_id));
             if (req_id[0]) {
@@ -1223,15 +1225,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (plug_reason[0]) cJSON_AddStringToObject(jrep, "reason", plug_reason);
                     if (!plug_ok) {
                         resp_ok = 0;
-                        http_code = 502;
+                        http_code = 503;
                         cJSON_AddStringToObject(resp, "error", plug_reason[0] ? plug_reason : "plugin refused command");
                     }
                 } else {
-                    cJSON_AddBoolToObject(jrep, "ok", 0);
-                    cJSON_AddBoolToObject(jrep, "timeout", 1);
-                    resp_ok = 0;
-                    http_code = 504;
-                    cJSON_AddStringToObject(resp, "error", "plugin reply timed out");
+                    cJSON_AddBoolToObject(jrep, "pending", 1);
+                    http_code = 202;
                 }
                 cJSON_AddItemToObject(resp, "reply", jrep);
             }

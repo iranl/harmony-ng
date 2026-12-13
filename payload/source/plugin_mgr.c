@@ -2090,6 +2090,7 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         if (c_root) return c_root;
     }
 
+    cJSON *stale_cache = read_catalog_cache(cache_path);
     cJSON *repos = plugin_mgr_get_repositories();
     cJSON *catalog = cJSON_CreateArray();
     int n_repos = cJSON_GetArraySize(repos);
@@ -2100,12 +2101,14 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         char tmp_repo[128];
         tmp_name(tmp_repo, sizeof(tmp_repo), HARMONY_PLUGINS_RUN_DIR "/repo_tmp", ".json");
 
+        int official = is_official_repo_url(repo_url->valuestring);
+        int sig_rejected = 0;
+
         if (fetch_url(repo_url->valuestring, tmp_repo, FETCH_SMALL_MAX_BYTES, FETCH_SMALL_MAX_MS) == 0 &&
             access(tmp_repo, R_OK) == 0) {
             size_t rlen = 0;
             char *rtxt = read_file_text_alloc(tmp_repo, FETCH_SMALL_MAX_BYTES, &rlen);
             if (rtxt) {
-                int official = is_official_repo_url(repo_url->valuestring);
                 int verified = 0;
                 int sig_ok = !official;
                 if (official) {
@@ -2123,11 +2126,16 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             }
                             free(stxt);
                         }
+                        if (!sig_ok) {
+                            sig_rejected = 1;
+                            printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
+                        }
+                    } else {
+                        /* repository.json.sig not published yet (404): accept as unverified */
+                        sig_ok = 1;
+                        verified = 0;
                     }
                     unlink(tmp_sig);
-                    if (!sig_ok) {
-                        printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
-                    }
                 }
                 cJSON *rjson = sig_ok ? cJSON_Parse(rtxt) : NULL;
                 free(rtxt);
@@ -2153,6 +2161,18 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
             }
         }
         unlink(tmp_repo);
+
+        /* Keep last verified official entries if signature verification failed (e.g. CDN skew) */
+        if (official && sig_rejected && stale_cache && cJSON_IsArray(stale_cache)) {
+            cJSON *ce = NULL;
+            cJSON_ArrayForEach(ce, stale_cache) {
+                const cJSON *cr = cJSON_GetObjectItemCaseSensitive(ce, "repository");
+                const cJSON *cv = cJSON_GetObjectItemCaseSensitive(ce, "verified");
+                if (cJSON_IsString(cr) && is_official_repo_url(cr->valuestring) && cJSON_IsTrue(cv)) {
+                    cJSON_AddItemToArray(catalog, cJSON_Duplicate(ce, 1));
+                }
+            }
+        }
     }
     cJSON_Delete(repos);
 
@@ -2160,16 +2180,17 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
      * no repository at all the catalog is empty. */
     if (cJSON_GetArraySize(catalog) == 0) {
         if (n_repos == 0) {
+            if (stale_cache) cJSON_Delete(stale_cache);
             unlink(cache_path);
             return catalog;
         }
-        cJSON *stale = read_catalog_cache(cache_path);
-        if (stale) {
+        if (stale_cache) {
             cJSON_Delete(catalog);
-            return stale;
+            return stale_cache;
         }
         return catalog;
     }
+    if (stale_cache) cJSON_Delete(stale_cache);
 
     char *cat_str = cJSON_PrintUnformatted(catalog);
     if (cat_str) {

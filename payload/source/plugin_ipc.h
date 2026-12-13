@@ -26,6 +26,11 @@ void plugin_ipc_poll(void);
 void plugin_ipc_tick(void);
 void plugin_ipc_shutdown(void);
 
+/* Mark/unmark the calling thread as waiting for the next plugin command reply so only
+ * callers that use "wait" consume a tracking slot in s_reqs[]. */
+void plugin_ipc_track_begin(void);
+void plugin_ipc_track_end(void);
+
 /* Allocates a unique request id for an outbound plugin command datagram.
  * Returns 0 on success, -1 on invalid arguments. */
 int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const char *command,
