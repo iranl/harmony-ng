@@ -7,15 +7,14 @@
   import type { CommandSender } from './command-sender.svelte';
   import { commandBadge, commandKey, type CommandMatch } from './devices';
 
-  // Commands a tap sends at once, from the device page or from a search of the Devices tab, and
-  // the status line that says what went out.
+  // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {
     matches: readonly CommandMatch[];
     /** The id of the section label that names the list. */
     labelledby: string;
     /** Under each command, the device it goes to: a search lists several devices' commands. */
     showDevice?: boolean;
-    sender: Pick<CommandSender, 'send' | 'status'>;
+    sender: Pick<CommandSender, 'send'>;
     /** The Hub is out of reach: the commands stay visible but cannot be sent. */
     disabled?: boolean;
   }
@@ -39,16 +38,8 @@
     </ListRow>
   {/each}
 </ListGroup>
-<p class="status" role="status">{sender.status}</p>
 
 <style>
-  .status {
-    min-height: 1.5em;
-    margin: var(--space-2) 0 0;
-    color: var(--text-variant);
-    font-size: var(--size-subtitle);
-  }
-
   .send {
     display: inline-flex;
     color: var(--text-variant);

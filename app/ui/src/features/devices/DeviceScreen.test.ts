@@ -154,6 +154,19 @@ describe('DeviceScreen', () => {
       replace: true,
       keepFocus: true,
     });
+    // The button went with its panel: the focus moves to the tab now shown, not to the page.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Commands (3)' })),
+    );
+  });
+
+  it('says on the Remote tab which power command went out', async () => {
+    renderDevice('#/devices/2001');
+    await userEvent.click(await screen.findByRole('button', { name: 'Power' }));
+
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Turn off' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Sent PowerOff to TV');
   });
 
   it('lists the commands on the Commands tab and sends one straight to the device', async () => {
@@ -199,6 +212,19 @@ describe('DeviceScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Media Player' })).toBeTruthy();
     expect(screen.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('');
     expect(screen.queryByText('Sent PowerOn to TV')).toBeNull();
+  });
+
+  it('keeps the search and the status line across a change of tab', async () => {
+    const { rerender } = renderDevice('#/devices/2001/commands');
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search commands' }), 'on');
+    await userEvent.click(within(await commandList()).getByRole('button', { name: /PowerOn/ }));
+    await screen.findByText('Sent PowerOn to TV');
+
+    // The shell passes new params on every navigation, a tab change included.
+    await rerender({ params: { id: '2001' } });
+
+    expect(screen.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('on');
+    expect(screen.getByText('Sent PowerOn to TV')).toBeTruthy();
   });
 
   it('sends the tapped one of two same-named commands of a combined device', async () => {

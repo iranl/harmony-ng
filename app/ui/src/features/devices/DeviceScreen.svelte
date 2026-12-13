@@ -2,7 +2,7 @@
   import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -36,6 +36,7 @@
     type PowerAction,
   } from './devices';
   import InventoryGate from './InventoryGate.svelte';
+  import SendStatus from './SendStatus.svelte';
 
   /**
    * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
@@ -73,23 +74,25 @@
     toggle: 'devices.toggle_power',
   };
 
-  const device = $derived(inventory.device(params['id'] ?? ''));
+  const id = $derived(params['id'] ?? '');
+  const device = $derived(inventory.device(id));
   const unreachable = $derived(hub.connection === 'unreachable');
   const view = $derived<View>(router.route?.name === 'device-commands' ? 'commands' : 'remote');
   const power = $derived(device ? powerCommands(device) : {});
   const powerItems = $derived<MenuItem[]>(
-    (Object.keys(power) as PowerAction[]).map((id) => ({
-      id,
-      label: t(POWER_LABELS[id]),
+    (Object.keys(power) as PowerAction[]).map((action) => ({
+      id: action,
+      label: t(POWER_LABELS[action]),
       disabled: unreachable,
     })),
   );
 
   let query = $state('');
   // The shell keeps this screen when only the device changes (#/devices/2 typed over
-  // #/devices/1): the next device opens with an empty search and no status line.
+  // #/devices/1): the next device opens with an empty search and no status line. The id, not
+  // `params`: every navigation brings a new `params`, a switch of tab included.
   $effect.pre(() => {
-    void params['id'];
+    void id;
     untrack(() => {
       query = '';
       sender.status = '';
@@ -110,9 +113,18 @@
     if (device && command) void sender.send(device, command);
   }
 
-  function show(next: View): void {
-    // A tab, not a page: Back still leaves the device, and the focus stays on the tabs.
-    void router.navigate(fillPattern(VIEW_PATHS[next], params), { replace: true, keepFocus: true });
+  /**
+   * Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays where it
+   * is. From a button inside the panel that goes away (`focusTab`), it moves to the tab shown.
+   */
+  async function show(next: View, focusTab = false): Promise<void> {
+    await router.navigate(fillPattern(VIEW_PATHS[next], params), {
+      replace: true,
+      keepFocus: true,
+    });
+    if (!focusTab) return;
+    await tick();
+    document.getElementById(segmentTabId('device-view', next))?.focus();
   }
 
   useTopBar(() => {
@@ -168,7 +180,7 @@
       { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
     ]}
     selected={view}
-    onselect={(id) => show(id as View)}
+    onselect={(segment) => void show(segment as View)}
     panelId={(id) => `device-view-${id}`}
   />
 
@@ -179,7 +191,7 @@
     aria-labelledby={segmentTabId('device-view', view)}
   >
     {#if view === 'remote'}
-      <DeviceRemote {device} onshowcommands={() => show('commands')} />
+      <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
     {:else if commands.length === 0}
       <EmptyState message={t('devices.no_commands')} />
     {:else}
@@ -201,6 +213,8 @@
       {/if}
     {/if}
   </div>
+  <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
+  <SendStatus {sender} />
 {/snippet}
 
 {#snippet settingsGlyph()}<Icon paths={gearPaths} />{/snippet}

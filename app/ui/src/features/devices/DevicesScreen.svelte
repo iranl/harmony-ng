@@ -19,6 +19,7 @@
   import type { Device } from '../../lib/services/types';
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
+  import SendStatus from './SendStatus.svelte';
   import { deviceSubtitle, searchDevices, shownDevices, transportBadge } from './devices';
   import InventoryGate from './InventoryGate.svelte';
 
@@ -98,6 +99,7 @@
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
       {/if}
+      <SendStatus {sender} />
     {/if}
   </InventoryGate>
 </div>
