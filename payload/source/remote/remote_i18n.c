@@ -351,6 +351,28 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "ON", "EIN", "ACTIF", "AAN", "SI", "SI" },
     /* STR_THEME_OFF */
     { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO" },
+    /* STR_INTERFACE */
+    { "Interface", "Oberflaeche", "Interface", "Interface", "Interfaz", "Interfaccia" },
+    /* STR_ORIGINAL */
+    { "Original", "Original", "Original", "Origineel", "Original", "Originale" },
+    /* STR_ORIGINAL_MENU */
+    { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU" },
+    /* STR_MANUAL_FIX */
+    { "Fix it myself", "Manuell beheben", "Corriger moi-meme", "Zelf herstellen", "Corregir manualmente", "Correggi manualmente" },
+    /* STR_EDIT_WEBUI */
+    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI" },
+    /* STR_EDIT_WEBUI_NOTICE */
+    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub" },
+    /* STR_ORIGINAL_HOME_HINT */
+    { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita" },
+    /* STR_ORIGINAL_MENU_HINT */
+    { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu" },
+    /* STR_NO_GESTURES */
+    { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato" },
+
+    /* STR_ORIGINAL_GESTURE_PAGE */
+    { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti" },
+
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

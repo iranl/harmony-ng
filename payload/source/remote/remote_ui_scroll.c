@@ -231,7 +231,8 @@ static struct {
 
 bool list_geometry(list_geom_t *g) {
     if(g_stock_ux && g_menu_open) {
-        *g=(list_geom_t){200,38,6,6,g_menu_sel,282,54,324};
+        int count=ui_menu_item_count();
+        *g=(list_geom_t){200,38,count,count,g_menu_sel,282,54,count*54};
     } else if(g_stock_ux && g_current_view==VIEW_ACTIVITIES) {
         *g=(list_geom_t){201,UI_CONTENT_Y,4,activity_list_count(),g_selected_activity,
             STOCK_FOOTER_Y-UI_CONTENT_Y,STOCK_ROW_PITCH,activity_list_count()*STOCK_ROW_PITCH};

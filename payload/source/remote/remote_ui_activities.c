@@ -342,7 +342,7 @@ void render_activities_screen(void) {
             bool active=!strcmp(g_activities[i].id,g_active_activity_id);
             bool confirm=g_confirm_pending_idx==i;
             if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
-            if(active)fb_fill_rect(2,y+14,3,44,RGB_WHITE);
+            if(active)fb_fill_rect(9,y+12,48,48,0x1268);
             if(g_activities[i].icon_path[0])blit_png_file(12,y+15,42,42,g_activities[i].icon_path);
             stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
             fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,0x5db4);

@@ -325,7 +325,7 @@ bool theme_keyword_icon(const char *keyword, char *out, size_t len) {
 
 const char *theme_stock_path(const char *path, char *buf, size_t len) {
     size_t n = strlen(STOCK_ASSET_PREFIX);
-    if (!g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
+    if (g_stock_ux || !g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
     snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + n);
     return readable(buf) ? buf : path;
 }

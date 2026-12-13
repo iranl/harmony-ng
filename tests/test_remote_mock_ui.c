@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_transition.h"
@@ -1037,6 +1038,26 @@ int main(void) {
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
 
+        /* Contrasting category glyphs preserve alpha, coloured art and cache reuse. */
+        static const unsigned char tint_white[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,14,73,68,65,84,120,156,99,248,15,4,12,64,0,0,25,239,3,253,108,200,148,8,0,0,0,0,73,69,78,68,174,66,96,130};
+        static const unsigned char tint_red[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,15,73,68,65,84,120,156,99,248,207,192,0,68,12,12,0,12,252,1,255,92,253,20,149,0,0,0,0,73,69,78,68,174,66,96,130};
+        const unsigned char *tint_data[] = {tint_white, tint_red};
+        size_t tint_sizes[] = {sizeof(tint_white), sizeof(tint_red)};
+        for (int n = 0; n < 2; n++) {
+            char path[80]; snprintf(path, sizeof(path), "/data/assets/custom/tint-%d.png", n);
+            FILE *f = fopen(path, "wb"); assert(f);
+            assert(fwrite(tint_data[n], 1, tint_sizes[n], f) == tint_sizes[n]); fclose(f);
+            fb_clip_reset(); fb_fill_rect(0, 0, 2, 1, 0x1234);
+            int decodes, scales; fb_png_work_take(&decodes, &scales);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            assert(g_backbuffer[0] == (n == 0 ? 0x18e3 : 0xf800));
+            assert(g_backbuffer[1] == 0x1234);
+            fb_png_work_take(&decodes, &scales); assert(decodes == 1 && scales == 1);
+            assert(blit_png_file_tinted(0, 0, 2, 1, path, 0x18e3));
+            fb_png_work_take(&decodes, &scales); assert(decodes == 0 && scales == 0);
+        }
+        printf("[+] Category tint preserves alpha and colour and reuses its cache\n");
+
         const char *shell_id = ";touch /tmp/hng_m;#"; /* 19 characters, as in the advisory */
         send_icon(shell_id, strlen(shell_id) + 1, png, sizeof(png), 30);
         assert(!file_exists("/tmp/hng_m"));
@@ -1130,7 +1151,29 @@ int main(void) {
         }
         request_activity_switch_with_confirm(1);
         assert(g_current_view==VIEW_DEVICES && !g_is_switching_activity);
+        g_numpad_enabled=true;g_rf_activity_count=0;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_NUMPAD);
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_DEVICES);
+        g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
+        assert(g_current_view==VIEW_ACTIVITIES);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view==VIEW_DEVICES);
+
         assert(ui_go_back() && g_current_view==VIEW_ACTIVITIES);
+        /* Favorites stays reachable without adding it to the stock-style swipe sequence. */
+        g_has_hub_config=true;g_rf_activity_count=1;g_rf_button_count=1;
+        snprintf(g_rf_activities[0].id,sizeof(g_rf_activities[0].id),"101");
+        g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED;
+        snprintf(g_rf_buttons[0].context_id,sizeof(g_rf_buttons[0].context_id),"101");
+        g_rf_buttons[0].context_type=RF_CTYPE_FAVORITE;
+        assert(ui_menu_item_count()==7);
+        ui_menu_open();list_scroll_to(96);
+        ui_menu_handle_tap(80,300);
+        assert(g_current_view==VIEW_FAVORITES);
+        g_rf_activity_count=0;g_rf_button_count=0;
+        stock_go_home();
         assert(stock_footer_tap(220,306) && g_menu_open);
         screen_place_t menu=screen_place();
         ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);

@@ -17,12 +17,12 @@ handset's settings. Selecting Harmony-NG restores the normal interface.
   skips the two empty cells; underlying Plus/Enter key mappings are untouched.
 - Menu slides vertically, scrolls, and preserves the underlying list position.
   Help and Sleep Timer use the existing implementations. Fix It Myself opens manual
-  device controls. Edit directs the user to the hub WebUI; a full original-style
+  device controls. Edit in WebUI explicitly refers to the hub editor; a full original-style
   activity editor is outside this implementation.
 - Devices use a light page; activity screens use a stock textured background when
   present on the device. Those Logitech assets are referenced locally, not bundled.
 - Unobserved Star, Back, Exit and AV key semantics remain unchanged. Favorites are
-  still supported by the normal interface; this mode's touch page sequence ends
+  reachable through Menu when configured; this mode's touch page sequence ends
   at the keypad. No RF protocol changes are introduced.
 
 The host renderer accepts `--stock-ux` for reproducible previews with synthetic
@@ -32,5 +32,14 @@ menu restoration, Home, keypad codes, transition endpoints and mode persistence.
 Upstream research (13 December 2026): issue #463 requests Home → Activities;
 PR #497 concerns input lifecycle/macros rather than reproducing the stock UI;
 merged #421 provides favorites and rendering features already in the base. The
-latest main changes since our installed base do not restore the original handset
-navigation. No unmerged protocol/input overhaul is required by this mode.
+proposal is rebased onto the merged Phase 2 input lifecycle implementation.
+No RF protocol changes are required by this mode.
+
+
+This proposal preserves configured activity and command artwork. It contains no
+household-specific activity names, icon assignments or stock image files. The
+six existing UI languages have labels for the interface, menu actions and hints.
+When stock wallpaper is unavailable a procedural green background is used.
+
+The demonstration uses synthetic activities and the project's open-source theme
+assets, without a device configuration, personal footage or Logitech image files.

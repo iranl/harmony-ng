@@ -111,23 +111,27 @@ void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
 }
 
 static void render_stock_header(void) {
-    char title[64] = "ACTIVITIES", fit[64], clock[16] = "";
+    const font_aa_t *font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    char title[64], fit[64], clock[16] = "";
+    snprintf(title,sizeof(title),"%s",tr(STR_ACTIVITIES));
     if (g_current_view == VIEW_DEVICES) {
         for (int i=0; i<g_activity_count; i++)
             if (!strcmp(g_activities[i].id, g_active_activity_id)) snprintf(title,sizeof(title),"%s",g_activities[i].name);
     } else if (g_current_view == VIEW_NUMPAD) snprintf(title,sizeof(title),"123");
-    else if (g_current_view == VIEW_DEVICE_BROWSER) snprintf(title,sizeof(title),"DEVICES");
-    else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"SETTINGS");
+    else if (g_current_view == VIEW_DEVICE_BROWSER) snprintf(title,sizeof(title),"%s",tr(STR_DEVICES));
+    else if (g_current_view == VIEW_GESTURES) snprintf(title,sizeof(title),"%s",tr(STR_ORIGINAL_GESTURE_PAGE));
+    else if (g_current_view == VIEW_FAVORITES) snprintf(title,sizeof(title),"%s",tr(STR_FAVORITES));
+    else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
     /* A fixed compact strip leaves the wallpaper visible, without decoding per frame. */
     fb_fill_rect(0,0,240,25,0x146a);
-    fb_draw_text_aa(5,4,fb_fit_text_aa(fit,sizeof(fit),title,&g_font_main,142),RGB_WHITE,&g_font_main);
+    fb_draw_text_aa(5,4,fb_fit_text_aa(fit,sizeof(fit),title,font,142),RGB_WHITE,font);
     read_remote_battery();
     int pct=g_battery_info.percent; if(pct<0)pct=0; if(pct>100)pct=100;
     fb_draw_rect(158,8,20,10,RGB_WHITE); fb_fill_rect(178,11,2,4,RGB_WHITE);
     fb_fill_rect(160,10,16*pct/100,6,RGB_WHITE);
     time_t now=ui_wall_time(); struct tm *tm=localtime(&now);
     if(tm)strftime(clock,sizeof(clock),"%H:%M",tm);
-    fb_draw_text_aa(185,4,clock,RGB_WHITE,&g_font_main);
+    fb_draw_text_aa(185,4,clock,RGB_WHITE,font);
     int cur=0; if(g_current_view==VIEW_DEVICES)cur=1; else if(g_current_view==VIEW_NUMPAD)cur=2;
     if(g_current_view==VIEW_ACTIVITIES || g_current_view==VIEW_DEVICES || g_current_view==VIEW_NUMPAD)
         for(int i=0;i<3;i++)fb_fill_rect(107+i*12,29,4,4,i==cur?RGB_WHITE:0x5db4);
@@ -143,10 +147,12 @@ void render_stock_footer(void) {
     if(!g_stock_ux || (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
        g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER)) return;
     fb_fill_rect(0,STOCK_FOOTER_Y,240,28,0x130f);
-    if(!blit_png_file(15,296,20,20,"/opt/luadraws/appscommon/asset/footer/devices.png"))
+    if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
         fb_draw_rect(19,297,12,18,RGB_WHITE);
-    fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
-    for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
+    if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
+        fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
+    if (!blit_png_file(204,294,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
+        for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
 }
 
 bool stock_footer_tap(int x,int y) {
@@ -155,7 +161,7 @@ bool stock_footer_tap(int x,int y) {
         g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER))return false;
     if(x<80) { if(g_current_view==VIEW_DEVICE_BROWSER)stock_go_home(); else open_device_browser(); }
     else if(x>=160)ui_menu_open();
-    else if(!gestures_open())show_notice("No gestures configured",1500);
+    else if(!gestures_open())show_notice(tr(STR_NO_GESTURES),1500);
     return true;
 }
 
@@ -250,6 +256,7 @@ int ui_screen_btn_row_h(void) {
 }
 
 int ui_list_row_h(void) {
+    if (g_stock_ux) return STOCK_ROW_PITCH - LIST_ROW_GAP;
     int h = g_font_main.height + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
@@ -346,9 +353,9 @@ void render_key_hint(void) {
     fb_fill_rect(0, UI_CONTENT_Y - 4, FB_WIDTH, FB_HEIGHT - UI_CONTENT_Y + 4, RGB_CARD);
     fb_draw_text_aa(x, y + 12, tr(STR_KEY_HINT_TITLE), RGB_WHITE, &g_font_title);
     fb_draw_text_aa(x, y + 44, tr(STR_KEY_HINT_ACTIVITIES), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 66, tr(STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 66, tr(g_stock_ux ? STR_ORIGINAL_HOME_HINT : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 88, tr(STR_KEY_HINT_OFF), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 110, tr(STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 110, tr(g_stock_ux ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 138, tr(STR_KEY_HINT_DISMISS), RGB_CYAN, &g_font_main);
 }
 

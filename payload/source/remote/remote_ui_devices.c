@@ -414,14 +414,12 @@ void device_browser_activate(int n) {
     printf("[*] RF TX DEVICE_CMD_INDEX: dev=%s idx=%d cmd=%s\n", g_rf_devices[g_browse_dev].id, c->cmd_idx, c->name);
 }
 
-/* Rendering is serialized by g_render_mutex. Stock device-category line art must
-   contrast with the light device page; blit's cache key includes this colour. */
-static bool browser_icon(int x,int y,int size,const char *path) {
-    if(!g_stock_ux)return blit_png_file(x,y,size,size,path);
-    uint8_t saved[3];memcpy(saved,g_theme.line_art,3);
-    g_theme.line_art[0]=24;g_theme.line_art[1]=40;g_theme.line_art[2]=48;
-    bool ok=blit_png_file(x,y,size,size,path);
-    memcpy(g_theme.line_art,saved,3);return ok;
+/* Device-category line art must contrast with the light device page. */
+static bool browser_icon(int x, int y, int size, const char *path) {
+    /* Uploaded artwork may be a photograph; retain it exactly as selected. */
+    if (g_stock_ux && !strstr(path, "/assets/custom/"))
+        return blit_png_file_tinted(x, y, size, size, path, 0x18e3);
+    return blit_png_file(x, y, size, size, path);
 }
 
 /* Render the device list, or the browsed device's heading and commands */

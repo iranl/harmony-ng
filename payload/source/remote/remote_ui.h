@@ -212,6 +212,7 @@ int settings_item_at(int y);
 #define SETTINGS_POWER_SUSPEND_ITEM 4
 
 /* Status bar menu (remote_ui_menu.c): opened from the gear or a long press of the Activities key */
+int ui_menu_item_count(void);
 void ui_menu_open(void);
 void ui_menu_close(void);
 void render_menu(void);
