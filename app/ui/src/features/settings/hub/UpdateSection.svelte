@@ -139,6 +139,8 @@
   }
 
   function chooseChannel(value: string | number): void {
+    // Back from the build picker to the Hub's channel: a request would clear its last check.
+    if (value === hubChoice) return;
     if (value === 'beta' || value === 'nightly') confirmChannel = value;
     else if (value !== 'dev') void changeChannel(String(value));
   }

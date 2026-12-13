@@ -1,103 +1,313 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import Badge from '../../lib/components/Badge.svelte';
-  import Banner from '../../lib/components/Banner.svelte';
-  import ListGroup from '../../lib/components/ListGroup.svelte';
-  import ListRow from '../../lib/components/ListRow.svelte';
-  import { t } from '../../lib/i18n/index.svelte';
-  import type { RouteParams } from '../../lib/router/match';
-  import { appHubHttp } from '../../lib/services/app-hub';
+  import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
+  import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
+  import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
+  import { tick, untrack } from 'svelte';
+  import Chip from '../../lib/components/Chip.svelte';
+  import EmptyState from '../../lib/components/EmptyState.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
+  import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
+  import StatusDot from '../../lib/components/StatusDot.svelte';
+  import { segmentTabId } from '../../lib/components/segmented-tabs';
+  import TextField from '../../lib/components/TextField.svelte';
+  import type { TopBarAction } from '../../lib/components/TopBar.svelte';
+  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../lib/icons/phosphor';
+  import { fillPattern } from '../../lib/router/match';
+  import { getRouter } from '../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../lib/router/routes';
+  import { appHubHttp, appInventory, appSession } from '../../lib/services/app-hub';
+  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
+  import type { InventoryStore } from '../../lib/services/inventory.svelte';
+  import type { SessionStore } from '../../lib/services/session.svelte';
+  import { powerCommands, type PowerAction } from '../../lib/services/devices';
+  import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { useTopBar } from '../shell/top-bar.svelte';
+  import { CommandSender } from './command-sender.svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import { isMacro, macroTargets } from '../../lib/services/commands';
   import type { HubHttpClient } from '../../lib/services/http';
-  import type { Device, Inventory } from '../../lib/services/types';
+  import CommandBehaviourSheet from './CommandBehaviourSheet.svelte';
+  import CommandList from './CommandList.svelte';
+  import MacroEditor from './MacroEditor.svelte';
+  import DeviceRemote from './DeviceRemote.svelte';
+  import { deviceCommands, matcher, powerState, shownState, stateDetails } from './devices';
+  import InventoryGate from './InventoryGate.svelte';
+  import SendStatus from './SendStatus.svelte';
 
-  interface Props {
-    params: RouteParams;
-    http?: HubHttpClient;
+  /**
+   * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
+   * `/devices/<id>/commands` on its Commands tab: its name, settings and power in the top bar,
+   * its state, and its commands sent straight to it, outside any activity. Administrators also
+   * set how a held key repeats each command and edit the device's sequences there.
+   */
+  interface Props extends ScreenProps {
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
+    hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
+    session?: Pick<SessionStore, 'role'>;
+    sender?: Pick<CommandSender, 'send' | 'status'>;
+    /** The client the command editors save with. */
+    http?: Pick<HubHttpClient, 'post'>;
   }
 
-  let { params, http = appHubHttp }: Props = $props();
+  let {
+    params,
+    inventory = appInventory(),
+    hub = getHub(),
+    session = appSession(),
+    sender = new CommandSender(),
+    http = appHubHttp,
+  }: Props = $props();
 
-  let device = $state<Device | null>(null);
-  let loading = $state(true);
-  let errorMsg = $state('');
+  const router = getRouter();
+  // The screen follows the list it opened with: the shell never passes another one.
+  // svelte-ignore state_referenced_locally
+  inventory.follow();
 
-  const devId = $derived(String(params['id'] ?? ''));
+  type View = 'remote' | 'commands';
+  const VIEW_PATHS: Record<View, string> = {
+    remote: '/devices/:id',
+    commands: '/devices/:id/commands',
+  };
+  const POWER_LABELS: Record<PowerAction, MessageKey> = {
+    on: 'devices.turn_on',
+    off: 'terms.turn_off',
+    toggle: 'devices.toggle_power',
+  };
 
-  async function load(): Promise<void> {
-    loading = true;
-    errorMsg = '';
-    try {
-      const res = await http.get<Inventory>('/api/inventory');
-      device = (res?.devices ?? []).find((d) => String(d.id) === devId) ?? null;
-    } catch (error) {
-      errorMsg = error instanceof Error ? error.message : String(error);
-    } finally {
-      loading = false;
+  const id = $derived(params['id'] ?? '');
+  const device = $derived(inventory.device(id));
+  const unreachable = $derived(hub.connection === 'unreachable');
+  const view = $derived<View>(router.route?.name === 'device-commands' ? 'commands' : 'remote');
+  const power = $derived(device ? powerCommands(device) : {});
+  const powerItems = $derived<MenuItem[]>(
+    (Object.keys(power) as PowerAction[]).map((action) => ({
+      id: action,
+      label: t(POWER_LABELS[action]),
+      disabled: unreachable,
+    })),
+  );
+
+  let query = $state('');
+  const admin = $derived(session.role === 'admin');
+  // The command editors: a command's hold behaviour, or a sequence (new while `macro` is null).
+  let behaviourOf = $state<DeviceCommand | null>(null);
+  let macroOpen = $state(false);
+  let macro = $state<DeviceCommand | null>(null);
+
+  function editCommand(command: DeviceCommand): void {
+    if (isMacro(command)) editMacro(command);
+    else behaviourOf = command;
+  }
+
+  function editMacro(command: DeviceCommand | null): void {
+    macro = command;
+    macroOpen = true;
+  }
+  // The shell keeps this screen when only the device changes (#/devices/2 typed over
+  // #/devices/1): the next device opens with an empty search and no status line. The id, not
+  // `params`: every navigation brings a new `params`, a switch of tab included.
+  $effect.pre(() => {
+    void id;
+    untrack(() => {
+      query = '';
+      sender.status = '';
+      behaviourOf = null;
+      macroOpen = false;
+    });
+  });
+  const commands = $derived(device ? deviceCommands(device) : []);
+  const found = $derived.by(() => {
+    const matches = matcher(query);
+    return commands.filter(({ command }) => matches(command.name));
+  });
+
+  const gearPaths = phosphorPaths(gearIcon);
+  const powerPaths = phosphorPaths(powerIcon);
+  const searchPaths = phosphorPaths(searchIcon);
+
+  function sendPower(action: string): void {
+    const command = power[action as PowerAction];
+    if (device && command) void sender.send(device, command);
+  }
+
+  /**
+   * Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays where it
+   * is. From a button inside the panel that goes away (`focusTab`), it moves to the tab shown.
+   */
+  async function show(next: View, focusTab = false): Promise<void> {
+    await router.navigate(fillPattern(VIEW_PATHS[next], params), {
+      replace: true,
+      keepFocus: true,
+    });
+    if (!focusTab) return;
+    await tick();
+    document.getElementById(segmentTabId('device-view', next))?.focus();
+  }
+
+  useTopBar(() => {
+    const actions: TopBarAction[] = [];
+    // Device settings are for administrators; the route refuses the others too.
+    if (device && session.role === 'admin') {
+      actions.push({
+        id: 'settings',
+        label: t('screen.device_settings'),
+        icon: settingsGlyph,
+        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
+      });
     }
-  }
-
-  onMount(() => {
-    void load();
+    // One power command is a button; more open a menu.
+    if (powerItems.length === 1) {
+      actions.push({
+        id: 'power',
+        label: powerItems[0].label,
+        icon: powerGlyph,
+        disabled: unreachable,
+        onclick: () => sendPower(powerItems[0].id),
+      });
+    }
+    return { title: device?.name, actions, menu: powerItems.length > 1 ? powerMenu : undefined };
   });
 </script>
 
-<div class="device-screen" data-device-id={devId}>
-  {#if errorMsg}
-    <Banner
-      tone="error"
-      message={t('errors.generic', { error: errorMsg })}
-      action={{ label: t('actions.retry'), onclick: () => void load() }}
+<InventoryGate {inventory}>
+  {#if device}
+    {@render page(device)}
+  {:else}
+    <EmptyState message={t('devices.not_found')} />
+  {/if}
+</InventoryGate>
+
+{#snippet page(device: Device)}
+  {@const state = shownState(hub, device.id)}
+  {@const power = powerState(state)}
+  {#if power}
+    <ul class="state-strip" aria-label={t('devices.state')}>
+      <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
+      {#each stateDetails(state, true) as detail, index (index)}
+        <li><Chip label={detail} /></li>
+      {/each}
+    </ul>
+  {/if}
+
+  <SegmentedTabs
+    id="device-view"
+    label={t('devices.views')}
+    segments={[
+      { id: 'remote', label: t('terms.remote') },
+      { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
+    ]}
+    selected={view}
+    onselect={(segment) => void show(segment as View)}
+    panelId={(id) => `device-view-${id}`}
+  />
+
+  <div
+    class="panel"
+    role="tabpanel"
+    id={`device-view-${view}`}
+    aria-labelledby={segmentTabId('device-view', view)}
+  >
+    {#if view === 'remote'}
+      <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
+    {:else if commands.length === 0}
+      <EmptyState message={t('devices.no_commands')} />
+    {:else}
+      <div class="tools">
+        <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
+        {#if admin}
+          <Button
+            variant="tonal"
+            disabled={macroTargets(commands.map(({ command }) => command)).length === 0}
+            onclick={() => editMacro(null)}
+          >
+            {t('commands.new_macro')}
+          </Button>
+        {/if}
+      </div>
+      {#if found.length > 0}
+        <section>
+          <SectionLabel label={t('devices.commands')} id="device-commands-label" />
+          <CommandList
+            matches={found}
+            labelledby="device-commands-label"
+            {sender}
+            disabled={unreachable}
+            onedit={admin ? editCommand : undefined}
+          />
+        </section>
+      {:else}
+        <EmptyState message={t('devices.no_command_match', { query: query.trim() })}>
+          {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
+        </EmptyState>
+      {/if}
+    {/if}
+  </div>
+  <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
+  <SendStatus {sender} />
+
+  {#if admin}
+    <CommandBehaviourSheet
+      {device}
+      command={behaviourOf}
+      onclose={() => (behaviourOf = null)}
+      {http}
+      {inventory}
+    />
+    <MacroEditor
+      {device}
+      open={macroOpen}
+      {macro}
+      onclose={() => (macroOpen = false)}
+      {sender}
+      {http}
+      {inventory}
     />
   {/if}
+{/snippet}
 
-  {#if loading}
-    <p class="muted">{t('app.loading')}</p>
-  {:else if !device}
-    <Banner tone="warning" message={t('commands.not_found')} />
-  {:else}
-    <div class="device-summary">
-      <h2 class="subhead">{device.name}</h2>
-      {#if device.manufacturer || device.model}
-        <p class="muted">{[device.manufacturer, device.model].filter(Boolean).join(' · ')}</p>
-      {/if}
-    </div>
-    <div class="badges">
-      <Badge label={device.type} />
-      {#each device.transports ?? [] as tr (tr)}
-        <Badge label={tr.toUpperCase()} />
-      {/each}
-    </div>
+{#snippet settingsGlyph()}<Icon paths={gearPaths} />{/snippet}
+{#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 
-    <ListGroup label={t('screen.device')}>
-      <ListRow
-        title={t('commands.open_commands')}
-        value={String(Array.isArray(device.commands) ? device.commands.length : 0)}
-        href={`#/devices/${encodeURIComponent(devId)}/commands`}
-        chevron
-      />
-    </ListGroup>
-  {/if}
-</div>
+{#snippet powerMenu()}
+  <Menu label={t('devices.power')} items={powerItems} onselect={sendPower}>
+    {#snippet trigger()}<Icon paths={powerPaths} />{/snippet}
+  </Menu>
+{/snippet}
 
 <style>
-  .device-screen {
+  .state-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-4);
+    padding: 0;
+    list-style: none;
+  }
+
+  .power {
+    margin-inline-end: var(--space-2);
+  }
+
+  .panel {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    margin-top: var(--space-4);
   }
-  .subhead {
-    margin: 0;
-    font-size: var(--size-title-lg, 1.25rem);
-    font-weight: 600;
-  }
-  .badges {
+
+  /* The search takes the row; "New sequence" sits beside it, or under it on a narrow screen. */
+  .tools {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: var(--space-2);
   }
-  .muted {
-    margin: 0;
-    color: var(--text-variant);
-    font-size: var(--size-body-sm);
+
+  .tools > :global(:first-child) {
+    flex: 1 1 16rem;
   }
 </style>
