@@ -65,7 +65,7 @@ describe('remote-config', () => {
     expect(readRemoteSettings({})).toEqual(DEFAULT_REMOTE_SETTINGS);
   });
 
-  it('sends the stored file back with the changed settings under every name', () => {
+  it('sends the stored file back with every setting under every name', () => {
     const stored = readRemoteSettings(remoteConfigFixture);
     const edited = {
       ...stored,
@@ -83,8 +83,7 @@ describe('remote-config', () => {
       'doublePressMs',
     ]);
 
-    const body = remoteConfigBody(remoteConfigFixture, stored, edited, 1);
-    expect(body).toEqual({
+    expect(remoteConfigBody(remoteConfigFixture, edited, 1)).toEqual({
       ...remoteConfigFixture,
       slot: 1,
       language: 'de',
@@ -98,14 +97,31 @@ describe('remote-config', () => {
       keyAckEnabled: false,
       key_ack_enabled: 0,
       doublePressMs: 250,
+      // The settings left as they were, under the names the file did not have.
+      confirm_act: 1,
+      btn_backlight: 1,
+      night_start: 16,
+      night_end: 12,
+      cap_buttons: 1,
+      touch_sensitivity: 2,
+      gyro: 1,
     });
   });
 
-  it('changes nothing it was not asked to', () => {
-    const stored = readRemoteSettings(remoteConfigFixture);
-    expect(remoteConfigBody(remoteConfigFixture, stored, { ...stored }, 2)).toEqual({
-      ...remoteConfigFixture,
+  it('writes a setting the file left out as the page shows it, not as the Hub defaults it', () => {
+    // A POST without touchEnabled or confirmActivity turns them off (docs/API.md 7.4).
+    const older = Object.fromEntries(
+      Object.entries(remoteConfigFixture).filter(
+        ([key]) => !/^(touchEnabled|confirmActivity)$/.test(key),
+      ),
+    );
+    const shown = readRemoteSettings(older);
+    expect(remoteConfigBody(older, shown, 2)).toMatchObject({
       slot: 2,
+      touchEnabled: true,
+      touch: 1,
+      confirmActivity: true,
+      confirm_act: 1,
     });
   });
 });

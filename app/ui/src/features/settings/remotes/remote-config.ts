@@ -172,17 +172,19 @@ export function changedSettings(
 }
 
 /**
- * The body of `POST /api/rf/remote-config`: the stored file with the changed settings under all
- * their names. The Hub replaces the whole file, so everything else goes back as it was read.
+ * The body of `POST /api/rf/remote-config`: the stored file with every setting as the page shows
+ * it, under all its names. The Hub replaces the whole file, and a setting the POST leaves out is
+ * not the one its GET and its push use for a missing one (touchEnabled and confirmActivity: false
+ * against true, rf_api.c and rf_config_push.c): so each goes, and what the page does not edit
+ * goes back as it was read.
  */
 export function remoteConfigBody(
   config: RfRemoteConfig,
-  stored: RemoteSettings,
   edited: RemoteSettings,
   slot: number,
 ): RfRemoteConfig {
   const body: RfRemoteConfig = { ...config, slot };
-  for (const name of changedSettings(stored, edited)) {
+  for (const name of SETTING_NAMES) {
     const codec = CODECS[name] as Codec<unknown>;
     const value = edited[name];
     for (const key of [name, ...(codec.older ?? [])]) body[key] = value;

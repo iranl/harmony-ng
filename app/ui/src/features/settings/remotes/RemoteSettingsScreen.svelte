@@ -155,7 +155,7 @@
     if (!ready || !config || !stored || !edited) return;
     saving = true;
     try {
-      const body = remoteConfigBody(config, stored, edited, slot);
+      const body = remoteConfigBody(config, edited, slot);
       try {
         await saveRemoteConfig(http, slot, body);
       } catch (error) {

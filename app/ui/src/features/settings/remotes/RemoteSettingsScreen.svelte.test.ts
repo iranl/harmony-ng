@@ -96,14 +96,14 @@ describe('RemoteSettingsScreen', () => {
     expect(posts).toEqual([
       {
         path: '/api/rf/remote-config?slot=1',
-        body: {
+        body: expect.objectContaining({
           ...remoteConfigFixture,
           slot: 1,
           language: 'de',
           language_id: 1,
           touchEnabled: false,
           touch: 0,
-        },
+        }),
       },
     ]);
     await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
