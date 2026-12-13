@@ -1533,7 +1533,7 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
                                           &has_long, &has_double, &long_ms, &double_ms);
     }
 
-    if (!has_long && !has_double && !have_existing && ev == KD_EV_RELEASE) {
+    if (!has_long && !has_double && !have_existing && ev != KD_EV_PRESS) {
         dispatch_hard_stage(slot, button_name, action, KD_STAGE_SHORT, dev_id, ts_ms,
                             has_snap, snap_act, snap_switches, 0, NULL);
         return;
