@@ -174,3 +174,38 @@ export function deviceIconPaths(device: { icon?: string; name: string }): readon
   const keyword = iconKeyword(device.icon || device.name);
   return keyword ? KEYWORD_PATHS[keyword] : devicePaths;
 }
+
+/** Every keyword, in the remote's order (`rf_activity_icon_keyword`): the legacy picker's order. */
+export const ICON_KEYWORDS = Object.keys(KEYWORD_PATHS) as readonly IconKeyword[];
+
+/** The Logitech stock images older web UIs stored as an activity's icon (`rf_activity_icon_type`). */
+const STOCK_IMAGES: Readonly<Record<string, IconKeyword>> = {
+  '3bf99e7b-9904-4afa-8d3d-7337cd8e9bfd': 'watchtv',
+  'bab09c4a-e61d-4284-b1f3-84135f562217': 'movie',
+  '72d0aab4-2ed8-4644-84d2-0031bdae356e': 'music',
+  'dec07396-b858-47e8-ae50-4ab346af1d98': 'ps',
+  '9d24eb35-468b-4148-a6a2-bb764aa9609c': 'switch',
+  '0f40f257-68c8-4f24-9561-3cb3441da395': 'apple',
+  '6ebd03b8-c815-48be-adbb-d36e06caac5e': 'roku',
+  '5f5e0c9d-1d5a-4f6f-9dd4-243afccd8285': 'firetv',
+  '468668ab-2587-4662-9e89-cf66bd70f314': 'pc',
+};
+
+/**
+ * An activity's icon, found as the Hub finds it for the remotes (payload/source/rf_proto.h,
+ * `rf_activity_icon_type`): from its stored icon, else its name, else its type, else a TV.
+ */
+export function activityIconPaths(activity: {
+  icon?: string;
+  name: string;
+  type?: string;
+}): readonly string[] {
+  const icon = activity.icon ?? '';
+  const keyword =
+    STOCK_IMAGES[icon.split('/').pop()!.toLowerCase()] ??
+    iconKeyword(icon) ??
+    iconKeyword(activity.name) ??
+    iconKeyword(activity.type ?? '') ??
+    'watchtv';
+  return KEYWORD_PATHS[keyword];
+}
