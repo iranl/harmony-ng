@@ -19,10 +19,12 @@
     http: Pick<HubHttpClient, 'get' | 'post'>;
     /** The level the Hub runs at, from its system info; null until read. */
     level: LogLevel | null;
+    /** The Hub answers: the timer reads only then. */
+    connected?: boolean;
     refreshMs?: number;
   }
 
-  let { http, level, refreshMs = 3000 }: Props = $props();
+  let { http, level, connected = true, refreshMs = 3000 }: Props = $props();
 
   let source = $state<LogSource>('daemon');
   let text = $state('');
@@ -34,6 +36,8 @@
   let chosenLevel = $derived<LogLevel | null>(confirmedLevel);
   let pre = $state<HTMLPreElement>();
   let reads = 0;
+  /** The source of the text shown. */
+  let shown: LogSource | null = null;
   /** The source of the read under way: one at a time, so a slow Hub does not pile them up. */
   let inFlight: LogSource | null = null;
 
@@ -46,10 +50,15 @@
       const logs = await getLogs(http, wanted);
       // The source changed meanwhile: the read of the new one is on its way.
       if (read !== reads) return;
+      // A reader at the end follows it; one who scrolled up stays where they are. Another log
+      // opens at its end.
+      const atEnd =
+        wanted !== shown || !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 16;
+      shown = wanted;
       text = logs.logs;
       error = '';
       await tick();
-      if (pre) pre.scrollTop = pre.scrollHeight;
+      if (pre && atEnd) pre.scrollTop = pre.scrollHeight;
     } catch (failure) {
       if (read === reads) error = failure instanceof Error ? failure.message : '';
     } finally {
@@ -62,7 +71,9 @@
   // Cleared when the switch goes off and when the page is left.
   $effect(() => {
     if (!autoRefresh) return;
-    const timer = setInterval(() => void read(), refreshMs);
+    const timer = setInterval(() => {
+      if (connected && !document.hidden) void read();
+    }, refreshMs);
     return () => clearInterval(timer);
   });
 
@@ -112,7 +123,7 @@
 {/if}
 <!-- A scrolling region: keyboard users reach it to scroll the log. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<pre class="log" bind:this={pre} tabindex="0" aria-label={t('logs.text')}>{text ||
+<pre class="log" bind:this={pre} role="region" tabindex="0" aria-label={t('logs.text')}>{text ||
     t('logs.empty')}</pre>
 
 <SectionLabel label={t('logs.level')} />

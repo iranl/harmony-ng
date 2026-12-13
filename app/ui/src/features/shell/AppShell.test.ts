@@ -215,11 +215,11 @@ describe('AppShell', () => {
   });
 
   it('shows the top bar and hides the bottom bar on a compact sub-page', async () => {
-    setHash('#/devices/tv-1/commands');
+    setHash('#/settings/users');
     const { container } = renderShell();
 
-    expect(await screen.findByRole('heading', { name: 'Commands' })).toBeTruthy();
-    expect(document.title).toBe('Commands \u2013 Harmony-NG');
+    expect(await screen.findByRole('heading', { name: 'Users and access' })).toBeTruthy();
+    expect(document.title).toBe('Users and access \u2013 Harmony-NG');
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(container.querySelector('.bottom-bar')).toBeNull();
   });

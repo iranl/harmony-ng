@@ -50,6 +50,9 @@ export interface Redirect {
 // time, so the production bundle contains neither the route nor the gallery chunk.
 export const galleryEnabled = import.meta.env.DEV || import.meta.env.MODE === 'test';
 
+// A device's Remote and Commands tabs are one screen: one loader, so the router keeps it mounted.
+const loadDeviceScreen: RouteLoader = () => import('../../features/devices/DeviceScreen.svelte');
+
 const tabRoutes: readonly AppRoute[] = [
   {
     name: 'remote',
@@ -99,16 +102,27 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
-    load: () => import('../../features/devices/DeviceScreen.svelte'),
+    load: loadDeviceScreen,
   },
   {
+    // The device page on its Commands tab.
     name: 'device-commands',
     pattern: '/devices/:id/commands',
     tab: 'devices',
-    titleKey: 'screen.device_commands',
+    titleKey: 'screen.device',
+    subPage: true,
+    parent: '/devices',
+    load: loadDeviceScreen,
+  },
+  {
+    name: 'device-settings',
+    pattern: '/devices/:id/settings',
+    tab: 'devices',
+    titleKey: 'screen.device_settings',
     subPage: true,
     parent: '/devices/:id',
-    load: () => import('../../features/devices/DeviceCommandsScreen.svelte'),
+    adminOnly: true,
+    load: () => import('../../features/devices/DeviceSettingsScreen.svelte'),
   },
   {
     name: 'settings-users',
