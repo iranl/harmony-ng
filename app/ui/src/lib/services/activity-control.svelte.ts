@@ -172,6 +172,8 @@ export class ActivityControl {
       // A settled state once the Hub took the request ends it, also without a last progress
       // frame (a cancel, frames missed while the socket was down). Before the route's answer, a
       // settled state is the one from before the request.
+      // Reading `activityState` tracks each event, not only a change of state: a switch whose
+      // `starting` was missed goes from running to running and still ends the request.
       $effect(() => {
         const state = this.hub.activityState?.state;
         untrack(() => {

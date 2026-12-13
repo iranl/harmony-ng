@@ -124,6 +124,16 @@ describe('ActivityControl', () => {
       expect(control.transitioning).toBe(false);
     });
 
+    it('ends a switch whose starting state was missed, from running to running', async () => {
+      const { control, push } = setup({ state: activityState('1001', 2) });
+      await control.startActivity('1002');
+      flushSync();
+      expect(control.transitioning).toBe(true);
+
+      push({ activityState: activityState('1002', 2) });
+      expect(control.transitioning).toBe(false);
+    });
+
     it('takes the target from the Hub for a start made elsewhere', () => {
       const { control, push } = setup();
       push({ activityState: activityState('-1', 1) });
