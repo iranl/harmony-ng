@@ -2,6 +2,7 @@
 #include "remote_fb.h"
 #include "remote_config.h"
 #include "remote_rf.h"
+#include "remote_input.h"
 #include "remote_ui_scroll.h"
 
 #include <stdio.h>
@@ -109,12 +110,101 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx) {
         trigger_activity_switch("-1", "PowerOff");
     } else if (atype == RF_ATYPE_SLEEP_MENU) {
         ui_sleep_open();
-    } else if (ctype == RF_CTYPE_FAVORITE) {
-        rf_send_favorite_button_press(g_active_activity_id, btn_idx, label);
     } else {
-        rf_send_screen_button_press(g_active_activity_id, btn_idx, label);
+        uint8_t has_ld = 0;
+        for (int i = 0; i < g_rf_button_count; i++) {
+            if (g_rf_buttons[i].context_type == ctype &&
+                g_rf_buttons[i].btn_index == btn_idx &&
+                strcmp(g_rf_buttons[i].context_id, g_active_activity_id) == 0) {
+                has_ld = (g_rf_buttons[i].has_long || g_rf_buttons[i].has_double) ? 1 : 0;
+                break;
+            }
+        }
+        if (has_ld) {
+            rf_send_screen_button_action(g_active_activity_id, btn_idx, label, ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+            rf_send_screen_button_action(g_active_activity_id, btn_idx, label, ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        } else if (ctype == RF_CTYPE_FAVORITE) {
+            rf_send_favorite_button_press(g_active_activity_id, btn_idx, label);
+        } else {
+            rf_send_screen_button_press(g_active_activity_id, btn_idx, label);
+        }
     }
     return true;
+}
+
+static struct {
+    bool pending;
+    bool hold_sent;
+    uint8_t ctype;
+    uint8_t btn_idx;
+    char label[32];
+    int down_x;
+    int down_y;
+    uint64_t down_ms;
+    uint64_t last_repeat_ms;
+} s_touch_btn;
+
+void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
+    s_touch_btn.pending = false;
+    s_touch_btn.hold_sent = false;
+    if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
+        g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (g_current_view != VIEW_DEVICES && g_current_view != VIEW_FAVORITES) return;
+    int idx = list_item_at(x, y);
+    if (idx < 0) return;
+    uint8_t ctype = (g_current_view == VIEW_FAVORITES) ? RF_CTYPE_FAVORITE : RF_CTYPE_SCREEN_BTN;
+    char label[32] = {0};
+    uint8_t btn_idx = 0, atype = 1, confirm = 0;
+    if (get_active_btn_item(ctype, idx, label, sizeof(label), &btn_idx, &atype,
+                            NULL, 0, NULL, NULL, NULL, &confirm) != 0) return;
+    if (atype != 1 || confirm) return;
+    s_touch_btn.pending = true;
+    s_touch_btn.hold_sent = false;
+    s_touch_btn.ctype = ctype;
+    s_touch_btn.btn_idx = btn_idx;
+    snprintf(s_touch_btn.label, sizeof(s_touch_btn.label), "%s", label);
+    s_touch_btn.down_x = x;
+    s_touch_btn.down_y = y;
+    s_touch_btn.down_ms = now_ms;
+    s_touch_btn.last_repeat_ms = now_ms;
+}
+
+void screen_btn_touch_move(int x, int y) {
+    if (!s_touch_btn.pending || s_touch_btn.hold_sent) return;
+    int slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    if (abs(x - s_touch_btn.down_x) > slop || abs(y - s_touch_btn.down_y) > slop) {
+        s_touch_btn.pending = false;
+    }
+}
+
+void screen_btn_touch_tick(uint64_t now_ms) {
+    if (!s_touch_btn.pending) return;
+    if (!s_touch_btn.hold_sent) {
+        if (now_ms >= s_touch_btn.down_ms + 150) {
+            s_touch_btn.hold_sent = true;
+            s_touch_btn.last_repeat_ms = now_ms;
+            remote_haptic_tap();
+            rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                         s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+        }
+    } else if (now_ms >= s_touch_btn.last_repeat_ms + KEY_HOLD_INTERVAL_MS) {
+        s_touch_btn.last_repeat_ms = now_ms;
+        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_HOLD);
+    }
+}
+
+bool screen_btn_touch_up(void) {
+    if (!s_touch_btn.pending) return false;
+    bool was_held = s_touch_btn.hold_sent;
+    s_touch_btn.pending = false;
+    s_touch_btn.hold_sent = false;
+    if (was_held) {
+        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        return true;
+    }
+    return false;
 }
 
 void execute_active_dev_cmd(int filtered_idx) {

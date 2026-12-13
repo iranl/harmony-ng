@@ -128,6 +128,7 @@ int g_home_layout = HOME_LAYOUT_THEME;
 int g_activity_order = ACTIVITY_ORDER_YOURS;
 int g_font_size = RF_FONT_NORMAL;
 bool g_numpad_enabled = true;
+bool g_key_ack_enabled = false;
 rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;

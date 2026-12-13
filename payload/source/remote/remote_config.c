@@ -1140,6 +1140,9 @@ void load_settings_conf(void) {
             else if (strcmp(key, "numpad_enabled") == 0) {
                 g_numpad_enabled = (val != 0);
             }
+            else if (strcmp(key, "key_ack_enabled") == 0) {
+                g_key_ack_enabled = (val != 0);
+            }
             else if (strcmp(key, "debug_logging") == 0 || strcmp(key, "power_debug") == 0) {
                 g_debug_logging = (val != 0);
             }
@@ -1201,6 +1204,7 @@ void save_settings_conf(void) {
         "order=%s\n"
         "font_size=%d\n"
         "numpad_enabled=%d\n"
+        "key_ack_enabled=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
@@ -1232,6 +1236,7 @@ void save_settings_conf(void) {
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_font_size,
         g_numpad_enabled ? 1 : 0,
+        g_key_ack_enabled ? 1 : 0,
         g_timezone_str);
 
     if (n > 0 && n < (int)sizeof(buf)) {

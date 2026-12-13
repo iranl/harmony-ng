@@ -249,6 +249,9 @@ void hw_get_hub_name(char *out, size_t len);
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 
+typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
+void hw_set_macro_handler(hw_macro_handler_t handler);
+
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
  */

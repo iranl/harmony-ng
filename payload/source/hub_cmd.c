@@ -7,6 +7,7 @@
 #include "hub_ws.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "http_auth.h"
 #include "config_store.h"
 #include "hub_events.h"
@@ -612,6 +613,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         strcmp(action, "cancel_commands") == 0) {
         /* cancel_activity stops the command jobs too: nothing else could stop a long one */
         if (strcmp(action, "cancel_commands") != 0) orch_cancel();
+        hw_macro_cancel_all();
         int dropped = hub_mqtt_queue_clear();
         cJSON *r = ack(req, action, 1, 200, NULL);
         if (r) cJSON_AddNumberToObject(r, "commandsCancelled", dropped);

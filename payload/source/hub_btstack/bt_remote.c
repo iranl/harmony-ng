@@ -3,6 +3,8 @@
 #include "bt_hid.h"
 #include "bt_listen.h"
 #include "../net_device.h"
+#include "../cmd_class.h"
+#include "../key_disambig.h"
 #include <sys/stat.h>
 
 #ifndef DEVICES_FILE
@@ -16,6 +18,10 @@ static char g_active_remote_btn[64] = "";
 
 static btstack_timer_source_t g_remote_wake_grace_timer;
 static bool g_remote_wake_grace_active = true;
+
+static kd_table_t s_bt_kd_table;
+static btstack_timer_source_t s_bt_kd_timer;
+static bool s_bt_kd_timer_active = false;
 
 static uint64_t get_time_monotonic_ms(void) {
     struct timespec ts;
@@ -326,6 +332,216 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     }
 }
 
+static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command) {
+    if (!command_id) command_id = "";
+    if (!command) command = "";
+    if (!target || !target[0] || (!command_id[0] && !command[0])) return 1;
+    FILE *f = fopen(DEVICES_FILE, "r");
+    if (!f) return !cmd_class_name_is_fire_once_default(command);
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    int repeatable = 1;
+    if (sz > 0 && sz <= 1000000) {
+        char *buf = (char *)malloc((size_t)sz + 1);
+        if (buf) {
+            size_t n = fread(buf, 1, (size_t)sz, f);
+            buf[n] = '\0';
+            cJSON *root = cJSON_Parse(buf);
+            free(buf);
+            if (root) {
+                cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+                cJSON *d = NULL;
+                cJSON_ArrayForEach(d, (cJSON_IsArray(devs) ? devs : NULL)) {
+                    cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
+                    char id_str[64] = {0};
+                    if (cJSON_IsNumber(jid)) snprintf(id_str, sizeof(id_str), "%ld", (long)jid->valuedouble);
+                    else if (cJSON_IsString(jid)) snprintf(id_str, sizeof(id_str), "%s", jid->valuestring);
+                    cJSON *jn = cJSON_GetObjectItemCaseSensitive(d, "name");
+                    const char *nstr = cJSON_IsString(jn) ? jn->valuestring : "";
+                    if (strcmp(id_str, target) == 0 || (nstr[0] && strcasecmp(nstr, target) == 0)) {
+                        cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
+                        cJSON *c = NULL, *matched = NULL;
+                        cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+                            const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+                            const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+                            if (command_id[0] && cid && strcmp(cid, command_id) == 0) { matched = c; break; }
+                            if (command[0] && cn && strcasecmp(cn, command) == 0) { matched = c; break; }
+                        }
+                        if (matched) repeatable = hw_command_is_repeatable(d, matched);
+                        else repeatable = !cmd_class_name_is_fire_once_default(command);
+                        break;
+                    }
+                }
+                cJSON_Delete(root);
+            }
+        }
+    }
+    fclose(f);
+    return repeatable;
+}
+
+static cJSON *bt_resolve_btn_obj(const char *btn, const char *act_id) {
+    cJSON *map = get_cached_map();
+    if (!map) return NULL;
+    cJSON *activities = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    if (!activities || !cJSON_IsObject(activities)) activities = map;
+    cJSON *btn_obj = NULL;
+    if (act_id && act_id[0] && strcmp(act_id, "-1") != 0) {
+        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
+        if (act_obj && cJSON_IsObject(act_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
+    }
+    if (!btn_obj) {
+        cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
+        if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
+        if (def_obj && cJSON_IsObject(def_obj)) btn_obj = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
+    }
+    return (btn_obj && cJSON_IsObject(btn_obj)) ? btn_obj : NULL;
+}
+
+static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t stage, kd_out_action_t kd_act) {
+    int is_press = (kd_act == KD_OUT_PRESS) ? 1 : (kd_act == KD_OUT_HOLD) ? 2 : (kd_act == KD_OUT_TAP) ? 3 : 0;
+    cJSON *root_obj = bt_resolve_btn_obj(btn, act_id);
+    if (!root_obj) {
+        if (is_press == 0) send_host_release_all();
+        return;
+    }
+    cJSON *btn_obj = root_obj;
+    if (stage == KD_STAGE_LONG) btn_obj = cJSON_GetObjectItemCaseSensitive(root_obj, "longPress");
+    else if (stage == KD_STAGE_DOUBLE) btn_obj = cJSON_GetObjectItemCaseSensitive(root_obj, "doublePress");
+    if (!btn_obj || !cJSON_IsObject(btn_obj)) {
+        if (is_press == 0) send_host_release_all();
+        return;
+    }
+
+    cJSON *j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "action");
+    if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "type");
+    const char *action = (j_act && cJSON_IsString(j_act)) ? j_act->valuestring : "";
+
+    cJSON *j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "deviceId");
+    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "targetDevice");
+    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "activityId");
+    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "targetActivity");
+    const char *target = (j_tgt && cJSON_IsString(j_tgt)) ? j_tgt->valuestring : "";
+
+    cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(btn_obj, "command");
+    const char *cmd = (j_cmd && cJSON_IsString(j_cmd)) ? j_cmd->valuestring : "";
+    cJSON *j_cid = cJSON_GetObjectItemCaseSensitive(btn_obj, "commandId");
+    const char *cmd_id = (j_cid && cJSON_IsString(j_cid)) ? j_cid->valuestring : "";
+    cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(btn_obj, "transport");
+    const char *tr = (j_tr && cJSON_IsString(j_tr)) ? j_tr->valuestring : "";
+    cJSON *j_plug = cJSON_GetObjectItemCaseSensitive(btn_obj, "plugin");
+    const char *plug = (j_plug && cJSON_IsString(j_plug)) ? j_plug->valuestring : "";
+
+    char msg[160];
+    if (strcmp(action, "passthrough_bt") == 0 && cmd[0]) {
+        if (!g_host_connected || !g_host_hid_cid) {
+            if (!g_host_reconnect_active) {
+                bd_addr_t tgt;
+                if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
+                else try_connect_host();
+            }
+        }
+        if (g_host_connected && g_host_hid_cid) {
+            if (is_press == 1 || is_press == 3) {
+                int hold_mode = (is_press == 1 && !g_remote_wake_grace_active && !cmd_class_name_is_fire_once_default(cmd)) ? 1 : 0;
+                send_host_named_key_ex(cmd, hold_mode);
+                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt %s: %s", hold_mode ? "hold" : "tap", cmd);
+            } else if (is_press == 0) {
+                send_host_release_all();
+                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt release: %s", cmd);
+            }
+        } else {
+            snprintf(msg, sizeof(msg), "passthrough_bt dropped (host connecting/offline): %s", cmd);
+        }
+        hub_bt_log_debug(msg);
+    } else if (strcmp(action, "device_cmd") == 0 && target[0] && (cmd[0] || cmd_id[0])) {
+        if (is_bt_device_id(target)) {
+            if (!g_host_connected || !g_host_hid_cid) {
+                if (!g_host_reconnect_active) {
+                    bd_addr_t tgt;
+                    if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
+                    else try_connect_host();
+                }
+            }
+            if (g_host_connected && g_host_hid_cid) {
+                int rep = bt_cmd_is_repeatable(target, cmd_id, cmd);
+                if (is_press == 1 || is_press == 3) {
+                    int hold_mode = (is_press == 1 && rep && !g_remote_wake_grace_active) ? 1 : 0;
+                    if (send_host_named_key_ex(cmd, hold_mode)) {
+                        snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
+                        hub_bt_log_debug(msg);
+                        return;
+                    }
+                } else if (is_press == 0 && rep) {
+                    send_host_release_all();
+                    snprintf(msg, sizeof(msg), "Dispatched device_cmd release to BT host: dev=%s cmd=%s", target, cmd);
+                    hub_bt_log_debug(msg);
+                    return;
+                } else if (!rep) {
+                    return;
+                }
+            } else {
+                snprintf(msg, sizeof(msg), "device_cmd for BT host dev=%s cmd=%s dropped (host connecting/offline)", target, cmd);
+                hub_bt_log_debug(msg);
+                return;
+            }
+        }
+        char body[384];
+        const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
+        snprintf(body, sizeof(body),
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true}",
+                 target, cmd,
+                 cmd_id[0] ? ",\"commandId\":\"" : "", cmd_id[0] ? cmd_id : "", cmd_id[0] ? "\"" : "",
+                 tr[0] ? ",\"transport\":\"" : "", tr[0] ? tr : "", tr[0] ? "\"" : "",
+                 plug[0] ? ",\"plugin\":\"" : "", plug[0] ? plug : "", plug[0] ? "\"" : "",
+                 act_name);
+        trigger_http_post("/api/ir-send", body);
+        snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
+        hub_bt_log_debug(msg);
+    } else if (is_press == 1 || is_press == 3) {
+        if (strcmp(action, "activity_start") == 0 && target[0]) {
+            char body[64];
+            snprintf(body, sizeof(body), "{\"id\":\"%s\"}", target);
+            trigger_http_post("/api/activity-start", body);
+            snprintf(msg, sizeof(msg), "Dispatched activity_start: %s", target);
+            hub_bt_log_debug(msg);
+        } else if (strcmp(action, "activity_stop") == 0) {
+            trigger_http_post("/api/activity-stop", "{}");
+            hub_bt_log_debug("Dispatched activity_stop");
+        } else {
+            snprintf(msg, sizeof(msg), "Unhandled mapping: act=%s tgt=%s cmd=%s", action, target, cmd);
+            hub_bt_log_debug(msg);
+        }
+    }
+}
+
+static void bt_kd_arm_timer(void);
+
+static void bt_kd_timer_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    s_bt_kd_timer_active = false;
+    kd_emit_t emits[8];
+    int n = kd_tick(&s_bt_kd_table, get_time_monotonic_ms(), emits, 8);
+    for (int i = 0; i < n; i++) {
+        bt_dispatch_stage(emits[i].key, emits[i].ctx[0] ? emits[i].ctx : "-1", emits[i].stage, emits[i].action);
+    }
+    bt_kd_arm_timer();
+}
+
+static void bt_kd_arm_timer(void) {
+    if (s_bt_kd_timer_active) {
+        btstack_run_loop_remove_timer(&s_bt_kd_timer);
+        s_bt_kd_timer_active = false;
+    }
+    if (kd_has_pending(&s_bt_kd_table)) {
+        btstack_run_loop_set_timer_handler(&s_bt_kd_timer, bt_kd_timer_handler);
+        btstack_run_loop_set_timer(&s_bt_kd_timer, 20);
+        btstack_run_loop_add_timer(&s_bt_kd_timer);
+        s_bt_kd_timer_active = true;
+    }
+}
+
 void dispatch_button_event(const char *btn, int is_press) {
     if (!btn || !btn[0]) return;
     if (is_press == 1) {
@@ -349,7 +565,6 @@ void dispatch_button_event(const char *btn, int is_press) {
         snprintf(msg, sizeof(msg), "Button pressed: %s", btn);
         hub_bt_log_debug(msg);
 
-        /* Forward raw button event to daemon for MQTT (fire and forget) */
         char mqtt_body[256];
         snprintf(mqtt_body, sizeof(mqtt_body),
                  "{\"command\":\"%s\",\"action\":\"press\",\"source\":\"bt_remote\"}",
@@ -398,25 +613,8 @@ void dispatch_button_event(const char *btn, int is_press) {
         return;
     }
 
-    cJSON *activities = cJSON_GetObjectItemCaseSensitive(map, "activities");
-    if (!activities || !cJSON_IsObject(activities)) activities = map;
-
-    cJSON *btn_obj = NULL;
-    if (act_id[0] && strcmp(act_id, "-1") != 0) {
-        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) {
-            btn_obj = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
-        }
-    }
+    cJSON *btn_obj = bt_resolve_btn_obj(btn, act_id);
     if (!btn_obj) {
-        cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
-        if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
-        if (def_obj && cJSON_IsObject(def_obj)) {
-            btn_obj = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
-        }
-    }
-
-    if (!btn_obj || !cJSON_IsObject(btn_obj)) {
         if (!is_press) send_host_release_all();
         char msg[160];
         snprintf(msg, sizeof(msg), "Button '%s' unmapped for activity %s", btn, act_id);
@@ -424,92 +622,26 @@ void dispatch_button_event(const char *btn, int is_press) {
         return;
     }
 
-    cJSON *j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "action");
-    if (!j_act) j_act = cJSON_GetObjectItemCaseSensitive(btn_obj, "type");
-    const char *action = (j_act && cJSON_IsString(j_act)) ? j_act->valuestring : "";
+    int has_long = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(btn_obj, "longPress")) ? 1 : 0;
+    int has_double = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(btn_obj, "doublePress")) ? 1 : 0;
+    cJSON *jlpm = cJSON_GetObjectItemCaseSensitive(btn_obj, "longPressMs");
+    if (!jlpm) jlpm = cJSON_GetObjectItemCaseSensitive(map, "longPressMs");
+    cJSON *jdpm = cJSON_GetObjectItemCaseSensitive(btn_obj, "doublePressMs");
+    if (!jdpm) jdpm = cJSON_GetObjectItemCaseSensitive(map, "doublePressMs");
+    uint32_t long_ms = (cJSON_IsNumber(jlpm) && jlpm->valueint > 0) ? kd_clamp_long_ms(jlpm->valueint) : KD_DEFAULT_LONG_MS;
+    uint32_t double_ms = (cJSON_IsNumber(jdpm) && jdpm->valueint > 0) ? kd_clamp_double_ms(jdpm->valueint) : KD_DEFAULT_DOUBLE_MS;
 
-    cJSON *j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "deviceId");
-    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "targetDevice");
-    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "activityId");
-    if (!j_tgt) j_tgt = cJSON_GetObjectItemCaseSensitive(btn_obj, "targetActivity");
-    const char *target = (j_tgt && cJSON_IsString(j_tgt)) ? j_tgt->valuestring : "";
-
-    cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(btn_obj, "command");
-    const char *cmd = (j_cmd && cJSON_IsString(j_cmd)) ? j_cmd->valuestring : "";
-
-    char msg[160];
-    if (strcmp(action, "passthrough_bt") == 0 && cmd[0]) {
-        if (!g_host_connected || !g_host_hid_cid) {
-            if (!g_host_reconnect_active) {
-                bd_addr_t tgt;
-                if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
-                else try_connect_host();
-            }
-        }
-        if (g_host_connected && g_host_hid_cid) {
-            if (is_press == 1) {
-                int hold_mode = g_remote_wake_grace_active ? 0 : 1;
-                send_host_named_key_ex(cmd, hold_mode);
-                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt %s: %s%s", hold_mode ? "hold" : "tap", cmd, g_remote_wake_grace_active ? " (wake-grace tap)" : "");
-            } else if (is_press == 0) {
-                send_host_release_all();
-                snprintf(msg, sizeof(msg), "Dispatched passthrough_bt release: %s", cmd);
-            }
-        } else {
-            snprintf(msg, sizeof(msg), "passthrough_bt dropped (host connecting/offline): %s", cmd);
-        }
-        hub_bt_log_debug(msg);
-    } else if (strcmp(action, "device_cmd") == 0 && target[0] && cmd[0]) {
-        if (is_bt_device_id(target)) {
-            if (!g_host_connected || !g_host_hid_cid) {
-                if (!g_host_reconnect_active) {
-                    bd_addr_t tgt;
-                    if (get_pinned_host_target(tgt)) start_host_reconnect(tgt, 20);
-                    else try_connect_host();
-                }
-            }
-            if (g_host_connected && g_host_hid_cid) {
-                if (is_press == 1) {
-                    int hold_mode = g_remote_wake_grace_active ? 0 : 1;
-                    if (send_host_named_key_ex(cmd, hold_mode)) {
-                        snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s%s", hold_mode ? "hold" : "tap", target, cmd, g_remote_wake_grace_active ? " (wake-grace tap)" : "");
-                        hub_bt_log_debug(msg);
-                        return;
-                    }
-                } else if (is_press == 0) {
-                    send_host_release_all();
-                    snprintf(msg, sizeof(msg), "Dispatched device_cmd release to BT host: dev=%s cmd=%s", target, cmd);
-                    hub_bt_log_debug(msg);
-                    return;
-                }
-            } else {
-                snprintf(msg, sizeof(msg), "device_cmd for BT host dev=%s cmd=%s dropped (host connecting/offline)", target, cmd);
-                hub_bt_log_debug(msg);
-                return;
-            }
-        }
-        /* Non-BT device (IR / MQTT) */
-        char body[256];
-        const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : "press");
-        /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote */
-        snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\",\"action\":\"%s\",\"live\":true}", target, cmd, act_name);
-        trigger_http_post("/api/ir-send", body);
-        snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
-        hub_bt_log_debug(msg);
-    } else if (is_press == 1) {
-        if (strcmp(action, "activity_start") == 0 && target[0]) {
-            char body[64];
-            snprintf(body, sizeof(body), "{\"id\":\"%s\"}", target);
-            trigger_http_post("/api/activity-start", body);
-            snprintf(msg, sizeof(msg), "Dispatched activity_start: %s", target);
-            hub_bt_log_debug(msg);
-        } else if (strcmp(action, "activity_stop") == 0) {
-            trigger_http_post("/api/activity-stop", "{}");
-            hub_bt_log_debug("Dispatched activity_stop");
-        } else {
-            snprintf(msg, sizeof(msg), "Unhandled mapping: act=%s tgt=%s cmd=%s", action, target, cmd);
-            hub_bt_log_debug(msg);
-        }
+    kd_ev_t ev = (is_press == 1) ? KD_EV_PRESS : (is_press == 2) ? KD_EV_HOLD : KD_EV_RELEASE;
+    kd_emit_t emits[4];
+    int n = kd_on_event(&s_bt_kd_table, 0, btn, ev, has_long, has_double, long_ms, double_ms,
+                        get_time_monotonic_ms(), act_id, emits, 4);
+    bt_kd_arm_timer();
+    if (n == 0 && ev == KD_EV_RELEASE && !has_long && !has_double) {
+        bt_dispatch_stage(btn, act_id, KD_STAGE_SHORT, KD_OUT_RELEASE);
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        bt_dispatch_stage(emits[i].key, emits[i].ctx[0] ? emits[i].ctx : act_id, emits[i].stage, emits[i].action);
     }
 }
 
