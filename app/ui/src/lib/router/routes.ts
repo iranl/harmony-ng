@@ -105,6 +105,15 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/devices/DeviceCommandsScreen.svelte'),
   },
   {
+    name: 'settings-users',
+    pattern: '/settings/users',
+    tab: 'settings',
+    titleKey: 'settings.users',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/UsersScreen.svelte'),
+  },
+  {
     name: 'settings-section',
     pattern: '/settings/:section',
     tab: 'settings',

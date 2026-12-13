@@ -105,6 +105,24 @@ export class SessionStore {
     this.set('signed-in', reply.username, reply.role);
   }
 
+  /**
+   * Ends the session on this device first, so a slow or failed call never leaves the user signed
+   * in here, then ends it on the Hub (`POST /api/auth/logout`) with the token it held.
+   */
+  async signOut(): Promise<void> {
+    const token = this.http.token;
+    this.end();
+    if (!token) return;
+    try {
+      await this.http.post('/api/auth/logout', undefined, {
+        auth: false,
+        headers: { Authorization: token },
+      });
+    } catch {
+      // The session still ends on the Hub when it runs out, 24 h after the login.
+    }
+  }
+
   private end(): void {
     this.storage.remove(SESSION_TOKEN_KEY);
     this.http.setToken(null);

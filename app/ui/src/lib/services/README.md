@@ -21,7 +21,8 @@ store. Feature-specific logic stays in `src/features/`.
   first call.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), the session token kept in the app storage, `signIn()` with its
-  failure reasons, and the end of the session on any 401. `appSession()` in `app-hub.ts` builds the
+  failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
+  of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
