@@ -1066,8 +1066,8 @@ int main(void) {
     unlink(RUN "/marketplace_cache.json");
     sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
     int market_ok = wait_port(9988);
-    put_official("1", 0); /* no signature published yet */
-    market_ok = market_ok && market_has("offi", "1", 0) && market_has("comm", "1", 0);
+    put_official("1", 0); /* missing signature: official catalog refused */
+    market_ok = market_ok && !market_has("offi", "1", 0) && !market_has("offi", "1", 1) && market_has("comm", "1", 0);
     put_official("2", 1);
     market_ok = market_ok && market_has("offi", "2", 1);
     put_official("3", 0); /* new catalog, signature of the old one */

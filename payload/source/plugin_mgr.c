@@ -2145,14 +2145,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                         if (!sig_ok) {
                             printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
                         }
-                    } else if (verified_official_entries(stale_cache, NULL) > 0) {
-                        /* the signature was there before: a failed download (or one that somebody
-                         * blocks) must not replace the verified entries by unverified ones */
-                        printf("[!] Official plugin repository signature could not be downloaded; the last verified catalog is kept\n");
                     } else {
-                        /* Until repository.json.sig is published: accepted, marked unverified. To be
-                         * removed then (roadmap 1.3): a missing file proves nothing. */
-                        sig_ok = 1;
+                        printf("[!] Official plugin repository signature could not be downloaded; catalog rejected\n");
                     }
                     unlink(tmp_sig);
                 }
