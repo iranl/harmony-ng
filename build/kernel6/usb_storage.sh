@@ -34,16 +34,35 @@ host_mode() {
     modprobe ext4
 }
 
+# Tear down the host controller and wait briefly before re-probing so a slow or wedged USB stick
+# can settle after VBUS power-on or a role transition.
+reset_host() {
+    echo gadget > $ROLE 2>/dev/null
+    rmmod ci_hdrc_usb2 2>/dev/null
+    rmmod phy_ath79_usb 2>/dev/null
+    sleep 2
+    host_mode
+}
+
+wait_uuid() {
+    _w=0
+    while [ $_w -lt "$2" ]; do
+        dev=$(findfs "UUID=$1" 2>/dev/null) && return 0
+        sleep 1
+        _w=$((_w + 1))
+    done
+    return 1
+}
+
 case "$1" in
 boot)
     [ -n "$2" ] || die "no UUID"
     host_mode || die "no USB host mode"
-    i=0
-    until dev=$(findfs "UUID=$2" 2>/dev/null); do
-        [ $i -ge 20 ] && die "no stick with file system $2"
-        sleep 1
-        i=$((i + 1))
-    done
+    if ! wait_uuid "$2" 6; then
+        echo "usb_storage: stick not ready, resetting USB host controller" >&2
+        reset_host || die "no USB host mode"
+        wait_uuid "$2" 14 || die "no stick with file system $2"
+    fi
     mount -t ext4 -o noatime "$dev" /mnt || die "cannot mount $dev"
     if [ ! -d /mnt/data/upper ] || [ ! -d /mnt/data/work ] || [ ! -d /mnt/cache ]; then
         umount /mnt
@@ -57,6 +76,10 @@ scan)
     sh /usr/lib/kernel6/usb_gadget.sh down 2>/dev/null
     host_mode || die "no USB host mode"
     sleep 5   # the stick's disk shows up a few seconds after host mode
+    if [ -z "$(sh "$0" devices)" ]; then
+        reset_host || die "no USB host mode"
+        sleep 5
+    fi
     sh "$0" devices
     ;;
 

@@ -91,6 +91,54 @@ class UsbStorageScript(unittest.TestCase):
         self.assertEqual(self.run_it("disable").returncode, 0)
         self.assertEqual(list((self.root / "cache/kernel6").iterdir()), [])
 
+    def test_boot_retry(self):
+        r = self.root
+        role = r / "sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role"
+        role.parent.mkdir(parents=True)
+        role.write_text("host\n")
+        for d in ("mnt/data/upper", "mnt/data/work", "mnt/cache"):
+            (r / d).mkdir(parents=True)
+
+        text = self.script.read_text()
+        text = text.replace("/sys/bus/", f"{r}/sys/bus/").replace("/mnt", f"{r}/mnt")
+        self.script.write_text(text)
+
+        log = r / "calls.log"
+        for cmd in ("modprobe", "rmmod", "sleep", "mount"):
+            p = r / "stub" / cmd
+            p.write_text(f'#!/bin/sh\necho "{cmd} $*" >> "{log}"\n')
+            p.chmod(0o755)
+        findfs = r / "stub" / "findfs"
+        findfs.write_text(
+            f'#!/bin/sh\n'
+            f'echo "findfs $*" >> "{log}"\n'
+            f'if [ -f "{r}/ready" ]; then echo /dev/sda1; exit 0; fi\n'
+            f'exit 1\n'
+        )
+        findfs.chmod(0o755)
+
+        # Happy path: stick ready immediately -> no rmmod/reset
+        (r / "ready").write_text("1")
+        res = self.run_it("boot", "1234-abcd")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = log.read_text().splitlines()
+        self.assertFalse(any(c.startswith("rmmod ") for c in calls), calls)
+
+        # Retry path: stick becomes ready only after reset_host (rmmod + sleep 2 + modprobe)
+        log.unlink()
+        (r / "ready").unlink()
+        rmmod = r / "stub" / "rmmod"
+        rmmod.write_text(f'#!/bin/sh\necho "rmmod $*" >> "{log}"\ntouch "{r}/ready"\n')
+        rmmod.chmod(0o755)
+        res = self.run_it("boot", "1234-abcd")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = log.read_text().splitlines()
+        self.assertIn("rmmod ci_hdrc_usb2", calls)
+        self.assertIn("rmmod phy_ath79_usb", calls)
+        self.assertIn("sleep 2", calls)
+        self.assertGreater(calls.index("sleep 2"), calls.index("rmmod ci_hdrc_usb2"))
+        self.assertIn("mount -t ext4 -o noatime /dev/sda1 " + f"{r}/mnt", calls)
+
 
 FAKE = """#!/bin/sh
 case "$1" in
