@@ -20,6 +20,9 @@
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
+  import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
+  import UpdateBanner from '../update/UpdateBanner.svelte';
+  import UpdateLayer from '../update/UpdateLayer.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
   import { tabs } from './nav';
@@ -27,7 +30,7 @@
 
   type ShellHub = Pick<
     HubStore,
-    'connection' | 'configChanged' | 'resyncCount' | 'start' | 'dispose' | 'retry'
+    'connection' | 'configChanged' | 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'
   >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
@@ -35,7 +38,13 @@
     hub = getHub(),
     session = appSession(),
     dryRun = new DryRunState(appHubHttp),
-  }: { hub?: ShellHub; session?: ShellSession; dryRun?: DryRunState } = $props();
+    update = appHubUpdate(),
+  }: {
+    hub?: ShellHub;
+    session?: ShellSession;
+    dryRun?: DryRunState;
+    update?: HubUpdate;
+  } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -194,7 +203,8 @@
         onback={() => router.back(backTarget)}
       />
     {/if}
-    <main class="shell__content">
+    <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
+    <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
       {#if connectionBanner}
         <Banner
           tone={connectionBanner.tone}
@@ -211,6 +221,7 @@
         onturnedoff={() =>
           shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
       />
+      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
@@ -221,6 +232,8 @@
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
+
+<UpdateLayer {hub} {update} />
 
 <Dialog
   open={router.leavePending}

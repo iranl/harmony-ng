@@ -398,6 +398,12 @@ export interface HubStatus {
   role?: UserRole;
   user?: string;
   uptime_sec: number;
+  /** Size and free space of the `/data` flash partition, in KB. */
+  total_kb: number;
+  free_kb: number;
+  /** The same for `/cache`; both 0 when `/cache` is on the data file system. */
+  cache_total_kb: number;
+  cache_free_kb: number;
 }
 
 /** docs/API.md 1.9 (`GET` and `POST /api/settings`). */
@@ -689,12 +695,183 @@ export interface KernelPackage {
   restart_needed?: boolean;
 }
 
-/** docs/API.md 2.1 `GET /api/update-status`: the fields that follow a running update. */
-export interface HubUpdateStatus {
-  /** Left out by a Hub from before the field. */
-  update_state?: 'idle' | 'running' | 'restarting' | 'failed';
+/** The update channel kinds of docs/API.md 2.2 and 2.4. */
+export type UpdateChannelKind = 'stable' | 'beta' | 'nightly' | 'pr' | 'branch';
+
+/** The channel fields of `GET /api/update-status` and of `POST /api/update-channel` (2.2). */
+export interface UpdateChannelState {
+  channel: UpdateChannelKind;
+  /** `stable`, `beta`, `nightly`, `pr:317` or `branch:fix-x`. */
+  channel_value: string;
+  channel_pr: number | null;
+  channel_branch: string | null;
+}
+
+/** docs/API.md 2.1 `build`: the build this firmware is, set when it was compiled. */
+export interface InstalledBuild {
+  kind: 'release' | 'nightly' | 'pr' | 'branch';
+  /** A development build: its version has a fourth field. */
+  dev: boolean;
+  pr: number | null;
+  branch: string | null;
+  commit: string;
+  version: string;
+}
+
+/**
+ * docs/API.md 2.1 `GET /api/update-status`. Every field is optional: a Hub from before a field
+ * leaves it out, and the update follow only needs the state.
+ */
+export interface HubUpdateStatus extends Partial<UpdateChannelState> {
+  update_state?: UpdateStateName;
   /** With `failed`: the first error line, untranslated. */
   update_error?: string;
+  /** While `running`: the last line of the update's output, untranslated. */
+  update_step?: string;
+  update_run?: string;
+  /** While `restarting`: the version installed. */
+  update_target?: string;
+  updating?: boolean;
+  current_version?: string;
+  /** The release the update source offers, with a leading `v`. */
+  remote_version?: string;
+  commit?: string;
+  build_time?: string;
+  /** The Logitech base firmware, or the Linux 6.18 kernel on that system. */
+  fw_version?: string;
+  /** The RF receiver chip and the Bluetooth stack, as the Hub names them. */
+  rf_version?: string;
+  bt_version?: string;
+  /** The Hub's answer to "is there an update", the way back from a development build included. */
+  update_available?: boolean;
+  /** The kernel partition holds no bootable kernel after a failed update. */
+  kernel_incomplete?: boolean;
+  /** False when `remote_version` installs with the release bundle only. */
+  ota_installable?: boolean;
+  release_url?: string;
+  /** The next major release, installed with the release bundle only; `""` when none. */
+  next_major_version?: string;
+  dev_channel_available?: boolean;
+  dev_channel_allowed?: boolean;
+  dev_channel_refusal?: string | null;
+  build?: InstalledBuild;
+}
+
+/** docs/API.md 2.2 `POST /api/update-check`. */
+export interface UpdateCheckResult {
+  ok: boolean;
+  current_version: string;
+  remote_version: string;
+  /** The Hub's own summary, untranslated. */
+  message: string;
+  update_available: boolean;
+}
+
+/** docs/API.md 2.4 `GET /api/update-dev-builds`: one published development build. */
+export interface DevBuild {
+  kind: 'nightly' | 'pr' | 'branch';
+  /** The channel value that follows it: `nightly`, `pr:317` or `branch:fix-x`. */
+  channel: string;
+  pr: number | null;
+  folder: string | null;
+  branch: string | null;
+  /** Text from anyone: shown as text only. */
+  title: string | null;
+  version: string;
+  sha: string | null;
+  built_at: string | null;
+  size: number | null;
+  installed: boolean;
+  selected: boolean;
+}
+
+export interface DevBuildList {
+  ok: boolean;
+  platform: string;
+  builds: DevBuild[];
+}
+
+/** docs/API.md 1.3 `GET /api/system-info`; only the fields the UI reads. */
+export interface SystemInfo {
+  ok: boolean;
+  /** Formatted by the Hub: `1d 4h 12m (101520s)`. */
+  uptime: string;
+  /** `/proc/loadavg` as it is. */
+  loadavg: string;
+  /** `/proc/version` as it is. */
+  kernel: string;
+  firmware: string;
+  version: string;
+  commit: string;
+  build_time: string;
+  mem_total_kb: number;
+  mem_free_kb: number;
+  mem_available_kb: number;
+  zram_available: boolean;
+  swap_total_kb: number;
+  swap_free_kb: number;
+  swap_used_kb: number;
+  log_level: LogLevel;
+}
+
+/** docs/API.md 1.4 `GET /api/disk-space`. */
+export interface DiskSpace {
+  ok: boolean;
+  total_kb: number;
+  free_kb: number;
+  used_kb: number;
+  cache_total_kb: number;
+  cache_free_kb: number;
+  cache_used_kb: number;
+  /** `/cache` is on the data file system: its space is in the data figures already. */
+  cache_shared?: boolean;
+}
+
+/** docs/API.md 1.6 `GET /api/services`. */
+export interface HubServices {
+  ok: boolean;
+  rf_enabled: boolean;
+  rf_running: boolean;
+  bt_enabled: boolean;
+  bt_running: boolean;
+}
+
+/** The log sources of docs/API.md 1.7. */
+export const LOG_SOURCES = ['daemon', 'btstack', 'rf', 'network', 'system'] as const;
+
+export type LogSource = (typeof LOG_SOURCES)[number];
+
+/** docs/API.md 1.7 `GET /api/logs`. */
+export interface HubLogs {
+  ok: boolean;
+  /** The log actually sent: an unknown source gives the daemon's. */
+  source: LogSource;
+  logs: string;
+}
+
+/** docs/API.md 1.7 log levels: errors only, default, developer, debug. */
+export type LogLevel = 0 | 1 | 2 | 3;
+
+/** docs/API.md 1.10, the answer of the `log_level` action. */
+export interface LogLevelState {
+  ok: boolean;
+  log_level: LogLevel;
+  /** False when hub_rf did not take the level (it reads it when it starts). */
+  rf_applied?: boolean;
+}
+
+/** docs/API.md 1.5 `GET /api/network-status`; only the fields a status line reads. */
+export interface NetworkStatus {
+  ok: boolean;
+  /** The interface the Hub is reached on. */
+  mode: 'wifi' | 'ethernet';
+  ip: string;
+}
+
+/** `GET /api/plugins` (docs/PLUGINS.md, admin only); only the list's length is read here. */
+export interface PluginList {
+  ok: boolean;
+  plugins: unknown[];
 }
 
 /** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */

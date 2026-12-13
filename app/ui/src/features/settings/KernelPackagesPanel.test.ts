@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HubError, type HubHttpClient } from '../../lib/services/http';
+import type { HubHttpClient } from '../../lib/services/http';
+import { LocalStorageStore } from '../../lib/services/storage';
 import { kernelPackageState } from '../../lib/services/kernelPackages';
 import type { KernelPackagesStatus } from '../../lib/services/types';
+import { HubUpdate } from '../update/hub-update.svelte';
 import KernelPackagesPanel from './KernelPackagesPanel.svelte';
 
 function status(extra: Partial<KernelPackagesStatus> = {}, wifi = {}): KernelPackagesStatus {
@@ -91,63 +93,32 @@ describe('KernelPackagesPanel', () => {
     expect(screen.getByText(/restart the Hub/)).toBeInTheDocument();
   });
 
-  it('drivers of a newer system: one click starts the update', async () => {
+  it('drivers of a newer system: Update asks the app to install, then reads them again', async () => {
     const { http, posts } = fakeHttp([status({ failed: true, update_required: true })]);
-    render(KernelPackagesPanel, { names: ['usb-storage', 'usb-wifi'], http });
+    const update = new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() });
+    render(KernelPackagesPanel, { names: ['usb-storage', 'usb-wifi'], http, update });
     await settle();
     expect(screen.getByText('Installed')).toBeInTheDocument();
+
     await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
+    // The question is the update layer's; nothing is sent before the answer.
+    expect(update.pendingInstall).toEqual({ token: '' });
+    expect(posts).toEqual([]);
+
+    vi.mocked(http.get).mockResolvedValueOnce({ update_state: 'idle', current_version: '4.0.0' });
+    await update.read();
+    await update.confirmInstall();
     await settle();
     expect(posts).toEqual([{ path: '/api/update-apply', body: {} }]);
-    expect(screen.getByText(/Update started/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeDisabled();
-  });
 
-  it('follows the update: a restart without answers, then a failure', async () => {
-    vi.useFakeTimers();
-    try {
-      const { http } = fakeHttp([status({ failed: true, update_required: true })]);
-      const states = [
-        { update_state: 'running' },
-        new HubError('network', 'no answer'),
-        { update_state: 'failed', update_error: '[-] No room' },
-      ];
-      const packages = http.get;
-      http.get = vi.fn(async (path: string) => {
-        if (path !== '/api/update-status') return packages(path);
-        const next = states.shift();
-        if (next instanceof Error) throw next;
-        return next;
-      }) as unknown as HubHttpClient['get'];
-      render(KernelPackagesPanel, { names: ['usb-wifi'], http, pollMs: 50 });
-      await settle();
-      await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
-      await settle();
-      for (let i = 0; i < 2; i++) {
-        await vi.advanceTimersByTimeAsync(50);
-        await settle();
-        expect(screen.getByText(/Update started/)).toBeInTheDocument();
-      }
-      await vi.advanceTimersByTimeAsync(50);
-      await settle();
-      expect(screen.getByText(/No room/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeEnabled();
-      expect(states).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('an update that does not start says why', async () => {
-    const { http } = fakeHttp([status({ failed: true, update_required: true })]);
-    http.post = vi.fn(async () => {
-      throw new HubError('http', 'A software update is already running', { status: 409 });
-    }) as unknown as HubHttpClient['post'];
-    render(KernelPackagesPanel, { names: ['usb-wifi'], http });
+    // The restarted Hub runs another version: the follow ends and the packages are read again.
+    const reads = vi.mocked(http.get).mock.calls.length;
+    vi.mocked(http.get).mockResolvedValueOnce({ update_state: 'idle', current_version: '4.1.0' });
+    await update.read();
     await settle();
-    await fireEvent.click(screen.getByRole('button', { name: 'Update the Hub' }));
-    await settle();
-    expect(screen.getByText(/already running/)).toBeInTheDocument();
+    expect(vi.mocked(http.get).mock.calls.length).toBe(reads + 2);
+    expect(vi.mocked(http.get).mock.calls.at(-1)?.[0]).toBe('/api/kernel-packages');
     expect(screen.getByRole('button', { name: 'Update the Hub' })).toBeEnabled();
   });
 
