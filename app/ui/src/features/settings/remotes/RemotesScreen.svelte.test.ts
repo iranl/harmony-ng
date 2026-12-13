@@ -13,7 +13,7 @@ import type {
   RfStatus,
   RfStatusEvent,
 } from '../../../lib/services/types';
-import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import { rfStatusFixture, rfStatusStoppedFixture } from '../../../test/fixtures/rfStatus';
 import RemotesScreen from './RemotesScreen.svelte';
 
 const [ultimate, companion] = rfStatusFixture.slots as [RfSlot, RfSlot];
@@ -47,7 +47,8 @@ function setup({
   const bodies: unknown[] = [];
   const http = {
     get: vi.fn(async (path: string) => {
-      if (path === '/api/services') return services;
+      // A copy, as each read gets from the Hub.
+      if (path === '/api/services') return { ...services };
       return path === '/api/rf/sync' ? synced : status;
     }),
     post: vi.fn(async (path: string, body?: unknown) => {
@@ -331,6 +332,31 @@ describe('RemotesScreen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
     expect(posts).toEqual(['/api/services/rf-toggle']);
     expect(bodies).toEqual([{ enable: true }]);
+  });
+
+  it('drops the RF off banner once another client turned RF on', async () => {
+    const services: HubServices = {
+      ok: true,
+      rf_enabled: false,
+      rf_running: false,
+      bt_enabled: true,
+      bt_running: true,
+    };
+    const { hub } = setup({ services, status: rfStatusStoppedFixture });
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeTruthy();
+
+    services.rf_enabled = true;
+    hub.rfStatus = rf();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull());
+  });
+
+  it('forgets the slots of a Hub the app left', async () => {
+    const { hub } = setup();
+    hub.rfStatus = rf();
+    expect(await screen.findByText('Harmony Ultimate')).toBeTruthy();
+
+    hub.rfStatus = null;
+    await waitFor(() => expect(screen.queryByText('Harmony Ultimate')).toBeNull());
   });
 
   it('reports a failed read only when Refresh asked for it', async () => {

@@ -84,14 +84,23 @@
   const running = $derived(status?.running === true);
   const hubAddress = $derived(status?.hub_rf_address ?? status?.rf_address);
 
-  // Every pushed status is newer than what the page read before it, or is reading now.
+  // Every pushed status is newer than what the page read before it, or is reading now. A null
+  // after a status is the app leaving that Hub (resetHub): its slots are not the next Hub's.
+  let pushedBefore = false;
   $effect(() => {
     const pushed = hub.rfStatus;
-    if (!pushed) return;
     untrack(() => {
+      if (!pushed && !pushedBefore) return;
+      pushedBefore = pushed !== null;
       reads++;
       status = pushed;
     });
+  });
+
+  // RF turned on or off, here or by another client: hub_rf starting or stopping says so.
+  $effect(() => {
+    void status?.running;
+    untrack(() => void readServices());
   });
 
   $effect(() => {
@@ -235,7 +244,6 @@
 
   onMount(() => {
     void refresh();
-    void readServices();
     timer = setInterval(() => void refresh(), pollMs);
   });
   onDestroy(() => clearInterval(timer));
