@@ -109,6 +109,12 @@ const nl: Catalog = {
     admin_only_page:
       'Deze pagina is voor beheerders: meld je aan met een beheerdersaccount om haar te openen.',
   },
+  unsaved: {
+    title: 'Wijzigingen negeren?',
+    message: 'De wijzigingen op deze pagina zijn nog niet opgeslagen.',
+    discard: 'Negeren',
+    keep_editing: 'Verder bewerken',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

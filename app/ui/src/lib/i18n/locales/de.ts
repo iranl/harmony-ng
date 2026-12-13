@@ -109,6 +109,12 @@ const de: Catalog = {
     admin_only_page:
       'Diese Seite ist Administratoren vorbehalten: Melden Sie sich mit einem Administratorkonto an, um sie zu öffnen.',
   },
+  unsaved: {
+    title: 'Änderungen verwerfen?',
+    message: 'Die Änderungen auf dieser Seite sind noch nicht gespeichert.',
+    discard: 'Verwerfen',
+    keep_editing: 'Weiter bearbeiten',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',

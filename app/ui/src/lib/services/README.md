@@ -19,6 +19,13 @@ store. Feature-specific logic stays in `src/features/`.
   section 9, the latest snapshot plus each pushed event, and `resyncCount` / `staleFiles` so a
   screen knows to refetch over REST after a reconnect. `getHub()` creates the app's instance on
   first call.
+- `config-changes.svelte.ts` — `followConfigChanges()` for a screen that edits config files
+  (docs/UI_INVENTORY.md 19.04): a `config_changed` naming one of them, or one of them in
+  `staleFiles` after a reconnect, reloads the form at once when it has no unsaved changes;
+  otherwise the reload waits until the form is saved or discarded, and `changedElsewhere` lets
+  the screen say so and offer its `reload()` instead of overwriting the input
+  (docs/UI_DESIGN.md 10.2, Saves). A reload that read the files calls `markFresh()`; one that
+  fails shows its own error and leaves them stale.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), the session token kept in the app storage, `signIn()` with its
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end

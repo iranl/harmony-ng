@@ -120,6 +120,12 @@ const en = {
     admin_only_page:
       'This page is for administrators: sign in with an administrator account to open it.',
   },
+  unsaved: {
+    title: 'Discard changes?',
+    message: 'The changes on this page are not saved yet.',
+    discard: 'Discard',
+    keep_editing: 'Keep editing',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

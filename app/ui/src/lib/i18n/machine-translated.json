@@ -60,7 +60,11 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "unsaved.title",
+    "unsaved.message",
+    "unsaved.discard",
+    "unsaved.keep_editing"
   ],
   "es": [
     "terms.activity",
@@ -124,7 +128,11 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "unsaved.title",
+    "unsaved.message",
+    "unsaved.discard",
+    "unsaved.keep_editing"
   ],
   "fr": [
     "terms.activity",
@@ -189,7 +197,11 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "unsaved.title",
+    "unsaved.message",
+    "unsaved.discard",
+    "unsaved.keep_editing"
   ],
   "it": [
     "terms.activity",
@@ -253,7 +265,11 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "unsaved.title",
+    "unsaved.message",
+    "unsaved.discard",
+    "unsaved.keep_editing"
   ],
   "nl": [
     "terms.activity",
@@ -318,6 +334,10 @@
     "account.sign_out_title",
     "account.sign_out_message",
     "access.admin_only_page",
-    "access.admin"
+    "access.admin",
+    "unsaved.title",
+    "unsaved.message",
+    "unsaved.discard",
+    "unsaved.keep_editing"
   ]
 }

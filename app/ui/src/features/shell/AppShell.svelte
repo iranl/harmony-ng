@@ -4,6 +4,7 @@
   import Banner from '../../lib/components/Banner.svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import Button from '../../lib/components/Button.svelte';
+  import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import NavRail from '../../lib/components/NavRail.svelte';
@@ -196,6 +197,17 @@
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
+
+<Dialog
+  open={router.leavePending}
+  destructive
+  title={t('unsaved.title')}
+  message={t('unsaved.message')}
+  confirmLabel={t('unsaved.discard')}
+  cancelLabel={t('unsaved.keep_editing')}
+  onconfirm={() => router.confirmLeave()}
+  oncancel={() => router.cancelLeave()}
+/>
 
 {#snippet screen()}
   {#if signInNeeded}

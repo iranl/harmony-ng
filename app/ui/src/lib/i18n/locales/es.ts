@@ -110,6 +110,12 @@ const es: Catalog = {
     admin_only_page:
       'Esta página es para administradores: inicia sesión con una cuenta de administrador para abrirla.',
   },
+  unsaved: {
+    title: '¿Descartar los cambios?',
+    message: 'Los cambios de esta página aún no se han guardado.',
+    discard: 'Descartar',
+    keep_editing: 'Seguir editando',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
