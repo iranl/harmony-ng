@@ -196,6 +196,9 @@ void rf_battery_restore(void);
  * are those of a remote that is gone. All of them are cleared (the version file too), so a remote
  * paired into the slot later starts from nothing. The slot's settings and key map stay. */
 void rf_slot_forget(uint8_t slot);
+/* The remote of this slot is gone (unpaired here or there, moved to another slot, not in the
+ * CC2544's table any more): rf_slot_forget(), and a push waiting for it and the paired state */
+void rf_slot_release(uint8_t slot);
 /* Gives a report made before the clock was set its reported_at; returns 1 when it changed one */
 int rf_battery_fix_times(void);
 void mark_remote_slot_active(uint8_t slot);
@@ -223,6 +226,9 @@ int rf_slot_map_follow_file(void);
 void rf_slot_map_set_pair_target(uint8_t slot, bool new_window);
 /* A pipe-table reply: whether the pipe holds a remote (EquadID), or an unpair emptied it */
 void rf_slot_map_note_table(uint8_t pipe, bool has_remote);
+/* The pipe the last pairing since the start filled (it held no remote when the window opened).
+ * Tells which of two pipes with the same remote is the old one. */
+bool rf_slot_map_is_new_pipe(uint8_t pipe);
 /* The CC2544 reported a completed pairing: the chosen slot is kept 15 s more for the pipe-table
  * reply that decides (a frame never moves a pipe) */
 void rf_slot_map_note_pair_success(void);

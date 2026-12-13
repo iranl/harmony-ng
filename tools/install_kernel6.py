@@ -552,6 +552,10 @@ class Installer:
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
         self.prepare_staged("/cache-import/kernel6")
         need = self.from_stock_room()
+        # Stop hal, luaworks, and Harmony-NG before reading mtd4/mtd5: a live daemon writing to
+        # /data or /cache changes the partition between cat and md5sum in pull()
+        print("=== Stopping Harmony-NG and stock services ===")
+        self.stop_services()
         # A run before this one in the same boot took the backup (BACKUP_MARK, in RAM: a restart
         # clears it) and may have removed files since: that backup is the stock one, if it is here
         # and Harmony-NG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
@@ -577,8 +581,7 @@ class Installer:
                 print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
             h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
         self.backup_dir = bk
-        print("=== Stopping Harmony-NG, making room in the data partition ===")
-        self.stop_services()
+        print("=== Making room in the data partition ===")
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
         # The 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
         # there and not in RAM. /cache/bin (BusyBox: sync for restart()) stays until the restart.

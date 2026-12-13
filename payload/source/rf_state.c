@@ -189,6 +189,8 @@ void rf_slot_forget(uint8_t slot) {
     paired_remote_t *p = &g_paired_remotes[i];
     p->active = false;
     p->heard = false;
+    p->link_lost = false;
+    p->last_seen_ms = 0;
     memset(p->rf_addr, 0, sizeof(p->rf_addr));
     p->name[0] = '\0';
     p->equad_id = 0;
@@ -206,6 +208,18 @@ void rf_slot_forget(uint8_t slot) {
     battery_cache_path(slot, path, sizeof(path));
     unlink(path);
     rf_state_save_version_file(slot);
+}
+
+void rf_slot_release(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    rf_slot_forget(slot);
+    /* a push waiting for this remote has no remote left to go to */
+    if (rf_sync_pending_slot(NULL, 0) == slot) {
+        unlink("/data/harmony/rf_sync_pending.flag");
+        unlink("/data/harmony/rf_sync_pending_details.json");
+    }
+    if (slot == 1) memset(g_paired_addr, 0, sizeof(g_paired_addr)); /* slot 1's address */
+    if (!rf_any_slot_active()) g_has_paired_device = false;
 }
 
 int rf_battery_fix_times(void) {
@@ -399,12 +413,26 @@ int rf_slot_map_follow_file(void) {
 /* [pipe]: the last pipe-table reply showed a remote; and the same when the window opened */
 static bool s_pipe_has_remote[MAX_PAIRED_REMOTES + 1];
 static bool s_pipe_had_remote[MAX_PAIRED_REMOTES + 1];
+static uint64_t s_pair_window_until_ms; /* 0: no pairing window since the start */
+static uint8_t s_new_pipe; /* the pipe the last pairing filled; 0: not known */
 
 void rf_slot_map_note_table(uint8_t pipe, bool has_remote) {
     if (pipe < 1 || pipe > MAX_PAIRED_REMOTES) return;
     pthread_mutex_lock(&s_slot_map_lock);
     s_pipe_has_remote[pipe] = has_remote;
+    if (!has_remote) {
+        if (s_new_pipe == pipe) s_new_pipe = 0;
+    } else if (!s_pipe_had_remote[pipe] && get_monotonic_ms() < s_pair_window_until_ms) {
+        s_new_pipe = pipe;
+    }
     pthread_mutex_unlock(&s_slot_map_lock);
+}
+
+bool rf_slot_map_is_new_pipe(uint8_t pipe) {
+    pthread_mutex_lock(&s_slot_map_lock);
+    bool is_new = pipe != 0 && pipe == s_new_pipe;
+    pthread_mutex_unlock(&s_slot_map_lock);
+    return is_new;
 }
 
 void rf_slot_map_set_pair_target(uint8_t slot, bool new_window) {
@@ -413,6 +441,8 @@ void rf_slot_map_set_pair_target(uint8_t slot, bool new_window) {
     s_pair_target_until_ms = get_monotonic_ms() + 45000; /* the 30 s window and the table reply */
     s_pair_success_seen = false;
     if (new_window) {
+        s_pair_window_until_ms = s_pair_target_until_ms;
+        s_new_pipe = 0;
         /* a pipe whose slot holds a remote counts too: the choice must not depend on a complete
          * table read (a missed reply made an existing remote look new) */
         slot_map_ensure_locked();
@@ -427,6 +457,7 @@ void rf_slot_map_note_pair_success(void) {
     if (s_pair_target) {
         s_pair_target_until_ms = get_monotonic_ms() + 15000;
     }
+    s_pair_window_until_ms = get_monotonic_ms() + 15000;
     s_pair_success_seen = true;
     pthread_mutex_unlock(&s_slot_map_lock);
 }
