@@ -201,6 +201,24 @@ class TestMacosNetworkDetection(unittest.TestCase):
             name, ip, ok = usb_state._query_macos_network()
             self.assertEqual((name, ip, ok), ("RNDIS/Ethernet Gadget", "192.168.2.2", True))
 
+    def test_macos_prefers_active_service_over_remembered_stale_service(self):
+        from subprocess import CompletedProcess
+        from tools import usb_state
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[:2] == ["networksetup", "-listallnetworkservices"]:
+                return CompletedProcess(cmd, 0, "Wi-Fi\nRNDIS/Ethernet Gadget\nHarmony Remote\n", "")
+            if cmd[:2] == ["networksetup", "-getinfo"]:
+                if cmd[2] == "RNDIS/Ethernet Gadget":
+                    return CompletedProcess(cmd, 0, "DHCP Configuration\n", "")
+                if cmd[2] == "Harmony Remote":
+                    return CompletedProcess(cmd, 0, "DHCP Configuration\nIP address: 192.168.2.2\n", "")
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        with patch.object(usb_state.subprocess, "run", side_effect=fake_run):
+            name, ip, ok = usb_state._query_macos_network()
+            self.assertEqual((name, ip, ok), ("Harmony Remote", "192.168.2.2", True))
+
 
 if __name__ == "__main__":
     unittest.main()

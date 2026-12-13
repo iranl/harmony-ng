@@ -257,6 +257,7 @@ def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
     try:
         res = subprocess.run(["networksetup", "-listallnetworkservices"], capture_output=True, text=True, timeout=3)
         services = {line.strip() for line in res.stdout.splitlines()}
+        fallback: Optional[tuple[str, Optional[str], bool]] = None
         for service in MACOS_NETWORK_SERVICES:
             if service in services:
                 info_res = subprocess.run(
@@ -268,7 +269,12 @@ def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
                 ip_match = re.search(r"^IP address:\s*([0-9.]+)", info_res.stdout, re.MULTILINE)
                 ip = ip_match.group(1) if ip_match else None
                 is_valid = bool(ip and ip.startswith("192.168.2."))
-                return service, ip, is_valid
+                if is_valid:
+                    return service, ip, True
+                if fallback is None:
+                    fallback = (service, ip, False)
+        if fallback is not None:
+            return fallback
     except Exception:
         pass
     return None, None, False

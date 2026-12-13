@@ -26,6 +26,8 @@ start)
         echo MSFT100 > os_desc/qw_sign
 
         mkdir -p functions/rndis.usb0
+        echo 02:4c:6f:67:69:01 > functions/rndis.usb0/dev_addr
+        echo 02:4c:6f:67:69:02 > functions/rndis.usb0/host_addr
         echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
         echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
 
@@ -36,12 +38,14 @@ start)
         ln -s configs/c.1 os_desc/
 
         mkdir -p functions/ecm.usb0
+        echo 02:4c:6f:67:69:03 > functions/ecm.usb0/dev_addr
+        echo 02:4c:6f:67:69:04 > functions/ecm.usb0/host_addr
         mkdir -p configs/c.2/strings/0x409
         echo "CDC Ethernet (ECM)" > configs/c.2/strings/0x409/configuration
         echo 500 > configs/c.2/MaxPower
         ln -s functions/ecm.usb0 configs/c.2/
     fi
-    ls /sys/class/udc > $G/UDC || exit 1
+    grep -q '[^[:space:]]' "$G/UDC" 2>/dev/null || ls /sys/class/udc > $G/UDC || exit 1
 
     ifaces=""
     for f in $G/functions/rndis.usb0 $G/functions/ecm.usb0; do

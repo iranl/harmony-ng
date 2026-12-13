@@ -76,7 +76,7 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
                 f'for d in "$@"; do\n'
                 f'  case "$d" in\n'
                 f'    */strings/0x409) /bin/rm -rf "$d"/* ;;\n'
-                f'    */functions/rndis.usb0|*/functions/ecm.usb0) /bin/rm -rf "$d/os_desc" "$d/ifname" ;;\n'
+                f'    */functions/rndis.usb0|*/functions/ecm.usb0) /bin/rm -rf "$d/os_desc" "$d/ifname" "$d/dev_addr" "$d/host_addr" ;;\n'
                 f'    */configs/c.1|*/configs/c.2) /bin/rm -rf "$d/strings" "$d/MaxPower" ;;\n'
                 f'    */usb_gadget/remote) /bin/rm -rf "$d/os_desc" "$d/configs" "$d/functions" "$d/strings" "$d/idVendor" "$d/idProduct" "$d/bcdUSB" "$d/bDeviceClass" "$d/UDC" ;;\n'
                 f'  esac\n'
@@ -103,6 +103,10 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
             self.assertTrue((g / "configs/c.2/ecm.usb0").is_symlink())
             self.assertTrue((g / "os_desc/c.1").is_symlink())
             self.assertEqual((g / "configs/c.2/strings/0x409/configuration").read_text().strip(), "CDC Ethernet (ECM)")
+            self.assertEqual((g / "functions/rndis.usb0/dev_addr").read_text().strip(), "02:4c:6f:67:69:01")
+            self.assertEqual((g / "functions/rndis.usb0/host_addr").read_text().strip(), "02:4c:6f:67:69:02")
+            self.assertEqual((g / "functions/ecm.usb0/dev_addr").read_text().strip(), "02:4c:6f:67:69:03")
+            self.assertEqual((g / "functions/ecm.usb0/host_addr").read_text().strip(), "02:4c:6f:67:69:04")
 
             for scope in ("all", "usb0", "usb1"):
                 self.assertEqual((root / f"proc/sys/net/ipv4/conf/{scope}/ignore_routes_with_linkdown").read_text().strip(), "1")
@@ -114,6 +118,10 @@ class TestRemoteUsbGadgetSh(unittest.TestCase):
             self.assertIn(f"udhcpd {root}/tmp/udhcpd.usb1.conf", calls)
             self.assertIn("interface usb0", (root / "tmp/udhcpd.usb0.conf").read_text())
             self.assertIn("interface usb1", (root / "tmp/udhcpd.usb1.conf").read_text())
+
+            # Re-running start while UDC is already bound should succeed without rebinding
+            res_restart = subprocess.run(["sh", str(test_script), "start"], env=env, capture_output=True, text=True)
+            self.assertEqual(res_restart.returncode, 0, res_restart.stderr)
 
             res_stop = subprocess.run(["sh", str(test_script), "stop"], env=env, capture_output=True, text=True)
             self.assertEqual(res_stop.returncode, 0, res_stop.stderr)
