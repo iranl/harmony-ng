@@ -24,17 +24,17 @@ describe('CommandSender', () => {
     expect(snackbar.show).not.toHaveBeenCalled();
   });
 
-  it('gives the Hub reason of a refused command, with Retry', async () => {
+  it('gives the Hub reason of a command it could not send yet, with Retry', async () => {
     const { http, snackbar, sender } = setup();
     await sender.send(tv, powerOn);
     http.post.mockRejectedValueOnce(
-      new HubError('http', 'IR transmit failed', { status: 500, data: { ok: false } }),
+      new HubError('http', 'send queue full', { status: 503, data: { ok: false } }),
     );
 
     await sender.send(tv, powerOn);
 
     expect(sender.status).toBe('');
-    expect(snackbar.show).toHaveBeenCalledWith('Could not send PowerOn: IR transmit failed', {
+    expect(snackbar.show).toHaveBeenCalledWith('Could not send PowerOn: send queue full', {
       action: { label: 'Retry', onclick: expect.any(Function) },
     });
     const retry = (snackbar.show.mock.calls[0] as unknown[])[1] as {
@@ -72,6 +72,34 @@ describe('CommandSender', () => {
       "Could not send PowerOn: The command's transport is not on the device's list",
       {},
     );
+  });
+
+  it('offers no Retry for a send that failed on the Hub', async () => {
+    const { http, snackbar, sender } = setup();
+    // 500 also answers a device or command the Hub does not have: a Retry would fail again.
+    http.post.mockRejectedValueOnce(new HubError('http', 'IR transmit failed', { status: 500 }));
+
+    await sender.send(tv, powerOn);
+
+    expect(snackbar.show).toHaveBeenCalledWith('Could not send PowerOn: IR transmit failed', {});
+  });
+
+  it('keeps the status of the latest press when an earlier one answers last', async () => {
+    const { http, sender } = setup();
+    let answerFirst: (value: unknown) => void = () => {};
+    let failFirst: (error: unknown) => void = () => {};
+    http.post.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)));
+    http.post.mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject)));
+
+    const first = sender.send(tv, powerOn);
+    const second = sender.send(tv, powerOn);
+    const third = sender.send(tv, { name: 'PowerOff' });
+    await third;
+    answerFirst({ ok: true });
+    failFirst(new HubError('network', 'Cannot reach the Hub'));
+    await Promise.all([first, second]);
+
+    expect(sender.status).toBe('Sent PowerOff to TV');
   });
 
   it('leaves an ended session to the sign-in card', async () => {

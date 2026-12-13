@@ -20,13 +20,19 @@ export class CommandSender {
     private readonly snackbar: Pick<SnackbarService, 'show'> = appSnackbar(),
   ) {}
 
+  /** Counts the presses: only the latest one's answer writes the status line. */
+  private presses = 0;
+
   async send(device: Device, command: DeviceCommand): Promise<void> {
     const name = command.name;
+    const press = ++this.presses;
     try {
       await sendDeviceCommand(this.http, device.id, command);
-      this.status = t('devices.sent', { command: name, device: device.name });
+      if (press === this.presses) {
+        this.status = t('devices.sent', { command: name, device: device.name });
+      }
     } catch (error) {
-      this.status = '';
+      if (press === this.presses) this.status = '';
       // A session that ended brings the sign-in card: no message of its own.
       if (error instanceof HubError && error.kind === 'unauthorized') return;
       const unreachable =
@@ -34,12 +40,10 @@ export class CommandSender {
       const message = unreachable
         ? t('devices.send_unreachable', { command: name })
         : t('devices.send_failed', { command: name, error: errorMessage(error) });
-      // Retry where it can help: a request that never left, or a Hub that failed to send
-      // (docs/API.md 5.1: 500, 503). A timed-out press may have gone out (a toggle would toggle
-      // twice), and a refusal (400, 409) refuses again.
-      const retry =
-        error instanceof HubError &&
-        (error.kind === 'network' || (error.status !== null && error.status >= 500));
+      // Retry where it can help: a request that never left, or a full send queue (docs/API.md
+      // 5.1: 503). A timed-out press may have gone out (a toggle would toggle twice), a refusal
+      // (400, 409) refuses again, and a 500 also answers an unknown device or command.
+      const retry = error instanceof HubError && (error.kind === 'network' || error.status === 503);
       this.snackbar.show(
         message,
         retry
