@@ -80,6 +80,19 @@ describe('ActivityControl', () => {
       push({ snapshot: null, connection: 'connecting' });
       expect(control.activities).toBeNull();
     });
+
+    it('forgets the error and the turned-off activity of another Hub', async () => {
+      const { http, control, push } = setup({ state: activityState('1002', 3) });
+      push({ activityProgress: stepFrame('-1', 1, 2, 'Amp PowerOff') });
+      http.post.mockRejectedValueOnce(new Error('Interlock busy'));
+      await control.startActivity('1001');
+      expect(control.error).not.toBeNull();
+
+      push({ snapshot: null, connection: 'connecting', activityState: null });
+      expect(control.error).toBeNull();
+      push({ activityProgress: completedFrame('-1', 1) });
+      expect(control.failure?.activity).toBeNull();
+    });
   });
 
   describe('the state', () => {

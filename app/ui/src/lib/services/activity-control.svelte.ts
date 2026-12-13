@@ -328,6 +328,8 @@ export class ActivityControl {
     this.request = null;
     this.stepsTarget = null;
     this.stepsClosed = true;
+    this.from = null;
+    this.error = null;
   }
 }
 
