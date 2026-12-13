@@ -1,4 +1,5 @@
 import { getContext, setContext, type Component } from 'svelte';
+import { ROUTER_CONTEXT } from './context';
 import { normalizePath, type RouteParams } from './match';
 import {
   notFoundRoute,
@@ -402,8 +403,6 @@ export class Router {
 export function createRouter(options: RouterOptions = {}): Router {
   return new Router(options);
 }
-
-const ROUTER_CONTEXT = Symbol('router');
 
 /** Makes the router available to the screens below the calling component (the app shell). */
 export function setRouterContext(router: Router): void {

@@ -37,6 +37,10 @@ context:
 </script>
 ```
 
+A test mounts a screen on its own with the same context:
+`render(Screen, { props, context: routerContext(router) })`, `routerContext()` coming from
+`context.ts`.
+
 ## Unsaved changes
 
 A screen with a form declares when it has unsaved changes; leaving it then asks "Discard

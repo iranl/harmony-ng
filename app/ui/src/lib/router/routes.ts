@@ -83,6 +83,27 @@ const tabRoutes: readonly AppRoute[] = [
 
 const subPageRoutes: readonly AppRoute[] = [
   {
+    name: 'activity-new',
+    pattern: '/activities/new',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // A new activity with the devices and steps of another one.
+    name: 'activity-copy',
+    pattern: '/activities/new/:from',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
     name: 'activity-editor',
     pattern: '/activities/:id/edit',
     tab: 'activities',

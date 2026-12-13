@@ -39,6 +39,17 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
+  (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
+  `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
+  Home Assistant) from its `type`.
+- `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
+  and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
+  the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
+  a screen calls `follow()` while it initialises.
+- `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
+  Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
+  has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

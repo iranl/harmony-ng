@@ -512,6 +512,11 @@ export interface DeviceCommand {
   tcpFormat?: string;
   irKeyCode?: string;
   irWhen?: string;
+  /**
+   * The command's class when it is not the one its name gives (docs/ACTIVITY_FSM_DESIGN.md
+   * section 6), such as `input` for a scene of a Home Assistant device.
+   */
+  class?: string;
   [key: string]: unknown;
 }
 
@@ -574,20 +579,34 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
+ * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
+ * has them) are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
   type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
   deviceId?: string;
   command?: string;
+  /** The command among several of the same name (a combined device), with its transport. */
+  commandId?: string;
+  transport?: string;
+  /** The plugin of a command two plugins of the device share. */
+  plugin?: string;
   /** Milliseconds after the step; 0 to 120000. */
   delay?: number;
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   order?: number;
+  [key: string]: unknown;
 }
 
-/** docs/API.md 4.1 and 4.6. */
+/**
+ * A stored sequence. Old configurations hold it as text, one `Type|deviceId|command|delay|hold`
+ * line per step (docs/API.md 4.6); the Hub hands it back as it is stored.
+ */
+export type StoredSequence = ActivityStep[] | string;
+
+/** docs/API.md 4.1 and 4.6. Fields this client does not know are kept as they came. */
 export interface Activity {
   id: string;
   name: string;
@@ -596,8 +615,9 @@ export interface Activity {
   order: number;
   isDefault?: boolean;
   deviceIds: string[];
-  startSequence: ActivityStep[];
-  stopSequence: ActivityStep[];
+  startSequence: StoredSequence;
+  stopSequence: StoredSequence;
+  [key: string]: unknown;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */
