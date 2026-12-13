@@ -147,7 +147,13 @@
   let formDoubleMs = $state('');
 
   const isScreenless = $derived(
-    isBle || Boolean(slotConfig.no_screen || slotConfig.noScreen || slotConfig.model === 'companion' || slotConfig.model === 'smart_control'),
+    isBle ||
+      Boolean(
+        slotConfig.no_screen ||
+        slotConfig.noScreen ||
+        slotConfig.model === 'companion' ||
+        slotConfig.model === 'smart_control',
+      ),
   );
 
   const scopeSegments = $derived<SegmentItem[]>([
@@ -168,9 +174,15 @@
     activities.filter((a) => String(a.id) !== '-1' && a.name.toLowerCase() !== 'poweroff'),
   );
 
-  const formDevice = $derived(devices.find((d) => String(d.id) === String(formDevId)) ?? devices[0] ?? null);
-  const formLayerOnDeviceObj = $derived(devices.find((d) => String(d.id) === String(formLayerOnDev)) ?? null);
-  const formLayerOffDeviceObj = $derived(devices.find((d) => String(d.id) === String(formLayerOffDev)) ?? null);
+  const formDevice = $derived(
+    devices.find((d) => String(d.id) === String(formDevId)) ?? devices[0] ?? null,
+  );
+  const formLayerOnDeviceObj = $derived(
+    devices.find((d) => String(d.id) === String(formLayerOnDev)) ?? null,
+  );
+  const formLayerOffDeviceObj = $derived(
+    devices.find((d) => String(d.id) === String(formLayerOffDev)) ?? null,
+  );
 
   function cmdListOf(dev: Device | null): DeviceCommand[] {
     return (dev?.commands ?? []).map((c) => (typeof c === 'string' ? { name: c } : c));
@@ -212,8 +224,10 @@
         const found = activities.find((x) => String(x.id) === String(tgt));
         return `${t('remotes.action_activity_start')}: ${found?.name ?? tgt}`;
       }
-      if (a.action === 'activity_stop' || a.type === 'activity_stop') return t('remotes.action_activity_stop');
-      if (a.action === 'layer_toggle' || a.type === 'layer_toggle') return `${t('remotes.action_layer_toggle')}${a.layer ? ` (${a.layer})` : ''}`;
+      if (a.action === 'activity_stop' || a.type === 'activity_stop')
+        return t('remotes.action_activity_stop');
+      if (a.action === 'layer_toggle' || a.type === 'layer_toggle')
+        return `${t('remotes.action_layer_toggle')}${a.layer ? ` (${a.layer})` : ''}`;
       if (a.action === 'sleep_timer') return t('remotes.action_sleep_timer');
       if (a.action === 'help' || a.type === 'help') return t('remotes.action_help');
       if (a.command) return a.command;
@@ -250,9 +264,9 @@
         };
       } else {
         const [cfg, m] = await Promise.all([
-          http.get<RemoteSlotConfig>(`/api/rf/remote-config?slot=${encodeURIComponent(slot)}`).catch(
-            () => ({}) as RemoteSlotConfig,
-          ),
+          http
+            .get<RemoteSlotConfig>(`/api/rf/remote-config?slot=${encodeURIComponent(slot)}`)
+            .catch(() => ({}) as RemoteSlotConfig),
           http.get<RemoteSlotMap>(`/api/rf-mapping?slot=${encodeURIComponent(slot)}`),
         ]);
         slotConfig = cfg ?? {};
@@ -347,12 +361,16 @@
     } else {
       formAction = 'command';
     }
-    const devId = target?.deviceId ?? target?.targetDevice ?? (devices[0] ? String(devices[0].id) : '');
+    const devId =
+      target?.deviceId ?? target?.targetDevice ?? (devices[0] ? String(devices[0].id) : '');
     formDevId = devId;
     const devObj = devices.find((d) => String(d.id) === String(devId)) ?? devices[0] ?? null;
     const cmds = cmdListOf(devObj);
     formCmdName = target?.command ?? cmds[0]?.name ?? '';
-    formActId = target?.activityId ?? target?.targetActivity ?? (nonOffActivities[0] ? String(nonOffActivities[0].id) : '');
+    formActId =
+      target?.activityId ??
+      target?.targetActivity ??
+      (nonOffActivities[0] ? String(nonOffActivities[0].id) : '');
     formSleepMinutes = target?.minutes !== undefined ? String(target.minutes) : '';
     formLayer = target?.layer ?? '';
     formLayerOnDev = target?.on?.deviceId ?? '';
@@ -400,8 +418,12 @@
         type: 'layer_toggle',
         action: 'layer_toggle',
         ...(formLayer ? { layer: formLayer } : {}),
-        ...(formLayerOnDev && formLayerOnCmd ? { on: { deviceId: formLayerOnDev, command: formLayerOnCmd } } : {}),
-        ...(formLayerOffDev && formLayerOffCmd ? { off: { deviceId: formLayerOffDev, command: formLayerOffCmd } } : {}),
+        ...(formLayerOnDev && formLayerOnCmd
+          ? { on: { deviceId: formLayerOnDev, command: formLayerOnCmd } }
+          : {}),
+        ...(formLayerOffDev && formLayerOffCmd
+          ? { off: { deviceId: formLayerOffDev, command: formLayerOffCmd } }
+          : {}),
       };
     }
 
@@ -413,7 +435,9 @@
         ...(next.longPressMs ? { longPressMs: next.longPressMs } : {}),
         ...(next.doublePressMs ? { doublePressMs: next.doublePressMs } : {}),
       };
-      draft = built ? { ...built, ...(formConfirm && !isScreenless ? { confirm: true } : {}), ...preserved } : { ...preserved };
+      draft = built
+        ? { ...built, ...(formConfirm && !isScreenless ? { confirm: true } : {}), ...preserved }
+        : { ...preserved };
     } else if (stage === 'longPress') {
       if (built) next.longPress = built;
       else delete next.longPress;
@@ -451,7 +475,11 @@
     editorOpen = true;
   }
 
-  function openScreenBtnEditor(kind: 'screen_buttons' | 'favorites', idx: number, item: RemoteKeyBinding): void {
+  function openScreenBtnEditor(
+    kind: 'screen_buttons' | 'favorites',
+    idx: number,
+    item: RemoteKeyBinding,
+  ): void {
     editScreenListKind = kind;
     editScreenIndex = idx;
     editKeyName = item.label ?? item.command ?? `#${idx + 1}`;
@@ -481,10 +509,14 @@
       const actEntry = { ...(acts[selectedActivityId] ?? {}) };
       const list = [...(actEntry[editScreenListKind] ?? [])];
       const item = { ...(list[editScreenIndex] ?? {}) };
-      if (draft.longPress) item.longPress = draft.longPress; else delete item.longPress;
-      if (draft.doublePress) item.doublePress = draft.doublePress; else delete item.doublePress;
-      if (draft.longPressMs) item.longPressMs = draft.longPressMs; else delete item.longPressMs;
-      if (draft.doublePressMs) item.doublePressMs = draft.doublePressMs; else delete item.doublePressMs;
+      if (draft.longPress) item.longPress = draft.longPress;
+      else delete item.longPress;
+      if (draft.doublePress) item.doublePress = draft.doublePress;
+      else delete item.doublePress;
+      if (draft.longPressMs) item.longPressMs = draft.longPressMs;
+      else delete item.longPressMs;
+      if (draft.doublePressMs) item.doublePressMs = draft.doublePressMs;
+      else delete item.doublePressMs;
       list[editScreenIndex] = item;
       actEntry[editScreenListKind] = list;
       acts[selectedActivityId] = actEntry;
@@ -494,7 +526,12 @@
     }
 
     const empty =
-      !draft.action && !draft.type && !draft.command && !draft.activityId && !draft.longPress && !draft.doublePress;
+      !draft.action &&
+      !draft.type &&
+      !draft.command &&
+      !draft.activityId &&
+      !draft.longPress &&
+      !draft.doublePress;
 
     if (scope === 'device') {
       const devs = { ...(remoteMap.devices ?? {}) };
@@ -548,7 +585,9 @@
     errorMsg = '';
     statusMsg = '';
     try {
-      await http.request(`/api/rf/push-config?slot=${encodeURIComponent(slot)}`, { method: 'POST' });
+      await http.request(`/api/rf/push-config?slot=${encodeURIComponent(slot)}`, {
+        method: 'POST',
+      });
       statusMsg = t('remotes.config_pushed');
     } catch (error) {
       errorMsg = error instanceof Error ? error.message : String(error);
@@ -620,7 +659,12 @@
           />
         </div>
         <div>
-          <Button size="small" variant="outlined" loading={saving} onclick={() => void saveSlotSettings()}>
+          <Button
+            size="small"
+            variant="outlined"
+            loading={saving}
+            onclick={() => void saveSlotSettings()}
+          >
             {t('remotes.save_settings')}
           </Button>
         </div>
@@ -681,7 +725,9 @@
             placeholder={t('remotes.layer_name_prompt')}
             bind:value={newLayerName}
           />
-          <Button size="small" variant="tonal" onclick={createLayer}>{t('remotes.create_layer')}</Button>
+          <Button size="small" variant="tonal" onclick={createLayer}>
+            {t('remotes.create_layer')}
+          </Button>
         </div>
       {/if}
     </section>
@@ -792,7 +838,9 @@
           <span>{t('remotes.target_command')}</span>
           <select class="select-input" bind:value={formCmdName}>
             {#each cmdListOf(formDevice) as c (c.id ?? `${c.transport ?? ''}:${c.name}`)}
-              <option value={c.name}>{c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name}</option>
+              <option value={c.name}>
+                {c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name}
+              </option>
             {/each}
           </select>
         </label>
@@ -806,7 +854,13 @@
           </select>
         </label>
       {:else if formAction === 'sleep_timer'}
-        <TextField type="number" label={t('remotes.sleep_minutes')} min={0} max={240} bind:value={formSleepMinutes} />
+        <TextField
+          type="number"
+          label={t('remotes.sleep_minutes')}
+          min={0}
+          max={240}
+          bind:value={formSleepMinutes}
+        />
       {:else if formAction === 'layer_toggle'}
         <label class="field-label">
           <span>{t('remotes.target_layer')}</span>
@@ -859,13 +913,29 @@
 
       {#if stage !== 'short'}
         <div class="timing-grid">
-          <TextField type="number" label={t('remotes.long_press_ms')} min={200} max={2000} step={50} bind:value={formLongMs} />
-          <TextField type="number" label={t('remotes.double_press_ms')} min={150} max={800} step={20} bind:value={formDoubleMs} />
+          <TextField
+            type="number"
+            label={t('remotes.long_press_ms')}
+            min={200}
+            max={2000}
+            step={50}
+            bind:value={formLongMs}
+          />
+          <TextField
+            type="number"
+            label={t('remotes.double_press_ms')}
+            min={150}
+            max={800}
+            step={20}
+            bind:value={formDoubleMs}
+          />
         </div>
       {/if}
 
       <div class="sheet-footer">
-        <Button variant="outlined" onclick={() => (editorOpen = false)}>{t('actions.cancel')}</Button>
+        <Button variant="outlined" onclick={() => (editorOpen = false)}>
+          {t('actions.cancel')}
+        </Button>
         <Button onclick={applyEditor}>{t('actions.save')}</Button>
       </div>
     </div>

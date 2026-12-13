@@ -122,7 +122,8 @@ const de: Catalog = {
     hold_class_fire_once: 'Einmalig auslösen',
     macro_name_label: 'Befehlsname',
     macro_name_placeholder: 'z. B. KinoModus',
-    macro_steps_hint: 'Befehle über alle Transporte mit Pausen (ms) und Haltezeiten (ms) kombinieren.',
+    macro_steps_hint:
+      'Befehle über alle Transporte mit Pausen (ms) und Haltezeiten (ms) kombinieren.',
     add_cmd_step: 'Befehl hinzufügen',
     add_delay_step: 'Pause hinzufügen',
     delay_ms_label: 'Pause (ms)',
@@ -134,7 +135,8 @@ const de: Catalog = {
     saved: 'Befehl gespeichert.',
     sent: 'Befehl gesendet.',
     deleted: 'Befehl gelöscht.',
-    need_name_and_step: 'Geben Sie einen Befehlsnamen ein und fügen Sie mindestens einen Schritt hinzu.',
+    need_name_and_step:
+      'Geben Sie einen Befehlsnamen ein und fügen Sie mindestens einen Schritt hinzu.',
     no_base_commands: 'Fügen Sie zuerst mindestens einen Gerätebefehl hinzu.',
     open_commands: 'Befehle & Sequenzen',
   },

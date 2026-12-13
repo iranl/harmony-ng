@@ -6,13 +6,11 @@
   import ListRow from '../../lib/components/ListRow.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import type { RouteParams } from '../../lib/router/match';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
   import type { Device, Inventory } from '../../lib/services/types';
 
   interface Props {
-    params?: RouteParams;
     http?: HubHttpClient;
   }
 

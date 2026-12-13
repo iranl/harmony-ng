@@ -11,13 +11,29 @@ function makeHttp() {
       if (path === '/api/inventory') {
         return {
           devices: [
-            { id: '1', name: 'TV', commands: [{ id: '1', name: 'Mute' }, { id: '2', name: 'PowerOff' }] },
+            {
+              id: '1',
+              name: 'TV',
+              commands: [
+                { id: '1', name: 'Mute' },
+                { id: '2', name: 'PowerOff' },
+              ],
+            },
           ],
         };
       }
       if (path === '/api/activities') {
         return {
-          activities: [{ id: '100', name: 'Watch TV', order: 1, deviceIds: ['1'], startSequence: [], stopSequence: [] }],
+          activities: [
+            {
+              id: '100',
+              name: 'Watch TV',
+              order: 1,
+              deviceIds: ['1'],
+              startSequence: [],
+              stopSequence: [],
+            },
+          ],
         };
       }
       if (path.startsWith('/api/rf/remote-config')) {
@@ -73,7 +89,11 @@ describe('RemoteSettingsScreen', () => {
     await settle();
 
     const cfgSave = requests.find((r) => r.path === '/api/rf/remote-config?slot=1');
-    expect(cfgSave?.body).toMatchObject({ keyAckEnabled: true, longPressMs: 500, doublePressMs: 280 });
+    expect(cfgSave?.body).toMatchObject({
+      keyAckEnabled: true,
+      longPressMs: 500,
+      doublePressMs: 280,
+    });
 
     await fireEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
     await settle();

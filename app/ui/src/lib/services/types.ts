@@ -446,10 +446,13 @@ export interface RemoteKeyBinding extends RemoteBindingAction {
 
 export interface RemoteSlotMap {
   remote?: unknown;
-  activities: Record<string, Record<string, unknown> & {
-    screen_buttons?: RemoteKeyBinding[];
-    favorites?: RemoteKeyBinding[];
-  }>;
+  activities: Record<
+    string,
+    Record<string, unknown> & {
+      screen_buttons?: RemoteKeyBinding[];
+      favorites?: RemoteKeyBinding[];
+    }
+  >;
   devices?: Record<string, Record<string, RemoteKeyBinding>>;
   layers?: Record<string, Record<string, RemoteKeyBinding>>;
   [key: string]: unknown;

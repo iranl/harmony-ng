@@ -15,7 +15,13 @@
   import type { RouteParams } from '../../lib/router/match';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
-  import type { CommandClass, Device, DeviceCommand, Inventory, MacroStep } from '../../lib/services/types';
+  import type {
+    CommandClass,
+    Device,
+    DeviceCommand,
+    Inventory,
+    MacroStep,
+  } from '../../lib/services/types';
 
   interface Props {
     params: RouteParams;
@@ -49,9 +55,7 @@
     return typeof c === 'string' ? { name: c } : c;
   }
 
-  const allCommands = $derived<DeviceCommand[]>(
-    (device?.commands ?? []).map(normalizeCommand),
-  );
+  const allCommands = $derived<DeviceCommand[]>((device?.commands ?? []).map(normalizeCommand));
 
   const eligibleMacroTargets = $derived<DeviceCommand[]>(
     allCommands.filter((c) => c.transport !== 'macro' && !c.isMacro),
@@ -125,7 +129,8 @@
       return;
     }
     editCmd = c;
-    editClass = c.commandClass === 'repeatable' || c.commandClass === 'fire_once' ? c.commandClass : 'auto';
+    editClass =
+      c.commandClass === 'repeatable' || c.commandClass === 'fire_once' ? c.commandClass : 'auto';
     behaviorOpen = true;
   }
 
@@ -172,7 +177,8 @@
     macroId = c?.id !== undefined ? String(c.id) : '';
     macroOldName = c?.name ?? '';
     macroName = c?.name ?? '';
-    macroClass = c?.commandClass === 'repeatable' || c?.commandClass === 'fire_once' ? c.commandClass : 'auto';
+    macroClass =
+      c?.commandClass === 'repeatable' || c?.commandClass === 'fire_once' ? c.commandClass : 'auto';
     macroSteps = Array.isArray(c?.macroSteps) ? c.macroSteps.map((s) => ({ ...s })) : [];
     if (macroSteps.length === 0 && eligibleMacroTargets.length > 0) {
       macroSteps = [makeCommandStep(eligibleMacroTargets[0])];
@@ -211,7 +217,9 @@
     const tgt = eligibleMacroTargets[Number(cmdIdxStr)];
     if (!tgt) return;
     const prevHold = macroSteps[idx]?.hold ?? 0;
-    macroSteps = macroSteps.map((s, i) => (i === idx ? { ...makeCommandStep(tgt), hold: prevHold } : s));
+    macroSteps = macroSteps.map((s, i) =>
+      i === idx ? { ...makeCommandStep(tgt), hold: prevHold } : s,
+    );
   }
 
   async function saveMacro(andTest = false): Promise<void> {
@@ -304,7 +312,11 @@
 <div class="commands-page" data-device-id={devId}>
   <ScreenTitle title={device?.name ?? t('commands.title')} subtitle={t('commands.title')}>
     {#snippet action()}
-      <Button size="small" onclick={() => openMacroEditor(null)} disabled={!device || eligibleMacroTargets.length === 0}>
+      <Button
+        size="small"
+        onclick={() => openMacroEditor(null)}
+        disabled={!device || eligibleMacroTargets.length === 0}
+      >
         {t('commands.new_macro')}
       </Button>
     {/snippet}
@@ -353,7 +365,9 @@
 
   <Sheet
     open={behaviorOpen}
-    title={editCmd ? `${t('commands.edit_behavior')}: ${editCmd.name}` : t('commands.edit_behavior')}
+    title={editCmd
+      ? `${t('commands.edit_behavior')}: ${editCmd.name}`
+      : t('commands.edit_behavior')}
     closeLabel={t('actions.close')}
     onclose={() => (behaviorOpen = false)}
   >
@@ -364,7 +378,9 @@
         bind:value={editClass}
       />
       <div class="sheet-footer">
-        <Button variant="outlined" onclick={() => (behaviorOpen = false)}>{t('actions.cancel')}</Button>
+        <Button variant="outlined" onclick={() => (behaviorOpen = false)}>
+          {t('actions.cancel')}
+        </Button>
         <Button loading={saving} onclick={() => void saveBehavior()}>{t('actions.save')}</Button>
       </div>
     </div>
@@ -392,8 +408,12 @@
       <p class="muted">{t('commands.macro_steps_hint')}</p>
 
       <div class="step-toolbar">
-        <Button size="small" variant="tonal" onclick={addCmdStep}>{t('commands.add_cmd_step')}</Button>
-        <Button size="small" variant="outlined" onclick={addDelayStep}>{t('commands.add_delay_step')}</Button>
+        <Button size="small" variant="tonal" onclick={addCmdStep}>
+          {t('commands.add_cmd_step')}
+        </Button>
+        <Button size="small" variant="outlined" onclick={addDelayStep}>
+          {t('commands.add_delay_step')}
+        </Button>
       </div>
 
       <div class="steps-list">
@@ -402,7 +422,12 @@
             <div class="step-head">
               <SectionLabel level={3} label={`#${idx + 1}`} />
               <div class="step-nav">
-                <Button size="small" variant="text" disabled={idx === 0} onclick={() => moveStep(idx, -1)}>
+                <Button
+                  size="small"
+                  variant="text"
+                  disabled={idx === 0}
+                  onclick={() => moveStep(idx, -1)}
+                >
                   {t('commands.move_up')}
                 </Button>
                 <Button
@@ -428,7 +453,10 @@
                 step={50}
                 value={String(step.delay ?? 500)}
                 oninput={(e) => {
-                  const val = Math.max(1, Math.min(120000, Number((e.currentTarget as HTMLInputElement).value) || 500));
+                  const val = Math.max(
+                    1,
+                    Math.min(120000, Number((e.currentTarget as HTMLInputElement).value) || 500),
+                  );
                   macroSteps = macroSteps.map((s, i) => (i === idx ? { ...s, delay: val } : s));
                 }}
               />
@@ -437,13 +465,18 @@
                 <span>{t('commands.step_command_label')}</span>
                 <select
                   class="select-input"
-                  onchange={(e) => updateStepTarget(idx, (e.currentTarget as HTMLSelectElement).value)}
+                  onchange={(e) =>
+                    updateStepTarget(idx, (e.currentTarget as HTMLSelectElement).value)}
                 >
                   {#each eligibleMacroTargets as tgt, ti (tgt.id ?? `${tgt.transport ?? ''}:${tgt.name}`)}
                     {@const isSelected =
                       (step.commandId && String(tgt.id) === step.commandId) ||
-                      (!step.commandId && step.command === tgt.name && (!step.transport || step.transport === tgt.transport))}
-                    <option value={String(ti)} selected={isSelected}>{stepCommandLabel(tgt)}</option>
+                      (!step.commandId &&
+                        step.command === tgt.name &&
+                        (!step.transport || step.transport === tgt.transport))}
+                    <option value={String(ti)} selected={isSelected}>
+                      {stepCommandLabel(tgt)}
+                    </option>
                   {/each}
                 </select>
               </label>
@@ -456,7 +489,10 @@
                 step={50}
                 value={String(step.hold ?? 0)}
                 oninput={(e) => {
-                  const val = Math.max(0, Math.min(10000, Number((e.currentTarget as HTMLInputElement).value) || 0));
+                  const val = Math.max(
+                    0,
+                    Math.min(10000, Number((e.currentTarget as HTMLInputElement).value) || 0),
+                  );
                   macroSteps = macroSteps.map((s, i) => (i === idx ? { ...s, hold: val } : s));
                 }}
               />

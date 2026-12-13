@@ -105,7 +105,7 @@ const nl: Catalog = {
     sign_out_message: 'Je hebt je wachtwoord nodig om de app op dit apparaat weer te gebruiken.',
   },
   commands: {
-    title: 'Opdrachten en macro\'s',
+    title: "Opdrachten en macro's",
     empty: 'Dit apparaat heeft nog geen opgeslagen opdrachten.',
     not_found: 'Apparaat niet gevonden.',
     new_macro: 'Nieuwe reeks',
@@ -122,7 +122,8 @@ const nl: Catalog = {
     hold_class_fire_once: 'Eenmalig uitvoeren',
     macro_name_label: 'Opdrachtnaam',
     macro_name_placeholder: 'bijv. BioscoopStand',
-    macro_steps_hint: 'Combineer opdrachten over transporten met wachttijden (ms) en vasthouden (ms).',
+    macro_steps_hint:
+      'Combineer opdrachten over transporten met wachttijden (ms) en vasthouden (ms).',
     add_cmd_step: 'Opdracht toevoegen',
     add_delay_step: 'Wachttijd toevoegen',
     delay_ms_label: 'Wacht (ms)',
