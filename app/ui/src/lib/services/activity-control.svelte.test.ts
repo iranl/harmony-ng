@@ -8,6 +8,7 @@ import {
   stepFrame,
 } from '../../test/harness/activity-hub.svelte';
 import { HubError } from './http';
+import type { ActivityStateCode } from './types';
 
 const stops: (() => void)[] = [];
 
@@ -103,6 +104,14 @@ describe('ActivityControl', () => {
       push({ connection: 'unreachable' });
       expect(control.phase).toBe('unknown');
       expect(control.currentId).toBeNull();
+    });
+
+    it('is unknown for a state code this app does not know', () => {
+      const { control, push } = setup();
+      push({
+        activityState: { ...activityState('-1', 0), state: 4 as unknown as ActivityStateCode },
+      });
+      expect(control.phase).toBe('unknown');
     });
 
     it('names the running activity', async () => {

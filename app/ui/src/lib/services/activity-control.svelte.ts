@@ -105,7 +105,8 @@ export class ActivityControl {
   phase = $derived.by((): ActivityPhase => {
     const state = this.hub.activityState;
     if (this.hub.connection !== 'connected' || state === null) return 'unknown';
-    return (['off', 'starting', 'running', 'stopping'] as const)[state.state];
+    // A newer firmware may send a state this app does not know.
+    return (['off', 'starting', 'running', 'stopping'] as const)[state.state] ?? 'unknown';
   });
 
   /** The running activity's id; during a start, still the activity before it. */
