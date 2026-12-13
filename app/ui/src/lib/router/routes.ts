@@ -31,6 +31,11 @@ export interface AppRoute {
   readonly subPage?: boolean;
   /** Where the back button goes when there is no in-app history to return to. */
   readonly parent?: string;
+  /**
+   * Admin only (docs/API.md 11.5): the shell shows "Admin only" instead of the screen to the
+   * `user` role, whose calls the Hub would refuse.
+   */
+  readonly adminOnly?: boolean;
   readonly load: RouteLoader;
 }
 
@@ -84,6 +89,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.activity_editor',
     subPage: true,
     parent: '/activities',
+    adminOnly: true,
     load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
   },
   {
@@ -114,12 +120,23 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/UsersScreen.svelte'),
   },
   {
+    // The app's own preferences (theme, language), kept on this device: open to every role.
+    name: 'settings-app',
+    pattern: '/settings/app',
+    tab: 'settings',
+    titleKey: 'settings.app',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+  },
+  {
     name: 'settings-section',
     pattern: '/settings/:section',
     tab: 'settings',
     titleKey: 'screen.settings_section',
     subPage: true,
     parent: '/settings',
+    adminOnly: true,
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
@@ -129,6 +146,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.remote_settings',
     subPage: true,
     parent: '/settings',
+    adminOnly: true,
     load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
   },
 ];
@@ -350,4 +368,10 @@ export function resolvePath(
   }
 
   return { kind: 'not-found', path };
+}
+
+/** Whether the screen at `path` is for admins only (`adminOnly`); unknown paths are not. */
+export function isAdminOnly(path: string): boolean {
+  const resolution = resolvePath(path);
+  return resolution.kind === 'route' && resolution.route.adminOnly === true;
 }

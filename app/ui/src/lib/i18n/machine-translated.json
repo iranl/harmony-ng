@@ -59,7 +59,8 @@
     "account.open_detail",
     "account.sign_out",
     "account.sign_out_title",
-    "account.sign_out_message"
+    "account.sign_out_message",
+    "access.admin_only_page"
   ],
   "es": [
     "terms.activity",
@@ -122,7 +123,8 @@
     "account.open_detail",
     "account.sign_out",
     "account.sign_out_title",
-    "account.sign_out_message"
+    "account.sign_out_message",
+    "access.admin_only_page"
   ],
   "fr": [
     "terms.activity",
@@ -186,7 +188,8 @@
     "account.open_detail",
     "account.sign_out",
     "account.sign_out_title",
-    "account.sign_out_message"
+    "account.sign_out_message",
+    "access.admin_only_page"
   ],
   "it": [
     "terms.activity",
@@ -249,7 +252,8 @@
     "account.open_detail",
     "account.sign_out",
     "account.sign_out_title",
-    "account.sign_out_message"
+    "account.sign_out_message",
+    "access.admin_only_page"
   ],
   "nl": [
     "terms.activity",
@@ -312,6 +316,8 @@
     "account.open_detail",
     "account.sign_out",
     "account.sign_out_title",
-    "account.sign_out_message"
+    "account.sign_out_message",
+    "access.admin_only_page",
+    "access.admin"
   ]
 }

@@ -104,6 +104,11 @@ const nl: Catalog = {
     sign_out_title: 'Afmelden?',
     sign_out_message: 'Je hebt je wachtwoord nodig om de app op dit apparaat weer te gebruiken.',
   },
+  access: {
+    admin: 'Beheerder',
+    admin_only_page:
+      'Deze pagina is voor beheerders: meld je aan met een beheerdersaccount om haar te openen.',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

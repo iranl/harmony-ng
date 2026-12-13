@@ -106,6 +106,11 @@ const fr: Catalog = {
     sign_out_message:
       'Il vous faudra votre mot de passe pour utiliser de nouveau l’app sur cet appareil.',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Cette page est réservée aux administrateurs : connectez-vous avec un compte administrateur pour l’ouvrir.',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',

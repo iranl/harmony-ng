@@ -105,6 +105,11 @@ const es: Catalog = {
     sign_out_title: '¿Cerrar sesión?',
     sign_out_message: 'Necesitarás tu contraseña para volver a usar la app en este dispositivo.',
   },
+  access: {
+    admin: 'Admin',
+    admin_only_page:
+      'Esta página es para administradores: inicia sesión con una cuenta de administrador para abrirla.',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
