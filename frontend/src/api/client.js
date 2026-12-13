@@ -15,6 +15,8 @@ export class HarmonyClientCore {
   }
 
   updateHub(hub) {
+    const prevWsUrl = this.wsUrl;
+    const prevToken = this.token;
     this.hub = hub || {};
     const isBrowser = (typeof window !== 'undefined' && window.location && window.location.host);
 
@@ -44,10 +46,11 @@ export class HarmonyClientCore {
       this.authHeader = null;
     }
 
-    if (this.wsUrl && (!this.ws || this.ws.readyState >= 2)) {
-      this.connectWebSocket(true);
-    } else if (!this.wsUrl) {
+    const wsTargetChanged = prevWsUrl !== this.wsUrl || prevToken !== this.token;
+    if (!this.wsUrl) {
       this.disconnectWebSocket();
+    } else if (wsTargetChanged || !this.ws || this.ws.readyState >= 2) {
+      this.connectWebSocket(true);
     }
   }
 
@@ -79,9 +82,13 @@ export class HarmonyClientCore {
         try {
           const data = JSON.parse(event.data);
           if (data && data.msgId && this.wsPendingReqs.has(data.msgId)) {
-            const cb = this.wsPendingReqs.get(data.msgId);
+            const pending = this.wsPendingReqs.get(data.msgId);
             this.wsPendingReqs.delete(data.msgId);
-            cb(data);
+            if (typeof pending === 'function') {
+              pending(data);
+            } else if (pending && typeof pending.resolve === 'function') {
+              pending.resolve(data);
+            }
           }
           if (data && this.onWsMessage) {
             this.onWsMessage(data);
@@ -120,6 +127,8 @@ export class HarmonyClientCore {
     }
     if (this.ws) {
       try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
         this.ws.onclose = null;
         this.ws.onerror = null;
         this.ws.close();
@@ -127,6 +136,16 @@ export class HarmonyClientCore {
         // Socket close ignored
       }
       this.ws = null;
+    }
+    if (this.wsPendingReqs && this.wsPendingReqs.size > 0) {
+      for (const pending of this.wsPendingReqs.values()) {
+        if (typeof pending === 'function') {
+          pending({ ok: false, error: 'WS disconnected' });
+        } else if (pending && typeof pending.reject === 'function') {
+          pending.reject(new Error('WS disconnected'));
+        }
+      }
+      this.wsPendingReqs.clear();
     }
   }
 
@@ -330,22 +349,33 @@ export class HarmonyClientCore {
     }
   }
 
+  nextWsMsgId() {
+    this.wsMsgSeq = this.wsMsgSeq >= 0x7FFFFFFF ? 1 : this.wsMsgSeq + 1;
+    return this.wsMsgSeq;
+  }
+
   sendWsCommand(action, payload = {}) {
     return new Promise((resolve, reject) => {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = ++this.wsMsgSeq > 0x7FFFFFFF ? (this.wsMsgSeq = 1) : this.wsMsgSeq;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('WS timeout'));
       }, 4000);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        if (res && res.ok === false) {
-          reject(new Error(res.error || 'WS command failed'));
-        } else {
-          resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          if (res && res.ok === false) {
+            reject(new Error(res.error || 'WS command failed'));
+          } else {
+            resolve(res);
+          }
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
         }
       });
       try {
@@ -363,14 +393,20 @@ export class HarmonyClientCore {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = this.wsMsgSeq++;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('Ping timeout'));
       }, timeout);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
       });
       try {
         this.ws.send(JSON.stringify({ action: 'ping', msgId }));
