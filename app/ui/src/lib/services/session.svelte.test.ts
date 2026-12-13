@@ -1,0 +1,204 @@
+import { describe, expect, it, vi } from 'vitest';
+import { HubError, HubHttpClient } from './http';
+import { SESSION_TOKEN_KEY, SessionStore, SignInError } from './session.svelte';
+import { LocalStorageStore, type StorageLike } from './storage';
+
+function memoryStorage(): StorageLike {
+  const items = new Map<string, string>();
+  return {
+    get length() {
+      return items.size;
+    },
+    key: (index) => [...items.keys()][index] ?? null,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+    clear: () => items.clear(),
+  };
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** A real HubHttpClient on a scripted fetch: the 401 hook and the token are the real ones. */
+function setup(replies: Record<string, (init: RequestInit) => Response>, token?: string) {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const reply = replies[`${init.method} ${url}`];
+    if (!reply) throw new TypeError('Failed to fetch');
+    return reply(init);
+  });
+  const http = new HubHttpClient({ fetch });
+  const storage = new LocalStorageStore(memoryStorage());
+  if (token) storage.set(SESSION_TOKEN_KEY, token);
+  return { session: new SessionStore(http, storage), http, storage, fetch };
+}
+
+const me = (body: object) => () => json(200, { ok: true, ...body });
+
+describe('SessionStore', () => {
+  it('is open when sign-in is off on the Hub', async () => {
+    const { session } = setup({
+      'GET /api/auth/me': me({ auth_enabled: false, authenticated: false }),
+    });
+
+    await session.start();
+
+    expect(session.status).toBe('open');
+    expect(session.role).toBe('admin');
+  });
+
+  it('restores the stored token and the account it belongs to', async () => {
+    const { session, http, fetch } = setup(
+      {
+        'GET /api/auth/me': me({
+          auth_enabled: true,
+          authenticated: true,
+          username: 'guest',
+          role: 'user',
+        }),
+      },
+      'hht_stored',
+    );
+
+    await session.start();
+
+    expect(http.token).toBe('Bearer hht_stored');
+    expect(new Headers(fetch.mock.calls[0][1].headers).get('Authorization')).toBe(
+      'Bearer hht_stored',
+    );
+    expect([session.status, session.username, session.role]).toEqual([
+      'signed-in',
+      'guest',
+      'user',
+    ]);
+  });
+
+  it('ends a stored session the Hub refuses', async () => {
+    const { session, http, storage } = setup(
+      { 'GET /api/auth/me': () => json(401, { ok: false, error: 'Unauthorized' }) },
+      'hht_expired',
+    );
+
+    await session.start();
+
+    expect(session.status).toBe('signed-out');
+    expect(http.token).toBeNull();
+    expect(storage.get(SESSION_TOKEN_KEY)).toBeNull();
+  });
+
+  it('is signed out when sign-in is on and no token is stored', async () => {
+    const { session } = setup({
+      'GET /api/auth/me': me({ auth_enabled: true, authenticated: false }),
+    });
+
+    await session.start();
+
+    expect(session.status).toBe('signed-out');
+  });
+
+  it('stays unknown while the Hub is out of reach', async () => {
+    const { session, storage } = setup({}, 'hht_kept');
+
+    await session.start();
+
+    expect(session.status).toBe('unknown');
+    expect(storage.get(SESSION_TOKEN_KEY)).toBe('hht_kept');
+  });
+
+  it('signs in, keeps the token and sends it without the old one', async () => {
+    const { session, http, storage, fetch } = setup({
+      'POST /api/auth/token': () =>
+        json(200, {
+          ok: true,
+          access_token: 'hht_new',
+          token_type: 'Bearer',
+          expires_in: 86400,
+          username: 'admin',
+          role: 'admin',
+        }),
+    });
+    // A token the Hub no longer knows, not ended yet (the socket was refused): the login must not
+    // carry it, or the Hub would answer 401 before the open login route.
+    http.setToken('hht_stale');
+
+    await session.signIn('admin', 'secret');
+
+    const [, init] = fetch.mock.calls[0];
+    expect(JSON.parse(String(init.body))).toEqual({ username: 'admin', password: 'secret' });
+    expect(new Headers(init.headers).has('Authorization')).toBe(false);
+    expect(http.token).toBe('Bearer hht_new');
+    expect(storage.get(SESSION_TOKEN_KEY)).toBe('hht_new');
+    expect([session.status, session.username, session.role]).toEqual([
+      'signed-in',
+      'admin',
+      'admin',
+    ]);
+  });
+
+  it.each([
+    [401, { ok: false, error: 'Invalid username or password' }, { reason: 'invalid' }],
+    [429, { ok: false, retry_after: 8 }, { reason: 'locked', retryAfter: 8 }],
+    [
+      500,
+      { ok: false, error: 'users.json unreadable' },
+      { reason: 'failed', message: 'users.json unreadable' },
+    ],
+  ])('a sign-in answered %i fails with its reason', async (status, body, failure) => {
+    const { session } = setup({ 'POST /api/auth/token': () => json(status, body) });
+
+    const error = await session.signIn('admin', 'wrong').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(SignInError);
+    expect((error as SignInError).failure).toEqual(failure);
+    expect(session.status).not.toBe('signed-in');
+  });
+
+  it('a sign-in that cannot reach the Hub says so', async () => {
+    const { session } = setup({});
+
+    const error = await session.signIn('admin', 'secret').catch((e: unknown) => e);
+
+    expect((error as SignInError).failure).toEqual({ reason: 'unreachable' });
+  });
+
+  it('ends the session on any later 401, so the card opens over the screen', async () => {
+    const { session, http, storage } = setup(
+      {
+        'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, username: 'admin' }),
+        'GET /api/devices': () => json(401, { ok: false, error: 'Unauthorized' }),
+      },
+      'hht_valid',
+    );
+    await session.start();
+    expect(session.status).toBe('signed-in');
+
+    await expect(http.get('/api/devices')).rejects.toBeInstanceOf(HubError);
+
+    expect(session.status).toBe('signed-out');
+    expect(storage.get(SESSION_TOKEN_KEY)).toBeNull();
+  });
+
+  it('ignores an answer about a token replaced meanwhile', async () => {
+    let answer: (response: Response) => void = () => {};
+    const { session, http } = setup({
+      'GET /api/auth/me': () => json(200, {}),
+    });
+    const pending = new Promise<Response>((resolve) => (answer = resolve));
+    vi.spyOn(http, 'get').mockImplementationOnce(async () => {
+      const response = await pending;
+      return response.json();
+    });
+
+    const refresh = session.start();
+    http.setToken('hht_signed_in_meanwhile');
+    answer(json(200, { ok: true, auth_enabled: true, authenticated: false }));
+    await refresh;
+
+    expect(session.status).toBe('unknown');
+    expect(http.token).toBe('Bearer hht_signed_in_meanwhile');
+  });
+});

@@ -39,7 +39,14 @@
     "kpkg.install",
     "kpkg.remove",
     "kpkg.update",
-    "kpkg.updating"
+    "kpkg.updating",
+    "session.title",
+    "session.username",
+    "session.password",
+    "session.submit",
+    "session.invalid",
+    "session.locked",
+    "session.unreachable"
   ],
   "es": [
     "terms.activity",
@@ -80,7 +87,14 @@
     "kpkg.install",
     "kpkg.remove",
     "kpkg.update",
-    "kpkg.updating"
+    "kpkg.updating",
+    "session.title",
+    "session.username",
+    "session.password",
+    "session.submit",
+    "session.invalid",
+    "session.locked",
+    "session.unreachable"
   ],
   "fr": [
     "terms.activity",
@@ -121,7 +135,14 @@
     "kpkg.install",
     "kpkg.remove",
     "kpkg.update",
-    "kpkg.updating"
+    "kpkg.updating",
+    "session.title",
+    "session.username",
+    "session.password",
+    "session.submit",
+    "session.invalid",
+    "session.locked",
+    "session.unreachable"
   ],
   "it": [
     "terms.activity",
@@ -162,7 +183,14 @@
     "kpkg.install",
     "kpkg.remove",
     "kpkg.update",
-    "kpkg.updating"
+    "kpkg.updating",
+    "session.title",
+    "session.username",
+    "session.password",
+    "session.submit",
+    "session.invalid",
+    "session.locked",
+    "session.unreachable"
   ],
   "nl": [
     "terms.activity",
@@ -203,6 +231,13 @@
     "kpkg.install",
     "kpkg.remove",
     "kpkg.update",
-    "kpkg.updating"
+    "kpkg.updating",
+    "session.title",
+    "session.username",
+    "session.password",
+    "session.submit",
+    "session.invalid",
+    "session.locked",
+    "session.unreachable"
   ]
 }

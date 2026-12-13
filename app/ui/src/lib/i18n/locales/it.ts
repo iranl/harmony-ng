@@ -69,6 +69,18 @@ const it: Catalog = {
     update: "Aggiorna l'Hub",
     updating: "Aggiornamento avviato: l'Hub si riavvia al termine",
   },
+  session: {
+    title: 'Accedi',
+    username: 'Nome utente',
+    password: 'Password',
+    submit: 'Accedi',
+    invalid: 'Nome utente o password errati.',
+    locked: {
+      one: 'Troppi tentativi: riprova tra {count} secondo.',
+      other: 'Troppi tentativi: riprova tra {count} secondi.',
+    },
+    unreachable: 'L’Hub non ha risposto: controlla la connessione e riprova.',
+  },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',

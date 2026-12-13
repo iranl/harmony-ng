@@ -69,6 +69,18 @@ const es: Catalog = {
     update: 'Actualizar el Hub',
     updating: 'Actualización iniciada: el Hub se reinicia al terminar',
   },
+  session: {
+    title: 'Iniciar sesión',
+    username: 'Nombre de usuario',
+    password: 'Contraseña',
+    submit: 'Iniciar sesión',
+    invalid: 'Nombre de usuario o contraseña incorrectos.',
+    locked: {
+      one: 'Demasiados intentos: vuelve a intentarlo en {count} segundo.',
+      other: 'Demasiados intentos: vuelve a intentarlo en {count} segundos.',
+    },
+    unreachable: 'El Hub no respondió: comprueba la conexión y vuelve a intentarlo.',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
