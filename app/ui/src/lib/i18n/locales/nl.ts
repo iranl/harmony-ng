@@ -29,7 +29,6 @@ const nl: Catalog = {
   screen: {
     activity_editor: 'Activiteit bewerken',
     device: 'Apparaat',
-    device_settings: 'Apparaatinstellingen',
     settings_section: 'Instellingen',
     remote_settings: 'Instellingen van de afstandsbediening',
     remote_buttons: 'Knoptoewijzing',

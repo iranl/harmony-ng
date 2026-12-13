@@ -29,7 +29,6 @@ const es: Catalog = {
   screen: {
     activity_editor: 'Editar actividad',
     device: 'Dispositivo',
-    device_settings: 'Ajustes del dispositivo',
     settings_section: 'Ajustes',
     remote_settings: 'Ajustes del mando',
     remote_buttons: 'Asignación de botones',

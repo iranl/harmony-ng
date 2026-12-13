@@ -29,7 +29,6 @@ const fr: Catalog = {
   screen: {
     activity_editor: 'Modifier l’activité',
     device: 'Appareil',
-    device_settings: 'Réglages de l’appareil',
     settings_section: 'Paramètres',
     remote_settings: 'Réglages de la télécommande',
     remote_buttons: 'Affectation des touches',
