@@ -246,6 +246,33 @@ void rf_request_paired_devices_query(void) {
     }
 }
 
+/* Takes a slot's old pairing out of the CC2544's table and out of hub_rf */
+static void drop_old_pairing(uint8_t slot) {
+    uint8_t pipe = rf_slot_to_pipe(slot);
+    uint8_t unpair[7] = {0x10, 0xFF, 0x80, 0xB2, 0x03, pipe, 0x00};
+    printf("[*] The remote of slot %d paired again into another slot: slot %d (pipe %d) is free\n", slot, slot, pipe);
+    rf_slot_map_note_table(pipe, false);
+    rf_write_cmd(unpair, sizeof(unpair));
+    rf_slot_release(slot);
+}
+
+/* An address reply for <pipe> (<slot>): another slot with the same address is the same remote,
+ * paired again. The pipe of the last pairing is the live one, whatever order the replies come in;
+ * the other pairing goes. With no pairing since the start nothing tells them apart, and both stay
+ * (the web UI can unpair one). True when the reply was the old pairing's. */
+static bool release_moved_remote(uint8_t pipe, uint8_t slot, const uint8_t *addr) {
+    for (uint8_t other = 1; other <= MAX_PAIRED_REMOTES; other++) {
+        if (other == slot || memcmp(g_paired_remotes[other - 1].rf_addr, addr, 4) != 0) continue;
+        if (rf_slot_map_is_new_pipe(pipe)) {
+            drop_old_pairing(other);
+        } else if (rf_slot_map_is_new_pipe(rf_slot_to_pipe(other))) {
+            drop_old_pairing(slot);
+            return true;
+        }
+    }
+    return false;
+}
+
 static void handle_rf_packet(const uint8_t *raw, size_t len) {
     if (len < 7) return;
     /* Byte 1 names the CC2544 pipe; everything after this sees the slot instead (rf_state.h) */
@@ -501,13 +528,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     bool addr_changed = (memcmp(g_paired_remotes[sidx].rf_addr, &pkt[5], 4) != 0);
                     bool has_addr = (pkt[5] != 0 || pkt[6] != 0 || pkt[7] != 0 || pkt[8] != 0);
                     if (has_addr) {
-                        /* A remote that moved to a new slot must not stay held on its old slot */
-                        for (int other = 0; other < MAX_PAIRED_REMOTES; other++) {
-                            if (other != sidx && memcmp(g_paired_remotes[other].rf_addr, &pkt[5], 4) == 0) {
-                                rf_slot_map_note_table(rf_slot_to_pipe((uint8_t)(other + 1)), false);
-                                rf_slot_forget((uint8_t)(other + 1));
-                            }
-                        }
+                        if (release_moved_remote(pnum, (uint8_t)(sidx + 1), &pkt[5])) return;
                         memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
                         g_paired_remotes[sidx].active = true;
                         g_has_paired_device = true;
@@ -521,9 +542,8 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                             g_paired_remotes[sidx].equad_id != 0 ||
                             g_paired_remotes[sidx].model != REMOTE_MODEL_UNKNOWN ||
                             g_paired_remotes[sidx].name[0] != '\0') {
-                            rf_slot_forget((uint8_t)(sidx + 1));
+                            rf_slot_release((uint8_t)(sidx + 1));
                         }
-                        g_has_paired_device = rf_any_slot_active();
                         printf("[+] Slot %d RF Address: 00 00 00 00 (active=0)\n", sidx + 1);
                     }
                 }

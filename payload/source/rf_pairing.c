@@ -232,14 +232,7 @@ void unpair_device(int slot) {
     /* everything known about the remote goes with the pairing (the same cleanup as for an
      * unpair the remote asked for) */
     for (int fs = 1; fs <= MAX_PAIRED_REMOTES; fs++) {
-        if (held[fs]) rf_slot_forget((uint8_t)fs);
-    }
-    /* a push waiting for an unpaired remote has no remote left to go to; the status only hid it
-     * while the slot was still known as a Companion */
-    int pending = rf_sync_pending_slot(NULL, 0);
-    if (pending >= 1 && pending <= MAX_PAIRED_REMOTES && held[pending]) {
-        unlink("/data/harmony/rf_sync_pending.flag");
-        unlink("/data/harmony/rf_sync_pending_details.json");
+        if (held[fs]) rf_slot_release((uint8_t)fs);
     }
     if (!rf_any_slot_active()) {
         g_has_paired_device = false;

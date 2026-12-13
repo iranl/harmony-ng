@@ -179,19 +179,50 @@ int main(void) {
     rf_slot_map_load();
     CHECK(rf_slot_to_pipe(4) == 4 && rf_slot_to_pipe(2) == 2, "a broken table means the same numbers");
 
-    /* Moving a remote from slot 2 to slot 1 clears slot 2 when its address moves or zeroes out */
-    g_paired_remotes[1].active = true;
-    g_paired_remotes[1].equad_id = RF_EQUAD_JUNIPER;
-    g_paired_remotes[1].model = REMOTE_MODEL_JUNIPER;
-    g_paired_remotes[1].rf_addr[0] = 0xAA; g_paired_remotes[1].rf_addr[1] = 0xBB;
-    g_paired_remotes[1].rf_addr[2] = 0xCC; g_paired_remotes[1].rf_addr[3] = 0xDD;
-    uint8_t addr1_moved[20] = {0x11, 0xFF, 0x83, 0xB5, 0x30, 0xAA, 0xBB, 0xCC, 0xDD};
-    radio_says(addr1_moved, sizeof(addr1_moved));
-    CHECK(g_paired_remotes[0].active && !g_paired_remotes[1].active && g_paired_remotes[1].equad_id == 0,
-          "remote moving to slot 1 releases slot 2");
+    /* A remote in slot 2 pairs again into slot 1 (pipe 1). The CC2544 may keep the old entry, so
+     * pipe 2 can answer with the same address, before or after pipe 1: slot 1 is the live one
+     * either way, and the old pipe is unpaired. */
+    uint8_t unpair_old[6] = {0x10, 0xFF, 0x80, 0xB2, 0x03, 0x02};
+    uint8_t eq[2][20] = {{0x11, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00, 0x40, 0x5A},
+                         {0x11, 0xFF, 0x83, 0xB5, 0x21, 0x00, 0x00, 0x40, 0x5A}};
+    uint8_t ad[2][20] = {{0x11, 0xFF, 0x83, 0xB5, 0x30, 0xAA, 0xBB, 0xCC, 0xDD},
+                         {0x11, 0xFF, 0x83, 0xB5, 0x31, 0xAA, 0xBB, 0xCC, 0xDD}};
+    for (int old_first = 0; old_first < 2; old_first++) {
+        for (uint8_t s = 1; s <= MAX_PAIRED_REMOTES; s++) {
+            rf_slot_map_note_table(s, false);
+            rf_slot_forget(s);
+        }
+        radio_says(eq[1], sizeof(eq[1]));
+        radio_says(ad[1], sizeof(ad[1]));
+        CHECK(g_paired_remotes[1].active, "the remote starts in slot 2");
+        rf_slot_map_set_pair_target(1, true);
+        radio_says(ok, sizeof(ok));
+        while (recv(s_radio, out, sizeof(out), MSG_DONTWAIT) > 0) {}
+        for (int i = 0; i < 2; i++) {
+            int p = old_first ? 1 - i : i;
+            radio_says(eq[p], sizeof(eq[p]));
+            radio_says(ad[p], sizeof(ad[p]));
+        }
+        CHECK(g_paired_remotes[0].active && g_paired_remotes[0].rf_addr[0] == 0xAA,
+              "slot 1 keeps the moved remote (old pipe first: %d)", old_first);
+        CHECK(!g_paired_remotes[1].active && g_paired_remotes[1].equad_id == 0 && !g_paired_remotes[1].rf_addr[0],
+              "slot 2 is free (old pipe first: %d)", old_first);
+        CHECK(hub_wrote(unpair_old, 6, out) == 7, "the old pipe 2 is unpaired (old pipe first: %d)", old_first);
+    }
+    /* Both pipes with the same address and no pairing that tells them apart: nothing is released */
+    rf_slot_map_note_table(1, false);
+    for (int p = 0; p < 2; p++) {
+        radio_says(eq[p], sizeof(eq[p]));
+        g_paired_remotes[p].rf_addr[0] = 0; /* not known yet, as after a start */
+    }
+    rf_slot_map_set_pair_target(0, true); /* a new window: no pipe is new */
+    radio_says(ad[0], sizeof(ad[0]));
+    radio_says(ad[1], sizeof(ad[1]));
+    CHECK(g_paired_remotes[0].active && g_paired_remotes[1].active, "two pipes, no pairing seen: both slots stay");
     g_paired_remotes[2].active = true;
     g_paired_remotes[2].equad_id = RF_EQUAD_JUNIPER;
     g_paired_remotes[2].model = REMOTE_MODEL_JUNIPER;
+    g_has_paired_device = true;
     uint8_t addr3_zero[20] = {0x11, 0xFF, 0x83, 0xB5, 0x32, 0x00, 0x00, 0x00, 0x00};
     radio_says(addr3_zero, sizeof(addr3_zero));
     CHECK(!g_paired_remotes[2].active && g_paired_remotes[2].equad_id == 0 &&

@@ -443,11 +443,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t unpair[7] = {0x10, 0xFF, 0x80, 0xB2, 0x03, rf_slot_to_pipe(slot), 0x00};
             rf_slot_map_note_table(rf_slot_to_pipe(slot), false); /* a pairing on this pipe is then a new one */
             rf_write_cmd(unpair, sizeof(unpair));
-            rf_slot_forget(slot); /* the same cleanup as an unpair from the Hub */
-            if (!rf_any_slot_active()) {
-                g_has_paired_device = false;
-                memset(g_paired_addr, 0, sizeof(g_paired_addr));
-            }
+            rf_slot_release(slot); /* the same cleanup as an unpair from the Hub */
             break;
         }
 
