@@ -90,6 +90,14 @@ static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
     return dst;
 }
 
+/* The original keypad uses large digits, independent of list font preferences.
+   Cached once; it owns its storage and never borrows a replaceable theme font. */
+const font_aa_t *theme_keypad_font(void) {
+    static font_aa_t *digits;
+    if(!digits)digits=scale_font_aa(&g_font_main_classic,2,1);
+    return digits ? digits : &g_font_title_classic;
+}
+
 void theme_apply_font_size(int font_size) {
     if (!g_theme.font_main_base) g_theme.font_main_base = &g_font_main_classic;
     if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;

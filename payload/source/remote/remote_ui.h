@@ -38,6 +38,12 @@ void show_notice(const char *msg, int duration_ms);
 void render_frame(void);
 void render_screen(void);
 void render_header(void);
+void render_stock_footer(void);
+void stock_go_home(void);
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
+bool stock_footer_tap(int x, int y);
+#define STOCK_FOOTER_Y 292
+#define STOCK_ROW_PITCH 72
 void header_layout(header_layout_t *l);
 /* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
  * between (its commands, then its number pad), as the carousel home's dots */

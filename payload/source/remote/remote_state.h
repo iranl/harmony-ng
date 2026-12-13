@@ -311,6 +311,8 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+/* Local interface preference; never changes RF command mappings. */
+extern bool g_stock_ux;
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;

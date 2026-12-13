@@ -669,7 +669,7 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 9);
+        assert(get_settings_sub_count() == 10);
         /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
         assert(!g_clean_wake);
         execute_settings_action(7);
@@ -1084,6 +1084,75 @@ int main(void) {
         printf("[+] Icon larger than %d bytes dropped while receiving\n", RF_ICON_MAX_BYTES);
         rc = system("rm -rf /tmp/harmony_mock/data/assets /tmp/harmony_mock/data/etc /tmp/hng_m");
         (void)rc;
+    }
+
+    /* Original interface: the same geometry drives rendering, hit testing and scrolling.
+       No RF command is needed to navigate an already active activity. */
+    {
+        g_stock_ux=true;g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
+        g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
+        g_is_switching_activity=g_is_syncing_config=g_is_ota_updating=false;
+        g_menu_open=g_key_hint_pending=g_link_panel_open=false;
+        g_confirm_pending_idx=-1;g_notice_until_ms=0;
+        g_activity_count=7;g_selected_activity=0;
+        for(int i=0;i<7;i++) {
+            snprintf(g_activities[i].id,sizeof(g_activities[i].id),"%d",100+i);
+            snprintf(g_activities[i].name,sizeof(g_activities[i].name),"Activity %d",i);
+        }
+        snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
+        g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
+        assert(home_layout()==HOME_LAYOUT_LIST);
+        assert(home_activity_at(60,38)==0);
+        assert(home_activity_at(60,109)==0);
+        assert(home_activity_at(60,110)==1);
+        assert(home_activity_at(60,291)==3);
+        assert(home_activity_at(60,292)==-1);
+        list_scroll_to(53);assert(home_activity_at(60,60)==1);
+        list_scroll_touch_down(80,210,1000);
+        assert(list_scroll_touch_move(80,150,1040));
+        assert(list_scroll_touch_up(80,130,1060));
+        assert(list_scroll_active());
+        list_scroll_tick(3000);
+        assert(list_scroll_offset()>53);
+        assert(!home_scroll_active());
+        list_scroll_to(53);ui_menu_open();list_scroll_to(40);ui_menu_close();
+        assert(list_scroll_offset()==53);
+        stock_go_home();assert(list_scroll_offset()==0);
+        static uint16_t old_frame[FB_WIDTH*FB_HEIGHT],new_frame[FB_WIDTH*FB_HEIGHT],mixed[FB_WIDTH*FB_HEIGHT];
+        for(int i=0;i<FB_WIDTH*FB_HEIGHT;i++){old_frame[i]=i%65535;new_frame[i]=65535-i%65535;}
+        transition_t slides[]={TRANSITION_MENU_UP,TRANSITION_MENU_DOWN};
+        for(int i=0;i<2;i++) {
+            transition_compose(slides[i],old_frame,new_frame,mixed,0);
+            assert(!memcmp(mixed,old_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,256);
+            assert(!memcmp(mixed,new_frame,sizeof(mixed)));
+            transition_compose(slides[i],old_frame,new_frame,mixed,128);
+        }
+        request_activity_switch_with_confirm(1);
+        assert(g_current_view==VIEW_DEVICES && !g_is_switching_activity);
+        assert(ui_go_back() && g_current_view==VIEW_ACTIVITIES);
+        assert(stock_footer_tap(220,306) && g_menu_open);
+        screen_place_t menu=screen_place();
+        ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);
+        assert(transition_between(screen_place(),menu)==TRANSITION_MENU_UP);
+        assert(transition_between(menu,screen_place())==TRANSITION_MENU_DOWN);
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_DEVICE_BROWSER);
+        assert(stock_footer_tap(20,306) && g_current_view==VIEW_ACTIVITIES);
+        ui_menu_open();list_scroll_to(42);
+        assert(list_item_at(80,319)==5);
+        ui_menu_handle_tap(80,200);assert(g_current_view==VIEW_SETTINGS);
+        stock_go_home();
+        g_current_view=VIEW_NUMPAD;
+        assert(numpad_key_at(40,45)==0);
+        assert(numpad_key_at(120,250)==10);
+        assert(numpad_key_at(40,250)==-1 && numpad_key_at(200,250)==-1);
+        assert(numpad_key_at(120,300)==-1);
+        assert(numpad_key_code(10)==0x27);
+        handle_navigation_key(102,1);assert(g_current_view==VIEW_ACTIVITIES);
+        assert(ui_top_nav_pages(NULL,0,NULL)<=3);
+        save_settings_conf();g_stock_ux=false;load_settings_conf();assert(g_stock_ux);
+        g_stock_ux=false;load_wallpaper_asset();
+        printf("[+] Original UI geometry, scrolling, footer, menu, Home, digits and persistence passed\n");
     }
 
     free(g_fb_mem);

@@ -30,6 +30,7 @@ static void usage(void) {
     fprintf(stderr,
         "usage: remote_render render|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
+        "  --stock-ux        original-style navigation and layout\n"
         "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
@@ -209,6 +210,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--theme")) { TAKE(); o.theme = v; }
         else if (!strcmp(a, "--layout")) { TAKE(); o.layout = v; }
         else if (!strcmp(a, "--font-size")) { TAKE(); o.font_size = v; }
+        else if (!strcmp(a, "--stock-ux")) { o.stock_ux=true; }
         else if (!strcmp(a, "--scroll")) { TAKE(); o.scroll = atoi(v); }
         else if (!strcmp(a, "--icons")) { TAKE(); o.icons = v; }
         else if (!strcmp(a, "--title")) { TAKE(); title = v; }

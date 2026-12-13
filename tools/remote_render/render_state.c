@@ -132,6 +132,7 @@ void render_load(const render_options_t *o) {
     g_host_wall_time = mktime(&clock);
     g_font_size = (o->font_size && strcmp(o->font_size, "large") == 0) ? RF_FONT_LARGE
                 : (o->font_size && strcmp(o->font_size, "xlarge") == 0) ? RF_FONT_XLARGE : RF_FONT_NORMAL;
+    g_stock_ux=o->stock_ux;
     theme_load(o->theme);
     g_home_layout = o->layout && strcmp(o->layout, "grid") == 0 ? HOME_LAYOUT_GRID
                   : o->layout && strcmp(o->layout, "list") == 0 ? HOME_LAYOUT_LIST

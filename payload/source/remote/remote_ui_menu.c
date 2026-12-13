@@ -2,35 +2,46 @@
  * The menu opens from the gear at the left of the status bar, or from a long press of the
  * Activities key, and holds actions that have no physical key. */
 #include "remote_ui.h"
+#include "remote_ui_scroll.h"
 #include "remote_fb.h"
 #include "remote_config.h"
 
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_SETTINGS } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_FIX, MENU_DEVICES, MENU_EDIT, MENU_SLEEP } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
 #define MENU_W     150
 #define MENU_ROW_H 34
-#define MENU_MAX   4
+#define MENU_MAX   6
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
+    if(g_stock_ux) {
+        out[0]=MENU_HELP;out[1]=MENU_FIX;out[2]=MENU_DEVICES;
+        out[3]=MENU_SETTINGS;out[4]=MENU_EDIT;out[5]=MENU_SLEEP;return 6;
+    }
     if (g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0) out[n++] = MENU_HELP;
     out[n++] = MENU_SETTINGS;
     return n;
 }
 
+static int saved_list_offset;
+
 void ui_menu_open(void) {
+    if(g_stock_ux && !g_menu_open)saved_list_offset=list_scroll_offset();
     g_menu_open = true;
     g_menu_sel = 0;
+    if(g_stock_ux)list_scroll_to(0);
     g_screen_dirty = true;
 }
 
 void ui_menu_close(void) {
+    bool was_open=g_menu_open;
     g_menu_open = false;
+    if(g_stock_ux && was_open)list_scroll_to(saved_list_offset);
     g_screen_dirty = true;
 }
 
@@ -40,6 +51,10 @@ static void menu_activate(int idx) {
     ui_menu_close();
     if (idx < 0 || idx >= n) return;
     switch (items[idx]) {
+        case MENU_FIX: case MENU_DEVICES: open_device_browser(); break;
+        case MENU_SLEEP: ui_sleep_open(); break;
+        case MENU_EDIT:
+            show_notice("Edit activities in the hub WebUI",3000);break;
         case MENU_HELP:
             ui_help_start();
             break;
@@ -53,6 +68,20 @@ static void menu_activate(int idx) {
 }
 
 void render_menu(void) {
+    if(g_stock_ux) {
+        const char *labels[]={"Help","Fix It Myself","Devices","Settings","Edit","Sleep Timer"};
+        fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
+        fb_draw_text_aa(8,8,"MENU",RGB_WHITE,&g_font_title);
+        fb_draw_text_aa(213,8,"X",RGB_WHITE,&g_font_title);
+        int off=list_scroll_offset(); fb_clip_rows(38,320);
+        for(int i=0;i<6;i++) {
+            int y=38+i*54-off;
+            if(y+54<=38 || y>=320)continue;
+            fb_draw_text_aa(14,y+(54-g_font_title.height)/2,labels[i],RGB_WHITE,&g_font_title);
+            fb_fill_rect(8,y+53,224,1,0x5497);
+        }
+        fb_clip_reset();return;
+    }
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
     int h = n * MENU_ROW_H + 4;
@@ -72,6 +101,7 @@ void render_menu(void) {
                 icon = "/opt/luadraws/appscommon/asset/footer/settings.png";
                 label = tr(STR_SETTINGS);
                 break;
+            default: break;
         }
         if (!blit_png_file(MENU_X + 8, y + 6, 22, 22, icon)) {
             if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 19, y + 17, RGB_WHITE);
@@ -101,6 +131,7 @@ bool ui_menu_handle_key(int code) {
         default:
             return false;
     }
+    if(g_stock_ux && g_menu_open)list_scroll_reveal(get_monotonic_ms());
     render_screen();
     return true;
 }
@@ -109,6 +140,11 @@ bool ui_menu_handle_key(int code) {
 void ui_menu_handle_tap(int x, int y) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
+    if(g_stock_ux) {
+        if(y<38){if(x>=195)ui_menu_close();}
+        else {int idx=list_item_at(x,y);if(idx>=0)menu_activate(idx);}
+        render_screen();return;
+    }
     int row = (y - MENU_Y - 2) / MENU_ROW_H;
     if (x >= MENU_X && x < MENU_X + MENU_W && y >= MENU_Y + 2 && row < n) {
         menu_activate(row);

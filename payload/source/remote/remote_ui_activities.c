@@ -96,6 +96,7 @@ void request_activity_switch_with_confirm(int act_idx) {
         g_confirm_pending_idx = -1;
         g_current_view = VIEW_DEVICES;
         g_selected_device_cmd = 0;
+        if(g_stock_ux)list_scroll_to(0);
         render_screen();
         return;
     }
@@ -123,7 +124,7 @@ int activity_list_count(void) {
 }
 
 int home_layout(void) {
-    if (g_physical_nav_enabled) return HOME_LAYOUT_LIST;
+    if (g_stock_ux || g_physical_nav_enabled) return HOME_LAYOUT_LIST;
     if (g_home_layout != HOME_LAYOUT_THEME) return g_home_layout;
     return g_theme.layout == THEME_LAYOUT_GRID ? HOME_LAYOUT_GRID
          : g_theme.layout == THEME_LAYOUT_CAROUSEL ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_LIST;
@@ -175,6 +176,7 @@ void activity_slot_rect(int slot, int *x, int *y, int *w, int *h) {
 }
 
 int home_activity_at(int x, int y) {
+    if(g_stock_ux) return list_item_at(x,y);
     int page_size = activity_page_size();
     int page_start = (g_selected_activity / page_size) * page_size;
     for (int i = 0; i < page_size && (page_start + i) < activity_list_count(); i++) {
@@ -331,6 +333,22 @@ static void render_page_dots(int page, int pages) {
 }
 
 void render_activities_screen(void) {
+    if(g_stock_ux && activity_list_count()>0) {
+        int offset=list_scroll_offset();
+        fb_clip_rows(UI_CONTENT_Y,STOCK_FOOTER_Y);
+        for(int i=0;i<activity_list_count();i++) {
+            int y=UI_CONTENT_Y+i*STOCK_ROW_PITCH-offset;
+            if(y+STOCK_ROW_PITCH<=UI_CONTENT_Y || y>=STOCK_FOOTER_Y)continue;
+            bool active=!strcmp(g_activities[i].id,g_active_activity_id);
+            bool confirm=g_confirm_pending_idx==i;
+            if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
+            if(active)fb_fill_rect(2,y+14,3,44,RGB_WHITE);
+            if(g_activities[i].icon_path[0])blit_png_file(12,y+15,42,42,g_activities[i].icon_path);
+            stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
+            fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,0x5db4);
+        }
+        fb_clip_reset(); return;
+    }
     int page_size = activity_page_size();
     int total = activity_list_count();
 

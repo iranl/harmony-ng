@@ -70,6 +70,7 @@ extern theme_t g_theme;
 void theme_load(const char *name);
 
 /* Scales the loaded theme fonts for Normal (0), Large (1), Extra-Large (2) display. */
+const font_aa_t *theme_keypad_font(void);
 void theme_apply_font_size(int font_size);
 
 /* The name of the theme after the current one: Classic, then the themes in THEME_DIR in

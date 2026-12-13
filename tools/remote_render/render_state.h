@@ -15,6 +15,7 @@ typedef struct {
     int select;
     int battery;
     bool usb;
+    bool stock_ux;
     bool charging;
     bool no_hub;
     int link_loss;       /* percent of link reports and Hub replies lost; 0 shows four bars */

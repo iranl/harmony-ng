@@ -36,6 +36,9 @@ uint16_t numpad_key_code(int n) {
 }
 
 static void cell_rect(int n, int *x, int *y) {
+    if(g_stock_ux) {
+        *x=(n%3)*80;*y=UI_CONTENT_Y+(n/3)*63;return;
+    }
     *x = NUMPAD_X + (n % NUMPAD_COLS) * (NUMPAD_CELL_W + NUMPAD_GAP);
     *y = NUMPAD_Y + (n / NUMPAD_COLS) * (NUMPAD_CELL_H + NUMPAD_GAP);
 }
@@ -63,7 +66,8 @@ int numpad_key_at(int x, int y) {
     for (int n = 0; n < NUMPAD_KEYS; n++) {
         int cx, cy;
         cell_rect(n, &cx, &cy);
-        if (x >= cx && x < cx + NUMPAD_CELL_W && y >= cy && y < cy + NUMPAD_CELL_H) return n;
+        if(g_stock_ux && (n==9 || n==11))continue;
+        if (x >= cx && x < cx + (g_stock_ux?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_stock_ux?63:NUMPAD_CELL_H)) return n;
     }
     return -1;
 }
@@ -80,6 +84,21 @@ void numpad_press(int n) {
 }
 
 void render_numpad_screen(void) {
+    if(g_stock_ux) {
+        const char *letters[]={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
+        for(int n=0;n<NUMPAD_KEYS;n++) {
+            if(n==9 || n==11)continue;
+            int x,y;cell_rect(n,&x,&y);
+            if(n==g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled))fb_draw_rect(x+1,y+1,78,61,RGB_WHITE);
+            const font_aa_t *digits=theme_keypad_font();
+            const char *text=k_labels[n];int w=fb_text_width_aa(text,digits);
+            fb_draw_text_aa(x+(80-w)/2,y+1,text,RGB_WHITE,digits);
+            w=fb_text_width_aa(letters[n],&g_font_main);
+            fb_draw_text_aa(x+(80-w)/2,y+39,letters[n],RGB_WHITE,&g_font_main);
+            fb_fill_rect(x,y+62,80,1,0x5db4);fb_fill_rect(x+79,y,1,63,0x5db4);
+        }
+        return;
+    }
     fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_NUMPAD), RGB_CYAN, &g_font_title);
     uint64_t now = get_monotonic_ms();
     for (int n = 0; n < NUMPAD_KEYS; n++) {

@@ -89,7 +89,78 @@ static void draw_stopwatch(int x, int base, uint16_t col) {
     fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
+    const font_aa_t *f=&g_font_title;
+    char first[128],second[128];
+    if(fb_text_width_aa(label,f)<=w) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,label,color,f);return;
+    }
+    snprintf(first,sizeof(first),"%s",label);
+    char *split=NULL;
+    for(char *p=first;*p;p++)if(*p==' ') {
+        *p=0;bool fits=fb_text_width_aa(first,f)<=w;*p=' ';
+        if(fits)split=p;else break;
+    }
+    if(!split) {
+        fb_draw_text_aa(x,y+(h-f->height)/2,fb_fit_text_aa(first,sizeof(first),label,f,w),color,f);return;
+    }
+    *split=0;
+    fb_fit_text_aa(second,sizeof(second),label+(split-first)+1,f,w);
+    int top=y+(h-2*f->height-2)/2;
+    fb_draw_text_aa(x,top,first,color,f);fb_draw_text_aa(x,top+f->height+2,second,color,f);
+}
+
+static void render_stock_header(void) {
+    char title[64] = "ACTIVITIES", fit[64], clock[16] = "";
+    if (g_current_view == VIEW_DEVICES) {
+        for (int i=0; i<g_activity_count; i++)
+            if (!strcmp(g_activities[i].id, g_active_activity_id)) snprintf(title,sizeof(title),"%s",g_activities[i].name);
+    } else if (g_current_view == VIEW_NUMPAD) snprintf(title,sizeof(title),"123");
+    else if (g_current_view == VIEW_DEVICE_BROWSER) snprintf(title,sizeof(title),"DEVICES");
+    else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"SETTINGS");
+    /* A fixed compact strip leaves the wallpaper visible, without decoding per frame. */
+    fb_fill_rect(0,0,240,25,0x146a);
+    fb_draw_text_aa(5,4,fb_fit_text_aa(fit,sizeof(fit),title,&g_font_main,142),RGB_WHITE,&g_font_main);
+    read_remote_battery();
+    int pct=g_battery_info.percent; if(pct<0)pct=0; if(pct>100)pct=100;
+    fb_draw_rect(158,8,20,10,RGB_WHITE); fb_fill_rect(178,11,2,4,RGB_WHITE);
+    fb_fill_rect(160,10,16*pct/100,6,RGB_WHITE);
+    time_t now=ui_wall_time(); struct tm *tm=localtime(&now);
+    if(tm)strftime(clock,sizeof(clock),"%H:%M",tm);
+    fb_draw_text_aa(185,4,clock,RGB_WHITE,&g_font_main);
+    int cur=0; if(g_current_view==VIEW_DEVICES)cur=1; else if(g_current_view==VIEW_NUMPAD)cur=2;
+    if(g_current_view==VIEW_ACTIVITIES || g_current_view==VIEW_DEVICES || g_current_view==VIEW_NUMPAD)
+        for(int i=0;i<3;i++)fb_fill_rect(107+i*12,29,4,4,i==cur?RGB_WHITE:0x5db4);
+}
+
+void stock_go_home(void) {
+    ui_menu_close();
+    g_current_view=VIEW_ACTIVITIES;
+    home_scroll_cancel(); list_scroll_cancel(); list_scroll_to(0);
+}
+
+void render_stock_footer(void) {
+    if(!g_stock_ux || (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
+       g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER)) return;
+    fb_fill_rect(0,STOCK_FOOTER_Y,240,28,0x130f);
+    if(!blit_png_file(15,296,20,20,"/opt/luadraws/appscommon/asset/footer/devices.png"))
+        fb_draw_rect(19,297,12,18,RGB_WHITE);
+    fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
+    for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
+}
+
+bool stock_footer_tap(int x,int y) {
+    if(!g_stock_ux || y<STOCK_FOOTER_Y || y>=FB_HEIGHT ||
+       (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
+        g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER))return false;
+    if(x<80) { if(g_current_view==VIEW_DEVICE_BROWSER)stock_go_home(); else open_device_browser(); }
+    else if(x>=160)ui_menu_open();
+    else if(!gestures_open())show_notice("No gestures configured",1500);
+    return true;
+}
+
 void render_header(void) {
+    if(g_stock_ux){render_stock_header();return;}
     if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
     }
@@ -173,6 +244,7 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
+    if(g_stock_ux) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
     return h < 40 ? 40 : h;
 }
@@ -205,10 +277,9 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         list[n++] = VIEW_DEVICES;
         if (running) {
             if (activity_numpad_enabled()) list[n++] = VIEW_NUMPAD;
-            if (activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
+            if (!g_stock_ux && activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
         }
-        list[n++] = VIEW_DEVICE_BROWSER;
-        list[n++] = VIEW_SETTINGS;
+        if(!g_stock_ux) { list[n++] = VIEW_DEVICE_BROWSER; list[n++] = VIEW_SETTINGS; }
     }
     if (out) {
         for (int i = 0; i < n && i < max; i++) out[i] = list[i];
@@ -418,6 +489,7 @@ void render_frame(void) {
             default: break;
         }
 
+        render_stock_footer();
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();
