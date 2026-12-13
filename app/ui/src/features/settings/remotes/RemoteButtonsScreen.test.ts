@@ -78,22 +78,10 @@ afterEach(() => {
 });
 
 describe('RemoteButtonsScreen', () => {
-  it('saves RF key ACK and long/double press settings and creates key layers', async () => {
+  it('creates key layers and saves the map', async () => {
     const { http, requests } = makeHttp();
     render(RemoteButtonsScreen, { params: { slot: '1' }, http });
     await settle();
-
-    const ackSwitch = screen.getByRole('switch', { name: 'Key delivery ACK & retry' });
-    await fireEvent.click(ackSwitch);
-    await fireEvent.click(screen.getByText('Save settings'));
-    await settle();
-
-    const cfgSave = requests.find((r) => r.path === '/api/rf/remote-config?slot=1');
-    expect(cfgSave?.body).toMatchObject({
-      keyAckEnabled: true,
-      longPressMs: 500,
-      doublePressMs: 280,
-    });
 
     await fireEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
     await settle();

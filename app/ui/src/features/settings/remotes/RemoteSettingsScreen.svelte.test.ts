@@ -112,6 +112,23 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('saves the key ACK and the long and double press timings, within the Hub bounds', async () => {
+    const { posts } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await userEvent.click(screen.getByRole('switch', { name: /Key delivery ACK/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Longer long press' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Shorter double press window' }));
+    await userEvent.click(save());
+
+    expect(posts[0]?.body).toMatchObject({
+      keyAckEnabled: false,
+      key_ack_enabled: 0,
+      longPressMs: 650,
+      doublePressMs: 290,
+    });
+  });
+
   it('turns headless mode on only after two confirmations', async () => {
     setup();
     await screen.findByText('Harmony Ultimate · Slot 1');

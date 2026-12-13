@@ -30,8 +30,10 @@
   import { errorMessage } from '../../../lib/util/errors';
   import {
     changedSettings,
+    DOUBLE_PRESS_MS,
     FONT_SIZES,
     HOME_LAYOUTS,
+    LONG_PRESS_MS,
     readRemoteSettings,
     REMOTE_LANGUAGES,
     REMOTE_THEMES,
@@ -337,6 +339,44 @@
             label={t('remote_settings.physical_nav')}
             description={t('remote_settings.physical_nav_detail')}
             bind:checked={edited.physicalNavEnabled}
+          />
+        </li>
+      </ListGroup>
+    </section>
+
+    <section class="group">
+      <SectionLabel label={t('remotes.input_settings')} id="rs-keys" />
+
+      <ListGroup labelledby="rs-keys">
+        <li>
+          <SwitchRow
+            label={t('remotes.key_ack_label')}
+            description={t('remotes.key_ack_desc')}
+            bind:checked={edited.keyAckEnabled}
+          />
+        </li>
+
+        <li class="field">
+          <Stepper
+            label={t('remotes.long_press_ms')}
+            decrementLabel={t('remote_settings.long_press_shorter')}
+            incrementLabel={t('remote_settings.long_press_longer')}
+            min={LONG_PRESS_MS.min}
+            max={LONG_PRESS_MS.max}
+            step={50}
+            bind:value={edited.longPressMs}
+          />
+        </li>
+
+        <li class="field">
+          <Stepper
+            label={t('remotes.double_press_ms')}
+            decrementLabel={t('remote_settings.double_press_shorter')}
+            incrementLabel={t('remote_settings.double_press_longer')}
+            min={DOUBLE_PRESS_MS.min}
+            max={DOUBLE_PRESS_MS.max}
+            step={10}
+            bind:value={edited.doublePressMs}
           />
         </li>
       </ListGroup>

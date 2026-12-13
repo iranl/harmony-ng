@@ -28,6 +28,9 @@ describe('remote-config', () => {
       physicalNavEnabled: false,
       gyroEnabled: true,
       debugLogging: false,
+      keyAckEnabled: true,
+      longPressMs: 600,
+      doublePressMs: 300,
     });
   });
 
@@ -42,6 +45,8 @@ describe('remote-config', () => {
       powerDebug: true,
       brightness: 9,
       theme: 'neon',
+      key_ack_enabled: 1,
+      longPressMs: 5000,
     });
     expect(settings).toMatchObject({
       language: 'nl',
@@ -53,14 +58,30 @@ describe('remote-config', () => {
       debugLogging: true,
       brightness: DEFAULT_REMOTE_SETTINGS.brightness,
       theme: DEFAULT_REMOTE_SETTINGS.theme,
+      keyAckEnabled: true,
+      // Out of the Hub's 200 to 2000 ms.
+      longPressMs: DEFAULT_REMOTE_SETTINGS.longPressMs,
     });
     expect(readRemoteSettings({})).toEqual(DEFAULT_REMOTE_SETTINGS);
   });
 
   it('sends the stored file back with the changed settings under every name', () => {
     const stored = readRemoteSettings(remoteConfigFixture);
-    const edited = { ...stored, language: 'de' as const, touchEnabled: false, debugLogging: true };
-    expect(changedSettings(stored, edited)).toEqual(['language', 'touchEnabled', 'debugLogging']);
+    const edited = {
+      ...stored,
+      language: 'de' as const,
+      touchEnabled: false,
+      debugLogging: true,
+      keyAckEnabled: false,
+      doublePressMs: 250,
+    };
+    expect(changedSettings(stored, edited)).toEqual([
+      'language',
+      'touchEnabled',
+      'debugLogging',
+      'keyAckEnabled',
+      'doublePressMs',
+    ]);
 
     const body = remoteConfigBody(remoteConfigFixture, stored, edited, 1);
     expect(body).toEqual({
@@ -74,6 +95,9 @@ describe('remote-config', () => {
       debug_logging: 1,
       powerDebug: true,
       power_debug: 1,
+      keyAckEnabled: false,
+      key_ack_enabled: 0,
+      doublePressMs: 250,
     });
   });
 

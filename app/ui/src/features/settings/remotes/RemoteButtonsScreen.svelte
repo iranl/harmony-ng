@@ -108,10 +108,6 @@
   let slotConfig = $state<RemoteSlotConfig>({});
   let remoteMap = $state<RemoteSlotMap>({ activities: {}, devices: {}, layers: {} });
 
-  let keyAckEnabled = $state(false);
-  let longPressMs = $state('500');
-  let doublePressMs = $state('280');
-
   let scope = $state<MappingScope>('activity');
   let selectedActivityId = $state('-1');
   let selectedDeviceId = $state('');
@@ -270,11 +266,6 @@
           http.get<RemoteSlotMap>(`/api/rf-mapping?slot=${encodeURIComponent(slot)}`),
         ]);
         slotConfig = cfg ?? {};
-        keyAckEnabled = Boolean(slotConfig.keyAckEnabled ?? slotConfig.key_ack);
-        const lp = Number(slotConfig.longPressMs ?? slotConfig.long_press_ms ?? 500);
-        longPressMs = String(lp >= 200 && lp <= 2000 ? lp : 500);
-        const dp = Number(slotConfig.doublePressMs ?? slotConfig.double_press_ms ?? 280);
-        doublePressMs = String(dp >= 150 && dp <= 800 ? dp : 280);
         remoteMap = {
           ...(m ?? {}),
           activities: m?.activities ?? {},
@@ -288,34 +279,6 @@
       errorMsg = error instanceof Error ? error.message : String(error);
     } finally {
       loading = false;
-    }
-  }
-
-  async function saveSlotSettings(): Promise<void> {
-    if (isBle) return;
-    saving = true;
-    errorMsg = '';
-    statusMsg = '';
-    const lp = Math.max(200, Math.min(2000, Number(longPressMs) || 500));
-    const dp = Math.max(150, Math.min(800, Number(doublePressMs) || 280));
-    try {
-      await http.request(`/api/rf/remote-config?slot=${encodeURIComponent(slot)}`, {
-        method: 'POST',
-        body: {
-          ...slotConfig,
-          slot: Number(slot) || 1,
-          keyAckEnabled,
-          longPressMs: lp,
-          doublePressMs: dp,
-        },
-      });
-      longPressMs = String(lp);
-      doublePressMs = String(dp);
-      statusMsg = t('remotes.settings_saved');
-    } catch (error) {
-      errorMsg = error instanceof Error ? error.message : String(error);
-    } finally {
-      saving = false;
     }
   }
 
@@ -644,47 +607,6 @@
   {#if loading}
     <p class="muted">{t('app.loading')}</p>
   {:else}
-    {#if !isBle}
-      <section class="panel-section">
-        <SectionLabel label={t('remotes.input_settings')} />
-        <ListGroup label={t('remotes.input_settings')}>
-          <SwitchRow
-            label={t('remotes.key_ack_label')}
-            description={t('remotes.key_ack_desc')}
-            bind:checked={keyAckEnabled}
-          />
-        </ListGroup>
-        <div class="timing-grid">
-          <TextField
-            type="number"
-            label={t('remotes.long_press_ms')}
-            min={200}
-            max={2000}
-            step={50}
-            bind:value={longPressMs}
-          />
-          <TextField
-            type="number"
-            label={t('remotes.double_press_ms')}
-            min={150}
-            max={800}
-            step={20}
-            bind:value={doublePressMs}
-          />
-        </div>
-        <div>
-          <Button
-            size="small"
-            variant="outlined"
-            loading={saving}
-            onclick={() => void saveSlotSettings()}
-          >
-            {t('remotes.save_settings')}
-          </Button>
-        </div>
-      </section>
-    {/if}
-
     <section class="panel-section">
       <SectionLabel label={t('remotes.scope_label')} />
       <SegmentedTabs

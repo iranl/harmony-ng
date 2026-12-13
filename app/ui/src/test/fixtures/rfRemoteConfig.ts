@@ -35,4 +35,7 @@ export const remoteConfigFixture: RfRemoteConfig = {
   power_debug: 0,
   debugLogging: false,
   debug_logging: 0,
+  keyAckEnabled: true,
+  longPressMs: 600,
+  doublePressMs: 300,
 };

@@ -13,6 +13,9 @@ export const HOME_LAYOUTS = ['theme', 'list', 'grid', 'carousel'] as const;
 export const FONT_SIZES = ['normal', 'large', 'xlarge'] as const;
 /** The screen timeouts the legacy page offered, in seconds; the Hub takes 5 to 600. */
 export const SCREEN_TIMEOUTS = [10, 15, 30, 60, 120] as const;
+/** The bounds of the key timings, in milliseconds (payload/source/key_disambig.h). */
+export const LONG_PRESS_MS = { min: 200, max: 2000 } as const;
+export const DOUBLE_PRESS_MS = { min: 150, max: 800 } as const;
 
 export type RemoteLanguage = (typeof REMOTE_LANGUAGES)[number];
 export type RemoteTheme = (typeof REMOTE_THEMES)[number];
@@ -46,6 +49,11 @@ export interface RemoteSettings {
   physicalNavEnabled: boolean;
   gyroEnabled: boolean;
   debugLogging: boolean;
+  /** Key press and release frames acknowledged, and sent again once when lost. */
+  keyAckEnabled: boolean;
+  /** How long a key is held for its long press, and the window of a double press. */
+  longPressMs: number;
+  doublePressMs: number;
 }
 
 export type RemoteSettingName = keyof RemoteSettings;
@@ -70,6 +78,9 @@ export const DEFAULT_REMOTE_SETTINGS: RemoteSettings = {
   physicalNavEnabled: false,
   gyroEnabled: true,
   debugLogging: false,
+  keyAckEnabled: false,
+  longPressMs: 500,
+  doublePressMs: 280,
 };
 
 const inRange = (value: number, min: number, max: number) =>
@@ -126,6 +137,9 @@ const CODECS: { [K in RemoteSettingName]: Codec<RemoteSettings[K]> } = {
   physicalNavEnabled: flag('physical_nav'),
   gyroEnabled: flag('gyro'),
   debugLogging: { ...flag('debug_logging', 'power_debug'), older: ['powerDebug'] },
+  keyAckEnabled: flag('key_ack_enabled'),
+  longPressMs: number(LONG_PRESS_MS.min, LONG_PRESS_MS.max),
+  doublePressMs: number(DOUBLE_PRESS_MS.min, DOUBLE_PRESS_MS.max),
 };
 
 const SETTING_NAMES = Object.keys(CODECS) as RemoteSettingName[];
