@@ -127,6 +127,12 @@ describe('withCommand', () => {
     expect(withCommand(raw, '4', 'Home').type).toBe('Command');
     expect(withCommand(commandStep('4', 'Home'), '4', 'BT:CONNECT').type).toBe('BTCommand');
   });
+
+  it('drops the hold of a step that becomes a raw Bluetooth code, which has none', () => {
+    const held: ActivityStep = { ...commandStep('4', 'Home'), hold: 2000 };
+
+    expect(withCommand(held, '4', 'HID:KEY_HOME')).not.toHaveProperty('hold');
+  });
 });
 
 describe('stepUsesCommand', () => {

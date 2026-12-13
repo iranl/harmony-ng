@@ -115,5 +115,7 @@ export function withCommand(step: ActivityStep, deviceId: string, command: strin
   delete next.commandId;
   delete next.transport;
   delete next.plugin;
+  // A raw Bluetooth code has no hold (docs/API.md 4.6).
+  if (type === 'BTCommand') delete next.hold;
   return next;
 }
