@@ -184,6 +184,32 @@ describe('ServicesSection', () => {
     expect(within(rf).getByRole('button', { name: 'Turn on' })).toBeInTheDocument();
   });
 
+  it('reads a service again until it runs, for a few seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const http = fakeHub();
+    let reads = 0;
+    const get = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (path: string) => {
+      const answer = await get(path);
+      // Bluetooth takes a few seconds to start: the first two reads after the switch say so.
+      if (path === '/api/services' && (answer as HubServices).bt_enabled && (reads += 1) <= 2) {
+        return { ...(answer as HubServices), bt_running: false };
+      }
+      return answer;
+    });
+    render(ServicesSection, { http, retryMs: 1000 });
+    const bt = (await screen.findByText('Bluetooth')).closest('li')!;
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
+        name: 'Turn on',
+      }),
+    );
+    await waitFor(() => expect(within(bt).getByText('On, not running')).toBeInTheDocument());
+    await vi.advanceTimersByTimeAsync(2000);
+    await waitFor(() => expect(within(bt).getByText('Running')).toBeInTheDocument());
+  });
+
   it('turns Bluetooth on, and says why when the Hub refuses', async () => {
     const http = fakeHub();
     http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));

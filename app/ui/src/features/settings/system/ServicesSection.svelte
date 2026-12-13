@@ -18,9 +18,14 @@
    */
   interface Props {
     http: Pick<HubHttpClient, 'get' | 'post'>;
+    /** The pause between the reads of a service that is starting. */
+    retryMs?: number;
   }
 
-  let { http }: Props = $props();
+  let { http, retryMs = 1000 }: Props = $props();
+
+  /** Bluetooth starts within about 5 s (docs/API.md 1.6): the reads that wait for it. */
+  const STARTING_READS = 6;
 
   let services = $state<HubServices | null>(null);
   let failed = $state(false);
@@ -36,7 +41,11 @@
     }
   }
 
-  onMount(() => void load());
+  let mounted = true;
+  onMount(() => {
+    void load();
+    return () => (mounted = false);
+  });
 
   const rows = $derived(
     services
@@ -67,8 +76,16 @@
         t('services.failed', { error: error instanceof Error ? error.message : '' }),
       );
     }
-    // Bluetooth starts within about 5 s (docs/API.md 1.6): this read shows it starting.
     await load();
+    // A service turned on may still be starting: read again until it runs, for a few seconds.
+    for (
+      let read = 0;
+      read < STARTING_READS && mounted && change.enable && !services?.[`${change.service}_running`];
+      read += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, retryMs));
+      if (mounted) await load();
+    }
     busy = false;
   }
 </script>
