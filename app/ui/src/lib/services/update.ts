@@ -100,7 +100,7 @@ export function updateOffer(status: HubUpdateStatus | null): UpdateOffer | null 
     if (remote === current) return { kind: 'repair', version: current, incomplete: false };
     const bundleOnly =
       status.ota_installable === false ||
-      (!isDevVersion(remote) && majorOf(remote) !== majorOf(current));
+      (!isDevVersion(remote) && Boolean(current) && majorOf(remote) !== majorOf(current));
     return {
       kind: 'update',
       version: remote,

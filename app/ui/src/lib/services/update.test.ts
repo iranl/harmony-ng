@@ -76,6 +76,17 @@ describe('updateOffer', () => {
     });
   });
 
+  it('offers an update online when the Hub does not say which version it runs', () => {
+    expect(
+      updateOffer({
+        ...idle,
+        current_version: '',
+        update_available: true,
+        remote_version: '4.1.0',
+      }),
+    ).toEqual({ kind: 'update', version: '4.1.0', releaseUrl: null });
+  });
+
   it('sends a release published for the bundle only, or another major, to its release page', () => {
     expect(
       updateOffer({
