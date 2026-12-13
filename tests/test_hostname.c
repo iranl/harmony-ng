@@ -5,6 +5,11 @@
 
 #include "hub_network_util.h"
 
+/* Stubs required by hub_network_util.c / wifi_config.c */
+const char *config_store_path(const char *name) { return name; }
+int write_file_content(const char *p, const char *c) { (void)p; (void)c; return -1; }
+char *read_file_text_alloc(const char *p, size_t m, size_t *l) { (void)p; (void)m; if (l) *l = 0; return NULL; }
+
 static int g_fails = 0;
 
 static void check(const char *input, const char *expected, const char *label) {
