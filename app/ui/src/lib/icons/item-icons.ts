@@ -56,19 +56,15 @@ export type IconKeyword =
   | 'sunrise'
   | 'fan';
 
-/** `word` with no letter right before or after it: "ps" in "PS5", not in "Apps". */
-function hasWord(text: string, word: string): boolean {
-  return new RegExp(`(^|[^a-z])${word}($|[^a-z])`).test(text);
-}
-
 const has =
   (...parts: string[]) =>
   (text: string) =>
     parts.some((part) => text.includes(part));
-const word =
-  (...words: string[]) =>
-  (text: string) =>
-    words.some((w) => hasWord(text, w));
+/** Each word with no letter right before or after it: "ps" in "PS5", not in "Apps". */
+const word = (...words: string[]) => {
+  const patterns = words.map((w) => new RegExp(`(^|[^a-z])${w}($|[^a-z])`));
+  return (text: string) => patterns.some((pattern) => pattern.test(text));
+};
 const either =
   (...tests: ((text: string) => boolean)[]) =>
   (text: string) =>

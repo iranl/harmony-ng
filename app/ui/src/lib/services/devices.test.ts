@@ -89,6 +89,28 @@ describe('firstOfEachId', () => {
   });
 });
 
+describe('sendDeviceCommand without a transport', () => {
+  it('sends no empty transport or plugin', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '12', { id: 'c_1', name: 'Play', transport: '', plugin: '' });
+    await sendDeviceCommand(client, '12', { name: 'Play', transport: 'ir', plugin: '' });
+
+    expect(http.post).toHaveBeenNthCalledWith(1, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      live: true,
+    });
+    expect(http.post).toHaveBeenNthCalledWith(2, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      transport: 'ir',
+      live: true,
+    });
+  });
+});
+
 describe('commandOf', () => {
   it('reads a bare command name as a command', () => {
     expect(commandOf('Mute')).toEqual({ name: 'Mute' });

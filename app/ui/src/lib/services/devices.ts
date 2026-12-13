@@ -33,11 +33,11 @@ export function sendDeviceCommand(
 ): Promise<unknown> {
   const { name, id, transport, plugin } = command;
   const slot =
-    typeof transport === 'string'
+    typeof transport === 'string' && transport !== ''
       ? {
           ...(id !== undefined && { commandId: String(id) }),
           transport,
-          ...(typeof plugin === 'string' && { plugin }),
+          ...(typeof plugin === 'string' && plugin !== '' && { plugin }),
         }
       : {};
   return http.post('/api/ir-send', { deviceId, command: name, ...slot, live: true });
@@ -57,6 +57,11 @@ const COMBINED_TRANSPORTS: Readonly<Record<string, DeviceTransport>> = {
   ha: 'ha',
 };
 
+/** The badge of a transport a Combined device or its command names; undefined for another. */
+export function combinedTransport(name: string): DeviceTransport | undefined {
+  return Object.hasOwn(COMBINED_TRANSPORTS, name) ? COMBINED_TRANSPORTS[name] : undefined;
+}
+
 /**
  * The transports of a device, primary first, each once. The kind follows `type` as the Hub reads
  * it (docs/API.md 3.1, 3.9, 3.10, 12.3): a `bdaddr` alone does not make a device Bluetooth, since
@@ -66,7 +71,7 @@ export function deviceTransports(device: Device): DeviceTransport[] {
   const type = device.type ?? '';
   if (type === 'HomeAssistant') return ['ha'];
   if (type === 'Combined') {
-    const listed = (device.transports ?? []).flatMap((name) => COMBINED_TRANSPORTS[name] ?? []);
+    const listed = (device.transports ?? []).flatMap((name) => combinedTransport(name) ?? []);
     return listed.length > 0 ? [...new Set(listed)] : ['ir'];
   }
   if ((typeof device.plugin === 'string' && device.plugin) || type.startsWith('plugin:')) {

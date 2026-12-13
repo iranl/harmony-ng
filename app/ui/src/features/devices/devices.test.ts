@@ -41,6 +41,7 @@ describe('transportBadge', () => {
     expect(commandBadge(receiver, overTcp)).toBe('Network');
     expect(commandBadge(receiver, overIr)).toBe('IR');
     expect(commandBadge(tv, { name: 'PowerOn', transport: 'ir' })).toBeUndefined();
+    expect(commandBadge(receiver, { name: 'Play', transport: 'zigbee' })).toBeUndefined();
   });
 });
 
@@ -77,6 +78,12 @@ describe('device state', () => {
     expect(
       stateDetails({ ...deviceStateOnFixture, muted: true, playing: null, app: null }, true),
     ).toEqual(['HDMI 1', 'Vol 35', 'Muted']);
+  });
+
+  it('leaves out a volume that is not a number and a playback state it does not know', () => {
+    const odd = { ...deviceStateOnFixture, volume: Number.NaN, playing: 'buffering', app: null };
+
+    expect(stateDetails(odd as DeviceStateEntry, true)).toEqual(['HDMI 1']);
   });
 
   it('starts the subtitle with the state, then the model and the command count', () => {

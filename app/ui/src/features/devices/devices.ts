@@ -1,6 +1,11 @@
 import type { StatusTone } from '../../lib/components/StatusDot.svelte';
 import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
-import { commandOf, deviceTransports, type DeviceTransport } from '../../lib/services/devices';
+import {
+  combinedTransport,
+  commandOf,
+  deviceTransports,
+  type DeviceTransport,
+} from '../../lib/services/devices';
 import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
 
 const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
@@ -19,10 +24,14 @@ export function transportBadge(device: Device): string {
     .join(' · ');
 }
 
-/** Names the transport of a combined device's command, which may share its name with another. */
+/**
+ * Names the transport of a combined device's command, which may share its name with another; a
+ * transport the app does not know gets no badge rather than a wrong one.
+ */
 export function commandBadge(device: Device, command: DeviceCommand): string | undefined {
   if (device.type !== 'Combined' || typeof command.transport !== 'string') return undefined;
-  return transportBadge({ ...device, transports: [command.transport] });
+  const transport = combinedTransport(command.transport);
+  return transport && t(TRANSPORT_LABELS[transport]);
 }
 
 /** A device's commands, each with its place on the device. */
@@ -69,13 +78,15 @@ export function stateDetails(state: DeviceStateEntry | undefined, full = false):
   if (state?.available !== true || state.power !== 'on') return [];
   const details = state.input ? [state.input] : [];
   if (!full) return details;
-  if (typeof state.volume === 'number') {
+  if (typeof state.volume === 'number' && Number.isFinite(state.volume)) {
     details.push(
       t('devices.state_volume', { volume: formatNumber(Math.round(state.volume * 100)) }),
     );
   }
   if (state.muted === true) details.push(t('devices.state_muted'));
-  if (state.playing) details.push(t(PLAYING[state.playing]));
+  // A playback state this app does not know yet is left out, not shown as a key.
+  if (state.playing && Object.hasOwn(PLAYING, state.playing))
+    details.push(t(PLAYING[state.playing]));
   if (state.app) details.push(state.app);
   return details;
 }

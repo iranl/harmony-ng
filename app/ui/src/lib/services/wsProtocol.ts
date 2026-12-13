@@ -7,6 +7,7 @@ import {
   type ConfigFileName,
   type DeviceStateEntry,
   type DeviceStateEvent,
+  type DeviceStateRemoved,
   type HubEventName,
   type HubSnapshot,
 } from './types';
@@ -71,11 +72,16 @@ export function deviceStatesFromSnapshot(snapshot: HubSnapshot): DeviceStates {
   return Object.fromEntries((snapshot.device_state ?? []).map((entry) => [entry.device, entry]));
 }
 
+/** An entry that drops its device's state (docs/API.md 10.13f): the flag set, not just present. */
+function isRemoved(entry: DeviceStateEvent['devices'][number]): entry is DeviceStateRemoved {
+  return 'removed' in entry && entry.removed === true;
+}
+
 /** The states after a `device_state` event: its entries replace theirs, `removed` drops one. */
 export function applyDeviceStates(states: DeviceStates, event: DeviceStateEvent): DeviceStates {
   const next = { ...states };
   for (const entry of event.devices) {
-    if ('removed' in entry) delete next[entry.device];
+    if (isRemoved(entry)) delete next[entry.device];
     else next[entry.device] = entry;
   }
   return next;

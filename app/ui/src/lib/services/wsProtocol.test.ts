@@ -42,4 +42,12 @@ describe('device states', () => {
     // A new object: the store's raw state only notices a new value.
     expect(before['2002']).toEqual(deviceStateUnknownFixture);
   });
+
+  it('keeps an entry whose removed flag is false', () => {
+    const entry = { ...deviceStateOnFixture, removed: false };
+
+    const after = applyDeviceStates({}, { type: 'device_state', seq: 9, devices: [entry] });
+
+    expect(after['2001']).toEqual(entry);
+  });
 });
