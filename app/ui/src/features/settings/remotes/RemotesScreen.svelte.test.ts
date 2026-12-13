@@ -158,6 +158,16 @@ describe('RemotesScreen', () => {
     expect(posts).toEqual(['/api/rf/pair?slot=4', '/api/rf/stop-pair']);
   });
 
+  it('names no slot for a pairing window it did not open', async () => {
+    const { hub } = setup({ refuse: new HubError('http', 'RF OTA in progress', { status: 409 }) });
+    await screen.findByText('Harmony Ultimate');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pair a remote to slot 4' }));
+    // Another client opens the window: the next remote does not go to slot 4.
+    hub.rfStatus = rf({ pairing_active: true });
+    expect(await screen.findByText('Open for 30 seconds')).toBeTruthy();
+  });
+
   it('wakes, puts to sleep and pulls the settings of a remote from its menu', async () => {
     const { posts } = setup();
     await screen.findByText('Harmony Ultimate');

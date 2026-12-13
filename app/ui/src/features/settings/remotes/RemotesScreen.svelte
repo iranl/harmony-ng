@@ -164,8 +164,13 @@
   function onslot(slot: number, action: SlotAction): void {
     switch (action) {
       case 'pair':
-        pairingSlot = slot;
-        void act(() => pairRemote(http, slot), t('rf.pairing_started', { slot }));
+        void act(
+          async () => {
+            await pairRemote(http, slot);
+            pairingSlot = slot;
+          },
+          t('rf.pairing_started', { slot }),
+        );
         break;
       case 'wake':
         void act(() => wakeRemote(http, slot), t('rf.woken', { slot }));
