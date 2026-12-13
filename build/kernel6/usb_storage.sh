@@ -20,6 +20,7 @@
 FLAG=/cache/kernel6/usb-storage        # the stick's file system UUID (flash)
 MISSING=/cache/kernel6/usb-missing     # init: the stick did not come at the last boot
 ROLE=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
+USBDEV=/sys/bus/usb/devices
 
 die() { echo "usb_storage: $*" >&2; exit 1; }
 
@@ -34,8 +35,19 @@ host_mode() {
     modprobe ext4
 }
 
-# Tear down the host controller and wait briefly before re-probing so a slow or wedged USB stick
-# can settle after VBUS power-on or a role transition.
+# The USB devices on the port, hubs (class 09) left out: one interface class per line
+usb_classes() {
+    cat $USBDEV/*-[1-9]*:*/bInterfaceClass 2>/dev/null | grep -v '^09'
+}
+
+# A stick the kernel saw: a disk, or a mass storage interface (08) whose disk is not there yet
+stick_seen() {
+    [ -n "$(sh "$0" devices)" ] || usb_classes | grep -q '^08'
+}
+
+# The host controller taken down and started again, for a stick that did not enumerate (error
+# -145, issue #469). The stick keeps its power (the Hub does not switch VBUS); it gets 2 s
+# without a host. Everything on the port goes away for that time.
 reset_host() {
     echo gadget > $ROLE 2>/dev/null
     rmmod ci_hdrc_usb2 2>/dev/null
@@ -44,14 +56,14 @@ reset_host() {
     host_mode
 }
 
+# $dev: the file system with UUID $1, looked for up to $2 seconds
 wait_uuid() {
     _w=0
-    while [ $_w -lt "$2" ]; do
-        dev=$(findfs "UUID=$1" 2>/dev/null) && return 0
+    until dev=$(findfs "UUID=$1" 2>/dev/null); do
+        [ $_w -ge "$2" ] && return 1
         sleep 1
         _w=$((_w + 1))
     done
-    return 1
 }
 
 case "$1" in
@@ -59,9 +71,14 @@ boot)
     [ -n "$2" ] || die "no UUID"
     host_mode || die "no USB host mode"
     if ! wait_uuid "$2" 6; then
-        echo "usb_storage: stick not ready, resetting USB host controller" >&2
-        reset_host || die "no USB host mode"
-        wait_uuid "$2" 14 || die "no stick with file system $2"
+        # a stick the kernel saw is only slow (a disk that spins up): no reset, 20 s in all
+        more=14
+        if ! stick_seen; then
+            echo "usb_storage: no USB stick seen, starting the USB host controller again" >&2
+            reset_host || die "no USB host mode"
+            more=20
+        fi
+        wait_uuid "$2" $more || die "no stick with file system $2"
     fi
     mount -t ext4 -o noatime "$dev" /mnt || die "cannot mount $dev"
     if [ ! -d /mnt/data/upper ] || [ ! -d /mnt/data/work ] || [ ! -d /mnt/cache ]; then
@@ -76,7 +93,8 @@ scan)
     sh /usr/lib/kernel6/usb_gadget.sh down 2>/dev/null
     host_mode || die "no USB host mode"
     sleep 5   # the stick's disk shows up a few seconds after host mode
-    if [ -z "$(sh "$0" devices)" ]; then
+    # not with another device on the port: the Hub's network may run over it (USB Ethernet, Wi-Fi)
+    if [ -z "$(sh "$0" devices)" ] && [ -z "$(usb_classes)" ] && [ ! -e /tmp/harmony_wifi_adapter ]; then
         reset_host || die "no USB host mode"
         sleep 5
     fi
