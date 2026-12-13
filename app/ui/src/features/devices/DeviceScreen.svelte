@@ -32,6 +32,7 @@
     matcher,
     powerCommands,
     powerState,
+    shownState,
     stateDetails,
     type PowerAction,
   } from './devices';
@@ -161,7 +162,7 @@
 </InventoryGate>
 
 {#snippet page(device: Device)}
-  {@const state = hub.deviceStates[device.id]}
+  {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
   {#if power}
     <ul class="state-strip" aria-label={t('devices.state')}>

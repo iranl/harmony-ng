@@ -120,6 +120,17 @@ describe('DeviceScreen', () => {
     );
   });
 
+  it('shows the state as unknown while the Hub is not connected', async () => {
+    const tab = renderDevice('#/devices/2001');
+    await screen.findByRole('list', { name: 'Device state' });
+
+    tab.hub.connection = 'unreachable';
+
+    const strip = await screen.findByRole('list', { name: 'Device state' });
+    await waitFor(() => expect(strip).toHaveTextContent('State unknown'));
+    expect(strip).not.toHaveTextContent('HDMI 1');
+  });
+
   it('says so once the device is removed from the Hub', async () => {
     const tab = renderDevice('#/devices/2005');
     await screen.findByRole('heading', { name: 'Lamp' });

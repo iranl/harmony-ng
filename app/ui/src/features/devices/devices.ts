@@ -6,6 +6,7 @@ import {
   deviceTransports,
   type DeviceTransport,
 } from '../../lib/services/devices';
+import type { HubStore } from '../../lib/services/hub.svelte';
 import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
 
 const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
@@ -48,6 +49,18 @@ export interface PowerState {
   readonly label: string;
   /** The status dot's tone: amber when the source cannot see the device (UI_DESIGN.md 9). */
   readonly tone: StatusTone;
+}
+
+/**
+ * A device's state as the screens show it. While the Hub is not connected its last states may be
+ * out of date, so the device shows as unknown (docs/UI_DESIGN.md 9), not as it last was.
+ */
+export function shownState(
+  hub: Pick<HubStore, 'connection' | 'deviceStates'>,
+  deviceId: string,
+): DeviceStateEntry | undefined {
+  const state = hub.deviceStates[deviceId];
+  return state && hub.connection !== 'connected' ? { ...state, available: false } : state;
 }
 
 /**

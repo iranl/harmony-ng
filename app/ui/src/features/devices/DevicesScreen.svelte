@@ -20,7 +20,13 @@
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
   import SendStatus from './SendStatus.svelte';
-  import { deviceSubtitle, searchDevices, shownDevices, transportBadge } from './devices';
+  import {
+    deviceSubtitle,
+    searchDevices,
+    shownDevices,
+    shownState,
+    transportBadge,
+  } from './devices';
   import InventoryGate from './InventoryGate.svelte';
 
   /**
@@ -107,7 +113,7 @@
 {#snippet deviceRow(device: Device)}
   <ListRow
     title={device.name}
-    subtitle={deviceSubtitle(device, hub.deviceStates[device.id])}
+    subtitle={deviceSubtitle(device, shownState(hub, device.id))}
     badge={transportBadge(device)}
     href={`#${fillPattern('/devices/:id', { id: device.id })}`}
     chevron

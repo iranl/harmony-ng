@@ -1,6 +1,6 @@
 import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -122,6 +122,16 @@ describe('DevicesScreen', () => {
     await userEvent.type(screen.getByRole('searchbox'), 'hdmi');
 
     expect(screen.getByRole('button', { name: /Input HDMI 1/ })).toBeDisabled();
+  });
+
+  it('shows the states as unknown while the Hub is not connected', async () => {
+    const tab = renderScreen();
+    await deviceList();
+
+    tab.hub.connection = 'connecting';
+
+    const [tv] = within(await deviceList()).getAllByRole('link');
+    await waitFor(() => expect(tv).toHaveTextContent('State unknown · Example Panel-1'));
   });
 
   it('lists a device whose id repeats once, and commands of one name apart', async () => {
