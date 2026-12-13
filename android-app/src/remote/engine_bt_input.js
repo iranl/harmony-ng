@@ -4,8 +4,7 @@ import { escapeHtml } from '../html_escape.js';
 
 export class RemoteEngineBtInput extends RemoteEngineBase {
   getBluetoothTarget(btDev) {
-    if (!btDev) return '';
-    return btDev.btMac || btDev.mac || btDev.addr || btDev.bt_mac || btDev.bdaddr || btDev.btHost || '';
+    return btDev?.bdaddr || btDev?.btHost || '';
   }
 
   renderKeyboardView() {

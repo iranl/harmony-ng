@@ -591,6 +591,17 @@ export class RemoteEngineBase {
     };
   }
 
+  /* A default layout for an activity used to take the commands of every device, and it was saved
+   * on the first visit. A saved layout that is still that default, button for button, was never
+   * edited: it is made again for the activity's own devices. Any other one is the user's. */
+  isOldActivityDefault(scope, target, grid, availableDevices, commandsMap) {
+    if (scope !== 'activity') return false;
+    // a target without devices: the default of every device
+    const old = this.generateDefaultLayout(scope, { id: target.id }, availableDevices, commandsMap).grid;
+    const key = (b) => (b && b.command ? [b.deviceId, b.command, b.label, b.variant || ''].join('\n') : '');
+    return grid.length === old.length && grid.every((b, i) => key(b) === key(old[i]));
+  }
+
   async loadLayout(scope, target, availableDevices, commandsMap) {
     // 1. Check local storage override first
     let saved = await getRemoteLayout(scope, target.id);
@@ -610,7 +621,8 @@ export class RemoteEngineBase {
       }
     }
 
-    if (!saved || !Array.isArray(saved.grid) || saved.grid.length !== 40 || !saved.grid.some(b => b && b.command)) {
+    if (!saved || !Array.isArray(saved.grid) || saved.grid.length !== 40 || !saved.grid.some(b => b && b.command) ||
+        this.isOldActivityDefault(scope, target, saved.grid, availableDevices, commandsMap)) {
       saved = this.generateDefaultLayout(scope, target, availableDevices, commandsMap);
       await saveRemoteLayout(scope, target.id, saved);
     } else {

@@ -9,6 +9,7 @@ import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.
 installFakeDom();
 await allowJsonImports();
 
+const { getRemoteLayout, saveRemoteLayout } = await import('../android-app/src/storage.js');
 const { RemoteEngineViews } = await import('../android-app/src/remote/engine_views.js');
 
 const t = makeChecker('Web UI activity scope, BT target & Run Sequence (issue #473)');
@@ -55,6 +56,32 @@ await t.check('generateDefaultLayout scopes activity buttons to target.deviceIds
   assert.notDeepEqual(layoutFire.grid, layoutCable.grid, 'Different activities must not be identical clones');
 });
 
+await t.check('a saved all-devices default is made again, an edited layout stays', async () => {
+  const act = { id: '30', name: 'Watch Fire TV', deviceIds: ['1', '2'] };
+  const engine = makeEngine('activity', act);
+  const devIds = (layout) => [...new Set(layout.grid.filter(Boolean).map(b => b.deviceId))].sort();
+  // what the old version saved on the first visit (through JSON, as the storage does)
+  const oldDefault = () => JSON.parse(JSON.stringify(
+    engine.generateDefaultLayout('activity', { id: '30', name: 'Watch Fire TV' }, allDevices, commandsMap)));
+  assert.deepEqual(devIds(oldDefault()), ['1', '2', '3']);
+
+  await saveRemoteLayout('activity', '30', oldDefault());
+  assert.deepEqual(devIds(await engine.loadLayout('activity', act, allDevices, commandsMap)), ['1', '2']);
+  assert.deepEqual(devIds(await getRemoteLayout('activity', '30')), ['1', '2'], 'the new one is saved');
+
+  // a Cable Box button added by hand, and one button removed: both stay
+  for (const edit of [
+    (g) => { g[35] = { id: 'x', deviceId: '3', command: 'Guide', label: 'My guide', variant: '' }; },
+    (g) => { g[g.findIndex(Boolean)] = null; },
+  ]) {
+    const edited = oldDefault();
+    edit(edited.grid);
+    await saveRemoteLayout('activity', '30', edited);
+    const loaded = await engine.loadLayout('activity', act, allDevices, commandsMap);
+    assert.deepEqual(loaded.grid, edited.grid);
+  }
+});
+
 await t.check('renderAllCommandsView only lists commands for activity devices', () => {
   const actFire = { id: '10', name: 'Watch Fire TV', deviceIds: ['1', '2'] };
   const engine = makeEngine('activity', actFire);
@@ -69,7 +96,7 @@ await t.check('getBluetoothTarget resolves BT address from device fields', () =>
   const engine = makeEngine('activity', { id: '10', name: 'Watch Fire TV', deviceIds: ['1', '2'] });
   assert.equal(engine.getBluetoothTarget(fireTv), 'AA:BB:CC:DD:EE:FF');
   assert.equal(engine.getBluetoothTarget({ btHost: '11:22:33:44:55:66' }), '11:22:33:44:55:66');
-  assert.equal(engine.getBluetoothTarget({ mac: '77:88:99:AA:BB:CC' }), '77:88:99:AA:BB:CC');
+  assert.equal(engine.getBluetoothTarget({ mac: '77:88:99:AA:BB:CC' }), '', 'a network MAC is no Bluetooth host');
   assert.equal(engine.getBluetoothTarget(null), '');
 });
 
