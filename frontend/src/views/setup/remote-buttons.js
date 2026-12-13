@@ -95,7 +95,7 @@ const SMART_KEYBOARD_KEYS = [
   kbKey('Home', 'Home', 102, 20, 68, 42),  // i18n-ok
   kbKey('MusicActivity', 'Music', 176, 20, 68, 42),  // i18n-ok
   kbKey('Dvr', 'DVR', 250, 20, 64, 42),  // i18n-ok
-  { id: 'Back', label: 'Back', ...pad(320, 20, 64, 42, 8), glyph: 'back' },
+  { id: 'Back', ...pad(320, 20, 64, 42, 8), glyph: 'back' },
   kbKey('Search', 'Search', 390, 20, 74, 42),  // i18n-ok
   kbKey('Guide', 'Guide', 470, 20, 70, 42),  // i18n-ok
   kbKey('Menu', 'Menu', 546, 20, 70, 42),  // i18n-ok
@@ -104,17 +104,17 @@ const SMART_KEYBOARD_KEYS = [
   kbKey('SkipBackward', 'Prev', 24, 72, 78, 42),  // i18n-ok
   kbKey('PlayPause', 'Play/Pause', 108, 72, 108, 42),  // i18n-ok
   kbKey('SkipForward', 'Next', 222, 72, 78, 42),  // i18n-ok
-  { id: 'VolumeMute', label: 'Mute', ...pad(316, 72, 74, 42, 8), glyph: 'mute' },
+  { id: 'VolumeMute', ...pad(316, 72, 74, 42, 8), glyph: 'mute' },
   kbKey('VolumeDown', 'Vol −', 396, 72, 82, 42),  // i18n-ok
   kbKey('VolumeUp', 'Vol +', 484, 72, 82, 42),  // i18n-ok
   kbKey('Exit', 'Exit', 582, 72, 114, 42),  // i18n-ok
   // Row 3: Transport
-  { id: 'Record', label: 'Record', ...pad(24, 124, 104, 42, 8), glyph: 'rec' },
-  { id: 'Rewind', label: 'Rewind', ...pad(136, 124, 104, 42, 8), glyph: 'rew' },
-  { id: 'Play', label: 'Play', ...pad(248, 124, 104, 42, 8), glyph: 'play' },
-  { id: 'FastForward', label: 'Fast forward', ...pad(360, 124, 104, 42, 8), glyph: 'ff' },
-  { id: 'Pause', label: 'Pause', ...pad(472, 124, 104, 42, 8), glyph: 'pause' },
-  { id: 'Stop', label: 'Stop', ...pad(584, 124, 112, 42, 8), glyph: 'stop' },
+  { id: 'Record', ...pad(24, 124, 104, 42, 8), glyph: 'rec' },
+  { id: 'Rewind', ...pad(136, 124, 104, 42, 8), glyph: 'rew' },
+  { id: 'Play', ...pad(248, 124, 104, 42, 8), glyph: 'play' },
+  { id: 'FastForward', ...pad(360, 124, 104, 42, 8), glyph: 'ff' },
+  { id: 'Pause', ...pad(472, 124, 104, 42, 8), glyph: 'pause' },
+  { id: 'Stop', ...pad(584, 124, 112, 42, 8), glyph: 'stop' },
   // Row 4: Function keys (Esc, F1..F12, Ins, Del)
   kbKey('Escape', 'Esc', 24, 180, 44, 34, { size: 12 }),  // i18n-ok
   ...kbRow(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`]), 74, 180, 40, 34, 4, 11),
@@ -147,17 +147,17 @@ const SMART_KEYBOARD_KEYS = [
   kbKey('End', 'End', 602, 346, 45, 36, { size: 11 }),  // i18n-ok
   kbKey('DownArrow', 'PgDn', 651, 346, 45, 36, { size: 11 }),  // i18n-ok
   // Row 9: D-Pad (left) + Channel, Colors & Off (right)
-  { id: 'DirectionUp', label: 'Up', ...pad(114, 404, 76, 48, 8), glyph: 'up' },
-  { id: 'DirectionLeft', label: 'Left', ...pad(30, 460, 76, 48, 8), glyph: 'left' },
+  { id: 'DirectionUp', ...pad(114, 404, 76, 48, 8), glyph: 'up' },
+  { id: 'DirectionLeft', ...pad(30, 460, 76, 48, 8), glyph: 'left' },
   kbKey('Select', 'OK', 114, 460, 76, 48, { size: 18 }),
-  { id: 'DirectionRight', label: 'Right', ...pad(198, 460, 76, 48, 8), glyph: 'right' },
-  { id: 'DirectionDown', label: 'Down', ...pad(114, 516, 76, 48, 8), glyph: 'down' },
+  { id: 'DirectionRight', ...pad(198, 460, 76, 48, 8), glyph: 'right' },
+  { id: 'DirectionDown', ...pad(114, 516, 76, 48, 8), glyph: 'down' },
   kbKey('ChannelUp', 'Ch +', 320, 418, 86, 48),  // i18n-ok
   kbKey('ChannelDown', 'Ch −', 320, 480, 86, 48),  // i18n-ok
-  { id: 'Red', label: 'Red', ...pad(434, 418, 60, 42, 8), bar: '#ef4444' },
-  { id: 'Green', label: 'Green', ...pad(500, 418, 60, 42, 8), bar: '#22c55e' },
-  { id: 'Yellow', label: 'Yellow', ...pad(566, 418, 60, 42, 8), bar: '#facc15' },
-  { id: 'Blue', label: 'Blue', ...pad(632, 418, 64, 42, 8), bar: '#3b82f6' },
+  { id: 'Red', ...pad(434, 418, 60, 42, 8), bar: '#ef4444' },
+  { id: 'Green', ...pad(500, 418, 60, 42, 8), bar: '#22c55e' },
+  { id: 'Yellow', ...pad(566, 418, 60, 42, 8), bar: '#facc15' },
+  { id: 'Blue', ...pad(632, 418, 64, 42, 8), bar: '#3b82f6' },
   kbKey('PowerOffActivity', 'Off', 434, 480, 262, 48, { size: 16 }),  // i18n-ok
 ];
 SMART_KEYBOARD_KEYS.forEach((k) => { if (!KEY_BY_ID[k.id]) KEY_BY_ID[k.id] = k; });

@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} godtok ikke koden du skrev inn. Paringsmodus er fortsatt på: start paringen på nytt på enheten, og skriv inn koden den viser.",
     "bt_pair_select_device": "Enhet som verten skal kobles til",
     "btkey_cat_ps3": "PlayStation 3 (BD Remote)",
+    "rkey_media": "Media",
+    "music_activity_title": "Musikkaktivitet",
+    "rkey_prev_track": "Forrige spor",
+    "rkey_play_pause": "Spill / Pause",
+    "rkey_next_track": "Neste spor",
+    "rkey_page_up": "Side opp",
+    "rkey_page_down": "Side ned",
+    "smart_keyboard_keys": "Taster på Harmony Smart Keyboard",
 };
