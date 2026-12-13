@@ -31,11 +31,14 @@ function setup({
   services = { ok: true, rf_enabled: true, rf_running: true, bt_enabled: true, bt_running: true },
   hubVersion = '4.0.1',
   refuse = null as HubError | null,
+  pollMs = 60_000,
 }: {
   status?: RfStatus;
   services?: HubServices;
   hubVersion?: string;
   refuse?: HubError | null;
+  /** null: the page's own interval. */
+  pollMs?: number | null;
 } = {}) {
   const posts: string[] = [];
   const bodies: unknown[] = [];
@@ -53,8 +56,13 @@ function setup({
     snapshot: { hub: { version: hubVersion } } as HubSnapshot,
   });
   const snackbar = { show: vi.fn() };
-  render(RemotesScreen, { http: http as unknown as RfHttp, hub, snackbar, pollMs: 60_000 });
-  return { http, hub, posts, bodies, snackbar };
+  const { unmount } = render(RemotesScreen, {
+    http: http as unknown as RfHttp,
+    hub,
+    snackbar,
+    ...(pollMs === null ? {} : { pollMs }),
+  });
+  return { http, hub, posts, bodies, snackbar, unmount };
 }
 
 const slotGroup = (slot: number) => screen.getByRole('list', { name: `Slot ${slot}` });
@@ -62,6 +70,24 @@ const slotGroup = (slot: number) => screen.getByRole('list', { name: `Slot ${slo
 describe('RemotesScreen', () => {
   beforeEach(async () => {
     await setLocale('en');
+  });
+
+  it('reads the status again every 5 s for the link counters, and stops when the page goes', async () => {
+    vi.useFakeTimers();
+    try {
+      const { http, unmount } = setup({ pollMs: null });
+      const reads = () => http.get.mock.calls.filter(([path]) => path === '/api/rf/status').length;
+      expect(reads()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reads()).toBe(2);
+
+      unmount();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the receiver and one card per slot, paired or empty', async () => {
