@@ -64,16 +64,27 @@ class UsbState:
     remediation_cmd: Optional[str] = None
 
 
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
 def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
-    """Probe if TCP port is open."""
+    """Probe if TCP port is open (and routed via USB network for 192.168.2.x targets)."""
     s = socket.socket()
     s.settimeout(timeout_s)
     try:
         s.connect((ip, port))
-        s.close()
+        local_ip = s.getsockname()[0]
+        if _is_usb_network_ip(ip) and not _is_usb_network_ip(local_ip):
+            return False
         return True
     except Exception:
         return False
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
 
 
 def _query_windows_state() -> tuple[Optional[str], Optional[dict], list[dict], list[dict]]:
