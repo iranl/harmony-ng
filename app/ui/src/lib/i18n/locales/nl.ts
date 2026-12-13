@@ -109,6 +109,12 @@ const nl: Catalog = {
     admin_only_page:
       'Deze pagina is voor beheerders: meld je aan met een beheerdersaccount om haar te openen.',
   },
+  dry_run: {
+    banner: 'Dry-run aan: er gaat niets uit via infrarood, Bluetooth of MQTT.',
+    turn_off: 'Uitschakelen',
+    turn_off_failed:
+      'Dry-run staat nog aan: de Hub kon hem niet uitschakelen. Probeer het opnieuw.',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

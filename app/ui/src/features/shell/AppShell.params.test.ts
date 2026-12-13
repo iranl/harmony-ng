@@ -96,6 +96,8 @@ function minWidth(query: string): number {
 function createHub(connection: HubConnectionState) {
   return {
     connection,
+    configChanged: null,
+    resyncCount: 0,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),

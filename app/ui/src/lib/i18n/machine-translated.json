@@ -60,7 +60,10 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "es": [
     "terms.activity",
@@ -124,7 +127,10 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "fr": [
     "terms.activity",
@@ -189,7 +195,10 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "it": [
     "terms.activity",
@@ -253,7 +262,10 @@
     "account.sign_out",
     "account.sign_out_title",
     "account.sign_out_message",
-    "access.admin_only_page"
+    "access.admin_only_page",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ],
   "nl": [
     "terms.activity",
@@ -318,6 +330,9 @@
     "account.sign_out_title",
     "account.sign_out_message",
     "access.admin_only_page",
-    "access.admin"
+    "access.admin",
+    "dry_run.banner",
+    "dry_run.turn_off",
+    "dry_run.turn_off_failed"
   ]
 }

@@ -110,6 +110,12 @@ const es: Catalog = {
     admin_only_page:
       'Esta página es para administradores: inicia sesión con una cuenta de administrador para abrirla.',
   },
+  dry_run: {
+    banner: 'Dry-run activo: no se envía nada por infrarrojos, Bluetooth ni MQTT.',
+    turn_off: 'Desactivar',
+    turn_off_failed:
+      'El dry-run sigue activo: el Hub no ha podido desactivarlo. Inténtalo de nuevo.',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',

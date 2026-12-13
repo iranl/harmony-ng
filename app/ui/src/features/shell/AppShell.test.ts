@@ -6,7 +6,9 @@ import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
+import { hubSettingsFixture } from '../../test/fixtures/settings';
 import AppShell from './AppShell.svelte';
+import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
 interface FakeViewport {
   setWidth(width: number): void;
@@ -69,6 +71,8 @@ function minWidth(query: string): number {
 function createHub(connection: HubConnectionState) {
   return {
     connection,
+    configChanged: null,
+    resyncCount: 0,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
@@ -83,8 +87,23 @@ function renderShell(
     signIn: vi.fn(),
     refresh: vi.fn(),
   },
+  settingsHttp = fakeSettingsHttp(false),
 ) {
-  return render(AppShell, { hub, session });
+  return render(AppShell, {
+    hub,
+    session,
+    dryRun: new DryRunState(settingsHttp as unknown as DryRunHttp),
+  });
+}
+
+function fakeSettingsHttp(dryRun: boolean) {
+  return {
+    get: vi.fn(async () => ({ ...hubSettingsFixture, dry_run: dryRun })),
+    post: vi.fn(async (_path: string, body: { dry_run: boolean }) => ({
+      ...hubSettingsFixture,
+      dry_run: body.dry_run,
+    })),
+  };
 }
 
 function setWidth(width: number): void {
@@ -459,6 +478,32 @@ describe('AppShell', () => {
     expect(banners).toHaveLength(1);
     await waitFor(() => expect(banners[0]).toHaveTextContent(message));
     expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
+  });
+
+  const dryRunText = 'Dry run on: nothing goes out over infrared, Bluetooth or MQTT.';
+
+  it('warns of a dry run and turns it off for an admin, then the focus goes to the heading', async () => {
+    const http = fakeSettingsHttp(true);
+    renderShell(createHub('connected'), undefined, http);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+
+    await waitFor(() => expect(screen.queryByText(dryRunText)).toBeNull());
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/settings', { dry_run: false });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Remote' }));
+  });
+
+  it('warns the user role of a dry run without Turn off', async () => {
+    const session = {
+      status: 'signed-in' as const,
+      role: 'user' as const,
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    };
+    renderShell(createHub('connected'), session, fakeSettingsHttp(true));
+
+    expect(await screen.findByText(dryRunText)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
   });
 
   it('starts the Hub on mount and disposes it on teardown', async () => {
