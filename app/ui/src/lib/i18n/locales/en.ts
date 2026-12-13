@@ -351,6 +351,7 @@ const en = {
     on: 'Discovery on',
     off: 'Discovery off',
     failed: 'The Hub did not change discovery: {error}',
+    load_failed: 'Discovery could not be read.',
   },
   status: {
     updating: 'Updating',

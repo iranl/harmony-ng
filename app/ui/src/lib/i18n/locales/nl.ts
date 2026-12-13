@@ -345,6 +345,7 @@ const nl: Catalog = {
     on: 'Detectie aan',
     off: 'Detectie uit',
     failed: 'De Hub heeft de detectie niet gewijzigd: {error}',
+    load_failed: 'Detectie kon niet worden gelezen.',
   },
   status: {
     updating: 'Wordt bijgewerkt',

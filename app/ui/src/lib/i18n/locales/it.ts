@@ -344,6 +344,7 @@ const it: Catalog = {
     on: 'Rilevamento attivo',
     off: 'Rilevamento disattivato',
     failed: 'L’Hub non ha cambiato il rilevamento: {error}',
+    load_failed: 'Impossibile leggere il rilevamento.',
   },
   status: {
     updating: 'Aggiornamento in corso',

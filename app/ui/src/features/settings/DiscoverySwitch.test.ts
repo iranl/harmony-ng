@@ -39,4 +39,15 @@ describe('DiscoverySwitch', () => {
     );
     expect(toggle).toBeChecked();
   });
+
+  it('says when discovery cannot be read, and reads it again on Retry', async () => {
+    const http = fakeHub();
+    http.get.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    render(DiscoverySwitch, { http });
+    expect(await screen.findByText('Discovery could not be read.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('switch', { name: /Find the Hub on the network/ }),
+    ).toBeChecked();
+  });
 });

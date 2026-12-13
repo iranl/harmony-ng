@@ -352,6 +352,7 @@ const de: Catalog = {
     on: 'Erkennung ein',
     off: 'Erkennung aus',
     failed: 'Der Hub hat die Erkennung nicht geändert: {error}',
+    load_failed: 'Die Erkennung konnte nicht gelesen werden.',
   },
   status: {
     updating: 'Wird aktualisiert',

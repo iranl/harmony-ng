@@ -345,6 +345,7 @@ const es: Catalog = {
     on: 'Detección activada',
     off: 'Detección desactivada',
     failed: 'El Hub no cambió la detección: {error}',
+    load_failed: 'No se pudo leer la detección.',
   },
   status: {
     updating: 'Actualizando',

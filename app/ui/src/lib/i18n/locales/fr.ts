@@ -350,6 +350,7 @@ const fr: Catalog = {
     on: 'Découverte activée',
     off: 'Découverte désactivée',
     failed: 'Le Hub n’a pas changé la découverte : {error}',
+    load_failed: 'La découverte n’a pas pu être lue.',
   },
   status: {
     updating: 'Mise à jour en cours',
