@@ -553,6 +553,12 @@ int main(void) {
             s_hub_fetch_cut = false;
             lc_reset(); /* no manifest came: that is not "the release has no such image" */
             CHECK(fetch0(RF_OTA_SHARED_IMAGE, shared) == 0, "i: hub_fetch: no manifest is not an unlisted image");
+            lc_reset(); /* the same with the manifest of an earlier download left in /tmp */
+            write_file("/tmp/remote_manifest.json", no_shared);
+            write_file("/tmp/remote_manifest.json.sig", "old");
+            CHECK(fetch0(RF_OTA_SHARED_IMAGE, shared) == 0, "i: hub_fetch: an old manifest is not the release's list");
+            CHECK(access("/tmp/remote_manifest.json", F_OK) != 0 && access("/tmp/remote_manifest.json.sig", F_OK) != 0,
+                  "i: hub_fetch: the old manifest and signature are gone");
             g_rf_ota_hub_fetch = hub_fetch0;
         }
 

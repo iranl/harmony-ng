@@ -154,10 +154,15 @@ if [ $rom = 1 ] && mount -t overlay overlay -o lowerdir=$K/rom,upperdir=$K/upper
     # (no redirection on the exec: the new root's dev/ is empty until rcS mounts devtmpfs, and a
     # failed redirection ends the shell, PID 1; the kernel opened the console for us already)
     # The image's programs link its C library (/lib): a whiteout or file in the upper layer
-    # ($K/upper/lib, kept across images) that hides the loader or libc.so.0 would stop every
-    # image after the pivot, where the rescue below no longer runs
-    if [ -e $K/rom/lib/ld-uClibc.so.0 ] && { [ ! -e $K/root/lib/ld-uClibc.so.0 ] || [ ! -e $K/root/lib/libc.so.0 ]; }; then
-        say "the root file system's C library is hidden by $K/upper/lib: rescue shell"
+    # ($K/upper/lib, kept across images) that hides the loader (programs name it as
+    # ld-uClibc.so.0 and need it as ld-uClibc.so.1) or libc.so.0 would stop every image after
+    # the pivot, where the rescue below no longer runs
+    hidden=""
+    for l in ld-uClibc.so.0 ld-uClibc.so.1 libc.so.0; do
+        if [ -e $K/rom/lib/$l ] && [ ! -e $K/root/lib/$l ]; then hidden=$l; fi
+    done
+    if [ -n "$hidden" ]; then
+        say "the root file system's C library ($hidden) is hidden by $K/upper/lib: rescue shell"
         umount $K/root
     else
         umount /sys

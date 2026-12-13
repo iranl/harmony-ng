@@ -19,7 +19,7 @@ trap 'killall -9 remote_ui elite_ui 2>/dev/null; turn_off_lights; exit 0' INT TE
 # init.sh lib_missing)
 lib_missing() {
     [ -e /lib/ld-uClibc.so.0 ] && return 1
-    dd if="$1" bs=512 count=1 2>/dev/null | grep -q 'ld-uClibc'
+    dd if="$1" bs=1024 count=1 2>/dev/null | grep -q 'ld-uClibc'
 }
 
 COUNT=0

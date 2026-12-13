@@ -92,7 +92,7 @@ class FakeRemote:
             return "yes\n" if any(line.startswith("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI")
                                    for line in keys.splitlines()) else "no\n"
         if cmd == irk.SHARED_REMOTE_UI_CHECK:
-            return f"{int(b'ld-uClibc' in self.files.get('/data/remote_ui', b'')[:512])}\n"
+            return f"{int(b'ld-uClibc' in self.files.get('/data/remote_ui', b'')[:1024])}\n"
         if cmd == "[ -x /data/remote_ui.static ] && echo yes; true":
             return "yes\n" if "/data/remote_ui.static" in self.executable else ""
         if cmd.startswith("grep -c '^overlay / overlay'"):
@@ -844,6 +844,25 @@ ubiupdatevol() {{
         self.run_init()
         self.assertEqual((self.k / "rootfs.sqfs.old").read_bytes(), b"A")
         self.assertTrue((self.k / "rootfs.unconfirmed").exists())
+
+
+    def test_hidden_c_library_is_the_rescue_shell(self):
+        # a file of the image's C library that a whiteout in upper/lib hides: no pivot
+        libs = ("ld-uClibc.so.0", "ld-uClibc.so.1", "libc.so.0")
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        part = src[src.index('    hidden=""\n'):src.index("        umount /sys\n")] + "        echo PIVOT\n    fi\n"
+        for image, hidden, pivots in ((libs, None, True), ((), None, True), *((libs, name, False) for name in libs)):
+            with self.subTest(image=image, hidden=hidden), tempfile.TemporaryDirectory() as tmp:
+                for tree in ("rom", "root"):
+                    lib = pathlib.Path(tmp) / tree / "lib"
+                    lib.mkdir(parents=True)
+                    for name in image:
+                        if tree == "rom" or name != hidden:
+                            (lib / name).write_bytes(b"")
+                script = f'K={pathlib.Path(tmp).as_posix()}\nsay() {{ echo "say: $*"; }}\numount() {{ :; }}\n{part}'
+                out = subprocess.run([SH, "-c", script], capture_output=True, text=True, check=True).stdout
+                self.assertEqual("PIVOT" in out, pivots, out)
+                self.assertEqual(f"({hidden})" in out, not pivots, out)
 
 
 class NodeCleanup(unittest.TestCase):

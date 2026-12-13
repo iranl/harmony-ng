@@ -506,6 +506,9 @@ static int rf_ota_fetch_real(const char *name, const char *path) {
     }
     if (rc != 0 || access(path, R_OK) != 0) {
         char url[400];
+        /* a manifest of an earlier download is not this release's list */
+        unlink("/tmp/remote_manifest.json");
+        unlink("/tmp/remote_manifest.json.sig");
         snprintf(url, sizeof(url), "%s/manifest.json", repo);
         g_rf_ota_hub_fetch(url, "/tmp/remote_manifest.json", 10);
         snprintf(url, sizeof(url), "%s/manifest.json.sig", repo);

@@ -480,6 +480,7 @@ bool ota_program_check_runs(const char *path, int timeout_ms) {
         if (nul >= 0) {
             dup2(nul, STDIN_FILENO);
             dup2(nul, STDOUT_FILENO);
+            if (nul > STDERR_FILENO) close(nul);
         }
         execl(path, path, "--check", (char *)NULL);
         _exit(127);

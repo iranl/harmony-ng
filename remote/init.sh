@@ -166,11 +166,11 @@ fi
 # 2. Supervisor loop for remote_ui in background
 (
     # The program $1 is a shared-library build (its loader /lib/ld-uClibc.so.0 is named in its
-    # first 512 bytes, PT_INTERP) and this root file system has no such loader: it cannot start
+    # first 1024 bytes, PT_INTERP) and this root file system has no such loader: it cannot start
     # here (an older Linux 6.18 image under a /data that a newer one filled)
     lib_missing() {
         [ -e /lib/ld-uClibc.so.0 ] && return 1
-        dd if="$1" bs=512 count=1 2>/dev/null | grep -q 'ld-uClibc'
+        dd if="$1" bs=1024 count=1 2>/dev/null | grep -q 'ld-uClibc'
     }
     _fails=0
     _onbak=0

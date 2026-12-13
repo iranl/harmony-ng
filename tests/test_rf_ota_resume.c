@@ -518,6 +518,9 @@ int main(void) {
         static const struct { const char *body; bool want; } runs[] = {
             { "#!/bin/sh\n[ \"$1\" = --check ] && [ $# = 1 ] && exit 0\nexit 9\n", true },
             { "#!/bin/sh\nexit 1\n", false },
+            /* no descriptor of /dev/null but 0 and 1 reaches the program */
+            { "#!/bin/sh\nfor f in /proc/$$/fd/*; do case ${f##*/} in 0|1|2) continue ;; esac\n"
+              "[ \"$(readlink $f)\" = /dev/null ] && exit 1; done; exit 0\n", true },
             { "#!/bin/sh\nkill -SEGV $$\n", false },
             { "#!/bin/sh\nexec sleep 30\n", false },
         };

@@ -82,8 +82,8 @@ ED25519_USER_KEY_CHECK = (
     f"f={AUTHORIZED_KEYS}; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '" + ED25519_KEY_SKIP + "' | "
     "grep -q '" + ED25519_KEY_LINE + "' && echo yes || echo no"
 )
-# /data/remote_ui is a shared-library build (the loader named in its first 512 bytes, PT_INTERP)
-SHARED_REMOTE_UI_CHECK = "dd if=/data/remote_ui bs=512 count=1 2>/dev/null | grep -c ld-uClibc; true"
+# /data/remote_ui is a shared-library build (the loader named in its first 1024 bytes, PT_INTERP)
+SHARED_REMOTE_UI_CHECK = "dd if=/data/remote_ui bs=1024 count=1 2>/dev/null | grep -c ld-uClibc; true"
 
 
 def detect_mode(uname_r: str) -> str:
