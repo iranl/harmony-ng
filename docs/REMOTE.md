@@ -298,6 +298,12 @@ Live hardware telemetry was captured via battery ADC moving-average tracking (`/
 
 ---
 
+## Status Bar
+
+The top status bar shows the battery percentage beside its icon and the clock. It uses the
+existing battery estimate and sampling schedule; charging and low-battery icon colors are unchanged.
+Long connection-warning labels are shortened with dots when needed to leave room for the other indicators.
+
 ## Physical Button Navigation
 
 The remote can be operated **100% via physical buttons**, allowing full control without touching the screen (e.g. if the touchscreen is disabled, broken, or when navigating blindly).

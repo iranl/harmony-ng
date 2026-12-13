@@ -26,7 +26,7 @@ void show_notice(const char *msg, int duration_ms) {
     g_screen_dirty = true;
 }
 
-/* Right side of the status bar, laid out from the right edge: time, battery, USB, RF link,
+/* Right side of the status bar, laid out from the right edge: time, percentage, battery, USB, RF link,
    sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
@@ -45,11 +45,20 @@ static const char *link_badge(const link_quality_t *q) {
 void header_layout(header_layout_t *l) {
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     int x = FB_WIDTH - 4 - fb_text_width_aa("00:00", hdr_font); /* time */
+    x -= 4 + fb_text_width_aa("100%", hdr_font); /* fixed slot: no movement at 9/10 or 99/100 */
     x -= 4 + BATT_W + 4;                                          /* battery */
     if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
     const char *badge = link_badge(&l->link);
+    bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
+    int reserved = ui_sleep_timer_running() ? 2 + SLEEP_ICON_W + 4 : 0;
+    if (g_update_config_available || ota_avail) reserved += 6 + 18;
+    int available = x - 4 - reserved - HDR_GEAR_W - 4;
     l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
+    /* Leave room for the gear and other indicators when a translated warning is long. */
+    if (badge && l->link_w > available) {
+        l->link_w = available > LINK_BARS_W ? available : LINK_BARS_W;
+    }
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
     l->sleep_x = -1;
@@ -60,7 +69,6 @@ void header_layout(header_layout_t *l) {
     }
     l->nav_x = -1;
     l->nav_w = 0;
-    bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
     l->update_x = -1;
     l->update_w = 18;
     if (g_update_config_available || ota_avail) {
@@ -99,6 +107,7 @@ void render_header(void) {
         fb_draw_cog(17, 17, gear_col);
     }
 
+    read_remote_battery();
     header_layout_t l;
     header_layout(&l);
 
@@ -133,6 +142,16 @@ void render_header(void) {
     if (badge) {
         fb_fill_rect(x, HDR_Y, l.link_w, 16, RGB_RED);
         fb_draw_rect(x, HDR_Y, l.link_w, 16, RGB_WHITE);
+        char fitted[64];
+        int chars = (l.link_w - 6) / 8;
+        if (chars >= (int)sizeof(fitted)) chars = sizeof(fitted) - 1;
+        if ((int)strlen(badge) > chars) {
+            memcpy(fitted, badge, chars);
+            int dots = chars < 3 ? chars : 3;
+            memset(fitted + chars - dots, '.', dots);
+            fitted[chars] = '\0';
+            badge = fitted;
+        }
         fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
     } else {
         /* Signal bars, like Wi-Fi: one bar is amber */
@@ -144,7 +163,6 @@ void render_header(void) {
     }
     x += l.link_w;
 
-    read_remote_battery();
     if (strcmp(g_battery_info.powersource, "usb") == 0) {
         blit_png_file(x + 2, HDR_Y, 18, 14, "/opt/luadraws/appscommon/asset/header/usb.png");
         x += 2 + 18;
@@ -165,6 +183,11 @@ void render_header(void) {
     char time_str[16] = "12:00";
     if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    char percent_text[8];
+    snprintf(percent_text, sizeof(percent_text), "%d%%", pct);
+    int percent_right = FB_WIDTH - 8 - fb_text_width_aa("00:00", hdr_font);
+    fb_draw_text_aa(percent_right - fb_text_width_aa(percent_text, hdr_font), HDR_Y,
+                    percent_text, RGB_WHITE, hdr_font);
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
     render_activity_page_dots(&l);
