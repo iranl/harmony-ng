@@ -2,6 +2,7 @@
   import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
+  import { untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -85,6 +86,15 @@
   );
 
   let query = $state('');
+  // The shell keeps this screen when only the device changes (#/devices/2 typed over
+  // #/devices/1): the next device opens with an empty search and no status line.
+  $effect.pre(() => {
+    void params['id'];
+    untrack(() => {
+      query = '';
+      sender.status = '';
+    });
+  });
   const commands = $derived(device ? deviceCommands(device) : []);
   const found = $derived.by(() => {
     const matches = matcher(query);

@@ -16,14 +16,14 @@ function renderDevice(
 ) {
   window.history.replaceState(null, '', hash);
   const id = /#\/devices\/([^/]+)/.exec(hash)![1];
-  render(DeviceScreenHost, {
+  const { rerender } = render(DeviceScreenHost, {
     params: { id },
     inventory: tab.inventory,
     hub: tab.hub,
     session: { role },
     sender: tab.sender,
   });
-  return tab;
+  return { ...tab, rerender };
 }
 
 const commandList = () => screen.findByRole('list', { name: 'Commands' });
@@ -186,6 +186,19 @@ describe('DeviceScreen', () => {
 
     await userEvent.type(screen.getByRole('searchbox'), 'x');
     expect(screen.getByText('No command matches "powerx".')).toBeTruthy();
+  });
+
+  it('starts the next device afresh when the screen stays for another id', async () => {
+    const { rerender } = renderDevice('#/devices/2001/commands');
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search commands' }), 'on');
+    await userEvent.click(within(await commandList()).getByRole('button', { name: /PowerOn/ }));
+    await screen.findByText('Sent PowerOn to TV');
+
+    await rerender({ params: { id: '2002' } });
+
+    expect(await screen.findByRole('heading', { name: 'Media Player' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search commands' })).toHaveValue('');
+    expect(screen.queryByText('Sent PowerOn to TV')).toBeNull();
   });
 
   it('sends the tapped one of two same-named commands of a combined device', async () => {
