@@ -416,7 +416,7 @@ int main(void) {
                 snprintf(msg, sizeof(msg), "%s on the %s kernel: libc byte %d (got %d)", cases[c].what,
                          k ? "Linux 6.18" : "stock", want, lib);
                 CHECK(lib == want, msg);
-                CHECK(hi >= 0 && !(hi & 0x20), "no capability bit 0x2000 for the library");
+                CHECK(hi >= 0 && !(hi & 0x80), "no capability bit 0x8000 for the library");
             }
         }
         char cmd[400];

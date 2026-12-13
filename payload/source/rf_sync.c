@@ -232,8 +232,9 @@ void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int time
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
     payload[23] = (uint8_t)(physical_nav ? 1 : 0);
     int fsz = (font_size >= RF_FONT_NORMAL && font_size <= RF_FONT_XLARGE) ? font_size : RF_FONT_NORMAL;
+    int key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES && g_slot_key_ack[slot - 1]) ? RF_SET_KEY_ACK_ENABLED : 0;
     payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
-                            RF_SET_UI_OPTS_VALID);
+                            key_ack | RF_SET_UI_OPTS_VALID);
     rf_build_frame(f, slot, RF_MSG_SETTINGS_PUSH, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
 }
 

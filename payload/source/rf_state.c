@@ -37,6 +37,7 @@ int g_log_level = LOG_LEVEL_INFO; /* hub_log.h LOG_LVL_DEFAULT */
 int g_debug_logging = 0;
 
 remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
+int g_slot_key_ack[MAX_PAIRED_REMOTES];
 
 const char *g_rf_battery_cache_dir = "/tmp";
 /* Where remote_slot<N>_version.json lives (a test points it elsewhere) */
@@ -722,8 +723,8 @@ void rf_key_note_restart_hint(uint8_t slot) {
     s_key_track[slot - 1].restart_hint = true;
 }
 
-void rf_key_note_event(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t state, const char *name) {
-    if (slot < 1 || slot > MAX_PAIRED_REMOTES || counter == 0) return;
+int rf_key_note_event_dedup(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t state, const char *name) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES || counter == 0) return 0;
     remote_link_stats_t *ls = &g_remote_link[slot - 1];
     const char *action = (state == 0x01) ? "press" : ((state == 0x02) ? "hold" : "release");
     if (!name) name = "";
@@ -739,7 +740,7 @@ void rf_key_note_event(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t
         if (counter == last && !(hint && counter == 1)) {
             /* The same number again is the same frame twice, not 254 lost ones */
             printf("[!] RF key event received twice: slot %u, #%u (%s %s)\n", slot, counter, action, name);
-            return;
+            return 1;
         }
         if (hint && counter - 1u <= gap) {
             /* A restarted remote counts from 1 again: frames 1..counter-1 are the missing ones
@@ -770,6 +771,11 @@ void rf_key_note_event(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t
     s_key_track[slot - 1].last = counter;
     s_key_track[slot - 1].restart_hint = false;
     s_key_track[slot - 1].down_code = down;
+    return 0;
+}
+
+void rf_key_note_event(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t state, const char *name) {
+    (void)rf_key_note_event_dedup(slot, counter, key_code, state, name);
 }
 
 int rf_slot_apply_unit_id(uint8_t slot, const uint8_t *payload) {

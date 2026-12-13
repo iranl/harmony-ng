@@ -3,6 +3,7 @@
 #include "orchestrator.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "http_server.h"
 #include "plugin_mgr.h"
 #include "plugin_ipc.h"
@@ -265,6 +266,7 @@ int main(int argc, char **argv) {
 
     hub_events_init();
     orch_init();
+    hw_set_macro_handler(hw_macro_start);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
@@ -406,6 +408,8 @@ int main(int argc, char **argv) {
 
         /* Tick Activity Orchestrator state machine & delays */
         orch_tick();
+        /* Tick device command macros (hw_macro.c) */
+        hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */

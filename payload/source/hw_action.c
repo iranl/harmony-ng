@@ -3,6 +3,7 @@
 #include "hub_log.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "cmd_class.h"
 #include "resource_cache.h"
 #include "ir_encoder.h"
 #include "ir_i2s.h"
@@ -308,6 +309,12 @@ static hw_mqtt_button_handler_t g_mqtt_button_handler = NULL;
 
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler) {
     g_mqtt_button_handler = handler;
+}
+
+static hw_macro_handler_t s_macro_handler = NULL;
+
+void hw_set_macro_handler(hw_macro_handler_t handler) {
+    s_macro_handler = handler;
 }
 
 int g_dry_run = 0;
@@ -848,7 +855,7 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     }
     if (!command || !command[0]) return NULL;
 
-    int tr_filter = (transport && transport[0]) ? device_transport_bit(transport) : 0;
+    int tr_filter = (transport && transport[0]) ? device_command_transport_bit(transport) : 0;
     if (transport && transport[0] && !tr_filter) return NULL;
     int has_plug_filter = (plugin_id_filter && plugin_id_filter[0]);
     int combined = device_is_combined(dev);
@@ -1035,9 +1042,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
     }
+    int is_macro_cmd = target_cmd && device_command_is_macro(target_cmd);
     /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4,
      * not implemented yet): never out as infrared or over another transport */
-    if (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
+    if (!is_macro_cmd && (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA))) {
         if (ha_target_unexported(devs, target_dev, target_cmd)) {
             printf("[!] Command '%s' of device '%s' not sent: not exported by Home Assistant\n",
                    command, dev_name[0] ? dev_name : target);
@@ -1090,7 +1098,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* Combined device: the command's transport decides, not the guesses above or below; the
      * plugin's settings (infrared alternative, range) apply only to a plugin command */
-    if (combined) {
+    if (combined && !is_macro_cmd) {
         int tr = device_command_transport(target_dev, target_cmd);
         if (!tr) {
             printf("[!] Command '%s' of device '%s' not sent: its transport is not on the device's list\n",
@@ -1147,11 +1155,22 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
-    if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
+    if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
+    }
+
+    /* Enforce command class (docs/INPUT_MODEL.md): fire_once commands execute once on press (as TAP)
+     * and ignore repeats and releases across all inputs and transports. */
+    if (target_cmd && !hw_command_is_repeatable(target_dev, target_cmd)) {
+        if (action == HW_BTN_ACTION_REPEAT) return 0;
+        if (action == HW_BTN_ACTION_RELEASE) {
+            if (!(is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0)) return 0;
+        } else if (action == HW_BTN_ACTION_PRESS) {
+            action = HW_BTN_ACTION_TAP;
+        }
     }
 
     int inter_device_delay = 500;
@@ -1233,6 +1252,17 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
 
     int is_ble_adv = (strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
+
+    if (is_macro_cmd) {
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        s_last_cmd_time_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+        strncpy(s_last_device_id, target_id_str[0] ? target_id_str : target, sizeof(s_last_device_id) - 1);
+        s_last_device_id[sizeof(s_last_device_id) - 1] = '\0';
+        strncpy(s_last_cmd_name, command, sizeof(s_last_cmd_name) - 1);
+        s_last_cmd_name[sizeof(s_last_cmd_name) - 1] = '\0';
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        return s_macro_handler ? s_macro_handler(actual_dev_id, target_cmd) : -1;
+    }
 
     if (ir_alt_code) {
         /* repeats as a command of an IR device gets when it has none (config_sanitize.c) */

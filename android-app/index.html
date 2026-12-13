@@ -1424,6 +1424,10 @@
 
         <!-- Right Panel: Add Commands Studio -->
         <div id="irStudioColRight" class="card" style="display: flex; flex-direction: column; gap: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="mini muted" data-i18n="dev_macro_hint">Combine device commands across transports with delays and holds.</span>
+            <button type="button" id="btnNewDevMacro" class="btn btn-xs btn-secondary" data-i18n="dev_macro_new_btn">+ Sequence / Macro</button>
+          </div>
           <!-- Combined device: the transport the panels below add and edit commands for -->
           <div id="combinedTransportRow" style="display: none; flex-wrap: wrap; gap: 6px; align-items: center;">
             <span class="mini muted" data-i18n="combined_send_over">Commands sent over:</span>
@@ -1952,6 +1956,14 @@
                 <div class="mini muted" style="margin-top: 4px;" data-i18n="net_tcp_escapes_hint">In text, \r \n \t and \xHH send those bytes.</div>
               </div>
               <div class="mini muted" style="margin-top: 6px;" data-i18n="net_placeholders_hint">{device} and {command} are replaced with the device and command name.</div>
+              <div style="margin-top: 8px;">
+                <label for="netCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                <select id="netCmdClass" class="form-control">
+                  <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                  <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                  <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                </select>
+              </div>
               <div id="netCmdStatus" class="subtle" style="margin-top: 8px;"></div>
               <div class="actions" style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
                 <button id="btnNetTestCmd" type="button" class="btn btn-sm btn-secondary" data-i18n="net_save_test_cmd_btn">▶ Save and Test</button>
@@ -2095,6 +2107,14 @@
                   </select>
                 </div>
               </div>
+              <div>
+                <label for="editCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                <select id="editCmdClass" class="form-control">
+                  <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                  <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                  <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                </select>
+              </div>
               <div id="cmdEditStatus" class="subtle" style="font-size: 12px;"></div>
             </div>
             <div class="modal-sheet-footer">
@@ -2102,6 +2122,50 @@
               <div style="display: flex; gap: 6px;">
                 <button type="button" id="btnCmdEditCancel" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
                 <button type="button" id="btnCmdEditSave" class="btn btn-sm btn-primary" data-i18n="save_changes">Save Changes</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Device Command Macro / Sequence Modal -->
+        <div id="devMacroModal" class="modal-sheet-backdrop" style="display: none;">
+          <div class="modal-sheet-dialog" style="max-width: 620px;">
+            <div class="sheet-drag-handle"></div>
+            <div class="modal-sheet-header">
+              <h3 style="font-size: 16px; margin: 0;" data-i18n="dev_macro_modal_title">Command Sequence / Macro</h3>
+              <button type="button" id="btnMacroEditClose" class="btn btn-xs btn-ghost">✕</button>
+            </div>
+            <div class="modal-sheet-body" style="gap: 10px;">
+              <input type="hidden" id="macroCmdDevId">
+              <input type="hidden" id="macroCmdId">
+              <input type="hidden" id="macroCmdOldName">
+              <div class="row" style="gap: 8px;">
+                <div style="flex: 2;">
+                  <label for="macroCmdName" data-i18n="cmd_name_lbl">Command Name</label>
+                  <input type="text" id="macroCmdName" class="form-control" data-i18n-placeholder="ph_macro_cmd_name">
+                </div>
+                <div style="flex: 1;">
+                  <label for="macroCmdClass" data-i18n="cmd_class_lbl">Hold Behavior</label>
+                  <select id="macroCmdClass" class="form-control">
+                    <option value="auto" data-i18n="cmd_class_auto">Auto (Protocol default)</option>
+                    <option value="repeatable" data-i18n="cmd_class_repeatable">Repeatable (Repeat while held)</option>
+                    <option value="fire_once" data-i18n="cmd_class_fire_once">Fire once (Single trigger)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="callout mini" data-i18n="dev_macro_steps_desc">Add device commands (across any transport) and waits. Hold runs the step command as press, hold duration, and release before the next step.</div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" id="btnMacroAddCmdStep" class="btn btn-xs btn-primary" data-i18n="dev_macro_add_cmd_step">+ Add Command Step</button>
+                <button type="button" id="btnMacroAddDelayStep" class="btn btn-xs btn-secondary" data-i18n="dev_macro_add_delay_step">+ Add Wait / Delay</button>
+              </div>
+              <div id="macroStepsList" style="display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto;"></div>
+              <div id="macroEditStatus" class="subtle" style="font-size: 12px;"></div>
+            </div>
+            <div class="modal-sheet-footer">
+              <button type="button" id="btnMacroTest" class="btn btn-sm btn-secondary" data-i18n="test_signal_btn">▶ Test Signal</button>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" id="btnMacroEditCancel" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
+                <button type="button" id="btnMacroSave" class="btn btn-sm btn-primary" data-i18n="save_changes">Save Changes</button>
               </div>
             </div>
           </div>
@@ -2815,6 +2879,11 @@
             </div>
 
             <div class="modal-sheet-body">
+              <div id="b25StageTabs" class="segmented-nav" style="margin-bottom: 10px;">
+                <button type="button" class="segmented-btn active b25-stage-tab" data-stage="short" data-i18n="btn_stage_short">Short Press</button>
+                <button type="button" class="segmented-btn b25-stage-tab" data-stage="longPress" data-i18n="btn_stage_long">Long Press</button>
+                <button type="button" class="segmented-btn b25-stage-tab" data-stage="doublePress" data-i18n="btn_stage_double">Double Press</button>
+              </div>
               <div>
                 <label for="b25ActionType" data-i18n="action_type">Action Type</label>
                 <select id="b25ActionType" class="form-control">
@@ -2837,6 +2906,16 @@
                 <div id="b25WrapTargetActivity" style="display: none;">
                   <label for="b25TargetActivity" data-i18n="activity_to_start">Activity to Start</label>
                   <select id="b25TargetActivity" class="form-control"></select>
+                </div>
+              </div>
+              <div id="b25BtnTimingRow" class="row" style="margin-top: 8px; display: none;">
+                <div>
+                  <label for="b25BtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                  <input type="number" id="b25BtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+                </div>
+                <div>
+                  <label for="b25BtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                  <input type="number" id="b25BtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
                 </div>
               </div>
             </div>
@@ -3016,6 +3095,21 @@
                   <option value="1" data-i18n="opt_headless_mode">Enabled (Headless - screen/touch/gyro disabled)</option>
                 </select>
               </div>
+              <div>
+                <label for="rfCfgKeyAck" data-i18n="rf_key_ack_lbl">Key Delivery ACK & Retry</label>
+                <select id="rfCfgKeyAck" class="form-control">
+                  <option value="0" selected data-i18n="opt_disabled_default">Disabled (Default)</option>
+                  <option value="1" data-i18n="rf_key_ack_enabled_opt">Enabled (Acknowledge key press/release)</option>
+                </select>
+              </div>
+              <div>
+                <label for="rfCfgLongPressMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                <input type="number" id="rfCfgLongPressMs" class="form-control" min="200" max="2000" step="50" value="500">
+              </div>
+              <div>
+                <label for="rfCfgDoublePressMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                <input type="number" id="rfCfgDoublePressMs" class="form-control" min="150" max="800" step="20" value="280">
+              </div>
             </div>
 
             <!-- Display Category -->
@@ -3184,6 +3278,7 @@
                 <select id="remoteContextModeSelect" class="form-control" style="margin-top: 6px;">
                   <option value="activity" selected data-i18n="per_activity_scope">Per Activity</option>
                   <option value="device" data-i18n="per_device_scope">Per Device (Device Browser)</option>
+                  <option value="layer" data-i18n="per_layer_scope">Key Layer</option>
                 </select>
               </div>
               <div id="remoteActivitySelectWrap" style="flex: 1; min-width: 180px;">
@@ -3196,6 +3291,15 @@
                 <label for="remoteDeviceSelect" style="font-weight: 600; font-size: 13px;" data-i18n="device_context_lbl">Device Context:</label>
                 <select id="remoteDeviceSelect" class="form-control" style="margin-top: 6px;">
                 </select>
+              </div>
+              <div id="remoteLayerSelectWrap" style="flex: 1; min-width: 210px; display: none;">
+                <label for="remoteLayerSelect" style="font-weight: 600; font-size: 13px;" data-i18n="layer_context_lbl">Key Layer:</label>
+                <div style="display: flex; gap: 6px; align-items: center; margin-top: 6px;">
+                  <select id="remoteLayerSelect" class="form-control" style="flex: 1;"></select>
+                  <button type="button" id="btnRemoteAddLayer" class="btn btn-xs btn-secondary" data-i18n-title="layer_new_btn" title="New Layer">+</button>
+                  <button type="button" id="btnRemoteRenameLayer" class="btn btn-xs btn-ghost" data-i18n-title="layer_rename_btn" title="Rename Layer">✎</button>
+                  <button type="button" id="btnRemoteDelLayer" class="btn btn-xs btn-ghost" style="color: var(--danger);" data-i18n-title="layer_delete_btn" title="Delete Layer">✕</button>
+                </div>
               </div>
             </div>
             <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
@@ -3712,6 +3816,11 @@
           </div>
 
           <div class="modal-sheet-body">
+            <div id="remoteBtnStageTabs" class="segmented-nav" style="margin-bottom: 10px;">
+              <button type="button" class="segmented-btn active remote-stage-tab" data-stage="short" data-i18n="btn_stage_short">Short Press</button>
+              <button type="button" class="segmented-btn remote-stage-tab" data-stage="longPress" data-i18n="btn_stage_long">Long Press</button>
+              <button type="button" class="segmented-btn remote-stage-tab" data-stage="doublePress" data-i18n="btn_stage_double">Double Press</button>
+            </div>
             <div>
               <label for="remoteActionType" data-i18n="action_type">Action Type:</label>
               <select id="remoteActionType" class="form-control">
@@ -3721,6 +3830,7 @@
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
                 <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
+                <option value="layer_toggle" data-i18n="map_action_layer_toggle">Toggle Key Layer</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
             </div>
@@ -3756,6 +3866,45 @@
               <label for="remoteTargetScript" data-i18n="script_lbl">Script:</label>
               <textarea id="remoteTargetScript" class="form-control" rows="2"
                 placeholder="e.g. KEY PowerToggle" data-i18n-placeholder="ph_script_key_example"></textarea>
+            </div>
+
+            <!-- Layer Toggle Fields -->
+            <div id="remoteLayerFields" style="display: none; gap: 8px; flex-direction: column;">
+              <div>
+                <label for="remoteTargetLayer" data-i18n="layer_target_lbl">Target Layer:</label>
+                <select id="remoteTargetLayer" class="form-control"></select>
+              </div>
+              <div class="row" style="gap: 8px;">
+                <div>
+                  <label for="remoteLayerOnDevice" data-i18n="layer_on_dev_lbl">Feedback Device (On)</label>
+                  <select id="remoteLayerOnDevice" class="form-control"></select>
+                </div>
+                <div>
+                  <label for="remoteLayerOnCommand" data-i18n="layer_on_cmd_lbl">Feedback Command (On)</label>
+                  <select id="remoteLayerOnCommand" class="form-control"></select>
+                </div>
+              </div>
+              <div class="row" style="gap: 8px;">
+                <div>
+                  <label for="remoteLayerOffDevice" data-i18n="layer_off_dev_lbl">Feedback Device (Off)</label>
+                  <select id="remoteLayerOffDevice" class="form-control"></select>
+                </div>
+                <div>
+                  <label for="remoteLayerOffCommand" data-i18n="layer_off_cmd_lbl">Feedback Command (Off)</label>
+                  <select id="remoteLayerOffCommand" class="form-control"></select>
+                </div>
+              </div>
+            </div>
+
+            <div id="remoteBtnTimingRow" class="row" style="margin-top: 8px; display: none; gap: 8px;">
+              <div>
+                <label for="remoteBtnLongMs" data-i18n="long_press_ms_lbl">Long Press (ms)</label>
+                <input type="number" id="remoteBtnLongMs" class="form-control" min="200" max="2000" step="50" data-i18n-placeholder="ph_500_default">
+              </div>
+              <div>
+                <label for="remoteBtnDoubleMs" data-i18n="double_press_ms_lbl">Double Press Window (ms)</label>
+                <input type="number" id="remoteBtnDoubleMs" class="form-control" min="150" max="800" step="20" data-i18n-placeholder="ph_280_default">
+              </div>
             </div>
 
             <div id="remoteBtnConfirmWrap" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);">

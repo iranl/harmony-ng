@@ -255,6 +255,10 @@ static int touch_scale(int v, int max, int out) {
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
+    if (screen_btn_touch_up()) {
+        reset_idle_timer();
+        return;
+    }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
         reset_idle_timer();
         return;
@@ -771,6 +775,7 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        if (g_touch_is_down) screen_btn_touch_tick(now_ms);
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
@@ -1099,12 +1104,14 @@ int main(int argc, char **argv) {
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
                             home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            screen_btn_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                         }
                     } else if (g_touch_is_down && gestures_touch_active()) {
                         /* a swipe goes to the Hub while the finger moves, not when it lifts */
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
+                        screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                         if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                     }

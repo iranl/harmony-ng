@@ -142,6 +142,7 @@ typedef struct {
 
 /* Globals */
 extern volatile bool g_running;
+extern int g_slot_key_ack[MAX_PAIRED_REMOTES];
 /* Set by POST /api/rf/restart (hub_daemon, after a backup import that restored the slot table):
  * the main loop exits once no config push, update or pairing runs, and init.sh starts hub_rf
  * again, which reads the slot table, the slot state and the pipe table afresh */
@@ -326,6 +327,9 @@ void rf_slot_saw_protocol_frame(uint8_t slot);
  * missing before it in g_remote_link, and logs one line per gap. Counter 0 (a remote without the
  * counter) is not measured. It only measures: the caller dispatches the key as before. */
 void rf_key_note_event(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t state, const char *name);
+/* Same as rf_key_note_event(), returning 1 when the counter is a duplicate of the previous
+ * un-restarted frame (used to suppress duplicate execution on ACK retry) and 0 otherwise. */
+int rf_key_note_event_dedup(uint8_t slot, uint8_t counter, uint16_t key_code, uint8_t state, const char *name);
 /* The remote in the slot may have restarted (version report, unit id, link up): if its next key
  * frame fits a counter that began at 1 again better than a gap, it is taken as that */
 void rf_key_note_restart_hint(uint8_t slot);

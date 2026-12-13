@@ -987,6 +987,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           payloadData.port = port;
         }
         // a command of a combined device keeps the transport (and plugin) it was opened with
+        payloadData.commandClass = document.getElementById('editCmdClass')?.value || 'auto';
         if (modal?.dataset?.commandId) payloadData.commandId = modal.dataset.commandId;
         if (modal?.dataset?.transport) payloadData.transport = modal.dataset.transport;
         if (modal?.dataset?.plugin) payloadData.plugin = modal.dataset.plugin;
@@ -1016,6 +1017,34 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       }
       await this.refreshData();
       this.renderIrView();
+    });
+    document.getElementById('btnNewDevMacro')?.addEventListener('click', () => {
+      this.openDevMacroModal(null, null);
+    });
+    document.getElementById('btnMacroEditClose')?.addEventListener('click', () => {
+      const modal = document.getElementById('devMacroModal');
+      if (modal) modal.style.display = 'none';
+    });
+    document.getElementById('btnMacroEditCancel')?.addEventListener('click', () => {
+      const modal = document.getElementById('devMacroModal');
+      if (modal) modal.style.display = 'none';
+    });
+    document.getElementById('btnMacroAddCmdStep')?.addEventListener('click', () => {
+      this.addMacroStep('command');
+    });
+    document.getElementById('btnMacroAddDelayStep')?.addEventListener('click', () => {
+      this.addMacroStep('delay');
+    });
+    document.getElementById('btnMacroSave')?.addEventListener('click', async () => {
+      try {
+        await this.saveDevMacro(true);
+      } catch (err) {
+        const stat = document.getElementById('macroEditStatus');
+        if (stat) stat.innerHTML = `<span style="color:var(--danger)">${tfHtml('error_msg', { error: err.message })}</span>`;
+      }
+    });
+    document.getElementById('btnMacroTest')?.addEventListener('click', () => {
+      this.testDevMacro();
     });
   }
 

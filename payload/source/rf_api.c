@@ -8,6 +8,7 @@
 #include "rf_config_push.h"
 #include "atomic_file.h"
 #include "hub_log.h"
+#include "key_disambig.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -741,6 +742,14 @@ void *api_server_worker(void *arg) {
                             const char *font_str = (font_size == RF_FONT_LARGE) ? "large" : (font_size == RF_FONT_XLARGE ? "xlarge" : "normal");
                             cJSON *jnp = cJSON_GetObjectItem(root, "numpadEnabled");
                             int numpad_enabled = (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) ? 0 : 1;
+                            cJSON *jka = cJSON_GetObjectItem(root, "keyAckEnabled");
+                            if (!jka) jka = cJSON_GetObjectItem(root, "key_ack_enabled");
+                            int key_ack = (jka && (cJSON_IsTrue(jka) || (cJSON_IsNumber(jka) && jka->valueint != 0))) ? 1 : 0;
+                            if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) g_slot_key_ack[slot - 1] = key_ack;
+                            cJSON *jlpm = cJSON_GetObjectItem(root, "longPressMs");
+                            cJSON *jdpm = cJSON_GetObjectItem(root, "doublePressMs");
+                            uint32_t long_press_ms = (jlpm && cJSON_IsNumber(jlpm)) ? kd_clamp_long_ms(jlpm->valueint) : KD_DEFAULT_LONG_MS;
+                            uint32_t double_press_ms = (jdpm && cJSON_IsNumber(jdpm)) ? kd_clamp_double_ms(jdpm->valueint) : KD_DEFAULT_DOUBLE_MS;
 
                             int bright = jb ? jb->valueint : 2;
                             int timeout = jt ? rf_clamp_screen_timeout(jt->valueint) : 10;
@@ -823,6 +832,9 @@ void *api_server_worker(void *arg) {
                             cJSON_AddStringToObject(norm, "fontSize", font_str);
                             cJSON_AddNumberToObject(norm, "font_size", font_size);
                             cJSON_AddBoolToObject(norm, "numpadEnabled", numpad_enabled != 0);
+                            cJSON_AddBoolToObject(norm, "keyAckEnabled", key_ack != 0);
+                            cJSON_AddNumberToObject(norm, "longPressMs", (double)long_press_ms);
+                            cJSON_AddNumberToObject(norm, "doublePressMs", (double)double_press_ms);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);

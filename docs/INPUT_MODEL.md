@@ -1,0 +1,107 @@
+# Harmony-NG Input Model (Phase 2)
+
+This document defines the canonical lifecycle of a key press, hold, release, tap, long press, and double press from every input source to every output transport, together with command classes and device-level command macros.
+
+## 1. Key & Command Actions
+
+| Action | Origin / Meaning | Output Handling |
+|---|---|---|
+| `tap` | Discrete single actuation (synthetic press + release, e.g. UI tap, `POST /api/ir-send` default, numpad tap, short disambiguated tap) | Fires once. For IR, sends `pressMinRepeats` frames; for BT HID, sends atomic key/consumer tap (`40 ms` release); for one-shot transports, executes once. |
+| `press` | Key-down event from a physical key, touch button, or explicit `action: "press"` | Starts the output action immediately (`repeatable`) or fires once (`fire_once`). |
+| `hold` / `repeat` | Periodic heartbeat while key remains down (`300 ms` on Touch RF & `hw_hold`; `140 ms` after `350 ms` on Companion RF & BLE remotes) | For `repeatable` commands: extends IR hold (`HW_IR_HOLD_DEADLINE_MS = 600 ms`) or sends plugin `"repeat"` (`BT HID` repeats natively on host). For `fire_once` commands: **ignored (no-op)**. |
+| `release` | Key-up event | Ends active IR hold (`IR_BLOB_FINISH`), releases held BT HID key (`RELEASE` / `CONSUMER_UP` / `KEYUP`), forwards `"release"` to plugins, and emits `button` release event. Ignored for `fire_once` outputs (other than emitting `button` release for physical keys). |
+| `long_press` | Triggered when a key with a `longPress` binding is held >= `longPressMs` (default `500 ms`) | Executes the `longPress` binding. If the `longPress` target is a `repeatable` device command, subsequent `hold` frames repeat it and `release` ends it. |
+| `double_press` | Triggered when a key with a `doublePress` binding receives a second `press` within `doublePressMs` (default `280 ms`) of the first `release` | Cancels the pending short tap and executes the `doublePress` binding (`press` -> `hold` -> `release` if held on second press, or `tap`). |
+
+## 2. Disambiguation State Machine & Zero-Latency Rule
+
+To keep navigation and volume keys responsive:
+- **Zero-latency fast path**: If a resolved binding has **neither** `longPress` **nor** `doublePress`, `press` dispatches **immediately on key-down** with zero added delay.
+- **Disambiguated path**: Only keys that bind `longPress` and/or `doublePress` defer the short action until threshold/release/timeout:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> ShortActive: "press [no long & no double]"
+    ShortActive --> ShortActive: "hold -> repeat (if repeatable)"
+    ShortActive --> Idle: "release -> end hold"
+
+    Idle --> PendingPress: "press [has long or double]"
+    PendingPress --> LongActive: "elapsed >= longPressMs [has long] -> fire longPress"
+    PendingPress --> WaitSecond: "release before longPressMs [has double]"
+    PendingPress --> Idle: "release before longPressMs [no double] -> fire short tap"
+
+    LongActive --> LongActive: "hold -> repeat longPress (if repeatable)"
+    LongActive --> Idle: "release -> end longPress"
+
+    WaitSecond --> Idle: "timeout >= doublePressMs -> fire short tap"
+    WaitSecond --> DoubleActive: "2nd press before timeout -> fire doublePress"
+    DoubleActive --> DoubleActive: "hold -> repeat doublePress (if repeatable)"
+    DoubleActive --> Idle: "release -> end doublePress"
+```
+
+### Default Timings
+
+| Parameter | Default | Range | Notes |
+|---|---|---|---|
+| `HW_HOLD_BEAT_MS` | `300 ms` | fixed | Repeat heartbeat from touch remotes and `hw_hold`. |
+| Companion / BLE hold synth | `350 ms` start, `140 ms` repeat | fixed | Synthesized by `rf_keymap.c` / `bt_remote.c` while packet remains active. |
+| `longPressMs` | `500 ms` | `200..2000 ms` | Configurable per key binding or slot config. |
+| `doublePressMs` | `280 ms` | `150..800 ms` | Window after first `release` waiting for second `press`. |
+| Duplicate press debounce | `90 ms` | fixed | `hw_action.c` drops duplicate `TAP`/`PRESS` on same command within `90 ms` (skipped when disambiguated `doublePress` runs a distinct command, or applies normally to identical commands). |
+| Held key stale timeout | `2000 ms` | fixed | `rf_keymap.c` drops stale hold cache if no frame arrives within `2000 ms`. |
+| Timed hold cap (`HW_HOLD_MAX_MS`) | `10000 ms` | `0..10000 ms` | Max `hold` duration on activity steps, macros, and `hw_hold`. |
+
+## 3. Input Sources
+
+| Input Source | Press / Hold / Release | Long Press / Double Press | Notes |
+|---|---|---|---|
+| **Touch RF Remotes** (Elite, Ultimate, 950, Pro 2400) | Hard keys (`RF_MSG_BUTTON_PRESS`), On-screen buttons (`RF_MSG_DEVICE_CMD_REQUEST`), Gestures (`SwipeUp`..`Tap`) | Hub-side disambiguator (`rf_keymap.c`) | On-screen buttons send `RF_CMD_FLAG_PRESS`/`HOLD`/`RELEASE` when `RF_CAP_LONG_PRESS` is reported. |
+| **Screenless RF Remotes** (Companion, Smart Control) | HID Consumer/Keyboard reports -> Hub synthesizes `hold` & `release` | Hub-side disambiguator (`rf_keymap.c`) | Includes activity keys (`WatchTV`, `WatchMovie`, `ListenMusic`, `PowerOffActivity`). |
+| **BLE Remotes** (B25, etc.) | GATT notifications -> `bt_remote.c` synthesizes `hold` & `release` | Hub-side disambiguator (`bt_remote.c`) | Supports `longPress` & `doublePress` in `bt_remote_map.json`. |
+| **HTTP REST** (`/api/ir-send`, `/ir/send`) | `action`: `tap` (default), `press`/`down`, `hold`/`repeat`, `release`/`up`, or `hold_secs` | Direct target selection or explicit `action` | `live: true` skips inter-device/inter-key gaps. |
+| **WebSocket** (`send_command`, `ir_send`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` / `num_repeats` | Same as HTTP / `hub_cmd` | Multi-command/repeated requests use `hub_mqtt_queue_commands_ref()`. |
+| **MQTT** (`<base>/cmd`, `<base>/send_command`, `<base>/command/<dev>/<cmd>`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` (`hold` defaults to `0.5 s` if `hold_secs` omitted) | Same as `hub_cmd` | Enforces `commandClass` (`fire_once` commands never repeat). |
+| **Logitech HBUS Shim** (`holdAction`) | `press`, `hold`, `release` | N/A (legacy protocol) | Routes through `hw_device_command_send_action()`. |
+
+## 4. Command Classes (`commandClass`)
+
+Every device command has an effective command class that governs how `PRESS`, `REPEAT`, and `RELEASE` behave across all inputs:
+
+- **`repeatable`**: Holding the key repeats/sustains the command until `RELEASE`.
+- **`fire_once`**: Holding the key fires the command **once** on `PRESS` (converted to `TAP`); subsequent `REPEAT` and `RELEASE` actions are no-ops.
+- **`auto`** (default when `"commandClass"` is omitted or `"auto"`):
+  - **Defaults to `fire_once`** for:
+    - Device macros (`transport: "macro"` / `macroSteps`)
+    - `HTTP` and `TCP` network commands
+    - `BLE_ADV:` broadcasts
+    - `MQTT` device pulses
+    - `BT` `Connect` / `Disconnect` / `BT_CONNECT` / `BT_DISCONNECT`
+    - Commands whose name is a toggle/power/input action (`PowerToggle`, `PowerOn`, `PowerOff`, `Mute`, `Input*`, `Toggle*`)
+  - **Defaults to `repeatable`** for:
+    - Infrared commands (`ir`)
+    - Bluetooth HID keys (`bt`)
+    - Plugin commands (`plugin`) without a `fire_once` name heuristic
+
+Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`).
+
+## 5. Output Transport Matrix
+
+| Output Transport | `TAP` | `PRESS` (`repeatable`) | `REPEAT` (`repeatable`) | `RELEASE` (`repeatable`) | `PRESS`/`REPEAT`/`RELEASE` (`fire_once`) |
+|---|---|---|---|---|---|
+| **Infrared (`ir`)** | `pressMinRepeats` frames | Start `ir_hold_thread` (`START` + `min_parts`) | Extend deadline (`+600 ms`) | Stop loop + `IR_BLOB_FINISH` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
+| **Bluetooth HID (`bt`)** | `KEY`/`KBD`/`CONSUMER`/`PS3` (`40 ms` auto-release) | `*_DOWN` (host repeats natively up to `10 s`) | No-op (host repeats) | `RELEASE`/`CONSUMER_UP`/`KEYUP` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
+| **Plugins (`plugin`)** | `"action": "tap"` datagram | `"action": "press"` datagram | `"action": "repeat"` datagram | `"action": "release"` datagram | `"action": "tap"` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
+| **HTTP / TCP (`http`, `tcp`)** | Single async request | Single async request | No-op | No-op | Same (always one-shot) |
+| **BLE Adv (`BLE_ADV:`)** | Single `adv <hex>` | Single `adv <hex>` | No-op | No-op | Same (always one-shot) |
+| **MQTT Device (`mqtt`)** | Pulse `"1"` then `"0"` | Pulse `"1"` then `"0"` | No-op | No-op | Same (always one-shot) |
+| **Device Macro (`macro`)** | Run `macroSteps` asynchronously | Run `macroSteps` asynchronously | No-op | No-op (unless explicitly cancellable) | Same (`fire_once` by default) |
+
+## 6. Device Command Macros (`macroSteps`)
+
+A device command with `"transport": "macro"` and `"macroSteps": [...]` combines existing commands of **that same device** (including commands across different transports of a `Combined` device such as IR + BT + HTTP + TCP + Plugin + MQTT) with waits and hold durations:
+- **Step types**:
+  - `{"type": "command", "commandId": "<id>", "command": "<name>", "transport": "<tr?>", "plugin": "<pid?>", "hold": <0..10000 ms>}`
+  - `{"type": "delay", "delay": <0..120000 ms>}`
+- **Execution**: Non-blocking (`hw_macro.c`), ticked by `hub_daemon` alongside `orchestrator.c`, using `hw_hold` for `hold > 0`.
+- **Guards**: Maximum `32` steps per macro; macro-in-macro recursion is forbidden at sanitization and runtime.

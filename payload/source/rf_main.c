@@ -160,9 +160,16 @@ void handle_rf_frame(const rf_frame_t *f) {
 
             RF_LOG(LOG_LEVEL_DEV, "[*] BUTTON_PRESS: slot=%d code=0x%04X state=%s name=%s dev=%s\n",
                    slot, key_code, action, name, dev_id[0] ? dev_id : "none");
-            /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF) */
-            rf_key_note_event(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name);
-            enqueue_remote_button(slot, name, action, dev_id);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, slot, f->seq, 0x00);
+                rf_send_frame(&ack);
+            }
+            /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF);
+             * suppress duplicate execution when the remote retries an unacknowledged key frame. */
+            if (!rf_key_note_event_dedup(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name)) {
+                enqueue_remote_button(slot, name, action, dev_id);
+            }
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
 
             static uint32_t s_last_sync_ms = 0;
@@ -244,7 +251,13 @@ void handle_rf_frame(const rf_frame_t *f) {
                 char tr_str[16] = {0};
                 char plug_str[64] = {0};
                 bool is_fav = (f->flags & 0x01) && (f->payload[23] & RF_CMD_FLAG_FAVORITE);
-                if (is_fav ? rf_keymap_favorite_button_action(slot, act_or_dev, btn_idx)
+                uint8_t cflags = (f->flags & 0x01) ? f->payload[23] : 0;
+                if ((f->flags & 0x01) && (cflags & (RF_CMD_FLAG_PRESS | RF_CMD_FLAG_HOLD | RF_CMD_FLAG_RELEASE))) {
+                    const char *sact = (cflags & RF_CMD_FLAG_PRESS) ? "press"
+                                     : (cflags & RF_CMD_FLAG_HOLD) ? "hold" : "release";
+                    enqueue_remote_screen_button(slot, act_or_dev, btn_idx, is_fav ? 1 : 0, sact);
+                    handled = true;
+                } else if (is_fav ? rf_keymap_favorite_button_action(slot, act_or_dev, btn_idx)
                            : rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
                     handled = true;
                 } else if (is_fav ? get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str))

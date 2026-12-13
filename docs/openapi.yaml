@@ -1438,8 +1438,23 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
-                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
+                commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                macroSteps:
+                  type: array
+                  maxItems: 32
+                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros)"
+                  items:
+                    type: object
+                    properties:
+                      type: {type: string, enum: [command, delay]}
+                      command: {type: string}
+                      commandId: {type: string}
+                      transport: {type: string}
+                      plugin: {type: string}
+                      delay: {type: integer, minimum: 0, maximum: 120000}
+                      hold: {type: integer, minimum: 0, maximum: 10000}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1523,7 +1538,8 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
-                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -3656,6 +3672,9 @@ paths:
                 powerDebug: false
                 language: en
                 language_id: 0
+                keyAckEnabled: false
+                longPressMs: 500
+                doublePressMs: 280
     post:
       tags:
         - RF & Remote

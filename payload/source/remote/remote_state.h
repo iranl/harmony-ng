@@ -172,6 +172,8 @@ typedef struct {
     uint8_t width;        /* RF_BTN_WIDTH_FULL / _HALF / _THIRD */
     uint8_t icon_only;    /* 1 = hide text label */
     uint8_t confirm;      /* 1 = require second tap/press to execute */
+    uint8_t has_long;     /* 1 = button has a longPress binding */
+    uint8_t has_double;   /* 1 = button has a doublePress binding */
     char icon_key[24];    /* optional icon key / function id / semantic name */
     uint16_t icon_id;     /* RF_MSG_BUTTON_ICON: a stock icon id, or a custom one (0x8000 set); 0 = none */
 } rf_button_t;
@@ -332,6 +334,7 @@ extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user'
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
 extern bool g_numpad_enabled;        /* global RF remote number pad enable */
+extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
 extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
 extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
