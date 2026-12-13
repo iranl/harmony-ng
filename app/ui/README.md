@@ -36,6 +36,9 @@ Playwright needs its Chromium once on a development machine:
 npx playwright install chromium
 ```
 
+To run on an installed Google Chrome instead, as the CI does on the GitHub runner image (no
+browser download), set `E2E_BROWSER_CHANNEL=chrome`.
+
 The end-to-end test starts `vite preview` on port 4173 itself, so run `npm run build` before
 `npm run test:e2e`.
 
