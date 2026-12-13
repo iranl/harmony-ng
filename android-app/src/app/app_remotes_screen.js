@@ -818,7 +818,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const name = (window.prompt(t('layer_name_prompt'), '') || '').trim();
     if (!name) return;
     if (!this.isValidLayerName(name)) {
-      return showToast('Layer name must be 1-23 chars (letters, digits, _, -) and not digits only', 'warning');
+      return showToast(t('layer_name_invalid'), 'warning');
     }
     if (!this.remoteMapData.layers) this.remoteMapData.layers = {};
     if (!this.remoteMapData.layers[name]) this.remoteMapData.layers[name] = {};
@@ -834,7 +834,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const nextName = (window.prompt(t('layer_rename_prompt'), oldName) || '').trim();
     if (!nextName || nextName === oldName) return;
     if (!this.isValidLayerName(nextName)) {
-      return showToast('Layer name must be 1-23 chars (letters, digits, _, -) and not digits only', 'warning');
+      return showToast(t('layer_name_invalid'), 'warning');
     }
     if (this.remoteMapData.layers[nextName]) return showToast(t('layer_exists_err'), 'warning');
     this.remoteMapData.layers[nextName] = this.remoteMapData.layers[oldName];

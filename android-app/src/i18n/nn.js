@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Slett lag",
     "layer_delete_confirm": "Slette tastelaget «{name}»?",
     "layer_exists_err": "Eit lag med det namnet finst alt.",
+    "layer_name_invalid": "Lagnamnet må vere 1–23 teikn (bokstavar, siffer, _, -) og ikkje berre siffer.",
     "layer_name_prompt": "Nytt namn på tastelag:",
     "layer_new_btn": "Nytt lag",
     "layer_none_selected": "Ingen lag oppretta",

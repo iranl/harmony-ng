@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Laag verwijderen",
     "layer_delete_confirm": "Toetsenlaag \"{name}\" verwijderen?",
     "layer_exists_err": "Er bestaat al een laag met die naam.",
+    "layer_name_invalid": "Laagnaam moet 1-23 tekens zijn (letters, cijfers, _, -) en niet alleen cijfers.",
     "layer_name_prompt": "Naam van nieuwe toetsenlaag:",
     "layer_new_btn": "Nieuwe laag",
     "layer_none_selected": "Geen laag gemaakt",

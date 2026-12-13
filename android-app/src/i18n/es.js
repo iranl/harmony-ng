@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Eliminar capa",
     "layer_delete_confirm": "¿Eliminar capa de teclas \"{name}\"?",
     "layer_exists_err": "Ya existe una capa con ese nombre.",
+    "layer_name_invalid": "El nombre de la capa debe tener entre 1 y 23 caracteres (letras, dígitos, _, -) y no ser solo dígitos.",
     "layer_name_prompt": "Nombre de la nueva capa de teclas:",
     "layer_new_btn": "Nueva capa",
     "layer_none_selected": "Ninguna capa creada",

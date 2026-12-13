@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Delete Layer",
     "layer_delete_confirm": "Delete key layer \"{name}\"?",
     "layer_exists_err": "A layer with that name already exists.",
+    "layer_name_invalid": "Layer name must be 1-23 chars (letters, digits, _, -) and not digits only.",
     "layer_name_prompt": "New key layer name:",
     "layer_new_btn": "New Layer",
     "layer_none_selected": "No layer created",

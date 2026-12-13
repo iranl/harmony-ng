@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Supprimer la couche",
     "layer_delete_confirm": "Supprimer la couche de touches « {name} » ?",
     "layer_exists_err": "Une couche portant ce nom existe déjà.",
+    "layer_name_invalid": "Le nom de la couche doit comporter 1 à 23 caractères (lettres, chiffres, _, -) et ne pas être uniquement numérique.",
     "layer_name_prompt": "Nom de la nouvelle couche :",
     "layer_new_btn": "Nouvelle couche",
     "layer_none_selected": "Aucune couche créée",

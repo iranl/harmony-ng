@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Ebene löschen",
     "layer_delete_confirm": "Tastenebene \"{name}\" löschen?",
     "layer_exists_err": "Eine Ebene mit diesem Namen existiert bereits.",
+    "layer_name_invalid": "Ebenenname muss 1–23 Zeichen (Buchstaben, Ziffern, _, -) lang sein und darf nicht nur aus Ziffern bestehen.",
     "layer_name_prompt": "Name der neuen Tastenebene:",
     "layer_new_btn": "Neue Ebene",
     "layer_none_selected": "Keine Ebene erstellt",

@@ -2348,6 +2348,7 @@ export default {
     "layer_delete_btn": "Elimina livello",
     "layer_delete_confirm": "Eliminare il livello tasti \"{name}\"?",
     "layer_exists_err": "Esiste già un livello con questo nome.",
+    "layer_name_invalid": "Il nome del livello deve avere 1-23 caratteri (lettere, cifre, _, -) e non solo cifre.",
     "layer_name_prompt": "Nome nuovo livello tasti:",
     "layer_new_btn": "Nuovo livello",
     "layer_none_selected": "Nessun livello creato",
