@@ -179,6 +179,14 @@ describe('inputs', () => {
   });
 });
 
+describe('a device the Hub lists without a type', () => {
+  it('still names the input it is plugged into', () => {
+    const box = { id: '9', name: 'Game box', commands: ['Home'] } as unknown as Device;
+
+    expect(proposedInput(receiver, [box])).toBe('InputGame');
+  });
+});
+
 describe('powerRole', () => {
   it('says how the Hub powers the device', () => {
     expect(powerRole(receiver)).toBe('always_on');

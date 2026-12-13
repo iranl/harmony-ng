@@ -157,7 +157,7 @@ export function withDeviceInput(
 /** Letters and digits only, lower case: `InputBlu-ray` and `Blu Ray` both give `bluray`. */
 const word = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-const isDisplay = (device: Device): boolean => /television|^tv$/.test(word(device.type));
+const isDisplay = (device: Device): boolean => /television|^tv$/.test(word(device.type ?? ''));
 
 /** What a source device can be called in an input's name: its name, words, model and type. */
 function sourceWords(device: Device): string[] {
@@ -166,7 +166,7 @@ function sourceWords(device: Device): string[] {
     .map(word)
     .filter((text) => text.length >= 2);
   // The stock type names of a few sources, as their inputs are named on receivers and TVs.
-  const type = word(device.type);
+  const type = word(device.type ?? '');
   if (type === 'bt' || type === 'bluetooth') words.push('bluetooth');
   if (isDisplay(device)) words.push('tv', 'tvaudio');
   if (type.includes('game')) words.push('game');
