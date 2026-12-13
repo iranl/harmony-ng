@@ -46,10 +46,10 @@ export class HarmonyClientCore {
       this.authHeader = null;
     }
 
-    const wsTargetChanged = prevWsUrl !== this.wsUrl || prevToken !== this.token;
-    if (!this.wsUrl) {
-      this.disconnectWebSocket();
-    } else if (wsTargetChanged || !this.ws || this.ws.readyState >= 2) {
+    const hubChanged = prevWsUrl !== this.wsUrl;
+    const wsTargetChanged = hubChanged || prevToken !== this.token;
+    if (hubChanged || !this.wsUrl) this.disconnectWebSocket(hubChanged);
+    if (this.wsUrl && (wsTargetChanged || !this.ws || this.ws.readyState >= 2)) {
       this.connectWebSocket(true);
     }
   }
@@ -79,11 +79,7 @@ export class HarmonyClientCore {
           if (data && data.msgId && this.wsPendingReqs.has(data.msgId)) {
             const pending = this.wsPendingReqs.get(data.msgId);
             this.wsPendingReqs.delete(data.msgId);
-            if (typeof pending === 'function') {
-              pending(data);
-            } else if (pending && typeof pending.resolve === 'function') {
-              pending.resolve(data);
-            }
+            pending.resolve(data);
           }
           if (data && this.onWsMessage) {
             this.onWsMessage(data);
@@ -112,7 +108,10 @@ export class HarmonyClientCore {
     }, 3000);
   }
 
-  disconnectWebSocket() {
+  /* hubChanged: the client now talks to another Hub. The requests still waiting are refused with
+     err.hubChanged, and their callers must not send them again over HTTP: that would reach the
+     new Hub. */
+  disconnectWebSocket(hubChanged = false) {
     if (this.wsReconnectTimer) {
       clearTimeout(this.wsReconnectTimer);
       this.wsReconnectTimer = null;
@@ -129,16 +128,12 @@ export class HarmonyClientCore {
       }
       this.ws = null;
     }
-    if (this.wsPendingReqs && this.wsPendingReqs.size > 0) {
-      for (const pending of this.wsPendingReqs.values()) {
-        if (typeof pending === 'function') {
-          pending({ ok: false, error: 'WS disconnected' });
-        } else if (pending && typeof pending.reject === 'function') {
-          pending.reject(new Error('WS disconnected'));
-        }
-      }
-      this.wsPendingReqs.clear();
+    for (const pending of this.wsPendingReqs.values()) {
+      const err = new Error(hubChanged ? 'Hub changed before the answer' : 'WS disconnected');
+      err.hubChanged = hubChanged;
+      pending.reject(err);
     }
+    this.wsPendingReqs.clear();
   }
 
   getHeaders(extra = {}) {

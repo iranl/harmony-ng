@@ -3,6 +3,9 @@
 import assert from 'node:assert/strict';
 import { HarmonyClientCore as AndroidClientCore } from '../android-app/src/api/api_core.js';
 import { HarmonyClientCore as FrontendClientCore } from '../frontend/src/api/client.js';
+import { HarmonyClientActivitiesDevices } from '../android-app/src/api/api_activities_devices.js';
+import { createActivitiesApi } from '../frontend/src/api/activities.js';
+import { createDevicesApi } from '../frontend/src/api/devices.js';
 
 let failures = 0;
 async function check(name, fn) {
@@ -96,8 +99,8 @@ for (const [label, ClientCore] of [
       client.updateHub({ host: '10.0.0.2', port: 8089 });
       assert.equal(client.wsPendingReqs.size, 0, 'pending requests must be cleared');
 
-      await assert.rejects(pendingCmd, /WS disconnected/);
-      await assert.rejects(pendingPing, /WS disconnected/);
+      await assert.rejects(pendingCmd, /Hub changed/);
+      await assert.rejects(pendingPing, /Hub changed/);
 
       client.disconnectWebSocket();
     } finally {
@@ -128,6 +131,52 @@ for (const [label, ClientCore] of [
       fake.restore();
     }
   });
+}
+
+// The commands try HTTP when the WebSocket fails: not after a hub switch, where HTTP is the new hub
+const frontendApi = (hub) => {
+  const client = new FrontendClientCore(hub);
+  return Object.assign(client, createActivitiesApi(client), createDevicesApi(client));
+};
+for (const [label, makeClient] of [
+  ['android-app', (hub) => new HarmonyClientActivitiesDevices(hub)],
+  ['frontend', frontendApi],
+]) {
+  for (const [name, send] of [
+    ['startActivity', (c) => c.startActivity('1')],
+    ['stopActivity', (c) => c.stopActivity()],
+    ['cancelActivity', (c) => c.cancelActivity()],
+    ['sendCommand', (c) => c.sendCommand('7', 'PowerOff')],
+  ]) {
+    await check(`${label}: ${name} waiting at a hub switch is not sent to the new hub`, async () => {
+      const fake = installFakeWebSocket();
+      const prevFetch = globalThis.fetch;
+      const http = [];
+      globalThis.fetch = async (url) => {
+        http.push(String(url));
+        return new Response('{"ok":true}', { status: 200 });
+      };
+      try {
+        const client = makeClient({ host: '10.0.0.1', port: 8089, token: 'tokA' });
+        let pending = send(client);
+        client.updateHub({ host: '10.0.0.2', port: 8089, token: 'tokB' });
+        await assert.rejects(pending, (err) => err.hubChanged === true);
+        assert.deepEqual(http, [], 'no HTTP request to the new hub');
+
+        // the same hub with a new token: the HTTP fallback stays
+        pending = send(client);
+        client.updateHub({ host: '10.0.0.2', port: 8089, token: 'tokC' });
+        client.ws.readyState = WebSocket.CONNECTING; // as a real new socket
+        await pending;
+        assert.equal(http.length, 1);
+        assert.match(http[0], /^http:\/\/10\.0\.0\.2:8089\//);
+        client.disconnectWebSocket();
+      } finally {
+        globalThis.fetch = prevFetch;
+        fake.restore();
+      }
+    });
+  }
 }
 
 if (failures > 0) {
