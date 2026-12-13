@@ -42,7 +42,8 @@
     | 'activity_stop'
     | 'help'
     | 'sleep_timer'
-    | 'layer_toggle';
+    | 'layer_toggle'
+    | 'script';
 
   const HARD_KEYS = [
     'PowerOffActivity',
@@ -318,9 +319,17 @@
     }
   }
 
+  function isValidLayerName(name: string): boolean {
+    return /^[a-zA-Z0-9_-]{1,23}$/.test(name) && !/^\d+$/.test(name);
+  }
+
   function createLayer(): void {
     const name = newLayerName.trim();
     if (!name) return;
+    if (!isValidLayerName(name)) {
+      errorMsg = 'Layer name must be 1-23 chars (letters, digits, _, -) and not digits only.';
+      return;
+    }
     const layers = { ...(remoteMap.layers ?? {}) };
     if (!layers[name]) layers[name] = {};
     remoteMap = { ...remoteMap, layers };
@@ -357,6 +366,8 @@
       formAction = 'sleep_timer';
     } else if (target.action === 'layer_toggle' || target.type === 'layer_toggle') {
       formAction = 'layer_toggle';
+    } else if (target.action === 'script' || target.type === 'script') {
+      formAction = 'script';
     } else {
       formAction = 'command';
     }
@@ -424,6 +435,9 @@
           ? { off: { deviceId: formLayerOffDev, command: formLayerOffCmd } }
           : {}),
       };
+    } else if (formAction === 'script') {
+      const existing = stageTarget(draft, stage);
+      if (existing) built = { ...existing };
     }
 
     const next: RemoteKeyBinding = { ...draft };
@@ -814,6 +828,9 @@
               <option value="layer_toggle">{t('remotes.action_layer_toggle')}</option>
             {/if}
           {/if}
+          {#if formAction === 'script'}
+            <option value="script">Script</option>
+          {/if}
         </select>
       </label>
 
@@ -874,7 +891,14 @@
 
         <label class="field-label">
           <span>{t('remotes.layer_on_cmd')}</span>
-          <select class="select-input" bind:value={formLayerOnDev}>
+          <select
+            class="select-input"
+            bind:value={formLayerOnDev}
+            onchange={() => {
+              const dev = devices.find((d) => String(d.id) === String(formLayerOnDev)) ?? null;
+              formLayerOnCmd = cmdListOf(dev)[0]?.name ?? '';
+            }}
+          >
             <option value="">{t('remotes.action_none')}</option>
             {#each devices as dev (dev.id)}
               <option value={String(dev.id)}>{dev.name}</option>
@@ -891,7 +915,14 @@
 
         <label class="field-label">
           <span>{t('remotes.layer_off_cmd')}</span>
-          <select class="select-input" bind:value={formLayerOffDev}>
+          <select
+            class="select-input"
+            bind:value={formLayerOffDev}
+            onchange={() => {
+              const dev = devices.find((d) => String(d.id) === String(formLayerOffDev)) ?? null;
+              formLayerOffCmd = cmdListOf(dev)[0]?.name ?? '';
+            }}
+          >
             <option value="">{t('remotes.action_none')}</option>
             {#each devices as dev (dev.id)}
               <option value={String(dev.id)}>{dev.name}</option>

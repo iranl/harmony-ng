@@ -453,6 +453,7 @@ int main(int argc, char **argv) {
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
     plugin_mgr_shutdown();
     plugin_ipc_shutdown();
+    hw_macro_cancel_all();
     orch_cancel();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();

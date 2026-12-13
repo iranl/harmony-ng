@@ -1254,6 +1254,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int is_ble_adv = (strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
 
     if (is_macro_cmd) {
+        if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+            pthread_mutex_unlock(&s_hw_cmd_lock);
+            return 0;
+        }
         clock_gettime(CLOCK_MONOTONIC, &ts);
         s_last_cmd_time_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
         strncpy(s_last_device_id, target_id_str[0] ? target_id_str : target, sizeof(s_last_device_id) - 1);

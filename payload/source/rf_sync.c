@@ -138,6 +138,12 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
         cJSON_AddBoolToObject(root, "numpadEnabled", (p[23] & RF_SET_NUMPAD_DISABLED) == 0);
     }
 
+    int has_key_ack = (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
+                       (g_remote_versions[slot - 1].caps & RF_CAP_KEY_ACK));
+    if (has_key_ack) {
+        cJSON_AddBoolToObject(root, "keyAckEnabled", (p[23] & RF_SET_KEY_ACK_ENABLED) != 0);
+    }
+
     /* The remote answers every settings push with this backup, which has no no-screen byte and
      * no power debug value: keep what the settings API stored for them. Replacing the file with
      * the frame's view lost both, and the next config push turned no-screen mode and power
@@ -151,10 +157,12 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
         cJSON *old = cJSON_Parse(old_txt);
         static const char *const keep[] = { "noScreen", "no_screen", "powerDebug", "power_debug",
                                             "debugLogging", "debug_logging", "fontSize", "font_size",
-                                            "numpadEnabled", NULL };
+                                            "numpadEnabled", "keyAckEnabled",
+                                            "longPressMs", "doublePressMs", NULL };
         for (int k = 0; old && keep[k]; k++) {
             if (k >= 2 && k <= 5 && (p[18] == 1 || p[18] == 2)) continue; /* the frame carried power debug */
-            if (k >= 6 && has_ui_opts) continue; /* the frame carried fontSize + numpadEnabled */
+            if (k >= 6 && k <= 8 && has_ui_opts) continue; /* the frame carried fontSize + numpadEnabled */
+            if (k == 9 && has_key_ack) continue; /* the frame carried keyAckEnabled */
             cJSON *ov = cJSON_GetObjectItem(old, keep[k]);
             if (ov) cJSON_AddItemToObject(root, keep[k], cJSON_Duplicate(ov, 1));
         }
@@ -163,6 +171,7 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     if (!cJSON_GetObjectItem(root, "powerDebug")) cJSON_AddBoolToObject(root, "powerDebug", 0);
     if (!cJSON_GetObjectItem(root, "fontSize")) cJSON_AddStringToObject(root, "fontSize", "normal");
     if (!cJSON_GetObjectItem(root, "numpadEnabled")) cJSON_AddBoolToObject(root, "numpadEnabled", 1);
+    if (!cJSON_GetObjectItem(root, "keyAckEnabled")) cJSON_AddBoolToObject(root, "keyAckEnabled", 0);
 
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

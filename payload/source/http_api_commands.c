@@ -434,7 +434,12 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     cmd_resolve_plugin(dev_item, p, cmd_match, raw_data, target_pid, sizeof(target_pid));
                                 }
 
-                                int is_seq_macro = device_command_is_macro(p) || (cmd_match && device_command_is_macro(cmd_match) && cmd_tr == DEV_TR_MACRO);
+                                const cJSON *j_req_tr = cJSON_GetObjectItemCaseSensitive(p, "transport");
+                                int req_has_other_tr = j_req_tr && cJSON_IsString(j_req_tr) && j_req_tr->valuestring[0] &&
+                                                       strcasecmp(j_req_tr->valuestring, "macro") != 0;
+                                int keep_existing_macro = cmd_match && device_command_is_macro(cmd_match) &&
+                                                          (combined_dev ? (cmd_tr == DEV_TR_MACRO) : (!raw_data[0] && !req_has_other_tr));
+                                int is_seq_macro = device_command_is_macro(p) || keep_existing_macro;
                                 cJSON *clean_macro_steps = NULL;
                                 if (is_seq_macro) {
                                     const cJSON *j_ms = cJSON_GetObjectItemCaseSensitive(p, "macroSteps");
@@ -470,9 +475,15 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         clean_macro_steps = NULL;
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "repeats");
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "port");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "isMacro");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "plugin");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "irKeyCode");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "irWhen");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "range");
                                         cmd_set_transport(cmd_match, DEV_TR_MACRO);
                                         cmd_set_command_class(cmd_match, p);
                                     } else {
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "macroSteps");
                                         if (raw_data[0]) {
                                             cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");
                                             cJSON_AddStringToObject(cmd_match, "keyCode", raw_data);

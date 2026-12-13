@@ -810,9 +810,16 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
   }
 
+  isValidLayerName(name) {
+    return /^[a-zA-Z0-9_-]{1,23}$/.test(name) && !/^\d+$/.test(name);
+  }
+
   createRemoteLayer() {
     const name = (window.prompt(t('layer_name_prompt'), '') || '').trim();
     if (!name) return;
+    if (!this.isValidLayerName(name)) {
+      return showToast('Layer name must be 1-23 chars (letters, digits, _, -) and not digits only', 'warning');
+    }
     if (!this.remoteMapData.layers) this.remoteMapData.layers = {};
     if (!this.remoteMapData.layers[name]) this.remoteMapData.layers[name] = {};
     this.remoteSelectedLayer = name;
@@ -826,6 +833,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (!oldName || !this.remoteMapData?.layers?.[oldName]) return;
     const nextName = (window.prompt(t('layer_rename_prompt'), oldName) || '').trim();
     if (!nextName || nextName === oldName) return;
+    if (!this.isValidLayerName(nextName)) {
+      return showToast('Layer name must be 1-23 chars (letters, digits, _, -) and not digits only', 'warning');
+    }
     if (this.remoteMapData.layers[nextName]) return showToast(t('layer_exists_err'), 'warning');
     this.remoteMapData.layers[nextName] = this.remoteMapData.layers[oldName];
     delete this.remoteMapData.layers[oldName];

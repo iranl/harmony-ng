@@ -152,7 +152,9 @@ static inline int kd_on_event(kd_table_t *tbl, uint8_t slot, const char *key, kd
         if (e && e->state == KD_STATE_WAIT_SECOND) {
             if (now_ms >= e->release_ts_ms && (now_ms - e->release_ts_ms) <= e->double_ms) {
                 e->state = KD_STATE_DOUBLE_ACTIVE;
+                e->down_ts_ms = now_ms;
                 e->last_frame_ts_ms = now_ms;
+                if (ctx && ctx[0]) snprintf(e->ctx, sizeof(e->ctx), "%s", ctx);
                 kd_push_emit(out, &n_out, max_out, e, KD_STAGE_DOUBLE, KD_OUT_PRESS, now_ms);
                 return n_out;
             }
@@ -168,7 +170,12 @@ static inline int kd_on_event(kd_table_t *tbl, uint8_t slot, const char *key, kd
             e = NULL;
         }
 
-        if (!e) e = kd_alloc_entry(tbl);
+        if (!e) {
+            e = kd_alloc_entry(tbl);
+            if (e->in_use && e->state == KD_STATE_WAIT_SECOND) {
+                kd_push_emit(out, &n_out, max_out, e, KD_STAGE_SHORT, KD_OUT_TAP, now_ms);
+            }
+        }
         memset(e, 0, sizeof(*e));
         e->in_use = 1;
         e->slot = slot;
@@ -194,7 +201,12 @@ static inline int kd_on_event(kd_table_t *tbl, uint8_t slot, const char *key, kd
         if (!e || e->state == KD_STATE_IDLE || e->state == KD_STATE_WAIT_SECOND) {
             if (!has_long && !has_double) {
                 /* Orphan hold (missed press): treat as press on fast-path keys */
-                if (!e) e = kd_alloc_entry(tbl);
+                if (!e) {
+                    e = kd_alloc_entry(tbl);
+                    if (e->in_use && e->state == KD_STATE_WAIT_SECOND) {
+                        kd_push_emit(out, &n_out, max_out, e, KD_STAGE_SHORT, KD_OUT_TAP, now_ms);
+                    }
+                }
                 memset(e, 0, sizeof(*e));
                 e->in_use = 1;
                 e->slot = slot;
@@ -258,10 +270,21 @@ static inline int kd_tick(kd_table_t *tbl, uint64_t now_ms, kd_emit_t *out, int 
                 e->state = KD_STATE_LONG_ACTIVE;
                 e->last_frame_ts_ms = now_ms;
                 kd_push_emit(out, &n_out, max_out, e, KD_STAGE_LONG, KD_OUT_PRESS, now_ms);
+            } else if (now_ms >= e->last_frame_ts_ms && (now_ms - e->last_frame_ts_ms) >= KD_STALE_MS) {
+                kd_push_emit(out, &n_out, max_out, e, KD_STAGE_SHORT, KD_OUT_TAP, now_ms);
+                e->in_use = 0;
+                e->state = KD_STATE_IDLE;
             }
         } else if (e->state == KD_STATE_WAIT_SECOND) {
             if (now_ms >= e->release_ts_ms && (now_ms - e->release_ts_ms) >= e->double_ms) {
                 kd_push_emit(out, &n_out, max_out, e, KD_STAGE_SHORT, KD_OUT_TAP, now_ms);
+                e->in_use = 0;
+                e->state = KD_STATE_IDLE;
+            }
+        } else if (e->state == KD_STATE_SHORT_ACTIVE || e->state == KD_STATE_LONG_ACTIVE ||
+                   e->state == KD_STATE_DOUBLE_ACTIVE) {
+            if (now_ms >= e->last_frame_ts_ms && (now_ms - e->last_frame_ts_ms) >= KD_STALE_MS) {
+                kd_push_emit(out, &n_out, max_out, e, kd_stage_for_active(e->state), KD_OUT_RELEASE, now_ms);
                 e->in_use = 0;
                 e->state = KD_STATE_IDLE;
             }

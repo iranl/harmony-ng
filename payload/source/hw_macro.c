@@ -64,9 +64,11 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
         macro_step_t *st = &next.steps[next.step_count];
         const char *tstr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "type"));
         const cJSON *jd = cJSON_GetObjectItemCaseSensitive(s, "delay");
-        int dval = cJSON_IsNumber(jd) ? (int)jd->valuedouble : 0;
-        if (dval < 0) dval = 0;
-        if (dval > STEP_DELAY_MAX_MS) dval = STEP_DELAY_MAX_MS;
+        int dval = 0;
+        if (cJSON_IsNumber(jd)) {
+            if (jd->valuedouble >= (double)STEP_DELAY_MAX_MS) dval = STEP_DELAY_MAX_MS;
+            else if (jd->valuedouble > 0.0) dval = (int)jd->valuedouble;
+        }
 
         if ((tstr && strcasecmp(tstr, "delay") == 0) ||
             (!cJSON_GetObjectItemCaseSensitive(s, "commandId") &&
@@ -83,7 +85,11 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
         copy_str_field(s, "plugin", st->plugin, sizeof(st->plugin));
         if (strcasecmp(st->transport, "macro") == 0) continue; /* never recurse */
         const cJSON *jh = cJSON_GetObjectItemCaseSensitive(s, "hold");
-        int hval = cJSON_IsNumber(jh) ? (int)jh->valuedouble : 0;
+        int hval = 0;
+        if (cJSON_IsNumber(jh)) {
+            if (jh->valuedouble >= (double)HW_HOLD_MAX_MS) hval = HW_HOLD_MAX_MS;
+            else if (jh->valuedouble > 0.0) hval = (int)jh->valuedouble;
+        }
         st->hold_ms = hw_hold_clamp_ms(hval);
         next.step_count++;
     }
@@ -221,13 +227,14 @@ void hw_macro_tick(void) {
     }
 }
 
-void hw_macro_cancel_all(void) {
+static void hw_macro_cancel_matching(const char *device_id) {
     hw_hold_t holds[HW_MACRO_MAX_ACTIVE];
     int nh = 0;
 
     pthread_mutex_lock(&s_macro_lock);
     for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
-        if (s_slots[i].active) {
+        if (s_slots[i].active &&
+            (!device_id || strcmp(s_slots[i].device_id, device_id) == 0)) {
             if (s_slots[i].hold.active) holds[nh++] = s_slots[i].hold;
             s_slots[i].active = 0;
             s_slots[i].hold.active = 0;
@@ -238,6 +245,15 @@ void hw_macro_cancel_all(void) {
     for (int i = 0; i < nh; i++) {
         hw_hold_release(&holds[i]);
     }
+}
+
+void hw_macro_cancel_all(void) {
+    hw_macro_cancel_matching(NULL);
+}
+
+void hw_macro_cancel_device(const char *device_id) {
+    if (!device_id || !device_id[0]) return;
+    hw_macro_cancel_matching(device_id);
 }
 
 int hw_macro_active_count(void) {

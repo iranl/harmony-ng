@@ -954,6 +954,47 @@ static int binding_has_explicit_short(const cJSON *b) {
     return 0;
 }
 
+static void apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char *act_id,
+                                        unsigned long switches, int is_press, int layer_on,
+                                        char *dev_id_buf, size_t dev_len,
+                                        char *cmd_buf, size_t cmd_len) {
+    int running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
+    if (!is_press || !layer_slot_ok(slot) || !running) return;
+
+    cJSON *j_layer = cJSON_GetObjectItemCaseSensitive(btn_cfg, "layer");
+    const char *target_layer = (j_layer && cJSON_IsString(j_layer)) ? j_layer->valuestring : "";
+    if (!layer_name_ok(target_layer)) target_layer = "";
+
+    int this_on = target_layer[0] ? (layer_on && strcmp(s_layer_name[slot], target_layer) == 0) : layer_on;
+    if (!this_on && switch_under_way()) return;
+
+    if (!this_on && target_layer[0]) {
+        cJSON *map = get_remote_map_unlocked(slot);
+        cJSON *layers = map ? cJSON_GetObjectItemCaseSensitive(map, "layers") : NULL;
+        cJSON *lobj = (layers && cJSON_IsObject(layers)) ? cJSON_GetObjectItemCaseSensitive(layers, target_layer) : NULL;
+        if (!lobj || !cJSON_IsObject(lobj)) return;
+    }
+
+    cJSON *send = cJSON_GetObjectItemCaseSensitive(btn_cfg, this_on ? "off" : "on");
+    cJSON *j_sdev = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "deviceId") : NULL;
+    cJSON *j_scmd = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "command") : NULL;
+    if (j_sdev && cJSON_IsString(j_sdev)) snprintf(dev_id_buf, dev_len, "%s", j_sdev->valuestring);
+    if (j_scmd && cJSON_IsString(j_scmd)) snprintf(cmd_buf, cmd_len, "%s", j_scmd->valuestring);
+    if (!dev_id_buf[0] || !cmd_buf[0]) dev_id_buf[0] = cmd_buf[0] = '\0';
+
+    if (this_on) {
+        s_layer_act[slot][0] = '\0';
+        s_layer_name[slot][0] = '\0';
+    } else {
+        snprintf(s_layer_act[slot], sizeof(s_layer_act[slot]), "%s", act_id);
+        snprintf(s_layer_name[slot], sizeof(s_layer_name[slot]), "%s", target_layer);
+        s_layer_switches[slot] = switches;
+    }
+    printf("[*] RF key layer of slot %u %s%s%s in activity %s\n", slot,
+           s_layer_act[slot][0] ? "on" : "off",
+           s_layer_name[slot][0] ? ": " : "", s_layer_name[slot], act_id);
+}
+
 static void run_remote_button_stage_at(uint8_t slot, const char *button_name, const char *action_state,
                                        kd_stage_t stage, const char *dev_id, uint64_t ts_ms,
                                        int has_snap, const char *snap_act_id, unsigned long snap_switches,
@@ -1061,22 +1102,8 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
     }
 
     if (btn_cfg && cJSON_IsObject(btn_cfg) && strcmp(act_type_buf, "layer_toggle") == 0) {
-        int running = act_id[0] && strcmp(act_id, "-1") != 0;
-        if (pressed && layer_slot_ok(slot) && running && (layer_on || !switch_under_way())) {
-            cJSON *send = cJSON_GetObjectItemCaseSensitive(btn_cfg, layer_on ? "off" : "on");
-            cJSON *j_sdev = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "deviceId") : NULL;
-            cJSON *j_scmd = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "command") : NULL;
-            if (j_sdev && cJSON_IsString(j_sdev)) snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", j_sdev->valuestring);
-            if (j_scmd && cJSON_IsString(j_scmd)) snprintf(cmd_buf, sizeof(cmd_buf), "%s", j_scmd->valuestring);
-            if (!dev_id_buf[0] || !cmd_buf[0]) dev_id_buf[0] = cmd_buf[0] = '\0';
-            s_layer_name[slot][0] = '\0';
-            if (layer_on) s_layer_act[slot][0] = '\0';
-            else {
-                snprintf(s_layer_act[slot], sizeof(s_layer_act[slot]), "%s", act_id);
-                s_layer_switches[slot] = switches;
-            }
-            printf("[*] RF key layer of slot %u %s in activity %s\n", slot, s_layer_act[slot][0] ? "on" : "off", act_id);
-        }
+        apply_layer_toggle_unlocked(slot, btn_cfg, act_id, switches, pressed, layer_on,
+                                    dev_id_buf, sizeof(dev_id_buf), cmd_buf, sizeof(cmd_buf));
         snprintf(act_type_buf, sizeof(act_type_buf), "device_cmd");
     } else if (btn_cfg && cJSON_IsObject(btn_cfg)) {
         cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(btn_cfg, "deviceId");
@@ -1085,6 +1112,9 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
 
         cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(btn_cfg, "command");
         if (j_cmd && cJSON_IsString(j_cmd)) strncpy(cmd_buf, j_cmd->valuestring, sizeof(cmd_buf) - 1);
+        if (!dev_id_buf[0] && dev_id && dev_id[0] && cmd_buf[0]) {
+            snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", dev_id);
+        }
         cJSON *j_cid = cJSON_GetObjectItemCaseSensitive(btn_cfg, "commandId");
         if (j_cid && cJSON_IsString(j_cid)) strncpy(cmd_id_buf, j_cid->valuestring, sizeof(cmd_id_buf) - 1);
         cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(btn_cfg, "transport");
@@ -1344,17 +1374,19 @@ static void dispatch_screen_stage(uint8_t slot, const char *act_or_dev, int btn_
             get_current_activity(cur_act, sizeof(cur_act));
             unsigned long switches = get_activity_switches();
             pthread_mutex_lock(&g_map_lock);
-            int layer_on = layer_on_unlocked(slot, cur_act, switches);
-            int running = cur_act[0] && strcmp(cur_act, "-1") != 0;
-            if (is_press && layer_slot_ok(slot) && running && (layer_on || !switch_under_way())) {
-                cJSON *send = cJSON_GetObjectItemCaseSensitive(b, layer_on ? "off" : "on");
-                cJSON *j_sdev = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "deviceId") : NULL;
-                cJSON *j_scmd = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "command") : NULL;
-                if (j_sdev && cJSON_IsString(j_sdev)) snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", j_sdev->valuestring);
-                if (j_scmd && cJSON_IsString(j_scmd)) snprintf(cmd_buf, sizeof(cmd_buf), "%s", j_scmd->valuestring);
-                s_layer_name[slot][0] = '\0';
-                if (layer_on) s_layer_act[slot][0] = '\0';
-                else { snprintf(s_layer_act[slot], sizeof(s_layer_act[slot]), "%s", cur_act); s_layer_switches[slot] = switches; }
+            /* Re-resolve b after re-acquiring g_map_lock in case the map cache was invalidated. */
+            map = get_remote_map_unlocked(slot);
+            acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
+            aobj = (acts && cJSON_IsObject(acts) && act_or_dev) ? cJSON_GetObjectItemCaseSensitive(acts, act_or_dev) : NULL;
+            arr = aobj ? cJSON_GetObjectItemCaseSensitive(aobj, is_fav ? "favorites" : "screen_buttons") : NULL;
+            item = (arr && cJSON_IsArray(arr)) ? cJSON_GetArrayItem(arr, btn_idx) : NULL;
+            b = item;
+            if (item && stage == KD_STAGE_LONG) b = cJSON_GetObjectItemCaseSensitive(item, "longPress");
+            else if (item && stage == KD_STAGE_DOUBLE) b = cJSON_GetObjectItemCaseSensitive(item, "doublePress");
+            if (b && cJSON_IsObject(b)) {
+                int layer_on = layer_on_unlocked(slot, cur_act, switches);
+                apply_layer_toggle_unlocked(slot, b, cur_act, switches, is_press, layer_on,
+                                            dev_id_buf, sizeof(dev_id_buf), cmd_buf, sizeof(cmd_buf));
             }
             snprintf(act_type_buf, sizeof(act_type_buf), "device_cmd");
         } else {
@@ -1501,7 +1533,7 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
                                           &has_long, &has_double, &long_ms, &double_ms);
     }
 
-    if (!has_long && !has_double && !have_existing && ev != KD_EV_PRESS) {
+    if (!has_long && !has_double && !have_existing && ev == KD_EV_RELEASE) {
         dispatch_hard_stage(slot, button_name, action, KD_STAGE_SHORT, dev_id, ts_ms,
                             has_snap, snap_act, snap_switches, 0, NULL);
         return;

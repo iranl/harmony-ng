@@ -955,6 +955,17 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     return maps
 
 
+def _remap_activity_refs_in_binding(binding: Any, id_map: Dict[str, str]) -> None:
+    if not isinstance(binding, dict):
+        return
+    for act_item in [binding, binding.get("short"), binding.get("long"),
+                     binding.get("longPress"), binding.get("doublePress")]:
+        if isinstance(act_item, dict):
+            for tag in ["targetActivity", "activityId"]:
+                if tag in act_item and str(act_item[tag]) in id_map:
+                    act_item[tag] = id_map[str(act_item[tag])]
+
+
 def remap_remote_map_activities(map_obj: Dict[str, Any], id_map: Dict[str, str]) -> Dict[str, Any]:
     """Remap activity keys and references in a remote button map (RF or Bluetooth)."""
     if not map_obj or not isinstance(map_obj, dict):
@@ -968,23 +979,19 @@ def remap_remote_map_activities(map_obj: Dict[str, Any], id_map: Dict[str, str])
             sub_dict = bdata.get("buttons") if "buttons" in bdata and isinstance(bdata.get("buttons"), dict) else bdata
             for btn_key, action in list(sub_dict.items()):
                 if isinstance(action, dict):
-                    for act_item in [action, action.get("short"), action.get("long"),
-                                     action.get("longPress"), action.get("doublePress")]:
-                        if isinstance(act_item, dict):
-                            for tag in ["targetActivity", "activityId"]:
-                                if tag in act_item and str(act_item[tag]) in id_map:
-                                    act_item[tag] = id_map[str(act_item[tag])]
-                elif isinstance(action, list) and btn_key == "screen_buttons":
+                    _remap_activity_refs_in_binding(action, id_map)
+                elif isinstance(action, list) and btn_key in ("screen_buttons", "favorites"):
                     for sbtn in action:
-                        if isinstance(sbtn, dict):
-                            for act_item in [sbtn, sbtn.get("longPress"), sbtn.get("doublePress")]:
-                                if isinstance(act_item, dict):
-                                    for tag in ["targetActivity", "activityId"]:
-                                        if tag in act_item and str(act_item[tag]) in id_map:
-                                            act_item[tag] = id_map[str(act_item[tag])]
+                        _remap_activity_refs_in_binding(sbtn, id_map)
         new_acts[new_aid] = bdata
 
     map_obj["activities"] = new_acts
+    layers = map_obj.get("layers")
+    if isinstance(layers, dict):
+        for layer_obj in layers.values():
+            if isinstance(layer_obj, dict):
+                for action in layer_obj.values():
+                    _remap_activity_refs_in_binding(action, id_map)
     return map_obj
 
 

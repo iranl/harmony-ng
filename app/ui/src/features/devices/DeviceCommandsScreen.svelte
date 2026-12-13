@@ -255,6 +255,8 @@
         },
       });
       const cid = saved?.commandId ?? macroId;
+      if (cid) macroId = cid;
+      macroOldName = trimmed;
       if (andTest) {
         await http.request('/api/ir-send', {
           method: 'POST',
@@ -454,28 +456,32 @@
                 step={50}
                 value={String(step.delay ?? 500)}
                 oninput={(e) => {
-                  const val = Math.max(
-                    1,
-                    Math.min(120000, Number((e.currentTarget as HTMLInputElement).value) || 500),
-                  );
+                  const raw = (e.currentTarget as HTMLInputElement).value;
+                  if (raw.trim() === '') return;
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  const val = Math.max(1, Math.min(120000, Math.round(parsed)));
                   macroSteps = macroSteps.map((s, i) => (i === idx ? { ...s, delay: val } : s));
                 }}
               />
             {:else}
+              {@const selectedTargetIdx = eligibleMacroTargets.findIndex(
+                (tgt) =>
+                  (step.commandId && String(tgt.id) === step.commandId) ||
+                  (!step.commandId &&
+                    step.command === tgt.name &&
+                    (!step.transport || step.transport === tgt.transport)),
+              )}
               <label class="field-label">
                 <span>{t('commands.step_command_label')}</span>
                 <select
                   class="select-input"
+                  value={selectedTargetIdx >= 0 ? String(selectedTargetIdx) : ''}
                   onchange={(e) =>
                     updateStepTarget(idx, (e.currentTarget as HTMLSelectElement).value)}
                 >
                   {#each eligibleMacroTargets as tgt, ti (tgt.id ?? `${tgt.transport ?? ''}:${tgt.name}`)}
-                    {@const isSelected =
-                      (step.commandId && String(tgt.id) === step.commandId) ||
-                      (!step.commandId &&
-                        step.command === tgt.name &&
-                        (!step.transport || step.transport === tgt.transport))}
-                    <option value={String(ti)} selected={isSelected}>
+                    <option value={String(ti)}>
                       {stepCommandLabel(tgt)}
                     </option>
                   {/each}
@@ -490,10 +496,11 @@
                 step={50}
                 value={String(step.hold ?? 0)}
                 oninput={(e) => {
-                  const val = Math.max(
-                    0,
-                    Math.min(10000, Number((e.currentTarget as HTMLInputElement).value) || 0),
-                  );
+                  const raw = (e.currentTarget as HTMLInputElement).value;
+                  if (raw.trim() === '') return;
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  const val = Math.max(0, Math.min(10000, Math.round(parsed)));
                   macroSteps = macroSteps.map((s, i) => (i === idx ? { ...s, hold: val } : s));
                 }}
               />

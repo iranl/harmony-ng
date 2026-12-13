@@ -16,6 +16,9 @@ void hw_macro_tick(void);
 /* Cancel all running device macros and release any active step hold. */
 void hw_macro_cancel_all(void);
 
+/* Cancel running device macros for a specific device_id and release any active step hold. */
+void hw_macro_cancel_device(const char *device_id);
+
 /* Number of currently active device macros (for tests/diagnostics). */
 int hw_macro_active_count(void);
 

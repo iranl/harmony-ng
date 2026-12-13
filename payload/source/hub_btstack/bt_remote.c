@@ -333,6 +333,8 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
 }
 
 static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command) {
+    if (!command_id) command_id = "";
+    if (!command) command = "";
     if (!target || !target[0] || (!command_id[0] && !command[0])) return 1;
     FILE *f = fopen(DEVICES_FILE, "r");
     if (!f) return !cmd_class_name_is_fire_once_default(command);
