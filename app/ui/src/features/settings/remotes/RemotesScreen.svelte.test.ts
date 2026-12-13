@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import { HubError } from '../../../lib/services/http';
@@ -257,6 +258,24 @@ describe('RemotesScreen', () => {
       await first.findByText('The update stopped before the end. Update again to resume it.'),
     ).toBeTruthy();
     expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
+
+  it('keeps a pushed status over an older read that answers after it', async () => {
+    const { http, hub } = setup({ status: rf({}, { ota_available: true }) });
+    const first = within(await screen.findByRole('list', { name: 'Slot 1' }));
+    let answer: (status: RfStatus) => void = () => {};
+    http.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    hub.rfStatus = rf(ota({ in_progress: true, slot: 1, status: 1, total_chunks: 100 }), {
+      ota_available: true,
+    });
+    expect(await first.findByText(/Sending the update/)).toBeTruthy();
+    answer(rf({}, { ota_available: true }));
+    await tick();
+
+    expect(first.getByText(/Sending the update/)).toBeTruthy();
+    expect(first.queryByText(/The update stopped/)).toBeNull();
   });
 
   it('says a sync the Hub did not send failed, not done', async () => {

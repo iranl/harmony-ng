@@ -84,10 +84,14 @@
   const running = $derived(status?.running === true);
   const hubAddress = $derived(status?.hub_rf_address ?? status?.rf_address);
 
-  // Every pushed status is newer than what the page read before it.
+  // Every pushed status is newer than what the page read before it, or is reading now.
   $effect(() => {
     const pushed = hub.rfStatus;
-    if (pushed) untrack(() => (status = pushed));
+    if (!pushed) return;
+    untrack(() => {
+      reads++;
+      status = pushed;
+    });
   });
 
   $effect(() => {
