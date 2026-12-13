@@ -155,6 +155,8 @@
 #define RF_BTN_WIDTH_THIRD         0x02  /* 33% width */
 #define RF_BTN_FLAG_ICON_ONLY      0x04  /* hide text label when icon is present */
 #define RF_BTN_FLAG_CONFIRM        0x08  /* require second tap/press within 4s to execute */
+#define RF_BTN_FLAG_HAS_LONG       0x10  /* button has a longPress binding */
+#define RF_BTN_FLAG_HAS_DOUBLE     0x20  /* button has a doublePress binding */
 
 /* RF_MSG_ACT_FLAGS payload[0..11=ctx], payload[12]=flags */
 #define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
@@ -167,12 +169,16 @@
 #define RF_FONT_XLARGE             2
 #define RF_SET_FONT_MASK           0x03
 #define RF_SET_NUMPAD_DISABLED     0x04  /* bit 2: 0 = enabled (default), 1 = disabled */
+#define RF_SET_KEY_ACK_ENABLED     0x08  /* bit 3: 1 = remote sets RF_FLAG_ACK_REQ on press/release */
 #define RF_SET_UI_OPTS_VALID       0x80  /* SETTINGS_PUSH payload[24] only: a Hub that knows the byte sets
                                             it; from an older Hub (0) the remote keeps its own values */
 
 /* RF_MSG_DEVICE_CMD_REQUEST payload[23] option flags (0 from older remotes) */
 #define RF_CMD_FLAG_REPEAT         0x01
 #define RF_CMD_FLAG_FAVORITE       0x02
+#define RF_CMD_FLAG_PRESS          0x04
+#define RF_CMD_FLAG_HOLD           0x08
+#define RF_CMD_FLAG_RELEASE        0x10
 #define RF_SLEEP_QUERY             0xFFFF
 #define RF_SLEEP_OFF               0x00  /* no timer runs */
 #define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
@@ -215,6 +221,8 @@
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
+#define RF_CAP_LONG_PRESS          0x2000  /* remote sends press/hold/release on screen buttons and supports long/double flags */
+#define RF_CAP_KEY_ACK             0x4000  /* remote supports RF_FLAG_ACK_REQ + retry on RF_MSG_BUTTON_PRESS */
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
  * when there is none, the kernel is not the Linux 6.18 one, or the library is another one. A Hub

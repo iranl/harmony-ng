@@ -17,7 +17,7 @@ import {
   sourceLabel,
   safeImportName
 } from '../irdb.js';
-import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
+import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
 import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
@@ -585,14 +585,20 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       const isLocked = isBt && (c.name === 'Connect' || c.name === 'Disconnect');
       const cPlug = this.commandPluginId(c, dev);
       const cCfg = (c.transport === 'plugin' && cPlug && dev.combined?.plugins?.[cPlug]) ? dev.combined.plugins[cPlug] : dev.config;
-      const trBadge = dev.combined && c.transport
-        ? (c.transport === 'plugin' && cPlug ? this.pluginLabel(cPlug) : c.transport.toUpperCase())
+      const trBadge = c.transport === 'macro'
+        ? t('macro_badge_short')
+        : (dev.combined && c.transport
+          ? (c.transport === 'plugin' && cPlug ? this.pluginLabel(cPlug) : c.transport.toUpperCase())
+          : '');
+      const clsBadge = (c.commandClass === 'repeatable' || c.commandClass === 'fire_once')
+        ? t(c.commandClass === 'repeatable' ? 'cmd_class_badge_repeat' : 'cmd_class_badge_once')
         : '';
       return `
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 4px; border: 1px solid var(--border);">
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <strong style="font-size: 13px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
             ${trBadge ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(trBadge)}</span>` : ''}
+            ${clsBadge ? `<span class="badge subtle mini" style="font-size: 10px;">${escapeHtml(clsBadge)}</span>` : ''}
             ${isLocked ? `<span class="badge subtle mini" style="font-size: 10px;">${t('badge_locked')}</span>` : ''}
             ${irAltBadgeHtml(c, cCfg)}
           </div>
@@ -674,6 +680,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
      editor would show it as a command of another transport and save it there, dropping its own
      fields. Returns whether it opened. */
   editStudioCommand(dev, c) {
+    if (c.transport === 'macro') {
+      this.openDevMacroModal(dev.combined || dev, c);
+      return true;
+    }
     const combined = dev.combined;
     if (combined && c.transport && !(combined.transports || []).includes(c.transport)) {
       showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
@@ -696,6 +706,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   }
 
   openCommandEditModal(dev, c) {
+    if (c?.transport === 'macro') {
+      this.openDevMacroModal(dev.combined || dev, c);
+      return;
+    }
     if (this.isNetDevice(dev)) {
       this.fillNetCommand(dev, c);
       return;
@@ -754,6 +768,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
     document.getElementById('editCmdRepeats').value = c.repeats || 3;
     document.getElementById('editCmdPort').value = String(c.port || 0);
+    const clsEl = document.getElementById('editCmdClass');
+    if (clsEl) clsEl.value = (c.commandClass === 'repeatable' || c.commandClass === 'fire_once') ? c.commandClass : 'auto';
 
     const stat = document.getElementById('cmdEditStatus');
     if (stat) stat.textContent = '';
@@ -1392,6 +1408,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     set('netCmdHeaders', (c.httpHeaders || []).map(h => `${h.name}: ${h.value || ''}`).join('\n'));
     set('netCmdPayload', c.tcpPayload || '');
     set('netCmdFormat', c.tcpFormat || 'text');
+    set('netCmdClass', (c.commandClass === 'repeatable' || c.commandClass === 'fire_once') ? c.commandClass : 'auto');
     this.netStatus('netCmdStatus', true, '');
     document.getElementById('netCmdName')?.focus();
   }
@@ -1405,7 +1422,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       this.netStatus('netCmdStatus', false, t('net_cmd_name_required'));
       return;
     }
-    const data = { deviceId: String(dev.id), name, raw: '' };
+    const data = { deviceId: String(dev.id), name, raw: '', commandClass: val('netCmdClass') || 'auto' };
     if (dev.type === 'HTTP') {
       data.httpMethod = val('netCmdMethod') || 'GET';
       data.httpPath = val('netCmdPath').trim() || '/';
@@ -1422,7 +1439,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         data.httpHeaders = this.parseNetHeaders(val('netCmdHeaders'));
         res = await this.client.postJson('/api/command-save', this.client.withCommandTransport(data));
       } else {
-        res = await this.client.saveLearnedCommand(data);
+        res = await this.client.postJson('/api/command-save', this.client.withCommandTransport(data));
       }
       if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
       await this.refreshData();
@@ -1945,6 +1962,246 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     } finally {
       this._tplCreating = false;
       if (btn) btn.disabled = false;
+    }
+  }
+
+  /* ---- Device Command Sequence / Macro Editor ---- */
+
+  _macroEligibleCommands(fullDev) {
+    const cmds = Array.isArray(fullDev?.commands) ? fullDev.commands : [];
+    return cmds.filter(x => x && x.transport !== 'macro');
+  }
+
+  openDevMacroModal(dev, c = null) {
+    const fullDev = (this.inventory?.devices || []).find(d => String(d.id) === String(dev?.combined?.id || dev?.id || this.selectedIrDeviceId)) || dev;
+    if (!fullDev) return;
+    const modal = document.getElementById('devMacroModal');
+    if (!modal) return;
+    this._macroDev = fullDev;
+    document.getElementById('macroCmdDevId').value = String(fullDev.id);
+    document.getElementById('macroCmdId').value = c?.id || '';
+    document.getElementById('macroCmdOldName').value = c?.name || '';
+    document.getElementById('macroCmdName').value = c?.name || '';
+    document.getElementById('macroCmdClass').value =
+      (c?.commandClass === 'repeatable' || c?.commandClass === 'fire_once') ? c.commandClass : 'auto';
+    this._macroSteps = Array.isArray(c?.macroSteps)
+      ? c.macroSteps.map(s => ({ ...s }))
+      : [];
+    if (this._macroSteps.length === 0) {
+      const elig = this._macroEligibleCommands(fullDev);
+      if (elig.length > 0) {
+        const first = elig[0];
+        this._macroSteps.push({
+          type: 'command',
+          command: first.name,
+          ...(first.id ? { commandId: first.id } : {}),
+          ...(first.transport ? { transport: first.transport } : {}),
+          ...(this.commandPluginId(first, fullDev) ? { plugin: this.commandPluginId(first, fullDev) } : {}),
+          hold: 0
+        });
+      }
+    }
+    const stat = document.getElementById('macroEditStatus');
+    if (stat) stat.textContent = '';
+    this.renderMacroStepsList();
+    modal.style.display = 'flex';
+  }
+
+  addMacroStep(kind) {
+    this._macroSteps = this._macroSteps || [];
+    if (this._macroSteps.length >= 32) {
+      return showToast(t('dev_macro_max_steps_err'), 'warning', 4000);
+    }
+    if (kind === 'delay') {
+      this._macroSteps.push({ type: 'delay', delay: 500 });
+    } else {
+      const elig = this._macroEligibleCommands(this._macroDev);
+      const first = elig[0];
+      if (!first) {
+        const stat = document.getElementById('macroEditStatus');
+        if (stat) stat.textContent = t('dev_macro_need_cmd_first');
+        return;
+      }
+      this._macroSteps.push({
+        type: 'command',
+        command: first.name,
+        ...(first.id ? { commandId: first.id } : {}),
+        ...(first.transport ? { transport: first.transport } : {}),
+        ...(this.commandPluginId(first, this._macroDev) ? { plugin: this.commandPluginId(first, this._macroDev) } : {}),
+        hold: 0
+      });
+    }
+    this.renderMacroStepsList();
+  }
+
+  renderMacroStepsList() {
+    const listEl = document.getElementById('macroStepsList');
+    if (!listEl) return;
+    const steps = this._macroSteps || [];
+    const elig = this._macroEligibleCommands(this._macroDev);
+    if (steps.length === 0) {
+      listEl.innerHTML = `<div class="muted mini" style="padding: 12px; text-align: center;">${t('dev_macro_empty_steps')}</div>`;
+      return;
+    }
+    listEl.innerHTML = steps.map((st, idx) => {
+      const isDelay = st.type === 'delay' || (!st.command && !st.commandId && Number(st.delay) > 0);
+      const navBtns = `
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>▲</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-down" data-idx="${idx}" ${idx === steps.length - 1 ? 'disabled' : ''}>▼</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-macro-del" data-idx="${idx}" style="color: var(--danger);">✕</button>
+      `;
+      if (isDelay) {
+        const dval = Math.max(1, Math.min(120000, Number(st.delay) || 500));
+        return `
+          <div class="card" style="padding: 8px; display: flex; align-items: center; gap: 8px; background: var(--bg-soft);">
+            <span class="badge subtle mini">#${idx + 1}</span>
+            <strong class="mini" style="min-width: 72px;">${t('dev_macro_wait_lbl')}</strong>
+            <input type="number" class="form-control form-control-sm macro-step-delay" data-idx="${idx}" value="${dval}" min="1" max="120000" step="50" style="width: 100px;">
+            <span class="mini muted">${t('ms_unit')}</span>
+            <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+          </div>
+        `;
+      }
+      const optHtml = elig.map((cmdObj, ci) => {
+        const plug = this.commandPluginId(cmdObj, this._macroDev);
+        const trTag = cmdObj.transport ? (cmdObj.transport === 'plugin' && plug ? this.pluginLabel(plug) : cmdObj.transport.toUpperCase()) : '';
+        const label = trTag ? `[${trTag}] ${cmdObj.name}` : cmdObj.name;
+        const selected = (st.commandId && cmdObj.id === st.commandId) ||
+          (!st.commandId && st.command === cmdObj.name && (!st.transport || st.transport === cmdObj.transport));
+        return `<option value="${ci}" ${selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+      const hval = Math.max(0, Math.min(10000, Number(st.hold) || 0));
+      return `
+        <div class="card" style="padding: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="badge subtle mini">#${idx + 1}</span>
+          <select class="form-control form-control-sm macro-step-cmd" data-idx="${idx}" style="flex: 2; min-width: 170px;">${optHtml}</select>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <label class="mini muted" style="margin: 0;">${t('dev_macro_hold_lbl')}</label>
+            <input type="number" class="form-control form-control-sm macro-step-hold" data-idx="${idx}" value="${hval}" min="0" max="10000" step="50" style="width: 85px;">
+            <span class="mini muted">${t('ms_unit')}</span>
+          </div>
+          <div style="margin-left: auto; display: flex; gap: 4px;">${navBtns}</div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.macro-step-delay').forEach(inp => inp.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      this._macroSteps[i].delay = Math.max(1, Math.min(120000, Number(e.target.value) || 500));
+    }));
+    listEl.querySelectorAll('.macro-step-hold').forEach(inp => inp.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      this._macroSteps[i].hold = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+    }));
+    listEl.querySelectorAll('.macro-step-cmd').forEach(sel => sel.addEventListener('change', (e) => {
+      const i = Number(e.target.dataset.idx);
+      const cmdObj = elig[Number(e.target.value)];
+      if (!cmdObj) return;
+      const plug = this.commandPluginId(cmdObj, this._macroDev);
+      this._macroSteps[i] = {
+        type: 'command',
+        command: cmdObj.name,
+        ...(cmdObj.id ? { commandId: cmdObj.id } : {}),
+        ...(cmdObj.transport ? { transport: cmdObj.transport } : {}),
+        ...(plug ? { plugin: plug } : {}),
+        hold: Number(this._macroSteps[i].hold) || 0
+      };
+    }));
+    listEl.querySelectorAll('.btn-macro-up').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      if (i > 0) {
+        [this._macroSteps[i - 1], this._macroSteps[i]] = [this._macroSteps[i], this._macroSteps[i - 1]];
+        this.renderMacroStepsList();
+      }
+    }));
+    listEl.querySelectorAll('.btn-macro-down').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      if (i < this._macroSteps.length - 1) {
+        [this._macroSteps[i + 1], this._macroSteps[i]] = [this._macroSteps[i], this._macroSteps[i + 1]];
+        this.renderMacroStepsList();
+      }
+    }));
+    listEl.querySelectorAll('.btn-macro-del').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.idx);
+      this._macroSteps.splice(i, 1);
+      this.renderMacroStepsList();
+    }));
+  }
+
+  _collectMacroPayload() {
+    const devId = document.getElementById('macroCmdDevId')?.value || '';
+    const cmdId = document.getElementById('macroCmdId')?.value || '';
+    const oldName = document.getElementById('macroCmdOldName')?.value || '';
+    const name = document.getElementById('macroCmdName')?.value.trim() || '';
+    const commandClass = document.getElementById('macroCmdClass')?.value || 'auto';
+    const steps = (this._macroSteps || []).map(st => {
+      if (st.type === 'delay') {
+        return { type: 'delay', delay: Math.max(1, Math.min(120000, Number(st.delay) || 500)) };
+      }
+      const out = { type: 'command', command: st.command };
+      if (st.commandId) out.commandId = st.commandId;
+      if (st.transport) out.transport = st.transport;
+      if (st.plugin) out.plugin = st.plugin;
+      const h = Math.max(0, Math.min(10000, Number(st.hold) || 0));
+      if (h > 0) out.hold = h;
+      return out;
+    });
+    return { devId, cmdId, oldName, name, commandClass, steps };
+  }
+
+  async saveDevMacro(closeOnSuccess = true) {
+    const stat = document.getElementById('macroEditStatus');
+    const { devId, cmdId, oldName, name, commandClass, steps } = this._collectMacroPayload();
+    if (!name) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('enter_cmd_name')}</span>`;
+      return null;
+    }
+    if (!steps.length) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('dev_macro_empty_steps')}</span>`;
+      return null;
+    }
+    if (stat) stat.textContent = t('saving_changes');
+    const payload = {
+      deviceId: String(devId),
+      name,
+      ...(oldName ? { oldName } : {}),
+      ...(cmdId ? { commandId: cmdId } : {}),
+      transport: 'macro',
+      commandClass,
+      macroSteps: steps
+    };
+    const res = await this.client.postJson('/api/command-save', payload);
+    if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+    if (res?.commandId) {
+      const cidEl = document.getElementById('macroCmdId');
+      if (cidEl) cidEl.value = res.commandId;
+    }
+    const oldEl = document.getElementById('macroCmdOldName');
+    if (oldEl) oldEl.value = name;
+    await this.refreshData();
+    this.renderIrView(devId);
+    if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('saved_status')}</span>`;
+    if (closeOnSuccess) {
+      setTimeout(() => {
+        const modal = document.getElementById('devMacroModal');
+        if (modal) modal.style.display = 'none';
+      }, 450);
+    }
+    return { devId, name, commandId: res?.commandId || cmdId };
+  }
+
+  async testDevMacro() {
+    const stat = document.getElementById('macroEditStatus');
+    try {
+      const saved = await this.saveDevMacro(false);
+      if (!saved) return;
+      if (stat) stat.textContent = t('testing_signal');
+      const opts = { transport: 'macro' };
+      if (saved.commandId) opts.commandId = saved.commandId;
+      await this.client.sendCommand(saved.devId, saved.name, 'tap', opts);
+      if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('blasted_successfully')}</span>`;
+    } catch (err) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${tfHtml('error_msg', { error: err.message })}</span>`;
     }
   }
 

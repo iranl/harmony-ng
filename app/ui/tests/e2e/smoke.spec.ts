@@ -19,6 +19,9 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
+  );
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     const text = message.text();
