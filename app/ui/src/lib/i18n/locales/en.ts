@@ -79,6 +79,18 @@ const en = {
     update: 'Update the Hub',
     updating: 'Update started: the Hub restarts when it is installed',
   },
+  session: {
+    title: 'Sign in',
+    username: 'User name',
+    password: 'Password',
+    submit: 'Sign in',
+    invalid: 'Wrong user name or password.',
+    locked: {
+      one: 'Too many attempts: try again in {count} second.',
+      other: 'Too many attempts: try again in {count} seconds.',
+    },
+    unreachable: 'The Hub did not answer: check the connection and try again.',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

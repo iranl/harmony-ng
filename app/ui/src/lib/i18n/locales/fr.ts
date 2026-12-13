@@ -69,6 +69,18 @@ const fr: Catalog = {
     update: 'Mettre le Hub à jour',
     updating: 'Mise à jour lancée : le Hub redémarre à la fin',
   },
+  session: {
+    title: 'Connexion',
+    username: 'Nom d’utilisateur',
+    password: 'Mot de passe',
+    submit: 'Se connecter',
+    invalid: 'Nom d’utilisateur ou mot de passe incorrect.',
+    locked: {
+      one: 'Trop de tentatives : réessayez dans {count} seconde.',
+      other: 'Trop de tentatives : réessayez dans {count} secondes.',
+    },
+    unreachable: 'Le Hub n’a pas répondu : vérifiez la connexion et réessayez.',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',

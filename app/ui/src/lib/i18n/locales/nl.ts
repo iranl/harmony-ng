@@ -68,6 +68,18 @@ const nl: Catalog = {
     update: 'Hub bijwerken',
     updating: 'Update gestart: de Hub herstart als die klaar is',
   },
+  session: {
+    title: 'Aanmelden',
+    username: 'Gebruikersnaam',
+    password: 'Wachtwoord',
+    submit: 'Aanmelden',
+    invalid: 'Verkeerde gebruikersnaam of verkeerd wachtwoord.',
+    locked: {
+      one: 'Te veel pogingen: probeer het over {count} seconde opnieuw.',
+      other: 'Te veel pogingen: probeer het over {count} seconden opnieuw.',
+    },
+    unreachable: 'De Hub antwoordde niet: controleer de verbinding en probeer het opnieuw.',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

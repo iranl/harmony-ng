@@ -395,7 +395,7 @@ export interface HubStatus {
   busy: boolean;
   sending?: boolean;
   auth_enabled: boolean;
-  role?: 'admin' | 'user';
+  role?: UserRole;
   user?: string;
   uptime_sec: number;
 }
@@ -604,4 +604,26 @@ export interface KernelPackagesStatus {
   /** The update source holds a newer system: an update installs the package with it. */
   update_required?: boolean;
   message: string;
+}
+
+/** An account's role (docs/API.md 11.5): `user` runs the remote, `admin` changes the setup. */
+export type UserRole = 'admin' | 'user';
+
+/** GET /api/auth/me (docs/API.md 11.6): who the caller is. */
+export interface AuthMe {
+  ok: boolean;
+  auth_enabled: boolean;
+  authenticated: boolean;
+  username?: string;
+  role?: UserRole;
+}
+
+/** POST /api/auth/token (docs/API.md 11.2): a session token, valid for `expires_in` seconds. */
+export interface AuthToken {
+  ok: boolean;
+  access_token: string;
+  token_type: 'Bearer';
+  expires_in: number;
+  username: string;
+  role: UserRole;
 }

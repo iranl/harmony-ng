@@ -10,13 +10,18 @@
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
+  import { appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import type { SessionStore } from '../../lib/services/session.svelte';
+  import SignInCard from '../session/SignInCard.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = Pick<HubStore, 'connection' | 'start' | 'dispose' | 'retry'>;
+  type ShellSession = Pick<SessionStore, 'status' | 'signIn'>;
 
-  let { hub = getHub() }: { hub?: ShellHub } = $props();
+  let { hub = getHub(), session = appSession() }: { hub?: ShellHub; session?: ShellSession } =
+    $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
@@ -37,20 +42,24 @@
 
   interface ConnectionBanner {
     tone: 'error' | 'warning';
-    messageKey: 'errors.hub_unreachable' | 'errors.hub_sign_in';
+    messageKey: 'errors.hub_unreachable';
     retry: boolean;
   }
 
   // One entry per connection state: a new state fails the type check until the shell says what
-  // it shows for it. Unauthorized gets a standing banner until the sign-in card arrives.
+  // it shows for it. Unauthorized shows the sign-in card instead of a banner.
   const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
     connecting: null,
     connected: null,
     unreachable: { tone: 'error', messageKey: 'errors.hub_unreachable', retry: true },
-    unauthorized: { tone: 'warning', messageKey: 'errors.hub_sign_in', retry: false },
+    unauthorized: null,
   };
 
   const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // Over the current screen, which comes back once signed in: the route does not change.
+  const signInNeeded = $derived(
+    session.status === 'signed-out' || hub.connection === 'unauthorized',
+  );
 
   const expanded = $derived(windowSize.current === 'expanded');
   const compact = $derived(windowSize.current === 'compact');
@@ -156,7 +165,9 @@
 </div>
 
 {#snippet screen()}
-  {#if router.status === 'error'}
+  {#if signInNeeded}
+    <SignInCard {session} />
+  {:else if router.status === 'error'}
     <div class="shell__state">
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>

@@ -68,6 +68,18 @@ const de: Catalog = {
     update: 'Hub aktualisieren',
     updating: 'Update gestartet: der Hub startet danach neu',
   },
+  session: {
+    title: 'Anmelden',
+    username: 'Benutzername',
+    password: 'Passwort',
+    submit: 'Anmelden',
+    invalid: 'Falscher Benutzername oder falsches Passwort.',
+    locked: {
+      one: 'Zu viele Versuche: in {count} Sekunde erneut versuchen.',
+      other: 'Zu viele Versuche: in {count} Sekunden erneut versuchen.',
+    },
+    unreachable: 'Der Hub hat nicht geantwortet: Verbindung prüfen und erneut versuchen.',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',
