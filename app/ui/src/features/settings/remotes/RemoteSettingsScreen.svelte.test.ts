@@ -112,6 +112,16 @@ describe('RemoteSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('links the button map of the remote', async () => {
+    setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    expect(screen.getByRole('link', { name: 'Button map' })).toHaveAttribute(
+      'href',
+      '#/settings/remotes/1/buttons',
+    );
+  });
+
   it('saves the key ACK and the long and double press timings, within the Hub bounds', async () => {
     const { posts } = setup();
     await screen.findByText('Harmony Ultimate · Slot 1');

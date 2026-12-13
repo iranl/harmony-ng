@@ -257,9 +257,17 @@
   <p class="intro">
     {[remote?.model_name, t('rf.slot', { slot })].filter(Boolean).join(' · ')}
   </p>
-
   <!-- Off while saving: the save reads the stored file again, which would replace new edits. -->
   <fieldset disabled={saving}>
+    <section class="group">
+      <ListGroup label={t('screen.remote_buttons')}>
+        <ListRow
+          title={t('screen.remote_buttons')}
+          href={`#/settings/remotes/${slot}/buttons`}
+          chevron
+        />
+      </ListGroup>
+    </section>
     <section class="group">
       <SectionLabel label={t('remote_settings.activities')} id="rs-activities" />
       <ListGroup labelledby="rs-activities">
