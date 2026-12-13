@@ -1,4 +1,4 @@
-import type { ActivitySaveRequest } from '../../lib/services/activities';
+import { POWER_OFF_ID, type ActivitySaveRequest } from '../../lib/services/activities';
 import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
@@ -293,7 +293,8 @@ function checkSequence(
         ...at,
       });
     }
-    if (!draft.deviceIds.includes(device.id)) {
+    // Power Off has no devices of its own: its steps may name any device.
+    if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
       problems.push({ level: 'warning', code: 'step_device_outside', device: device.name, ...at });
     }
     const isInput = inputCommands(device).some(

@@ -241,4 +241,11 @@ describe('checkDraft', () => {
       { level: 'warning', code: 'switched_twice', sequence: 'start', step: 8 },
     ]);
   });
+
+  it('lets the Power Off steps name any device', () => {
+    const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
+    powerOff.startSequence = [commandStep('3', 'PowerOff')];
+
+    expect(checkDraft(powerOff, devices)).toEqual([]);
+  });
 });
