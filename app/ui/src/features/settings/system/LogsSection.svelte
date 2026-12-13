@@ -10,6 +10,7 @@
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getLogs, setLogLevel } from '../../../lib/services/system';
   import { LOG_SOURCES, type LogLevel, type LogSource } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
 
   /**
    * The Hub's logs (docs/UI_INVENTORY.md 16.07, 16.09): one source at a time, read again on
@@ -60,7 +61,7 @@
       await tick();
       if (pre && atEnd) pre.scrollTop = pre.scrollHeight;
     } catch (failure) {
-      if (read === reads) error = failure instanceof Error ? failure.message : '';
+      if (read === reads) error = errorMessage(failure);
     } finally {
       if (read === reads) inFlight = null;
     }
@@ -98,9 +99,7 @@
       );
     } catch (failure) {
       chosenLevel = untrack(() => confirmedLevel);
-      appSnackbar().show(
-        t('logs.level_failed', { error: failure instanceof Error ? failure.message : '' }),
-      );
+      appSnackbar().show(t('logs.level_failed', { error: errorMessage(failure) }));
     }
   }
 </script>

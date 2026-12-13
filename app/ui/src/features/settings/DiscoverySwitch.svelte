@@ -8,6 +8,7 @@
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHubSettings, saveHubSettings } from '../../lib/services/hubSettings';
+  import { errorMessage } from '../../lib/util/errors';
 
   /**
    * mDNS discovery (docs/UI_INVENTORY.md 16.04, docs/API.md 1.11): a switch that needs no other
@@ -39,9 +40,7 @@
       appSnackbar().show(t(enabled ? 'discovery.on' : 'discovery.off'));
     } catch (error) {
       enabled = !value;
-      appSnackbar().show(
-        t('discovery.failed', { error: error instanceof Error ? error.message : '' }),
-      );
+      appSnackbar().show(t('discovery.failed', { error: errorMessage(error) }));
     } finally {
       saving = false;
     }

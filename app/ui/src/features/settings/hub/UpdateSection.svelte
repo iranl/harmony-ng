@@ -20,6 +20,7 @@
     pickableDevBuilds,
     type ChannelChoice,
   } from '../../../lib/services/update';
+  import { errorMessage } from '../../../lib/util/errors';
   import { isRecord } from '../../../lib/util/guards';
   import type { HubUpdate } from '../../update/hub-update.svelte';
   import { offerMessage, openReleasePage } from '../../update/offer';
@@ -74,7 +75,7 @@
     ) {
       return t('update.error_auth');
     }
-    return error instanceof Error ? error.message : '';
+    return errorMessage(error);
   }
 
   function buildName(build: Pick<InstalledBuild, 'kind' | 'pr' | 'branch'>): string {
