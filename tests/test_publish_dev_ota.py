@@ -18,6 +18,7 @@ refused; links in the artifact are refused.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -347,6 +348,23 @@ class Publish(unittest.TestCase):
                 # the refusal quotes the start of the file and its length, never all of it
                 self.assertLess(len(r.stdout) + len(r.stderr), 2000)
                 self.assertIn(f"({len(raw.decode('ascii', 'replace').strip())} characters)", r.stdout)
+
+    def test_shared_remote_image(self):
+        """the shared-library remote image of a v4-time64 build is published with its hashes, and
+        checked for the version like the static one"""
+        def shared(v):
+            return tgz({"remote_ui": b"ARM\x00" + v.encode() + b"\x00", "init.sh": b"#!/bin/sh\n"})
+        self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n",
+                                                          "bin/arm/remote_ui-shared.ota.gz": shared("4.0.0.58")}))
+        f = self.d / "out" / "pr" / "317"
+        m = json.loads((f / "manifest.json").read_text())
+        img = f / "bin" / "arm" / "remote_ui-shared.ota.gz"
+        self.assertTrue(img.is_file())
+        self.assertEqual(m["files"]["bin/arm/remote_ui-shared.ota.gz"]["sha256"], hashlib.sha256(img.read_bytes()).hexdigest())
+        r = self.publish(art=self.artifact("4.0.0.58", name="art2", extra={"platform": b"v4-time64\n",
+                         "bin/arm/remote_ui-shared.ota.gz": shared("4.0.0")}), out=self.d / "out2", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("remote_ui-shared.ota.gz does not carry", r.stdout)
 
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)

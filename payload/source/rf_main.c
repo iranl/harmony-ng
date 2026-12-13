@@ -364,12 +364,14 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             g_remote_versions[idx].config_version = cfg_ver;
             g_remote_versions[idx].caps = caps;
+            g_remote_versions[idx].libc = f->payload[6]; /* RF_LIBC_ID; 0 from older remotes */
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();
 
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, caps, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);

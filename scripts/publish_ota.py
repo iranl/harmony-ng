@@ -63,9 +63,62 @@ HUB_LIBRARIES = [
 REMOTE_BINARIES = [
     "remote_ui",
     "remote_ui.ota.gz",
+    "remote_ui-shared.ota.gz",
 ]
 
+# The remote images hub_rf sends over RF (rf_ota.h) and the remote_ui each packs: the static one,
+# for every remote of the platform, and the one that links the C library of the remote's Linux
+# 6.18 root file system (build/compile_all.sh remote/bin/shared), for remotes that report it
+SHARED_REMOTE_PACKAGE = "remote_ui-shared.ota.gz"
+REMOTE_PACKAGES = {
+    "remote_ui.ota.gz": "remote_ui",
+    SHARED_REMOTE_PACKAGE: "shared/remote_ui",
+}
+REMOTE_PACKAGE_SCRIPTS = ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]
+
+
+def package_remote(ota_tar: Path, remote_bin: Path) -> None:
+    """A remote image: remote_ui and the remote's scripts (no themes, no remote_sync)"""
+    with tarfile.open(ota_tar, "w:gz") as tar:
+        # no "elite_ui": a remote older than 2.4.0 is updated over USB (needs_usb)
+        tar.add(remote_bin, arcname="remote_ui")
+        for sf in REMOTE_PACKAGE_SCRIPTS:
+            sp = REPO_ROOT / "remote" / sf
+            if sp.is_file():
+                tar.add(sp, arcname=sf)
+
 PLATFORMS = ("v4", "v4-time64")
+
+
+def shared_package_missing(signed: bool, platform) -> None:
+    """No shared-library remote_ui in the build. Only a v4-time64 build has one
+    (build/compile_all.sh); a release of that platform without it would send every remote the
+    larger static image, so a signed v4-time64 release stops. platform: build_platform, asked
+    only for a signed release."""
+    if signed and platform() == "v4-time64":
+        sys.exit(f"[-] No shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}) in this v4-time64 "
+                 f"build: a signed release needs {SHARED_REMOTE_PACKAGE} (build/compile_all.sh remote builds it), "
+                 "else every remote would get the larger static image. Stopping.")
+    print(f"[-] Warning: no shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}): "
+          f"{SHARED_REMOTE_PACKAGE} not published, remotes get the static image")
+
+
+def check_shared_libc() -> None:
+    """The shared-library remote_ui links the C library version the Hub binaries were built with
+    (build/compile_all.sh: libc of the Hub, shared/libc of the remote). The Hub sends that image
+    to remotes that report its own version (ota_source.h HARMONY_REMOTE_LIBC_ID), so an image
+    linked to another one would go to remotes that may not run it."""
+    found = []
+    for name, paths, what in (("libc", MIPS_SEARCH_PATHS, "Hub binaries"),
+                              ("shared/libc", ARM_SEARCH_PATHS, "shared-library remote_ui")):
+        f = find_candidate_file(name, paths)
+        value = f.read_text(encoding="utf-8").strip() if f else ""
+        if not value:
+            sys.exit(f"[-] No C library version ({name}) for the {what}: build them with build/compile_all.sh")
+        found.append(value)
+    if found[0] != found[1]:
+        sys.exit(f"[-] The Hub binaries were built with uClibc-ng {found[0]}, the shared-library remote_ui links "
+                 f"{found[1]}: build both with the same toolchain version. Stopping.")
 
 
 def build_platform() -> str:
@@ -173,25 +226,25 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     arm_target = output_dir / "bin" / "arm"
     arm_target.mkdir(parents=True, exist_ok=True)
     for bname in REMOTE_BINARIES:
-        if bname == "remote_ui.ota.gz":
-            remote_bin = find_candidate_file("remote_ui", ARM_SEARCH_PATHS)
+        if bname in REMOTE_PACKAGES:
+            remote_bin = find_candidate_file(REMOTE_PACKAGES[bname], ARM_SEARCH_PATHS)
             if remote_bin and remote_bin.is_file():
+                if bname == SHARED_REMOTE_PACKAGE:
+                    check_shared_libc()
                 ota_tar = arm_target / bname
                 print(f"[*] Packaging remote OTA bundle (binary + scripts) into {ota_tar.name}...")
-                with tarfile.open(ota_tar, "w:gz") as tar:
-                    # no "elite_ui": a remote older than 2.4.0 is updated over USB (needs_usb)
-                    tar.add(remote_bin, arcname="remote_ui")
-                    for sf in ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]:
-                        sp = REPO_ROOT / "remote" / sf
-                        if sp.is_file():
-                            tar.add(sp, arcname=sf)
+                package_remote(ota_tar, remote_bin)
                 md5, sha = get_file_hashes(ota_tar)
                 manifest_files[f"bin/arm/{bname}"] = {
                     "size": ota_tar.stat().st_size,
                     "md5": md5,
                     "sha256": sha
                 }
-                continue
+            elif bname == SHARED_REMOTE_PACKAGE:
+                shared_package_missing("--require-signature" in sys.argv, build_platform)
+            else:
+                print(f"[-] Warning: remote binary {REMOTE_PACKAGES[bname]} not found in search paths")
+            continue
 
         src = find_candidate_file(bname, ARM_SEARCH_PATHS)
         if src and src.exists():

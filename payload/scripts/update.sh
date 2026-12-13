@@ -2049,7 +2049,7 @@ do_apply() {
   # icons.tar.gz (the new hub_daemon extracts them again when the folder is missing) and a remote
   # image of the old version that hub_rf kept for a resume (sent unverified once its manifest is gone)
   rm -rf /tmp/www/assets/icons /tmp/remote_ui.ota.gz /tmp/remote_manifest.json /tmp/remote_manifest.json.sig \
-         /tmp/remote_ui.ota.channel 2>/dev/null || true
+         /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.gz /tmp/remote_ui-shared.ota.channel 2>/dev/null || true
 
   cleanup_stale
 
@@ -2088,7 +2088,15 @@ do_apply() {
 }
 
 do_fetch_remote_ota() {
-  local target="/tmp/remote_ui.ota.gz"
+  # REMOTE_OTA_IMAGE (from hub_rf): the static image, or the shared-library one for a remote whose
+  # root file system has the C library (rf_ota.h). Only these two names. Exit 3: the release's
+  # manifest lists no shared-library image (none downloaded; hub_rf takes the static one at once).
+  local image="${REMOTE_OTA_IMAGE:-remote_ui.ota.gz}"
+  case "$image" in
+    remote_ui.ota.gz|remote_ui-shared.ota.gz) ;;
+    *) echo "[-] Unknown remote image ${image}."; return 1 ;;
+  esac
+  local target="/tmp/${image}"
   local manifest="/tmp/remote_manifest.json"
   local sig="/tmp/remote_manifest.json.sig"
   echo "[*] Downloading remote OTA package from ${REPO} to ${target}..."
@@ -2098,7 +2106,14 @@ do_fetch_remote_ota() {
   # it sends anything to the remote, and treats an image without a manifest as staged by hand.
   if download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "${manifest}" 10 1 signed &&
      download_retry "${REPO}/manifest.json.sig?_=${TIMESTAMP}" "${sig}" 10 1 signed; then
-    if download_retry "${REPO}/bin/arm/remote_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed; then
+    # a release without the shared-library image (or a source that answers a missing file with a
+    # page): not asked for, the static one is
+    if [ "$image" != remote_ui.ota.gz ] && ! grep -q "\"bin/arm/${image}\"" "${manifest}"; then
+      echo "[*] The release lists no ${image}."
+      rm -f "${target}" "${manifest}" "${sig}"
+      return 3
+    fi
+    if download_retry "${REPO}/bin/arm/${image}?_=${TIMESTAMP}" "${target}" 20 1 signed; then
       echo "[+] Remote OTA package downloaded to ${target}."
       return 0
     fi

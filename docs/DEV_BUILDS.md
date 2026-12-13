@@ -120,7 +120,7 @@ one as not newer).
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
-`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz`, the two `kernel6/` images and `platform` (regular
+`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` (and `bin/arm/remote_ui-shared.ota.gz` when the build has one), the two `kernel6/` images and `platform` (regular
 files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
 `manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in
@@ -209,7 +209,8 @@ not when the nightly is skipped for another reason (no development key yet, `VER
 - A remote image that `hub_rf` keeps in `/tmp` after a transfer that can be resumed (a sleeping
   remote, a lost acknowledgement) is sent again without a new manifest check. So a channel change
   and the reset to stable remove it, and `hub_rf` records next to it the channel it was checked
-  for (`/tmp/remote_ui.ota.channel`, tied to the image by its SHA-256): an image checked for
+  for (`/tmp/remote_ui.ota.channel`, and `/tmp/remote_ui-shared.ota.channel` for the
+  shared-library image; tied to the image by its SHA-256): an image checked for
   another channel, or one without a record while the Hub is on a development channel, is fetched
   and checked again. An image staged by hand (`deploy_hub.py --stage-remote-ota`) is still sent
   on stable and beta.
@@ -226,5 +227,5 @@ not when the nightly is skipped for another reason (no development key yet, `VER
 | `/data/harmony/update_channel_switch` | a channel change to a development channel | the one-shot marker: an older build of that channel may be installed once; removed by the next good update, or by a check that finds the channel's published build not older than the installed one |
 | `/data/harmony/installed_build` | `update.sh` after a good install of a development build | its version, channel and commit, from its signed manifest (the page of a branch channel links to that commit); removed by a release install |
 | `/tmp/update_dev_index.json` | `update.sh dev-list` | the fetched build list (checked by `hub_daemon`) |
-| `/tmp/remote_ui.ota.channel` | `hub_rf`, after a remote image was checked | the channel a retained remote image was checked for, and its SHA-256 |
+| `/tmp/remote_ui.ota.channel`, `/tmp/remote_ui-shared.ota.channel` | `hub_rf`, after a remote image (static, shared-library) was checked | the channel a retained remote image was checked for, and its SHA-256 |
 | `remote_slot<N>_version.json` `ota_sent` | `hub_rf` after a good RF update | the full version the remote got (it reports three fields) |
