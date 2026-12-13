@@ -304,6 +304,11 @@ const it: Catalog = {
     ota_failed: 'L’aggiornamento non è riuscito: {error}',
     ota_stopped:
       'L’aggiornamento si è fermato prima della fine. Aggiorna di nuovo per riprenderlo.',
+    announce_sending: 'Invio dell’aggiornamento al telecomando nello slot {slot}.',
+    announce_installing: 'Il telecomando nello slot {slot} installa l’aggiornamento e si riavvia.',
+    announce_failed: 'L’aggiornamento del telecomando nello slot {slot} non è riuscito: {error}',
+    announce_stopped:
+      'L’aggiornamento del telecomando nello slot {slot} si è interrotto prima della fine.',
     banner_ota_preparing: 'Preparazione dell’aggiornamento del telecomando nello slot {slot}…',
     banner_ota:
       'Aggiornamento del telecomando nello slot {slot}: {percent}%. Tienilo vicino all’Hub.',

@@ -304,6 +304,11 @@ const nl: Catalog = {
     ota_installing: 'Verstuurd: de afstandsbediening installeert de update en herstart.',
     ota_failed: 'De update is mislukt: {error}',
     ota_stopped: 'De update stopte voor het einde. Werk opnieuw bij om verder te gaan.',
+    announce_sending: 'De update wordt naar de afstandsbediening in slot {slot} gestuurd.',
+    announce_installing:
+      'De afstandsbediening in slot {slot} installeert de update en start opnieuw.',
+    announce_failed: 'De update van de afstandsbediening in slot {slot} is mislukt: {error}',
+    announce_stopped: 'De update van de afstandsbediening in slot {slot} stopte voor het einde.',
     banner_ota_preparing: 'De update van de afstandsbediening in slot {slot} wordt voorbereid…',
     banner_ota:
       'De afstandsbediening in slot {slot} wordt bijgewerkt: {percent}%. Houd haar dicht bij de Hub.',

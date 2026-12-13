@@ -306,6 +306,13 @@ const de: Catalog = {
     ota_failed: 'Die Aktualisierung ist fehlgeschlagen: {error}',
     ota_stopped:
       'Die Aktualisierung hat vor dem Ende aufgehört. Erneut aktualisieren, um sie fortzusetzen.',
+    announce_sending: 'Die Aktualisierung wird an die Fernbedienung in Slot {slot} gesendet.',
+    announce_installing:
+      'Die Fernbedienung in Slot {slot} installiert die Aktualisierung und startet neu.',
+    announce_failed:
+      'Die Aktualisierung der Fernbedienung in Slot {slot} ist fehlgeschlagen: {error}',
+    announce_stopped:
+      'Die Aktualisierung der Fernbedienung in Slot {slot} wurde vor dem Ende angehalten.',
     banner_ota_preparing: 'Die Aktualisierung der Fernbedienung in Slot {slot} wird vorbereitet…',
     banner_ota:
       'Die Fernbedienung in Slot {slot} wird aktualisiert: {percent} %. In der Nähe des Hubs lassen.',

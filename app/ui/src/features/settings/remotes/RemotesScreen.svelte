@@ -210,6 +210,16 @@
       .join(' ');
   }
 
+  // Said once per phase, not per chunk: the progress bar carries the percentage.
+  const announcement = $derived.by(() => {
+    const { phase, slot, error } = ota;
+    if (phase === 'preparing') return t('rf.banner_ota_preparing', { slot });
+    if (phase === 'sending') return t('rf.announce_sending', { slot });
+    if (phase === 'installing') return t('rf.announce_installing', { slot });
+    if (phase === 'failed') return t('rf.announce_failed', { slot, error });
+    return stoppedSlot ? t('rf.announce_stopped', { slot: stoppedSlot }) : '';
+  });
+
   const slotName = (slot: number) => slots[slot - 1]?.model_name ?? t('rf.slot', { slot });
 
   const dialog = $derived.by(() => {
@@ -266,6 +276,9 @@
 {:else if status && !running}
   <Banner tone="warning" message={t('rf.service_stopped')} />
 {/if}
+
+<!-- Always in the page, so that each new phase is announced. -->
+<p class="announce" aria-live="polite">{announcement}</p>
 
 <SectionLabel label={t('rf.receiver')} id="rf-receiver" />
 <ListGroup labelledby="rf-receiver">
@@ -353,6 +366,15 @@
 {/if}
 
 <style>
+  .announce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .actions {
     display: flex;
     flex-wrap: wrap;

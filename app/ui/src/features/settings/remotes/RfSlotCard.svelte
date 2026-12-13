@@ -183,7 +183,7 @@
     {/if}
 
     {#if ownOta}
-      <li class="ota" aria-live="polite">
+      <li class="ota">
         {#if ota.phase === 'sending'}
           <Progress
             label={t('rf.update_progress', { slot: slot.slot })}
@@ -197,7 +197,7 @@
         <p class:error={ota.phase === 'failed'}>{otaText}</p>
       </li>
     {:else if stopped}
-      <li class="ota" aria-live="polite"><p class="error">{t('rf.ota_stopped')}</p></li>
+      <li class="ota"><p class="error">{t('rf.ota_stopped')}</p></li>
     {/if}
 
     <!-- A failed or stopped update stays offered: starting it again resumes the transfer. -->

@@ -254,6 +254,10 @@ describe('RemotesScreen', () => {
       { ota_available: true },
     );
     expect(await first.findByText('Sending the update: 45% (45 of 100 KB)')).toBeTruthy();
+    // One live region for the page, said again on a new phase only: not on each chunk.
+    const live = document.querySelectorAll('[aria-live="polite"]');
+    expect(live).toHaveLength(1);
+    expect(live[0]).toHaveTextContent('Sending the update to the remote in slot 1.');
     expect(first.getByRole('progressbar', { name: 'Update of slot 1' })).toHaveAttribute(
       'aria-valuenow',
       '45',
@@ -268,6 +272,7 @@ describe('RemotesScreen', () => {
     expect(
       await first.findByText('The update stopped before the end. Update again to resume it.'),
     ).toBeTruthy();
+    expect(live[0]).toHaveTextContent('The update of the remote in slot 1 stopped before the end.');
     expect(first.getByRole('button', { name: 'Update' })).toBeEnabled();
   });
 

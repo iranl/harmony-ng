@@ -306,6 +306,11 @@ const fr: Catalog = {
     ota_installing: 'Envoyée : la télécommande installe la mise à jour et redémarre.',
     ota_failed: 'La mise à jour a échoué : {error}',
     ota_stopped: 'La mise à jour s’est arrêtée avant la fin. Relancez-la pour la reprendre.',
+    announce_sending: 'Envoi de la mise à jour à la télécommande du slot {slot}.',
+    announce_installing: 'La télécommande du slot {slot} installe la mise à jour et redémarre.',
+    announce_failed: 'La mise à jour de la télécommande du slot {slot} a échoué : {error}',
+    announce_stopped:
+      'La mise à jour de la télécommande du slot {slot} s’est arrêtée avant la fin.',
     banner_ota_preparing: 'Préparation de la mise à jour de la télécommande du slot {slot}…',
     banner_ota:
       'Mise à jour de la télécommande du slot {slot} : {percent} %. Gardez-la près du Hub.',
