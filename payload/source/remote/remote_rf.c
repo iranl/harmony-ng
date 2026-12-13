@@ -141,8 +141,25 @@ static void *rf_pairing_worker(void *arg) {
     return NULL;
 }
 
-void rf_start_pairing(void) {
+void rf_query_device_info(void) {
     if (g_rf_fd < 0) return;
+    uint8_t q_own[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_own, sizeof(q_own)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+    usleep(10000);
+    uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_hub, sizeof(q_hub)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
+void rf_start_pairing(void) {
+    if (g_rf_fd < 0) {
+        printf("[-] Cannot start pairing: RF device is not open\n");
+        show_notice("RF device unavailable", 2500);
+        return;
+    }
     g_pairing_state = 1;
     g_rf_link_connected = false;
 

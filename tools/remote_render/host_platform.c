@@ -47,6 +47,7 @@ void remote_key_tap(uint16_t rf_code) { (void)rf_code; }
 bool remote_key_down(uint16_t rf_code) { (void)rf_code; return false; }
 void remote_key_up(uint16_t rf_code) { (void)rf_code; }
 void rf_send_sync_query(void) {}
+void rf_query_device_info(void) {}
 void rf_start_pairing(void) {}
 void rf_stop_pairing(void) {}
 void rf_unpair(void) {}

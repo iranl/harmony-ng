@@ -18,6 +18,7 @@ void rf_send_button_event(uint16_t key_code, int value);
 bool rf_kernel_has_time64(const char *release);
 void rf_send_sync_query(void);
 void rf_send_full_sync_request(void);
+void rf_query_device_info(void);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
 void cc2544_clear_bonding(void);

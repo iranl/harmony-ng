@@ -36,6 +36,13 @@ void execute_pairing_menu_opt(int idx) {
     render_screen();
 }
 
+void ui_open_pairing_screen(void) {
+    g_current_view = VIEW_PAIRING;
+    g_selected_pair_opt = 0;
+    g_unpair_confirm_active = false;
+    rf_query_device_info();
+}
+
 void render_pairing_screen(void) {
     int start_y = 42;
     int card_h = 104;
