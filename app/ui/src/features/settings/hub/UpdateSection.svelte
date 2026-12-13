@@ -149,7 +149,8 @@
       builds = pickableDevBuilds((await getDevBuilds(http)).builds);
       pickedBuild = builds.find((build) => build.selected)?.channel ?? builds[0]?.channel ?? '';
     } catch (error) {
-      builds = [];
+      // Left unread: the picker reads the list again when it opens again.
+      builds = null;
       buildsError = t('update.builds_failed', { error: hubMessage(error) });
     }
   }
@@ -199,16 +200,22 @@
 
 {#if choice === 'dev'}
   <div class="builds">
-    {#if builds === null}
+    {#if buildsError}
+      <p class="note">{buildsError}</p>
+    {:else if builds === null}
       <p class="note" role="status">{t('app.loading')}</p>
-    {:else if buildsError || builds.length === 0}
-      <p class="note">{buildsError || t('update.builds_none')}</p>
+    {:else if builds.length === 0}
+      <p class="note">{t('update.builds_none')}</p>
     {:else}
       <RadioGroup label={t('update.builds')} options={buildOptions} bind:value={pickedBuild} />
     {/if}
     <div class="actions">
       <Button variant="text" onclick={() => void loadBuilds()}>{t('update.builds_refresh')}</Button>
-      <Button variant="tonal" disabled={!pickedBuild} onclick={() => (confirmBuild = true)}>
+      <Button
+        variant="tonal"
+        disabled={!pickedBuild || update.following}
+        onclick={() => (confirmBuild = true)}
+      >
         {t('update.builds_choose')}
       </Button>
     </div>

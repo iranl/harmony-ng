@@ -147,6 +147,23 @@ describe('UpdateSection', () => {
     expect(
       await screen.findByText('The build list could not be read: Cannot reach the Hub'),
     ).toBeInTheDocument();
+
+    // Back on the Hub's channel, then on development builds again: the list is read again.
+    await userEvent.click(channel('Stable'));
+    await userEvent.click(channel('Development build'));
+    await waitFor(() =>
+      expect(
+        hub.http.get.mock.calls.filter(([path]) => path === '/api/update-dev-builds'),
+      ).toHaveLength(2),
+    );
+  });
+
+  it('keeps Follow this build off while an update runs', async () => {
+    await renderSection(
+      setup({ channel: 'pr', updating: true, update_state: 'running' }, [build(317)]),
+    );
+    expect(await screen.findByRole('radio', { name: /^pull request #317/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Follow this build' })).toBeDisabled();
   });
 
   it('checks with the token, says what it found and offers Install', async () => {
