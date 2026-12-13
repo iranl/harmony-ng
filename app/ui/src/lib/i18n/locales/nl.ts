@@ -158,6 +158,8 @@ const nl: Catalog = {
     off_idle: 'Uit / Inactief (standaard)',
     new_layer: 'Nieuwe laag',
     layer_name_prompt: 'Naam van nieuwe laag',
+    layer_name_invalid:
+      'Een laagnaam heeft 1 tot 23 letters, cijfers, _ of -, en niet alleen cijfers.',
     create_layer: 'Aanmaken',
     delete_layer: 'Laag verwijderen',
     no_layers: 'Nog geen toetsenlagen gemaakt.',

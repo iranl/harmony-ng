@@ -442,7 +442,8 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "remotes.layer_name_invalid"
   ],
   "es": [
     "terms.activity",
@@ -888,7 +889,8 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "remotes.layer_name_invalid"
   ],
   "fr": [
     "terms.activity",
@@ -1335,7 +1337,8 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "remotes.layer_name_invalid"
   ],
   "it": [
     "terms.activity",
@@ -1781,7 +1784,8 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "remotes.layer_name_invalid"
   ],
   "nl": [
     "terms.activity",
@@ -2228,6 +2232,7 @@
     "status.this_hub",
     "status.theme_system",
     "status.theme_dark",
-    "status.theme_light"
+    "status.theme_light",
+    "remotes.layer_name_invalid"
   ]
 }

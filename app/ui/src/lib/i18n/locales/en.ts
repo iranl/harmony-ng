@@ -168,6 +168,7 @@ const en = {
     off_idle: 'Off / Idle (Default)',
     new_layer: 'New layer',
     layer_name_prompt: 'New layer name',
+    layer_name_invalid: 'A layer name is 1 to 23 letters, digits, _ or -, and not digits only.',
     create_layer: 'Create',
     delete_layer: 'Delete layer',
     no_layers: 'No key layers created yet.',

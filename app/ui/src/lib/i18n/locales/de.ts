@@ -159,6 +159,8 @@ const de: Catalog = {
     off_idle: 'Aus / Leerlauf (Standard)',
     new_layer: 'Neue Ebene',
     layer_name_prompt: 'Name der neuen Ebene',
+    layer_name_invalid:
+      'Ein Ebenenname hat 1 bis 23 Buchstaben, Ziffern, _ oder - und besteht nicht nur aus Ziffern.',
     create_layer: 'Erstellen',
     delete_layer: 'Ebene löschen',
     no_layers: 'Noch keine Tastenebenen erstellt.',

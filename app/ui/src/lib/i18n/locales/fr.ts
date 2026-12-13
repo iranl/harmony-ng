@@ -160,6 +160,8 @@ const fr: Catalog = {
     off_idle: 'Arrêt / Veille (défaut)',
     new_layer: 'Nouvelle couche',
     layer_name_prompt: 'Nom de la nouvelle couche',
+    layer_name_invalid:
+      'Un nom de couche compte 1 à 23 lettres, chiffres, _ ou -, et pas seulement des chiffres.',
     create_layer: 'Créer',
     delete_layer: 'Supprimer la couche',
     no_layers: 'Aucune couche créée.',

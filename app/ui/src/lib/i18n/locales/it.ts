@@ -158,6 +158,7 @@ const it: Catalog = {
     off_idle: 'Spento / Inattivo (predefinito)',
     new_layer: 'Nuovo livello',
     layer_name_prompt: 'Nome nuovo livello',
+    layer_name_invalid: 'Un nome di livello ha da 1 a 23 lettere, cifre, _ o -, e non solo cifre.',
     create_layer: 'Crea',
     delete_layer: 'Elimina livello',
     no_layers: 'Nessun livello creato.',

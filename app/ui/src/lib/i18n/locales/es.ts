@@ -158,6 +158,8 @@ const es: Catalog = {
     off_idle: 'Apagado / Reposo (predeterminado)',
     new_layer: 'Nueva capa',
     layer_name_prompt: 'Nombre de la nueva capa',
+    layer_name_invalid:
+      'Un nombre de capa tiene de 1 a 23 letras, cifras, _ o -, y no solo cifras.',
     create_layer: 'Crear',
     delete_layer: 'Eliminar capa',
     no_layers: 'Aún no hay capas creadas.',
