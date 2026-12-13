@@ -111,8 +111,8 @@ static void apply_hub_hostname(const char *hub_name) {
                          : (access("/data/harmony/bin/network_manager.sh", X_OK) == 0
                             ? "/data/harmony/bin/network_manager.sh" : NULL);
         if (nm) {
-            char cmd[128];
-            snprintf(cmd, sizeof(cmd), "%s renew_dhcp 2>/dev/null &", nm);
+            char cmd[192];
+            snprintf(cmd, sizeof(cmd), "/bin/sh -c 'sleep 1; %s renew_dhcp' >/dev/null 2>&1 &", nm);
             if (system(cmd) < 0) {
                 /* best-effort background DHCP renewal */
             }

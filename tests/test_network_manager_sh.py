@@ -482,17 +482,17 @@ class NetworkManagerScript(unittest.TestCase):
         cfg_dir = self.root / "data" / "harmony" / "config"
         cfg_dir.mkdir(parents=True, exist_ok=True)
         settings = cfg_dir / "settings.json"
+        etc_hostname = self.root / "etc" / "hostname"
         # No settings.json and no /etc/hostname -> HarmonyHub
         self.assertEqual(self.run_sh("get_hub_hostname").strip(), "HarmonyHub")
-        # Fallback to /etc/hostname
-        (self.root / "etc" / "hostname").write_text("CustomFileHost\n")
-        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "CustomFileHost")
-        # Default "Harmony Hub" -> HarmonyHub
+        # Fallback to settings.json when /etc/hostname is absent
         settings.write_text('{"hub_name": "Harmony Hub"}\n')
         self.assertEqual(self.run_sh("get_hub_hostname").strip(), "HarmonyHub")
-        # Custom name with spaces and punctuation
         settings.write_text('{"hub_name": "Living/Room: Hub #1"}\n')
         self.assertEqual(self.run_sh("get_hub_hostname").strip(), "Living-Room-Hub-1")
+        # /etc/hostname (written by hub_daemon) takes precedence over settings.json
+        etc_hostname.write_text("CustomFileHost\n")
+        self.assertEqual(self.run_sh("get_hub_hostname").strip(), "CustomFileHost")
 
     def test_udhcpc_receives_configured_hostname(self):
         cfg_dir = self.root / "data" / "harmony" / "config"
