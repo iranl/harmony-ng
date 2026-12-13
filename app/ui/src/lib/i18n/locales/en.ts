@@ -384,6 +384,7 @@ const en = {
     missing: 'This activity is no longer on the Hub.',
     changed_elsewhere: 'The activities changed on the Hub while you were editing.',
     reload: 'Reload',
+    devices_failed: 'The devices could not be read from the Hub: the checks that need them wait.',
   },
   hub_page: {
     general: 'General',

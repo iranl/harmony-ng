@@ -373,4 +373,27 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     expect(router.leavePending).toBe(true);
   });
+
+  it('waits for the devices when they cannot be read, instead of calling them deleted', async () => {
+    const hub = fakeHub([music]);
+    const answer = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path: string) => {
+      if (path === '/api/inventory') throw new HubError('network', 'Cannot reach the Hub');
+      return answer(path);
+    });
+    open({ id: '2' }, hub);
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+
+    expect(
+      await screen.findByText(
+        'The devices could not be read from the Hub: the checks that need them wait.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save activity' })).toBeEnabled();
+
+    hub.http.get.mockImplementation(answer);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await vi.waitFor(() => expect(screen.queryByText(/The devices could not be read/)).toBeNull());
+  });
 });

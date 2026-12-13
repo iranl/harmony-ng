@@ -381,6 +381,8 @@ const de: Catalog = {
     missing: 'Diese Aktion ist nicht mehr auf dem Hub.',
     changed_elsewhere: 'Die Aktionen haben sich auf dem Hub geändert, während du bearbeitet hast.',
     reload: 'Neu laden',
+    devices_failed:
+      'Die Geräte konnten nicht vom Hub gelesen werden: Die Prüfungen, die sie brauchen, warten.',
   },
   hub_page: {
     general: 'Allgemein',

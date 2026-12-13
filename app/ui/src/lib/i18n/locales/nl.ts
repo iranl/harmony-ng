@@ -380,6 +380,8 @@ const nl: Catalog = {
     missing: 'Deze activiteit staat niet meer op de Hub.',
     changed_elsewhere: 'De activiteiten zijn op de Hub gewijzigd terwijl je bewerkte.',
     reload: 'Opnieuw laden',
+    devices_failed:
+      'De apparaten konden niet van de Hub worden gelezen: de controles die ze nodig hebben wachten.',
   },
   hub_page: {
     general: 'Algemeen',

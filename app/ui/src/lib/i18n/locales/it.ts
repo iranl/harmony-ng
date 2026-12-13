@@ -377,6 +377,8 @@ const it: Catalog = {
     missing: 'Questa attività non è più sull’Hub.',
     changed_elsewhere: 'Le attività sono cambiate sull’Hub mentre modificavi.',
     reload: 'Ricarica',
+    devices_failed:
+      'Non è stato possibile leggere i dispositivi dall’Hub: i controlli che ne hanno bisogno attendono.',
   },
   hub_page: {
     general: 'Generale',

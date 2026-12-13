@@ -380,6 +380,8 @@ const es: Catalog = {
     missing: 'Esta actividad ya no está en el Hub.',
     changed_elsewhere: 'Las actividades cambiaron en el Hub mientras editabas.',
     reload: 'Recargar',
+    devices_failed:
+      'No se pudieron leer los dispositivos del Hub: las comprobaciones que los necesitan esperan.',
   },
   hub_page: {
     general: 'General',

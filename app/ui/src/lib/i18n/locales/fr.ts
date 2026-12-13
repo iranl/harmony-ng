@@ -380,6 +380,8 @@ const fr: Catalog = {
     missing: 'Cette activité n’est plus sur le Hub.',
     changed_elsewhere: 'Les activités ont changé sur le Hub pendant votre modification.',
     reload: 'Recharger',
+    devices_failed:
+      'Les appareils n’ont pas pu être lus sur le Hub : les vérifications qui en ont besoin attendent.',
   },
   hub_page: {
     general: 'Général',

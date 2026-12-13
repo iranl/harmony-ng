@@ -44,7 +44,7 @@
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
     snackbar?: SnackbarService;
-    inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
   }
 
   let {
@@ -81,7 +81,7 @@
 
   const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
   const changed = $derived(draft !== null && saved !== null && draftChanged(draft, saved));
-  const problems = $derived(draft ? checkDraft(draft, devices) : []);
+  const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
   const blocked = $derived(problems.some((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
 
@@ -234,6 +234,13 @@
   </EmptyState>
 {:else if draft}
   <div class="editor">
+    {#if inventory.devices === null && inventory.error}
+      <Banner
+        tone="error"
+        message={t('activity_editor.devices_failed')}
+        action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
+      />
+    {/if}
     {#if configChanges.changedElsewhere}
       <Banner
         tone="warning"

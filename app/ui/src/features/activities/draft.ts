@@ -259,7 +259,7 @@ export interface DraftProblem {
 function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
-  devices: readonly Device[],
+  devices: readonly Device[] | null,
 ): DraftProblem[] {
   const steps = sequence === 'start' ? draft.startSequence : draft.stopSequence;
   const problems: DraftProblem[] = [];
@@ -277,7 +277,7 @@ function checkSequence(
       problems.push({ level: 'error', code: 'step_command_missing', ...at });
       return;
     }
-    if (RAW_BT.test(command)) return;
+    if (RAW_BT.test(command) || devices === null) return;
     const device = devices.find((candidate) => candidate.id === step.deviceId);
     if (!device) {
       problems.push({ level: 'error', code: 'step_device_missing', command, ...at });
@@ -319,13 +319,17 @@ function checkSequence(
 
 /**
  * The checks made before a save: a name, devices the Hub still has, steps that name a device
- * and a command it has, one input per device. Errors first.
+ * and a command it has, one input per device. Errors first. Without the Hub's devices (`null`,
+ * not read yet or not readable) the checks that need them are left out rather than failed.
  */
-export function checkDraft(draft: ActivityDraft, devices: readonly Device[]): DraftProblem[] {
+export function checkDraft(
+  draft: ActivityDraft,
+  devices: readonly Device[] | null,
+): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (draft.name.trim() === '') problems.push({ level: 'error', code: 'name_missing' });
   for (const id of draft.deviceIds) {
-    if (!devices.some((device) => device.id === id)) {
+    if (devices !== null && !devices.some((device) => device.id === id)) {
       problems.push({ level: 'warning', code: 'device_missing', device: id });
     }
   }
