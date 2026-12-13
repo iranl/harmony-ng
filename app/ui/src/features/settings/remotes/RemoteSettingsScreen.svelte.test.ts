@@ -34,19 +34,21 @@ function setup({
   };
   const snackbar = { show: vi.fn() };
   const router = createRouter();
+  // The shell gives the page new params on the same route: a test may change them.
+  const params = $state({ slot });
   render(WithRouter, {
     props: {
       router,
       screen: RemoteSettingsScreen as unknown as Component<Record<string, unknown>>,
       props: {
-        params: { slot },
+        params,
         http: http as unknown as RfHttp,
         hub,
         snackbar,
       },
     },
   });
-  return { http, posts, snackbar, router };
+  return { http, posts, snackbar, router, params };
 }
 
 const save = () => screen.getByRole('button', { name: 'Save and send' });
@@ -137,6 +139,44 @@ describe('RemoteSettingsScreen', () => {
       longPressMs: 650,
       doublePressMs: 290,
     });
+  });
+
+  it('keeps the saved settings when reading them back fails', async () => {
+    const { snackbar } = setup({
+      answers: [remoteConfigFixture, new Error('Cannot reach the Hub')],
+    });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await choose(/Language/, 'Deutsch');
+    await userEvent.click(save());
+
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'Saved. A remote that is asleep gets the settings when it wakes.',
+      ),
+    );
+    expect(screen.queryByText('The settings of this remote could not be read.')).toBeNull();
+    expect(row(/Language/)).toHaveTextContent('Deutsch');
+    // Nothing left unsaved: leaving does not ask.
+    expect(save()).toBeDisabled();
+  });
+
+  it('reads the settings of the next slot when only the slot changes', async () => {
+    const [ultimate] = rfStatusFixture.slots;
+    const elite = { ...ultimate!, slot: 3, model_name: 'Harmony Elite' };
+    const { params, http } = setup({
+      rfStatus: { ...rfStatusFixture, slots: [...rfStatusFixture.slots, elite] } as RfStatusEvent,
+      answers: [remoteConfigFixture, { ...remoteConfigFixture, slot: 3, language: 'it' }],
+    });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    await userEvent.click(screen.getByRole('switch', { name: /Headless/ }));
+    expect(await screen.findByRole('alertdialog', { name: 'Turn the screen off?' })).toBeTruthy();
+
+    params.slot = '3';
+    expect(await screen.findByText('Harmony Elite · Slot 3')).toBeTruthy();
+    expect(http.get).toHaveBeenLastCalledWith('/api/rf/remote-config?slot=3');
+    expect(row(/Language/)).toHaveTextContent('Italiano');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('turns headless mode on only after two confirmations', async () => {

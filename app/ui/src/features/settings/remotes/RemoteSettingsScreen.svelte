@@ -81,7 +81,8 @@
   let config = $state<RfRemoteConfig | null>(null);
   let stored = $state<RemoteSettings | null>(null);
   let edited = $state<RemoteSettings | null>(null);
-  let loading = false;
+  /** The slot whose settings were asked for: an answer for another one is dropped. */
+  let requested = 0;
   let loadFailed = $state(false);
   let saving = $state(false);
   /** The two questions before headless mode: 1, then 2. */
@@ -104,17 +105,19 @@
   const locked = $derived(rfActionsLocked(status));
   guardUnsavedChanges(() => dirty);
 
+  function show(answer: RfRemoteConfig): void {
+    config = answer;
+    stored = readRemoteSettings(answer);
+    edited = { ...stored };
+  }
+
   async function load(): Promise<void> {
-    loading = true;
+    const asked = (requested = slot);
     try {
-      const answer = await getRemoteConfig(http, slot);
-      config = answer;
-      stored = readRemoteSettings(answer);
-      edited = { ...stored };
+      const answer = await getRemoteConfig(http, asked);
+      if (asked === slot) show(answer);
     } catch {
-      loadFailed = true;
-    } finally {
-      loading = false;
+      if (asked === slot) loadFailed = true;
     }
   }
 
@@ -128,24 +131,43 @@
 
   function retry(): void {
     loadFailed = false;
+    requested = 0;
     if (!status) void readStatusOnce();
   }
 
+  // The shell keeps this page when only the slot changes: the next slot starts afresh.
+  $effect(() => {
+    void slot;
+    untrack(() => {
+      config = stored = edited = null;
+      requested = headlessStep = 0;
+      choosing = null;
+      loadFailed = false;
+    });
+  });
+
   // The settings are read once the status says there is a remote with a screen to read them from.
   $effect(() => {
-    if (ready && config === null && !loadFailed && !loading) untrack(() => void load());
+    if (ready && config === null && !loadFailed && requested !== slot) untrack(() => void load());
   });
 
   async function save(): Promise<void> {
     if (!ready || !config || !stored || !edited) return;
     saving = true;
     try {
-      await saveRemoteConfig(http, slot, remoteConfigBody(config, stored, edited, slot));
-      // The Hub is the source of truth: show what it stored.
-      await load();
+      const body = remoteConfigBody(config, stored, edited, slot);
+      try {
+        await saveRemoteConfig(http, slot, body);
+      } catch (error) {
+        showFailure(snackbar, t('remote_settings.save_failed', { error: errorMessage(error) }));
+        return;
+      }
+      // Stored: the form is what the Hub has now, even when reading it back fails.
+      config = body;
+      stored = { ...edited };
       snackbar.show(t('remote_settings.saved'));
-    } catch (error) {
-      showFailure(snackbar, t('remote_settings.save_failed', { error: errorMessage(error) }));
+      // The Hub is the source of truth: show what it stored.
+      await getRemoteConfig(http, slot).then(show, () => undefined);
     } finally {
       saving = false;
     }
