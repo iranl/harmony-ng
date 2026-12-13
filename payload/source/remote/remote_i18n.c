@@ -351,6 +351,9 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "ON", "EIN", "ACTIF", "AAN", "SI", "SI" },
     /* STR_THEME_OFF */
     { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO" },
+    /* STR_HOME_KEY */
+    { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home" },
+
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

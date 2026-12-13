@@ -223,6 +223,8 @@ typedef enum {
     STR_THEME_ON,
     STR_THEME_OFF,
 
+    STR_HOME_KEY,
+
     STR_COUNT
 } remote_str_id_t;
 

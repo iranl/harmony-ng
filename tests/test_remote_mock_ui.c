@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_transition.h"
@@ -1085,6 +1086,38 @@ int main(void) {
         rc = system("rm -rf /tmp/harmony_mock/data/assets /tmp/harmony_mock/data/etc /tmp/hng_m");
         (void)rc;
     }
+
+    /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
+    g_pairing_state = 2; g_initial_sync_received = true;
+    g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;
+    g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+    g_menu_open = g_key_hint_pending = g_link_panel_open = false;
+    g_activity_count = 3;
+    g_home_key_activities = false;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_home_key_activities = true;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_ACTIVITIES);
+    g_current_view = VIEW_DEVICE_BROWSER;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_ACTIVITIES);
+    g_cap_buttons_enabled = false;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = true;
+    g_activity_count = 0;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    save_settings_conf();
+    g_home_key_activities = false;
+    load_settings_conf();
+    assert(g_home_key_activities);
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    execute_settings_action(5);
+    assert(!g_home_key_activities);
+    printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");

@@ -455,7 +455,7 @@ void handle_screen_touch_tap(int x, int y) {
             show_notice("Remote not paired - pair first", 2500);
             return;
         }
-        if (x < FB_WIDTH / 2 && has_configured_activities()) {
+        if ((x < FB_WIDTH / 2 || g_home_key_activities) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
             g_current_view = VIEW_ACTIVITIES;
         } else {
@@ -618,9 +618,13 @@ void handle_navigation_key(int code, int value) {
             show_notice("Remote not paired - pair first", 2500);
             return;
         }
-        printf("[*] Capacitive key pressed: Devices (code=102)\n");
         ui_menu_close();
-        open_device_browser();
+        if (g_home_key_activities && has_configured_activities()) {
+            g_current_view = VIEW_ACTIVITIES;
+            home_select_running();
+        } else {
+            open_device_browser();
+        }
         render_screen();
         return;
     }
