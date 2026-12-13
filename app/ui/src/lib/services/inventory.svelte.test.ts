@@ -55,6 +55,16 @@ describe('InventoryStore', () => {
     expect(store.device('2002')?.name).toBe('Media Player');
   });
 
+  it('keeps the first device of an id, as the Hub does', async () => {
+    const { http, store } = setup();
+    const [tv] = inventoryFixture.devices;
+    http.get.mockResolvedValueOnce({ devices: [tv, { ...tv, name: 'Imported TV' }] });
+
+    await store.load();
+
+    expect(store.devices).toEqual([tv]);
+  });
+
   it('does not read again for the next screen', async () => {
     const { http, store } = setup();
     await store.load();

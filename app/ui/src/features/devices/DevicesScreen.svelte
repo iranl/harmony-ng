@@ -80,7 +80,7 @@
         </section>
       {/if}
 
-      {#if searching && results.commands.length > 0}
+      {#if results.commands.length > 0}
         <section>
           <SectionLabel label={t('devices.commands')} id="commands-label" />
           <CommandList

@@ -123,4 +123,16 @@ describe('DevicesScreen', () => {
 
     expect(screen.getByRole('button', { name: /Input HDMI 1/ })).toBeDisabled();
   });
+
+  it('lists a device whose id repeats once, and commands of one name apart', async () => {
+    const [tv] = inventoryFixture.devices;
+    const twice = { ...tv, commands: ['Mute', 'Mute'] };
+    renderScreen(devicesTab([twice, { ...twice, name: 'Imported TV' }]));
+
+    expect(within(await deviceList()).getAllByRole('link')).toHaveLength(1);
+    await userEvent.type(screen.getByRole('searchbox'), 'mute');
+    expect(
+      within(screen.getByRole('list', { name: 'Commands' })).getAllByRole('button'),
+    ).toHaveLength(2);
+  });
 });

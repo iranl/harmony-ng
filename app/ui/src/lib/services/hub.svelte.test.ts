@@ -184,7 +184,12 @@ describe('HubStore', () => {
     socket.message({ ...configChangedMultipleFixture, seq: 45 });
 
     // The last event names no devices, yet the count still says devices changed twice.
-    expect(store.configRevisions).toEqual({ devices: 2, activities: 1, settings: 1, remote_map: 1 });
+    expect(store.configRevisions).toEqual({
+      devices: 2,
+      activities: 1,
+      settings: 1,
+      remote_map: 1,
+    });
   });
 
   it('falls back to unreachable after repeated failed health probes', async () => {

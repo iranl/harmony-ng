@@ -4,6 +4,8 @@ import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixt
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import {
   commandBadge,
+  commandKey,
+  deviceCommands,
   deviceSubtitle,
   powerCommands,
   searchDevices,
@@ -110,7 +112,17 @@ describe('searchDevices', () => {
     const { devices: found, commands } = searchDevices(devices, '  ');
 
     expect(found).toEqual(devices);
-    expect(commands).toHaveLength(9);
+    expect(commands).toEqual([]);
+  });
+});
+
+describe('commandKey', () => {
+  it('tells apart two commands of one name and no id', () => {
+    const twice: Device = { ...tv, commands: ['Mute', { name: 'Mute', keyCode: '0000' }] };
+
+    const keys = deviceCommands(twice).map(commandKey);
+
+    expect(new Set(keys).size).toBe(2);
   });
 });
 

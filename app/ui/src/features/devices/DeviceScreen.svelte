@@ -98,7 +98,7 @@
   const commands = $derived(device ? deviceCommands(device) : []);
   const found = $derived.by(() => {
     const matches = matcher(query);
-    return commands.filter((command) => matches(command.name));
+    return commands.filter(({ command }) => matches(command.name));
   });
 
   const gearPaths = phosphorPaths(gearIcon);
@@ -188,7 +188,7 @@
         <section>
           <SectionLabel label={t('devices.commands')} id="device-commands-label" />
           <CommandList
-            matches={found.map((command) => ({ device, command }))}
+            matches={found}
             labelledby="device-commands-label"
             {sender}
             disabled={unreachable}

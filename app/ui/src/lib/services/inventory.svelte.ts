@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { getInventory } from './devices';
+import { firstOfEachId, getInventory } from './devices';
 import type { HubHttpClient } from './http';
 import type { HubStore } from './hub.svelte';
 import type { Device } from './types';
@@ -99,7 +99,7 @@ export class InventoryStore {
       const inventory = await getInventory(this.http);
       // A reply from the Hub used before a switch: the switch reads the new Hub's list itself.
       if (this.http.baseUrl !== baseUrl) return;
-      this.devices = inventory.devices ?? [];
+      this.devices = firstOfEachId(inventory.devices ?? []);
       this.loadedFrom = baseUrl;
       this.error = null;
       if (wasStale) this.hub.markFresh(['devices']);

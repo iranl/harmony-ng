@@ -25,8 +25,9 @@ export function commandBadge(device: Device, command: DeviceCommand): string | u
   return transportBadge({ ...device, transports: [command.transport] });
 }
 
-export function deviceCommands(device: Device): DeviceCommand[] {
-  return device.commands.map(commandOf);
+/** A device's commands, each with its place on the device. */
+export function deviceCommands(device: Device): CommandMatch[] {
+  return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));
 }
 
 /** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
@@ -103,17 +104,25 @@ export function matcher(query: string): (text: string | undefined) => boolean {
   return (text) => folded === '' || (text !== undefined && fold(text).includes(folded));
 }
 
-/** A command's key in a list: its stable id, else its slot on the device (docs/API.md 3.10). */
-export function commandKey({ device, command }: CommandMatch): string {
-  return `${device.id}\u0000${command.id ?? `${command.transport ?? ''}\u0000${command.name}`}`;
+/**
+ * A command's key in a list: its device and its place there. Names repeat (two commands of one
+ * name, a combined device's transports) and ids are not on every command (docs/API.md 3.10).
+ */
+export function commandKey({ device, slot }: CommandMatch): string {
+  return `${device.id}:${slot}`;
 }
 
 export interface CommandMatch {
   readonly device: Device;
   readonly command: DeviceCommand;
+  /** Its index in the device's `commands`. */
+  readonly slot: number;
 }
 
-/** The devices whose name, maker or model match, and every matching command of the devices. */
+/**
+ * The devices whose name, maker or model match, and every matching command of the devices. An
+ * empty search lists every device and no command.
+ */
 export function searchDevices(
   devices: readonly Device[],
   query: string,
@@ -123,11 +132,12 @@ export function searchDevices(
     devices: devices.filter(
       (device) => matches(device.name) || matches(device.manufacturer) || matches(device.model),
     ),
-    commands: devices.flatMap((device) =>
-      deviceCommands(device)
-        .filter((command) => matches(command.name))
-        .map((command) => ({ device, command })),
-    ),
+    commands:
+      query.trim() === ''
+        ? []
+        : devices.flatMap((device) =>
+            deviceCommands(device).filter(({ command }) => matches(command.name)),
+          ),
   };
 }
 
@@ -150,8 +160,8 @@ export function powerCommands(device: Device): Partial<Record<PowerAction, Devic
   const commands = deviceCommands(device);
   const found: Partial<Record<PowerAction, DeviceCommand>> = {};
   for (const [action, names] of Object.entries(POWER_NAMES) as [PowerAction, string[]][]) {
-    const command = commands.find((c) => names.includes(c.name.toLowerCase()));
-    if (command) found[action] = command;
+    const match = commands.find(({ command }) => names.includes(command.name.toLowerCase()));
+    if (match) found[action] = match.command;
   }
   return found;
 }

@@ -6,6 +6,15 @@ export function getInventory(http: Pick<HubHttpClient, 'get'>): Promise<Inventor
   return http.get<Inventory>('/api/inventory');
 }
 
+/**
+ * The first device of each id, as the Hub keeps them (docs/API.md 13.1): it sends to the first
+ * one, so an imported list that repeats an id shows the device the Hub reaches.
+ */
+export function firstOfEachId(devices: readonly Device[]): Device[] {
+  const seen = new Set<string>();
+  return devices.filter((device) => !seen.has(device.id) && seen.add(device.id));
+}
+
 /** A command as a client sends it: the legacy client still accepts bare names (docs/API.md 3.1). */
 export function commandOf(command: DeviceCommand | string): DeviceCommand {
   return typeof command === 'string' ? { name: command } : command;

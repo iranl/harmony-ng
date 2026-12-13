@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import type { HubHttpClient } from './http';
-import { commandOf, deviceTransports, getInventory, sendDeviceCommand } from './devices';
+import {
+  commandOf,
+  deviceTransports,
+  firstOfEachId,
+  getInventory,
+  sendDeviceCommand,
+} from './devices';
 import type { Device } from './types';
 
 const device = (fields: Partial<Device>): Device => ({
@@ -68,6 +74,18 @@ describe('sendDeviceCommand', () => {
       command: 'Mute',
       live: true,
     });
+  });
+});
+
+describe('firstOfEachId', () => {
+  it('keeps the first device of an id, the one the Hub sends to', () => {
+    const first = device({ id: '1', name: 'First' });
+    const other = device({ id: '2' });
+
+    expect(firstOfEachId([first, other, device({ id: '1', name: 'Imported' })])).toEqual([
+      first,
+      other,
+    ]);
   });
 });
 
