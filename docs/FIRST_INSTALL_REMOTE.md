@@ -279,7 +279,12 @@ python tools/install_remote_kernel6.py
 
 On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
 roughly 20 minutes over USB), then copies the files and writes the kernel. On 6.18 it updates
-the kernel and root file system. It waits until the remote is back on 6.18. If the kernel write
+the kernel and root file system. During the first switch it holds the older UI off with
+`kernel6/ui-upgrade-pending`: a 3.x UI uses stock-only power-supply paths and can mistake
+USB for disconnected on 6.18, stopping USB networking and SSH. It waits until the remote is
+back on 6.18. Run `python remote/deploy_remote.py` again to install the compatible UI and
+release that hold (from a release bundle: `python deploy_remote.py`). A failed deployment
+keeps the hold; a separately configured `kernel6/no-ui` marker is preserved. If the kernel write
 fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
 complete; a rerun's backup takes the stock kernel kept on the remote, as the cut `kernel` volume
 cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from

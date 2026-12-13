@@ -585,6 +585,9 @@ def main() -> None:
         "/data/remote_sync 2>/dev/null || sync 2>/dev/null || true"
     )
     final_res = run_cmd(["ssh"] + ssh_opts + [target, post])
+    if final_res.returncode != 0:
+        print("[-] Could not finalize permissions and platform; runtime was NOT restarted. Run deployment again.")
+        sys.exit(1)
     if final_res.stdout.strip():
         print(f"    {final_res.stdout.strip()}")
 
@@ -604,6 +607,16 @@ def main() -> None:
     if not args.no_sync:
         print("[*] Requesting automatic Hub config sync after startup (touch /data/force_sync)...")
         run_cmd(["ssh"] + ssh_opts + [target, "touch /data/force_sync 2>/dev/null || true"])
+
+    # A first kernel migration holds the old runtime off: its stock sysfs paths
+    # make it stop USB and SSH on 6.18. The uploads above were all verified, so
+    # this boot and later boots may now use the new UI. Keep an owner's no-ui
+    # marker separate and untouched.
+    release_hold = run_cmd(["ssh"] + ssh_opts + [target,
+        "rm -f /mnt/data/kernel6/ui-upgrade-pending && sync"])
+    if release_hold.returncode != 0:
+        print("[-] Could not release the kernel migration UI hold; runtime was NOT restarted. Run deployment again.")
+        sys.exit(1)
 
     # The new files are in place and flushed while remote_ui still feeds the hardware watchdog
     # (DaVinci, 10 s, cannot be stopped once armed). Stop the runtime and start the new one in one

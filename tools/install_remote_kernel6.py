@@ -383,6 +383,12 @@ class Installer:
         have = self.r.run(f"{self.bb}md5sum '{k6}/rootfs.sqfs' 2>/dev/null; true").split()[:1]
         current = have == [md5_file(self.rootfs)]
         if self.mode == STOCK:
+            # The retained 3.x UI still uses stock-only sysfs paths. Starting it on
+            # 6.18 can misread USB as unplugged and stop the gadget and SSH before
+            # wait_back() can confirm this boot. deploy_remote.py releases this
+            # separate hold only after installing the compatible runtime.
+            self.push_bytes(b"Deploy the 6.18 remote runtime before starting the UI.\n",
+                            f"{k6}/ui-upgrade-pending")
             # a switch starts clean, also after a revert or a rollback that left the image there: no
             # .old, and the image always staged as .new, so init promotes it, sets the unconfirmed
             # mark, and an unconfirmed first boot goes back to the stock kernel
