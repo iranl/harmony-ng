@@ -39,6 +39,23 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
+  (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
+  `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
+  Home Assistant) from its `type`.
+- `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
+  and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
+  the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
+  a screen calls `follow()` while it initialises.
+- `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
+  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+- `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
+  the transition under way (target, steps, failed steps, the queued "Next" request), followed from
+  the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell
+  creates one and hands it down by context (`getActivityControl()`), so a start from any screen
+  shows in the activity banner over every view. A refused request lands in `error` for the shell
+  to show.
+- `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

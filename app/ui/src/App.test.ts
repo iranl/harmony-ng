@@ -5,6 +5,13 @@ import App from './App.svelte';
 vi.mock('./lib/services/hub.svelte', () => ({
   getHub: () => ({
     connection: 'connected',
+    snapshot: null,
+    activityState: null,
+    activityProgress: null,
+    sleepTimer: null,
+    configChanged: null,
+    staleFiles: [],
+    markFresh: vi.fn(),
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
