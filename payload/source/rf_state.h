@@ -50,15 +50,18 @@ typedef enum {
     REMOTE_MODEL_UNKNOWN = 0,
     REMOTE_MODEL_JUNIPER,          /* touchscreen remote: product from the skin id */
     REMOTE_MODEL_COMPANION,
-    REMOTE_MODEL_SMART_CONTROL
+    REMOTE_MODEL_SMART_CONTROL,
+    REMOTE_MODEL_SMART_KEYBOARD,   /* Harmony Smart Keyboard (K400, 0x4024) */
+    REMOTE_MODEL_USB_DONGLE        /* Logitech / Harmony USB dongle (0x880E) */
 } remote_model_t;
 
 /* EquadIDs seen in the stock Hub firmware (pimento_rfthread) */
 #define RF_EQUAD_SMART_CONTROL  0x401E  /* Sprite */
 #define RF_EQUAD_JUNIPER        0x4021  /* all touchscreen remotes */
+#define RF_EQUAD_SMART_KEYBOARD 0x4024  /* Harmony Smart Keyboard (K400) */
+#define RF_EQUAD_4024           RF_EQUAD_SMART_KEYBOARD
 #define RF_EQUAD_SPRITE_A       0x4026  /* Sprite (Companion) */
 #define RF_EQUAD_SPRITE_B       0x4027  /* Sprite (Companion) */
-#define RF_EQUAD_4024           0x4024  /* own thread in the stock Hub, product not identified */
 #define RF_EQUAD_USB_DONGLE     0x880E
 
 /* Skin ids of the Juniper products (the "skin" record of the remote's mfg partition), named as
@@ -300,6 +303,7 @@ void rf_state_note_config_pushed(int slot, int config_ver);
 int http_request_local(int port, const char *method, const char *endpoint, const char *json_body,
                        char *resp, size_t resp_len, int timeout_ms);
 bool is_companion_slot(uint8_t slot);
+bool is_smart_keyboard_slot(uint8_t slot);
 /* The slot named by rf_sync_pending_details.json (0: every remote, or no details); its "diff"
  * text goes to diff when one is given */
 int rf_sync_pending_slot(char *diff, size_t diff_len);

@@ -586,14 +586,27 @@ int rf_sync_pending_slot(char *diff, size_t diff_len) {
     return slot;
 }
 
+bool is_smart_keyboard_slot(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    is_companion_slot(slot);
+    const paired_remote_t *r = &g_paired_remotes[slot - 1];
+    return r->model == REMOTE_MODEL_SMART_KEYBOARD || r->equad_id == RF_EQUAD_SMART_KEYBOARD;
+}
+
 bool is_companion_slot(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
     int idx = slot - 1;
     paired_remote_t *r = &g_paired_remotes[idx];
-    if (r->model == REMOTE_MODEL_COMPANION || r->model == REMOTE_MODEL_SMART_CONTROL) return true;
-    if (r->model == REMOTE_MODEL_JUNIPER || r->equad_id == RF_EQUAD_JUNIPER) return false;
+    if (r->model == REMOTE_MODEL_COMPANION || r->model == REMOTE_MODEL_SMART_CONTROL ||
+        r->model == REMOTE_MODEL_SMART_KEYBOARD) return true;
+    if (r->model == REMOTE_MODEL_JUNIPER || r->equad_id == RF_EQUAD_JUNIPER ||
+        r->model == REMOTE_MODEL_USB_DONGLE || r->equad_id == RF_EQUAD_USB_DONGLE) return false;
     if (r->equad_id == RF_EQUAD_SMART_CONTROL) {
         r->model = REMOTE_MODEL_SMART_CONTROL;
+        return true;
+    }
+    if (r->equad_id == RF_EQUAD_SMART_KEYBOARD) {
+        r->model = REMOTE_MODEL_SMART_KEYBOARD;
         return true;
     }
     if (r->equad_id == RF_EQUAD_SPRITE_A || r->equad_id == RF_EQUAD_SPRITE_B) {
@@ -603,6 +616,11 @@ bool is_companion_slot(uint8_t slot) {
     /* The CC2544 slot name, only while the EquadID is not known (a Juniper remote can carry
      * "Home" in its name: Harmony Ultimate Home) */
     if (r->equad_id == 0) {
+        if (strstr(r->name, "k400") != NULL || strstr(r->name, "K400") != NULL ||
+            strstr(r->name, "Keyboard") != NULL) {
+            r->model = REMOTE_MODEL_SMART_KEYBOARD;
+            return true;
+        }
         if (strstr(r->name, "20+") != NULL || strstr(r->name, "Smart") != NULL) {
             r->model = REMOTE_MODEL_SMART_CONTROL;
             return true;
@@ -618,8 +636,10 @@ bool is_companion_slot(uint8_t slot) {
 const char *get_remote_model_name(remote_model_t model) {
     switch (model) {
         case REMOTE_MODEL_SMART_CONTROL: return "smart_control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "smart_keyboard";
         case REMOTE_MODEL_COMPANION: return "companion";
         case REMOTE_MODEL_JUNIPER: return "juniper";
+        case REMOTE_MODEL_USB_DONGLE: return "usb_dongle";
         default: return "unknown";
     }
 }
@@ -628,8 +648,10 @@ const char *get_remote_model_name(remote_model_t model) {
 static remote_model_t family_of(remote_model_t family, uint16_t equad_id) {
     if (equad_id == RF_EQUAD_JUNIPER) return REMOTE_MODEL_JUNIPER;
     if (equad_id == RF_EQUAD_SMART_CONTROL) return REMOTE_MODEL_SMART_CONTROL;
+    if (equad_id == RF_EQUAD_SMART_KEYBOARD) return REMOTE_MODEL_SMART_KEYBOARD;
     if (equad_id == RF_EQUAD_SPRITE_A || equad_id == RF_EQUAD_SPRITE_B) return REMOTE_MODEL_COMPANION;
-    if (equad_id != 0) return REMOTE_MODEL_UNKNOWN; /* 0x4024, 0x880E or anything else */
+    if (equad_id == RF_EQUAD_USB_DONGLE) return REMOTE_MODEL_USB_DONGLE;
+    if (equad_id != 0) return REMOTE_MODEL_UNKNOWN;
     return family;
 }
 
@@ -652,7 +674,9 @@ static const juniper_product_t k_juniper[] = {
 const char *rf_model_id_for(remote_model_t family, uint16_t equad_id, uint8_t skin) {
     switch (family_of(family, equad_id)) {
         case REMOTE_MODEL_SMART_CONTROL: return "smart_control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "smart_keyboard";
         case REMOTE_MODEL_COMPANION: return "companion";
+        case REMOTE_MODEL_USB_DONGLE: return "usb_dongle";
         case REMOTE_MODEL_JUNIPER:
             if (skin == 0) return "unknown"; /* never guess: unknown until the remote reports it */
             for (size_t i = 0; i < sizeof(k_juniper) / sizeof(k_juniper[0]); i++) {
@@ -666,7 +690,9 @@ const char *rf_model_id_for(remote_model_t family, uint16_t equad_id, uint8_t sk
 const char *rf_model_name_for(remote_model_t family, uint16_t equad_id, uint8_t skin) {
     switch (family_of(family, equad_id)) {
         case REMOTE_MODEL_SMART_CONTROL: return "Harmony Smart Control";
+        case REMOTE_MODEL_SMART_KEYBOARD: return "Harmony Smart Keyboard";
         case REMOTE_MODEL_COMPANION: return "Harmony Companion";
+        case REMOTE_MODEL_USB_DONGLE: return "Harmony USB Dongle";
         case REMOTE_MODEL_JUNIPER:
             if (skin == 0) return NULL;
             for (size_t i = 0; i < sizeof(k_juniper) / sizeof(k_juniper[0]); i++) {

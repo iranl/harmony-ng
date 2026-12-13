@@ -1428,12 +1428,14 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
 
     uint8_t sub_id = pkt[2];
     uint16_t key_code = 0;
+    uint8_t mod = 0;
 
     if (sub_id == 0x03) {
         /* Consumer Control / Media / Activity */
         key_code = ((uint16_t)pkt[4] << 8) | pkt[3];
     } else if (sub_id == 0x01) {
-        /* Keyboard */
+        /* Keyboard: pkt[3] = HID modifier mask, pkt[4] = primary keycode */
+        mod = pkt[3];
         key_code = pkt[4];
     } else {
         printf("[*] Companion RX (slot=%d sub=0x%02X unknown): len=%zu\n", slot, sub_id, len);
@@ -1441,7 +1443,12 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     }
 
     int sidx = slot - 1;
-    const char *name = key_code ? map_button_code(key_code >> 8, key_code & 0xFF) : NULL;
+    const char *name = NULL;
+    if (key_code) {
+        name = is_smart_keyboard_slot(slot)
+            ? map_smart_keyboard_code(sub_id, mod, key_code)
+            : map_button_code(key_code >> 8, key_code & 0xFF);
+    }
     if (key_code && !name) name = "Unknown";
 
     pthread_mutex_lock(&s_companion_lock);
@@ -1475,7 +1482,12 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         s_companion_state[sidx].last_repeat_ms = now_ms;
         s_companion_state[sidx].hold_sent = false;
 
-        RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
+        if (mod != 0) {
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X mod=0x%02X name=%s\n",
+                   slot, key_code, mod, name);
+        } else {
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
+        }
         enqueue_remote_button(slot, name, "press", NULL);
     } else {
         if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
@@ -1571,6 +1583,79 @@ void dispatch_device_command_to_webui(const char *payload) {
              json_esc(e_dev, sizeof(e_dev), dev), json_esc(e_cmd, sizeof(e_cmd), cmd));
     RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Cmd: dev=%s cmd=%s\n", dev, cmd);
     http_post_local(WEBUI_PORT, "/api/ir-send", body);
+}
+
+const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_code) {
+    if (sub_id == 0x03) {
+        switch (key_code) {
+            case 0x0183: return "Media";
+            case 0x0223: return "Home";
+            case 0x0221: return "Search";
+            case 0x00B5: return "SkipForward";
+            case 0x00B6: return "SkipBackward";
+            case 0x00CD: return "PlayPause";
+            default: break;
+        }
+        return map_button_code((uint8_t)(key_code >> 8), (uint8_t)(key_code & 0xFF));
+    }
+    if (sub_id != 0x01) {
+        return map_button_code((uint8_t)(key_code >> 8), (uint8_t)(key_code & 0xFF));
+    }
+
+    /* Dedicated top-row Harmony buttons sent as modified HID keyboard shortcuts */
+    if (mod != 0) {
+        switch (key_code) {
+            case 0x0007: return "Dvr";
+            case 0x000B: return "Guide";
+            case 0x000C: return "Info";
+            case 0x000E: return "Menu";
+            case 0x0063: return "Exit";
+            default: break;
+        }
+    }
+
+    /* Standard USB HID Keyboard Usage IDs (Page 0x07) */
+    if (key_code >= 0x0004 && key_code <= 0x001D) {
+        static const char *const k_letters[26] = {
+            "KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH",
+            "KeyI", "KeyJ", "KeyK", "KeyL", "KeyM", "KeyN", "KeyO", "KeyP",
+            "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV", "KeyW", "KeyX",
+            "KeyY", "KeyZ"
+        };
+        return k_letters[key_code - 0x0004];
+    }
+    if (key_code >= 0x003A && key_code <= 0x0045) {
+        static const char *const k_fkeys[12] = {
+            "F1", "F2", "F3", "F4", "F5", "F6",
+            "F7", "F8", "F9", "F10", "F11", "F12"
+        };
+        return k_fkeys[key_code - 0x003A];
+    }
+    switch (key_code) {
+        case 0x0029: return "Escape";
+        case 0x002A: return "Back";
+        case 0x002B: return "Tab";
+        case 0x002C: return "Space";
+        case 0x002D: return "Minus";
+        case 0x002E: return "Equal";
+        case 0x002F: return "BracketLeft";
+        case 0x0030: return "BracketRight";
+        case 0x0031: return "Backslash";
+        case 0x0033: return "Semicolon";
+        case 0x0034: return "Apostrophe";
+        case 0x0035: return "Grave";
+        case 0x0036: return "Comma";
+        case 0x0037: return "Period";
+        case 0x0038: return "Slash";
+        case 0x0039: return "CapsLock";
+        case 0x0049: return "Insert";
+        case 0x004A: return "Home";
+        case 0x004C: return "Delete";
+        case 0x004D: return "End";
+        case 0x0063: return "Exit";
+        default: break;
+    }
+    return map_button_code((uint8_t)(key_code >> 8), (uint8_t)(key_code & 0xFF));
 }
 
 const char *map_button_code(uint8_t k0, uint8_t k1) {

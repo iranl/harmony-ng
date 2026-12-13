@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} did not accept the code you entered. Pairing mode is still on: start the pairing again on the device and enter the code it shows.",
     "bt_pair_select_device": "Device to link the host to",
     "btkey_cat_ps3": "PlayStation 3 (BD Remote)",
+    "rkey_media": "Media",
+    "music_activity_title": "Music Activity",
+    "rkey_prev_track": "Previous track",
+    "rkey_play_pause": "Play / Pause",
+    "rkey_next_track": "Next track",
+    "rkey_page_up": "Page up",
+    "rkey_page_down": "Page down",
+    "smart_keyboard_keys": "Harmony Smart Keyboard keys",
 };

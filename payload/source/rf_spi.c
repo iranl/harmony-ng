@@ -511,10 +511,14 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     /* the EquadID names the family; a Juniper product comes from its skin id */
                     if (equad_id == RF_EQUAD_SMART_CONTROL) {
                         g_paired_remotes[sidx].model = REMOTE_MODEL_SMART_CONTROL;
+                    } else if (equad_id == RF_EQUAD_SMART_KEYBOARD) {
+                        g_paired_remotes[sidx].model = REMOTE_MODEL_SMART_KEYBOARD;
                     } else if (equad_id == RF_EQUAD_SPRITE_A || equad_id == RF_EQUAD_SPRITE_B) {
                         g_paired_remotes[sidx].model = REMOTE_MODEL_COMPANION;
                     } else if (equad_id == RF_EQUAD_JUNIPER) {
                         g_paired_remotes[sidx].model = REMOTE_MODEL_JUNIPER;
+                    } else if (equad_id == RF_EQUAD_USB_DONGLE) {
+                        g_paired_remotes[sidx].model = REMOTE_MODEL_USB_DONGLE;
                     }
                     printf("[+] Slot %d identified: EquadID=0x%04X (family=%s)\n",
                            sidx + 1, equad_id, get_remote_model_name(g_paired_remotes[sidx].model));

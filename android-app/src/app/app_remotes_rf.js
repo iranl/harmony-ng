@@ -162,14 +162,16 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       const active = Boolean(s.active || hasValidAddr || (s.sw_version && s.sw_version !== 'unknown' && s.sw_version !== 'N/A'));
       const isNonLinux = active && (
         s.model === 'smart_control' ||
+        s.model === 'smart_keyboard' ||
         s.model === 'companion' ||
+        s.model === 'usb_dongle' ||
         s.has_screen === false ||
         s.sw_version === 'N/A' ||
         !s.sw_version ||
         s.sw_version === 'unknown' ||
-        (s.name && (s.name.includes('Companion') || s.name.includes('Smart')))
+        (s.name && (s.name.includes('Companion') || s.name.includes('Smart') || s.name.includes('k400')))
       );
-      const isSmart = s.model === 'smart_control' || (s.name && s.name.includes('Smart'));
+      const isSmart = s.model === 'smart_control' || (s.model === 'unknown' && s.name && s.name.includes('Smart'));
       const badgeEl = document.getElementById(`rfSlot${n}Badge`);
       const titleEl = document.getElementById(`rfSlot${n}Title`);
       const addrEl = document.getElementById(`rfSlot${n}Addr`);
