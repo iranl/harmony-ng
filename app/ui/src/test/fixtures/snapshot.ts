@@ -1,6 +1,7 @@
 import type { HubSnapshot } from '../../lib/services/types';
 import { activityStateFixture } from './activityState';
 import { btStatusFixture } from './btStatus';
+import { deviceStateOnFixture, deviceStateUnknownFixture } from './deviceState';
 import { mqttStatusFixture } from './mqttStatus';
 import { rfStatusFixture } from './rfStatus';
 import { sleepTimerStateFixture } from './sleepTimer';
@@ -43,6 +44,7 @@ export const snapshotFixture = {
   rf_status: rfStatusFixture,
   mqtt_status: mqttStatusFixture,
   sleep_timer: sleepTimerStateFixture,
+  device_state: [deviceStateOnFixture, deviceStateUnknownFixture],
   config: {
     files: {
       devices: 1762387000,

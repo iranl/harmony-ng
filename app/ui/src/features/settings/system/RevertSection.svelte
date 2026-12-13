@@ -5,9 +5,10 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import Progress from '../../../lib/components/Progress.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
+  import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { HubError, type HubHttpClient } from '../../../lib/services/http';
+  import type { HubHttpClient } from '../../../lib/services/http';
   import { FACTORY_RESET_WORD, revertToStock } from '../../../lib/services/system';
 
   /**
@@ -26,6 +27,7 @@
   let step = $state<'closed' | 'warn' | 'confirm' | 'running'>('closed');
   let word = $state('');
   let error = $state('');
+  let sending = $state(false);
 
   const wordTyped = $derived(word.trim().toUpperCase() === FACTORY_RESET_WORD);
 
@@ -35,20 +37,19 @@
   }
 
   async function run(): Promise<void> {
-    if (!wordTyped) return;
-    step = 'running';
+    if (!wordTyped || sending) return;
+    sending = true;
     error = '';
     try {
+      // The Hub answers before its script starts (docs/API.md 1.10): no answer is a failure.
       await revertToStock(http);
+      step = 'running';
     } catch (failure) {
-      // The Hub restarting at once can cut the answer: only its own refusal is an error.
-      if (
-        failure instanceof HubError &&
-        (failure.kind === 'http' || failure.kind === 'unauthorized')
-      ) {
-        error = failure.message;
-        close();
-      }
+      error = failure instanceof Error ? failure.message : '';
+      close();
+      appSnackbar().show(t('revert.failed', { error }));
+    } finally {
+      sending = false;
     }
   }
 </script>
@@ -84,10 +85,13 @@
   title={t('revert.confirm_title', { word: FACTORY_RESET_WORD })}
   message={t('revert.confirm_message', { word: FACTORY_RESET_WORD })}
   confirmLabel={t('revert.confirm')}
-  confirmDisabled={!wordTyped}
+  confirmDisabled={!wordTyped || sending}
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void run()}
-  oncancel={close}
+  oncancel={() => {
+    // Sent: the Hub's answer decides what comes next.
+    if (!sending) close();
+  }}
 >
   <TextField
     label={t('revert.word', { word: FACTORY_RESET_WORD })}
