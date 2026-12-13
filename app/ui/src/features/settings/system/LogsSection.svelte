@@ -28,8 +28,10 @@
   let text = $state('');
   let error = $state('');
   let autoRefresh = $state(false);
-  // The Hub's level, or the one just chosen until the Hub answers.
-  let chosenLevel = $derived<LogLevel | null>(level);
+  // The level the Hub last confirmed: its system info, then each change it accepted.
+  let confirmedLevel = $derived<LogLevel | null>(level);
+  // The confirmed level, or the one just chosen until the Hub answers.
+  let chosenLevel = $derived<LogLevel | null>(confirmedLevel);
   let pre = $state<HTMLPreElement>();
   let reads = 0;
   /** The source of the read under way: one at a time, so a slow Hub does not pile them up. */
@@ -79,12 +81,12 @@
   async function changeLevel(value: string | number): Promise<void> {
     try {
       const answer = await setLogLevel(http, Number(value) as LogLevel);
-      chosenLevel = answer.log_level;
+      confirmedLevel = answer.log_level;
       appSnackbar().show(
         t(answer.rf_applied === false ? 'logs.level_saved_rf' : 'logs.level_saved'),
       );
     } catch (failure) {
-      chosenLevel = untrack(() => level);
+      chosenLevel = untrack(() => confirmedLevel);
       appSnackbar().show(
         t('logs.level_failed', { error: failure instanceof Error ? failure.message : '' }),
       );

@@ -265,6 +265,17 @@ describe('LogsSection', () => {
     expect(screen.getByRole('radio', { name: /^Debug/ })).toBeChecked();
   });
 
+  it('goes back to the level the Hub last accepted when it refuses a later change', async () => {
+    const http = fakeHub();
+    render(LogsSection, { http, level: 1 });
+    await userEvent.click(screen.getByRole('radio', { name: /^Debug/ }));
+    await waitFor(() => expect(appSnackbar().current?.message).toMatch(/^Log detail saved/));
+    http.post.mockRejectedValueOnce(new HubError('http', 'denied', { status: 403 }));
+    await userEvent.click(screen.getByRole('radio', { name: /^Developer/ }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^Debug/ })).toBeChecked());
+  });
+
   it('goes back to the Hub’s level when it refuses the change', async () => {
     const http = fakeHub();
     http.post.mockRejectedValueOnce(new HubError('http', 'denied', { status: 403 }));
