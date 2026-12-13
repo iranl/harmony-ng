@@ -154,6 +154,10 @@ const fr: Catalog = {
       other:
         '{count} télécommandes ne fonctionnent plus avec ce Hub tant qu’elles ne sont pas appairées de nouveau.',
     },
+    unpair_all_dongles: {
+      one: 'La clé USB est aussi désappairée.',
+      other: 'Les {count} clés USB sont aussi désappairées.',
+    },
     unpaired_all: 'Toutes les télécommandes sont désappairées.',
     remotes: 'Télécommandes',
     slot: 'Slot {slot}',

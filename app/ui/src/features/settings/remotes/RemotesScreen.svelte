@@ -28,6 +28,7 @@
   import type { HubServices, RfStatus } from '../../../lib/services/types';
   import {
     hasAddress,
+    isRemote,
     otaView,
     rfActionsLocked,
     rfSlots,
@@ -173,6 +174,18 @@
     }
   }
 
+  /** Unpair all also unpairs a USB dongle, which is not a remote: each is named apart. */
+  function unpairAllMessage(): string {
+    const remotes = paired.filter(isRemote).length;
+    const dongles = paired.length - remotes;
+    return [
+      remotes > 0 && t('rf.unpair_all_message', { count: remotes }),
+      dongles > 0 && t('rf.unpair_all_dongles', { count: dongles }),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
   const slotName = (slot: number) => slots[slot - 1]?.model_name ?? t('rf.slot', { slot });
 
   const dialog = $derived.by(() => {
@@ -189,7 +202,7 @@
       case 'unpair_all':
         return {
           title: t('rf.unpair_all_title'),
-          message: t('rf.unpair_all_message', { count: paired.length }),
+          message: unpairAllMessage(),
           confirmLabel: t('rf.unpair_all'),
           destructive: true,
         };

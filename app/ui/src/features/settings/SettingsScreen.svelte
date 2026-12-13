@@ -9,7 +9,7 @@
   import { appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import { batteryReport } from './remotes/rf-model';
+  import { batteryReport, isRemote } from './remotes/rf-model';
   import { settingsSections } from './sections';
 
   let {
@@ -45,7 +45,7 @@
     const status = hub.rfStatus;
     if (!status) return undefined;
     if (!status.running) return t('rf.summary_off');
-    const paired = status.slots.filter((slot) => slot.active);
+    const paired = status.slots.filter(isRemote);
     if (paired.length === 0) return t('rf.summary_none');
     const sync = t(
       paired.some((slot) => slot.in_sync === false) ? 'rf.update_pending' : 'rf.in_sync',

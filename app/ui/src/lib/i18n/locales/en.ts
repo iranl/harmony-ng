@@ -159,6 +159,10 @@ const en = {
       one: '{count} remote stops working with this Hub until it is paired again.',
       other: '{count} remotes stop working with this Hub until they are paired again.',
     },
+    unpair_all_dongles: {
+      one: 'The USB dongle is unpaired too.',
+      other: 'The {count} USB dongles are unpaired too.',
+    },
     unpaired_all: 'Every remote is unpaired.',
     remotes: 'Remotes',
     slot: 'Slot {slot}',

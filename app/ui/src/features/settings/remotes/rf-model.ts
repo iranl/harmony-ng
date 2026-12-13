@@ -36,6 +36,11 @@ export function slotKind(slot: RfSlot): SlotKind {
   return slot.has_screen === false ? 'screenless' : 'screen';
 }
 
+/** A paired remote: the Harmony USB dongle (0x880E) pairs into a slot too, but is not one. */
+export function isRemote(slot: RfSlot): boolean {
+  return slot.active && slot.model !== 'usb_dongle';
+}
+
 /** The last battery report, or null before the first one (the block is then a placeholder). */
 export function batteryReport(slot: RfSlot): RfBattery | null {
   const battery = slot.battery;

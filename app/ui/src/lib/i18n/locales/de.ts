@@ -152,6 +152,10 @@ const de: Catalog = {
       other:
         '{count} Fernbedienungen funktionieren nicht mehr mit diesem Hub, bis sie erneut gekoppelt werden.',
     },
+    unpair_all_dongles: {
+      one: 'Der USB-Dongle wird ebenfalls entkoppelt.',
+      other: 'Die {count} USB-Dongles werden ebenfalls entkoppelt.',
+    },
     unpaired_all: 'Alle Fernbedienungen sind entkoppelt.',
     remotes: 'Fernbedienungen',
     slot: 'Slot {slot}',

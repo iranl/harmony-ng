@@ -152,6 +152,10 @@ const es: Catalog = {
       one: '{count} mando deja de funcionar con este Hub hasta que se vuelva a emparejar.',
       other: '{count} mandos dejan de funcionar con este Hub hasta que se vuelvan a emparejar.',
     },
+    unpair_all_dongles: {
+      one: 'El adaptador USB también se desempareja.',
+      other: 'Los {count} adaptadores USB también se desemparejan.',
+    },
     unpaired_all: 'Todos los mandos están desemparejados.',
     remotes: 'Mandos',
     slot: 'Ranura {slot}',

@@ -152,6 +152,10 @@ const nl: Catalog = {
       other:
         '{count} afstandsbedieningen werken niet meer met deze Hub tot ze opnieuw zijn gekoppeld.',
     },
+    unpair_all_dongles: {
+      one: 'De USB-dongle wordt ook ontkoppeld.',
+      other: 'De {count} USB-dongles worden ook ontkoppeld.',
+    },
     unpaired_all: 'Alle afstandsbedieningen zijn ontkoppeld.',
     remotes: 'Afstandsbedieningen',
     slot: 'Slot {slot}',

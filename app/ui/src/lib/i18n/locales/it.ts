@@ -152,6 +152,10 @@ const it: Catalog = {
       other:
         '{count} telecomandi non funzionano più con questo Hub finché non vengono associati di nuovo.',
     },
+    unpair_all_dongles: {
+      one: 'Anche il dongle USB viene dissociato.',
+      other: 'Anche i {count} dongle USB vengono dissociati.',
+    },
     unpaired_all: 'Tutti i telecomandi sono dissociati.',
     remotes: 'Telecomandi',
     slot: 'Slot {slot}',

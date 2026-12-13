@@ -5,6 +5,7 @@ import {
   ackPercent,
   batteryReport,
   hasAddress,
+  isRemote,
   lastSeenAgo,
   mayRunHubBuild,
   otaView,
@@ -36,6 +37,13 @@ describe('rf-model', () => {
     expect(slotKind(ultimate)).toBe('screen');
     expect(slotKind(companion)).toBe('screenless');
     expect(slotKind({ slot: 3, active: false, has_screen: true })).toBe('empty');
+  });
+
+  it('does not count a USB dongle or an empty slot as a remote', () => {
+    expect(isRemote(ultimate)).toBe(true);
+    expect(isRemote(companion)).toBe(true);
+    expect(isRemote({ ...companion, model: 'usb_dongle' })).toBe(false);
+    expect(isRemote({ ...ultimate, active: false })).toBe(false);
   });
 
   it('knows a real address from a placeholder', () => {

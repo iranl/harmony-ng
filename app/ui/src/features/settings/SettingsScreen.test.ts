@@ -69,6 +69,11 @@ describe('SettingsScreen', () => {
       /Harmony Ultimate · 87% · In sync$/,
     ],
     [
+      'leaving a USB dongle out',
+      { ...rfStatusFixture, slots: [ultimate, { ...companion, model: 'usb_dongle' }] },
+      /Harmony Ultimate · 87% · In sync$/,
+    ],
+    [
       'for several remotes',
       { ...rfStatusFixture, slots: [ultimate, { ...companion, in_sync: false }] },
       /2 remotes · Update pending$/,

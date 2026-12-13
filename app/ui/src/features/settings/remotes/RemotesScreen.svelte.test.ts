@@ -16,6 +16,7 @@ import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import RemotesScreen from './RemotesScreen.svelte';
 
 const [ultimate, companion] = rfStatusFixture.slots as [RfSlot, RfSlot];
+const dongle: RfSlot = { ...companion, slot: 3, model: 'usb_dongle', model_name: 'USB dongle' };
 
 function rf(extra: Partial<RfStatus> = {}, slot1: Partial<RfSlot> = {}): RfStatusEvent {
   return { ...rfStatusFixture, slots: [{ ...ultimate, ...slot1 }, companion], ...extra };
@@ -159,6 +160,21 @@ describe('RemotesScreen', () => {
     ).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpair all' }));
     expect(posts).toEqual(['/api/rf/unpair?slot=0']);
+  });
+
+  it.each([
+    [
+      [ultimate, dongle],
+      '1 remote stops working with this Hub until it is paired again. The USB dongle is unpaired too.',
+    ],
+    [[dongle], 'The USB dongle is unpaired too.'],
+  ])('names a USB dongle apart from the remotes before unpairing all', async (slots, text) => {
+    setup({ status: { ...rfStatusFixture, slots } });
+    await screen.findByText('USB dongle');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpair all' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unpair every remote?' });
+    expect(within(dialog).getByText(text)).toBeTruthy();
   });
 
   it('starts an offered update, follows it and locks the other RF actions meanwhile', async () => {
