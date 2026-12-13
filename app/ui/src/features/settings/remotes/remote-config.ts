@@ -110,7 +110,7 @@ const word = <T extends string>(words: readonly T[], ...aliases: string[]): Code
 const CODECS: { [K in RemoteSettingName]: Codec<RemoteSettings[K]> } = {
   language: word(REMOTE_LANGUAGES, 'language_id'),
   confirmActivity: flag('confirm_act'),
-  numpadEnabled: flag('numpad_enabled'),
+  numpadEnabled: flag(),
   noScreen: flag('no_screen'),
   brightness: number(1, 5),
   timeout: number(5, 600),
