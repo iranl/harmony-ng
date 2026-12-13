@@ -5,7 +5,6 @@
   import Button from '../../lib/components/Button.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
-  import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs, { type SegmentItem } from '../../lib/components/SegmentedTabs.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
@@ -602,23 +601,24 @@
 </script>
 
 <div class="remote-settings-page" data-slot={slot}>
-  <ScreenTitle
-    title={isBle ? t('remotes.ble_slot_label') : t('remotes.slot_label', { slot })}
-    subtitle={t('remotes.title')}
-  >
-    {#snippet action()}
-      <div class="header-actions">
-        <Button size="small" variant="tonal" loading={saving} onclick={() => void saveMapToHub()}>
-          {t('remotes.save_map')}
+  <div class="subpage-header">
+    <div>
+      <h2 class="subhead">
+        {isBle ? t('remotes.ble_slot_label') : t('remotes.slot_label', { slot })}
+      </h2>
+      <p class="muted">{t('remotes.title')}</p>
+    </div>
+    <div class="header-actions">
+      <Button size="small" variant="tonal" loading={saving} onclick={() => void saveMapToHub()}>
+        {t('remotes.save_map')}
+      </Button>
+      {#if !isBle}
+        <Button size="small" loading={saving} onclick={() => void pushToRemote()}>
+          {t('remotes.push_config')}
         </Button>
-        {#if !isBle}
-          <Button size="small" loading={saving} onclick={() => void pushToRemote()}>
-            {t('remotes.push_config')}
-          </Button>
-        {/if}
-      </div>
-    {/snippet}
-  </ScreenTitle>
+      {/if}
+    </div>
+  </div>
 
   {#if errorMsg}
     <Banner tone="error" message={errorMsg} />
@@ -947,6 +947,18 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
+  }
+  .subpage-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .subhead {
+    margin: 0;
+    font-size: var(--size-title-lg, 1.25rem);
+    font-weight: 600;
   }
   .header-actions {
     display: flex;

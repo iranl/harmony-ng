@@ -4,7 +4,6 @@
   import Banner from '../../lib/components/Banner.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
-  import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { RouteParams } from '../../lib/router/match';
   import { appHubHttp } from '../../lib/services/app-hub';
@@ -43,11 +42,6 @@
 </script>
 
 <div class="device-screen" data-device-id={devId}>
-  <ScreenTitle
-    title={device?.name ?? t('screen.device')}
-    subtitle={[device?.manufacturer, device?.model].filter(Boolean).join(' · ') || undefined}
-  />
-
   {#if errorMsg}
     <Banner
       tone="error"
@@ -61,6 +55,12 @@
   {:else if !device}
     <Banner tone="warning" message={t('commands.not_found')} />
   {:else}
+    <div class="device-summary">
+      <h2 class="subhead">{device.name}</h2>
+      {#if device.manufacturer || device.model}
+        <p class="muted">{[device.manufacturer, device.model].filter(Boolean).join(' · ')}</p>
+      {/if}
+    </div>
     <div class="badges">
       <Badge label={device.type} />
       {#each device.transports ?? [] as tr (tr)}
@@ -84,6 +84,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+  .subhead {
+    margin: 0;
+    font-size: var(--size-title-lg, 1.25rem);
+    font-weight: 600;
   }
   .badges {
     display: flex;

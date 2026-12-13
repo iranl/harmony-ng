@@ -7,7 +7,6 @@
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import RadioGroup, { type RadioOption } from '../../lib/components/RadioGroup.svelte';
-  import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import Sheet from '../../lib/components/Sheet.svelte';
   import TextField from '../../lib/components/TextField.svelte';
@@ -310,17 +309,19 @@
 </script>
 
 <div class="commands-page" data-device-id={devId}>
-  <ScreenTitle title={device?.name ?? t('commands.title')} subtitle={t('commands.title')}>
-    {#snippet action()}
-      <Button
-        size="small"
-        onclick={() => openMacroEditor(null)}
-        disabled={!device || eligibleMacroTargets.length === 0}
-      >
-        {t('commands.new_macro')}
-      </Button>
-    {/snippet}
-  </ScreenTitle>
+  <div class="subpage-header">
+    <div>
+      <h2 class="subhead">{device?.name ?? t('commands.title')}</h2>
+      <p class="muted">{t('commands.title')}</p>
+    </div>
+    <Button
+      size="small"
+      onclick={() => openMacroEditor(null)}
+      disabled={!device || eligibleMacroTargets.length === 0}
+    >
+      {t('commands.new_macro')}
+    </Button>
+  </div>
 
   {#if errorMsg}
     <Banner tone="error" message={errorMsg} />
@@ -523,6 +524,18 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+  .subpage-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .subhead {
+    margin: 0;
+    font-size: var(--size-title-lg, 1.25rem);
+    font-weight: 600;
   }
   .row-actions {
     display: flex;
