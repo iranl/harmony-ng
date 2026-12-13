@@ -91,6 +91,13 @@ describe('a draft of a stored activity', () => {
     draft.deviceIds = ['1', '3'];
     expect(draftChanged(draft, saved)).toBe(true);
   });
+
+  it('keeps a device listed twice once, at its first place', () => {
+    expect(draftFromActivity({ ...stored, deviceIds: ['3', '1', '3'] }).deviceIds).toEqual([
+      '3',
+      '1',
+    ]);
+  });
 });
 
 describe('new activities', () => {

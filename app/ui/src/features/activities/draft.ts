@@ -39,7 +39,8 @@ export function draftFromActivity(activity: Activity): ActivityDraft {
     name,
     icon: icon ?? DEFAULT_ICON,
     order,
-    deviceIds: [...(deviceIds ?? [])],
+    // A device listed twice (a hand-edited file) is powered on once, at its first place.
+    deviceIds: [...new Set(deviceIds ?? [])],
     startSequence: readSequence(startSequence),
     stopSequence: readSequence(stopSequence),
     rest,
