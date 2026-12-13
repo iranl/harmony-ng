@@ -25,13 +25,17 @@
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
+  import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
+  import UpdateBanner from '../update/UpdateBanner.svelte';
+  import UpdateLayer from '../update/UpdateLayer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = ActivityHub & Pick<HubStore, 'resyncCount' | 'start' | 'dispose' | 'retry'>;
+  type ShellHub = ActivityHub &
+    Pick<HubStore, 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'>;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
@@ -40,11 +44,13 @@
     dryRun = new DryRunState(appHubHttp),
     // One for the whole app, so a start from any screen shows in the banner over every view.
     activities = new ActivityControl(hub, appHubHttp),
+    update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
     activities?: ActivityControl;
+    update?: HubUpdate;
   } = $props();
 
   const router = createRouter();
@@ -209,7 +215,8 @@
         onback={() => router.back(backTarget)}
       />
     {/if}
-    <main class="shell__content">
+    <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
+    <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
       {#if connectionBanner}
         <Banner
           tone={connectionBanner.tone}
@@ -226,6 +233,7 @@
         onturnedoff={() =>
           shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
       />
+      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
       {#if !signInNeeded}
         <ActivityBanner
           control={activities}
@@ -243,6 +251,8 @@
     <BottomBar items={navigationItems} selectedId={activeTab} ariaLabel={t('nav.primary')} />
   {/if}
 </div>
+
+<UpdateLayer {hub} {update} />
 
 <Dialog
   open={router.leavePending}

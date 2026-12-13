@@ -80,6 +80,7 @@ function createHub(connection: HubConnectionState) {
     sleepTimer: null,
     staleFiles: [],
     markFresh: vi.fn(),
+    updateState: null,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),

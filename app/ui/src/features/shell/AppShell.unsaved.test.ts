@@ -31,6 +31,7 @@ async function openForm(): Promise<HTMLInputElement> {
       sleepTimer: null,
       staleFiles: [],
       markFresh: vi.fn(),
+      updateState: null,
       start: vi.fn(),
       dispose: vi.fn(),
       retry: vi.fn(),
