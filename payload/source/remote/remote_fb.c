@@ -176,7 +176,9 @@ void fb_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, int 
         if (cp >= 32 && cp <= 126) {
             fb_draw_char(x, y, (char)cp, fg, bg, scale);
         } else {
-            const font_aa_t *font = &he_font_10;
+            font_aa_t small = g_font_main;
+            small.height = 10;
+            const font_aa_t *font = &small;
             const glyph_aa_t *g = text_glyph(cp, &font);
             /* Existing bitmap-label positions use an 8px cell. Fit the Hebrew mask
              * in that cell; the main AA paths use its full proportional metrics. */

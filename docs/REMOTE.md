@@ -370,7 +370,13 @@ Pages have no Back item: swipe left to right, or press `Back`, to return to the 
 
 ### 1. `CONFIG`
 - **`Confirm Switch`**: `[ PROMPT ]` or `[ INSTANT ]`. With `PROMPT`, a tap on the activity list asks for confirmation first ("Press OK or tap to confirm" for 3 s); a second tap, or `OK`, within 4 s starts the switch. Keys no longer follow this setting (they did before this release): a hard key, number pad key, gesture, on-screen button or favourite asks only when it has `"confirm": true` in the remote map (set per key in the web UI, for an activity, the fallback `-1` that covers every activity not binding the key itself, or a device page; `RF_MSG_CONFIRM_KEY`, `RF_MSG_BUTTON_ICON`). It then shows "Press again to confirm" for 4 s, and a second press, or `OK`, within 4 s acts. A start or stop key that should ask needs that flag, also on a remote that had Confirm Switch on.
-- **`Language`**: English, Deutsch, Francais, Nederlands, Espanol, Italiano, עברית. Hebrew requires an updated Hub too; see [Hebrew support](REMOTE_HEBREW.md).
+- **`Language`**: English, Deutsch, Francais, Nederlands, Espanol, Italiano, עברית. Hebrew requires an updated Hub too; install the remote text support once over USB (`remote/deploy_remote.py`). The static
+  `remote_bidi_v1` helper and `remote_fonts_v1.bin` font asset stay in `/data` and are excluded
+  from remote OTA archives. Re-run USB deployment to update these versioned assets. If they are
+  absent, invalid or incompatible, menus fall back to English without overwriting the saved
+  language; unsupported label characters show `?`. Restart after installing the assets.
+  Device names and activity screen-button labels support UTF-8; device command rows remain
+  ASCII-only. Hebrew niqqud and Arabic shaping are not supported.
 - **`Sync Config from Hub`**: shows the config version (`[NEW]` when the Hub has a newer one) and asks the Hub for a full config push.
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.

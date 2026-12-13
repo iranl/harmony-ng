@@ -1,9 +1,14 @@
-/* Renderer-private UTF-8 / Unicode bidi support. Included once by remote_fb.c so every
- * existing firmware, native-test and WASM build of the framebuffer uses the same code.
- * SheenBidi is vendored, Apache-2.0 (see ../vendor/sheenbidi/LICENSE). */
+/* Renderer-private UTF-8 / Unicode bidi support. Firmware uses the USB-installed worker
+ * and font asset; host/WASM previews embed the same vendor implementation and glyph tables.
+ * SheenBidi is Apache-2.0 (see ../vendor/sheenbidi/LICENSE). */
+#ifdef HARMONY_EXTERNAL_TEXT
+#include "remote_text_client.inc"
+#include "remote_font_loader.inc"
+#else
 #define SB_CONFIG_UNITY
 #include "../vendor/sheenbidi/Source/SheenBidi.c"
 #include "remote_font_he.h"
+#endif
 
 #define FB_TEXT_MAX 512
 
@@ -72,6 +77,13 @@ size_t fb_text_visual(const char *text, uint32_t *out, size_t cap) {
         memcpy(out, logical, n * sizeof(*out));
         return n;
     }
+#ifdef HARMONY_EXTERNAL_TEXT
+    size_t count = 0;
+    if (text_reorder_external(logical, n, out, &count)) return count;
+    /* Keep the remote usable without the USB package; never show reversed Hebrew. */
+    for (size_t i = 0; i < n; i++) out[i] = logical[i] >= 0x590 ? '?' : logical[i];
+    return n;
+#else
     SBCodepointSequence seq = {SBStringEncodingUTF32, logical, n};
     SBAlgorithmRef alg = SBAlgorithmCreate(&seq);
     SBParagraphRef para = alg ? SBAlgorithmCreateParagraph(alg, 0, n, SBLevelDefaultLTR) : NULL;
@@ -105,10 +117,14 @@ size_t fb_text_visual(const char *text, uint32_t *out, size_t cap) {
     if (para) SBParagraphRelease(para);
     if (alg) SBAlgorithmRelease(alg);
     return count;
+#endif
 }
 
 static const glyph_aa_t *text_glyph(uint32_t cp, const font_aa_t **font) {
     if (cp >= 32 && cp <= 126) return &(*font)->glyphs[cp - 32];
+#ifdef HARMONY_EXTERNAL_TEXT
+    return text_external_glyph(cp, font);
+#else
     const font_aa_t *he = (*font)->height <= 10   ? &he_font_10
                           : (*font)->height <= 16 ? &he_font_15
                           : (*font)->height <= 19 ? &he_font_19
@@ -120,6 +136,15 @@ static const glyph_aa_t *text_glyph(uint32_t cp, const font_aa_t **font) {
     for (size_t i = 0; i < count; i++)
         if (he_codepoints[i] == cp) return &he->glyphs[i];
     return &he->glyphs[count - 1]; /* visible replacement, not silent byte-wise gaps */
+#endif
+}
+
+bool fb_text_support_available(void) {
+#ifdef HARMONY_EXTERNAL_TEXT
+    return text_fonts_ready() && text_worker_ready();
+#else
+    return true;
+#endif
 }
 
 static size_t text_prefix(const char *text, size_t max_bytes) {

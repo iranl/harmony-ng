@@ -106,3 +106,6 @@ for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     HARMONY_MOCK_DIR="$HEBREW_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_$hebrew_test"
     rm -rf "$HEBREW_DIR"
 done
+
+# USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion.
+python3 "$SCRIPT_DIR/test_remote_text_usb.py"

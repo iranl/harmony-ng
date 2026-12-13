@@ -1,3 +1,6 @@
+#ifdef HARMONY_EXTERNAL_TEXT
+#include "remote_fb.h"
+#endif
 #include "remote_i18n.h"
 #include <string.h>
 
@@ -455,6 +458,9 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {
     if (id < 0 || id >= STR_COUNT) return "";
     if (lang < 0 || lang >= REMOTE_LANG_COUNT) lang = REMOTE_LANG_EN;
+#ifdef HARMONY_EXTERNAL_TEXT
+    if (lang == REMOTE_LANG_HE && !fb_text_support_available()) lang = REMOTE_LANG_EN;
+#endif
     const char *s = g_remote_strings[id][lang];
     if (!s || !s[0]) s = g_remote_strings[id][REMOTE_LANG_EN];
     return s ? s : "";
@@ -484,7 +490,11 @@ const char *remote_lang_name(remote_lang_t lang) {
         case REMOTE_LANG_NL: return "Nederlands";
         case REMOTE_LANG_ES: return "Espanol";
         case REMOTE_LANG_IT: return "Italiano";
-        case REMOTE_LANG_HE: return "עברית";
+        case REMOTE_LANG_HE:
+#ifdef HARMONY_EXTERNAL_TEXT
+            if (!fb_text_support_available()) return "Hebrew (USB)";
+#endif
+            return "עברית";
         case REMOTE_LANG_EN:
         default:            return "English";
     }
