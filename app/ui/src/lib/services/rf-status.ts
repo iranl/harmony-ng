@@ -1,4 +1,4 @@
-import type { RfBattery, RfLink, RfOtaState, RfSlot, RfStatus } from '../../../lib/services/types';
+import type { RfBattery, RfLink, RfOtaState, RfSlot, RfStatus } from './types';
 
 /**
  * What the Remotes page and the banners read from the RF status (docs/API.md 7.1): slots, battery,

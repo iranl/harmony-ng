@@ -9,7 +9,7 @@
   import { appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
-  import { batteryReport, isRemote } from './remotes/rf-model';
+  import { batteryReport, isRemote } from '../../lib/services/rf-status';
   import { settingsSections } from './sections';
 
   let {

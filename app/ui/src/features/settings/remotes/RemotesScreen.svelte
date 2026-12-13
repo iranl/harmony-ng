@@ -6,7 +6,11 @@
   import ListGroup from '../../../lib/components/ListGroup.svelte';
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
-  import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../../lib/components/snackbar.svelte.js';
   import { t } from '../../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
@@ -26,6 +30,7 @@
     type RfHttp,
   } from '../../../lib/services/rf';
   import type { HubServices, RfStatus } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
   import {
     hasAddress,
     isRemote,
@@ -34,7 +39,7 @@
     rfSlots,
     slotKind,
     updateLocked,
-  } from './rf-model';
+  } from '../../../lib/services/rf-status';
   import RfSlotCard, { type SlotAction } from './RfSlotCard.svelte';
 
   /**
@@ -127,8 +132,7 @@
   }
 
   function fail(error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
-    snackbar.show(t('rf.failed', { error: message }), { duration: 8000 });
+    showFailure(snackbar, t('rf.failed', { error: errorMessage(error) }));
   }
 
   /** Runs one RF call, says what it did, then reads the status the call changed. */

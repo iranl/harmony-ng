@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { RfOtaState, RfSlot, RfStatus } from '../../../lib/services/types';
-import { rfStatusFixture, rfStatusStoppedFixture } from '../../../test/fixtures/rfStatus';
+import type { RfOtaState, RfSlot, RfStatus } from './types';
+import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
 import {
   ackPercent,
   batteryReport,
@@ -15,7 +15,7 @@ import {
   slotKind,
   updateLocked,
   updateOffer,
-} from './rf-model';
+} from './rf-status';
 
 const [ultimate, companion] = rfStatusFixture.slots as [RfSlot, RfSlot];
 const idleOta = rfStatusFixture.ota as RfOtaState;
@@ -24,7 +24,7 @@ const withOta = (ota: Partial<RfOtaState>): RfStatus => ({
   ota: { ...idleOta, ...ota },
 });
 
-describe('rf-model', () => {
+describe('rf-status', () => {
   it('lists the six slots in order, a missing one empty', () => {
     const slots = rfSlots(rfStatusStoppedFixture);
     expect(slots.map((slot) => slot.slot)).toEqual([1, 2, 3, 4, 5, 6]);

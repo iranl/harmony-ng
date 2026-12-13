@@ -1,12 +1,17 @@
 <script lang="ts">
   import Banner from '../../lib/components/Banner.svelte';
   import Progress from '../../lib/components/Progress.svelte';
-  import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubStore } from '../../lib/services/hub.svelte';
   import { pushRemoteConfig, type RfHttp } from '../../lib/services/rf';
-  import { otaView, pendingPushTarget } from '../settings/remotes/rf-model';
+  import { otaView, pendingPushTarget } from '../../lib/services/rf-status';
+  import { errorMessage } from '../../lib/util/errors';
 
   /**
    * The two standing conditions of the RF remotes over every screen (docs/UI_INVENTORY.md 2.2.05
@@ -37,8 +42,7 @@
       await pushRemoteConfig(http);
       snackbar.show(t('rf.pushed'));
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      snackbar.show(t('rf.failed', { error: message }), { duration: 8000 });
+      showFailure(snackbar, t('rf.failed', { error: errorMessage(error) }));
     } finally {
       pushing = false;
     }

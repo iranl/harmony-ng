@@ -42,6 +42,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
   push and pull, a remote's stored settings and the RF firmware update. The status itself also
   comes pushed as `rf_status` in `hub.svelte.ts`.
+- `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
+  update's phase and the locks it puts on the other actions, the update offer, a pending push.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 

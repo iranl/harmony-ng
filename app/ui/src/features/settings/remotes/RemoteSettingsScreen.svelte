@@ -8,7 +8,11 @@
   import RadioGroup, { type RadioOption } from '../../../lib/components/RadioGroup.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
-  import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../../lib/components/snackbar.svelte.js';
   import Stepper from '../../../lib/components/Stepper.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { LOCALES, t, type MessageKey } from '../../../lib/i18n/index.svelte';
@@ -18,6 +22,7 @@
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import { getRemoteConfig, saveRemoteConfig, type RfHttp } from '../../../lib/services/rf';
   import type { RfRemoteConfig } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
   import {
     changedSettings,
     FONT_SIZES,
@@ -31,7 +36,7 @@
     type RemoteSettings,
     type TouchSensitivity,
   } from './remote-config';
-  import { RF_SLOT_COUNT, rfActionsLocked } from './rf-model';
+  import { RF_SLOT_COUNT, rfActionsLocked } from '../../../lib/services/rf-status';
 
   /**
    * The settings of the touchscreen remote in one slot (docs/UI_DESIGN.md 7.6 and 10.2, Settings
@@ -102,8 +107,7 @@
       await load();
       snackbar.show(t('remote_settings.saved'));
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      snackbar.show(t('remote_settings.save_failed', { error: message }), { duration: 8000 });
+      showFailure(snackbar, t('remote_settings.save_failed', { error: errorMessage(error) }));
     } finally {
       saving = false;
     }

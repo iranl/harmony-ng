@@ -26,7 +26,7 @@
     slotKind,
     updateOffer,
     type OtaView,
-  } from './rf-model';
+  } from '../../../lib/services/rf-status';
 
   interface Props {
     slot: RfSlot;
