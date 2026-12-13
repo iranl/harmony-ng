@@ -210,6 +210,23 @@ describe('ServicesSection', () => {
     await waitFor(() => expect(within(bt).getByText('Running')).toBeInTheDocument());
   });
 
+  it('reads a refused service once, without waiting for it to start', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const http = fakeHub();
+    http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));
+    render(ServicesSection, { http, retryMs: 1000 });
+    const bt = (await screen.findByText('Bluetooth')).closest('li')!;
+    await userEvent.click(within(bt).getByRole('button', { name: 'Turn on' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Turn Bluetooth on?' })).getByRole('button', {
+        name: 'Turn on',
+      }),
+    );
+    await waitFor(() => expect(within(bt).getByRole('button', { name: 'Turn on' })).toBeEnabled());
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(http.get.mock.calls.filter(([path]) => path === '/api/services')).toHaveLength(2);
+  });
+
   it('turns Bluetooth on, and says why when the Hub refuses', async () => {
     const http = fakeHub();
     http.post.mockRejectedValueOnce(new HubError('http', 'busy', { status: 409 }));

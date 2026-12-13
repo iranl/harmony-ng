@@ -69,8 +69,10 @@
     asking = null;
     if (!change) return;
     busy = true;
+    let switched = false;
     try {
       await setServiceEnabled(http, change.service, change.enable);
+      switched = true;
     } catch (error) {
       appSnackbar().show(
         t('services.failed', { error: error instanceof Error ? error.message : '' }),
@@ -80,7 +82,11 @@
     // A service turned on may still be starting: read again until it runs, for a few seconds.
     for (
       let read = 0;
-      read < STARTING_READS && mounted && change.enable && !services?.[`${change.service}_running`];
+      read < STARTING_READS &&
+      mounted &&
+      switched &&
+      change.enable &&
+      !services?.[`${change.service}_running`];
       read += 1
     ) {
       await new Promise((resolve) => setTimeout(resolve, retryMs));
