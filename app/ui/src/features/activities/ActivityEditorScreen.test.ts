@@ -396,4 +396,19 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await vi.waitFor(() => expect(screen.queryByText(/The devices could not be read/)).toBeNull());
   });
+
+  it('shows a step with no device as such, not as the first device', async () => {
+    const blank = { ...music, startSequence: [{ type: 'Command', deviceId: '', command: 'Home' }] };
+    open({ id: '2' }, fakeHub([blank]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    const step = within(screen.getByRole('list', { name: 'Turn on' })).getByRole('listitem');
+    const device = within(step).getByRole('combobox', { name: 'Device' });
+    expect(device).toHaveValue('');
+    expect(within(device).getByRole('option', { selected: true })).toHaveTextContent(
+      'Choose a device',
+    );
+  });
 });

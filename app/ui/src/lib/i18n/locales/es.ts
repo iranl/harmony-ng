@@ -343,6 +343,7 @@ const es: Catalog = {
     step_delay: 'Pausa',
     step_switched: 'Switched',
     pick_command: 'Elige un comando',
+    pick_device: 'Elige un dispositivo',
     press: 'Pulsación',
     press_tap: 'Breve',
     press_hold: 'Mantener',

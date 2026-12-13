@@ -344,6 +344,7 @@ const nl: Catalog = {
     step_delay: 'Pauze',
     step_switched: 'Switched',
     pick_command: 'Kies een commando',
+    pick_device: 'Kies een apparaat',
     press: 'Druk',
     press_tap: 'Kort',
     press_hold: 'Vasthouden',

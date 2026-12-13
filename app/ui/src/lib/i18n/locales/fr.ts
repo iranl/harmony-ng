@@ -344,6 +344,7 @@ const fr: Catalog = {
     step_delay: 'Délai',
     step_switched: 'Switched',
     pick_command: 'Choisir une commande',
+    pick_device: 'Choisir un appareil',
     press: 'Appui',
     press_tap: 'Bref',
     press_hold: 'Maintenu',

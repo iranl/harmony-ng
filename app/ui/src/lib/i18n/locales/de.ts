@@ -344,6 +344,7 @@ const de: Catalog = {
     step_delay: 'Pause',
     step_switched: 'Switched',
     pick_command: 'Befehl wählen',
+    pick_device: 'Gerät wählen',
     press: 'Tastendruck',
     press_tap: 'Kurz',
     press_hold: 'Halten',

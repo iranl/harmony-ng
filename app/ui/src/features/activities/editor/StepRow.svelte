@@ -59,10 +59,13 @@
     { value: 'delay', label: t('activity_editor.step_delay') },
     { value: 'switched', label: t('activity_editor.step_switched') },
   ]);
+  // A step with no device, or one the Hub no longer has, shows that rather than the first device.
   const deviceOptions = $derived<SelectOption[]>([
-    ...(device || !step.deviceId
-      ? []
-      : [{ value: step.deviceId, label: t('activity_editor.deleted_device') }]),
+    ...(!step.deviceId
+      ? [{ value: '', label: t('activity_editor.pick_device') }]
+      : device
+        ? []
+        : [{ value: step.deviceId, label: t('activity_editor.deleted_device') }]),
     ...devices.map((candidate) => ({ value: candidate.id, label: candidate.name })),
   ]);
   const commandOptions = $derived.by<SelectOption[]>(() => {

@@ -351,6 +351,7 @@ const en = {
     step_delay: 'Delay',
     step_switched: 'Switched',
     pick_command: 'Choose a command',
+    pick_device: 'Choose a device',
     press: 'Press',
     press_tap: 'Tap',
     press_hold: 'Hold',
