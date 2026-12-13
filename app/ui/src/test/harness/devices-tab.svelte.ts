@@ -7,7 +7,7 @@ import {
   type InventoryHttp,
   type InventoryHub,
 } from '../../lib/services/inventory.svelte';
-import type { ConfigChangedEvent, ConfigFileName, Device } from '../../lib/services/types';
+import type { ConfigFileName, Device } from '../../lib/services/types';
 import { deviceStatesFromSnapshot, type DeviceStates } from '../../lib/services/wsProtocol';
 import { inventoryFixture } from '../fixtures/inventory';
 import { snapshotFixture } from '../fixtures/snapshot';
@@ -16,7 +16,7 @@ import { snapshotFixture } from '../fixtures/snapshot';
 export class FakeDevicesHub implements InventoryHub {
   connection = $state<HubConnectionState>('connected');
   deviceStates = $state.raw<DeviceStates>(deviceStatesFromSnapshot(snapshotFixture));
-  configChanged = $state<ConfigChangedEvent | null>(null);
+  configRevisions = $state.raw<InventoryHub['configRevisions']>({});
   staleFiles = $state<ConfigFileName[]>([]);
   markFresh = vi.fn();
 }

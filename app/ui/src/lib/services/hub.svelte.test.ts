@@ -172,6 +172,21 @@ describe('HubStore', () => {
     expect(store.activityState?.state).toBe(1);
   });
 
+  it('counts the config_changed events that named each file', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+
+    socket.message({ ...configChangedFixture, seq: 43 });
+    socket.message({ ...configChangedFixture, seq: 44 });
+    socket.message({ ...configChangedMultipleFixture, seq: 45 });
+
+    // The last event names no devices, yet the count still says devices changed twice.
+    expect(store.configRevisions).toEqual({ devices: 2, activities: 1, settings: 1, remote_map: 1 });
+  });
+
   it('falls back to unreachable after repeated failed health probes', async () => {
     vi.useFakeTimers();
     const { store, checkHealth } = createStore({ unreachableAfter: 3 }, false);

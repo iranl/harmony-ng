@@ -74,6 +74,12 @@ export class HubStore {
   activityState = $state<ActivityStateEvent | null>(null);
   activityProgress = $state<ActivityProgressEvent | null>(null);
   configChanged = $state<ConfigChangedEvent | null>(null);
+  /**
+   * How many `config_changed` events named each file. A reader that kept the count of its last
+   * read knows the file changed since, even when events about other files came after. It only
+   * grows, across Hub switches too, so a count from before a switch never matches by chance.
+   */
+  configRevisions = $state.raw<Readonly<Partial<Record<ConfigFileName, number>>>>({});
   lastButton = $state<ButtonEvent | null>(null);
   updateState = $state<UpdateStateEvent | null>(null);
   sleepTimer = $state<SleepTimerEvent | null>(null);
@@ -434,6 +440,12 @@ export class HubStore {
         break;
       case 'config_changed':
         this.configChanged = event;
+        this.configRevisions = {
+          ...this.configRevisions,
+          ...Object.fromEntries(
+            event.files.map((file) => [file, (this.configRevisions[file] ?? 0) + 1]),
+          ),
+        };
         break;
       case 'button':
         this.lastButton = event;

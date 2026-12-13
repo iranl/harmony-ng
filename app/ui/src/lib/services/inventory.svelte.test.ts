@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import { HubError } from './http';
 import { InventoryStore, type InventoryHttp, type InventoryHub } from './inventory.svelte';
-import type { ConfigChangedEvent, ConfigFileName, Inventory } from './types';
+import type { ConfigFileName, Inventory } from './types';
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -12,18 +12,20 @@ function deferred<T>() {
 }
 
 class FakeHub implements InventoryHub {
-  configChanged = $state<ConfigChangedEvent | null>(null);
+  configRevisions = $state.raw<InventoryHub['configRevisions']>({});
   staleFiles = $state<ConfigFileName[]>([]);
   markFresh = vi.fn((files: readonly ConfigFileName[]) => {
     this.staleFiles = this.staleFiles.filter((file) => !files.includes(file));
   });
 }
 
-const changed = (seq: number, files: ConfigFileName[]): ConfigChangedEvent => ({
-  type: 'config_changed',
-  seq,
-  files,
-});
+/** A `config_changed` event naming `files`, counted as the Hub store counts it. */
+function changed(hub: FakeHub, files: ConfigFileName[]): void {
+  hub.configRevisions = {
+    ...hub.configRevisions,
+    ...Object.fromEntries(files.map((file) => [file, (hub.configRevisions[file] ?? 0) + 1])),
+  };
+}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
@@ -67,11 +69,11 @@ describe('InventoryStore', () => {
     follow(store);
     await vi.waitFor(() => expect(store.devices).not.toBeNull());
 
-    hub.configChanged = changed(1, ['activities']);
+    changed(hub, ['activities']);
     flushSync();
     expect(http.get).toHaveBeenCalledOnce();
 
-    hub.configChanged = changed(2, ['devices']);
+    changed(hub, ['devices']);
     flushSync();
     await vi.waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
   });
@@ -82,7 +84,7 @@ describe('InventoryStore', () => {
     await vi.waitFor(() => expect(store.devices).not.toBeNull());
     cleanups.splice(0).forEach((cleanup) => cleanup());
 
-    hub.configChanged = changed(1, ['devices']);
+    changed(hub, ['devices']);
     flushSync();
     expect(http.get).toHaveBeenCalledOnce();
     follow(store);
@@ -93,6 +95,34 @@ describe('InventoryStore', () => {
     // That read covered the change: the next screen reads nothing.
     follow(store);
     expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again a list changed while no screen followed it, after a change to another file', async () => {
+    const { http, hub, store } = setup();
+    follow(store);
+    await vi.waitFor(() => expect(store.devices).not.toBeNull());
+    cleanups.splice(0).forEach((cleanup) => cleanup());
+
+    changed(hub, ['devices']);
+    changed(hub, ['activities']);
+    follow(store);
+
+    await vi.waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('reads once more for a list marked stale while a read runs, then marks it fresh', async () => {
+    const { http, hub, store } = setup();
+    const first = deferred<Inventory>();
+    http.get.mockReturnValueOnce(first.promise);
+    follow(store);
+
+    hub.staleFiles = ['devices'];
+    flushSync();
+    first.resolve({ devices: [] });
+
+    await vi.waitFor(() => expect(hub.markFresh).toHaveBeenCalledWith(['devices']));
+    expect(http.get).toHaveBeenCalledTimes(2);
+    expect(store.devices).toEqual(inventoryFixture.devices);
   });
 
   it('reads once for a screen that opens while the first read runs', async () => {
@@ -157,6 +187,41 @@ describe('InventoryStore', () => {
     expect(store.error).toBe(error);
     await store.load();
     expect(store.error).toBeNull();
+  });
+
+  it('does not show the previous Hub error while the next Hub is read', async () => {
+    const { http, store } = setup();
+    http.get.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    await store.load();
+
+    http.baseUrl = 'http://hub-b:8089';
+    const fromB = store.load();
+
+    expect(store.error).toBeNull();
+    await fromB;
+  });
+
+  it('runs no read for the previous Hub queued read after a switch', async () => {
+    const { http, store } = setup();
+    const late = deferred<Inventory>();
+    http.get.mockReturnValueOnce(late.promise);
+    const fromA = store.load();
+    const queuedA = store.load();
+
+    http.baseUrl = 'http://hub-b:8089';
+    const readB = deferred<Inventory>();
+    http.get.mockReturnValueOnce(readB.promise);
+    const fromB = store.load();
+    const queuedB = store.load();
+    expect(queuedB).not.toBe(queuedA);
+    late.resolve(inventoryFixture);
+    await Promise.all([fromA, queuedA]);
+    expect(store.load()).toBe(queuedB);
+    readB.resolve({ devices: [] });
+    await Promise.all([fromB, queuedB]);
+
+    // A's first read, B's read and the one queued behind it: nothing more for A's queue.
+    expect(http.get).toHaveBeenCalledTimes(3);
   });
 
   it('drops the previous Hub list and its late reply after a switch', async () => {

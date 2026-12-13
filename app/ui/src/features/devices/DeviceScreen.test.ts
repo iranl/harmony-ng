@@ -125,7 +125,7 @@ describe('DeviceScreen', () => {
     await screen.findByRole('heading', { name: 'Lamp' });
 
     tab.inventoryHttp.get.mockResolvedValueOnce({ devices: [] });
-    tab.hub.configChanged = { type: 'config_changed', seq: 50, files: ['devices'] };
+    tab.hub.configRevisions = { devices: 1 };
 
     expect(await screen.findByText('This device is not on the Hub.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Device' })).toBeTruthy();
