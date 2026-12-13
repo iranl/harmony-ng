@@ -163,6 +163,7 @@ int g_btn_fd = -1;
 int g_touch_fd = -1;
 int g_gyro_fd = -1;
 int g_rf_fd = -1;
+int g_rf_open_errno = 0;
 time_t g_last_activity_time = 0;
 uint64_t s_last_blank_time_ms = 0;
 pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;

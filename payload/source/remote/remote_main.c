@@ -527,7 +527,7 @@ int main(int argc, char **argv) {
      * thread. remote_ui must be the sole process accessing RFSPI_DEV; supervisor
      * scripts must killall -9 any previous instances prior to starting this process.
      */
-    g_rf_fd = open(RFSPI_DEV, O_RDWR | O_CLOEXEC);
+    g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
@@ -538,13 +538,6 @@ int main(int argc, char **argv) {
          * test menu, and each one steps the CC2544 to its next test mode (reply byte = mode:
          * RX sweep, unmodulated carriers, modulated carriers, ...). Sent at every start, it left
          * the remote at "No Hub" from the fifth start since boot until a reboot. */
-        uint8_t pkt_pipe[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_pipe, sizeof(pkt_pipe)) < 0) {}
-        usleep(20000);
-        uint8_t pkt_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_hub, sizeof(pkt_hub)) < 0) {}
-        usleep(20000);
-
         uint8_t pkt_power[7] = {0x20, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00};
         if (write(g_rf_fd, pkt_power, sizeof(pkt_power)) < 0) {}
         usleep(30000);
@@ -552,6 +545,10 @@ int main(int argc, char **argv) {
         pthread_t th_rf_rx;
         start_thread(&th_rf_rx, rf_rx_worker, "RF receive"); /* without it: "No Hub" */
         usleep(30000);
+
+        /* Query own RF address (pipe 0x03) and paired Hub (pipe 0x20) after rf_rx_worker is
+         * running so the CC2544 replies are never missed before the reader starts. */
+        rf_query_device_info();
 
         if (do_pairing) {
             rf_start_pairing();
@@ -679,6 +676,9 @@ int main(int argc, char **argv) {
             last_reconnect_pulse_ms = now_ms;
         }
 
+
+        if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
+        pair_combo_check(now_ms);
 
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
@@ -939,6 +939,7 @@ int main(int argc, char **argv) {
                      * change or a blank screen would drop it below, and the hold repeats would
                      * go on until the next key */
                     if (ev.value == 0) remote_key_held_reset();
+                    pair_combo_key_event(ev.code, ev.value);
                     if (ev.value == 0 && remote_release_held_rf_key(ev.code)) continue;
                     if (ev.value == 0 && ev.code == s_nav_hold_code) s_nav_hold_code = 0;
 

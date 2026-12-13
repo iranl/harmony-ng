@@ -318,20 +318,7 @@ void execute_settings_action(int idx) {
     if (g_settings_subview == SETTINGS_VIEW_SYSTEM) {
         switch (idx) {
             case 0:
-                g_current_view = VIEW_PAIRING;
-                g_selected_pair_opt = 0;
-                g_unpair_confirm_active = false;
-                if (g_rf_fd >= 0) {
-                    uint8_t q_own[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
-                    pthread_mutex_lock(&g_rf_write_mutex);
-                    if (write(g_rf_fd, q_own, sizeof(q_own)) < 0) {}
-                    pthread_mutex_unlock(&g_rf_write_mutex);
-                    usleep(10000);
-                    uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
-                    pthread_mutex_lock(&g_rf_write_mutex);
-                    if (write(g_rf_fd, q_hub, sizeof(q_hub)) < 0) {}
-                    pthread_mutex_unlock(&g_rf_write_mutex);
-                }
+                ui_open_pairing_screen();
                 break;
             case 1:
                 g_settings_subview = SETTINGS_VIEW_REBOOT;

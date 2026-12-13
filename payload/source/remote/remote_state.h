@@ -370,6 +370,7 @@ extern int g_btn_fd;
 extern int g_touch_fd;
 extern int g_gyro_fd;
 extern int g_rf_fd;
+extern int g_rf_open_errno; /* why the radio did not open at the start (rf_open_device); 0: it did */
 extern time_t g_last_activity_time;
 extern uint64_t s_last_blank_time_ms;
 extern uint64_t s_last_wake_ms;

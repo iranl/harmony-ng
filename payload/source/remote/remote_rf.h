@@ -18,6 +18,13 @@ void rf_send_button_event(uint16_t key_code, int value);
 bool rf_kernel_has_time64(const char *release);
 void rf_send_sync_query(void);
 void rf_send_full_sync_request(void);
+/* Opens the radio, up to <tries> times 100 ms apart (its driver can be late at boot). -1 when it
+ * does not open: g_rf_open_errno says why, the log and the pairing screen show it */
+int rf_open_device(const char *path, int tries);
+/* Asks the CC2544 for the remote's own RF address and the paired Hub's */
+void rf_query_device_info(void);
+/* The same again, every 2 s at most, while the own address is not known */
+void rf_retry_device_info(uint64_t now_ms);
 void rf_start_pairing(void);
 void rf_stop_pairing(void);
 void cc2544_clear_bonding(void);

@@ -93,6 +93,13 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 # Long-lived fds of remote_ui, hub_daemon and hub_rf are close-on-exec
 python3 "$SCRIPT_DIR/test_fd_cloexec.py"
 
+# Pairing entry fixes (issue #432): device info query, unavailable RF notice, Exit + Menu hold combo
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_pairing_entry" \
+    "$SCRIPT_DIR/test_remote_pairing_entry.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+PAIR_ENTRY_DIR="$(mktemp -d /tmp/hng_pair_entry.XXXXXX)"
+HARMONY_MOCK_DIR="$PAIR_ENTRY_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_pairing_entry"
+rm -rf "$PAIR_ENTRY_DIR"
+
 # Local day/night themes: schedule boundaries, persistence, no wake/write on a switch,
 # manual preference in RF backup, and navigation. Minimal themes need no downloaded assets.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
