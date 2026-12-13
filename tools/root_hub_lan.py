@@ -1510,7 +1510,8 @@ def main() -> None:
     print(f"  Host:         {host}")
     print(f"  SSH Port:     22")
     print(f"  SSH Key:      {priv_key}")
-    print(f"  Connect:      ssh -i {priv_key} root@{host}")
+    priv_q = ssh_hostkeys.format_ssh_path(priv_key) if ssh_hostkeys else (f'"{priv_key}"' if any(c.isspace() for c in str(priv_key)) else str(priv_key))
+    print(f"  Connect:      ssh -i {priv_q} root@{host}")
     print(f"  Stock backup: {stock_backup}")
     if session_only:
         print("  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot")

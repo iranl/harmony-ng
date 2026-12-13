@@ -212,6 +212,31 @@ class SetupRemoteOptions(unittest.TestCase):
             self.assertEqual(pathlib.Path(parsed.get("identityfile", "")), key)
             self.assertEqual(pathlib.Path(parsed.get("userknownhostsfile", "")), kh)
 
+    def test_ssh_config_repairs_existing_unquoted_paths(self):
+        home = self.base / "First Last"
+        ssh_dir = home / ".ssh"
+        ssh_dir.mkdir(parents=True)
+        key = ssh_dir / "harmony_owner_test"
+        key.write_text("private\n")
+        cfg_path = ssh_dir / "config"
+        broken = (
+            "Host 192.168.2.1 harmony-remote\n"
+            f"    IdentityFile {key}\n"
+            "Host other\n"
+            "    IdentityFile /tmp/other dir/id\n"
+        )
+        cfg_path.write_text(broken)
+        with mock.patch.object(self.mod.pathlib.Path, "home", lambda: home):
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                self.mod.update_ssh_config(key, write=False)
+            self.assertIn("--ssh-config", out.getvalue())
+            self.assertEqual(cfg_path.read_text(), broken)
+            self.mod.update_ssh_config(key, write=True)
+        repaired = cfg_path.read_text()
+        self.assertIn(f'    IdentityFile "{key}"', repaired)
+        self.assertIn("    IdentityFile /tmp/other dir/id", repaired)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

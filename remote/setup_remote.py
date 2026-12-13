@@ -21,6 +21,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -728,6 +729,26 @@ def ensure_ssh_key(key_path: pathlib.Path | None = None) -> pathlib.Path:
 
 
 
+def _repair_unquoted_ssh_paths(config_text: str) -> str:
+    """Quote unquoted IdentityFile/UserKnownHostsFile paths with spaces in the REMOTE_IP Host block."""
+    lines = config_text.splitlines(keepends=True)
+    out: list[str] = []
+    in_remote_block = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.lower().startswith("host ") or stripped.lower().startswith("match "):
+            tokens = stripped.split()[1:]
+            in_remote_block = REMOTE_IP in tokens
+        elif in_remote_block:
+            m = re.match(r'^(\s*)(IdentityFile|UserKnownHostsFile)(\s+)(.+?)(\r?\n?)$', line, re.IGNORECASE)
+            if m:
+                val = m.group(4).rstrip()
+                if not (val.startswith('"') and val.endswith('"')) and any(c.isspace() for c in val):
+                    line = f'{m.group(1)}{m.group(2)}{m.group(3)}"{val}"{m.group(5)}'
+        out.append(line)
+    return "".join(out)
+
+
 def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     """Offer a Host entry for ~/.ssh/config; write it only when asked (--ssh-config).
 
@@ -751,6 +772,18 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     try:
         existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
         if REMOTE_IP in existing:
+            repaired = _repair_unquoted_ssh_paths(existing)
+            if repaired != existing:
+                if write:
+                    config_path.write_text(repaired, encoding="utf-8")
+                    print(f"[+] Quoted whitespace in '{REMOTE_IP}' entry in {config_path}")
+                else:
+                    print(f"[!] {config_path} has an unquoted path with spaces for '{REMOTE_IP}'. "
+                          f"Run with --ssh-config to fix it, or quote the path:")
+                    old_lines = set(existing.splitlines())
+                    for line in repaired.splitlines():
+                        if line not in old_lines:
+                            print(f"    {line.strip()}")
             return
         if not write:
             print(f"[*] To log in with 'ssh harmony-remote', add this to {config_path} (or run with --ssh-config):"
@@ -1257,7 +1290,8 @@ def print_success(priv_path: pathlib.Path):
     print("  + USB Ethernet & Dropbear auto-start on boot (/etc/init.d/rcS.local)")
     print()
     print(" Connect to your remote anytime over USB:")
-    print(f"    ssh -i {priv_path} root@{REMOTE_IP}")
+    priv_q = ssh_hostkeys.format_ssh_path(priv_path)
+    print(f"    ssh -i {priv_q} root@{REMOTE_IP}")
     print(" or simply:")
     print(f"    ssh root@{REMOTE_IP}")
     print()
@@ -1265,7 +1299,7 @@ def print_success(priv_path: pathlib.Path):
         print(" The stock UI starts at the next boot (restart the remote if it shows no UI).")
         print(" Next Step: switch the remote to the Linux 6.18 system, then install the UI:")
         print("    python tools/install_remote_kernel6.py")
-        print(f"    python remote/deploy_remote.py --key {priv_path}")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
     else:
         print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
         print(f"    python remote/deploy_remote.py --key {priv_path}")
