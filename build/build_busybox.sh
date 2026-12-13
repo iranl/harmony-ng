@@ -261,6 +261,9 @@ build_arm() {
     if [ "${TOOLCHAIN_VER:-}" != "2017.05" ]; then
         BB_KEEP=("${BB_KEEP_REMOTE[@]}")
         prune_config "${BB_PRUNE[@]}" "${BB_PRUNE_K6[@]}"
+        # Use full modprobe (reads modules.dep) instead of modprobe-small (trial-and-retry,
+        # which logs Unknown symbol errors and can fail on module dependencies)
+        sed -i 's/^CONFIG_MODPROBE_SMALL=y/# CONFIG_MODPROBE_SMALL is not set/' .config
     fi
 
     # The remote runs Linux 2.6.37. A static glibc BusyBox breaks there (tar -c,
