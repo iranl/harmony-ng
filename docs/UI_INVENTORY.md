@@ -383,11 +383,11 @@ Legacy: `#view-mqtt`, `app/app_settings_system.js`. `frontend/`: `views/setup/mq
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 12.01 | Broker: enabled, host, port, user, password (blank keeps it), base topic, client id, discovery prefix, HA discovery; status badge | `#mqttForm`, `saveMqttSettings` | 🟡 no enabled switch, no client id | 7.6 Integrations | ☑ #PR23 |
-| 12.02 | Supported topics reference (send command, channel, sync, activity, config, state) | `#mqttTopicsGuide` | ❌ | ? 7.6 Integrations | ☑ #PR23 |
-| 12.03 | `scripts.yaml` example for `harmony_send_command` | `index.html` | ✅ | ? 7.6 Integrations | ☑ #PR23 |
-| 12.04 | Action builder: device, commands queue (move, remove, clear), delay, hold, repeats, indent, device id; YAML preview, copy, test on the Hub | `#haActionBuilderCard` | ✅ | ? 7.6 Integrations | ☑ #PR23 |
-| 12.05 | Live status from `mqtt_status` events | `onLiveState` | ✅ | 9 | ☑ #PR23 |
+| 12.01 | Broker: enabled, host, port, user, password (blank keeps it), base topic, client id, discovery prefix, HA discovery; status badge | `#mqttForm`, `saveMqttSettings` | 🟡 no enabled switch, no client id | 7.6 Integrations | ☑ #515 |
+| 12.02 | Supported topics reference (send command, channel, sync, activity, config, state) | `#mqttTopicsGuide` | ❌ | ? 7.6 Integrations | ☑ #515 |
+| 12.03 | `scripts.yaml` example for `harmony_send_command` | `index.html` | ✅ | ? 7.6 Integrations | ☑ #515 |
+| 12.04 | Action builder: device, commands queue (move, remove, clear), delay, hold, repeats, indent, device id; YAML preview, copy, test on the Hub | `#haActionBuilderCard` | ✅ | ? 7.6 Integrations | ☑ #515 |
+| 12.05 | Live status from `mqtt_status` events | `onLiveState` | ✅ | 9 | ☑ #515 |
 
 ## 13. Network
 
@@ -395,16 +395,16 @@ Legacy: `#view-network`, `app/app_settings_system.js`. `frontend/`: `views/setup
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 13.01 | Status: connection, interface, IP, mask, gateway, MAC, USB mode, Ethernet adapter, Wi-Fi | `renderNetworkStatus` | 🟡 IP, type, interface, MAC | 7.6 Network | ☑ #PR23 |
-| 13.02 | `ifconfig` output and routes | `#netIfconfigPre`, `#sysNetInfoPre` | ❌ | ? 7.6 Network | ☑ #PR23 |
-| 13.03 | Ethernet: DHCP or static (IP, mask, gateway, DNS) | `#ethernetForm` | ❌ DHCP only | 7.6 Network | ☑ #PR23 |
-| 13.04 | USB Wi-Fi setup and USB Wi-Fi adapter switches, adapter state | `#usbWifiSetupToggle`, `#usbWifiAdapterToggle` | ✅ | 7.6 Network | ☑ #PR23 |
-| 13.05 | Save, Save and apply, Save and reboot (Ethernet and Wi-Fi) | `saveEthernetConfig`, `saveWifiConfig` | 🟡 one action | 7.6 Network | ☑ #PR23 |
-| 13.06 | Wi-Fi scan with signal strength | `scanWifiNetworks` | ✅ | 7.6 Network | ☑ #PR23 |
-| 13.07 | Wi-Fi: SSID, password (keep current), hidden, open network | `#wifiForm` | 🟡 no hidden, open, keep | 7.6 Network | ☑ #PR23 |
-| 13.08 | Test a Wi-Fi network before switching | `testWifiConfig` (`/api/wifi-test`) | ❌ | 7.6 Network | ☑ #PR23 |
-| 13.09 | Test-before-switch on save, new address message | `saveWifiConfig` | ✅ | 7.6 Network | ☑ #PR23 |
-| 13.10 | Fallback networks, forget one | `renderWifiFallbacks`, `forgetWifiNetwork` | ✅ | 7.6 Network | ☑ #PR23 |
+| 13.01 | Status: connection, interface, IP, mask, gateway, MAC, USB mode, Ethernet adapter, Wi-Fi | `renderNetworkStatus` | 🟡 IP, type, interface, MAC | 7.6 Network | ☑ #515 |
+| 13.02 | `ifconfig` output and routes | `#netIfconfigPre`, `#sysNetInfoPre` | ❌ | ? 7.6 Network | ☑ #515 |
+| 13.03 | Ethernet: DHCP or static (IP, mask, gateway, DNS) | `#ethernetForm` | ❌ DHCP only | 7.6 Network | ☑ #515 |
+| 13.04 | USB Wi-Fi setup and USB Wi-Fi adapter switches, adapter state | `#usbWifiSetupToggle`, `#usbWifiAdapterToggle` | ✅ | 7.6 Network | ☑ #515 |
+| 13.05 | Save, Save and apply, Save and reboot (Ethernet and Wi-Fi) | `saveEthernetConfig`, `saveWifiConfig` | 🟡 one action | 7.6 Network | ☑ #515 |
+| 13.06 | Wi-Fi scan with signal strength | `scanWifiNetworks` | ✅ | 7.6 Network | ☑ #515 |
+| 13.07 | Wi-Fi: SSID, password (keep current), hidden, open network | `#wifiForm` | 🟡 no hidden, open, keep | 7.6 Network | ☑ #515 |
+| 13.08 | Test a Wi-Fi network before switching | `testWifiConfig` (`/api/wifi-test`) | ❌ | 7.6 Network | ☑ #515 |
+| 13.09 | Test-before-switch on save, new address message | `saveWifiConfig` | ✅ | 7.6 Network | ☑ #515 |
+| 13.10 | Fallback networks, forget one | `renderWifiFallbacks`, `forgetWifiNetwork` | ✅ | 7.6 Network | ☑ #515 |
 
 ## 14. Backup and restore
 
@@ -442,7 +442,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.02 | Time zone (58 zones and auto-detect) | `#hubTimezoneSelect` | ❌ | 7.6 Hub | ☑ #507 |
 | 16.03 | Front LED (green, amber, red, off) | `#hubLedModeSelect` | ✅ | ? 7.6 Hub | ☑ #507 |
 | 16.04 | mDNS discovery (`_harmony-ng._tcp`) | `#hubMdnsEnabled` | ✅ | 7.6 Network | ☑ #507 |
-| 16.05 | Logitech protocol compatibility | `#hubLegacyEnabled` | ✅ | 7.6 Integrations | ☑ #PR23 |
+| 16.05 | Logitech protocol compatibility | `#hubLegacyEnabled` | ✅ | 7.6 Integrations | ☑ #515 |
 | 16.06 | RF and Bluetooth services: state, enable, disable with confirmation | `toggleRfService`, `toggleBtService` | 🟡 the switch acts at once, no confirmation | 7.6 System | ☑ #507 |
 | 16.07 | Logs: source (daemon, btstack, rf, network, system), refresh, auto-refresh every 3 s | `refreshLogs` | 🟡 no auto-refresh | 7.6 System | ☑ #507 |
 | 16.08 | System info: kernel, firmware, uptime, load, memory, ZRAM state and use | `refreshSystemInfo` | 🟡 firmware, uptime, flash free, installed build; no kernel, load, memory or ZRAM | 7.6 System | ☑ #507 |
@@ -459,7 +459,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.19 | Release-bundle-only notice with link | `showBundleNotice` | ❌ | 7.6 Hub | ☑ #507 |
 | 16.20 | 📱 Icon pack: cache state, sync from Hub, download OTA, clear | `#cardIconCache`, `icon-cache.js` | 🟡 `icons/cache.js`, no card | ? 7.6 App | ☐ |
 | 16.21 | USB storage for icons: state, set up, scan, disable | `refreshUsbStorage` | ✅ | ? 7.6 System | ☐ |
-| 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #PR23 |
+| 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #515 |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☑ #507 |
 | 16.24 | Revert to stock: two steps, type `RESET`, progress | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☑ #507 |
