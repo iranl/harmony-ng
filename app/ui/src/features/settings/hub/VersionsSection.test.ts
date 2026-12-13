@@ -32,4 +32,10 @@ describe('VersionsSection', () => {
       'Remote 1, Harmony Ultimate 2.4.2',
     ]);
   });
+
+  it('names a remote by its slot alone when it gave no model', () => {
+    const slot = { ...rfStatusFixture.slots[0], model_name: undefined, model: undefined };
+    render(VersionsSection, { status: null, rf: { slots: [slot] } });
+    expect(screen.getByText('Remote 1')).toBeInTheDocument();
+  });
 });

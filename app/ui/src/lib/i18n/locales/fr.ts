@@ -242,6 +242,7 @@ const fr: Catalog = {
     rf: 'Récepteur RF',
     bluetooth: 'Pile Bluetooth',
     remote: 'Télécommande {slot}, {model}',
+    remote_slot: 'Télécommande {slot}',
   },
   system: {
     status: 'État',

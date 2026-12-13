@@ -237,6 +237,7 @@ const it: Catalog = {
     rf: 'Ricevitore RF',
     bluetooth: 'Stack Bluetooth',
     remote: 'Telecomando {slot}, {model}',
+    remote_slot: 'Telecomando {slot}',
   },
   system: {
     status: 'Stato',

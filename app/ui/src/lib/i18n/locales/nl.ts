@@ -238,6 +238,7 @@ const nl: Catalog = {
     rf: 'RF-ontvanger',
     bluetooth: 'Bluetooth-stack',
     remote: 'Afstandsbediening {slot}, {model}',
+    remote_slot: 'Afstandsbediening {slot}',
   },
   system: {
     status: 'Status',

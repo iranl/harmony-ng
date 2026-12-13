@@ -243,6 +243,7 @@ const de: Catalog = {
     rf: 'RF-Empfänger',
     bluetooth: 'Bluetooth-Stack',
     remote: 'Fernbedienung {slot}, {model}',
+    remote_slot: 'Fernbedienung {slot}',
   },
   system: {
     status: 'Status',

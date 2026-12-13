@@ -27,13 +27,15 @@
         .filter(
           (slot) => slot.active && slot.sw_version && !/^(unknown|N\/A)$/i.test(slot.sw_version),
         )
-        .map((slot) => ({
-          title: t('versions.remote', {
-            slot: slot.slot,
-            model: slot.model_name ?? slot.model ?? '',
-          }),
-          value: slot.sw_version,
-        })),
+        .map((slot) => {
+          const model = slot.model_name ?? slot.model;
+          return {
+            title: model
+              ? t('versions.remote', { slot: slot.slot, model })
+              : t('versions.remote_slot', { slot: slot.slot }),
+            value: slot.sw_version,
+          };
+        }),
     ].filter((row): row is { title: string; value: string } => Boolean(row.value)),
   );
 </script>

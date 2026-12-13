@@ -238,6 +238,7 @@ const es: Catalog = {
     rf: 'Receptor RF',
     bluetooth: 'Pila Bluetooth',
     remote: 'Mando {slot}, {model}',
+    remote_slot: 'Mando {slot}',
   },
   system: {
     status: 'Estado',

@@ -247,6 +247,7 @@ const en = {
     rf: 'RF receiver',
     bluetooth: 'Bluetooth stack',
     remote: 'Remote {slot}, {model}',
+    remote_slot: 'Remote {slot}',
   },
   system: {
     status: 'Status',
