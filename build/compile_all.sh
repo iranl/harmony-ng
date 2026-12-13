@@ -236,6 +236,7 @@ build_daemon() {
         payload/source/http_api_system.c \
         payload/source/http_api_plugins.c \
         payload/source/plugin_mgr.c \
+        payload/source/plugin_ipc.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \
         payload/source/config_sanitize.c \
@@ -265,6 +266,8 @@ build_daemon() {
         payload/source/mfg_id.c \
         payload/source/mqtt_client.c \
         payload/source/sha256.c \
+        payload/source/ota_verify.c \
+        payload/source/tweetnacl.c \
         payload/source/timezone_db.c \
         payload/source/uclibc_static_locks.c \
         payload/source/tls_client.c \

@@ -12,6 +12,7 @@
 #include "hub_events.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
@@ -1520,10 +1521,18 @@ static int hw_device_command_send_match(const char *target, int match_mode,
     return ret;
 }
 
+static __thread char t_last_plugin_req_id[PLUGIN_IPC_REQ_ID_MAX];
+
+void hw_plugin_last_req_id(char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    snprintf(out, out_sz, "%s", t_last_plugin_req_id);
+}
+
 int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,
                                int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 0, action, value);
 }
 
@@ -1531,6 +1540,7 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    int action, int value) {
+    t_last_plugin_req_id[0] = '\0';
     return hw_device_command_send_match(target, match_mode, command_id, command, transport, plugin_id, 1, action, value);
 }
 
@@ -1860,8 +1870,16 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     sun.sun_family = AF_UNIX;
     strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
 
+    char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+    if (!g_dry_run && plugin_ipc_alloc_req(plugin_id, dev_id, command, req_id, sizeof(req_id)) == 0) {
+        snprintf(t_last_plugin_req_id, sizeof(t_last_plugin_req_id), "%s", req_id);
+    } else {
+        t_last_plugin_req_id[0] = '\0';
+    }
+
     cJSON *msg = cJSON_CreateObject();
     if (msg) {
+        if (req_id[0]) cJSON_AddStringToObject(msg, "id", req_id);
         cJSON_AddStringToObject(msg, "plugin_id", plugin_id);
         cJSON_AddStringToObject(msg, "hub_name", hub_name);
         cJSON_AddStringToObject(msg, "device_id", dev_id ? dev_id : "");

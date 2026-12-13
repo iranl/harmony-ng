@@ -14,6 +14,7 @@
 #include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
+#include "../payload/source/tweetnacl.h"
 #include "../payload/source/cJSON.h"
 #include "../payload/source/http_util.h"
 
@@ -127,6 +128,42 @@ static int wait_port(int port) {
         usleep(20000);
     }
     return 0;
+}
+
+/* Writes the official catalog of the test server with one plugin of the given version, and with
+ * sign its signature by the test key (tests/ota_test_pubkey.txt) */
+static void put_official(const char *version, int sign) {
+    char repo[256];
+    snprintf(repo, sizeof(repo), "{\"plugins\": [{\"id\": \"offi\", \"version\": \"%s\"}]}", version);
+    write_file("/tmp/test_offi_srv/repository.json", repo, 0);
+    if (!sign) return;
+    unsigned char pk[32] = { OTA_EXTRA_PUBKEY }, sk[64], sm[512];
+    unsigned long long smlen = 0;
+    for (int i = 0; i < 32; i++) sk[i] = (unsigned char)(i + 1);
+    memcpy(sk + 32, pk, 32);
+    crypto_sign(sm, &smlen, (const unsigned char *)repo, strlen(repo), sk);
+    char hex[130];
+    for (int i = 0; i < 64; i++) snprintf(hex + 2 * i, 3, "%02x", sm[i]);
+    write_file("/tmp/test_offi_srv/repository.json.sig", hex, 0);
+}
+
+/* 1 when the reloaded marketplace lists plugin id once, in this version and verified state */
+static int market_has(const char *id, const char *version, int verified) {
+    int n = 0, ok = 0;
+    cJSON *cat = plugin_mgr_get_marketplace_catalog(1), *e;
+    cJSON_ArrayForEach(e, cat) {
+        if (strcmp(cJSON_GetObjectItemCaseSensitive(e, "id")->valuestring, id) != 0) continue;
+        n++;
+        ok = strcmp(cJSON_GetObjectItemCaseSensitive(e, "version")->valuestring, version) == 0 &&
+             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified")) == verified;
+    }
+    if (n != 1 || !ok) {
+        char *txt = cJSON_PrintUnformatted(cat);
+        fprintf(stderr, "expected %s %s verified=%d once, got %s\n", id, version, verified, txt);
+        free(txt);
+    }
+    cJSON_Delete(cat);
+    return n == 1 && ok;
 }
 
 static char *file_sha(const char *path, char out[65]) {
@@ -364,6 +401,7 @@ int main(void) {
         assert(plugin_mgr_device_plugin_id(d, id, sizeof(id)) == 0);
         cJSON_Delete(d);
         assert(plugin_mgr_is_safe_id("android-tv") && !plugin_mgr_is_safe_id("../x") && !plugin_mgr_is_safe_id(""));
+        assert(plugin_mgr_id_reserved("ha") == 1 && plugin_mgr_id_reserved("hub") == 1 && plugin_mgr_id_reserved("kodi") == 0);
     }
     printf("[+] Device binding by plugin field / plugin:<id> type only, safe ids only.\n");
 
@@ -990,6 +1028,61 @@ int main(void) {
         assert(plugin_mgr_uninstall("ha") == 0 && access(ROOT "/plugins/ha", F_OK) != 0);
     }
     printf("[+] The reserved id ha: refused at install (archive, dev), never started when already there.\n");
+
+    /* 22. Official repository.json Ed25519 signature verification (roadmap 1.3) */
+    {
+        unsigned char pk[32] = { OTA_EXTRA_PUBKEY };
+        unsigned char sk[64];
+        for (int i = 0; i < 32; i++) sk[i] = (unsigned char)(i + 1);
+        memcpy(sk + 32, pk, 32);
+
+        const char *repo = "{\"repo_name\":\"Official\",\"plugins\":[]}";
+        size_t rlen = strlen(repo);
+        unsigned char sm[256];
+        unsigned long long smlen = 0;
+        crypto_sign(sm, &smlen, (const unsigned char *)repo, rlen, sk);
+
+        char sig_hex[130];
+        for (int i = 0; i < 64; i++) snprintf(sig_hex + 2 * i, 3, "%02x", sm[i]);
+        sig_hex[128] = '\n';
+        sig_hex[129] = '\0';
+
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, sig_hex, strlen(sig_hex)) == 1);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, (const char *)sm, 64) == 1);
+
+        const char *tampered = "{\"repo_name\":\"Evil\",\"plugins\":[]}";
+        assert(plugin_mgr_verify_repo_sig(tampered, strlen(tampered), sig_hex, strlen(sig_hex)) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, "deadbeef", 8) == 0);
+        assert(plugin_mgr_verify_repo_sig(repo, rlen, NULL, 0) == 0);
+    }
+    printf("[+] Official repository.json Ed25519 signature verification passed.\n");
+
+    /* 23. The marketplace with the official repository (HARMONY_DEFAULT_REPO_URL of this build) and
+     * a community one: verified entries are only replaced by verified ones */
+    sh("rm -rf /tmp/test_offi_srv && mkdir -p /tmp/test_offi_srv");
+    write_file("/tmp/test_offi_srv/community.json", "{\"plugins\": [{\"id\": \"comm\", \"version\": \"1\", \"verified\": true}]}", 0);
+    write_file(ROOT "/config/repositories.json",
+               "[\"" HARMONY_DEFAULT_REPO_URL "\", \"http://127.0.0.1:9988/community.json\"]\n", 0);
+    unlink(RUN "/marketplace_cache.json");
+    sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
+    int market_ok = wait_port(9988);
+    put_official("1", 0); /* missing signature: official catalog refused */
+    market_ok = market_ok && !market_has("offi", "1", 0) && !market_has("offi", "1", 1) && market_has("comm", "1", 0);
+    put_official("2", 1);
+    market_ok = market_ok && market_has("offi", "2", 1);
+    put_official("3", 0); /* new catalog, signature of the old one */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("comm", "1", 0);
+    unlink("/tmp/test_offi_srv/repository.json.sig"); /* the signature cannot be downloaded */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("offi", "2", 1);
+    unlink("/tmp/test_offi_srv/repository.json"); /* nor the catalog, the community one can */
+    market_ok = market_ok && market_has("offi", "2", 1) && market_has("comm", "1", 0);
+    put_official("4", 1);
+    market_ok = market_ok && market_has("offi", "4", 1);
+    sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_offi_srv");
+    assert(market_ok);
+    write_file(ROOT "/config/repositories.json", "[]\n", 0);
+    unlink(RUN "/marketplace_cache.json");
+    printf("[+] Marketplace: verified official entries stay when the signature is wrong or missing.\n");
 
     sh("rm -rf " SRC " /tmp/test_mock_plug.tar.gz /tmp/test_dev_src /tmp/test_plug_env /tmp/test_plug_child");
 
