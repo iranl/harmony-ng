@@ -192,20 +192,23 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const curSlot = this.selectedRemoteSlot;
     const curSlotInfo = slotInfo(curSlot);
     const curModel = curSlotInfo?.model || 'unknown';
-    const isScreenless = curModel === 'smart_control' || curModel === 'companion' || curSlotInfo?.has_screen === false;
+    const isScreenless = curModel === 'smart_control' || curModel === 'smart_keyboard' || curModel === 'companion' || curModel === 'usb_dongle' || curSlotInfo?.has_screen === false;
 
-    // Toggle skin visual: touchscreen remote vs Screenless (Companion / Smart Control)
+    // Toggle skin visual: touchscreen remote vs Screenless (Companion / Smart Control / Smart Keyboard)
     const remoteShell = document.getElementById('remoteShell');
     const compShell = document.getElementById('companionRemoteShell');
+    const kbShell = document.getElementById('smartKeyboardShell');
+    const isSmartKeyboard = curModel === 'smart_keyboard';
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
-    if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
+    if (compShell) compShell.style.display = (isScreenless && !isSmartKeyboard) ? 'flex' : 'none';
+    if (kbShell) kbShell.style.display = isSmartKeyboard ? 'flex' : 'none';
     this.remoteIsScreenless = isScreenless;
     this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
     // Toggle Smart Control vs Companion specific rows
-    const isSmartControl = curModel === 'smart_control' || (curSlotInfo?.name && curSlotInfo.name.includes('Smart'));
+    const isSmartControl = curModel === 'smart_control' || (curModel === 'unknown' && curSlotInfo?.name && curSlotInfo.name.includes('Smart'));
     const compHaRows = document.querySelectorAll('.comp-ha-row');
     const compPlaybackMidRows = document.querySelectorAll('.comp-playback-mid-row');
     const smartPlaybackTopRows = document.querySelectorAll('.smart-playback-top-row');
@@ -240,7 +243,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         const sNum = idx + 1;
         const inf = slotInfo(sNum);
         const m = inf?.model || 'unknown';
-        const sLess = m === 'smart_control' || m === 'companion' || inf?.has_screen === false;
+        const sLess = m === 'smart_control' || m === 'smart_keyboard' || m === 'companion' || m === 'usb_dongle' || inf?.has_screen === false;
         return { slot: sNum, active: slotActive(sNum), name: inf?.name || tf('slot_n', { slot: sNum }), hasScreen: !sLess };
       });
       const defaultSrc = activeSlots.find(n => n !== curSlot) || (curSlot === 1 ? 2 : 1);
