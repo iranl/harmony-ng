@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HubHttpClient } from '../../../lib/services/http';
 import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
 
@@ -72,10 +72,6 @@ async function settle(): Promise<void> {
     await tick();
   }
 }
-
-afterEach(() => {
-  document.body.innerHTML = '';
-});
 
 describe('RemoteButtonsScreen', () => {
   it('creates key layers and saves the map', async () => {
