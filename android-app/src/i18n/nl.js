@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + Precisieblaster 1",
     "hub_plus_blaster_2": "Hub + Precisieblaster 2",
     "hub_port": "HTTP-poort",
-    "hub_poweroff_hint": "Kies een activiteit in de bovenste balk om apparaten in te schakelen.",
-    "hub_poweroff_state": "Hub staat in PowerOff-status",
     "hub_status_title": "Hub-status",
     "hub_updated_rebooted": "Hub is bijgewerkt en herstart voltooid!",
     "hub_updating_desc": "De hub installeert de update en start zijn diensten opnieuw. Even geduld...",

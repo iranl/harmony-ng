@@ -5149,7 +5149,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
       parameters:
         - name: refresh
           in: query

@@ -86,8 +86,15 @@ store. Feature-specific logic stays in `src/features/`.
   `sendIrCode()` (a code no command holds yet, on a port and with the press repeats given) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands; `commandSlot()`, the id, transport and plugin that pick one command, and
-  `commandIndex()`, the command a binding names among a device's.
+  commands; `commandSlot()`, the id, transport and plugin that pick one command;
+  `commandIndex()`, the command a binding names among a device's; `createDevice()`
+  (`POST /api/device-save` without an id, 3.2) and `mqttButtonTopic()`.
+- `device-templates.ts` — the device templates of harmony-ng-plugins (`devices/`), downloaded by
+  the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
+  (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
+  legacy `android-app/src/device_templates.js`.
+- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
+  (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
@@ -95,7 +102,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
   the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
   installs with the browser download fallback, pairing, and the rules the screens show
-  (`marketplaceOffer()`, `pluginState()`).
+  (`marketplaceOffer()`, `pluginState()`); `pluginDefaultCommands()`, the commands a new device
+  of the plugin starts with.
 - `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
   Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
   before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.

@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + Blaster de précision 1",
     "hub_plus_blaster_2": "Hub + Blaster de précision 2",
     "hub_port": "Port HTTP",
-    "hub_poweroff_hint": "Sélectionnez une activité dans la bannière supérieure pour allumer les appareils.",
-    "hub_poweroff_state": "Le Hub est en veille (PowerOff)",
     "hub_status_title": "État du Hub",
     "hub_updated_rebooted": "Hub mis à jour et redémarrage terminé !",
     "hub_updating_desc": "Le Hub installe la mise à jour et redémarre ses services. Veuillez patienter...",
