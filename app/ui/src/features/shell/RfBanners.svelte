@@ -22,11 +22,19 @@
     hub: Pick<HubStore, 'connection' | 'rfStatus'>;
     /** Pushing is a settings change: admins only (docs/UI_DESIGN.md 10.3). */
     canPush: boolean;
+    /** The current screen has unsaved changes for the remotes: a push now would leave them out. */
+    unsaved?: boolean;
     http?: RfHttp;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
 
-  let { hub, canPush, http = appHubHttp, snackbar = appSnackbar() }: Props = $props();
+  let {
+    hub,
+    canPush,
+    unsaved = false,
+    http = appHubHttp,
+    snackbar = appSnackbar(),
+  }: Props = $props();
 
   // While the Hub is out of reach its state is not known: the connection banner says so.
   const status = $derived(hub.connection === 'connected' ? hub.rfStatus : null);
@@ -75,8 +83,13 @@
     <Banner
       tone="warning"
       message={pending ? t('rf.banner_pending_slot', { slot: pending }) : t('rf.banner_pending')}
-      action={canPush ? { label: t('rf.banner_push'), onclick: () => void push() } : undefined}
+      action={canPush && !unsaved
+        ? { label: t('rf.banner_push'), onclick: () => void push() }
+        : undefined}
     />
+    {#if canPush && unsaved}
+      <p class="hint">{t('rf.push_save_first')}</p>
+    {/if}
     <!-- What changed, as the Hub wrote it (in English): under Details (docs/UI_DESIGN.md 10.3). -->
     {#if status?.sync_pending_diff}
       <details>
@@ -95,10 +108,15 @@
     gap: var(--space-2);
   }
 
+  .hint,
   details {
     padding-inline: var(--space-4);
     color: var(--text-variant);
     font-size: var(--size-subtitle);
+  }
+
+  .hint {
+    margin: 0;
   }
 
   summary {

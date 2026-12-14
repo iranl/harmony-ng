@@ -1,31 +1,35 @@
-import { describe, expect, it, vi } from 'vitest';
-import { getButtonMap, saveButtonMap } from './button-maps';
-import type { HubHttpClient } from './http';
+import { describe, expect, it } from 'vitest';
+import { mockHubHttp } from '../../test/mock-hub-http';
+import { copySlot, getButtonMap, saveButtonMap } from './button-maps';
 
-function fakeHttp(answer: unknown) {
-  const http = { get: vi.fn(async () => answer), post: vi.fn(async () => ({ ok: true })) };
-  return http as typeof http & Pick<HubHttpClient, 'get' | 'post'>;
-}
+const ok = async () => ({ ok: true });
 
 describe('button maps', () => {
-  it('reads and saves an RF slot map and the B25 map at their routes', async () => {
-    const http = fakeHttp(null);
-    const empty = { activities: {}, devices: {}, layers: {} };
+  it('reads and saves a slot map at its routes', async () => {
+    const http = mockHubHttp(async () => ({ activities: { '1': {} } }), ok);
+    const map = await getButtonMap(http, 2);
+    await saveButtonMap(http, 2, map);
 
-    expect(await getButtonMap(http, '2')).toEqual(empty);
-    expect(await getButtonMap(http, 'b25')).toEqual(empty);
-    await saveButtonMap(http, '2', empty);
-    await saveButtonMap(http, 'B25', empty);
+    expect(map).toEqual({ activities: { '1': {} }, devices: {}, layers: {} });
+    expect(http.get.mock.calls).toEqual([['/api/rf-mapping?slot=2']]);
+    expect(http.post.mock.calls).toEqual([['/api/rf-mapping-save?slot=2', map]]);
+  });
 
-    expect(http.get.mock.calls).toEqual([['/api/rf-mapping?slot=2'], ['/api/remote-mapping']]);
-    expect(http.post.mock.calls).toEqual([
-      ['/api/rf-mapping-save?slot=2', empty],
-      ['/api/remote-mapping-save', empty],
-    ]);
+  it("starts an empty map from the Hub's answer for a slot without one", async () => {
+    const http = mockHubHttp(async () => ({ ok: true, mappings: [] }), ok);
+    expect(await getButtonMap(http, 4)).toEqual({ activities: {}, devices: {}, layers: {} });
   });
 
   it('keeps what else a stored map holds', async () => {
-    const remote = { name: 'Homatics B25', bdaddr: '' };
-    expect(await getButtonMap(fakeHttp({ ok: true, remote }), 'b25')).toMatchObject({ remote });
+    const http = mockHubHttp(async () => ({ version: 3, activities: {} }), ok);
+    expect(await getButtonMap(http, 1)).toMatchObject({ version: 3 });
+  });
+
+  it('copies a slot to another with what to copy', async () => {
+    const http = mockHubHttp(ok, async () => ({ ok: true, copiedSettings: false }));
+    const copy = { copyMappings: true, copySettings: true, targetHasScreen: false };
+
+    expect(await copySlot(http, 1, 3, copy)).toEqual({ ok: true, copiedSettings: false });
+    expect(http.post.mock.calls).toEqual([['/api/rf-mapping-copy?from=1&to=3', copy]]);
   });
 });

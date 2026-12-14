@@ -3,9 +3,13 @@ import { inventoryFixture } from '../../test/fixtures/inventory';
 import type { HubHttpClient } from './http';
 import {
   commandOf,
+  createDevice,
   deviceTransports,
   firstOfEachId,
   getInventory,
+  mqttButtonTopic,
+  storedName,
+  deviceNameTooLong,
   powerCommands,
   sendDeviceCommand,
 } from './devices';
@@ -209,5 +213,44 @@ describe('powerCommands', () => {
 
   it('has none for a device without power commands', () => {
     expect(powerCommands(lamp)).toEqual({});
+  });
+});
+
+describe('createDevice', () => {
+  it('saves the device without an id and resolves with the one the Hub gave it', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true, deviceId: '7', id: '7' })) };
+    const device = { name: 'TV', type: 'IR', manufacturer: 'LG', model: 'C2', icon: 'tv' };
+
+    await expect(createDevice(http as unknown as HubHttpClient, device)).resolves.toBe('7');
+    expect(http.post).toHaveBeenCalledWith('/api/device-save', device);
+  });
+});
+
+describe('mqttButtonTopic', () => {
+  it.each([
+    ['Den / AVR', 'den_avr'],
+    ['テレビ', 'テレビ'],
+    ['Café TV', 'café_tv'],
+    ['!!!', 'device'],
+  ])('makes one topic level of %s', (name, level) => {
+    expect(mqttButtonTopic(name)).toBe(`{base_topic}/button/${level}/{command}`);
+  });
+});
+
+describe('storedName', () => {
+  it.each([
+    ['TV <Living>', 'TV Living'],
+    ['Den\tAVR\u007f', 'DenAVR'],
+    ['<>', 'Device'],
+  ])('keeps of %j what the Hub stores', (name, stored) => {
+    expect(storedName(name)).toBe(stored);
+  });
+});
+
+describe('deviceNameTooLong', () => {
+  it('counts the bytes the Hub keeps, not the characters', () => {
+    expect(deviceNameTooLong('a'.repeat(255))).toBe(false);
+    expect(deviceNameTooLong('é'.repeat(127))).toBe(false);
+    expect(deviceNameTooLong('a'.repeat(254) + 'é')).toBe(true);
   });
 });

@@ -57,6 +57,9 @@ export const galleryEnabled = import.meta.env.DEV || import.meta.env.MODE === 't
 
 // A device's Remote and Commands tabs are one screen: one loader, so the router keeps it mounted.
 const loadDeviceScreen: RouteLoader = () => import('../../features/devices/DeviceScreen.svelte');
+// A new device, and one of a plugin's type: one wizard, kept mounted between them.
+const loadDeviceWizard: RouteLoader = () =>
+  import('../../features/devices/new/DeviceWizardScreen.svelte');
 
 const tabRoutes: readonly AppRoute[] = [
   {
@@ -121,6 +124,28 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/activities',
     adminOnly: true,
     load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // Before the device's route, whose `:id` would take `new`.
+    name: 'device-new',
+    pattern: '/devices/new',
+    tab: 'devices',
+    titleKey: 'screen.device_new',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: loadDeviceWizard,
+  },
+  {
+    // From a plugin's card (docs/UI_INVENTORY.md 15.03): the plugin's device type.
+    name: 'device-new-plugin',
+    pattern: '/devices/new/plugin/:plugin',
+    tab: 'devices',
+    titleKey: 'screen.device_new',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: loadDeviceWizard,
   },
   {
     // The device tools (docs/UI_DESIGN.md 7.5): sends to devices, open to every role.

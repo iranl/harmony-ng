@@ -59,6 +59,27 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
   };
 }
 
+/**
+ * Which of a device's commands a binding names: by its stable id, else by its name and transport,
+ * else by its name (the first of that name); -1 when none matches.
+ */
+export function commandIndex(
+  commands: readonly DeviceCommand[],
+  { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
+): number {
+  const tries = [
+    (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
+    (each: DeviceCommand) =>
+      Boolean(transport) && each.name === command && each.transport === transport,
+    (each: DeviceCommand) => each.name === command,
+  ];
+  for (const matches of tries) {
+    const index = commands.findIndex(matches);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
 /** The wait for a send without `live`: the gaps before its answer can add up past 12 s. */
 const QUEUED_SEND_TIMEOUT_MS = 30000;
 
@@ -140,4 +161,66 @@ export function deviceTransports(device: Device): DeviceTransport[] {
   if (type === 'MQTT' || device.mqttEnabled === true) return ['mqtt'];
   if (type === 'BT' || type === 'BTHID' || type.includes('Bluetooth')) return ['bluetooth'];
   return ['ir'];
+}
+
+/**
+ * A device the Hub does not have yet, as `POST /api/device-save` takes it (docs/API.md 3.2, 3.9,
+ * 3.10): no id, so the Hub gives it the lowest free one.
+ */
+export interface NewDevice {
+  name: string;
+  type: string;
+  manufacturer: string;
+  model: string;
+  icon: string;
+  transports?: string[];
+  plugin?: string;
+  config?: Record<string, unknown>;
+  plugins?: Record<string, Record<string, unknown>>;
+  http?: Record<string, unknown>;
+  tcp?: Record<string, unknown>;
+  mqttEnabled?: boolean;
+  mqttTopic?: string;
+  mqttPulseMs?: number;
+  commands?: DeviceCommand[];
+}
+
+/** Creates a device in one write, its commands included; resolves with the id the Hub gave it. */
+export async function createDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  device: NewDevice,
+): Promise<string> {
+  const reply = await http.post<{ deviceId?: string | number; id?: string | number }>(
+    '/api/device-save',
+    device,
+  );
+  return String(reply.deviceId ?? reply.id ?? '');
+}
+
+/**
+ * Whether the Hub would cut the device name: it keeps 255 bytes (payload/source/config_sanitize.c,
+ * `clean_display_name`), even inside a character.
+ */
+export const deviceNameTooLong = (name: string) => new TextEncoder().encode(name).length > 255;
+
+/**
+ * A device name as the Hub stores it (`clean_display_name`): without "<", ">" and control
+ * characters, "Device" when nothing is left. The name fits: see `deviceNameTooLong`.
+ */
+export function storedName(name: string): string {
+  return [...name].filter((char) => !'<>\u007f'.includes(char) && char >= ' ').join('') || 'Device';
+}
+
+/**
+ * The MQTT topic of a new device's commands (docs/API.md 8.1): one topic level from its name,
+ * letters and digits of any script kept and "_" for the rest ("Den / AVR" is den_avr), "device"
+ * when nothing is left.
+ */
+export function mqttButtonTopic(name: string): string {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+      .replace(/^_+|_+$/g, '') || 'device';
+  return `{base_topic}/button/${slug}/{command}`;
 }

@@ -652,6 +652,82 @@ int main(void) {
     #undef SETTLE
     printf("[+] Home drag scrolling: drag, flick, snap back, edge resistance, taps, carousel\n");
 
+    /* 12b. Swipes routed through home_scroll_touch_* before handle_screen_touch_tap(), as touch_released() does */
+    {
+        int saved_act_count = g_activity_count;
+        char saved_active[sizeof(g_active_activity_id)];
+        snprintf(saved_active, sizeof(saved_active), "%s", g_active_activity_id);
+        int saved_pairing = g_pairing_state;
+        bool saved_link = g_rf_link_connected;
+        uint8_t saved_addr[4];
+        memcpy(saved_addr, g_paired_hub_addr, sizeof(saved_addr));
+
+        g_activity_count = 3;
+        snprintf(g_activities[0].id, sizeof(g_activities[0].id), "1001");
+        snprintf(g_activities[1].id, sizeof(g_activities[1].id), "1002");
+        snprintf(g_activities[2].id, sizeof(g_activities[2].id), "1003");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+        g_selected_activity = 0;
+
+        /* List layout: horizontal swipe is not taken by vertical home_scroll, so it opens commands */
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_current_view = VIEW_ACTIVITIES;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(130, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        if (!home_scroll_touch_up(60, 150, ms)) handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Carousel with >1 activities: horizontal swipe pages between activities and does not enter commands */
+        g_home_layout = HOME_LAYOUT_CAROUSEL;
+        g_current_view = VIEW_ACTIVITIES;
+        g_selected_activity = 2; /* last page */
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 40; home_scroll_touch_move(130, 150, ms);
+        ms += 40; home_scroll_touch_move(60, 150, ms);
+        ms += 40;
+        assert(home_scroll_touch_up(60, 150, ms));
+        home_scroll_cancel();
+        assert(g_current_view == VIEW_ACTIVITIES);
+
+        /* Carousel with 1 activity: home_scroll does not activate, so swipe opens commands */
+        g_activity_count = 1;
+        g_selected_activity = 0;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        assert(!home_scroll_touch_up(60, 150, ms));
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Unpaired VIEW_NOT_PAIRED <-> VIEW_SETTINGS */
+        g_pairing_state = 0;
+        memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+        g_rf_link_connected = false;
+        g_current_view = VIEW_NOT_PAIRED;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        if (!is_remote_paired()) {
+            g_touch_down_x = 60; g_touch_down_y = 150;
+            handle_screen_touch_tap(200, 150);
+            assert(g_current_view == VIEW_NOT_PAIRED);
+        }
+
+        g_pairing_state = saved_pairing;
+        g_rf_link_connected = saved_link;
+        memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_activity_count = saved_act_count;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", saved_active);
+        g_current_view = VIEW_ACTIVITIES;
+        printf("[+] Home-scroll + swipe dispatch: list opens commands, multi-card carousel pages, 1-card carousel opens commands\n");
+    }
+
     /* 13. Screen transitions */
     {
         g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
@@ -1153,6 +1229,61 @@ int main(void) {
         rc = system("rm -rf /tmp/harmony_mock/data/assets /tmp/harmony_mock/data/etc /tmp/hng_m");
         (void)rc;
     }
+
+    /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
+    g_pairing_state = 2; g_initial_sync_received = true;
+    g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;
+    g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+    g_menu_open = g_key_hint_pending = g_link_panel_open = false;
+    g_activity_count = 3;
+    g_home_key_activities = false;
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_home_layout = HOME_LAYOUT_CAROUSEL;
+    g_physical_nav_enabled = false;
+    snprintf(g_activities[1].id, sizeof(g_activities[1].id), "522");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "522");
+    g_home_key_activities = true;
+    g_selected_activity = 0;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    for (int x = FB_WIDTH / 4; x < FB_WIDTH; x += FB_WIDTH / 2) {
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_selected_activity = 0;
+        tap(x, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    }
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    handle_navigation_key(149, 1); /* Prev Tab still reaches all devices. */
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = false;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = true;
+    g_activity_count = 0;
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    save_settings_conf();
+    g_home_key_activities = false;
+    load_settings_conf();
+    assert(g_home_key_activities);
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    execute_settings_action(5);
+    assert(!g_home_key_activities);
+    g_home_key_activities = true;
+    load_settings_conf(); /* The row itself must have saved the explicit zero. */
+    assert(!g_home_key_activities);
+    printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");

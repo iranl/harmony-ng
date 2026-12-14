@@ -85,7 +85,15 @@ store. Feature-specific logic stays in `src/features/`.
   `live: false` for a program's list, named by its id) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
+  commands; `commandSlot()`, the id, transport and plugin that pick one command;
+  `commandIndex()`, the command a binding names among a device's; `createDevice()`
+  (`POST /api/device-save` without an id, 3.2) and `mqttButtonTopic()`.
+- `device-templates.ts` — the device templates of harmony-ng-plugins (`devices/`), downloaded by
+  the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
+  (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
+  legacy `android-app/src/device_templates.js`.
+- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
+  (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
@@ -96,7 +104,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
   the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
   installs with the browser download fallback, pairing, and the rules the screens show
-  (`marketplaceOffer()`, `pluginState()`).
+  (`marketplaceOffer()`, `pluginState()`); `pluginDefaultCommands()`, the commands a new device
+  of the plugin starts with.
 - `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
   Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
   before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
@@ -105,8 +114,13 @@ store. Feature-specific logic stays in `src/features/`.
   comes pushed as `rf_status` in `hub.svelte.ts`.
 - `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
   update's phase and the locks it puts on the other actions, the update offer, a pending push.
-- `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
-  for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
+- `button-maps.ts` — the button map of an RF remote's slot (docs/API.md 6.7, 7.6):
+  `getButtonMap()`, `saveButtonMap()` and `copySlot()`, which copies another slot's mappings or
+  settings on the Hub. The B25 Bluetooth remote's map is in `bt-remote.ts`.
+- `remote-renderer.ts` — `loadRemoteRenderer()`: the remote's own screen code compiled to
+  WebAssembly (`tools/remote_render`), which the Hub serves for its web UI in the web root's
+  `assets/`; imported the first time a page asks for it, once per Hub. The app's CSP allows
+  `'wasm-unsafe-eval'` for it.
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
   Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
   has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).

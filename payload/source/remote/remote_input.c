@@ -393,13 +393,35 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    /* Left to right goes back; right to left advances from commands -> number pad -> favorites */
+    /* Left to right goes back; right to left advances along the primary pages
+     * (activities -> commands -> number pad -> favorites -> device browser -> settings) */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();
-        else if (dx < 0 && g_current_view == VIEW_DEVICES) {
-            if (numpad_open() || favorites_open()) render_screen();
-        } else if (dx < 0 && g_current_view == VIEW_NUMPAD && favorites_open()) {
-            render_screen();
+        else if (dx < 0) {
+            bool changed = false;
+            if (g_current_view == VIEW_ACTIVITIES) {
+                if (!ui_open_running_activity()) {
+                    ui_clear_activity_confirm();
+                    open_device_browser();
+                }
+                changed = true;
+            } else if (g_current_view == VIEW_DEVICES) {
+                if (!numpad_open() && !favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_NUMPAD) {
+                if (!favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_FAVORITES) {
+                open_device_browser();
+                changed = true;
+            } else if ((g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) ||
+                       g_current_view == VIEW_NOT_PAIRED) {
+                g_current_view = VIEW_SETTINGS;
+                g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                g_selected_sub_item = 0;
+                changed = true;
+            }
+            if (changed) render_screen();
         }
         return;
     }
@@ -455,8 +477,9 @@ void handle_screen_touch_tap(int x, int y) {
             show_notice("Remote not paired - pair first", 2500);
             return;
         }
-        if (x < FB_WIDTH / 2 && has_configured_activities()) {
+        if ((x < FB_WIDTH / 2 || g_home_key_activities) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
+            home_select_running();
             g_current_view = VIEW_ACTIVITIES;
         } else {
             printf("[*] Capacitive tap: Devices (x=%d, y=%d)\n", x, y);
@@ -618,9 +641,15 @@ void handle_navigation_key(int code, int value) {
             show_notice("Remote not paired - pair first", 2500);
             return;
         }
-        printf("[*] Capacitive key pressed: Devices (code=102)\n");
         ui_menu_close();
-        open_device_browser();
+        bool activities = g_home_key_activities && has_configured_activities();
+        printf("[*] Capacitive key pressed: %s (code=102)\n", activities ? "Activities" : "Devices");
+        if (activities) {
+            g_current_view = VIEW_ACTIVITIES;
+            home_select_running();
+        } else {
+            open_device_browser();
+        }
         render_screen();
         return;
     }
@@ -735,7 +764,15 @@ void handle_navigation_key(int code, int value) {
                 if (g_browse_dev >= 0) {
                     device_browser_back();
                 } else if (!favorites_open() && !numpad_open()) {
-                    g_current_view = VIEW_DEVICES;
+                    if (remote_activity_running()) {
+                        g_current_view = VIEW_DEVICES;
+                    } else if (has_configured_activities()) {
+                        g_current_view = VIEW_ACTIVITIES;
+                    } else {
+                        g_current_view = VIEW_SETTINGS;
+                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                        g_selected_sub_item = 0;
+                    }
                 }
             } else if (g_current_view == VIEW_PAIRING) {
                 g_current_view = VIEW_SETTINGS;
@@ -802,7 +839,7 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
-                g_current_view = VIEW_DEVICES;
+                if (!ui_open_running_activity()) open_device_browser();
             } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
                 if (!numpad_open() && !favorites_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {
@@ -818,7 +855,8 @@ void handle_navigation_key(int code, int value) {
                     g_factory_reset_stage = 0;
                     g_suspend_countdown_start_ms = 0;
                 } else {
-                    g_current_view = VIEW_ACTIVITIES;
+                    if (has_configured_activities()) g_current_view = VIEW_ACTIVITIES;
+                    else open_device_browser();
                 }
             }
             render_screen();
