@@ -291,11 +291,13 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
                         warnings: List[str]) -> List[Dict[str, str]]:
     """The device's input list from its stock InputFeature (Inputs[], a name and its actions).
 
-    An input becomes an entry when its actions are one command of the device (sent once or
-    repeated, as "HDMI 2" = InputHdmi2, InputHdmi2). An input of several commands (Exit, InputTv),
-    one without actions, one whose command was not migrated, and every input of a device that
-    cycles through a Source key (InputType 4) are left out with a warning: their steps still come
-    from the activities (stock_input_steps)."""
+    An input becomes an entry named as in stock. Its command is the command of its actions (sent
+    once or repeated, as "HDMI 2" = InputHdmi2, InputHdmi2), or, for an input of several commands,
+    the last one: stock puts the command that selects the input last ("TV" = Exit, Exit, InputTv;
+    "SmartHub" = Exit, delay, Exit, SmartHub), the earlier ones (Exit presses that close a menu,
+    delays) are not kept, with a warning. An input without actions, one whose command was not
+    migrated, and every input of a device that cycles through a Source key (InputType 4) are left
+    out with a warning: their steps still come from the activities (stock_input_steps)."""
     feat = _stock_feature(item, "InputFeature")
     raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
     if not raw:
@@ -313,7 +315,7 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
         names = [st["command"] for st in _stock_action_steps(inp.get("Actions"))]
         distinct = {_fold(n) for n in names}
         if _fold(iname) in seen:
-            if len(distinct) == 1 and _fold(seen[_fold(iname)]) in distinct:
+            if names and _fold(seen[_fold(iname)]) == _fold(names[-1]):
                 continue  # the same input listed twice
             warnings.append(f"device '{dev_name}': input '{iname}' listed twice, the second left out")
             continue
@@ -321,15 +323,17 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
             warnings.append(f"device '{dev_name}': input '{iname[:70]}' left out (a name is 1 to 63 bytes "
                             f"without control characters)")
             continue
-        if len(distinct) != 1:
-            why = "no command" if not distinct else f"several commands: {', '.join(names)}"
-            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list ({why})")
+        if not distinct:
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (no command)")
             continue
-        stored = _command_named(commands, names[0])
+        stored = _command_named(commands, names[-1])
         if stored is None:
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
-                            f"(command '{names[0]}' not migrated)")
+                            f"(command '{names[-1]}' not migrated)")
             continue
+        if len(distinct) > 1:
+            warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
+                            f"(stock sends {', '.join(names)}; the commands before it are not kept)")
         if len(out) >= DEVICE_INPUTS_MAX:
             warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
             continue
