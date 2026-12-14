@@ -1,15 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import type { Component } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
+import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { RfHttp } from '../../../lib/services/rf';
 import type { RfRemoteConfig, RfStatusEvent } from '../../../lib/services/types';
 import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
-import WithRouter from '../../../test/harness/WithRouter.svelte';
 import RemoteSettingsScreen from './RemoteSettingsScreen.svelte';
 
 function setup({
@@ -36,17 +35,9 @@ function setup({
   const router = createRouter();
   // The shell gives the page new params on the same route: a test may change them.
   const params = $state({ slot });
-  render(WithRouter, {
-    props: {
-      router,
-      screen: RemoteSettingsScreen as unknown as Component<Record<string, unknown>>,
-      props: {
-        params,
-        http: http as unknown as RfHttp,
-        hub,
-        snackbar,
-      },
-    },
+  render(RemoteSettingsScreen, {
+    props: { params, http: http as unknown as RfHttp, hub, snackbar },
+    context: routerContext(router),
   });
   return { http, posts, snackbar, router, params };
 }
