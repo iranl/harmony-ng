@@ -8,7 +8,7 @@
         "device": "1",
         "available": true,
         "power": "on",
-        "input": "HDMI 2",
+        "input": "HDMI 1",
         "volume": 0.35,
         "muted": false,
         "playing": "playing",
@@ -39,13 +39,13 @@
         "source": "ha",
         "available": true,
         "power": "on",
-        "input": "HDMI 2",
+        "input": "HDMI 1",
         "volume": 0.35,
         "muted": false,
         "playing": "playing",
         "app": "Netflix",
         "level": null,
-        "since": 1797241627,
+        "since": 1797248240,
         "age": 0
       }
     ]
@@ -59,7 +59,7 @@
         "device": "1",
         "available": true,
         "power": "off",
-        "input": "HDMI 2",
+        "input": "HDMI 1",
         "volume": 0.35,
         "muted": false,
         "playing": "idle",
@@ -85,5 +85,51 @@
     "code": 409,
     "error": "seq not newer",
     "last_seq": 18
+  },
+  "input_refused_request": {
+    "reporter": "ha",
+    "session": 1764769912000,
+    "seq": 19,
+    "states": [
+      {
+        "device": "1",
+        "available": true,
+        "power": "on",
+        "input": "HDMI 9",
+        "volume": 0.35,
+        "muted": false,
+        "playing": "playing",
+        "app": "Netflix"
+      }
+    ]
+  },
+  "input_refused_response": {
+    "ok": true,
+    "accepted": 0,
+    "rejected": [
+      {
+        "device": "1",
+        "error": "input is not one of the device's inputs"
+      }
+    ]
+  },
+  "input_refused_after": {
+    "ok": true,
+    "devices": [
+      {
+        "device": "1",
+        "source": "ha",
+        "available": false,
+        "power": "unknown",
+        "input": null,
+        "volume": null,
+        "muted": null,
+        "playing": null,
+        "app": null,
+        "level": null,
+        "since": 1797248243,
+        "age": 1
+      }
+    ]
   }
 }
