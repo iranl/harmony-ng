@@ -271,7 +271,10 @@ export function buildAction(
         deviceId: form.deviceId,
         command: command.name,
         ...commandSlot(command),
-        ...keptValue(existing, form.deviceId, command.name),
+        // the same slot only: one name can be on two transports of a combined device
+        ...(existing && commandIndex(commandsOf(device), existing) === Number(form.commandIndex)
+          ? keptValue(existing, form.deviceId, command.name)
+          : {}),
       };
     }
     case 'activity_start':

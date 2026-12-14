@@ -592,7 +592,8 @@ export interface RemoteBindingAction {
   script?: string;
   /**
    * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
-   * yet; an edit keeps it while the binding names the same command.
+   * yet; an edit keeps it while the binding names the same command (on a combined device, the
+   * same one of a name on two transports).
    */
   value?: number | string;
 }

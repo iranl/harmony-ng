@@ -198,6 +198,39 @@ describe('button-map', () => {
     expect(built?.off).toEqual({ deviceId: '1', command: 'PowerOff' });
   });
 
+  it('keeps the value only on the same command of a name on two transports', () => {
+    // a combined device: Input on infrared and on Home Assistant (docs/API.md 3.10, 12.3)
+    const combined = [
+      {
+        id: '4',
+        name: 'Receiver',
+        commands: [
+          { id: '1', name: 'Input', transport: 'ir' },
+          { id: '2', name: 'Input', transport: 'ha' },
+        ],
+      } as Device,
+    ];
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '4',
+      command: 'Input',
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    };
+    const opened = formFor(existing, 'short', combined, activities);
+    expect(opened.commandIndex).toBe('1');
+    expect(buildAction(opened, { devices: combined, existing })).toMatchObject({
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    });
+    const ir = buildAction({ ...opened, commandIndex: '0' }, { devices: combined, existing });
+    expect(ir).toMatchObject({ command: 'Input', commandId: '1', transport: 'ir' });
+    expect(ir).not.toHaveProperty('value');
+  });
+
   it('sets one stage and keeps the others, with the key timings the Hub takes', () => {
     const stop = { type: 'activity_stop', action: 'activity_stop' };
     const draft = { command: 'Mute', longPress: stop, longPressMs: 600 };
