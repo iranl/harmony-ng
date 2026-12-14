@@ -26,6 +26,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     HomeAssistant without ha.key) does not refuse it
   - a plugin whose config_fields has a key "inputs": a save's inputs are the device's list, not
     copied into config
+  - with authentication on, GET /api/inventory over loopback (a plugin on the Hub) gives the
+    names a reported input is checked against, without a token (docs/PLUGINS.md)
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -40,7 +42,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, PLUGIN_RUN_DIR  # noqa: E402
+from hub_harness import HubHarness, PLUGIN_RUN_DIR, _http  # noqa: E402
 from mock_mqtt import MockBroker  # noqa: E402
 
 PORT = 9440
@@ -55,6 +57,7 @@ PORT_COMBINED = 9447
 PORT_DGRAM = 9448
 PORT_IMPORT = 9449
 PORT_CFGKEY = 9450
+PORT_LOOPBACK = 9451
 BASE = "harmony/hub"
 failed = 0
 
@@ -570,6 +573,20 @@ def test_plugin_config_key():
               "%s %s %s" % (st, r, got))
 
 
+def test_plugin_reads_names():
+    print("[-] a plugin reads the names over loopback, with authentication on (docs/PLUGINS.md)")
+    users = {"auth_enabled": True, "users": [{"username": "admin", "password": "secret123", "role": "admin"}]}
+    cfg = {"devices": [tv(inputs=[{"name": "HDMI 1", "command": "InputHdmi1"}])]}
+    with HubHarness(port=PORT_LOOPBACK, host="127.0.0.2",
+                    extra_config_files={"users.json": users, "devices.json": cfg}) as hub:
+        st, r = hub.http_get("/api/inventory")
+        check(st == 401, "from another address without a token: 401", str(st))
+        st, inv = _http("127.0.0.1", PORT_LOOPBACK, "GET", "/api/inventory", None, {}, 3.0)
+        d3 = next((d for d in (inv or {}).get("devices", []) if str(d.get("id")) == "3"), {}) if isinstance(inv, dict) else {}
+        check(st == 200 and d3.get("inputs") == [{"name": "HDMI 1", "command": "InputHdmi1"}],
+              "from 127.0.0.1 without a token: 200 with the device's inputs", "%s %s" % (st, d3))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -640,6 +657,7 @@ def main():
     test_plugin_datagram_size()
     test_import_ignored()
     test_plugin_config_key()
+    test_plugin_reads_names()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)
