@@ -8,7 +8,7 @@ authentication on. Clients bind to 127.0.0.2: loopback for the kernel, not for h
  2  Basic auth is under the same failed-login limiter as POST /api/auth/token
  3  the operator role cannot save commands or broadcast progress frames
  4  no account list without an admin, never an admin/admin account
- 5.1 names of 32 bytes or more are refused
+ 5.1 names of 64 bytes or more are refused, email-style usernames accepted
  5.2 the backup bundle carries the accounts
  5.3 the auth action keeps authentication on without authEnabled; renaming needs the password
  5.4 sessions end with their account (delete, demote, new password)
@@ -265,12 +265,17 @@ def test_operator_and_accounts():
         st, _ = call("POST", "/api/auth/token", {"username": "admin", "password": "admin"})
         check(st == 401, "4  admin/admin does not log in", str(st))
 
-        long_name = "operator_account_name_with_40_chars_xx"
+        long_name = "operator_account_name_with_64_characters_for_validation_check_xx"
         st, _ = call("POST", "/api/users", {"username": long_name, "password": "pw123456", "role": "user"}, A)
-        check(st == 400, "5.1 name of 32 bytes or more refused", str(st))
+        check(st == 400, "5.1 name of 64 bytes or more refused", str(st))
         st, _ = call("POST", "/api/system-action", {"action": "auth", "authUsername": long_name,
                                                     "authPassword": "pw123456", "authEnabled": True}, A)
         check(st == 400, "5.1 auth action refuses a long name", str(st))
+        email_name = "user+home@example.com"
+        st, _ = call("POST", "/api/users", {"username": email_name, "password": "pw123456", "role": "user"}, A)
+        check(st in (200, 201), "5.1 email username accepted", str(st))
+        st, _ = call("DELETE", "/api/users?username=user%2Bhome%40example.com&_=1", headers=A)
+        check(st == 200, "5.1 email username deleted cleanly", str(st))
 
         st, r = call("GET", "/export/bundle", headers=A)
         check(st == 200 and isinstance(r, dict) and "users" in r, "5.2 backup bundle carries the accounts",
@@ -314,8 +319,8 @@ def test_operator_and_accounts():
 
         st, r = call("DELETE", "/api/auth/tokens?id=tok_unknown&_=123", headers=A)
         check(st == 404, "5.11 unknown token id answers 404 (extra query parameter ignored)", str(st))
-        call("POST", "/api/users", {"username": "x y", "password": "xypass12", "role": "user"}, A)
-        st, r = call("DELETE", "/api/users?username=x%20y&_=1", headers=A)
+        call("POST", "/api/users", {"username": "x+y", "password": "xypass12", "role": "user"}, A)
+        st, r = call("DELETE", "/api/users?username=x%2By&_=1", headers=A)
         check(st == 200, "5.11 URL-encoded name with an extra parameter deleted", "%s %s" % (st, r))
 
 

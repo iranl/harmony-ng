@@ -4149,8 +4149,8 @@ admin (8.1), and port 8088 (1.12) is never authenticated.
 - **Basic** (`Authorization: Basic`) is accepted on every route, under the same failed-login limit as
   `POST /api/auth/token`: after 3 wrong passwords from one address, that address is locked for 2 s,
   then 4, 8, 16, up to 30 s, for both. Digest authentication is not offered.
-- Passwords are stored as SHA-256 of `user:Harmony Hub:password`; names must be shorter than 32 bytes
-  (no `:` or line breaks), passwords at most 128 bytes.
+- Passwords are stored as SHA-256 of `user:Harmony Hub:password`; names must be 1 to 63 bytes
+  from `[A-Za-z0-9_.@+-]`, passwords at most 128 bytes without line breaks.
 - The account list always keeps at least one admin: `POST /api/users` answers `400` instead of
   demoting or replacing the last admin (no default account is ever created).
 - Deleting an account, changing its role or password ends its sessions; deleting it also deletes the
@@ -4401,8 +4401,9 @@ With authentication on, each request is checked before its route runs:
   without `authEnabled` keeps the present state. With an admin account stored, `authUsername`
   renames it (the password must be sent with it) and `authPassword` changes its password; without
   one, the request creates it (the name defaults to `admin`). Reply
-  `{"ok": true, "auth_enabled": true, "message": "Authentication settings updated"}`. `400`: a name
-  of 32 bytes or more or with `:` or a line break, a password over 128 bytes, a rename without the
+  `{"ok": true, "auth_enabled": true, "username": "admin", "message": "Authentication settings updated"}`.
+  `400`: a name outside 1 to 63 bytes or `[A-Za-z0-9_.@+-]`, a password over 128 bytes or with line
+  breaks, a rename without the
   password, or turning authentication on while no admin account exists and no password is given.
   `500` when the accounts could not be stored.
 - `DELETE /api/users?username=<name>` (also `POST /api/users/delete` `{"username"}`): `404` for an

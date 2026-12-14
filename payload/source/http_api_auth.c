@@ -590,15 +590,15 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
             close(client_fd);
             return 1;
         }
-        if (strlen(new_user) >= MAX_USERNAME_LEN || strchr(new_user, ':') || strchr(new_user, '\n')) {
+        if (!http_auth_valid_username(new_user)) {
             cJSON_Delete(params);
-            send_json_error(client_fd, 400, "Username must be shorter than 32 bytes, without ':' or line breaks");
+            send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -)");
             close(client_fd);
             return 1;
         }
-        if (strlen(new_pass) > MAX_PASSWORD_BYTES) {
+        if (strlen(new_pass) > MAX_PASSWORD_BYTES || strchr(new_pass, '\r') || strchr(new_pass, '\n')) {
             cJSON_Delete(params);
-            send_json_error(client_fd, 400, "Password longer than 128 bytes");
+            send_json_error(client_fd, 400, "Password must be at most 128 bytes without line breaks");
             close(client_fd);
             return 1;
         }

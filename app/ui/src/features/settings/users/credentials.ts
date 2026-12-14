@@ -3,13 +3,13 @@ import type { MessageKey } from '../../../lib/i18n/index.svelte';
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /**
- * Why the Hub would refuse this account name (docs/API.md 11.1): empty, 32 bytes or more, or a
- * `:` or line break, which its password hash and account file cannot hold. Null when it is fine.
+ * Why the Hub would refuse this account name (docs/API.md 11.1): empty, 64 bytes or more, or a
+ * character outside `[A-Za-z0-9_.@+-]`. Null when it is fine.
  */
 export function accountNameProblem(name: string): MessageKey | null {
   if (!name.trim()) return 'users.name_required';
-  if (bytes(name) >= 32) return 'users.name_too_long';
-  if (/[:\r\n]/.test(name)) return 'users.name_invalid';
+  if (bytes(name) >= 64) return 'users.name_too_long';
+  if (!/^[A-Za-z0-9_.@+-]+$/.test(name)) return 'users.name_invalid';
   return null;
 }
 

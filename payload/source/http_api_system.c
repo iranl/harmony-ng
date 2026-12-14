@@ -720,9 +720,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *j_p = cJSON_GetObjectItemCaseSensitive(params, "authPassword");
                 const char *uname = (j_u && cJSON_IsString(j_u)) ? j_u->valuestring : "";
                 const char *pass = (j_p && cJSON_IsString(j_p)) ? j_p->valuestring : "";
-                if (strlen(uname) >= MAX_USERNAME_LEN || strchr(uname, ':') || strchr(uname, '\n') || strlen(pass) > 128) {
+                if ((uname[0] && !http_auth_valid_username(uname)) ||
+                    strlen(pass) > 128 || strchr(pass, '\r') || strchr(pass, '\n')) {
                     cJSON_Delete(params);
-                    send_json_error(client_fd, 400, "Username must be shorter than 32 bytes (no ':' or line breaks), password at most 128 bytes");
+                    send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -), password at most 128 bytes without line breaks");
                     close(client_fd);
                     return 1;
                 }
@@ -840,6 +841,9 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *resp = cJSON_CreateObject();
                 cJSON_AddBoolToObject(resp, "ok", 1);
                 cJSON_AddBoolToObject(resp, "auth_enabled", new_auth_enabled);
+                if (admin_idx >= 0) {
+                    cJSON_AddStringToObject(resp, "username", ulist[admin_idx].username);
+                }
                 cJSON_AddStringToObject(resp, "message", "Authentication settings updated");
                 if (!curr_auth_enabled && new_auth_enabled) {
                     /* turned on: the accounts and tokens to check, but the admin set here */
