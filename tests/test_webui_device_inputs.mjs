@@ -59,6 +59,7 @@ await t.check('the checks the Hub makes', () => {
   assert.ok(di.checkInputRows([{ name: 'é'.repeat(32), command: 'A' }]), '64 bytes of UTF-8 (32 characters)');
   assert.ok(di.checkInputRows([{ name: 'A\u0085', command: 'A' }]), 'a C1 control character');
   assert.ok(di.checkInputRows([{ name: 'TV', command: 'A' }, { name: 'tv', command: 'B' }]), 'names equal without case');
+  assert.ok(di.checkInputRows([{ name: 'tv', command: 'A' }, { name: 'TV', command: 'B' }]), 'names equal without case, upper case second');
   assert.ok(di.checkInputRows([{ name: 'TV', command: '' }]), 'no command chosen');
   assert.ok(di.checkInputRows([{ name: '', command: 'A' }]), 'a command without a name');
   const many = Array.from({ length: 33 }, (_, i) => ({ name: `In ${i}`, command: 'A' }));

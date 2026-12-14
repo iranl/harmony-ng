@@ -24,6 +24,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     inputs (a long list made it outgrow the plugins' 4 KB buffer)
   - POST /import checks the lists of the devices it writes: a device the import leaves out (type
     HomeAssistant without ha.key) does not refuse it
+  - a plugin whose config_fields has a key "inputs": a save's inputs are the device's list, not
+    copied into config
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -52,6 +54,7 @@ PLUG = "inputs-plug"
 PORT_COMBINED = 9447
 PORT_DGRAM = 9448
 PORT_IMPORT = 9449
+PORT_CFGKEY = 9450
 BASE = "harmony/hub"
 failed = 0
 
@@ -541,6 +544,32 @@ def test_import_ignored():
         check(st == 400 and "device 3" in json.dumps(r), "a written device's bad list still refuses it", "%s %s" % (st, r))
 
 
+def test_plugin_config_key():
+    print("[-] a plugin config field named inputs does not take the device's list")
+    pid = "ckey"
+    dev = {"id": "5", "name": "Plugin Box", "type": "plugin:" + pid, "plugin": pid, "config": {"host": "x"},
+           "commands": [{"id": "k1", "name": "Home", "keyCode": "PLUGIN:%s:home" % pid}]}
+    with HubHarness(port=PORT_CFGKEY, extra_config_files={"devices.json": {"devices": [dev]}}) as hub:
+        d = os.path.join(hub.data_dir, "plugins", pid)
+        os.makedirs(os.path.join(d, "bin"), exist_ok=True)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            json.dump({"id": pid, "version": "1.0.0", "entrypoint": "bin/drv", "device_definition": {
+                "display_name": "Key Box", "config_fields": [{"key": "host", "type": "string"},
+                                                             {"key": "inputs", "type": "string"}]}}, f)
+        with open(os.path.join(d, "bin", "drv"), "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(d, "bin", "drv"), 0o755)
+        # the legacy editor's form post sends the list as JSON text, which a config field would copy
+        text = json.dumps([{"name": "Home", "command": "Home"}])
+        st, r = hub.http_post("/ir/device", {"deviceId": "5", "plugin": pid, "host": "y", "inputs": text})
+        got = device(hub, "5") or {}
+        cfg = got.get("config") or {}
+        check(st == 200 and got.get("inputs") == [{"name": "Home", "command": "Home"}]
+              and cfg.get("inputs") != text and cfg.get("host") == "y",
+              "the list is the device's; config does not get its text (the other field is copied)",
+              "%s %s %s" % (st, r, got))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -610,6 +639,7 @@ def main():
     test_combined()
     test_plugin_datagram_size()
     test_import_ignored()
+    test_plugin_config_key()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)

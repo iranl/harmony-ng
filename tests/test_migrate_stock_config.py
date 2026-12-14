@@ -40,7 +40,7 @@ DEVICE_LIST = {"DevicesWithFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
           "Inputs": [{"InputName": "TV", "Actions": press("Exit", "InputTv")},
                      {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")},
-                     {"InputName": "hdmi 2", "Actions": press("InputHdmi2")},
+                     {"InputName": "Hdmi 2", "Actions": press("InputHdmi2")},
                      {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
                      {"InputName": "Tuner", "Actions": None},
                      {"InputName": "Hub", "Actions": press("smarthub")}]},
@@ -224,7 +224,7 @@ class StockMigrationTest(unittest.TestCase):
         self.assertTrue(self.warned("input 'TV' not in its input list (several commands: Exit, InputTv)"))
         self.assertTrue(self.warned("input 'Keyboard' not in its input list (command 'HIDDirectionUp' not migrated)"))
         self.assertTrue(self.warned("input 'Tuner' not in its input list (no command)"))
-        self.assertFalse(self.warned("input 'hdmi 2' listed twice"))  # the same input again: silent
+        self.assertFalse(self.warned("input 'Hdmi 2' listed twice"))  # the same input again (other case): silent
         self.assertNotIn("inputs", self.devices["Soundbar"])
         self.assertTrue(self.warned("device 'Soundbar': 1 inputs not migrated as its input list (stock InputType 4"))
         self.assertNotIn("inputs", self.devices["Player"])
