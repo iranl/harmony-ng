@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'vitest';
+import type { Device, RemoteSlotMap } from '../../../lib/services/types';
+import {
+  fallbackId,
+  hasOwnPress,
+  holdsOnly,
+  inheritedBinding,
+  isBound,
+  noneAction,
+  resolveBinding,
+  sameNameCommand,
+  withActivityKey,
+  withBinding,
+} from './binding-source';
+import { NOTHING, type MapContext } from './button-map';
+
+const devices = [
+  { id: '1', name: 'TV', commands: ['Back', 'VolumeUp', '5', 'Enter', 'Mute'] },
+  { id: '2', name: 'Amp', commands: [{ id: '9', name: 'volumeup' }] },
+] as Device[];
+const tv = { action: 'device_cmd', deviceId: '1', command: 'Back' };
+const amp = { action: 'device_cmd', deviceId: '2', command: 'volumeup' };
+const map = (activities: RemoteSlotMap['activities'], rest: Partial<RemoteSlotMap> = {}) =>
+  ({ activities, devices: {}, layers: {}, ...rest }) as RemoteSlotMap;
+const inActivity = (activityId: string): MapContext => ({
+  scope: 'activity',
+  activityId,
+  deviceId: '',
+  layer: '',
+});
+
+describe('binding-source', () => {
+  it("finds the fallback entry as hub_rf does: -1, default, then the map's only activity", () => {
+    expect(fallbackId({ '-1': {}, default: { Back: tv } })).toBe('-1');
+    expect(fallbackId({ default: {}, '10': { Back: tv } })).toBe('default');
+    expect(fallbackId({ '10': { Back: tv }, '11': {} })).toBe('10');
+    expect(fallbackId({ '10': { Back: tv }, '11': { Back: tv } })).toBeNull();
+  });
+
+  it("resolves an activity's key: its own, else the fallback's, and a null ends the search", () => {
+    const keys = map({
+      '-1': { Back: tv, VolumeUp: amp, Menu: tv },
+      '10': { Back: amp, Menu: null },
+    });
+    expect(resolveBinding(keys, inActivity('10'), 'Back', devices)).toEqual({
+      source: 'here',
+      binding: amp,
+    });
+    expect(resolveBinding(keys, inActivity('10'), 'VolumeUp', devices)).toEqual({
+      source: 'default',
+      binding: amp,
+    });
+    expect(resolveBinding(keys, inActivity('10'), 'Menu', devices).source).toBe('none');
+    // The Off context shows the fallback entry as its own.
+    expect(resolveBinding(keys, inActivity('-1'), 'Back', devices).source).toBe('here');
+  });
+
+  it('ends the activity on Off, with the long press the map gives a remote that sends Off', () => {
+    const long = { longPress: amp };
+    const keys = map({ '-1': { PowerOffActivity: long }, '10': {} });
+    // A touch remote ends the activity itself and never sends the key.
+    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices)).toEqual({
+      source: 'fixed',
+      binding: null,
+    });
+    const offIsKey = { offIsKey: true };
+    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices, offIsKey)).toEqual({
+      source: 'fixed',
+      binding: long,
+    });
+    // A press of its own runs instead; a binding with no press at all makes Off do nothing.
+    const pressed = { ...amp, longPress: tv };
+    const own = map({ '-1': { PowerOffActivity: long }, '10': { PowerOffActivity: pressed } });
+    expect(resolveBinding(own, inActivity('10'), 'PowerOffActivity', devices, offIsKey)).toEqual({
+      source: 'here',
+      binding: pressed,
+    });
+    const double = map({ '-1': { PowerOffActivity: { doublePress: amp } } });
+    expect(
+      resolveBinding(double, inActivity('10'), 'PowerOffActivity', devices, offIsKey).source,
+    ).toBe('fixed');
+    // A null of the activity's own ends the search: the fallback's press is not read.
+    const ownNull = map({ '-1': { PowerOffActivity: amp }, '10': { PowerOffActivity: null } });
+    expect(
+      resolveBinding(ownNull, inActivity('10'), 'PowerOffActivity', devices, offIsKey),
+    ).toEqual({ source: 'here', binding: null });
+    // The Off context shows the fallback entry's Off as its own.
+    expect(
+      resolveBinding(ownNull, inActivity('-1'), 'PowerOffActivity', devices, offIsKey).source,
+    ).toBe('here');
+    for (const nothing of [{}, null, { action: 'none' }]) {
+      const keys = map({ '-1': { PowerOffActivity: nothing } });
+      const found = resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices, offIsKey);
+      expect(found.source).toBe('default');
+      expect(isBound(found.binding)).toBe(false);
+    }
+  });
+
+  it("reads a layer's Off only on a remote that sends it", () => {
+    const keys = map({}, { layers: { amp: { PowerOffActivity: { longPress: amp } } } });
+    const inLayer: MapContext = { ...inActivity('10'), scope: 'layer', layer: 'amp' };
+    expect(resolveBinding(keys, inLayer, 'PowerOffActivity', devices)).toEqual({
+      source: 'fixed',
+      binding: null,
+    });
+    expect(resolveBinding(keys, inLayer, 'PowerOffActivity', devices, { offIsKey: true })).toEqual({
+      source: 'here',
+      binding: { longPress: amp },
+    });
+    // A hand-made map: the types have no null in a layer.
+    const nulled = map({}, { layers: JSON.parse('{"amp":{"Back":null}}') });
+    expect(resolveBinding(nulled, inLayer, 'Back', devices)).toEqual({
+      source: 'here',
+      binding: null,
+    });
+    expect(holdsOnly({ longPress: amp })).toBe(true);
+    expect(holdsOnly({ doublePress: amp })).toBe(true);
+    expect(holdsOnly({ ...tv, longPress: amp })).toBe(false);
+    expect(holdsOnly({})).toBe(false);
+  });
+
+  it("shows the only activity's keys in Off as inherited", () => {
+    const keys = map({ '10': { Back: tv } });
+    expect(resolveBinding(keys, inActivity('-1'), 'Back', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+  });
+
+  it("resolves a device page's key: its own, else the device's command of the same name", () => {
+    const keys = map({}, { devices: { '1': { Back: amp } } });
+    const onTv: MapContext = { ...inActivity(''), scope: 'device', deviceId: '1' };
+    expect(resolveBinding(keys, onTv, 'Back', devices).source).toBe('here');
+    expect(resolveBinding(keys, onTv, 'VolumeUp', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
+    });
+    expect(resolveBinding(keys, onTv, 'Guide', devices).source).toBe('none');
+  });
+
+  it("sends a device's Mute for VolumeMute and its Return for Back, as hub_rf's aliases", () => {
+    const onDevice = (commands: string[]) => ({ id: '3', name: 'Box', commands }) as Device;
+    expect(sameNameCommand(onDevice(['Mute', 'Return']), 'VolumeMute')).toBe('Mute');
+    expect(sameNameCommand(onDevice(['MUTE', 'return']), 'Back')).toBe('return');
+    // The key's own name comes first.
+    expect(sameNameCommand(onDevice(['Return', 'Back']), 'Back')).toBe('Back');
+    expect(sameNameCommand(onDevice(['Dash', '.']), 'NumberPlus')).toBe('.');
+  });
+
+  it('resolves a layer key: its own, even empty; else the activity applies', () => {
+    const keys = map({}, { layers: { amp: { Back: {} } } });
+    const inLayer: MapContext = { ...inActivity(''), scope: 'layer', layer: 'amp' };
+    expect(resolveBinding(keys, inLayer, 'Back', devices)).toEqual({ source: 'here', binding: {} });
+    expect(resolveBinding(keys, inLayer, 'Menu', devices).source).toBe('none');
+  });
+
+  it("sends a number key to the activity's number pad device", () => {
+    const keys = map({ '-1': { Number5: amp }, '10': { numpadDevice: '1' } });
+    expect(resolveBinding(keys, inActivity('10'), 'Number5', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: '5' },
+    });
+    expect(sameNameCommand(devices[0]!, 'NumberEnter')).toBe('Enter');
+    // A number pad device without the key ends the search: hub_rf sends nothing.
+    const missing = map({ '-1': { Number7: amp }, '10': { numpadDevice: '1' } });
+    expect(resolveBinding(missing, inActivity('10'), 'Number7', devices)).toEqual({
+      source: 'none',
+      binding: null,
+    });
+    // Turned off for the activity: the fallback entry's binding again.
+    const off = map({ '-1': { Number5: amp }, '10': { numpadDevice: '1', numpadDisabled: true } });
+    expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');
+  });
+
+  it('keeps the fallback where it was when an edit would move it', () => {
+    // The only activity is the fallback: filling a second one writes it out as -1 first.
+    const only = map({ '10': { Back: tv, screen_buttons: [] } });
+    expect(withActivityKey(only, '11', 'Menu', amp).activities).toEqual({
+      '10': { Back: tv, screen_buttons: [] },
+      '11': { Menu: amp },
+      '-1': { Back: tv },
+    });
+    // Two activities and no fallback: emptying one would make the other the fallback.
+    const two = map({ '10': { Back: tv }, '11': { Menu: amp } });
+    expect(withActivityKey(two, '11', 'Menu', null).activities).toEqual({
+      '10': { Back: tv },
+      '-1': {},
+    });
+    // An edit that leaves the fallback alone changes only its own entry.
+    const fallback = map({ '-1': { Back: tv }, '10': { Menu: amp } });
+    expect(withActivityKey(fallback, '10', 'Menu', null).activities).toEqual({
+      '-1': { Back: tv },
+    });
+  });
+
+  it('edits the fallback entry from Off, whatever its name', () => {
+    expect(withActivityKey(map({ default: {} }), '-1', 'Back', tv).activities).toEqual({
+      default: { Back: tv },
+    });
+    // The only activity's keys keep applying to Off once -1 exists.
+    expect(withActivityKey(map({ '10': { Menu: amp } }), '-1', 'Back', tv).activities).toEqual({
+      '10': { Menu: amp },
+      '-1': { Menu: amp, Back: tv },
+    });
+    // An emptied -1 stays: without it another entry would become the fallback.
+    expect(withActivityKey(map({ '-1': { Back: tv } }), '-1', 'Back', null).activities).toEqual({
+      '-1': {},
+    });
+  });
+
+  it('binds on a device page or in a layer, and keeps an emptied layer', () => {
+    const onTv: MapContext = { ...inActivity(''), scope: 'device', deviceId: '1' };
+    const inLayer: MapContext = { ...inActivity(''), scope: 'layer', layer: 'amp' };
+    const bound = withBinding(map({}), onTv, 'Back', amp);
+    expect(bound.devices).toEqual({ '1': { Back: amp } });
+    expect(withBinding(bound, onTv, 'Back', {}).devices).toEqual({});
+    const layered = withBinding(map({}, { layers: { amp: { Back: tv } } }), inLayer, 'Back', {});
+    expect(layered.layers).toEqual({ amp: {} });
+  });
+
+  const sendsOff = { offIsKey: true, inLayer: false };
+
+  it('tells what an activity inherits without its own binding, and what None then stores', () => {
+    const keys = map({ '-1': { Back: tv, Menu: { longPress: tv } }, '10': { Back: NOTHING } });
+    const back = inheritedBinding(keys, inActivity('10'), 'Back', devices);
+    expect(back).toEqual({ source: 'default', binding: tv });
+    const current = resolveBinding(keys, inActivity('10'), 'Back', devices);
+    expect(noneAction('Back', current, back, sendsOff)).toBe('nothing');
+    // A long press alone is no press to override.
+    const menu = inheritedBinding(keys, inActivity('10'), 'Menu', devices);
+    expect(noneAction('Menu', current, menu, sendsOff)).toBeNull();
+    expect(inheritedBinding(keys, inActivity('10'), 'Guide', devices)?.binding).toBeNull();
+    expect(inheritedBinding(keys, inActivity('-1'), 'Back', devices)).toBeNull();
+    expect(noneAction('Back', current, null, sendsOff)).toBeNull();
+  });
+
+  it("ends the activity with Off's None, and keeps an Off that does nothing doing nothing", () => {
+    const offIsKey = { offIsKey: true };
+    const offIn = (fallback: unknown, own: unknown = amp) => {
+      const keys = map({ '-1': { PowerOffActivity: fallback }, '10': { PowerOffActivity: own } });
+      const at = inActivity('10');
+      const current = resolveBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
+      const inherited = inheritedBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
+      return (offIsKey = true) =>
+        noneAction('PowerOffActivity', current, inherited, { offIsKey, inLayer: false });
+    };
+    expect(offIn(amp)()).toBe('stop');
+    expect(offIn({})()).toBe('stop');
+    expect(offIn(null)()).toBe('stop');
+    expect(offIn({ longPress: tv })()).toBeNull();
+    for (const nothing of [{}, null, { action: 'none' }]) {
+      expect(offIn(amp, nothing)()).toBe('nothing');
+    }
+    // Inherited from the fallback entry, an Off that does nothing keeps doing nothing too.
+    const fromFallback = map({ '-1': { PowerOffActivity: {} } });
+    const at = inActivity('10');
+    const fallbackOff = resolveBinding(fromFallback, at, 'PowerOffActivity', devices, offIsKey);
+    const withoutOwn = inheritedBinding(fromFallback, at, 'PowerOffActivity', devices, offIsKey);
+    expect(noneAction('PowerOffActivity', fallbackOff, withoutOwn, sendsOff)).toBe('nothing');
+
+    // In a key layer None stores "nothing", so that a hold set with it cannot make the press end
+    // the activity; a layer Off with only a hold, whose press ends the activity, gets the stop.
+    const layers = {
+      amp: { PowerOffActivity: {} },
+      tv: { PowerOffActivity: amp },
+      hold: { PowerOffActivity: { longPress: tv } },
+      double: { PowerOffActivity: { doublePress: tv } },
+    };
+    const keys = map({}, { layers });
+    const inLayer = (layer: string) => {
+      const context: MapContext = { ...inActivity('10'), scope: 'layer', layer };
+      const current = resolveBinding(keys, context, 'PowerOffActivity', devices, offIsKey);
+      return noneAction('PowerOffActivity', current, null, { offIsKey: true, inLayer: true });
+    };
+    expect(inLayer('amp')).toBe('nothing');
+    expect(inLayer('tv')).toBe('nothing');
+    expect(inLayer('hold')).toBe('stop');
+    expect(inLayer('double')).toBe('stop');
+    expect(inLayer('none')).toBe('nothing');
+    // On a remote that does not send Off, Off is any key.
+    expect(offIn(amp)(false)).toBe('nothing');
+    expect(offIn({ longPress: tv })(false)).toBeNull();
+  });
+
+  it('finds a press of its own as hub_rf does', () => {
+    expect(hasOwnPress({ action: 'help' })).toBe(true);
+    expect(hasOwnPress({ type: 'help' })).toBe(true);
+    expect(hasOwnPress({ command: 'Mute' })).toBe(true);
+    expect(hasOwnPress({ commandId: '7' })).toBe(true);
+    expect(hasOwnPress({ action: '' })).toBe(false);
+    expect(hasOwnPress({ longPress: tv })).toBe(false);
+    expect(hasOwnPress(null)).toBe(false);
+  });
+});

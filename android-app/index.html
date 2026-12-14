@@ -4527,6 +4527,41 @@ harmony_send_command:
             </label>
           </div>
 
+          <div style="margin-top: 10px;">
+            <label for="wifiCountrySelect" data-i18n="wifi_country_lbl">Wi-Fi Country / Region</label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <select id="wifiCountrySelect" name="country" class="form-control" style="flex: 1;">
+              <option value="" data-i18n="wifi_country_default">Default (World)</option>
+              <option value="AU" translate="no">AU - Australia</option>
+              <option value="AT" translate="no">AT - Austria</option>
+              <option value="BE" translate="no">BE - Belgium</option>
+              <option value="BR" translate="no">BR - Brazil</option>
+              <option value="CA" translate="no">CA - Canada</option>
+              <option value="CH" translate="no">CH - Switzerland</option>
+              <option value="CN" translate="no">CN - China</option>
+              <option value="CZ" translate="no">CZ - Czechia</option>
+              <option value="DE" translate="no">DE - Germany</option>
+              <option value="DK" translate="no">DK - Denmark</option>
+              <option value="ES" translate="no">ES - Spain</option>
+              <option value="FI" translate="no">FI - Finland</option>
+              <option value="FR" translate="no">FR - France</option>
+              <option value="GB" translate="no">GB - United Kingdom</option>
+              <option value="IE" translate="no">IE - Ireland</option>
+              <option value="IT" translate="no">IT - Italy</option>
+              <option value="JP" translate="no">JP - Japan</option>
+              <option value="NL" translate="no">NL - Netherlands</option>
+              <option value="NO" translate="no">NO - Norway</option>
+              <option value="NZ" translate="no">NZ - New Zealand</option>
+              <option value="PL" translate="no">PL - Poland</option>
+              <option value="PT" translate="no">PT - Portugal</option>
+              <option value="SE" translate="no">SE - Sweden</option>
+              <option value="US" translate="no">US - United States</option>
+              </select>
+              <button type="button" id="btnWifiCountryApply" class="btn btn-sm btn-secondary" data-i18n="wifi_country_apply">Apply Country</button>
+            </div>
+            <div class="help" style="margin-top: 4px;" data-i18n="wifi_country_desc">Set your country to enable local Wi-Fi channels (such as 12 and 13 outside the US).</div>
+          </div>
+
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
             <button type="button" class="btn btn-sm btn-ghost" id="btnWifiTest" data-i18n="test_connection">Test
               Connection</button>

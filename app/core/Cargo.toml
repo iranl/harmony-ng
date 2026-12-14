@@ -12,9 +12,20 @@ name = "hng_core"
 path = "src/lib.rs"
 
 [dependencies]
+getrandom.workspace = true
+md-5.workspace = true
+russh.workspace = true
 serde.workspace = true
 # `preserve_order` keeps the fields of an event and of a journal line in the
 # order of the contract (`run`, `seq`, `type` first) through the redaction,
 # which works on `serde_json::Value`.
 serde_json = { workspace = true, features = ["preserve_order"] }
+sha2.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# The fake device of tests/ssh.rs runs each command with the local shell.
+tokio = { workspace = true, features = ["process"] }

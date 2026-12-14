@@ -3,14 +3,15 @@
 Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. It is milestone M0 of
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
-error and output contract, and the command-line skeleton are in place; the
-device modules are empty stubs until their port from the Python tools.
+error and output contract, and the command-line skeleton are in place, with
+the SSH client; the other device modules are empty stubs until their port from
+the Python tools.
 
 ## Crates
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)). Stub modules for `usb`, `ssh`, `release`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)). Stub modules for `usb`, `release`, `hub`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -107,16 +108,17 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 9 | Precondition failed (step engine) |
 | 10 | Verification failed (step engine) |
 | 11 | Interrupted, can resume (step engine) |
+| 16 | SSH host key changed or unknown |
 | 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 16 are
+Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 15 are
 proposed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4);
 codes 8 to 11 and 17 come from the step engine of `hng-core`, 8 also from the
-USB transport later. Both are documented in `core/src/error.rs`;
+USB transport later, and 16 from the SSH host key check. Both are documented in `core/src/error.rs`;
 `hng` returns them once its device commands land. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
