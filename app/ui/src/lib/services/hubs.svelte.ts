@@ -8,8 +8,10 @@
  * the HTTP client, the session and the Hub store to the chosen Hub.
  */
 import { isRecord } from '../util/guards';
+import type { HubLogin } from './app-token';
 import { normalizeHubUrl } from './hubUrl';
-import { sessionTokenKey } from './session.svelte';
+import { servedByHub } from './platform';
+import { appTokenIdKey, sessionTokenKey } from './session.svelte';
 import type { KeyValueStorage } from './storage';
 
 /** Keys within the app storage prefix. */
@@ -42,6 +44,14 @@ function readSavedHubs(storage: KeyValueStorage): SavedHub[] {
   );
 }
 
+/**
+ * Whether this app can talk to another Hub than the page's: a wrapped app, or a development
+ * server on this computer. A Hub refuses requests a browser sends from another Hub's page.
+ */
+export function canChooseHub(location: Pick<Location, 'hostname'> = globalThis.location): boolean {
+  return !servedByHub() || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+}
+
 function newHubId(): string {
   return `hub-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -71,6 +81,30 @@ export class HubsStore {
     return sessionTokenKey(this.activeId);
   }
 
+  /** A saved Hub keeps an app token, whose id is kept here (session.svelte.ts `SessionHub`). */
+  get tokenIdKey(): string | null {
+    return this.activeId === null ? null : appTokenIdKey(this.activeId);
+  }
+
+  /** The token kept for a saved Hub, and its id when it is an app token. */
+  login(id: string): Pick<HubLogin, 'token' | 'tokenId'> | null {
+    const token = this.storage.get(sessionTokenKey(id));
+    return token === null ? null : { token, tokenId: this.storage.get(appTokenIdKey(id)) };
+  }
+
+  /** Keeps the app token made for a saved Hub (app-token.ts), never a password. */
+  saveLogin(id: string, login: Pick<HubLogin, 'token' | 'tokenId'>): void {
+    this.storage.set(sessionTokenKey(id), login.token);
+    if (login.tokenId === null) this.storage.remove(appTokenIdKey(id));
+    else this.storage.set(appTokenIdKey(id), login.tokenId);
+  }
+
+  /** Forgets the token kept for a saved Hub. */
+  forgetLogin(id: string): void {
+    this.storage.remove(sessionTokenKey(id));
+    this.storage.remove(appTokenIdKey(id));
+  }
+
   /**
    * Saves a Hub; an address already saved keeps its entry and takes the new name. Throws on an
    * address {@link normalizeHubUrl} refuses.
@@ -87,11 +121,27 @@ export class HubsStore {
     return hub;
   }
 
-  /** Forgets a Hub and its session token; the active one gives way to the page's Hub. */
+  /**
+   * Renames a saved Hub or gives it another address. Throws on an address {@link normalizeHubUrl}
+   * refuses, or one another saved Hub has.
+   */
+  update(id: string, name: string, address: string): SavedHub {
+    const url = normalizeHubUrl(address);
+    if (!url) throw new Error(`Not a Hub address: ${address}`);
+    if (this.hubs.some((hub) => hub.url === url && hub.id !== id)) {
+      throw new Error(`Already saved: ${url}`);
+    }
+    const hub: SavedHub = { id, name: name.trim() || url, url };
+    this.hubs = this.hubs.map((saved) => (saved.id === id ? hub : saved));
+    this.save();
+    return hub;
+  }
+
+  /** Forgets a Hub and its token; the active one gives way to the page's Hub. */
   remove(id: string): void {
     if (!this.hubs.some((hub) => hub.id === id)) return;
     this.hubs = this.hubs.filter((hub) => hub.id !== id);
-    this.storage.remove(sessionTokenKey(id));
+    this.forgetLogin(id);
     if (this.activeId === id) this.select(null);
     this.save();
   }

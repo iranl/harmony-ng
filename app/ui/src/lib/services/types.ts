@@ -1044,3 +1044,56 @@ export interface AuthToken {
   username: string;
   role: UserRole;
 }
+
+/** An account of `GET /api/users` (docs/API.md 11.6). */
+export interface HubAccount {
+  username: string;
+  role: UserRole;
+}
+
+/** GET /api/users (docs/API.md 11.6). */
+export interface HubAccounts {
+  ok: boolean;
+  auth_enabled: boolean;
+  users: HubAccount[];
+}
+
+/** A personal access token of `GET /api/auth/tokens` (docs/API.md 11.3, 11.6): never the token. */
+export interface AccessToken {
+  id: string;
+  name: string;
+  role: UserRole;
+  /** The account the token acts for and ends with; an admin sees every token's owner. */
+  owner?: string;
+  /** Unix seconds. */
+  created_at?: number;
+  last_used_at?: number;
+}
+
+/** POST /api/auth/tokens (docs/API.md 11.3): the only answer that holds the token itself. */
+export interface CreatedAccessToken {
+  ok: boolean;
+  id: string;
+  name: string;
+  role: UserRole;
+  token: string;
+}
+
+/**
+ * The accounts and tokens to check that a request turning sign-in on answers with (docs/API.md
+ * 11.1): whatever is not deleted keeps working.
+ */
+export interface AccessToCheck {
+  users?: HubAccount[];
+  tokens?: (AccessToken & { owner_missing?: boolean })[];
+  /** The token file could not be read: its tokens are not listed. */
+  tokens_unreadable?: boolean;
+}
+
+/** POST /api/system-action `auth` (docs/API.md 11.6). */
+export interface SignInSwitchReply {
+  ok: boolean;
+  auth_enabled: boolean;
+  /** Only when the request turned sign-in from off to on. */
+  to_check?: AccessToCheck;
+}
