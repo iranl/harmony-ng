@@ -49,6 +49,7 @@
     label={t('device_new.name')}
     bind:value={setup.name}
     autocomplete="off"
+    placeholder={setup.defaultName}
     error={errors.name && t(errors.name)}
   />
 

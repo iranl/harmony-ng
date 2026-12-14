@@ -544,6 +544,8 @@ describe('DeviceWizardScreen', () => {
     await click(/^From a template/);
     await click(/^Demo AVR/);
     await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
+    // The emptied field shows the name the device gets.
+    expect(field('Name')).toHaveAttribute('placeholder', 'Demo AVR 2');
     await userEvent.type(field('IP address (required)'), '10.0.0.5');
     await click('Create device');
 

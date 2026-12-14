@@ -53,10 +53,10 @@ describe('template setup', () => {
     expect(hasSetupErrors({ ...errors, fields: {} })).toBe(true);
   });
 
-  it('check the name sent: the default when the field is emptied, without outer spaces', () => {
+  it('sends the name typed without its outer spaces, else the default, and checks that one', () => {
     const long = openSetup({ ...template, name: 'x'.repeat(256) }, []);
     expect(setupName({ ...long, name: ' ' })).toBe('x'.repeat(256));
     expect(setupErrors(template, { ...long, name: '' }).name).toBe('device_new.name_too_long');
-    expect(setupErrors(template, { ...long, name: `${'a'.repeat(255)} ` }).name).toBeUndefined();
+    expect(setupErrors(template, { ...long, name: ` ${'a'.repeat(255)} ` }).name).toBeUndefined();
   });
 });
