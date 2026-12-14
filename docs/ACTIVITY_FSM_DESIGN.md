@@ -117,7 +117,9 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   device it would have powered off that C does not use is powered off by C's plan, at C's step
   instead of at its tail time. The tail's other steps (keys, inputs) are dropped with it: the
   new activity's steps select what it needs. Today `orch_take_pending_tail()` sends the waiting
-  tail first, before the new sequence; the machine replaces that.
+  tail first, before the new sequence; the machine replaces that. A repair of the running
+  activity (Help, section 10) is not a new transition: the waiting tail is still right for that
+  activity and keeps running on its track (today Help also sends it first).
 - The target is written to `/tmp/activity_target` from the first step (`hub_btstack` reads it to
   reconnect the right host); the current activity changes at the Switched point, as today
   (#106), so the remotes follow when the activity is usable. A failed or cancelled start clears

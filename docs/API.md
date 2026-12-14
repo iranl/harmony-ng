@@ -5243,7 +5243,8 @@ both with one list.
   fields: plugins are installed by an admin and are trusted as the Hub's own programs.
 - The keys of the Bluetooth remote that `hub_btstack` sends to a Bluetooth host itself (6.6),
   without `hub_daemon`, give the event too, with `origin` `bt_remote`: `hub_btstack` tells
-  `hub_daemon` what it sent and with which result.
+  `hub_daemon` what it sent and with which result (`acked` or `skipped`, by the rules of the
+  `bt` row of 14.3).
 
 Examples (`seq` and `ts` left out):
 
@@ -5285,7 +5286,7 @@ What `sent` and `acked` mean per transport, and when the event comes:
 | `transport` | Result | Event |
 |---|---|---|
 | `ir` | `sent`: the frames went to the infrared driver. A `press` starts the held key (5.1), a `release` ends it after the frame on air | when the send returns |
-| `bt` | `hub_btstack`'s reply (6.9): `ACK` gives `acked` (the key's reports went to the controller on the host's open link; for a tap, its press). `NACK` `no_link` (the link is down and the key was not kept, or a kept key was dropped) gives `skipped` "host not connected", as for a key of the Bluetooth remote. `NACK` `no_host`, `link_closed`, `queue_full`, `refused` and `not_sent` give `failed`, with the text and reason word of 6.9's log line, for example "the host's link closed before it went out (link_closed)". `NACK` `timeout` and `too_many` give `sent` with that text: 6.9 says the key may still go out. No reply gives `sent` "no reply from hub_btstack". `sent` without waiting: a command that gets no request id (before `hub_btstack`'s first `HELLO`, or an older `hub_btstack`), and `Connect` and `Disconnect`, which go to its command socket | when the reply comes: at once on an open link, up to 5 s for reports that wait in a full queue (`timeout`), up to 12.5 s for a key kept for a sleeping host (it goes out 1.5 s after the link opens, else `no_link` 12.5 s after the command, 6.9). With no reply 13 s after the send (the 12.5 s plus a margin), or at once when `hub_btstack` stopped or restarted (a `HELLO` with another process id, or its process gone, 6.9): `sent` with "no reply from hub_btstack". Without a request id: when the send returns |
+| `bt` | `hub_btstack`'s reply (6.9): `ACK` gives `acked` (the key's reports went to the controller on the host's open link; for a tap, its press). `NACK` `no_link` (the link is down and the key was not kept, or a kept key was dropped) gives `skipped` "host not connected", as for a key of the Bluetooth remote. `NACK` `no_host`, `link_closed`, `queue_full`, `refused` and `not_sent` give `failed`, with the text and reason word of 6.9's log line, for example "the host's link closed before it went out (link_closed)". `NACK` `timeout` and `too_many` give `sent`, with the text and reason word of 6.9's log line as `reason`: 6.9 says the key may still go out. A `release` answered `no_link` or `link_closed` gives `sent` with the text and reason word as `reason`: the host released the key itself when its link closed (6.9). No reply gives `sent` "no reply from hub_btstack". The keys the Bluetooth remote sends to a host inside `hub_btstack` (14.2) follow the same rules: `acked` when their reports went to the controller on the host's open link, `skipped` "host not connected" when the link is down. `sent` without waiting: a command that gets no request id (before `hub_btstack`'s first `HELLO`, or an older `hub_btstack`), and `Connect` and `Disconnect`, which go to its command socket | when the reply comes: at once on an open link, up to 5 s for reports that wait in a full queue (`timeout`), up to 12.5 s for a key kept for a sleeping host (it goes out 1.5 s after the link opens, else `no_link` 12.5 s after the command, 6.9). With no reply 13 s after the send (the 12.5 s plus a margin), or at once when `hub_btstack` stopped or restarted (a `HELLO` with another process id, or its process gone, 6.9): `sent` with "no reply from hub_btstack". The 13 s limit is new with 3.7: in 6.9 `hub_daemon` keeps a request until its reply, with no limit of its own. Without a request id: when the send returns |
 | `ble` | `sent`: `hub_btstack` took the broadcast | when the send returns |
 | `plugin` | `sent`: the plugin's socket took the datagram. A plugin may answer with a reply datagram (capability `plugin_reply`, 5.1, `docs/PLUGINS.md`), but it need not, and the Hub cannot tell which plugins do, so the event does not wait for one | when the send returns |
 | `mqtt` | `sent`: the pulse went to the broker; `failed` "MQTT broker not connected" while it is down (today the send counts as done even then) | when the send returns |
@@ -5300,7 +5301,8 @@ later, within the time the step or the transport allows; the event stays one per
 
 **The daemon's `dry_run` setting (1.9).** While it is on, nothing goes out, and every send gives
 its event as a real one would, with the result the simulated send gives and `reason` "dry run,
-not sent". The test daemon of `tests/` runs this way, and an automation can be tried on it.
+not sent". A Bluetooth command gives `sent` then: no reply can come for it. The test daemon of
+`tests/` runs this way, and an automation can be tried on it.
 
 **Reading `result`.** To tell whether a command went out, test that `result` is neither
 `skipped` nor `failed`. Do not test `result == "sent"`: a later firmware gives `acked` or
@@ -5317,10 +5319,9 @@ may change.
 - "device timed out": a live key for an HTTP or TCP device that timed out in the last 10 s
   (3.9);
 - "no Bluetooth host paired": a Bluetooth command of a device without a host;
-- "host not connected": a Bluetooth key answered `NACK` `no_link` (6.9), and a key the
-  Bluetooth remote sent through `hub_btstack` while the host's link was down. The `release` of
-  a Bluetooth key answered `no_link` or `link_closed` is an exception: the host released the key
-  itself when its link closed (6.9), so the release gives `sent` with that text.
+- "host not connected": a Bluetooth key answered `NACK` `no_link` (6.9), except a `release`
+  (the `bt` row above), and a key the Bluetooth remote sent through `hub_btstack` while the
+  host's link was down.
 
 The `release` of a key whose transport sends one command per press and nothing on release
 (`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`) gives `sent` with `reason`
