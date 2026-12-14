@@ -4382,7 +4382,23 @@ With authentication on, each request is checked before its route runs:
 ### 11.6 Account and token routes
 - `POST /api/auth/token` `{"username", "password"}`: login, returns a session token (11.2). Open
   without credentials; wrong passwords count for the failed-login limit (11.1).
-- `GET /api/auth/me`: `{"ok", "auth_enabled", "authenticated", "username", "role"}` of the caller.
+- `GET /api/auth/me`: `{"ok", "auth_enabled", "authenticated", "username", "role"}` of the caller. The additive `lifecycle` object describes the current firmware policy:
+
+  ```json
+  {"version":1,"session_ttl_seconds":86400,"session_sliding":false,"pat_expires":false}
+  ```
+
+  `session_ttl_seconds` is the maximum temporary-session lifetime from creation, not
+  time remaining. Sessions are held in RAM and can end earlier (logout, account
+  changes, capacity eviction or daemon restart); use the normal authenticated probe
+  to check current access. `pat_expires:false` means no automatic PAT time expiry,
+  not that a PAT cannot be revoked or lose authorization. There is no refresh grant.
+  These are policy facts for all caller types; they do not identify the credential.
+  `auth_enabled` remains the existing top-level field. When it is false, the existing
+  admin response does not prove a password was checked. Clients must accept older
+  Hubs without `lifecycle`, ignore unknown fields and never use metadata to grant
+  authority. The existing authorization guard, roles and response fields are unchanged.
+
 - `POST /api/auth/logout`: ends the caller's session.
 - `GET /api/auth/tokens`, `POST /api/auth/tokens` `{"name", "role"}`, `DELETE /api/auth/tokens?id=<id>`:
   list, create and revoke personal access tokens (11.3). The list is
