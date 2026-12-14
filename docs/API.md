@@ -123,7 +123,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
     and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events),
     `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2; a
-    reported `input` must be one of them: 13.4).
+    reported `input` must be one of them, another one is dropped: 13.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -3952,6 +3952,7 @@ Admin only. The ack carries every field of the answer of `POST /api/device-state
 too:
 ```json
 {"type": "ack", "action": "device_state", "msgId": 85, "ok": true, "accepted": 1, "rejected": []}
+{"type": "ack", "action": "device_state", "msgId": 88, "ok": true, "accepted": 1, "rejected": [], "inputs_dropped": [{"device": "3", "error": "input is not one of the device's inputs"}]}
 {"type": "ack", "action": "device_state", "msgId": 86, "ok": false, "code": 409, "error": "seq not newer", "last_seq": 17}
 {"type": "ack", "action": "device_state", "msgId": 87, "ok": false, "code": 429, "error": "too many reports", "retry_after": 1}
 ```
@@ -5187,7 +5188,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
 | `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
-| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). When the device has an input list (its own `inputs`, 3.2, or a `HomeAssistant` device's view, capability `device_inputs`), `input` must be one of its names, from either reporter (`ha`, or a plugin's state datagram), compared without case for ASCII letters (the exact name first). Another name rejects that device's entry: `200`, the entry in `rejected` with `"error": "input is not one of the device's inputs"`, as for a device that does not exist (below). A name equal to one of the list only without case is stored, and given out, as the list spells it (a report of `"hdmi 1"` is read back as `"HDMI 1"`). When the list changes, a stored input follows it: given out as the list now spells it (a `device_state` event; `since` stays, the input is the same), or `null` (a `device_state` event; `since` moves) when the list no longer has the name; the rest of the state is kept until the next report. A read right after the save (`GET /api/device-state`, the snapshot, the MQTT list) already gives the input that way. A device without a list takes any text that keeps the rule above: there is nothing to compare it with |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). When the device has an input list (its own `inputs`, 3.2, or a `HomeAssistant` device's view, capability `device_inputs`), `input` must be one of its names, from either reporter (`ha`, or a plugin's state datagram), compared without case for ASCII letters (the exact name first). Another name is dropped: the entry is applied with `input` null, `available`, `power` and the display fields as reported, and the answer names the device in `inputs_dropped` with `"error": "input is not one of the device's inputs"` (below). An `input` that breaks the rule above (empty, longer than 63 bytes, not a string, not UTF-8 text) still rejects the entry, list or not. A name equal to one of the list only without case is stored, and given out, as the list spells it (a report of `"hdmi 1"` is read back as `"HDMI 1"`). When the list changes, a stored input follows it: given out as the list now spells it (a `device_state` event; `since` stays, the input is the same), or `null` (a `device_state` event; `since` moves) when the list no longer has the name; the rest of the state is kept until the next report. A read right after the save (`GET /api/device-state`, the snapshot, the MQTT list) already gives the input that way. A device without a list takes any text that keeps the rule above: there is nothing to compare it with |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
@@ -5233,12 +5234,19 @@ An entry is rejected when the device does not exist, its `stateSource` does not 
 reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only; a device
 the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a value is out of range
 or missing (`available` and `power`), or `input` or `app` is not UTF-8 text without control
-characters, or `input` is not one of the names of a device that has an input list
-(`"input is not one of the device's inputs"`, see the `input` row above); the other entries are
-applied. The first reason found is
-given; the input check comes after the `stateSource` rule, so a device the reporter does not own
-gives that reason. A device of the reporter whose entry is rejected is not applied: like a device left out it
-goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
+characters; the other entries are applied. The first reason found is given. A device of the
+reporter whose entry is rejected is not applied: like a device left out it goes to `unknown`
+(rule 1).
+
+An entry whose `input` is not one of the names of a device that has an input list (see the
+`input` row above) is not rejected: it is applied with `input` null and counted in `accepted`,
+and the answer lists the device in `inputs_dropped`, left out when no input was dropped:
+`{"ok": true, "accepted": 1, "rejected": [], "inputs_dropped": [{"device": "3", "error": "input is not one of the device's inputs"}]}`.
+The input is checked only for an entry the reporter owns: a device whose `stateSource` does not
+match is rejected with that reason and is never in `inputs_dropped`. The WebSocket `ack` and the
+reply of the `device_state` action on `<base>/cmd` carry the list like the REST answer;
+`<base>/device_state/report` has no reply, and a plugin's state datagram gets no answer: the Hub
+logs a dropped input of a plugin report. `age` (13.5) counts from the last report that applied an entry of
 that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in
 `rejected`.

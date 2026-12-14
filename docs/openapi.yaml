@@ -1893,7 +1893,7 @@ paths:
                       device: {type: string, minLength: 1, maxLength: 63}
                       available: {type: boolean}
                       power: {type: string, enum: ["on", "off", unknown]}
-                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes. A device with an input list (inputs, or a HomeAssistant device's input select) takes only one of its names (case ignored, stored as the list spells it); another name rejects that entry (input is not one of the device's inputs)"}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes. A device with an input list (inputs, or a HomeAssistant device's input select) takes only one of its names (case ignored, stored as the list spells it); another name is dropped: the entry is applied with input null and named in inputs_dropped"}
                       volume: {type: [number, "null"], minimum: 0, maximum: 1}
                       muted: {type: [boolean, "null"]}
                       playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
@@ -1908,10 +1908,10 @@ paths:
                 - {device: "12", available: true, power: "on", level: 0.5}
       responses:
         '200':
-          description: Accepted; the entries that could not be applied are listed with the reason
+          description: Accepted; the entries that could not be applied are listed with the reason in rejected. An entry whose input is not one of the names of a device with an input list is applied with input null and listed in inputs_dropped, which is left out when no input was dropped.
           content:
             application/json:
-              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}]}
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}], inputs_dropped: [{device: "3", error: "input is not one of the device's inputs"}]}
         '400':
           description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
           content:
