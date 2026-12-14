@@ -28,7 +28,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     copied into config
   - with authentication on, GET /api/inventory over loopback (a plugin on the Hub) gives the
     names a reported input is checked against, without a token (docs/PLUGINS.md)
-  - MQTT inventory/<id> carries the list
+  - MQTT inventory/<id> carries the list; after publishes that failed (a split device back to
+    whole, a removed device), the next republish clears the topics the failed ones left
 
 Everything is local: no LAN, no device.
 """
@@ -43,7 +44,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, PLUGIN_RUN_DIR, _http  # noqa: E402
-from mock_mqtt import MockBroker  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
 
 PORT = 9440
 PORT_LOAD = 9441
@@ -615,8 +616,11 @@ def test_mqtt():
         except ValueError:
             return None
 
+    fail_dir = tempfile.mkdtemp(prefix="hng-inputs-mqtt-")
+    fail_file = os.path.join(fail_dir, "publish_fails")
     try:
-        with HubHarness(port=PORT_MQTT, env={"HARMONY_MQTT_LIVE": "1"}, extra_data_files={"mqtt.json": mqtt_cfg},
+        with HubHarness(port=PORT_MQTT, env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_MQTT_FAIL_FILE": fail_file},
+                        extra_data_files={"mqtt.json": mqtt_cfg},
                         extra_config_files={"devices.json": cfg}) as hub:
             topics = (BASE + "/inventory/3", BASE + "/inventory/21", BASE + "/inventory/8", BASE + "/inventory/9")
             wait_for(lambda: all(t in broker.retained for t in topics))
@@ -642,8 +646,38 @@ def test_mqtt():
             wait_for(lambda: BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts))
             check(st == 200 and BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts),
                   "back to whole: the parts are cleared", str(sorted(t for t in broker.retained if "/inventory/9" in t)))
+
+            # Publishes that fail (a send error while the Hub still counts the link as up): the
+            # record of what the broker may hold must not follow them, so a later republish (a
+            # reconnect, a sync) clears what the failed one could not
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds})
+            wait_for(lambda: all(t in broker.retained for t in parts) and BASE + "/inventory/9" not in broker.retained)
+            check(st == 200 and all(t in broker.retained for t in parts), "split again", str(st))
+            open(fail_file, "w").close()
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds[:3]})
+            st_del, r_del = hub.http_post("/api/device-delete", {"deviceId": "8"})
+            time.sleep(1.0)  # the failed publishes of both changes are done
+            check(st == 200 and st_del == 200 and all(t in broker.retained for t in parts)
+                  and BASE + "/inventory/8" in broker.retained,
+                  "with publishing failing nothing reaches the broker", "%s %s %s" % (st, st_del, sorted(
+                      t for t in broker.retained if "/inventory/9" in t or "/inventory/8" in t)))
+            os.unlink(fail_file)
+            cmd = MockClient("127.0.0.1", broker.port, "commander")
+            cmd.publish(BASE + "/sync", "PRESS", qos=1)
+            wait_for(lambda: BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts)
+                     and BASE + "/inventory/8" not in broker.retained)
+            cmd.close()
+            check(BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts),
+                  "split to whole while the publishes failed: the next republish clears the parts",
+                  str(sorted(t for t in broker.retained if "/inventory/9" in t)))
+            check(BASE + "/inventory/8" not in broker.retained,
+                  "a device removed while the clears failed: the next republish clears its topic",
+                  str(sorted(t for t in broker.retained if "/inventory/8" in t)))
     finally:
         broker.close()
+        if os.path.exists(fail_file):
+            os.unlink(fail_file)
+        os.rmdir(fail_dir)
 
 
 def main():

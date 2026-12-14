@@ -73,7 +73,10 @@ static char g_status_topic[160] = "harmony/hub/status";
 static struct {
     char id[32];
     char hash[17];
-    int parts;                /* 0: published whole as inventory/<id>; else inventory/<id>/1..parts */
+    /* what the broker may hold for the device: widened at every attempt, narrowed (and the hash
+     * stored) only when every publish and clear of it went out */
+    int whole;                /* inventory/<id> may be retained */
+    int parts;                /* inventory/<id>/1..parts may be retained */
 } g_inv_pub[MAX_INVENTORY_DEVICES];
 static int g_inv_pub_count;
 static char g_inventory_version[9] = "";
@@ -175,8 +178,8 @@ static int pub_json(const char *suffix, const cJSON *obj, int retain, int qos) {
     return rc;
 }
 
-static void pub_clear(const char *full_topic) {
-    mqtt_publish_ex(full_topic, "", 0, 1, 1);
+static int pub_clear(const char *full_topic) {
+    return mqtt_publish_ex(full_topic, "", 0, 1, 1);
 }
 
 int hub_mqtt_publish_plain(const char *topic, const char *payload) {
@@ -233,36 +236,44 @@ static int inv_pub_find(const char *id) {
 }
 
 /* Clears the retained inventory/<id>/<n> parts from..to (a device published whole, or in fewer
- * parts, than before) */
-static void clear_device_parts(const char *id, int from, int to) {
+ * parts, than before). 0: every clear went out. */
+static int clear_device_parts(const char *id, int from, int to) {
     char topic[256];
+    int rc = 0;
     for (int part = from; part <= to; part++) {
         snprintf(topic, sizeof(topic), "%s/inventory/%s/%d", g_mqtt_base_topic, id, part);
-        pub_clear(topic);
+        if (pub_clear(topic) != 0) rc = -1;
     }
+    return rc;
 }
 
 /* Publishes one device as inventory/<id>, or split into parts when its command names do not fit
  * the packet. The split counts the command names only: "inputs" (at most 32 entries) goes whole,
- * in part 1, so a device with few commands and a long input list stays one topic. A device that
- * changes between whole and parts has the retained topics of its old form cleared (prev_parts: its
- * parts as last published, 0 = whole). Returns its parts now, 0 = whole. */
-static int publish_device_chunk(const char *id, cJSON *chunk, int prev_parts) {
+ * in part 1, so a device with few commands and a long input list stays one topic. The retained
+ * topics the device may have in its other form are cleared: *whole (inventory/<id> may be
+ * retained) and *parts (inventory/<id>/1..*parts may be). Both are widened by this attempt and
+ * narrowed to the new form only when every publish and clear went out; a failed one (a send error)
+ * leaves them wide, so the next republish (a reconnect, a sync) clears what this one could not.
+ * Returns 0 when everything went out. */
+static int publish_device_chunk(const char *id, cJSON *chunk, int *whole, int *parts_io) {
     char suffix[80];
+    int rc = 0;
     cJSON *inputs = cJSON_DetachItemFromObjectCaseSensitive(chunk, "inputs");
     char *txt = cJSON_PrintUnformatted(chunk);
     if (!txt) {
         if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
-        return prev_parts;
+        return -1;
     }
     size_t len = strlen(txt);
     free(txt);
     if (len <= CHUNK_MAX_BYTES) {
         if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
         snprintf(suffix, sizeof(suffix), "inventory/%s", id);
-        pub_json(suffix, chunk, 1, 1);
-        if (prev_parts > 0) clear_device_parts(id, 1, prev_parts);
-        return 0;
+        *whole = 1;
+        if (pub_json(suffix, chunk, 1, 1) != 0) rc = -1;
+        if (*parts_io > 0 && clear_device_parts(id, 1, *parts_io) != 0) rc = -1;
+        if (rc == 0) *parts_io = 0;
+        return rc;
     }
     /* Split the command names over several parts */
     cJSON *cmds = cJSON_DetachItemFromObjectCaseSensitive(chunk, "commands");
@@ -280,19 +291,24 @@ static int publish_device_chunk(const char *id, cJSON *chunk, int prev_parts) {
         cJSON_AddNumberToObject(pc, "part", part);
         cJSON_AddNumberToObject(pc, "parts", parts);
         snprintf(suffix, sizeof(suffix), "inventory/%s/%d", id, part);
-        pub_json(suffix, pc, 1, 1);
+        if (pub_json(suffix, pc, 1, 1) != 0) rc = -1;
         cJSON_Delete(pc);
     }
     if (cmds) cJSON_AddItemToObject(chunk, "commands", cmds);
     if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
-    if (prev_parts == 0) {
+    int prev_parts = *parts_io;
+    if (parts > *parts_io) *parts_io = parts;
+    if (*whole) {
         char topic[256];
         snprintf(topic, sizeof(topic), "%s/inventory/%s", g_mqtt_base_topic, id);
-        pub_clear(topic);
-    } else if (prev_parts > parts) {
-        clear_device_parts(id, parts + 1, prev_parts);
+        if (pub_clear(topic) != 0) rc = -1;
     }
-    return parts;
+    if (prev_parts > parts && clear_device_parts(id, parts + 1, prev_parts) != 0) rc = -1;
+    if (rc == 0) {
+        *whole = 0;
+        *parts_io = parts;
+    }
+    return rc;
 }
 
 /* Rebuilds config and inventory. force: republish every chunk (a reconnect). */
@@ -366,14 +382,20 @@ static void publish_inventory(int force) {
         free(txt);
         int k = inv_pub_find(id);
         if (force || k < 0 || strcmp(g_inv_pub[k].hash, h) != 0) {
-            int parts = publish_device_chunk(id, chunk, k >= 0 ? g_inv_pub[k].parts : 0);
+            /* a device not published by this run may have its whole topic from an earlier one */
+            int whole = k >= 0 ? g_inv_pub[k].whole : 1;
+            int parts = k >= 0 ? g_inv_pub[k].parts : 0;
+            int rc = publish_device_chunk(id, chunk, &whole, &parts);
             if (k < 0 && g_inv_pub_count < MAX_INVENTORY_DEVICES) {
                 k = g_inv_pub_count++;
                 snprintf(g_inv_pub[k].id, sizeof(g_inv_pub[k].id), "%s", id);
+                g_inv_pub[k].hash[0] = '\0';
             }
             if (k >= 0) {
-                snprintf(g_inv_pub[k].hash, sizeof(g_inv_pub[k].hash), "%s", h);
+                g_inv_pub[k].whole = whole;
                 g_inv_pub[k].parts = parts;
+                /* the hash only when it all went out: else the next change of config republishes */
+                if (rc == 0) snprintf(g_inv_pub[k].hash, sizeof(g_inv_pub[k].hash), "%s", h);
             }
         }
         cJSON_Delete(chunk);
@@ -385,8 +407,9 @@ static void publish_inventory(int force) {
         if (!still) {
             char topic[256];
             snprintf(topic, sizeof(topic), "%s/inventory/%s", g_mqtt_base_topic, g_inv_pub[i].id);
-            pub_clear(topic);
-            clear_device_parts(g_inv_pub[i].id, 1, g_inv_pub[i].parts);
+            int rc = pub_clear(topic);
+            if (clear_device_parts(g_inv_pub[i].id, 1, g_inv_pub[i].parts) != 0) rc = -1;
+            if (rc != 0) continue; /* kept: the next republish clears it again */
             g_inv_pub[i] = g_inv_pub[g_inv_pub_count - 1];
             g_inv_pub_count--;
             i--;
