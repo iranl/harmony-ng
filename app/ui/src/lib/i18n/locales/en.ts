@@ -678,6 +678,7 @@ const en = {
     banner_pending: 'Remote settings changed: push them to the remotes.',
     banner_pending_slot: 'Remote settings changed for slot {slot}: push them to the remote.',
     banner_push: 'Push to remote',
+    push_save_first: 'Save your changes on this page first, then push.',
     pending_details: 'Pending changes',
   },
   remote_settings: {

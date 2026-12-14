@@ -152,6 +152,18 @@ describe('Snackbar', () => {
     expect(screen.queryByText('Saved.')).toBeNull();
   });
 
+  it('stays above a bar that sticks to the bottom of the window', async () => {
+    const host = document.querySelector<HTMLElement>('.snackbar');
+    expect(host?.style.getPropertyValue('--snackbar-clearance')).toBe('0px');
+
+    let release = () => {};
+    await act(() => (release = service.keepAbove(() => 64)));
+    expect(host?.style.getPropertyValue('--snackbar-clearance')).toBe('64px');
+
+    await act(() => release());
+    expect(host?.style.getPropertyValue('--snackbar-clearance')).toBe('0px');
+  });
+
   it('keeps the live region mounted and announces only the message', async () => {
     const region = screen.getByRole('status');
     expect(region.textContent?.trim()).toBe('');

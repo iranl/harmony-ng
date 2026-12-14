@@ -1,3 +1,6 @@
+import { untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
+
 /**
  * Snackbar queue.
  *
@@ -32,10 +35,29 @@ export class SnackbarService {
   current: SnackbarItem | null = $state(null);
 
   private queue: SnackbarItem[] = $state([]);
+  /** The heights of the bars that stick to the bottom of the window (Save bars). */
+  private bars: (() => number)[] = $state.raw([]);
   private timer: ReturnType<typeof setTimeout> | null = null;
   private timerStartedAt = 0;
   private remaining = 0;
   private nextId = 1;
+
+  /** The room the snackbar leaves under it for the bars stuck to the bottom of the window. */
+  get clearance(): number {
+    return Math.max(0, ...this.bars.map((height) => height()));
+  }
+
+  /**
+   * Keeps the snackbar above a bar that sticks to the bottom of the window, as tall as `height()`
+   * says, until the returned function removes it. Bars add theirs from an effect, which must not
+   * come to depend on the list.
+   */
+  keepAbove(height: () => number): () => void {
+    this.bars = [...untrack(() => this.bars), height];
+    return () => {
+      this.bars = untrack(() => this.bars).filter((bar) => bar !== height);
+    };
+  }
 
   /** Adds a snackbar to the queue and returns its id. */
   show(message: string, options: SnackbarOptions = {}): number {
@@ -120,4 +142,23 @@ let instance: SnackbarService | null = null;
 export function appSnackbar(): SnackbarService {
   instance ??= new SnackbarService();
   return instance;
+}
+
+/**
+ * Keeps the snackbar above the bar it is attached to, one that sticks to the bottom of the window
+ * (a Save bar), while the bar is mounted, whatever height its text gives it.
+ */
+export function keepSnackbarAbove(
+  snackbar: Pick<SnackbarService, 'keepAbove'> = appSnackbar(),
+): Attachment<HTMLElement> {
+  return (bar) => {
+    let height = $state(bar.offsetHeight);
+    const observer = new ResizeObserver(() => (height = bar.offsetHeight));
+    observer.observe(bar);
+    const release = snackbar.keepAbove(() => height);
+    return () => {
+      observer.disconnect();
+      release();
+    };
+  };
 }

@@ -4,7 +4,11 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
-  import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
+  import {
+    appSnackbar,
+    keepSnackbarAbove,
+    type SnackbarService,
+  } from '../../lib/components/snackbar.svelte.js';
   import WizardSteps from '../../lib/components/WizardSteps.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
@@ -299,7 +303,7 @@
       <Banner tone="error" message={t('activity_editor.save_failed', { reason: saveError })} />
     {/if}
 
-    <div class="bar">
+    <div class="bar" {@attach keepSnackbarAbove()}>
       {#if draft.id !== undefined && !powerOff && step === 'review'}
         <Button variant="text" disabled={saving} onclick={() => (confirmingDelete = true)}>
           {t('actions.delete')}

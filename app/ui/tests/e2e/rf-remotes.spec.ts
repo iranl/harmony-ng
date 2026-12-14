@@ -291,3 +291,23 @@ test('pushes pending remote settings from the banner', async ({ page }) => {
   await expect(page.getByText('Settings sent to the remotes.')).toBeVisible();
   expect(hub.posts.map((post) => post.path)).toEqual(['/api/rf/push-config']);
 });
+
+test('keeps Push from a remote page with unsaved changes until they are saved', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/remotes/1');
+  hub.push(rfStatus({ sync_pending: true, sync_pending_slot: 1 }));
+  const push = page.getByRole('button', { name: 'Push to remote' });
+  const hint = page.getByText('Save your changes on this page first, then push.');
+  await expect(push).toBeVisible();
+
+  await page.getByRole('button', { name: /Theme/ }).click();
+  await page.getByRole('radio', { name: 'Dark' }).click();
+  await expect(push).toBeHidden();
+  await expect(hint).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save and send' }).click();
+  await expect(push).toBeVisible();
+  await expect(hint).toBeHidden();
+});

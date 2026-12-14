@@ -193,6 +193,18 @@ describe('Router leave guards', () => {
     expect(app.path).toBe('/devices');
   });
 
+  it('says whether the screen has unsaved changes, from its leave guards', async () => {
+    const app = await started();
+    let dirty = false;
+    const remove = app.addLeaveGuard(() => dirty);
+    expect(app.unsavedChanges).toBe(false);
+
+    dirty = true;
+    expect(app.unsavedChanges).toBe(true);
+    remove();
+    expect(app.unsavedChanges).toBe(false);
+  });
+
   it('asks before navigating away, and stays on "Keep editing"', async () => {
     const app = await onForm();
 

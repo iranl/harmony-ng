@@ -1,4 +1,4 @@
-import { getContext, setContext, type Component } from 'svelte';
+import { getContext, setContext, untrack, type Component } from 'svelte';
 import { ROUTER_CONTEXT } from './context';
 import { normalizePath, type RouteParams } from './match';
 import {
@@ -92,7 +92,7 @@ export class Router {
   private targetPath: string | null = null;
   private currentIndex = 0;
   private started = false;
-  private leaveGuards: (() => boolean)[] = [];
+  private leaveGuards = $state.raw<(() => boolean)[]>([]);
   /** Set once the user chose to discard, until the next screen opens. */
   private discarding = false;
   /** Set while the address of a held change is being put back. */
@@ -180,10 +180,16 @@ export class Router {
    * returned function removes the guard. Screens use {@link guardUnsavedChanges}.
    */
   addLeaveGuard(dirty: () => boolean): () => void {
-    this.leaveGuards.push(dirty);
+    // Screens add theirs from an effect, which must not come to depend on the list.
+    this.leaveGuards = [...untrack(() => this.leaveGuards), dirty];
     return () => {
-      this.leaveGuards = this.leaveGuards.filter((guard) => guard !== dirty);
+      this.leaveGuards = untrack(() => this.leaveGuards).filter((guard) => guard !== dirty);
     };
+  }
+
+  /** True while the current screen's form has unsaved changes (a leave guard says so). */
+  get unsavedChanges(): boolean {
+    return this.leaveGuards.some((dirty) => dirty());
   }
 
   /** True while the user is asked whether to discard unsaved changes. */
@@ -326,7 +332,7 @@ export class Router {
   };
 
   private mustAsk(): boolean {
-    return !this.discarding && this.leaveGuards.some((dirty) => dirty());
+    return !this.discarding && this.unsavedChanges;
   }
 
   private syncLocation(kind: 'push' | 'pop'): void {

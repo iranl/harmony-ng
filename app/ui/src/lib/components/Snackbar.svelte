@@ -114,7 +114,11 @@
   is the live region: the buttons' labels are not part of the announcement. Open sheets and dialogs
   let the focus into this region (FOCUS_TRAP_COMPANION), so its action stays reachable.
 -->
-<div class="snackbar" {...{ [FOCUS_TRAP_COMPANION]: '' }}>
+<div
+  class="snackbar"
+  style:--snackbar-clearance="{service.clearance}px"
+  {...{ [FOCUS_TRAP_COMPANION]: '' }}
+>
   <div
     class="surface"
     class:idle={!current}
@@ -144,10 +148,12 @@
     position: fixed;
     z-index: 60;
     /* The host keeps it off its bars: --snackbar-inset-left for a rail, --snackbar-inset-bottom for
-       a bottom bar, whose height already covers the safe area. */
+       a bottom bar, whose height already covers the safe area. A Save bar sticks above that bar:
+       --snackbar-clearance keeps the snackbar off it too (keepSnackbarAbove). */
     right: var(--gutter);
     bottom: calc(
-      var(--space-4) + max(var(--snackbar-inset-bottom, 0px), env(safe-area-inset-bottom, 0px))
+      var(--space-4) + max(var(--snackbar-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)) +
+        var(--snackbar-clearance)
     );
     left: calc(var(--gutter) + var(--snackbar-inset-left, 0px));
     display: flex;

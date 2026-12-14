@@ -683,6 +683,7 @@ const it: Catalog = {
     banner_pending: 'Impostazioni dei telecomandi cambiate: inviale ai telecomandi.',
     banner_pending_slot: 'Impostazioni cambiate per lo slot {slot}: inviale al telecomando.',
     banner_push: 'Invia al telecomando',
+    push_save_first: 'Salva prima le modifiche di questa pagina, poi invia.',
     pending_details: 'Modifiche in attesa',
   },
   remote_settings: {

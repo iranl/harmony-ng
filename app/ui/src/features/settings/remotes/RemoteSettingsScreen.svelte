@@ -10,6 +10,7 @@
   import Sheet from '../../../lib/components/Sheet.svelte';
   import {
     appSnackbar,
+    keepSnackbarAbove,
     showFailure,
     type SnackbarService,
   } from '../../../lib/components/snackbar.svelte.js';
@@ -441,7 +442,7 @@
     </section>
   </fieldset>
 
-  <div class="save-bar">
+  <div class="save-bar" {@attach keepSnackbarAbove()}>
     {#if locked}
       <p>{t('rf.locked', { slot: status?.ota?.slot ?? '' })}</p>
     {/if}

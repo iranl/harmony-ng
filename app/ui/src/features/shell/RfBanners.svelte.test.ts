@@ -32,6 +32,7 @@ function setup({
   canPush = true,
   connection = 'connected' as HubConnectionState,
   refuse = null as HubError | null,
+  unsaved = false,
 } = {}) {
   const hub = $state({ connection, rfStatus });
   const http = {
@@ -42,8 +43,14 @@ function setup({
     }),
   };
   const snackbar = { show: vi.fn() };
-  render(RfBanners, { hub, canPush, http: http as unknown as RfHttp, snackbar });
-  return { hub, http, snackbar };
+  const { rerender } = render(RfBanners, {
+    hub,
+    canPush,
+    unsaved,
+    http: http as unknown as RfHttp,
+    snackbar,
+  });
+  return { hub, http, snackbar, rerender };
 }
 
 describe('RfBanners', () => {
@@ -76,6 +83,19 @@ describe('RfBanners', () => {
       await screen.findByText('Remote settings changed: push them to the remotes.'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Push to remote' })).toBeNull();
+  });
+
+  it('keeps Push from a page with unsaved changes, which the push would leave out', async () => {
+    const { rerender } = setup({ rfStatus: pendingSlot2, unsaved: true });
+
+    expect(
+      await screen.findByText('Save your changes on this page first, then push.'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Push to remote' })).toBeNull();
+
+    await rerender({ unsaved: false });
+    expect(await screen.findByRole('button', { name: 'Push to remote' })).toBeTruthy();
+    expect(screen.queryByText('Save your changes on this page first, then push.')).toBeNull();
   });
 
   it('shows the Hub refusing the push', async () => {

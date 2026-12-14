@@ -684,6 +684,7 @@ const nl: Catalog = {
     banner_pending_slot:
       'Instellingen voor slot {slot} gewijzigd: verstuur ze naar de afstandsbediening.',
     banner_push: 'Naar afstandsbediening versturen',
+    push_save_first: 'Sla eerst je wijzigingen op deze pagina op en verstuur dan.',
     pending_details: 'Wijzigingen in afwachting',
   },
   remote_settings: {

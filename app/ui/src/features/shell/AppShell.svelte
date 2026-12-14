@@ -255,7 +255,7 @@
           onturnedoff={() =>
             shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
-        <RfBanners {hub} canPush={session.role === 'admin'} />
+        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.unsavedChanges} />
         <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
         {#if !signInNeeded}
           <ActivityBanner

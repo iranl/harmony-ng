@@ -689,6 +689,7 @@ const fr: Catalog = {
     banner_pending: 'Réglages des télécommandes modifiés : envoyez-les aux télécommandes.',
     banner_pending_slot: 'Réglages modifiés pour le slot {slot} : envoyez-les à la télécommande.',
     banner_push: 'Envoyer à la télécommande',
+    push_save_first: 'Enregistrez d’abord vos modifications sur cette page, puis envoyez.',
     pending_details: 'Modifications en attente',
   },
   remote_settings: {
