@@ -105,6 +105,49 @@ describe('button-map', () => {
     ).toEqual(script);
   });
 
+  it('keeps the fixed value of a binding that still names the same command', () => {
+    // docs/API.md 12.4: a Home Assistant slider or select carries a value no editor sets yet
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      value: 'HDMI 2',
+    };
+    expect(
+      buildAction(form({ action: 'command' }), { bluetooth: false, devices, existing }),
+    ).toMatchObject({ deviceId: '1', command: 'Mute', value: 'HDMI 2' });
+    // the Bluetooth remote names the device targetDevice: the same binding
+    const bt = { action: 'device_cmd', targetDevice: '1', command: 'Mute', value: 0.4 };
+    expect(
+      buildAction(form({ action: 'command' }), { bluetooth: true, devices, existing: bt }),
+    ).toMatchObject({ value: 0.4 });
+    // another command: the value was the old command's
+    const other = buildAction(form({ action: 'command', command: 'PowerOff' }), {
+      bluetooth: false,
+      devices,
+      existing,
+    });
+    expect(other).not.toHaveProperty('value');
+    const layer = {
+      type: 'layer_toggle',
+      on: { deviceId: '1', command: 'Mute', value: 'HDMI 1' },
+      off: { deviceId: '1', command: 'Mute', value: 'HDMI 2' },
+    };
+    const built = buildAction(
+      form({
+        action: 'layer_toggle',
+        layerOnDevice: '1',
+        layerOnCommand: 'Mute',
+        layerOffDevice: '1',
+        layerOffCommand: 'PowerOff',
+      }),
+      { bluetooth: false, devices, existing: layer },
+    );
+    expect(built?.on).toEqual({ deviceId: '1', command: 'Mute', value: 'HDMI 1' });
+    expect(built?.off).toEqual({ deviceId: '1', command: 'PowerOff' });
+  });
+
   it('sets one stage and keeps the others, with the key timings the Hub takes', () => {
     const stop = { type: 'activity_stop', action: 'activity_stop' };
     const draft = { command: 'Mute', longPress: stop, longPressMs: 600 };

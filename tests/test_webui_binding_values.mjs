@@ -1,0 +1,161 @@
+// Legacy web UI and the fixed value of a Home Assistant slider or select (docs/API.md 12.4 "Fixed
+// values in bindings"): no editor sets one yet, so every editor keeps the value a binding or step
+// already has while it still names the same device and command, and drops it for another
+// command. The web remote sends a screen button's value with its command.
+// Runs in Node with a stand-in DOM: no browser, no Hub.
+import assert from 'node:assert/strict';
+import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
+
+const { body } = installFakeDom();
+await allowJsonImports();
+const quietWarn = console.warn;
+console.warn = () => {};
+const { keptValue } = await import('../android-app/src/app/binding_value.js');
+const { HarmonyAppActivitiesEditor } = await import('../android-app/src/app/app_activities_editor.js');
+const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
+const { HarmonyClient } = await import('../android-app/src/api.js');
+const { RemoteEngineViews } = await import('../android-app/src/remote/engine_views.js');
+console.warn = quietWarn;
+
+const t = makeChecker('Legacy web UI: fixed values of Home Assistant bindings survive an edit');
+
+const el = (tag, cls, value) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (value !== undefined) n.value = value;
+  return n;
+};
+function select(cls, value, dataset = {}) {
+  const s = el('select', cls);
+  const o = el('option', '', value);
+  Object.assign(o.dataset, dataset);
+  s.appendChild(o);
+  s.value = value;
+  s.selectedOptions = [o];
+  return s;
+}
+function byId(id, node) {
+  node.setAttribute('id', id);
+  body.appendChild(node);
+  return node;
+}
+
+await t.check('keptValue: same device and command keep it, another drops it', () => {
+  assert.deepEqual(keptValue({ deviceId: '4', command: 'Input', value: 'HDMI 2' }, '4', 'Input'), { value: 'HDMI 2' });
+  assert.deepEqual(keptValue({ targetDevice: '4', command: 'Dim', value: 0.3 }, '4', 'Dim'), { value: 0.3 });
+  assert.deepEqual(keptValue({ deviceId: '4', command: 'Input', value: 'HDMI 2' }, '4', 'Volume'), {});
+  assert.deepEqual(keptValue({ deviceId: '4', command: 'Input', value: 'HDMI 2' }, '5', 'Input'), {});
+  assert.deepEqual(keptValue({ deviceId: '4', command: 'Input' }, '4', 'Input'), {});
+  assert.deepEqual(keptValue(null, '4', 'Input'), {});
+});
+
+await t.check('activity editor: a step read with a value keeps it when the row is saved again', () => {
+  // addSequenceStep stores the value on the row before it draws its controls
+  const app = Object.create(HarmonyAppActivitiesEditor.prototype);
+  app.inventory = { devices: [{ id: '4', name: 'TV' }] };
+  app.deviceCommandsMap = { 4: [{ name: 'Input' }] };
+  const cont = byId('actStartStepsList', el('div'));
+  const made = [];
+  const create = document.createElement;
+  document.createElement = (tag) => { const n = create(tag); made.push(n); return n; };
+  try {
+    app.addSequenceStep('actStartStepsList', 'Command', { type: 'Command', deviceId: '4', command: 'Input', value: 'HDMI 2' });
+  } catch (_) { /* the stand-in DOM does not parse the row's markup */ }
+  document.createElement = create;
+  const row = made.find(n => n.className === 'queue-row');
+  assert.ok(row, 'no row was made');
+  assert.equal(row.dataset.stepValue, JSON.stringify('HDMI 2'));
+  // the row as the browser would have it: same device and command
+  row.appendChild(select('step-type-select', 'Command'));
+  row.appendChild(select('step-dev-select', '4'));
+  row.appendChild(select('step-cmd-select', 'Input'));
+  row.appendChild(select('step-press-select', 'tap'));
+  cont.appendChild(row);
+  assert.deepEqual(app.serializeSequence('actStartStepsList'),
+    [{ type: 'Command', deviceId: '4', command: 'Input', value: 'HDMI 2', delay: 0 }]);
+  // the command changed in the form: the value was the old command's
+  row.querySelector('.step-cmd-select').value = 'Volume';
+  row.querySelector('.step-cmd-select').selectedOptions[0].value = 'Volume';
+  const steps = app.serializeSequence('actStartStepsList');
+  assert.equal(steps[0].command, 'Volume');
+  assert.equal('value' in steps[0], false, 'the old command\'s value went with the new one');
+  cont.remove();
+});
+
+await t.check('key editor: a binding saved again with the same command keeps its value', () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.client = new HarmonyClient();
+  const type = byId('remoteActionType', select('', 'command'));
+  const dev = byId('remoteTargetDevice', select('', '4'));
+  const cmd = byId('remoteTargetCommand', select('', 'Input'));
+  app._remoteBtnStage = 'short';
+  app._remoteBtnDraft = { type: 'command', action: 'device_cmd', deviceId: '4', command: 'Input', value: 'HDMI 2' };
+  assert.equal(app._buildRemoteActionObjFromForm().mapObj.value, 'HDMI 2');
+  // the long press stage of a key: its own binding's value
+  app._remoteBtnStage = 'longPress';
+  app._remoteBtnDraft = { command: 'Mute', longPress: { action: 'device_cmd', deviceId: '4', command: 'Input', value: 0.5 } };
+  assert.equal(app._buildRemoteActionObjFromForm().mapObj.value, 0.5);
+  // another command chosen: no value
+  cmd.value = 'Volume';
+  cmd.selectedOptions[0].value = 'Volume';
+  assert.equal('value' in app._buildRemoteActionObjFromForm().mapObj, false);
+  // a layer toggle keeps the values of its on and off commands
+  type.value = 'layer_toggle';
+  type.selectedOptions[0].value = 'layer_toggle';
+  const on = [byId('remoteTargetLayer', select('', '')), byId('remoteLayerOnDevice', select('', '4')),
+    byId('remoteLayerOnCommand', select('', 'Input')), byId('remoteLayerOffDevice', select('', '4')),
+    byId('remoteLayerOffCommand', select('', 'Input'))];
+  app._remoteBtnStage = 'short';
+  app._remoteBtnDraft = { action: 'layer_toggle', on: { deviceId: '4', command: 'Input', value: 'HDMI 1' },
+    off: { deviceId: '4', command: 'Input', value: 'HDMI 2' } };
+  const built = app._buildRemoteActionObjFromForm().mapObj;
+  assert.deepEqual(built.on, { deviceId: '4', command: 'Input', value: 'HDMI 1' });
+  assert.deepEqual(built.off, { deviceId: '4', command: 'Input', value: 'HDMI 2' });
+  [type, dev, cmd, ...on].forEach(n => n.remove());
+});
+
+await t.check('auto-map keeps the value of a key it binds to the same command again', () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.client = new HarmonyClient();
+  app.inventory = { devices: [{ id: '4', name: 'TV', commands: [{ name: 'VolumeUp' }, { name: 'Mute' }] }] };
+  app.remoteContextMode = 'activity';
+  app.remoteSelectedActivityId = '7';
+  app.remoteMapData = { activities: { 7: {
+    VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '4', command: 'VolumeUp', value: 0.2 },
+    Mute: { type: 'command', action: 'device_cmd', deviceId: '9', command: 'Mute', value: 'x' } } } };
+  app.updateRemoteButtonStates = () => {};
+  app.selectRemoteButton = () => {};
+  globalThis.alert = () => {};
+  app.applyRemoteAutoMap('4', { VolumeUp: ['VolumeUp'], Mute: ['Mute'] });
+  const map = app.remoteMapData.activities[7];
+  assert.equal(map.VolumeUp.value, 0.2);
+  assert.equal('value' in map.Mute, false, 'another device\'s value was kept');
+});
+
+await t.check('web remote: a screen button sends its value with the command', async () => {
+  const sent = [];
+  const engine = Object.create(RemoteEngineViews.prototype);
+  Object.assign(engine, { editMode: false, onSendCallback: async (...a) => { sent.push(a); },
+    isRepeatableCommand: () => false });
+  let press = null;
+  engine.attachHoldToRepeat = (node, fn) => { press = fn; return {}; };
+  const btn = { label: 'HDMI 2', deviceId: '4', command: 'Input', value: 'HDMI 2' };
+  try { engine.createGridButtonEl(btn, 0); } catch (_) { /* drawing */ }
+  assert.ok(press, 'the button had no press handler');
+  await press('press');
+  assert.equal(sent[0][3].value, 'HDMI 2');
+  // and the client puts it in the request
+  const client = new HarmonyClient();
+  let wsBody = null;
+  client.isWsConnected = () => true;
+  client.sendWsCommand = async (a, b) => { wsBody = b; return { ok: true }; };
+  await client.sendCommand('4', 'Input', 'press', { value: 'HDMI 2' });
+  assert.equal(wsBody.value, 'HDMI 2');
+  let restBody = null;
+  client.isWsConnected = () => false;
+  client.postJson = async (p, b) => { restBody = b; return { ok: true }; };
+  await client.sendCommand('4', 'Dim', 'tap', { value: 0.4 });
+  assert.equal(restBody.value, 0.4);
+});
+
+t.finish();

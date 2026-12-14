@@ -289,6 +289,8 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     if (opts && opts.commandId) extra.commandId = String(opts.commandId);
     if (opts && opts.transport) extra.transport = String(opts.transport);
     if (opts && opts.plugin) extra.plugin = String(opts.plugin);
+    // the fixed value of a Home Assistant slider or select binding (docs/API.md 12.4), as it is
+    if (opts && opts.value !== undefined && opts.value !== null) extra.value = opts.value;
     if (this.isWsConnected()) {
       try {
         const res = await this.sendWsCommand('send_command', {

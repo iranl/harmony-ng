@@ -160,7 +160,9 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     const btnOpts = {
       ...(btn.commandId ? { commandId: btn.commandId } : {}),
       ...(btn.transport ? { transport: btn.transport } : {}),
-      ...(btn.plugin ? { plugin: btn.plugin } : {})
+      ...(btn.plugin ? { plugin: btn.plugin } : {}),
+      // the fixed value of a Home Assistant slider or select (docs/API.md 12.4)
+      ...(btn.value !== undefined && btn.value !== null ? { value: btn.value } : {})
     };
     const holdCtrl = this.attachHoldToRepeat(
       el,
