@@ -75,8 +75,6 @@ function fakeHub(answers: Record<string, unknown> = {}) {
           return disk;
         case '/api/services':
           return services;
-        case '/api/inventory':
-          return inventoryFixture;
         case '/api/activities':
           return activitiesFixture;
         case '/api/kernel-packages':
@@ -100,6 +98,9 @@ function fakeHub(answers: Record<string, unknown> = {}) {
   return http;
 }
 
+/** The Hub's devices as the shared inventory holds them. */
+const inventory = () => ({ devices: inventoryFixture.devices, follow: vi.fn() });
+
 afterEach(() => {
   appSnackbar().clear();
   vi.useRealTimers();
@@ -108,8 +109,10 @@ afterEach(() => {
 describe('SystemScreen', () => {
   it('shows the status, the storage and the system the Hub reports', async () => {
     const http = fakeHub();
+    const devices = inventory();
     render(SystemScreen, {
       http: http,
+      inventory: devices,
       hub: {
         activityState: { activity: activitiesFixture.activities[0].id } as never,
         connection: 'connected',
@@ -123,6 +126,8 @@ describe('SystemScreen', () => {
     );
     const commands = inventoryFixture.devices.reduce((sum, d) => sum + d.commands.length, 0);
     expect(within(status).getByText(String(commands))).toBeInTheDocument();
+    expect(within(status).getByText(String(inventoryFixture.devices.length))).toBeInTheDocument();
+    expect(devices.follow).toHaveBeenCalledTimes(1);
 
     const storage = screen.getByRole('list', { name: 'Storage' });
     expect(within(storage).getByText('50.0 MB used of 100.0 MB')).toBeInTheDocument();
@@ -142,6 +147,7 @@ describe('SystemScreen', () => {
         '/api/disk-space': { ...disk, cache_shared: true },
       }),
       hub: { activityState: null, connection: 'connected' },
+      inventory: inventory(),
     });
     const storage = await screen.findByRole('list', { name: 'Storage' });
     await waitFor(() => expect(within(storage).getByText('Data')).toBeInTheDocument());
@@ -150,7 +156,11 @@ describe('SystemScreen', () => {
 
   it('says when the Hub does not answer, and reads again on Refresh', async () => {
     const http = fakeHub({ '/api/system-info': new HubError('network', 'down') });
-    render(SystemScreen, { http: http, hub: { activityState: null, connection: 'connected' } });
+    render(SystemScreen, {
+      http: http,
+      hub: { activityState: null, connection: 'connected' },
+      inventory: inventory(),
+    });
     expect(
       await screen.findByText('The Hub did not answer: refresh to try again.'),
     ).toBeInTheDocument();

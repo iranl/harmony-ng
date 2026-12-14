@@ -21,6 +21,7 @@
   import { getHubSettings, saveHubSettings } from '../../../lib/services/hubSettings';
   import { rebootHub } from '../../../lib/services/system';
   import type { HubSettings } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
   import { appHubUpdate, type HubUpdate } from '../../update/hub-update.svelte';
   import { formChanges, formErrors, hubForm, LED_MODES, type HubForm } from './hub-form';
   import { detectTimeZone, HUB_TIME_ZONES, timeZoneLabel } from './timezones';
@@ -81,7 +82,7 @@
     try {
       show(await getHubSettings(http));
     } catch (error) {
-      loadError = error instanceof Error ? error.message : '';
+      loadError = errorMessage(error);
       throw error;
     }
   }
@@ -104,9 +105,7 @@
       show(await saveHubSettings(http, changes));
       appSnackbar().show(t('hub_page.saved'));
     } catch (error) {
-      appSnackbar().show(
-        t('hub_page.save_failed', { error: error instanceof Error ? error.message : '' }),
-      );
+      appSnackbar().show(t('hub_page.save_failed', { error: errorMessage(error) }));
     } finally {
       saving = false;
     }
@@ -130,9 +129,7 @@
       await rebootHub(http);
       appSnackbar().show(t('hub_page.restart_sent'));
     } catch (error) {
-      appSnackbar().show(
-        t('hub_page.restart_failed', { error: error instanceof Error ? error.message : '' }),
-      );
+      appSnackbar().show(t('hub_page.restart_failed', { error: errorMessage(error) }));
     }
   }
 </script>
