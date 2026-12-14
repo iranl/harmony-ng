@@ -945,7 +945,7 @@ static void send_devices_masked(int client_fd, const cJSON *root) {
         send_json_error(client_fd, 500, "Out of memory");
         return;
     }
-    if (secrets) config_mask_device_secrets(copy);
+    config_mask_device_secrets(copy);
     config_devices_add_input_views(copy);
     send_cjson_resp(client_fd, 200, copy);
     cJSON_Delete(copy);
