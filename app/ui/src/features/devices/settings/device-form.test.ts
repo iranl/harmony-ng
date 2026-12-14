@@ -405,6 +405,59 @@ describe('power modes', () => {
     ).toBe('custom');
   });
 
+  it("reads a plugin command's steps, with its plugin, as the mode", () => {
+    const step = (command: string, plugin: string) => [
+      {
+        type: 'Command',
+        command,
+        commandId: command,
+        transport: 'plugin',
+        plugin,
+        deviceId: '2004',
+      },
+    ];
+    const plugged: Device = {
+      ...receiver,
+      transports: ['ir', 'plugin'],
+      plugin: 'samsung-tv',
+      commands: ['PowerOn', 'PowerOff'].map((name) => ({
+        name,
+        id: name,
+        transport: 'plugin',
+        plugin: 'samsung-tv',
+      })),
+      powerOnSequence: step('PowerOn', 'samsung-tv'),
+      powerOffSequence: step('PowerOff', 'samsung-tv'),
+    };
+    expect(deviceForm(plugged).powerMode).toBe('discrete');
+    expect(deviceForm({ ...plugged, powerOffSequence: step('PowerOff', 'kodi') }).powerMode).toBe(
+      'custom',
+    );
+  });
+
+  it('sends nothing for the stored mode chosen again after its steps were edited as custom', () => {
+    const ids: Device = {
+      ...tv,
+      commands: [
+        { name: 'PowerOn', id: 'c_on' },
+        { name: 'PowerOff', id: 'c_off' },
+      ],
+      powerOnSequence: [
+        { type: 'Command', command: 'PowerOn', commandId: 'c_on', deviceId: '2001' },
+      ],
+      powerOffSequence: [
+        { type: 'Command', command: 'PowerOff', commandId: 'c_off', deviceId: '2001' },
+      ],
+    };
+    expect(
+      edited(ids, (form) => {
+        form.powerMode = 'custom';
+        form.powerOnSequence = [{ ...form.powerOnSequence[0], hold: 500 }];
+        form.powerMode = 'discrete';
+      }),
+    ).toEqual({});
+  });
+
   it('reads both sides of the stored steps, and a stored toggle', () => {
     const on = [{ type: 'Command', command: 'PowerOn', deviceId: '2001' }];
     const off = (extra = {}) => [

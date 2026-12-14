@@ -160,14 +160,15 @@ function stepsText(steps: readonly ActivityStep[]): string {
 
 /**
  * Whether stored steps are the steps a mode stores. The legacy power dialog also saves the id of
- * the command picked, and on a combined device its transport: those of one of the device's own
- * commands of that name are the mode's step still. Anything else (a hold, another command) is not.
+ * the command picked, and on a combined device its transport and plugin: those of one of the
+ * device's own commands of that name are the mode's step still. Anything else (a hold, another
+ * command) is not.
  */
 function sameSteps(device: Device, stored: ActivityStep[], steps: ActivityStep[]): boolean {
   return (
     stored.length === steps.length &&
     stored.every((step, index) => {
-      const { commandId, transport, ...plain } = step;
+      const { commandId, transport, plugin, ...plain } = step;
       return (
         stepsText([plain]) === stepsText([steps[index]]) &&
         device.commands
@@ -176,7 +177,8 @@ function sameSteps(device: Device, stored: ActivityStep[], steps: ActivityStep[]
             (command) =>
               command.name === step.command &&
               (commandId === undefined || String(command.id) === commandId) &&
-              (transport === undefined || command.transport === transport),
+              (transport === undefined || command.transport === transport) &&
+              (plugin === undefined || command.plugin === plugin),
           )
       );
     })
