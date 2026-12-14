@@ -27,7 +27,7 @@ Run every command from `app/ui`.
 | `npm test`             | Component tests with Vitest and Testing Library in jsdom.            |
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
-| `npm run size`         | Size budget check on `dist/` (build first).                          |
+| `npm run size`         | Size budgets (first load, whole app) on `dist/` (build first).       |
 | `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
 
 Playwright needs its Chromium once on a development machine:
@@ -51,9 +51,17 @@ Vite upgrade.
 
 ## Size budget
 
-`npm run size` gzips every file in `dist/` (level 9), prints a table and fails when the total
-goes over **250 KiB** (256 000 bytes), the budget of `docs/UI_DESIGN.md` section 16. When a
-change makes the bundle grow, the report says why before it is merged.
+`npm run size` gzips every file in `dist/` (level 9), prints a table and checks the two budgets
+of `docs/UI_DESIGN.md` section 16:
+
+- **first load, 250 KiB**: `index.html`, the scripts, preloads and stylesheets it loads, and the
+  largest translation (the chunk Vite names after `src/lib/i18n/locales/<code>.ts`), the most a
+  browser fetches before the Remote tab works;
+- **whole app, 500 KiB**: every file in `dist/`, every translation included, what the Hub's image
+  carries.
+
+The table marks the first-load files. When a change makes the bundle grow, the report says why
+before it is merged.
 
 ## Offline rule
 
