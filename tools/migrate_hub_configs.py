@@ -52,6 +52,15 @@ DEFAULT_INPUT_STEP_DELAY_MS = 300
 # control characters, unique without case; each names a command of the device
 DEVICE_INPUTS_MAX = 32
 DEVICE_INPUT_NAME_MAX = 63
+# A stock input of several commands keeps its last one only when the commands before it just close
+# a menu (compared without case), and no input becomes a navigation key: an input reached by a walk
+# through the device's source menu ("Source, DirectionDown, Select") would store Select, which
+# selects nothing, and a command in the list fires once instead of repeating while held
+STOCK_INPUT_MENU_CLOSERS = frozenset({"exit"})
+STOCK_INPUT_NAVIGATION = frozenset({
+    "directionup", "directiondown", "directionleft", "directionright", "select", "ok", "enter",
+    "back", "return", "exit", "menu",
+})
 
 # Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names.
 # Its gesture keys (STOCK_GESTURE_KEYS) are not hard keys: they come from gesture entries only.
@@ -295,9 +304,11 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
     once or repeated, as "HDMI 2" = InputHdmi2, InputHdmi2), or, for an input of several commands,
     the last one: stock puts the command that selects the input last ("TV" = Exit, Exit, InputTv;
     "SmartHub" = Exit, delay, Exit, SmartHub), the earlier ones (Exit presses that close a menu,
-    delays) are not kept, with a warning. An input without actions, one whose command was not
-    migrated, and every input of a device that cycles through a Source key (InputType 4) are left
-    out with a warning: their steps still come from the activities (stock_input_steps)."""
+    delays) are not kept, with a warning. An input whose earlier commands do more than close a
+    menu, or whose command is a navigation key (a walk through a source menu: "Source,
+    DirectionDown, Select"), an input without actions, one whose command was not migrated, and
+    every input of a device that cycles through a Source key (InputType 4) are left out with a
+    warning: their steps still come from the activities (stock_input_steps)."""
     feat = _stock_feature(item, "InputFeature")
     raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
     if not raw:
@@ -325,6 +336,12 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
             continue
         if not distinct:
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (no command)")
+            continue
+        last = _fold(names[-1])
+        if last in STOCK_INPUT_NAVIGATION or any(_fold(n) not in STOCK_INPUT_MENU_CLOSERS
+                                                 for n in names if _fold(n) != last):
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (stock sends "
+                            f"{', '.join(names)}: not one command that selects it)")
             continue
         stored = _command_named(commands, names[-1])
         if stored is None:

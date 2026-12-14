@@ -68,6 +68,35 @@ class MigrateInputShapes(unittest.TestCase):
         extra = [w for w in warnings if "'Extra'" in w]
         self.assertEqual(extra, ["device 'TV': input 'Extra' left out (at most 32 inputs)"], warnings)
 
+    def test_stock_inputs_through_a_menu_left_out(self):
+        """A stock input reached by a walk through the device's source menu (iranl on #549) is
+        left out with a warning, not stored as its last key: HDMI 1 = Source, DirectionDown,
+        Select would store Select and HDMI 2 = Source, DirectionDown, DirectionDown would store
+        DirectionDown. Exit presses before the input's own command are still dropped (TV), a
+        command repeated stays (HDMI 3), and no input becomes a navigation key (Ok alone)"""
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        inputs = [{"InputName": "HDMI 1", "Actions": press("Source", "DirectionDown", "Select")},
+                  {"InputName": "HDMI 2", "Actions": press("Source", "DirectionDown", "DirectionDown")},
+                  {"InputName": "AV", "Actions": press("Source", "InputAv")},
+                  {"InputName": "Ok alone", "Actions": press("OK")},
+                  {"InputName": "TV", "Actions": press("Exit", "EXIT", "InputTv")},
+                  {"InputName": "HDMI 3", "Actions": press("InputHdmi3", "InputHdmi3")}]
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
+        cmds = [{"name": n} for n in ("Source", "DirectionDown", "Select", "InputAv", "OK", "Exit",
+                                      "InputTv", "InputHdmi3")]
+        warnings = []
+        out = mig.stock_device_inputs(item, cmds, "TV", warnings)
+        self.assertEqual(out, [{"name": "TV", "command": "InputTv"}, {"name": "HDMI 3", "command": "InputHdmi3"}])
+        for name, sent in (("HDMI 1", "Source, DirectionDown, Select"),
+                           ("HDMI 2", "Source, DirectionDown, DirectionDown"),
+                           ("AV", "Source, InputAv"), ("Ok alone", "OK")):
+            self.assertIn(f"device 'TV': input '{name}' not in its input list (stock sends {sent}: "
+                          f"not one command that selects it)", warnings)
+        self.assertIn("device 'TV': input 'TV' takes its last command, InputTv (stock sends Exit, EXIT, "
+                      "InputTv; the commands before it are not kept)", warnings)
+        self.assertEqual(len(warnings), 5, warnings)
+
     def test_device_inputs_kept_by_the_rules_of_the_hub(self):
         """A harmony-ng config migrated again keeps its input lists (docs/API.md 3.2): the entries
         the Hub would store, the command in its stored case; the others are left out"""
