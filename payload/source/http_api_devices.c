@@ -1177,6 +1177,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 origin = ha_origin_from_name(jorig);
                 const cJSON *jslot = cJSON_GetObjectItemCaseSensitive(req_j, "slot");
                 if (origin == HA_ORIGIN_REMOTE && cJSON_IsNumber(jslot) && jslot->valueint > 0) origin_slot = jslot->valueint;
+                /* a remote's binding: its value is for a Home Assistant slider or select only
+                 * (12.4 "Fixed values in bindings"). Any other command ignores it and the key is
+                 * sent, as from the key channel: no plugin value, no 400 for a text. */
+                if (origin == HA_ORIGIN_REMOTE || origin == HA_ORIGIN_BT_REMOTE) {
+                    has_value = 0;
+                    bad_value = 0;
+                    value = HW_VALUE_NONE;
+                }
             }
 
             cJSON_Delete(req_j);
@@ -1728,13 +1736,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
 
             /* a power step on a Home Assistant slider or select (a Combined device's "ha" command)
-             * needs a fixed value the command takes (12.4); every power step is this device's
+             * that gives a fixed value must give one the command takes (12.4); every power step is this device's
              * command. A command this same save adds is not stored yet: not checked here. */
-            const char *vprob = hw_value_refusal_text(
-                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL));
-            if (!vprob)
-                vprob = hw_value_refusal_text(hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"),
-                                                                   dev_id[0] ? dev_id : NULL));
+            char vwhy[256];
+            const char *vprob = NULL;
+            if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+                                     "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
+                                     "powerOffSequence", vwhy, sizeof(vwhy)) != 0)
+                vprob = vwhy;
+            /* a value is stored only where it is used: a power step on a command that takes none
+             * drops it (a command this save adds is not found and keeps it) */
+            hw_steps_drop_unused_values(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL);
+            hw_steps_drop_unused_values(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL);
             if (vprob) {
                 cJSON_Delete(p);
                 send_json_error(client_fd, 400, vprob);

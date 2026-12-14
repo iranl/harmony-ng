@@ -21,7 +21,7 @@ static inline void step_value_store(const cJSON *v, char *out, size_t len) {
     out[0] = '\0';
     if (!v || cJSON_IsNull(v)) return;
     if (cJSON_IsNumber(v)) {
-        snprintf(out, len, "n%.9g", v->valuedouble);
+        snprintf(out, len, "n%.17g", v->valuedouble); /* every digit back: the stored and the sent value agree */
     } else if (cJSON_IsString(v) && v->valuestring && strlen(v->valuestring) + 2 <= len) {
         snprintf(out, len, "s%s", v->valuestring);
     } else {

@@ -930,11 +930,11 @@ static void handle_command_topic(const char *topic, const char *payload) {
     cJSON *hv = NULL;
     if (payload && payload[0] && hw_device_command_ha_kind(dev, 0, cmd, kind, sizeof(kind))) {
         if (strcmp(kind, "slider") == 0) {
-            cJSON *pv = cJSON_Parse(payload);
+            cJSON *pv = cJSON_ParseWithOpts(payload, NULL, 1); /* whole, no trailing text */
             hv = cJSON_IsNumber(pv) ? pv : cJSON_CreateString(payload); /* text: out of range */
             if (hv != pv) cJSON_Delete(pv);
         } else if (strcmp(kind, "select") == 0) {
-            cJSON *pv = cJSON_Parse(payload);
+            cJSON *pv = cJSON_ParseWithOpts(payload, NULL, 1); /* whole, no trailing text */
             hv = cJSON_CreateString(cJSON_IsString(pv) ? pv->valuestring : payload); /* "HDMI 2" quoted or not */
             cJSON_Delete(pv);
         }

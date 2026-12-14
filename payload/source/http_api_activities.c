@@ -650,10 +650,17 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 }
             }
 
-            /* a step on a Home Assistant slider or select needs a fixed value the command takes
-             * (12.4 "Fixed values in bindings"); a line of the text form has none: "value required" */
-            const char *vprob = hw_value_refusal_text(hw_steps_value_check(enter_steps, NULL));
-            if (!vprob) vprob = hw_value_refusal_text(hw_steps_value_check(leave_steps, NULL));
+            /* a step on a Home Assistant slider or select that gives a fixed value must give one
+             * the command takes (12.4 "Fixed values in bindings"); a step without one saves (the
+             * editors write none, nor does the text form) and sends nothing at its turn */
+            char vwhy[256];
+            const char *vprob = NULL;
+            if (hw_steps_value_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
+                vprob = vwhy;
+            /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
+            hw_steps_drop_unused_values(enter_steps, NULL);
+            hw_steps_drop_unused_values(leave_steps, NULL);
             if (vprob) {
                 cJSON_Delete(dev_ids_arr);
                 cJSON_Delete(enter_steps);
@@ -834,8 +841,10 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 return 1;
             }
             /* the values of Home Assistant steps, as a save checks them: nothing runs */
-            const char *vprob = (step_arr && cJSON_IsArray(step_arr))
-                                    ? hw_value_refusal_text(hw_steps_value_check(step_arr, NULL)) : NULL;
+            char vwhy[256];
+            const char *vprob = (step_arr && cJSON_IsArray(step_arr) &&
+                                 hw_steps_value_check(step_arr, NULL, "steps", vwhy, sizeof(vwhy)) != 0)
+                                    ? vwhy : NULL;
             if (vprob) {
                 if (step_arr != p_steps) cJSON_Delete(step_arr);
                 cJSON_Delete(params);

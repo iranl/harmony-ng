@@ -1793,6 +1793,9 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
                                       const char *transport, const char *plugin_id_filter,
                                       const cJSON *value) {
     if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    /* no value: the editors of today write none; such a binding saves, and at a press it sends
+     * nothing and is logged "value required" (12.4) */
+    if (!value || cJSON_IsNull(value)) return 0;
     struct cfg_snap *snap = NULL;
     const cJSON *root = get_device_list_acquire(&snap);
     if (!root) return 0;
@@ -1811,20 +1814,28 @@ int hw_device_command_value_check_ref(const char *target, int match_mode,
     return rc;
 }
 
+/* The refusal text of a save: "<value out of range>: <where> (device <id>, command <name>)" */
+static void value_refusal_why(int rc, const char *where, const char *dev, const char *cmd, char *why, size_t len) {
+    if (!why || !len) return;
+    snprintf(why, len, "%s: %s (device %s, command %s)",
+             rc == HW_ERR_HA_VALUE_REQUIRED ? "value required" : "value out of range",
+             where && where[0] ? where : "binding", dev && dev[0] ? dev : "?", cmd && cmd[0] ? cmd : "?");
+}
+
 /* One step object of a sequence: 0, or the refusal of its value. With own_device (a power
  * sequence) every step is that device's command, as parse_steps() stores it: its deviceId is not
  * read. */
-static int step_value_problem(const cJSON *st, const char *own_device) {
+static int step_value_problem(const cJSON *st, const char *own_device, char *dev, size_t dev_len) {
     if (!cJSON_IsObject(st)) return 0;
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
     if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
                  strcasecmp(type, "ActivitySwitched") == 0 || strcasecmp(type, "BTCommand") == 0))
         return 0;
-    char dev[32] = "";
+    dev[0] = '\0';
     const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
-    else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
-    if (own_device) snprintf(dev, sizeof(dev), "%s", own_device);
+    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, dev_len, "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(dev, dev_len, "%ld", (long)jd->valuedouble);
+    if (own_device) snprintf(dev, dev_len, "%s", own_device);
     return hw_device_command_value_check_ref(
         dev, 0, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
@@ -1833,14 +1844,62 @@ static int step_value_problem(const cJSON *st, const char *own_device) {
         cJSON_GetObjectItemCaseSensitive(st, "value"));
 }
 
-int hw_steps_value_check(const cJSON *steps, const char *own_device) {
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len) {
     const cJSON *st;
     if (!cJSON_IsArray(steps)) return 0;
+    int i = 0;
     cJSON_ArrayForEach(st, steps) {
-        int rc = step_value_problem(st, own_device);
-        if (rc != 0) return rc;
+        char dev[32];
+        int rc = step_value_problem(st, own_device, dev, sizeof(dev));
+        if (rc != 0) {
+            char where[64];
+            snprintf(where, sizeof(where), "%s[%d]", seq ? seq : "steps", i);
+            value_refusal_why(rc, where, dev,
+                              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")), why, why_len);
+            return rc;
+        }
+        i++;
     }
     return 0;
+}
+
+/* 1 when the step's command is found and takes no fixed value (not a Home Assistant slider or
+ * select); 0 when it takes one or is not found (a command the same save adds keeps its value) */
+static int step_value_unused(const cJSON *devs, const cJSON *st, const char *own_device) {
+    char dev_id[32] = "";
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev_id, sizeof(dev_id), "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)jd->valuedouble);
+    if (own_device) snprintf(dev_id, sizeof(dev_id), "%s", own_device);
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+    if (type && strcasecmp(type, "Command") != 0) return 1; /* delays, Switched, raw BTCommand */
+    const cJSON *dev = dev_id[0] ? find_device(devs, dev_id, 0, NULL, 0) : NULL;
+    if (!dev) return 0;
+    int ambiguous = 0;
+    const cJSON *c = find_device_command(dev, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")), 0, &ambiguous);
+    if (!c) return 0;
+    if (!routes_to_ha(dev, c)) return 1;
+    ha_cmd_t hc;
+    int r = ha_resolve(devs, dev, c, &hc);
+    if (r != 0 && r != HW_ERR_HA_NOT_EXPORTED) return 0;
+    return strcmp(hc.kind, "slider") != 0 && strcmp(hc.kind, "select") != 0;
+}
+
+void hw_steps_drop_unused_values(cJSON *steps, const char *own_device) {
+    if (!cJSON_IsArray(steps)) return;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    const cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    cJSON *st;
+    cJSON_ArrayForEach(st, steps) {
+        if (!cJSON_IsObject(st) || !cJSON_GetObjectItemCaseSensitive(st, "value")) continue;
+        if (cJSON_IsArray(devs) && step_value_unused(devs, st, own_device))
+            cJSON_DeleteItemFromObjectCaseSensitive(st, "value");
+    }
+    if (root) release_device_list(&snap);
 }
 
 int hw_device_command_ha_kind(const char *target, int match_mode, const char *command, char *out, size_t len) {
@@ -1866,12 +1925,11 @@ int hw_device_command_ha_kind(const char *target, int match_mode, const char *co
     return found;
 }
 
-const char *hw_value_refusal_text(int rc) {
-    return rc == HW_ERR_HA_VALUE_REQUIRED ? "value required" : rc == HW_ERR_VALUE_RANGE ? "value out of range" : NULL;
-}
-
-int hw_bindings_value_check(const cJSON *j) {
-    if (!j) return 0;
+/* path: where j sits ("activities.-1.VolumeUp"); page_dev: the device of a "devices.<id>"
+ * section, for its bindings without a deviceId (hub_rf's device page and its screen buttons) */
+static int bindings_check_rec(const cJSON *j, char *path, size_t plen, const char *page_dev, int depth,
+                              char *why, size_t why_len) {
+    if (!j || depth > 32) return 0;
     if (cJSON_IsObject(j)) {
         const cJSON *jd = cJSON_GetObjectItemCaseSensitive(j, "deviceId");
         if (!jd) jd = cJSON_GetObjectItemCaseSensitive(j, "targetDevice"); /* the older name, as the remotes read it */
@@ -1880,22 +1938,40 @@ int hw_bindings_value_check(const cJSON *j) {
         char dev[32] = "";
         if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
         else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+        else if (!jd && page_dev) snprintf(dev, sizeof(dev), "%s", page_dev);
         if (dev[0] && strcmp(dev, "0") != 0 && ((cmd && cmd[0]) || (cid && cid[0]))) {
             int rc = hw_device_command_value_check_ref(
                 dev, 0, cid, cmd, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "transport")),
                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "plugin")),
                 cJSON_GetObjectItemCaseSensitive(j, "value"));
-            if (rc != 0) return rc;
+            if (rc != 0) {
+                value_refusal_why(rc, path, dev, cmd ? cmd : cid, why, why_len);
+                return rc;
+            }
         }
     }
+    if (!cJSON_IsObject(j) && !cJSON_IsArray(j)) return 0;
+    size_t base = strlen(path);
+    /* the children of a "devices" object are device pages: their key is the device */
+    int pages = base >= 7 && strcmp(path + base - 7, "devices") == 0 && (base == 7 || path[base - 8] == '.') &&
+                cJSON_IsObject(j);
     const cJSON *c;
-    if (cJSON_IsObject(j) || cJSON_IsArray(j)) {
-        cJSON_ArrayForEach(c, j) {
-            int rc = hw_bindings_value_check(c);
-            if (rc != 0) return rc;
-        }
+    int i = 0;
+    cJSON_ArrayForEach(c, j) {
+        if (cJSON_IsArray(j)) snprintf(path + base, plen - base, "[%d]", i);
+        else snprintf(path + base, plen - base, "%s%s", base ? "." : "", c->string ? c->string : "");
+        const char *pd = pages && c->string ? c->string : page_dev;
+        int rc = bindings_check_rec(c, path, plen, pd, depth + 1, why, why_len);
+        path[base] = '\0';
+        if (rc != 0) return rc;
+        i++;
     }
     return 0;
+}
+
+int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len) {
+    char path[160] = "";
+    return bindings_check_rec(j, path, sizeof(path), NULL, 0, why, why_len);
 }
 
 static int hw_device_command_send_match(const char *target, int match_mode,
