@@ -520,6 +520,9 @@ jobs:
               cp -rf artifacts/kernel6-images/* staging_hub/kernel6/
               chmod 755 staging_hub/kernel6/static/hub_util staging_hub/kernel6/*.sh
             fi
+            # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
+            mkdir -p staging_hub/tools/udev
+            cp -f tools/udev/60-harmony.rules staging_hub/tools/udev/
             if [ -d payload/config ]; then
               mkdir -p staging_hub/config
               cp -rf payload/config/* staging_hub/config/
@@ -550,6 +553,9 @@ jobs:
               cp -rf artifacts/kernel6-remote-images/* staging_remote/kernel6/
               cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py staging_remote/tools/
             fi
+            # the udev rule for USB access on Linux (docs/FIRST_INSTALL_HUB.md)
+            mkdir -p staging_remote/tools/udev
+            cp -f tools/udev/60-harmony.rules staging_remote/tools/udev/
             # harmony_firmware.py retries with this CA file after a certificate error (config/, as in the Hub bundle)
             mkdir -p staging_remote/config
             cp -f payload/config/cacert.pem staging_remote/config/
