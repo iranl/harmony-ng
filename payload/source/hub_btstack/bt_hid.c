@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "bt_hid_queue.h"
+#include "bt_reply.h"
 #include "bt_pairing.h"
 #include "bt_ps3.h"
 #include "bt_pages.h"
@@ -39,6 +40,8 @@ static bool s_hidq_ready;
 void bt_hid_queue_init(void) {
     if (s_hidq_ready) return;
     hidq_init(hidq_btstack_send, hid_device_request_can_send_now_event, log_msg);
+    /* a request's reply (ACK / NACK to hub_daemon) waits for its reports to leave the queue */
+    hidq_set_done(bt_req_report_done);
     s_hidq_ready = true;
 }
 
@@ -104,9 +107,29 @@ static void trace_report_sent(uint16_t cid) {
     s_trace_cmd[0] = '\0';
 }
 
+/* The address of the host on a channel, for the request reply */
+static void cid_addr(uint16_t cid, char *out, size_t n) {
+    out[0] = '\0';
+    for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
+        if (g_hosts[i].hid_cid == cid) {
+            const uint8_t *a = g_hosts[i].addr;
+            snprintf(out, n, "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
+            return;
+        }
+    }
+}
+
 void bt_hid_send_report(uint16_t cid, const uint8_t *report, uint16_t len) {
     bt_hid_queue_init(); /* a report sent before main() set it up must not be lost */
-    hidq_send(cid, report, len, btstack_run_loop_get_time_ms());
+    uint32_t tag = 0;
+    if (g_bt_req_cur) {
+        /* a report of the command being handled, on its host's channel: its request is answered
+         * when the queue hands this report to the stack (or drops it) */
+        char addr[18];
+        cid_addr(cid, addr, sizeof(addr));
+        tag = bt_req_note_report(cid == get_target_host_hid_cid(), addr);
+    }
+    hidq_send_tagged(cid, report, len, btstack_run_loop_get_time_ms(), tag);
     hidq_arm_timer();
     trace_report_sent(cid);
 }
@@ -709,7 +732,19 @@ static bool text_char_key(unsigned char c, uint8_t *mod, uint8_t *keycode) {
     return *keycode != 0;
 }
 
-/* Types the next character that has a key; true when one was sent */
+/* Whether a keyboard key reaches the target host (g_active_host_idx) as some report: a PS3 host
+ * only by its remote's key of the same meaning, a host without the keyboard page only by the
+ * media key of the same meaning (send_host_keyboard_report() drops the rest) */
+static bool text_key_goes_out(uint8_t keycode) {
+    if (target_host_profile() == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    uint8_t pages = target_host_pages();
+    if (pages & BT_PAGE_KBD) return true;
+    return (pages & BT_PAGE_MEDIA) && bt_pages_kbd_to_consumer(keycode) != 0;
+}
+
+/* Types the next character that goes out to its host; true when one was sent. A character the
+ * host cannot take (a letter for a media-only host) is passed over at once, with the drop
+ * logged, so it costs no timer tick and the first one that goes out answers the request. */
 static bool text_type_next(void) {
     while (s_text_pos < s_text_len) {
         uint8_t mod, keycode;
@@ -721,9 +756,10 @@ static bool text_type_next(void) {
         int saved = g_active_host_idx;
         g_active_host_idx = host;
         bool up = get_target_host_hid_cid() != 0;
+        bool out = up && text_key_goes_out(keycode);
         if (up) send_host_keyboard_report(mod, keycode);
         g_active_host_idx = saved;
-        if (up) return true;
+        if (out) return true;
     }
     return false;
 }
@@ -752,11 +788,19 @@ void send_host_text(const char *text) {
         s_text_pos = 0;
     }
     size_t n = strlen(text), added = 0;
+    bool typable = false;
     while (added < n && s_text_len < HOST_TEXT_MAX) {
+        uint8_t mod, keycode;
+        if (text_char_key((unsigned char)text[added], &mod, &keycode) && text_key_goes_out(keycode)) typable = true;
         s_text_chars[s_text_len] = text[added++];
         s_text_host[s_text_len++] = (int8_t)g_active_host_idx;
     }
     if (added < n) hub_bt_log_debug("Host text: too much text waiting to be typed, the rest is dropped");
+    /* the command's request: answered when its first character goes out, or now when it waits
+     * behind earlier text (it is typed from the timer). A text with no character that has a key
+     * the target host takes (no key at all, or only letters for a host without the keyboard
+     * page) types nothing: not taken, so it is answered not_sent. */
+    if (typable) bt_req_note_taken();
     if (busy) return; /* the timer types it after the text before */
     text_timer_handler(&s_text_timer);
 }

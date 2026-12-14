@@ -3,8 +3,10 @@
 #include "orchestrator.h"
 #include "ir_i2s.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "http_server.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "ws_server.h"
 #include "state_watch.h"
 #include "device_state.h"
@@ -23,6 +25,7 @@
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "hub_key_channel.h"
+#include "bt_ack.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
@@ -193,8 +196,10 @@ int main(int argc, char **argv) {
     int ssdp_port = SSDP_PORT;   /* test harness: --ssdp-port N */
 #ifdef TEST_HARNESS
     const char *key_sock = NULL; /* test harness: off unless --key-socket PATH */
+    const char *bt_reply_sock = NULL; /* test harness: off unless --bt-reply-socket PATH */
 #else
     const char *key_sock = HUB_KEY_SOCK;
+    const char *bt_reply_sock = HUB_BT_REPLY_SOCK;
 #endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--dry-run") == 0) {
@@ -211,6 +216,8 @@ int main(int argc, char **argv) {
             ssdp_port = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--key-socket") == 0 && i + 1 < argc) {
             key_sock = argv[++i];
+        } else if (strcmp(argv[i], "--bt-reply-socket") == 0 && i + 1 < argc) {
+            bt_reply_sock = argv[++i];
         } else if (isdigit((unsigned char)argv[i][0])) {
             port = atoi(argv[i]);
         }
@@ -264,6 +271,7 @@ int main(int argc, char **argv) {
 
     hub_events_init();
     orch_init();
+    hw_set_macro_handler(hw_macro_start);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
@@ -288,6 +296,12 @@ int main(int argc, char **argv) {
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
         fprintf(stderr, "[-] Could not start the device state probe thread\n");
+    }
+    /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
+     * bt_link device state from here on; without it the state watcher reads its status file */
+    bt_ack_set_links_listener(device_state_feed_bt_links);
+    if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
+        fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }
     if (state_watch_start() != 0) {
         fprintf(stderr, "[-] Could not start the state watcher: web UIs will not update live\n");
@@ -319,7 +333,10 @@ int main(int argc, char **argv) {
     /* 3. MQTT Client */
     hub_mqtt_init();
 
-    /* 4. Plugin Lifecycle Manager */
+    /* 4. Plugin IPC & Lifecycle Manager */
+    if (plugin_ipc_init() != 0) {
+        fprintf(stderr, "[-] Plugin IPC socket not bound\n");
+    }
     plugin_mgr_init();
 
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
@@ -354,6 +371,11 @@ int main(int argc, char **argv) {
             FD_SET(ssdp_fd, &rset);
             if (ssdp_fd > max_fd) max_fd = ssdp_fd;
         }
+        int pipc_fd = plugin_ipc_fd();
+        if (pipc_fd >= 0 && pipc_fd < FD_SETSIZE) {
+            FD_SET(pipc_fd, &rset);
+            if (pipc_fd > max_fd) max_fd = pipc_fd;
+        }
 
         int client_fds[WS_MAX_CLIENTS];
         int client_count = ws_get_clients(client_fds, WS_MAX_CLIENTS);
@@ -382,6 +404,7 @@ int main(int argc, char **argv) {
             }
             if (mdns_fd >= 0 && FD_ISSET(mdns_fd, &rset)) hub_mdns_handle();
             if (ssdp_fd >= 0 && FD_ISSET(ssdp_fd, &rset)) hub_ssdp_handle();
+            if (pipc_fd >= 0 && FD_ISSET(pipc_fd, &rset)) plugin_ipc_poll();
         }
 
         if (!bt_release_done && time(NULL) != bt_release_last) {
@@ -396,6 +419,8 @@ int main(int argc, char **argv) {
 
         /* Tick Activity Orchestrator state machine & delays */
         orch_tick();
+        /* Tick device command macros (hw_macro.c) */
+        hw_macro_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
@@ -426,6 +451,7 @@ int main(int argc, char **argv) {
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {
             s_last_plug_tick = time(NULL);
+            plugin_ipc_tick();
             plugin_mgr_tick();
         }
         static time_t s_last_plug_wd = 0;
@@ -437,6 +463,8 @@ int main(int argc, char **argv) {
 
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
     plugin_mgr_shutdown();
+    plugin_ipc_shutdown();
+    hw_macro_cancel_all();
     orch_cancel();
     hub_mdns_shutdown();
     hub_ssdp_shutdown();

@@ -160,9 +160,16 @@ void handle_rf_frame(const rf_frame_t *f) {
 
             RF_LOG(LOG_LEVEL_DEV, "[*] BUTTON_PRESS: slot=%d code=0x%04X state=%s name=%s dev=%s\n",
                    slot, key_code, action, name, dev_id[0] ? dev_id : "none");
-            /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF) */
-            rf_key_note_event(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name);
-            enqueue_remote_button(slot, name, action, dev_id);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, slot, f->seq, 0x00);
+                rf_send_frame(&ack);
+            }
+            /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF);
+             * suppress duplicate execution when the remote retries an unacknowledged key frame. */
+            if (!rf_key_note_event_dedup(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name)) {
+                enqueue_remote_button(slot, name, action, dev_id);
+            }
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
 
             static uint32_t s_last_sync_ms = 0;
@@ -244,7 +251,13 @@ void handle_rf_frame(const rf_frame_t *f) {
                 char tr_str[16] = {0};
                 char plug_str[64] = {0};
                 bool is_fav = (f->flags & 0x01) && (f->payload[23] & RF_CMD_FLAG_FAVORITE);
-                if (is_fav ? rf_keymap_favorite_button_action(slot, act_or_dev, btn_idx)
+                uint8_t cflags = (f->flags & 0x01) ? f->payload[23] : 0;
+                if ((f->flags & 0x01) && (cflags & (RF_CMD_FLAG_PRESS | RF_CMD_FLAG_HOLD | RF_CMD_FLAG_RELEASE))) {
+                    const char *sact = (cflags & RF_CMD_FLAG_PRESS) ? "press"
+                                     : (cflags & RF_CMD_FLAG_HOLD) ? "hold" : "release";
+                    enqueue_remote_screen_button(slot, act_or_dev, btn_idx, is_fav ? 1 : 0, sact);
+                    handled = true;
+                } else if (is_fav ? rf_keymap_favorite_button_action(slot, act_or_dev, btn_idx)
                            : rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
                     handled = true;
                 } else if (is_fav ? get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str))
@@ -364,12 +377,14 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             g_remote_versions[idx].config_version = cfg_ver;
             g_remote_versions[idx].caps = caps;
+            g_remote_versions[idx].libc = f->payload[6]; /* RF_LIBC_ID; 0 from older remotes */
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();
 
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X, libc %u\n", slot,
+                   g_remote_versions[idx].sw_version, cfg_ver, caps, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
@@ -443,11 +458,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t unpair[7] = {0x10, 0xFF, 0x80, 0xB2, 0x03, rf_slot_to_pipe(slot), 0x00};
             rf_slot_map_note_table(rf_slot_to_pipe(slot), false); /* a pairing on this pipe is then a new one */
             rf_write_cmd(unpair, sizeof(unpair));
-            rf_slot_forget(slot); /* the same cleanup as an unpair from the Hub */
-            if (!rf_any_slot_active()) {
-                g_has_paired_device = false;
-                memset(g_paired_addr, 0, sizeof(g_paired_addr));
-            }
+            rf_slot_release(slot); /* the same cleanup as an unpair from the Hub */
             break;
         }
 

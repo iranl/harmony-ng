@@ -24,7 +24,9 @@ describe('Router', () => {
     const app = create();
     app.start();
 
-    await vi.waitFor(() => expect(app.status).toBe('ready'));
+    // The first load of the Remote screen's module in this worker may take more than the default
+    // second on a loaded machine: the test is about the route, not that load time.
+    await vi.waitFor(() => expect(app.status).toBe('ready'), { timeout: 5000 });
     expect(app.path).toBe('/remote');
     expect(app.route?.name).toBe('remote');
   });
@@ -94,8 +96,8 @@ describe('Router', () => {
     await app.navigate('/setup/mqtt');
 
     expect(app.path).toBe('/settings/integrations');
-    expect(app.route?.name).toBe('settings-section');
-    expect(app.params).toEqual({ section: 'integrations' });
+    expect(app.route?.name).toBe('settings-integrations');
+    expect(app.params).toEqual({});
     expect(window.location.hash).toBe('#/settings/integrations');
   });
 
@@ -159,5 +161,151 @@ describe('Router', () => {
     fail = false;
     await app.retry();
     expect(app.status).toBe('ready');
+  });
+});
+
+describe('Router leave guards', () => {
+  async function started(): Promise<Router> {
+    const app = create();
+    app.start();
+    await vi.waitFor(() => expect(app.status).toBe('ready'));
+    return app;
+  }
+
+  let removeGuard: () => void;
+
+  /** An in-app history: Devices, then a device page holding the form. */
+  async function onForm(): Promise<Router> {
+    const app = await started();
+    await app.navigate('/devices');
+    await app.navigate('/devices/tv-1');
+    removeGuard = app.addLeaveGuard(() => true);
+    return app;
+  }
+
+  it('navigates without asking while the form has no unsaved changes', async () => {
+    const app = await started();
+    app.addLeaveGuard(() => false);
+
+    await app.navigate('/devices');
+
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/devices');
+  });
+
+  it('asks before navigating away, and stays on "Keep editing"', async () => {
+    const app = await onForm();
+
+    await app.navigate('/settings');
+    expect(app.leavePending).toBe(true);
+    expect(app.path).toBe('/devices/tv-1');
+    expect(window.location.hash).toBe('#/devices/tv-1');
+
+    app.cancelLeave();
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/devices/tv-1');
+  });
+
+  it('navigates on "Discard", then asks again on the next screen', async () => {
+    const app = await onForm();
+
+    await app.navigate('/settings');
+    app.confirmLeave();
+
+    await vi.waitFor(() => expect(app.path).toBe('/settings'));
+    expect(window.location.hash).toBe('#/settings');
+    await app.navigate('/remote');
+    expect(app.leavePending).toBe(true);
+  });
+
+  it('stops asking once the guard is removed', async () => {
+    const app = await started();
+    const remove = app.addLeaveGuard(() => true);
+
+    remove();
+    await app.navigate('/devices');
+
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/devices');
+  });
+
+  it('asks before the in-app Back goes through the history', async () => {
+    const app = await onForm();
+    const back = vi.spyOn(window.history, 'back');
+
+    app.back('/devices');
+    expect(app.leavePending).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+
+    app.confirmLeave();
+    expect(back).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(app.path).toBe('/devices'));
+  });
+
+  it('asks before the Back fallback of a deep link', async () => {
+    const app = await started();
+    app.addLeaveGuard(() => true);
+
+    app.back('/devices');
+    expect(app.leavePending).toBe(true);
+    expect(app.path).toBe('/remote');
+
+    app.confirmLeave();
+    await vi.waitFor(() => expect(app.path).toBe('/devices'));
+  });
+
+  it('puts the address back after the browser Back, and keeps it on "Keep editing"', async () => {
+    const app = await onForm();
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.leavePending).toBe(true));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1'));
+
+    app.cancelLeave();
+    expect(app.path).toBe('/devices/tv-1');
+
+    // The history is as it was: Back still leads to Devices once the form is left.
+    window.history.back();
+    await vi.waitFor(() => expect(app.leavePending).toBe(true));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1'));
+    app.confirmLeave();
+    await vi.waitFor(() => expect(app.path).toBe('/devices'));
+    expect(window.location.hash).toBe('#/devices');
+    expect(app.navigation.kind).toBe('pop');
+  });
+
+  it('puts the address back after a link, and follows it on "Discard"', async () => {
+    const app = await onForm();
+    const length = window.history.length;
+
+    window.location.hash = '#/settings';
+    await vi.waitFor(() => expect(app.leavePending).toBe(true));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1'));
+    expect(app.path).toBe('/devices/tv-1');
+
+    app.confirmLeave();
+    await vi.waitFor(() => expect(app.path).toBe('/settings'));
+    expect(window.location.hash).toBe('#/settings');
+    expect(window.history.length).toBe(length + 1);
+
+    // Back returns to the form page, not to a leftover entry. The screen took its guard along.
+    removeGuard();
+    window.history.back();
+    await vi.waitFor(() => expect(app.path).toBe('/devices/tv-1'));
+  });
+
+  it('asks the browser to confirm a reload or a closed tab only with unsaved changes', async () => {
+    const app = await started();
+    let dirty = false;
+    app.addLeaveGuard(() => dirty);
+    const unload = (): Event => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+
+    expect(unload().defaultPrevented).toBe(false);
+    dirty = true;
+    expect(unload().defaultPrevented).toBe(true);
   });
 });

@@ -46,9 +46,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
 from install_kernel6 import find_key  # noqa: E402
 from install_remote_kernel6 import (CURRENT, DEFAULT_HOST, MKNODS_CMD, STOCK, UNMKNODS_CMD,  # noqa: E402
-                                    VOLUMES_CMD, Remote, detect_mode, parse_volumes, uimage_name)
+                                    VOLUMES_CMD, Remote, backup_folder, detect_mode, parse_volumes,
+                                    uimage_name)
 
 
 def stock_image(img: bytes, where: str) -> bytes:
@@ -147,13 +149,14 @@ def install_runtime(r: Remote, files: dict[str, bytes]) -> None:
     """The v4 programs into /data (each through a .tmp copy that push checked, made executable,
     then renamed: push writes with cat, and init.sh starts no remote_ui that is not executable),
     then /data/platform: init.sh starts them on the stock kernel. They run on 6.18 too. The
-    previous remote_ui (remote_ui.bak, kept by an RF update) goes: on a v4-time64 remote it is a
-    v4-time64 build, which init.sh and remote_watchdog.sh would start after three failed starts on
-    the stock kernel, where it cannot run."""
+    previous remote_ui (remote_ui.bak, kept by an RF update) goes, and so does the static fallback
+    (remote_ui.static, kept when a shared-library build was installed): on a v4-time64 remote
+    they are v4-time64 builds, which init.sh and remote_watchdog.sh would start after failed starts
+    on the stock kernel, where they cannot run."""
     for name, data in files.items():
         r.push(data, f"/data/{name}.tmp")
         r.run(f"chmod 755 '/data/{name}.tmp' && mv -f '/data/{name}.tmp' '/data/{name}'")
-    r.run("rm -f '/data/remote_ui.bak'; true")
+    r.run("rm -f '/data/remote_ui.bak' '/data/remote_ui.static'; true")
     r.run("printf 'v4\\n' > /data/platform")
     print("  v4 programs installed (" + ", ".join(files) + ")")
 
@@ -170,7 +173,11 @@ def main() -> None:
     ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
     ssh_hostkeys.add_reset_option(ap, "the remote")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
+    if a.backup:   # where tools/install_remote_kernel6.py wrote it
+        a.backup = backup_location.find(a.backup, backup_folder(), HERE.parent / "backups")
     ssh_hostkeys.require_known_hosts()
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)

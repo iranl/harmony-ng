@@ -64,16 +64,33 @@ class UsbState:
     remediation_cmd: Optional[str] = None
 
 
-def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
-    """Probe if TCP port is open."""
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
+def probe_tcp_route(ip: str, port: int, timeout_s: float = 0.5) -> tuple[bool, Optional[str]]:
+    """Probe if TCP port is open; return (reachable_via_usb, non_usb_local_ip_if_routed_elsewhere)."""
     s = socket.socket()
     s.settimeout(timeout_s)
     try:
         s.connect((ip, port))
-        s.close()
-        return True
+        local_ip = s.getsockname()[0]
+        if _is_usb_network_ip(ip) and not _is_usb_network_ip(local_ip):
+            return False, local_ip
+        return True, None
     except Exception:
-        return False
+        return False, None
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def probe_tcp(ip: str, port: int, timeout_s: float = 0.5) -> bool:
+    """Probe if TCP port is open (and routed via USB network for 192.168.2.x targets)."""
+    ok, _ = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    return ok
 
 
 def _query_windows_state() -> tuple[Optional[str], Optional[dict], list[dict], list[dict]]:
@@ -249,21 +266,32 @@ def _query_linux_network(net_dir: pathlib.Path = pathlib.Path("/sys/class/net"))
     return found_if, found_ip, (found_ip is not None and found_ip.startswith("192.168.2."))
 
 
+MACOS_NETWORK_SERVICES = ("RNDIS/Ethernet Gadget", "Harmony Remote")
+
+
 def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
-    """Query macOS for RNDIS/Ethernet Gadget service and IP."""
+    """Query macOS for the remote's USB network service and IP."""
     try:
         res = subprocess.run(["networksetup", "-listallnetworkservices"], capture_output=True, text=True, timeout=3)
-        if "RNDIS/Ethernet Gadget" in res.stdout:
-            info_res = subprocess.run(
-                ["networksetup", "-getinfo", "RNDIS/Ethernet Gadget"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-            ip_match = re.search(r"^IP address:\s*([0-9.]+)", info_res.stdout, re.MULTILINE)
-            ip = ip_match.group(1) if ip_match else None
-            is_valid = bool(ip and ip.startswith("192.168.2."))
-            return "RNDIS/Ethernet Gadget", ip, is_valid
+        services = {line.strip() for line in res.stdout.splitlines()}
+        fallback: Optional[tuple[str, Optional[str], bool]] = None
+        for service in MACOS_NETWORK_SERVICES:
+            if service in services:
+                info_res = subprocess.run(
+                    ["networksetup", "-getinfo", service],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                ip_match = re.search(r"^IP address:\s*([0-9.]+)", info_res.stdout, re.MULTILINE)
+                ip = ip_match.group(1) if ip_match else None
+                is_valid = bool(ip and ip.startswith("192.168.2."))
+                if is_valid:
+                    return service, ip, True
+                if fallback is None:
+                    fallback = (service, ip, False)
+        if fallback is not None:
+            return fallback
     except Exception:
         pass
     return None, None, False
@@ -482,7 +510,7 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
             state.ip_valid = ip_ok
             if not ip_ok:
                 state.remediation_cmd = (
-                    'sudo networksetup -setmanual "RNDIS/Ethernet Gadget" 192.168.2.2 255.255.255.0'
+                    f'sudo networksetup -setmanual "{if_name}" 192.168.2.2 255.255.255.0'
                 )
             return state
 

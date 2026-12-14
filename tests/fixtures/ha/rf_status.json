@@ -18,7 +18,8 @@
     "total_bytes": 0,
     "sent_chunks": 0,
     "total_chunks": 0,
-    "error": ""
+    "error": "",
+    "image": ""
   },
   "slots": [
     {

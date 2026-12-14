@@ -21,7 +21,12 @@ void handle_screen_touch_tap(int x, int y);
    buttons that send a command and the capacitive keys */
 void remote_haptic_tap(void);
 uint16_t linux_to_harmony_rf_key(int code);
+#define PAIR_COMBO_HOLD_MS 3000
+
 void handle_navigation_key(int code, int value);
+void pair_combo_key_event(int code, int value);
+bool pair_combo_active(void);
+bool pair_combo_check(uint64_t now_ms);
 void *key_repeat_thread(void *arg);
 /* Release of a key whose press went out over RF: clears the held key and sends the release.
  * Returns false (and does nothing) when the key is not the held one. */

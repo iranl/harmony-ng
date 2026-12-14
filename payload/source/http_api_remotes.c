@@ -1568,7 +1568,7 @@ static void key_channel_handle(const char *msg) {
     static uint32_t s_last_seq = 0;
     cJSON *o = cJSON_Parse(msg);
     if (!o) return;
-    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0}, cmd_id[32] = {0}, tr[16] = {0}, plug[64] = {0};
+    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0}, cmd_id[32] = {0}, tr[16] = {0}, plug[64] = {0}, press_type[16] = {0};
     key_copy_str(o, "button", button, sizeof(button));
     key_copy_str(o, "action", action, sizeof(action));
     key_copy_str(o, "deviceId", dev, sizeof(dev));
@@ -1576,12 +1576,15 @@ static void key_channel_handle(const char *msg) {
     key_copy_str(o, "commandId", cmd_id, sizeof(cmd_id));
     key_copy_str(o, "transport", tr, sizeof(tr));
     key_copy_str(o, "plugin", plug, sizeof(plug));
+    key_copy_str(o, "pressType", press_type, sizeof(press_type));
     cJSON *j = cJSON_GetObjectItemCaseSensitive(o, "seq");
     uint32_t seq = (j && cJSON_IsNumber(j)) ? (uint32_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "ts");
     uint64_t ts = (j && cJSON_IsNumber(j) && j->valuedouble > 0) ? (uint64_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
+    j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
+    int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
     cJSON_Delete(o);
     if (!button[0] || !action[0]) return;
 
@@ -1623,9 +1626,19 @@ static void key_channel_handle(const char *msg) {
                    dev, cmd[0] ? cmd : cmd_id, tr[0] ? ", transport " : "", tr, plug[0] ? ", plugin " : "", plug);
         }
     }
-    /* The button event, as POST /api/button-press: the first press and the release */
-    if (strcmp(action, "press") == 0 || is_release) {
-        http_api_remotes_button_event(slot, button, action, "remote_rf", dev, cmd);
+    /* The button event, as POST /api/button-press: the first press, release, or disambiguated physical tap */
+    if (strcmp(action, "press") == 0 || is_release || btn_event) {
+        cJSON *ev = cJSON_CreateObject();
+        if (ev) {
+            if (slot > 0) cJSON_AddNumberToObject(ev, "slot", slot);
+            cJSON_AddStringToObject(ev, "button", button);
+            cJSON_AddStringToObject(ev, "action", action);
+            cJSON_AddStringToObject(ev, "source", "remote_rf");
+            if (dev[0]) cJSON_AddStringToObject(ev, "deviceId", dev);
+            if (cmd[0]) cJSON_AddStringToObject(ev, "command", cmd);
+            if (press_type[0]) cJSON_AddStringToObject(ev, "pressType", press_type);
+            hub_events_emit(HUB_EV_BUTTON, ev);
+        }
     }
 }
 

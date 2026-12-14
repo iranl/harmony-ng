@@ -109,11 +109,12 @@ static int code_is_ir(const char *raw) {
 }
 
 /* The DEV_TR_* a code plainly belongs to (0: cannot tell): a PLUGIN:, G:MQTT, Bluetooth (HID:,
- * G:HID, BT:SCRIPT:), HTTP: or TCP: keyCode, or an infrared code */
+ * G:HID, BT:SCRIPT:, PS3:), HTTP: or TCP: keyCode, or an infrared code */
 static int code_transport(const char *raw) {
     if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
     if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
-    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0)
+    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0 ||
+        strncasecmp(raw, "PS3:", 4) == 0)
         return DEV_TR_BT;
     if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
     if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;
@@ -129,22 +130,24 @@ static int code_transport(const char *raw) {
  *   transport the device lists (a learned infrared code saved over a plugin command goes on IR);
  * - a new command without one: its code's transport when listed, else the device's first */
 static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSON *stored, const char *raw) {
+    if (device_command_is_macro(req)) return DEV_TR_MACRO;
     int mask = device_transports(dev, NULL);
     const cJSON *jst = stored ? cJSON_GetObjectItemCaseSensitive(stored, "transport") : NULL;
-    int stored_tr = cJSON_IsString(jst) ? device_transport_bit(jst->valuestring) : 0;
+    int stored_tr = cJSON_IsString(jst) ? device_command_transport_bit(jst->valuestring) : 0;
     const cJSON *jt = cJSON_GetObjectItemCaseSensitive(req, "transport");
     if (jt && !cJSON_IsNull(jt) && !(cJSON_IsString(jt) && !jt->valuestring[0])) {
-        int tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
+        int tr = cJSON_IsString(jt) ? device_command_transport_bit(jt->valuestring) : 0;
         if (tr && ((tr & mask) || tr == stored_tr)) return tr;
         return -1;
     }
+    if (stored_tr == DEV_TR_MACRO) return DEV_TR_MACRO;
     int code_tr = code_transport(raw);
     if (stored_tr) return (code_tr && code_tr != stored_tr && (code_tr & mask)) ? code_tr : stored_tr;
     if (code_tr & mask) return code_tr;
     return device_command_transport(dev, NULL);
 }
 
-#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin or ha"
+#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin, ha or macro"
 
 #define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
 
@@ -189,11 +192,35 @@ static cJSON *find_cmd_by_id(cJSON *cmds, const char *cmd_id) {
     return NULL;
 }
 
+static void cmd_set_command_class(cJSON *cmd, const cJSON *req) {
+    const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
+    if (!jc) return;
+    if (cJSON_IsNull(jc)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "commandClass");
+        return;
+    }
+    const char *s = cJSON_IsString(jc) ? jc->valuestring : NULL;
+    int cls = command_class_from_name(s);
+    if (cls == HW_CMD_CLASS_AUTO) {
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "commandClass");
+    } else if (cls == HW_CMD_CLASS_REPEATABLE || cls == HW_CMD_CLASS_FIRE_ONCE) {
+        cJSON_DeleteItemFromObjectCaseSensitive(cmd, "commandClass");
+        cJSON_AddStringToObject(cmd, "commandClass", command_class_name(cls));
+    }
+}
+
+static int cmd_class_request_ok(const cJSON *req) {
+    const cJSON *jc = req ? cJSON_GetObjectItemCaseSensitive(req, "commandClass") : NULL;
+    if (!jc || cJSON_IsNull(jc)) return 1;
+    if (!cJSON_IsString(jc)) return 0;
+    return command_class_from_name(jc->valuestring) >= 0;
+}
+
 static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const char *name, int tr, const char *pid) {
     const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ci, "name"));
     if (!cn || !command_names_same(cn, name)) return 0;
     const cJSON *jct = cJSON_GetObjectItemCaseSensitive(ci, "transport");
-    int ci_tr = cJSON_IsString(jct) ? device_transport_bit(jct->valuestring) : device_command_transport(dev, ci);
+    int ci_tr = cJSON_IsString(jct) ? device_command_transport_bit(jct->valuestring) : device_command_transport(dev, ci);
     if (tr && ci_tr != tr) return 0;
     if (tr == DEV_TR_PLUGIN && pid && pid[0]) {
         char cpid[64] = {0};
@@ -217,6 +244,12 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             close(client_fd);
             return 1;
         }
+        if (p && !cmd_class_request_ok(p)) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
+            close(client_fd);
+            return 1;
+        }
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
@@ -225,6 +258,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int not_found = 0; /* commandId was given but not found: 404 */
         char saved_cmd_id[32] = {0};
         char ha_err[192] = ""; /* a Home Assistant rule broken (API.md 12.3): 400 */
+        char macro_err[192] = ""; /* invalid macroSteps: 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -312,7 +346,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     int tr_given = j_tr && !cJSON_IsNull(j_tr) && !(cJSON_IsString(j_tr) && !j_tr->valuestring[0]);
                                     const char *req_pid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "plugin"));
                                     if (old_name[0]) {
-                                        int req_tr = tr_given ? (cJSON_IsString(j_tr) ? device_transport_bit(j_tr->valuestring) : -1) : 0;
+                                        int req_tr = tr_given ? (cJSON_IsString(j_tr) ? device_command_transport_bit(j_tr->valuestring) : -1) : 0;
                                         if (tr_given && req_tr <= 0) {
                                             bad_transport = 1;
                                             break;
@@ -334,7 +368,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             break;
                                         }
                                     } else {
-                                        int req_tr = tr_given ? (cJSON_IsString(j_tr) ? device_transport_bit(j_tr->valuestring) : -1) : 0;
+                                        int req_tr = tr_given ? (cJSON_IsString(j_tr) ? device_command_transport_bit(j_tr->valuestring) : -1) : 0;
                                         if (tr_given && req_tr <= 0) {
                                             bad_transport = 1;
                                             break;
@@ -401,6 +435,26 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     cmd_resolve_plugin(dev_item, p, cmd_match, raw_data, target_pid, sizeof(target_pid));
                                 }
 
+                                const cJSON *j_req_tr = cJSON_GetObjectItemCaseSensitive(p, "transport");
+                                int req_has_other_tr = j_req_tr && cJSON_IsString(j_req_tr) && j_req_tr->valuestring[0] &&
+                                                       strcasecmp(j_req_tr->valuestring, "macro") != 0;
+                                int keep_existing_macro = cmd_match && device_command_is_macro(cmd_match) &&
+                                                          (combined_dev ? (cmd_tr == DEV_TR_MACRO) : (!raw_data[0] && !req_has_other_tr));
+                                int is_seq_macro = device_command_is_macro(p) || keep_existing_macro;
+                                cJSON *clean_macro_steps = NULL;
+                                if (is_seq_macro) {
+                                    const cJSON *j_ms = cJSON_GetObjectItemCaseSensitive(p, "macroSteps");
+                                    if (!j_ms && cmd_match) j_ms = cJSON_GetObjectItemCaseSensitive(cmd_match, "macroSteps");
+                                    const char *self_cid = cmd_match ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd_match, "id")) : NULL;
+                                    clean_macro_steps = cJSON_CreateArray();
+                                    if (sanitize_macro_steps(cmds, j_ms, clean_macro_steps, self_cid, macro_err, sizeof(macro_err)) < 0) {
+                                        cJSON_Delete(clean_macro_steps);
+                                        clean_macro_steps = NULL;
+                                        break;
+                                    }
+                                    cmd_tr = DEV_TR_MACRO;
+                                }
+
                                 if (cmd_match) {
                                     const char *existing_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd_match, "id"));
                                     if (!existing_id || !existing_id[0]) {
@@ -412,61 +466,93 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "name");
                                     cJSON_AddStringToObject(cmd_match, "name", name);
 
-                                    if (raw_data[0]) {
+                                    if (is_seq_macro) {
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");
-                                        cJSON_AddStringToObject(cmd_match, "keyCode", raw_data);
-
+                                        cJSON_AddStringToObject(cmd_match, "keyCode", "");
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "raw");
-                                        cJSON_AddStringToObject(cmd_match, "raw", raw_data);
-                                    }
-                                    if (is_macro) {
-                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "isMacro");
-                                        cJSON_AddBoolToObject(cmd_match, "isMacro", 1);
-                                    }
-                                    cmd_range_copy(cmd_match, p);
-                                    cmd_set_transport(cmd_match, cmd_tr);
-                                    cmd_set_plugin(cmd_match, cmd_tr, target_pid);
-                                    if (dev_is_plugin) cmd_ir_alt_copy(cmd_match, p);
-                                    if (dev_net) copy_net_cmd_fields(p, cmd_match);
-                                    if (dev_is_plugin && cmd_has_ir_alt(cmd_match)) {
-                                        /* a plugin command with an infrared alternative keeps its IR fields */
-                                        cmd_set_ir_fields(cmd_match, j_rep, j_port, 0);
-                                    } else if (is_bt_cmd || is_mqtt_cmd || is_ble_cmd || is_plugin_cmd || dev_net) {
+                                        cJSON_AddStringToObject(cmd_match, "raw", "");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "macroSteps");
+                                        cJSON_AddItemToObject(cmd_match, "macroSteps", clean_macro_steps);
+                                        clean_macro_steps = NULL;
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "repeats");
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "port");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "isMacro");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "plugin");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "irKeyCode");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "irWhen");
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "range");
+                                        cmd_set_transport(cmd_match, DEV_TR_MACRO);
+                                        cmd_set_command_class(cmd_match, p);
                                     } else {
-                                        cmd_set_ir_fields(cmd_match, j_rep, j_port, 0);
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "macroSteps");
+                                        if (raw_data[0]) {
+                                            cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");
+                                            cJSON_AddStringToObject(cmd_match, "keyCode", raw_data);
+
+                                            cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "raw");
+                                            cJSON_AddStringToObject(cmd_match, "raw", raw_data);
+                                        }
+                                        if (is_macro) {
+                                            cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "isMacro");
+                                            cJSON_AddBoolToObject(cmd_match, "isMacro", 1);
+                                        }
+                                        cmd_range_copy(cmd_match, p);
+                                        cmd_set_command_class(cmd_match, p);
+                                        cmd_set_transport(cmd_match, cmd_tr);
+                                        cmd_set_plugin(cmd_match, cmd_tr, target_pid);
+                                        if (dev_is_plugin) cmd_ir_alt_copy(cmd_match, p);
+                                        if (dev_net) copy_net_cmd_fields(p, cmd_match);
+                                        if (dev_is_plugin && cmd_has_ir_alt(cmd_match)) {
+                                            /* a plugin command with an infrared alternative keeps its IR fields */
+                                            cmd_set_ir_fields(cmd_match, j_rep, j_port, 0);
+                                        } else if (is_bt_cmd || is_mqtt_cmd || is_ble_cmd || is_plugin_cmd || dev_net) {
+                                            cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "repeats");
+                                            cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "port");
+                                        } else {
+                                            cmd_set_ir_fields(cmd_match, j_rep, j_port, 0);
+                                        }
                                     }
                                 } else {
                                     cJSON *new_cmd = cJSON_CreateObject();
                                     command_id_generate(cmds, saved_cmd_id, sizeof(saved_cmd_id));
                                     cJSON_AddStringToObject(new_cmd, "id", saved_cmd_id);
                                     cJSON_AddStringToObject(new_cmd, "name", name);
-                                    cJSON_AddStringToObject(new_cmd, "keyCode", raw_data);
-                                    cJSON_AddStringToObject(new_cmd, "raw", raw_data);
-                                    if (is_macro) {
-                                        cJSON_AddBoolToObject(new_cmd, "isMacro", 1);
-                                    }
-                                    cmd_range_copy(new_cmd, p);
-                                    if (dev_is_plugin) cmd_ir_alt_copy(new_cmd, p);
-                                    /* a new plugin command without "range" (or infrared alternative):
-                                     * the manifest's (the legacy UI's single preset Add sends none) */
-                                    if (dev_is_plugin && (!cJSON_GetObjectItemCaseSensitive(p, "range") ||
-                                                          !cmd_ir_alt_in_request(p))) {
-                                        cJSON *dd = target_pid[0] ? plugin_mgr_get_device_definition(target_pid) : NULL;
-                                        if (!cJSON_GetObjectItemCaseSensitive(p, "range")) cmd_range_fill_from_manifest(new_cmd, dd);
-                                        if (!cmd_ir_alt_in_request(p)) cmd_ir_alt_fill_from_manifest(new_cmd, dd);
-                                        cJSON_Delete(dd);
-                                    }
-                                    cmd_set_transport(new_cmd, cmd_tr);
-                                    cmd_set_plugin(new_cmd, cmd_tr, target_pid);
-                                    if (dev_net) copy_net_cmd_fields(p, new_cmd);
-                                    if ((dev_is_plugin && cmd_has_ir_alt(new_cmd)) ||
-                                        (!is_bt_cmd && !is_mqtt_cmd && !is_ble_cmd && !is_plugin_cmd && !dev_net)) {
-                                        cmd_set_ir_fields(new_cmd, j_rep, j_port, 1);
+                                    if (is_seq_macro) {
+                                        cJSON_AddStringToObject(new_cmd, "keyCode", "");
+                                        cJSON_AddStringToObject(new_cmd, "raw", "");
+                                        cJSON_AddItemToObject(new_cmd, "macroSteps", clean_macro_steps);
+                                        clean_macro_steps = NULL;
+                                        cmd_set_transport(new_cmd, DEV_TR_MACRO);
+                                        cmd_set_command_class(new_cmd, p);
+                                    } else {
+                                        cJSON_AddStringToObject(new_cmd, "keyCode", raw_data);
+                                        cJSON_AddStringToObject(new_cmd, "raw", raw_data);
+                                        if (is_macro) {
+                                            cJSON_AddBoolToObject(new_cmd, "isMacro", 1);
+                                        }
+                                        cmd_range_copy(new_cmd, p);
+                                        cmd_set_command_class(new_cmd, p);
+                                        if (dev_is_plugin) cmd_ir_alt_copy(new_cmd, p);
+                                        /* a new plugin command without "range" (or infrared alternative):
+                                         * the manifest's (the legacy UI's single preset Add sends none) */
+                                        if (dev_is_plugin && (!cJSON_GetObjectItemCaseSensitive(p, "range") ||
+                                                              !cmd_ir_alt_in_request(p))) {
+                                            cJSON *dd = target_pid[0] ? plugin_mgr_get_device_definition(target_pid) : NULL;
+                                            if (!cJSON_GetObjectItemCaseSensitive(p, "range")) cmd_range_fill_from_manifest(new_cmd, dd);
+                                            if (!cmd_ir_alt_in_request(p)) cmd_ir_alt_fill_from_manifest(new_cmd, dd);
+                                            cJSON_Delete(dd);
+                                        }
+                                        cmd_set_transport(new_cmd, cmd_tr);
+                                        cmd_set_plugin(new_cmd, cmd_tr, target_pid);
+                                        if (dev_net) copy_net_cmd_fields(p, new_cmd);
+                                        if ((dev_is_plugin && cmd_has_ir_alt(new_cmd)) ||
+                                            (!is_bt_cmd && !is_mqtt_cmd && !is_ble_cmd && !is_plugin_cmd && !dev_net)) {
+                                            cmd_set_ir_fields(new_cmd, j_rep, j_port, 1);
+                                        }
                                     }
                                     cJSON_AddItemToArray(cmds, new_cmd);
                                 }
+                                cJSON_Delete(clean_macro_steps);
                                 /* an "ha" command keeps only its pointer (API.md 12.3) */
                                 if (combined_dev && cmd_tr == DEV_TR_HA) ha_command_shape(find_cmd_by_id(cmds, saved_cmd_id), p);
                                 /* a rename onto another command's name in the same (transport, plugin) slot */
@@ -498,6 +584,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         if (success && saved_cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", saved_cmd_id);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (ha_err[0]) cJSON_AddStringToObject(resp, "error", ha_err);
+        else if (macro_err[0]) cJSON_AddStringToObject(resp, "error", macro_err);
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
         else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");
@@ -505,7 +592,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int code = save_failed ? config_store_save_http_code(save_failed)
                  : ambiguous ? 409
                  : not_found ? 404
-                 : (bad_transport || dup_name || ha_err[0]) ? 400 : 200;
+                 : (bad_transport || dup_name || ha_err[0] || macro_err[0]) ? 400 : 200;
         send_cjson_resp(client_fd, code, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -520,6 +607,12 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             if (cJSON_IsObject(rc_in) && !cmd_range_request_ok(rc_in)) {
                 cJSON_Delete(p);
                 send_json_error(client_fd, 400, "range must be [min, max] (integers, min <= max), or null / [] to remove it");
+                close(client_fd);
+                return 1;
+            }
+            if (cJSON_IsObject(rc_in) && !cmd_class_request_ok(rc_in)) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
                 close(client_fd);
                 return 1;
             }
@@ -651,6 +744,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             cmd_set_ir_fields(cmd_match, jrep, jport, 0);
                                         }
                                         cmd_range_copy(cmd_match, cmd_in);
+                                        cmd_set_command_class(cmd_match, cmd_in);
                                         cmd_set_transport(cmd_match, cmd_tr);
                                         cmd_set_plugin(cmd_match, cmd_tr, target_pid);
                                         if (cmd_tr == DEV_TR_HTTP || cmd_tr == DEV_TR_TCP) copy_net_cmd_fields(cmd_in, cmd_match);
@@ -664,6 +758,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cJSON_AddStringToObject(new_cmd, "keyCode", raw_data);
                                         cJSON_AddStringToObject(new_cmd, "raw", raw_data);
                                         cmd_range_copy(new_cmd, cmd_in);
+                                        cmd_set_command_class(new_cmd, cmd_in);
                                         cmd_set_transport(new_cmd, cmd_tr);
                                         cmd_set_plugin(new_cmd, cmd_tr, target_pid);
                                         if (cmd_tr == DEV_TR_HTTP || cmd_tr == DEV_TR_TCP) copy_net_cmd_fields(cmd_in, new_cmd);
@@ -744,7 +839,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             const char *cmd_name = (j_cmd && cJSON_IsString(j_cmd)) ? j_cmd->valuestring : "";
             const char *tr_str = (j_tr && cJSON_IsString(j_tr)) ? j_tr->valuestring : "";
             const char *plug_str = (j_plug && cJSON_IsString(j_plug)) ? j_plug->valuestring : "";
-            int tr_filter = tr_str[0] ? device_transport_bit(tr_str) : 0;
+            int tr_filter = tr_str[0] ? device_command_transport_bit(tr_str) : 0;
 
             if (dev_id[0] && (req_cmd_id[0] || cmd_name[0])) {
                 if (config_store_lock_for_write() != 0) {

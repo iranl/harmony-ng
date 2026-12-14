@@ -1,4 +1,5 @@
 import { getContext, setContext, type Component } from 'svelte';
+import { ROUTER_CONTEXT } from './context';
 import { normalizePath, type RouteParams } from './match';
 import {
   notFoundRoute,
@@ -7,6 +8,7 @@ import {
   routes,
   type AppRoute,
   type Redirect,
+  type RouteLoader,
   type ScreenProps,
 } from './routes';
 
@@ -24,6 +26,8 @@ export interface NavigationEvent {
   readonly kind: NavigationKind;
   /** Window scroll to restore; `null` means leave the scroll position alone (first load). */
   readonly scroll: number | null;
+  /** The screen stays as it is (a tab of it was picked): no focus move, no scroll. */
+  readonly keepFocus?: boolean;
 }
 
 export interface RouterOptions {
@@ -57,11 +61,16 @@ function historyStateBase(): Record<string, unknown> {
 /**
  * A small hash router. The URL is the source of truth (`#/devices/tv-1`), so a deep route
  * survives a reload and the browser's own Back button works. Route components load on demand
- * and are cached once imported.
+ * and are cached once imported, by loader: routes that load one screen share it.
  *
  * The history entry carries an index, which tells the in-app back button whether it can go
  * back to the previous page or must fall back to the route's parent (a deep link opened in a
  * fresh tab has nothing to return to).
+ *
+ * A screen with unsaved changes registers a leave guard ({@link guardUnsavedChanges}). Leaving it
+ * then waits for the user's answer (`leavePending`): `navigate()` and `back()` ask first,
+ * a link or the browser's Back and Forward have the address put back while the user is asked,
+ * and a reload or a closed tab gets the browser's own prompt.
  */
 export class Router {
   path = $state('/');
@@ -71,16 +80,23 @@ export class Router {
   component = $state.raw<RouteComponent | null>(null);
   error = $state.raw<unknown>(null);
   navigation = $state.raw<NavigationEvent>({ id: 0, kind: 'initial', scroll: null });
+  /** The way out the user took while a form had unsaved changes, run on "Discard". */
+  private pendingLeave = $state.raw<(() => void) | null>(null);
 
   private readonly routeTable: readonly AppRoute[];
   private readonly redirectTable: readonly Redirect[];
   private readonly notFound: AppRoute;
-  private readonly cache: Record<string, RouteComponent> = {};
+  private readonly cache = new WeakMap<RouteLoader, RouteComponent>();
   private readonly scrollByIndex: Record<number, number> = {};
   private loadToken = 0;
   private targetPath: string | null = null;
   private currentIndex = 0;
   private started = false;
+  private leaveGuards: (() => boolean)[] = [];
+  /** Set once the user chose to discard, until the next screen opens. */
+  private discarding = false;
+  /** Set while the address of a held change is being put back. */
+  private restoring = false;
 
   constructor(options: RouterOptions = {}) {
     this.routeTable = options.routes ?? routes;
@@ -108,6 +124,7 @@ export class Router {
 
     window.addEventListener('hashchange', this.handleHashChange);
     window.addEventListener('popstate', this.handlePopState);
+    window.addEventListener('beforeunload', this.handleBeforeUnload);
     void this.open(this.currentLocation(), 'initial');
   }
 
@@ -118,17 +135,29 @@ export class Router {
     this.started = false;
     window.removeEventListener('hashchange', this.handleHashChange);
     window.removeEventListener('popstate', this.handlePopState);
+    window.removeEventListener('beforeunload', this.handleBeforeUnload);
   }
 
-  /** Navigates to a path, pushing a history entry unless `replace` is set. */
-  async navigate(to: string, options: { readonly replace?: boolean } = {}): Promise<void> {
+  /**
+   * Navigates to a path, pushing a history entry unless `replace` is set. `keepFocus` leaves the
+   * focus and the scroll where they are, for a screen that shows another tab of itself. While a
+   * form has unsaved changes it asks first and resolves at once; "Discard" navigates then.
+   */
+  async navigate(
+    to: string,
+    options: { readonly replace?: boolean; readonly keepFocus?: boolean } = {},
+  ): Promise<void> {
     const path = normalizePath(to);
+    if (path !== this.path && this.mustAsk()) {
+      this.pendingLeave = () => void this.navigate(to, options);
+      return;
+    }
     const replace = options.replace ?? false;
     if (!replace) {
       this.saveScroll();
     }
     this.pushHistory(path, replace ? this.currentIndex : this.currentIndex + 1, replace);
-    await this.open(path, replace ? 'replace' : 'push');
+    await this.open(path, replace ? 'replace' : 'push', options.keepFocus);
   }
 
   /**
@@ -137,7 +166,8 @@ export class Router {
    */
   back(fallback?: string): void {
     if (this.currentIndex > 0) {
-      window.history.back();
+      if (this.mustAsk()) this.pendingLeave = () => window.history.back();
+      else window.history.back();
       return;
     }
     if (fallback !== undefined) {
@@ -145,17 +175,47 @@ export class Router {
     }
   }
 
+  /**
+   * Makes leaving the current screen ask "Discard changes?" while `dirty()` is true, until the
+   * returned function removes the guard. Screens use {@link guardUnsavedChanges}.
+   */
+  addLeaveGuard(dirty: () => boolean): () => void {
+    this.leaveGuards.push(dirty);
+    return () => {
+      this.leaveGuards = this.leaveGuards.filter((guard) => guard !== dirty);
+    };
+  }
+
+  /** True while the user is asked whether to discard unsaved changes. */
+  get leavePending(): boolean {
+    return this.pendingLeave !== null;
+  }
+
+  /** "Discard": leaves the way the user asked to. */
+  confirmLeave(): void {
+    const leave = this.pendingLeave;
+    this.pendingLeave = null;
+    if (leave === null) return;
+    this.discarding = true;
+    leave();
+  }
+
+  /** "Keep editing": stays on the screen; the address is already back. */
+  cancelLeave(): void {
+    this.pendingLeave = null;
+  }
+
   /** Re-runs the current route without its cached component, for the error retry button. */
   async retry(): Promise<void> {
     if (this.route !== null) {
-      delete this.cache[this.route.name];
+      this.cache.delete(this.route.load);
     }
     this.component = null;
     await this.open(this.path, 'replace');
   }
 
   /** Loads a path. Public so tests and the shell can restore a route without a click. */
-  async open(rawPath: string, kind: NavigationKind = 'push'): Promise<void> {
+  async open(rawPath: string, kind: NavigationKind = 'push', keepFocus = false): Promise<void> {
     const path = normalizePath(rawPath);
     this.targetPath = path;
     const token = (this.loadToken += 1);
@@ -169,6 +229,7 @@ export class Router {
     }
 
     this.path = path;
+    this.discarding = false;
     this.navigation = {
       id: this.navigation.id + 1,
       kind,
@@ -178,6 +239,7 @@ export class Router {
           : kind === 'initial'
             ? null
             : 0,
+      ...(keepFocus && { keepFocus }),
     };
 
     if (resolution.kind === 'not-found') {
@@ -214,7 +276,7 @@ export class Router {
     token: number,
     readyStatus: 'ready' | 'not-found',
   ): Promise<void> {
-    const cached = this.cache[route.name];
+    const cached = this.cache.get(route.load);
     if (cached !== undefined) {
       this.component = cached;
       this.status = readyStatus;
@@ -232,7 +294,7 @@ export class Router {
       // A screen that declares no props ignores `params`, so both kinds render as a screen that
       // takes them.
       const screen = module.default as RouteComponent;
-      this.cache[route.name] = screen;
+      this.cache.set(route.load, screen);
       this.component = screen;
       this.status = readyStatus;
     } catch (error) {
@@ -256,9 +318,30 @@ export class Router {
     this.syncLocation(traversed ? 'pop' : 'push');
   };
 
+  private readonly handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+    if (!this.mustAsk()) return;
+    event.preventDefault();
+    // Chrome and Edge before 119, still in the build targets, prompt only on returnValue.
+    event.returnValue = '';
+  };
+
+  private mustAsk(): boolean {
+    return !this.discarding && this.leaveGuards.some((dirty) => dirty());
+  }
+
   private syncLocation(kind: 'push' | 'pop'): void {
     const path = normalizePath(this.currentLocation());
     const storedIndex = readHistoryIndex();
+
+    if (this.restoring) {
+      // Until the address is back, the events still report the held change (a link click
+      // fires popstate and hashchange).
+      if (path !== this.targetPath) return;
+      this.restoring = false;
+    } else if (path !== this.targetPath && this.mustAsk()) {
+      this.holdLocation(path, storedIndex);
+      return;
+    }
 
     if (path !== this.targetPath) {
       // Remember where the page we are leaving was scrolled, for the next Back.
@@ -277,6 +360,25 @@ export class Router {
       return;
     }
     void this.open(path, kind);
+  }
+
+  /**
+   * The address already changed (a link, the browser's Back or Forward): put it back while the
+   * user is asked, so "Keep editing" leaves the URL and the history as they were. "Discard" then
+   * repeats the move: the same history step, or a new entry for a link.
+   */
+  private holdLocation(path: string, storedIndex: number): void {
+    this.restoring = true;
+    // Same test as handlePopState: an entry with another index was reached through history.
+    if (storedIndex >= 0 && storedIndex !== this.currentIndex) {
+      const delta = storedIndex - this.currentIndex;
+      window.history.go(-delta);
+      this.pendingLeave = () => window.history.go(delta);
+    } else {
+      // A link or a typed address added an entry without an index, after the current one.
+      window.history.back();
+      this.pendingLeave = () => void this.navigate(path);
+    }
   }
 
   private saveScroll(): void {
@@ -310,8 +412,6 @@ export function createRouter(options: RouterOptions = {}): Router {
   return new Router(options);
 }
 
-const ROUTER_CONTEXT = Symbol('router');
-
 /** Makes the router available to the screens below the calling component (the app shell). */
 export function setRouterContext(router: Router): void {
   setContext(ROUTER_CONTEXT, router);
@@ -325,4 +425,13 @@ export function getRouter(): Router {
   const router = getContext<Router | undefined>(ROUTER_CONTEXT);
   if (router === undefined) throw new Error('getRouter() needs the app shell above it.');
   return router;
+}
+
+/**
+ * Makes leaving the calling screen ask "Discard changes?" while `dirty()` is true. Call it while
+ * the screen initialises; the guard goes away with the screen.
+ */
+export function guardUnsavedChanges(dirty: () => boolean): void {
+  const router = getRouter();
+  $effect(() => router.addLeaveGuard(dirty));
 }

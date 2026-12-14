@@ -17,7 +17,8 @@
 ### 1.1 Health Check
 #### `GET /health` or `GET /`
 Returns service status. `/health` needs no credentials. `GET /` gives this answer only on a Hub
-without a web UI: when one is installed, `/` is its `index.html`.
+without a web UI: when one is installed, `/` is its `index.html`. The new app (`app/ui`) is
+served at `/app/` (`/app` is redirected there).
 - **Response `200 OK`**:
   ```json
   {
@@ -42,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -116,7 +117,11 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
-    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
+    `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
+    `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
+    and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -248,6 +253,11 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
   ```
   - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
     (set up, but the stick was not there at boot: rescue mode).
+  - `package`: the USB storage drivers, `installed` (the `usb-storage` kernel module package, see
+    `GET /api/kernel-packages`), `missing` (`scan` and `setup` install it first) or `builtin`
+    (the root file system has them). An older Hub does not report it. `update_required` (only
+    when `true`): the last action could not install it because the update source holds a newer
+    system: a software update installs it.
   - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
     mode only (`scan`).
   - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
@@ -266,6 +276,55 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
 - **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "setup"}`; follow
   `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
   or without `confirm: true`. **`409`**: an action is running.
+
+#### `GET /api/kernel-packages`
+Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
+root file system leaves out, which the Hub downloads from its update source when they are needed,
+checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
+cache on a USB stick) and `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware). A package fits
+only the system build it came from: the update source or an official branch must hold the release
+the Hub runs (else update first), and an update replaces the installed packages with its own.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "build": "5d939b7ffad8d448",
+   "packages": [{"name": "usb-storage", "installed": true, "needed": false, "used": false},
+                {"name": "usb-wifi", "installed": false, "needed": true, "used": true,
+                 "reason": "adapter", "driver": "rtw88_8822bu"}],
+   "busy": false, "message": ""}
+  ```
+  - `build`: the system's kernel build; empty (and no `packages`) on a system whose root file
+    system has every driver.
+  - `needed`: the Hub uses the package and it is missing; `reason` `usb-data` (the data are on a
+    USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
+    was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
+    installed and the Hub restarted).
+  - `used`: the Hub cannot do without it (the data are on a stick, the adapter switch is on): an
+    update always brings it, and `remove` is refused.
+  - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
+    adapter; a restart takes the adapter.
+  - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
+    output line) describe the last one. `update_required` (only when `true`): the install found only a
+    newer system on the update source; the next software update (`POST /api/update-apply`)
+    installs the package with that system.
+  - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
+    (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
+    adapter without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`. An update
+    brings every package that is `used`, or does not update the system; the other installed ones
+    when there is room.
+
+#### `POST /api/kernel-packages`
+- **Body**: `{"action": "install" | "remove", "name": "usb-wifi"}` (`name`: one of `packages`).
+  - `install` downloads the package of the running system from the update source or the official
+    branch that holds its release
+    (`update.sh kpkg-install`), checks it against the signed release manifest and unpacks it to
+    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; only a newer release
+    on the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
+    drivers work at once.
+  - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
+    adapter switch is on, and for a package whose driver is loaded.
+- **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "install", "name": "usb-wifi"}`;
+  follow `busy` in `GET /api/kernel-packages`. **`400`**: unknown action, or a name that is not a
+  package of this system. **`409`**: an install or remove is running.
 
 ### 1.6 Background Services
 #### `GET /api/services`
@@ -452,6 +511,7 @@ Updates global hub settings.
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
+  *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
 - **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept).
 - **Response `500`**: the settings could not be stored (flash full).
 
@@ -494,6 +554,10 @@ Executes system maintenance operations.
   ```json
   {"action": "reboot"}
   ```
+  The `200` says that the restart was asked for. `safe_reboot.sh` does not restart a Hub on an
+  installed update whose new system lacks a driver package the Hub needs (its data on a USB stick, a
+  USB Wi-Fi adapter in use) and that cannot be fetched now: the old system runs on, and the reason is
+  the update's error (`update_state` `failed` with `update_error` in `GET /api/update-status`). The next restart tries again.
 - **Factory Reset** (runs `factory_reset.sh` on the Hub, the same script `tools/factory_reset.py` uses): on stock-kernel Hubs, reverts to the stock Logitech firmware (stock `rcS.local` and `/etc/network/interfaces` back) and deletes `/data/harmony` (devices, activities, button maps, accounts and tokens, MQTT settings, Bluetooth keys), the Wi-Fi configuration and SSH access, then reboots. The stock firmware's own data stays. On Linux 6.18 Hubs, this action is blocked (`409`; use `tools/rollback_kernel6.py` over SSH). Save a backup first:
   ```json
   {"action": "factory_reset", "confirm": "RESET"}
@@ -1269,7 +1333,17 @@ Adds or updates a single command for a device.
     multiple same-named commands, specify `commandId` or `transport` (and `plugin` if two
     plugins share the name), else `409 Conflict` is returned.
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
-    Combined device.
+    Combined device, or `"macro"` for a device command sequence (`macroSteps`).
+  - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
+    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden), `"repeatable"` (repeat while held),
+    or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
+    removes any explicit override.
+  - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
+    referencing commands of the same device (including across any transport on a Combined device)
+    or delays:
+    - Command step: `{"type": "command", "command": "...", "commandId": "...", "transport": "...", "plugin": "...", "hold": 1500}` (`hold` optional, `0..10000` ms).
+    - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
+    - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`.
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
@@ -1873,6 +1947,14 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   the range the device's command of that name had, `null` or `[]` removes it (a removed range
   stays removed), and a command the device did not have gets the one of the plugin manifest's
   `default_commands` or `optional_commands` entry of the same name.
+  *Note on `wait` (plugin commands, capability `plugin_reply` 1.2):* `"wait": true` (or a positive
+  millisecond count, capped at `2000`) makes `POST /api/ir-send` wait up to 2 s for the plugin's
+  reply datagram on `HARMONY_HUB_SOCKET`, returning a `"reply"` object:
+  - `200` with `"ok": true`, `"reply": {"id": "<req_id>", "ok": true}` (and optional `"reason"`);
+  - `503` with `"ok": false`, `"error": "<reason>"`, `"reply": {"id": "<req_id>", "ok": false, "reason": "..."}` when the plugin refused the command;
+  - `202` with `"ok": true`, `"reply": {"id": "<req_id>", "pending": true}` when no reply arrived within the wait window (the command was already sent).
+  A `"live": true` press ignores `"wait"` and returns immediately with no `"reply"` object.
+
 - **Lists, repeats, delays and holds are not taken by this route.** `num_repeats`, `delay_secs`
   and `hold_secs` are ignored here. They work with the `send_command` action of the WebSocket
   (10.3) and MQTT (8.1), which takes this form:
@@ -1956,6 +2038,36 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   (`interKeyDelay`, `interDeviceDelay`), and for an HTTP or TCP device it is dropped when it
   waited too long in the send queue, and may take the place of a live key over 1 s old when the
   queue is full (3.9). Leave it out for automations: their commands wait their turn and go out.
+- **`wait`** (optional, default `false`; for a Bluetooth command a Hub that has it announces
+  the capability `bt_ack`, 1.2; for a plugin command see the note on `wait` above): `true` (or a
+  positive millisecond count, capped at `2000`) makes the request wait up to 2 s (or that count)
+  for `hub_btstack`'s reply (6.9) and gives it in a `bt` object:
+  - `200` `"bt": {"result": "acked", "host": "<addr>"}`: the key went out to that host (for a
+    tap, its press: 6.9);
+  - `503` `"ok": false`, `"bt": {"result": "nacked", "reason": "no_link"}`, `"error": "Bluetooth
+    command not sent: host not connected"`: it did not go out (the reasons of 6.9);
+  - `202` `"bt": {"result": "pending"}`: no reply in time (a key kept until the host's link
+    opens is answered later), or `"result": "unknown"`: `hub_btstack` stopped while it waited;
+  - `200` `"bt": {"result": "untracked"}`: no reply comes, so the request did not wait: the
+    running `hub_btstack` is an older one, the command wrote no key line (a
+    `hold`, which sends nothing for Bluetooth; `Connect` and `Disconnect`, which go to
+    `hub_btstack`'s command socket; a device with no host paired), or the press was dropped as a
+    duplicate (below).
+
+  With no `hub_btstack` running at all the key pipe has no reader and the answer is `500` "IR
+  transmit failed", as without `wait`.
+
+  The usual first key to a sleeping host answers `202` `pending` after the full 2 s: the key is
+  kept until the host's link opens and goes out 1.5 s after that (6.9), and its reply comes
+  later. A second key sent while the first is kept answers `503` `no_link` at once (only one key
+  is kept per host), although the first one still goes out. A missing reply means "unknown",
+  never "not sent". A waiting request holds one of the Hub's 8 request workers for up to 2 s.
+
+  A command of another kind (infrared, HTTP, a macro, whose steps go out later, ...) and a
+  `"live": true` press ignore `wait` and get no `bt` object; a plugin command gets the `reply`
+  object of the note above instead. Without `wait` the answer is the same as before: `200` once the line is on
+  the key pipe. `POST /api/ir-send` runs on a request thread, so a waiting request holds that
+  thread up to 2 s, and nothing else.
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
@@ -2388,6 +2500,105 @@ Sends one mouse report to a Bluetooth host. Open to the `user` role (11.5).
   command (not running).
 - **Error `400`**: `target` is not a Bluetooth address, or `button` is not a plain name.
 
+### 6.9 Bluetooth replies and link events (roadmap 3.3)
+
+`hub_daemon` hands each Bluetooth command to `hub_btstack` on the key pipe (`/tmp/bthid_input`):
+a `TARGET <addr>` line, then the command line (`KBD_DOWN 51`, `CONSUMER 223`, `RELEASE`, ...).
+`hub_btstack` now says whether the command really went out, and tells `hub_daemon` when a host's
+link opens or closes. This is an internal protocol between the two programs; clients see it only
+through `"wait"` (5.1), the log and the device state (13.2). A Hub with all of this announces
+the capability `bt_ack` (1.2); a client that sends `"wait"` checks it first, since an older Hub
+ignores the field and answers as without it.
+
+**Request ids.** `hub_daemon` adds `req=<id>` to the `TARGET` line (`TARGET <addr> req=17`), an
+integer from 1 that wraps. It does so only after it got a `HELLO` from the running `hub_btstack`
+(below): an older `hub_btstack` sends none, so it gets the lines it always got. A line without
+`req=` is handled exactly as before and gets no reply.
+
+**Replies.** `hub_btstack` answers on `hub_daemon`'s datagram socket `/tmp/hub_daemon_bt.sock`,
+one line per datagram:
+
+| Line | Meaning |
+|---|---|
+| `ACK <id> <addr>` | the command's reports went to the Bluetooth controller on the open HID channel of host `<addr>` (for a tap and a text, see below). A command that sends no report but did its job (`connect_host`, a text queued behind earlier text) is `ACK <id> -`. |
+| `NACK <id> <reason>` | it did not go out (reasons below) |
+
+`ACK` is sent when the stack takes the command's last report, not when the line is read: a report
+the stack refuses for a moment (its buffers are full) waits in the host's report queue and the
+reply waits with it. Two commands send more later, from a timer, and the reply does not wait for
+that: a tap (`KBD`, `CONSUMER`, `KEY`) is answered when its press went out (its release follows
+40 ms later; when that release is lost the link has closed, and the host then releases the key
+itself), and a `TEXT` when its first character went out. A text with no character that has a key
+types nothing and is answered `NACK not_sent`.
+
+A key that waits for a host's link to open (the wake key, sent 1.5 s after the link opens, never
+once it is 10 s old) is answered when it goes out, or `NACK` when it is dropped: `no_link` when a
+key for another host takes its place, or it goes stale, or the reconnect stops; `link_closed` when
+the link closes again in its 1.5 s. Every request gets an answer: `hub_btstack` checks its
+requests ten times a second, and answers one still waiting after 5 s `timeout`, and a kept key
+`no_link` 12.5 s after its command, once it can no longer go out (10 s old, plus its 1.5 s, plus
+1 s of margin).
+
+| Reason | When |
+|---|---|
+| `no_host` | the `TARGET` address cannot be used (not an address, no host) |
+| `no_link` | the host's link is down and the key was not kept for it, or a kept key was dropped (stale, replaced by a newer one, or the reconnect stopped) |
+| `link_closed` | the link closed while the report waited in the queue, or before a kept key went out |
+| `queue_full` | the host's report queue (16 reports) was full and the report was dropped for a newer one |
+| `refused` | the stack refused a report that could not be queued |
+| `not_sent` | the command produced nothing to send (an unknown key name; a text with no character its host takes, such as no character with a key, or only letters for a host without the keyboard page; a `TARGET` line with no command after it) |
+| `timeout` | reports still waiting 5 s after the command; they may still go out later |
+| `too_many` | 32 requests were waiting for their reports and a new one came: the one waiting longest is given up (its reports may still go out) |
+
+**Link events.** On the same socket `hub_btstack` sends the link of each host when it changes:
+
+- `LINK_UP <addr> <ms> <seq>`: the host's HID link opened at `<ms>`;
+- `LINK_DOWN <addr> <end> <ms> <seq>`: it is down; `<end>` is how it ended, as `link_end` of the
+  status file (13.2): `host`, `hub`, `timeout`, `failed`, or `none` before any event;
+- `LINK_GONE <addr> <seq>`: the host left `hub_btstack`'s host table (forgotten, 6.5a);
+- `HELLO <pid> <proto> <seq> <n> [<addr> <up|down> <end> <ms>]...`: `hub_btstack` started (with
+  no hosts), or answers `link_sync`: its process id, the protocol version (1), the sequence
+  number, and every host's link.
+
+`<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
+the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
+datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
+`hub_btstack`'s command socket (`/tmp/hub_btstack.sock`). It sends `link_sync` at most once a
+second (a gap seen sooner is asked for when the second is over), when it starts (a `hub_daemon`
+restarted beside a running `hub_btstack` gets the links at once), every 5 s while no `HELLO`
+came (one sent before `hub_daemon` listened), and every 30 s anyway (a lost last event shows no
+gap). An older `hub_btstack` ignores the word. A `HELLO` with another process id ends every
+request of the old process (no answer comes for them), and `hub_daemon` checks once a second that
+the process of the last `HELLO` still runs: when it is gone, its links are unknown and no ids are
+added until the next `HELLO` (`init.sh` restarts `hub_btstack` within seconds). Request ids start
+from a different number in every `hub_daemon` run, and `hub_btstack` drops a request whose id
+comes again, so a reply meant for the `hub_daemon` before never answers a new request.
+
+Neither program waits for the other: `hub_btstack` sends without blocking and drops a datagram
+that the socket cannot take at once (no `hub_daemon`, or an older one with no socket: keys go out
+as before), and `hub_daemon` never waits for a reply on a key path. A full socket (a burst while
+`hub_daemon`'s reader has not run) is logged by `hub_btstack` as `Replies to hub_daemon lost: its
+socket is full (N since the last such line)`, at most every 10 s; `init.sh` raises
+`net.unix.max_dgram_qlen` from 10 to 64 before the daemons start, so the socket holds about 43
+short lines instead of 11. A lost link event is repaired by the sequence number (`link_sync`). A
+lost `ACK` or `NACK` is not: the request stays pending, so a missing reply means "unknown", never
+"not sent" (`"wait"` answers `202`; a caller that retries must allow for a key that did go out).
+
+**What uses the replies today:**
+
+- the log: a `press` or `tap` answered `NACK` is logged as `[!] Bluetooth key '<command>'
+  (<device>) not sent: <text> (<reason>)`, at most one line every 5 s; the next line after that
+  counts the keys not logged (`(and 3 more Bluetooth keys not sent since the last such line)`). A
+  `NACK` of a `release` is not logged (when the link closed, the host released the key itself);
+- `POST /api/ir-send` with `"wait": true` (5.1);
+- the device state `bt_link` (13.2) follows the link events instead of the status file.
+
+Keys from a remote (RF, the key channel, the BLE remote), the WebSocket and MQTT `send_command`,
+activity steps and `"live": true` presses never wait for a reply: they run on paths that must not
+stop, and the reply only reaches the log. The step that closes a Bluetooth host's link after its
+power-off step stays in `hub_daemon`'s orchestrator, and the wake key keeps its 1.5 s: both
+unchanged.
+
 ---
 
 ## 7. RF Subsystem & Physical Remotes (`/api/rf/*`, touchscreen remotes, Companion, Smart Control)
@@ -2438,7 +2649,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     "sync_pending_diff": "Hub configuration changed. Push settings to sync.",
     "hub_config_version": 34,
     "ota": { "in_progress": false, "slot": 0, "status": 0, "sent_bytes": 0, "total_bytes": 0,
-             "sent_chunks": 0, "total_chunks": 0, "error": "" },
+             "sent_chunks": 0, "total_chunks": 0, "error": "", "image": "" },
     "slots": [
       {
         "slot": 1,
@@ -2650,13 +2861,16 @@ every setting each time.
     `btnBacklight` 2 (0 to 2), `nightStart` 22 and `nightEnd` 7 (hours, 0 to 23), `navToggleKey`
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
-    `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
+    `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
-  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
-    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
-    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
-    back with its settings backup, and the Hub keeps them here.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
+    `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
+    frame ACK + 1 retry for remotes reporting `RF_CAP_KEY_ACK`), `longPressMs` (`long_press_ms`,
+    default `500` ms, `200..2000`), and `doublePressMs` (`double_press_ms`, default `280` ms,
+    `150..800`): `normal`, true, false, `500`, `280` when left out. Only a remote whose software
+    reports `RF_CAP_ACT_UI_OPTS` / `RF_CAP_KEY_ACK` uses the corresponding over-the-air flags;
+    the remote sends its own settings back with its backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2705,7 +2919,8 @@ Returns remote firmware chunk update progress.
     "total_bytes": 0,
     "sent_chunks": 0,
     "total_chunks": 0,
-    "error": ""
+    "error": "",
+    "image": ""
   }
   ```
 
@@ -2714,6 +2929,7 @@ Starts background remote firmware update (touchscreen remotes only).
 - **Storage & Download Policy**:
   The Hub does not store remote OTA images on flash storage. If `/tmp/remote_ui.ota.gz` is not already present in RAM, the Hub downloads `manifest.json`, `manifest.json.sig` and the remote OTA image on-demand from the update repository into `/tmp`, and sends the image only when the manifest carries a valid release signature and the image matches its SHA-256 (see `POST /api/update-apply`). An image staged by hand without a manifest is sent as is.
   Developers or offline hubs can stage a local image using `python build/deploy_hub.py <IP> --stage-remote-ota`, which uploads the local binary to `/tmp/remote_ui.ota.gz` in RAM without internet access or flash writes.
+  **Two images**: a release has `bin/arm/remote_ui.ota.gz` (static) and, for `v4-time64`, `bin/arm/remote_ui-shared.ota.gz` (linked to the shared C library of the remote's Linux 6.18 root file system, about 90 KB smaller). A remote whose root file system reports the C library the Hub's release was built with (`VERSION_REPORT` `payload[6]`, docs/HARMONY_RF_PROTOCOL.md) gets the shared one, kept in `/tmp/remote_ui-shared.ota.gz` with its own channel record (`/tmp/remote_ui-shared.ota.channel`). An image in `/tmp` is sent before anything is downloaded: the staged shared one (to such a remote), then the staged static one, then the download of the shared one (only when the release's manifest lists it), then of the static one. `--stage-remote-ota` stages both when both are built (about 1.5 MB of RAM with themes), and removes a staged shared image when only the static one is. It also leaves out (and removes) the shared one, with a warning, when that image and the Hub binaries of the checkout were not built with the same C library version, or when either version is unknown. `ota.image` of `GET /api/rf/status` and `GET /api/rf/ota-status` names the image being sent: `static`, `shared` (empty before one is chosen). When a remote answers that it could not install the shared one, the next update sends it the static one (until an update has ended, or `hub_rf` restarts).
   *Note*: Authentication tokens are not forwarded during background OTA fetches; private repositories requiring tokens should stage the remote firmware image using `--stage-remote-ota`.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 - **Responses**:
@@ -2769,8 +2985,13 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
   width; favourites are always a third),
   `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
-  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
-  setting covers only taps on its activity list: a key asks only with its own `confirm`.
+  press within 4 s); a key, gesture, screen button or favourite binding may also carry
+  `longPress` (second action triggered at `longPressMs`, default `500` ms), `doublePress` (third
+  action triggered when pressed twice within `doublePressMs`, default `280` ms), and per-key
+  `longPressMs` / `doublePressMs` overrides. Keys without `longPress` or `doublePress` dispatch with
+  zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
+  remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
+  own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
@@ -2974,6 +3195,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
+| `<base>/device_command` | no | 1 | proposed, not published yet: `device_command` (section 14), one per command the Hub sends to a device |
 | `<base>/cmd` | in | 1 | command request (below) |
 | `<base>/cmd/response` | no | 1 | command reply (below) |
 | `<base>/ir/raw` | in | 1 | the body of `POST /api/ir-raw` (5.4), optional `id` for a reply |
@@ -3762,7 +3984,8 @@ keymap knows it; `deviceId` and `command` are the device command the key was map
 current activity, absent when the key was not mapped to a device command. Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
-(8.1). `slot` is present only for a key of an RF remote.
+(8.1). `slot` is present only for a key of an RF remote. The device command a key results in
+will also give a `device_command` event (10.13g, proposed).
 ```json
 {
   "type": "button",
@@ -3848,6 +4071,10 @@ carries every entry as `device_state`.
              {"device": "7", "removed": true}]}
 ```
 
+#### 10.13g Device Command (proposed)
+Not sent yet. One event per command the Hub sends to a device, whatever started it, with its
+origin and result: section 14.
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3875,7 +4102,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -3954,6 +4181,9 @@ admin (8.1), and port 8088 (1.12) is never authenticated.
   and its Users page can open the last list of the session again; the new web UI (whose only way to
   turn authentication on is a restore) keeps it for the browser session, shows the names with a
   hint to log in on the Users page while nobody is logged in, and the full list once an admin is.
+  The new app (`app/ui`) signs in again with the admin password typed with the switch and shows
+  the list on Users and access once an admin is signed in, where a banner opens it again while the
+  app runs.
   Nothing is stored on the Hub, kept or blocked: accounts and tokens that are not deleted keep
   working as before.
 
@@ -4577,8 +4807,9 @@ the bridge's connection only. It is not a bus event: it has no `seq`, and no oth
   `options`. Absent for `button` and `switch` (the integration toggles a switch).
 - `origin`: `remote` (an RF remote's key or screen button, with `slot`), `bt_remote` (the
   Bluetooth remote), `activity` (a step), `repair` (Help, 4.11), `api` (REST and WebSocket: the
-  web UIs, test sequences 4.8, other clients), `mqtt`. It follows the sender, not the route: a
-  remote key that `hub_rf` sends over REST is `remote`.
+  web UIs, test sequences 4.8, other clients), `mqtt`, `legacy` (the Logitech protocol on port
+  8088, 1.12). It follows the sender, not the route: a remote key that `hub_rf` sends over REST
+  is `remote`. The `device_command` event (14.2) uses the same values.
 
 The integration answers each one, once, on the same connection:
 
@@ -4651,8 +4882,8 @@ on the main loop blocks at all:
   release. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to
   any other command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
-  `hub_daemon` (one line: device, command, origin, the integration's error) and, until the
-  command event of design section 9 exists (roadmap 3.7), shows nowhere else.
+  `hub_daemon` (one line: device, command, origin, the integration's error) and, once the
+  `device_command` event exists (section 14, roadmap 3.7), shows in its `result`.
 - **Activity steps** are sent and the sequence goes on, as for any other device. A step for a
   `HomeAssistant` device while no bridge is connected is not sent: its `activity_progress` frame
   carries `"error": 503` and counts in `failedSteps` (10.9), and a dry run marks it
@@ -4731,8 +4962,8 @@ and the key map format (the fixed `value` of a step or binding).
 **Status: implemented.** Two capabilities (`GET /api/status`, the snapshot's
 `hub.capabilities`) say how much of it a Hub has: `device_state` when the state can be read
 (13.5) and the measured sources work (13.2, 13.3), `device_state_reports` when reports of the
-`ha` source are accepted as well (13.4). One part still waits: reports of the `plugin` source wait
-for the plugin protocol's state datagram (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
+`ha` source are accepted as well (13.4), and `plugin_state` when plugins report over
+`HARMONY_HUB_SOCKET` (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
 holds the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
@@ -4796,7 +5027,12 @@ next activity opens its link: `bt_link` tells which devices came on, not which w
 For `bt_link`, `age` (13.5) counts from the last link event, so a host that has been on for hours
 shows a large `age`: here it is not a measure of freshness. The link itself is live.
 
-The link events come from `hub_btstack`'s status file: each host carries `link_end` (how its
+The link events come from `hub_btstack` itself (6.9): once it sent a `HELLO`, `hub_daemon` follows
+its `LINK_UP`, `LINK_DOWN` and `LINK_GONE` events and no longer reads the status file for the
+state, so a change counts at once and not at the next read. Its process gone (checked once a
+second) makes every `bt_link` device `unknown` until the next `HELLO`. With an older `hub_btstack`
+(no `HELLO`) the state comes from its status file, as follows; the rules are the same either way,
+and the file is still written for the other readers. In the status file each host carries `link_end` (how its
 link last ended: `host`, `hub`, `timeout`, `failed`, or null while it is up or before any event)
 and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). `timeout` is a page or
 connection timeout (nobody answered); any other failed attempt is `failed` and changes nothing,
@@ -4901,8 +5137,7 @@ Ways in, all with the same object:
 - MQTT `<base>/device_state/report` (the broker is trusted as admin, 8.1; no reply). A report
   that comes with the retain flag is ignored, here and as the `device_state` action on `<base>/cmd`: the broker replays it at every subscribe, and after a
   Hub restart it would show an old state as fresh (rules 3 and 5);
-- for `plugin`, the plugin's state datagram once the plugin protocol has one (roadmap 1.5); until
-  then a `plugin` source stays `unknown`.
+- for `plugin`, the plugin's state datagram sent to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`, roadmap 1.5).
 
 A report must fit the way it travels: a WebSocket frame of at most 4095 bytes (a longer one
 closes the connection, section 10), or 65535 bytes on a connection that upgraded with an admin
@@ -4920,7 +5155,8 @@ a stored instance any admin client may report as `ha`.
 
 A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
 `ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
-plugin protocol"`). `ha` is reserved: no plugin can have it as its id.
+plugin protocol"`). `ha` is reserved: no plugin can have it as its id (nor `hub`, the name of the
+Hub's own socket).
 
 `"states": []` is a valid report: every device that reporter reported before goes to `unknown`,
 and the report counts for `seq` and the 90 s rule like any other.
@@ -5054,3 +5290,281 @@ source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import),
 10.7e (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket
 bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id
 `ha`). The plugin state datagram will change `docs/PLUGINS.md` again once it exists.
+
+## 14. Device commands (proposed, roadmap 3.7)
+
+**Status: proposed, not implemented.** No Hub sends the `device_command` event yet. Once one
+does, it announces the capability `device_command` (`GET /api/status`, the snapshot's
+`hub.capabilities`). `docs/ACTIVITY_FSM_DESIGN.md` section 9 holds the reasons; this section is
+the reference for the format and the rules.
+
+What it does: every command the Hub sends to one of its devices gives one event on the bus
+(WebSocket and MQTT), whatever started it: a key or screen button of a remote, a step of an
+activity, Help, a web UI, a REST, WebSocket or MQTT client, the Logitech protocol. The event
+names the device, the command, the transport it went over, where it came from (`origin`) and
+what came of it (`result`). It says what the Hub did, not what the device did: a device that
+ignored an infrared code still gives `sent`. The `button` event (10.13) stays as it is.
+
+The Home Assistant integration turns the event into an event of its own (roadmap 4.2), so any
+key, screen button or activity step can start an automation, also when the command was skipped
+or failed.
+
+### 14.1 The event
+
+```json
+{"type": "device_command", "seq": 120, "ts": 1764770100,
+ "device": "3", "deviceName": "TV", "command": "VolumeUp", "commandId": "c_1a2b3c4d",
+ "transport": "ir", "action": "press",
+ "origin": "remote", "slot": 1, "button": "VolumeUp",
+ "result": "sent"}
+```
+
+| Field | Values |
+|---|---|
+| `type`, `seq`, `ts` | as every pushed message (section 10): `seq` from the bus, `ts` in Unix seconds when the event was queued |
+| `device` | the Hub device id, also when the sender named the device by its name |
+| `deviceName` | the device's name, up to 63 bytes |
+| `command` | the name of the saved command that was sent (not the name the sender gave, which may differ in case), up to 63 bytes. A plugin or MQTT-type device also sends a name it has not saved (its plugin or its topic takes any name): then the name given, cut to 63 bytes |
+| `commandId` | the saved command's `id` (3.10); absent when it has none or when the command is not a saved one |
+| `transport` | `ir`, `bt`, `http`, `tcp`, `mqtt`, `plugin`, `ha` (the names of 3.10, for every device, not only Combined ones), or `ble` for a Bluetooth broadcast command (`BLEADV:`). A plugin command sent as its infrared alternative (3.2, `irWhen`) is `ir`; `Connect` and `Disconnect` are `bt` |
+| `plugin` | the plugin id, with `transport` `plugin` only |
+| `action` | `tap`, `press` or `release`, as the sender asked (5.1, 10.3). Never `hold` (14.4) |
+| `value` | the value sent: an integer for a plugin command with a range (5.1), a number from 0 to 1 or an option for a `HomeAssistant` command (12.4); absent when none was sent |
+| `origin` | where the command came from (14.2), with the fields of that origin |
+| `result` | `sent`, `acked`, `verified`, `skipped` or `failed` (14.3) |
+| `reason` | a text for people, up to 127 bytes: why it was skipped or failed, or what is known beyond the result; absent when there is nothing to add |
+| `heldMs` | on a `release` only: milliseconds from the arrival of the press of that device and command to the arrival of the release, when the Hub had the press; absent otherwise |
+
+Every cut (names to 63 bytes, `reason` to 127, `requestId` to 64) is made on a UTF-8 character
+boundary: a character that does not fit whole is left out, never split. A cut inside a
+character would make the event invalid UTF-8, and a browser closes a WebSocket that gets a text
+frame that is not valid UTF-8 (13.4): one device with a long name with accents would then
+disconnect the web UIs at every key.
+
+The event names a command by its name, never by the code itself (an infrared code, an HTTP URL
+or body, a TCP payload, a Bluetooth address, a plugin's settings), nor the account or token that
+sent it: every client receives every event (14.6).
+
+### 14.2 Origins
+
+`origin` follows the sender, not the route: a remote key that `hub_rf` sends over REST, when its
+key channel is down, is `remote`. The values are those of `ha_command` (12.4), so a client reads
+both with one list.
+
+| `origin` | Sender | Fields with it |
+|---|---|---|
+| `remote` | a key, screen button or device page of an RF remote (section 7) | `slot` (1 to 6); `button`: the key name as the remote's key map knows it (10.13), or the screen button's command |
+| `bt_remote` | the Bluetooth remote (6.6) | `button` |
+| `activity` | a step of an activity switch or power off, its tail (10.9), the power off of the sleep timer (4.4a) | `activity`: where the transition goes, as in `activity_progress` (10.9; `"-1"` for a power off); `step`: the step number of the step's `activity_progress` frame, absent for a step sent after the activity is running (the steps after its Switched marker), which has no frame |
+| `repair` | Help (4.11): the re-sent commands and the toggle sent for a "No" answer; later the single repairs of design section 10 (roadmap 3.8) | `activity`: the running activity; `step` for a re-sent step, as for `activity` |
+| `api` | REST and WebSocket clients: both web UIs, test sequences and Test Live (4.8), the integration, scripts | `requestId`: the `id` of a WebSocket request that had one (a text, cut to 64 bytes), as its `ack` carries it. Never its `msgId` (below) |
+| `mqtt` | the command channel `<base>/cmd` and the inbound topics of 8.1 | `requestId`: the `id` of a `<base>/cmd` request that had one |
+| `legacy` | the Logitech protocol on port 8088 (1.12): `holdAction`, the channel digits | none |
+
+- The Hub's own programs (`hub_rf`, `hub_btstack`) that fall back to `POST /api/ir-send` send
+  `origin` (`remote` or `bt_remote`), `slot` and `button` in the body. The route takes these
+  three fields only from a caller on the Hub itself (`127.0.0.1`, `::1`); from any other client
+  they are ignored and the origin is `api`.
+- A command queued behind others (a list, repeats or a hold of `send_command`, 10.3 and 8.1)
+  keeps the origin and `requestId` of its request: every command of the job carries them.
+- `requestId` lets a client tell its own commands from others': every client gets every event.
+  Only a text `id` is carried, and the client that sends it makes it unique among all clients,
+  for example with a random prefix chosen at its start, and keeps it to at most 64 bytes: the
+  reply on `<base>/cmd/response` (8.1) echoes a longer `id` whole, while the event cuts it to 64
+  bytes (14.1), so the client would not recognise its own command. A `msgId` is a small counter
+  of each connection (both web UIs start it at 1), so two clients send the same numbers: it
+  stays in the `ack` and is never in the event.
+- The check of the caller's address keeps LAN clients from posing as a remote. A program that
+  runs on the Hub itself, such as a plugin, also calls from `127.0.0.1` and could send those
+  fields: plugins are installed by an admin and are trusted as the Hub's own programs.
+- The keys of the Bluetooth remote that `hub_btstack` sends to a Bluetooth host itself (6.6),
+  without `hub_daemon`, give the event too, with `origin` `bt_remote`: `hub_btstack` tells
+  `hub_daemon` what it sent and with which result (`acked` or `skipped`, by the rules of the
+  `bt` row of 14.3).
+
+Examples (`seq` and `ts` left out):
+
+```json
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "PowerOn", "commandId": "c_5e6f7a8b",
+ "transport": "ir", "action": "tap", "origin": "activity", "activity": "123456", "step": 1, "result": "sent"}
+{"type": "device_command", "device": "5", "deviceName": "Media Player", "command": "Home", "commandId": "c_0f1e2d3c",
+ "transport": "bt", "action": "tap", "origin": "bt_remote", "button": "Home", "result": "skipped",
+ "reason": "no Bluetooth host paired"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "InputHdmi2", "commandId": "c_9a8b7c6d",
+ "transport": "ir", "action": "tap", "origin": "repair", "activity": "123456", "result": "sent"}
+{"type": "device_command", "device": "7", "deviceName": "Receiver", "command": "Mute", "commandId": "c_44aa55bb",
+ "transport": "http", "action": "tap", "origin": "api", "requestId": "ui-7f3a-12", "result": "acked"}
+{"type": "device_command", "device": "21", "deviceName": "Living Room Lights", "command": "Brightness",
+ "commandId": "c_77cc88dd", "transport": "ha", "action": "tap", "value": 0.6, "origin": "mqtt",
+ "requestId": "c7d1", "result": "failed", "reason": "Entity light.living is unavailable"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "2", "commandId": "c_31b2c3d4",
+ "transport": "ir", "action": "tap", "origin": "legacy", "result": "sent"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "VolumeUp", "commandId": "c_1a2b3c4d",
+ "transport": "ir", "action": "release", "origin": "remote", "slot": 1, "button": "VolumeUp",
+ "result": "sent", "heldMs": 1840}
+```
+
+### 14.3 Results
+
+There is one event per command, sent when the command's result is known. The result never
+changes after it: no second event for the same command.
+
+| `result` | Meaning | Given in 3.7 by |
+|---|---|---|
+| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `ble`, `plugin`, `mqtt`, `tcp`; `bt` when no reply says more (below); `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4); the `release` of a key whose transport sends nothing on release (below) |
+| `acked` | the device or the integration answered that it took the command | `http` (an answer from 200 to 299), `ha` (`ok: true`, 12.4), `bt` (`hub_btstack`'s `ACK`, 6.9) |
+| `verified` | the device's state (section 13) shows the command took effect | not yet: verified steps of the activity engine (roadmap 3.6) |
+| `skipped` | not sent, on purpose: something the user asked for did not happen | a key that came too late, a Bluetooth device without a host or whose host's link is down (below). Later (3.6) also a step whose state already matches |
+| `failed` | the Hub tried and could not send it | the errors below |
+
+What `sent` and `acked` mean per transport, and when the event comes:
+
+| `transport` | Result | Event |
+|---|---|---|
+| `ir` | `sent`: the frames went to the infrared driver. A `press` starts the held key (5.1), a `release` ends it after the frame on air | when the send returns |
+| `bt` | `hub_btstack`'s reply (6.9): `ACK` gives `acked` (the key's reports went to the controller on the host's open link; for a tap, its press). `NACK` `no_link` (the link is down and the key was not kept, or a kept key was dropped) gives `skipped` "host not connected", as for a key of the Bluetooth remote. `NACK` `no_host`, `link_closed`, `queue_full`, `refused` and `not_sent` give `failed`, with the text and reason word of 6.9's log line, for example "the host's link closed before it went out (link_closed)". `NACK` `timeout` and `too_many` give `sent`, with the text and reason word of 6.9's log line as `reason`: 6.9 says the key may still go out. A `release` answered `no_link` or `link_closed` gives `sent` with the text and reason word as `reason`: the host released the key itself when its link closed (6.9). No reply gives `sent` "no reply from hub_btstack". The keys the Bluetooth remote sends to a host inside `hub_btstack` (14.2) follow the same rules: `acked` when their reports went to the controller on the host's open link, `skipped` "host not connected" when the link is down. `sent` without waiting: a command that gets no request id (before `hub_btstack`'s first `HELLO`, or an older `hub_btstack`), and `Connect` and `Disconnect`, which go to its command socket | when the reply comes: at once on an open link, up to 5 s for reports that wait in a full queue (`timeout`), up to 12.5 s for a key kept for a sleeping host (it goes out 1.5 s after the link opens, else `no_link` 12.5 s after the command, 6.9). With no reply 13 s after the send (the 12.5 s plus a margin), or at once when `hub_btstack` stopped or restarted (a `HELLO` with another process id, or its process gone, 6.9): `sent` with "no reply from hub_btstack". The 13 s limit is new with 3.7: in 6.9 `hub_daemon` keeps a request until its reply, with no limit of its own. Without a request id: when the send returns |
+| `ble` | `sent`: `hub_btstack` took the broadcast | when the send returns |
+| `plugin` | `sent`: the plugin's socket took the datagram. A plugin may answer with a reply datagram (capability `plugin_reply`, 5.1, `docs/PLUGINS.md`), but it need not, and the Hub cannot tell which plugins do, so the event does not wait for one | when the send returns |
+| `mqtt` | `sent`: the pulse went to the broker; `failed` "MQTT broker not connected" while it is down (today the send counts as done even then) | when the send returns |
+| `tcp` | `sent`: the payload was written | when the send worker is done: at most 2 s in the queue plus `netTimeoutMs` (3.9, at most 15 s) |
+| `http` | `acked` for a status from 200 to 299; `failed` "HTTP <status>" for any other, or the error (timed out, refused) | as `tcp` |
+| `ha` | as 12.4: `acked`, `failed` with the integration's error or "Home Assistant not connected", `sent` when no answer came in 2 s | when the result comes, at most 2 s after the send |
+
+So events follow the order in which results are known: a command to an HTTP device, or the
+first key to a sleeping Bluetooth host, can come after a later command to an infrared device.
+`ts` is when the result was known. A later result (`verified`) can only make an event come
+later, within the time the step or the transport allows; the event stays one per command.
+
+**The daemon's `dry_run` setting (1.9).** While it is on, nothing goes out, and every send gives
+its event as a real one would, with the result the simulated send gives and `reason` "dry run,
+not sent". A Bluetooth command gives `sent` then: no reply can come for it. The test daemon of
+`tests/` runs this way, and an automation can be tried on it.
+
+**Reading `result`.** To tell whether a command went out, test that `result` is neither
+`skipped` nor `failed`. Do not test `result == "sent"`: a later firmware gives `acked` or
+`verified` for the same command where this one gives `sent`. A client takes a `result` value it
+does not know like `sent`. `reason` is for people: the Hub matches none of its texts and they
+may change.
+
+`skipped`, reasons in 3.7:
+
+- "late": a press of a remote's key channel more than 1 s old (`hub_daemon` drops it before
+  sending, 5.3; a late hold is dropped too and, as every hold, gives no event, 14.4), or a live
+  key (3.9) for an HTTP or TCP device still queued after 2 s, or over 1 s old when a newer live
+  key took its place in a full queue;
+- "device timed out": a live key for an HTTP or TCP device that timed out in the last 10 s
+  (3.9);
+- "no Bluetooth host paired": a Bluetooth command of a device without a host;
+- "host not connected": a Bluetooth key answered `NACK` `no_link` (6.9), except a `release`
+  (the `bt` row above), and a key the Bluetooth remote sent through `hub_btstack` while the
+  host's link was down.
+
+The `release` of a key whose transport sends one command per press and nothing on release
+(`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`) gives `sent` with `reason`
+"nothing to send on release", and its `heldMs`. It is part of a normal key press, so it is not
+`skipped`.
+
+`failed`, reasons in 3.7 (most are the texts of the REST answer, 5.1): "value out of
+range", "value required (the command has a range)", "send queue full", "the command's transport
+is not on the device's list", "Multiple commands match that name; specify commandId or
+transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
+devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
+integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
+`refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
+"HTTP <status>", "timed out".
+
+### 14.4 Taps, presses, releases and held keys
+
+- A `tap` gives one event. A `press` gives one event, and its `release` one more.
+- A held key gives no event while it is held: not for the remote's holds (one every 300 ms;
+  the web UI's repeating buttons send one every 180 ms, 5.1), not for the frames the infrared
+  repeat player sends (about 9 per second for an NEC code, 5.1), not for the hold ticks of a
+  timed hold (one every 300 ms, `HW_HOLD_BEAT_MS`), not for the ticks a held `HomeAssistant`
+  `step` command sends (12.4). They would add 3 to 9 events per second for each held key, to
+  every WebSocket client and to MQTT, with nothing new in them. The `heldMs` of the release
+  tells a long press from a short one.
+- A timed hold (an activity step with `hold`, `send_command` with `hold_secs`, Test Live) gives
+  a `press` when the key goes down and a `release` when its time is up, both with the same origin.
+- A client must not wait for a release. A release that was lost on the radio gives none: an
+  infrared key then stops by itself 600 ms after its last hold (900 ms for a code without a
+  repeat sequence, 5.1), with no event. A release can also come without a press event: its
+  press was dropped as late (14.3) or by the duplicate filter (14.5), while a release is never
+  dropped. And it can come before its press event: for `http`, `tcp` and `ha` the press's event
+  waits for the answer (14.3), while the release, which sends nothing, gives its event at once;
+  for `bt` both wait for `hub_btstack`'s reply, and a press kept for a sleeping host is answered
+  up to 12.5 s later, after its release.
+  `heldMs` does not depend on that order (14.1).
+- Presses and taps are not merged: each one is a command, and an automation may count them.
+  Their rate is a person's pace for keys, and for sequences the gaps between commands
+  (`interKeyDelay` 100 ms, `interDeviceDelay` 500 ms by default, 3.2): about 10 events per second
+  at most from one sequence.
+
+### 14.5 What gives no event
+
+- A request that names no device the Hub has, or a command its device does not have
+  (`404` "Device not found" or "Command not found"; only plugin and MQTT-type devices that are
+  not Combined take any name, 14.1): nothing was sent and the strings are the sender's. The key
+  channel logs a remote key mapped to a missing command once per press.
+- A second press or tap of the same device and command within 90 ms of the first (the duplicate
+  filter of `hw_action.c`): the same press seen twice.
+- The dry run of a request (`dry_run` in 4.3, 4.4 and 4.11): it sends nothing and answers with
+  the plan.
+- Codes sent without a device: `POST /api/ir-raw` (5.4), `POST /api/pronto-blast` (5.2), a
+  Pronto or raw code in `POST /api/ir-send`, MQTT `harmony/ir/pronto` and `<base>/ir/raw`, a
+  Pronto step of an activity, and a step whose command name is itself a code. They are not a
+  command of a device; their sender gets the result.
+- Keys, text and mouse moves sent straight to a Bluetooth host (`bt_key`, `bt_text`, `bt_mouse`,
+  10.7, 10.7a, 6.8): they address a host, not a device command, and typed text must never reach
+  an event.
+- The activity engine's own Bluetooth link steps (connecting a host, closing its link after its
+  device's power off, 6.4): link management, seen in `bt_status` (10.11). Also the release of
+  every held Bluetooth key that `hub_daemon` asks for when it starts.
+- `BTCommand` steps of older configurations, which run a keyboard script for a host.
+
+### 14.6 Delivery
+
+- **WebSocket:** pushed to every client on port 8089, of every role, like every other event
+  (section 10). Clients on port 8088 do not get it.
+- **MQTT:** `<base>/device_command`, not retained, QoS 1 (as `<base>/remote/<slot>/button`).
+  Dropped while the broker is down, as every event (8.1).
+- **Not in the snapshot.** It is an event, not a state: a command that went out before a client
+  connected has nothing left to say. What a device is doing is its device state (section 13). A
+  client that missed events (a gap in `seq`, a reconnect) cannot get them back.
+- **Size.** Names, texts and request ids are cut as in 14.1, so an event stays under 1 KB.
+- **The bus.** Events wait in a ring of 32 that every event type shares and that the main loop
+  empties once per pass (every 40 ms when it is idle); when it is full, the oldest event is
+  dropped and counted in the log. The main loop also sends the activity's steps, and does not
+  empty the ring while it sends: an infrared step and its gap can take a second, while keys,
+  REST and MQTT threads go on emitting. The background steps that are due together (the steps
+  after the Switched marker, up to 128) all go out in one pass today. The command event adds one
+  event to each send (two with the `button` of an MQTT-type device), so 3.7 sends at most 16
+  background steps per pass, leaving the rest for the next pass after the ring is emptied, and
+  doubles the ring to 64 events. A client that sees a gap in `seq`
+  lost events: it reloads the state it keeps (the snapshot, 10.14).
+
+### 14.7 Relation to the other events
+
+- **`button` (10.13)** stays as it is: the first press and the release of a physical key, every
+  `POST /api/button-press`, and every command of an MQTT-type device (8.1). A remote key mapped to
+  a device command gives both events, in no fixed order; a key mapped to an activity gives
+  `button` only, and the activity's steps give `device_command` with `origin` `activity`.
+- **`ha_command` (12.4)** goes to the Home Assistant bridge only and carries no result. The
+  `device_command` of the same command (`transport` `ha`) is what every client sees, with the
+  result of 12.4: a remote key's failure, which 12.4 only logs, shows here.
+- **`activity_progress` (10.9)** reports a transition step by step; `device_command` reports
+  each command, and its `step` names the frame of the same step.
+- **`device_state` (13.5)** says what a device is; `device_command` says what the Hub sent it.
+
+### 14.8 Sections to change when this is implemented
+
+Changed with this proposal: 8.1 (the topic, marked proposed), 10.13 (a pointer from `button`),
+10.13g (a pointer to this section), 12.4 (the `legacy` origin, a remote key's failure).
+
+Still to change with 3.7: 1.2 and 10.14 (the capability `device_command`), 10.9 (at most 16
+background steps per main-loop pass), 5.1 (`origin`, `slot` and `button` taken from callers on
+the Hub itself), 6.6 (the keys `hub_btstack` sends to a host itself are reported to
+`hub_daemon`), 6.9 (the event among what uses the replies; a command's request is kept until its
+reply, at most 13 s, 14.3), 8.1 (the topic's final row; a command of an MQTT-type device while
+the broker is down fails), 10.13g (the final text), and `docs/openapi.yaml` (the event and the
+capability).

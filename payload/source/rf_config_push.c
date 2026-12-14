@@ -70,6 +70,16 @@ static void queue_name_tail(push_queue_t *q, uint8_t slot, uint8_t kind, int idx
     }
 }
 
+/* New remotes advertise RF_CAP_BUTTON_LABELS. Old remotes get exactly
+ * the original 12-byte packet, no extra label frames. */
+static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const char *label) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES ||
+        !(g_remote_versions[slot - 1].caps & RF_CAP_BUTTON_LABELS)) return;
+    char bounded[RF_BUTTON_LABEL_SIZE];
+    rf_label_copy(bounded, sizeof(bounded), label);
+    if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
+}
+
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
    icons are */
 typedef struct {
@@ -240,7 +250,7 @@ static void *config_push_once(void *arg) {
                                 if (strcmp(id_str, "-1") != 0) {
                                     strncpy(acts[act_count].id, id_str, sizeof(acts[0].id) - 1);
                                     acts[act_count].id[sizeof(acts[0].id) - 1] = '\0';
-                                    strncpy(acts[act_count].name, j_name->valuestring, sizeof(acts[0].name) - 1);
+                                    rf_label_copy(acts[act_count].name, sizeof(acts[0].name), j_name->valuestring);
                                     acts[act_count].name[sizeof(acts[0].name) - 1] = '\0';
                                     acts[act_count].icon_type = rf_activity_icon_type(icon_str, j_name->valuestring, type_str);
 
@@ -388,7 +398,7 @@ static void *config_push_once(void *arg) {
                                     strncpy(devs[dev_count].id, id_str, 7);
                                     strncpy(dev_full_ids[dev_count], id_str, sizeof(dev_full_ids[0]) - 1);
                                     devs[dev_count].id[7] = '\0';
-                                    strncpy(devs[dev_count].name, jname->valuestring, sizeof(devs[0].name) - 1);
+                                    rf_label_copy(devs[dev_count].name, sizeof(devs[0].name), jname->valuestring);
                                     devs[dev_count].name[sizeof(devs[0].name) - 1] = '\0';
                                     devs[dev_count].icon_type = rf_activity_icon_type(icon_str, jname->valuestring, type_str);
 
@@ -558,6 +568,7 @@ static void *config_push_once(void *arg) {
 
                             rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                             push_queue_add(&queue[t], &f);
+                            queue_button_label(&queue[t], target_slot, btn_count, label);
                             cJSON *jicon = cJSON_GetObjectItem(sitem, "icon");
                             queue_button_icon(&queue[t], target_slot, btn_count,
                                               cJSON_IsString(jicon) ? jicon->valuestring : NULL, 0,
@@ -601,9 +612,12 @@ static void *config_push_once(void *arg) {
                 rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                 push_queue_add(&queue[t], &f);
                 if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
+                    queue_button_label(&queue[t], target_slot, btn_count, entries[i].label);
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
                                                   (entries[i].icon_only ? RF_BTN_FLAG_ICON_ONLY : 0) |
-                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0));
+                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0) |
+                                                  (entries[i].has_long ? RF_BTN_FLAG_HAS_LONG : 0) |
+                                                  (entries[i].has_double ? RF_BTN_FLAG_HAS_DOUBLE : 0));
                     queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon, btn_flags,
                                       btn_custom[t], &btn_custom_count[t]);
                 }
@@ -1139,10 +1153,11 @@ static void *config_push_once(void *arg) {
                         else if (strcmp(jlang->valuestring, "nl") == 0) language = 3;
                         else if (strcmp(jlang->valuestring, "es") == 0) language = 4;
                         else if (strcmp(jlang->valuestring, "it") == 0) language = 5;
+                        else if (strcmp(jlang->valuestring, "he") == 0) language = 6;
                         else language = 0;
                     }
                 }
-                if (language < 0 || language > 5) language = 0;
+                if (language < 0 || language > 6) language = 0;
                 cJSON *jtheme = cJSON_GetObjectItem(sroot, "theme");
                 int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                 cJSON *jlayout = cJSON_GetObjectItem(sroot, "layout");
@@ -1167,6 +1182,11 @@ static void *config_push_once(void *arg) {
                 int numpad_enabled = 1;
                 cJSON *jnp = cJSON_GetObjectItem(sroot, "numpadEnabled");
                 if (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) numpad_enabled = 0;
+                int key_ack = 0;
+                cJSON *jka = cJSON_GetObjectItem(sroot, "keyAckEnabled");
+                if (!jka) jka = cJSON_GetObjectItem(sroot, "key_ack_enabled");
+                if (jka && (cJSON_IsTrue(jka) || (cJSON_IsNumber(jka) && jka->valueint != 0))) key_ack = 1;
+                if (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) g_slot_key_ack[target_slot - 1] = key_ack;
                 cJSON_Delete(sroot);
                 rf_build_settings_push_ex(&f, target_slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen, cap_buttons, power_debug, language, theme, layout, physical_nav, font_size, numpad_enabled);
                 push_queue_add(&queue[t], &f);

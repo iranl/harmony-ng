@@ -1,0 +1,267 @@
+#define _GNU_SOURCE
+#include "hw_macro.h"
+#include "hw_action.h"
+#include "net_device.h"
+#include "config_sanitize.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int is_delay;
+    uint32_t delay_ms;
+    uint32_t hold_ms;
+    char command_id[32];
+    char command[128];
+    char transport[16];
+    char plugin[64];
+} macro_step_t;
+
+typedef struct {
+    int active;
+    uint32_t gen;
+    char device_id[64];
+    char macro_id[32];
+    int step_count;
+    int step_idx;
+    int waiting_delay;
+    uint64_t wait_until_ms;
+    hw_hold_t hold;
+    macro_step_t steps[HW_MACRO_MAX_STEPS];
+} macro_slot_t;
+
+static pthread_mutex_t s_macro_lock = PTHREAD_MUTEX_INITIALIZER;
+static macro_slot_t s_slots[HW_MACRO_MAX_ACTIVE];
+static uint32_t s_next_gen = 1;
+
+static int copy_str_field(const cJSON *o, const char *k, char *out, size_t sz) {
+    if (!out || !sz) return 0;
+    out[0] = '\0';
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(o, k);
+    if (cJSON_IsString(j) && j->valuestring && j->valuestring[0]) {
+        snprintf(out, sz, "%s", j->valuestring);
+        return 1;
+    }
+    return 0;
+}
+
+int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
+    if (!device_id || !device_id[0] || !macro_cmd || !device_command_is_macro(macro_cmd)) return -1;
+    const cJSON *ms = cJSON_GetObjectItemCaseSensitive(macro_cmd, "macroSteps");
+    if (!cJSON_IsArray(ms) || cJSON_GetArraySize(ms) <= 0) return -1;
+
+    macro_slot_t next;
+    memset(&next, 0, sizeof(next));
+    snprintf(next.device_id, sizeof(next.device_id), "%s", device_id);
+    copy_str_field(macro_cmd, "id", next.macro_id, sizeof(next.macro_id));
+
+    const cJSON *s = NULL;
+    cJSON_ArrayForEach(s, ms) {
+        if (!cJSON_IsObject(s)) continue;
+        if (next.step_count >= HW_MACRO_MAX_STEPS) break;
+        macro_step_t *st = &next.steps[next.step_count];
+        const char *tstr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "type"));
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(s, "delay");
+        int dval = 0;
+        if (cJSON_IsNumber(jd)) {
+            if (jd->valuedouble >= (double)STEP_DELAY_MAX_MS) dval = STEP_DELAY_MAX_MS;
+            else if (jd->valuedouble > 0.0) dval = (int)jd->valuedouble;
+        }
+
+        if ((tstr && strcasecmp(tstr, "delay") == 0) ||
+            (!cJSON_GetObjectItemCaseSensitive(s, "commandId") &&
+             !cJSON_GetObjectItemCaseSensitive(s, "command") && dval > 0)) {
+            st->is_delay = 1;
+            st->delay_ms = (uint32_t)(dval > 0 ? dval : 500);
+            next.step_count++;
+            continue;
+        }
+        copy_str_field(s, "commandId", st->command_id, sizeof(st->command_id));
+        copy_str_field(s, "command", st->command, sizeof(st->command));
+        if (!st->command_id[0] && !st->command[0]) continue;
+        copy_str_field(s, "transport", st->transport, sizeof(st->transport));
+        copy_str_field(s, "plugin", st->plugin, sizeof(st->plugin));
+        if (strcasecmp(st->transport, "macro") == 0) continue; /* never recurse */
+        const cJSON *jh = cJSON_GetObjectItemCaseSensitive(s, "hold");
+        int hval = 0;
+        if (cJSON_IsNumber(jh)) {
+            if (jh->valuedouble >= (double)HW_HOLD_MAX_MS) hval = HW_HOLD_MAX_MS;
+            else if (jh->valuedouble > 0.0) hval = (int)jh->valuedouble;
+        }
+        st->hold_ms = hw_hold_clamp_ms(hval);
+        next.step_count++;
+    }
+    if (next.step_count == 0) return -1;
+
+    hw_hold_t old_hold;
+    memset(&old_hold, 0, sizeof(old_hold));
+
+    pthread_mutex_lock(&s_macro_lock);
+    int idx = -1;
+    /* Replace an active instance of the same macro, else pick a free slot */
+    for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
+        if (s_slots[i].active &&
+            strcmp(s_slots[i].device_id, next.device_id) == 0 &&
+            next.macro_id[0] && strcmp(s_slots[i].macro_id, next.macro_id) == 0) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
+            if (!s_slots[i].active) { idx = i; break; }
+        }
+    }
+    if (idx < 0) {
+        pthread_mutex_unlock(&s_macro_lock);
+        return -1;
+    }
+    if (s_slots[idx].active && s_slots[idx].hold.active) {
+        old_hold = s_slots[idx].hold;
+    }
+    next.active = 1;
+    next.gen = s_next_gen++;
+    s_slots[idx] = next;
+    pthread_mutex_unlock(&s_macro_lock);
+
+    if (old_hold.active) hw_hold_release(&old_hold);
+    return 0;
+}
+
+void hw_macro_tick(void) {
+    uint64_t now = hw_hold_now_ms();
+
+    for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
+        for (;;) {
+            pthread_mutex_lock(&s_macro_lock);
+            macro_slot_t *sl = &s_slots[i];
+            if (!sl->active) {
+                pthread_mutex_unlock(&s_macro_lock);
+                break;
+            }
+            uint32_t gen = sl->gen;
+
+            /* 1. Active step hold: copy hold state and tick outside lock */
+            if (sl->hold.active) {
+                hw_hold_t h = sl->hold;
+                pthread_mutex_unlock(&s_macro_lock);
+
+                int still = hw_hold_tick(&h, now);
+                pthread_mutex_lock(&s_macro_lock);
+                if (sl->active && sl->gen == gen) {
+                    sl->hold = h;
+                    if (!still) sl->step_idx++;
+                }
+                pthread_mutex_unlock(&s_macro_lock);
+                if (still) break;
+                now = hw_hold_now_ms();
+                continue;
+            }
+
+            /* 2. Active delay step */
+            if (sl->waiting_delay) {
+                if (now < sl->wait_until_ms) {
+                    pthread_mutex_unlock(&s_macro_lock);
+                    break;
+                }
+                sl->waiting_delay = 0;
+                sl->step_idx++;
+                pthread_mutex_unlock(&s_macro_lock);
+                continue;
+            }
+
+            /* 3. Finished */
+            if (sl->step_idx >= sl->step_count) {
+                sl->active = 0;
+                pthread_mutex_unlock(&s_macro_lock);
+                break;
+            }
+
+            macro_step_t st = sl->steps[sl->step_idx];
+            char dev_id[64];
+            snprintf(dev_id, sizeof(dev_id), "%s", sl->device_id);
+
+            if (st.is_delay) {
+                sl->waiting_delay = 1;
+                sl->wait_until_ms = now + st.delay_ms;
+                pthread_mutex_unlock(&s_macro_lock);
+                break;
+            }
+            pthread_mutex_unlock(&s_macro_lock);
+
+            /* 4. Execute command step outside s_macro_lock */
+            const char *cid = st.command_id[0] ? st.command_id : NULL;
+            const char *cmd = st.command[0] ? st.command : NULL;
+            const char *tr = st.transport[0] ? st.transport : NULL;
+            const char *plug = st.plugin[0] ? st.plugin : NULL;
+
+            if (st.hold_ms > 0) {
+                hw_hold_t h;
+                memset(&h, 0, sizeof(h));
+                int rc = hw_hold_press_ref(&h, dev_id, 0, cid, cmd, tr, plug, st.hold_ms, now);
+                pthread_mutex_lock(&s_macro_lock);
+                if (sl->active && sl->gen == gen) {
+                    if (rc == 0 && h.active) {
+                        sl->hold = h;
+                    } else {
+                        sl->step_idx++;
+                    }
+                } else if (rc == 0 && h.active) {
+                    pthread_mutex_unlock(&s_macro_lock);
+                    hw_hold_release(&h);
+                    break;
+                }
+                pthread_mutex_unlock(&s_macro_lock);
+                if (rc == 0 && h.active) break;
+                now = hw_hold_now_ms();
+            } else {
+                hw_device_command_send_ref(dev_id, 0, cid, cmd, tr, plug, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+                pthread_mutex_lock(&s_macro_lock);
+                if (sl->active && sl->gen == gen) sl->step_idx++;
+                pthread_mutex_unlock(&s_macro_lock);
+                now = hw_hold_now_ms();
+            }
+        }
+    }
+}
+
+static void hw_macro_cancel_matching(const char *device_id) {
+    hw_hold_t holds[HW_MACRO_MAX_ACTIVE];
+    int nh = 0;
+
+    pthread_mutex_lock(&s_macro_lock);
+    for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
+        if (s_slots[i].active &&
+            (!device_id || strcmp(s_slots[i].device_id, device_id) == 0)) {
+            if (s_slots[i].hold.active) holds[nh++] = s_slots[i].hold;
+            s_slots[i].active = 0;
+            s_slots[i].hold.active = 0;
+        }
+    }
+    pthread_mutex_unlock(&s_macro_lock);
+
+    for (int i = 0; i < nh; i++) {
+        hw_hold_release(&holds[i]);
+    }
+}
+
+void hw_macro_cancel_all(void) {
+    hw_macro_cancel_matching(NULL);
+}
+
+void hw_macro_cancel_device(const char *device_id) {
+    if (!device_id || !device_id[0]) return;
+    hw_macro_cancel_matching(device_id);
+}
+
+int hw_macro_active_count(void) {
+    int n = 0;
+    pthread_mutex_lock(&s_macro_lock);
+    for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
+        if (s_slots[i].active) n++;
+    }
+    pthread_mutex_unlock(&s_macro_lock);
+    return n;
+}

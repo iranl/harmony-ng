@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -535,6 +536,35 @@ class ApplyCrossing(unittest.TestCase):
         self.assertEqual((self.stage / "bin/hub_daemon").read_text(), "still staged\n")
         self.assertEqual(self.record()[:2], (tua.NEW_VER, tua.NEW_VER))
         self.assertFalse((self.u.data / "installed_build").exists())
+
+    def test_no_update_in_the_rescue_while_a_stage_waits_for_the_stick(self):
+        """The data on a USB stick that did not come at this boot: /data is the flash's old copy, the
+        stage of the running root waits for the stick. A newer release of the running platform would
+        install into that copy and drop the stage."""
+        missing = self.root / "cache/kernel6/usb-missing"
+        missing.parent.mkdir(parents=True, exist_ok=True)
+        missing.write_text("")
+        self.serve_platform("v4")
+        for name in ("stage", "stage.old"):
+            with self.subTest(name=name):
+                stage = self.root / "cache/kernel6" / name
+                (stage / "bin").mkdir(parents=True)
+                (stage / "bin/hub_daemon").write_text("waits for the stick\n")
+                (stage / "platform").write_text("v4\n")
+                before = self.old("hub_daemon"), self.u.version()
+                a = self.apply()
+                self.assertNotEqual(a.returncode, 0, a.stdout)
+                self.assertIn("USB stick is missing", a.stdout)
+                self.assertIn("Nothing was changed", a.stdout)
+                self.assertEqual((stage / "bin/hub_daemon").read_text(), "waits for the stick\n")
+                self.assertEqual((self.old("hub_daemon"), self.u.version()), before)
+                self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+                self.assertFalse((self.root / "tmp/ota_update.lock").exists())
+                shutil.rmtree(stage)
+        # no stage waits: the update runs as before
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
 
     def test_update_without_system_image_over_a_pending_crossing_refused(self):
         self.pending_crossing()

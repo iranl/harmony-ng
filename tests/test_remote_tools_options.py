@@ -17,6 +17,7 @@ import importlib.util
 import io
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,13 @@ class DeployRemoteOptions(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse([c for c in remote.commands if "no_screen" in c])
 
+    def test_removes_the_static_fallback(self):
+        """/data/remote_ui is a static build again: an older remote_ui.static would be started in its place"""
+        remote = FakeRemote()
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(any("rm -f /data/remote_ui.static" in c for c in remote.commands), remote.commands)
+
     def test_refuses_hub_binaries(self):
         self.mod.DEPLOY_FILES[0].write_bytes(elf_header(8))  # MIPS, a Hub build
         remote = FakeRemote()
@@ -148,6 +156,7 @@ class SetupRemoteOptions(unittest.TestCase):
              mock.patch.object(mod, "detect_remote_usb_state", lambda **k: state), \
              mock.patch.object(mod, "print_usb_state_banner", lambda *a, **k: None), \
              mock.patch.object(mod, "step1_enable_usb_debug", lambda *a, **k: True), \
+             mock.patch.object(mod, "wait_for_usb_transition", lambda *a, **k: True), \
              mock.patch.object(mod, "wait_for_ssh", lambda *a, **k: True), \
              mock.patch.object(mod, "backup_remote", lambda *a, **k: True), \
              mock.patch.object(mod.subprocess, "run", self.fake_run), \
@@ -180,6 +189,76 @@ class SetupRemoteOptions(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking accept-new", cfg)
         self.assertIn("UserKnownHostsFile", cfg)
         self.assertNotIn("/dev/null", cfg)
+
+    def test_ssh_config_quotes_paths_with_spaces(self):
+        home = self.base / "First Last"
+        ssh_dir = home / ".ssh"
+        ssh_dir.mkdir(parents=True)
+        key = ssh_dir / "harmony_owner_test"
+        key.write_text("private\n")
+        (ssh_dir / "harmony_owner_test.pub").write_text("ssh-ed25519 AAAAtest user@test\n")
+        kh = ssh_dir / "harmony_ng_known_hosts"
+        with mock.patch.dict(os.environ, {"HARMONY_KNOWN_HOSTS": str(kh)}), \
+             mock.patch.object(self.mod.pathlib.Path, "home", lambda: home):
+            self.mod.update_ssh_config(key, write=True)
+        cfg_path = ssh_dir / "config"
+        cfg = cfg_path.read_text()
+        self.assertIn(f'IdentityFile "{key.as_posix() if sys.platform == "win32" else str(key)}"', cfg)
+        self.assertIn(f'UserKnownHostsFile "{kh.as_posix() if sys.platform == "win32" else str(kh)}"', cfg)
+        if shutil.which("ssh"):
+            res = subprocess.run(["ssh", "-G", "-F", str(cfg_path), "harmony-remote"],
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            parsed = dict(line.split(" ", 1) for line in res.stdout.splitlines() if " " in line)
+            self.assertEqual(pathlib.Path(parsed.get("identityfile", "")), key)
+            self.assertEqual(pathlib.Path(parsed.get("userknownhostsfile", "")), kh)
+
+    def test_ssh_config_repairs_existing_unquoted_paths(self):
+        home = self.base / "First Last"
+        ssh_dir = home / ".ssh"
+        ssh_dir.mkdir(parents=True)
+        key = ssh_dir / "harmony_owner_test"
+        key.write_text("private\n")
+        cfg_path = ssh_dir / "config"
+        broken = (
+            "Host 192.168.2.1 harmony-remote\n"
+            f"    IdentityFile {key}\n"
+            "Host other\n"
+            "    IdentityFile /tmp/other dir/id\n"
+        )
+        cfg_path.write_text(broken)
+        with mock.patch.object(self.mod.pathlib.Path, "home", lambda: home):
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                self.mod.update_ssh_config(key, write=False)
+            self.assertIn("--ssh-config", out.getvalue())
+            self.assertEqual(cfg_path.read_text(), broken)
+            self.mod.update_ssh_config(key, write=True)
+        repaired = cfg_path.read_text()
+        self.assertIn(f'    IdentityFile "{key}"', repaired)
+        self.assertIn("    IdentityFile /tmp/other dir/id", repaired)
+
+    def test_ssh_config_repair_keeps_lines_ssh_can_read(self):
+        for line in ("UserKnownHostsFile ~/.ssh/known_hosts ~/.ssh/known_hosts2",
+                     "IdentityFile ~/.ssh/id # remote key",
+                     "IdentityFile /home/First\\ Last/.ssh/id",
+                     "IdentityFile = ~/.ssh/id",
+                     'IdentityFile "/home/First Last/.ssh/id" # remote key',
+                     "IdentityFile ~/.ssh/id"):
+            with self.subTest(line=line):
+                text = f"Host 192.168.2.1\n    {line}\n"
+                self.assertEqual(self.mod._repair_unquoted_ssh_paths(text), text)
+
+    @unittest.skipIf(sys.platform == "win32", "the path is printed with forward slashes there")
+    def test_success_text_quotes_the_key_path(self):
+        key = pathlib.Path("/home/First Last/.ssh/harmony_owner_test")
+        for stock in (False, True):
+            with self.subTest(stock=stock), mock.patch.object(self.mod, "STOCK_KERNEL", stock):
+                out = io.StringIO()
+                with mock.patch("sys.stdout", out):
+                    self.mod.print_success(key)
+                self.assertIn(f'ssh -i "{key}" root@', out.getvalue())
+                self.assertIn(f'deploy_remote.py --key "{key}"', out.getvalue())
 
 
 if __name__ == "__main__":

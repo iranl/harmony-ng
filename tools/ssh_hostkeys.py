@@ -53,12 +53,18 @@ def known_hosts_file() -> pathlib.Path:
     return pathlib.Path.home() / ".ssh" / "harmony_ng_known_hosts"
 
 
+def format_ssh_path(path: pathlib.Path) -> str:
+    """Format a filesystem path for an ssh -o option or an ssh_config line: forward slashes
+    on Windows (Windows OpenSSH reads them, and a backslash pair would be read as an escape),
+    in double quotes when it contains whitespace (a path with spaces would otherwise be read
+    as multiple files or extra arguments)."""
+    text = path.as_posix() if sys.platform == "win32" else str(path)
+    return f'"{text}"' if any(c.isspace() for c in text) else text
+
+
 def known_hosts_value() -> str:
-    """The known_hosts file as the value of an ssh -o option or an ssh_config line: forward
-    slashes on Windows (Windows OpenSSH reads them, and a backslash pair would be read as an
-    escape)."""
-    path = known_hosts_file()
-    return path.as_posix() if sys.platform == "win32" else str(path)
+    """The known_hosts file as the value of an ssh -o option or an ssh_config line."""
+    return format_ssh_path(known_hosts_file())
 
 
 _checked_files: set[str] = set()

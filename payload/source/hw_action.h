@@ -225,6 +225,10 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode,
  * code or a link command; for a combined device, its command's transport. The device by id or
  * name (match_mode as hw_device_command_send_action()). */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
+/* The same, by command id (its name when the id is stale), or by name when command_id is empty;
+ * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
@@ -249,6 +253,9 @@ void hw_get_hub_name(char *out, size_t len);
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 
+typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
+void hw_set_macro_handler(hw_macro_handler_t handler);
+
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
  */
@@ -266,6 +273,9 @@ int hw_device_bt_disconnect(const char *device_id);
  */
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config);
+/* Copies the request id ("id") of the last plugin command sent by the calling thread into out
+ * (empty string if none was sent in the last hw_device_command_send* call). */
+void hw_plugin_last_req_id(char *out, size_t out_sz);
 
 #ifdef __cplusplus
 }

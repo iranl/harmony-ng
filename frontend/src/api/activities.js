@@ -78,6 +78,7 @@ export function createActivitiesApi(client) {
           }
           return j;
         } catch (err) {
+          if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
           if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
             throw err;
           }
@@ -95,6 +96,7 @@ export function createActivitiesApi(client) {
           }
           return j;
         } catch (err) {
+          if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
           if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
             throw err;
           }
@@ -108,7 +110,8 @@ export function createActivitiesApi(client) {
         try {
           const j = await client.sendWsCommand('cancel_activity', {});
           if (j.ok) return j;
-        } catch {
+        } catch (err) {
+          if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
           // Fall back to HTTP
         }
       }

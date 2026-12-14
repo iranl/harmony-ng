@@ -18,6 +18,7 @@ static volatile uint64_t s_now_ms = 0;
 uint64_t get_monotonic_ms(void) { return s_now_ms; }
 void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
+bool is_smart_keyboard_slot(uint8_t slot) { (void)slot; return false; }
 void rf_note_slot_family(uint8_t slot, remote_model_t family) { (void)slot; (void)family; }
 
 static pthread_mutex_t s_log_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -101,6 +102,41 @@ int main(void) {
     CHECK(s_action_count > 0 && strcmp(s_actions[s_action_count - 1], "release") == 0,
           "the release is the last event");
     CHECK(hold_after_release == 0, "no hold repeats after the release");
+
+    /* Non-keyboard remotes must not get Smart Keyboard or QWERTY mappings */
+    CHECK(map_button_code(0x00, 0x04) == NULL, "non-keyboard: 0x0004 unmapped");
+    CHECK(map_button_code(0x00, 0x07) == NULL, "non-keyboard: 0x0007 unmapped");
+    CHECK(map_button_code(0x01, 0x83) == NULL, "non-keyboard: 0x0183 unmapped");
+
+    /* Harmony Smart Keyboard consumer, modified shortcut & QWERTY mappings */
+    struct { uint8_t sub; uint8_t mod; uint16_t code; const char *want; } sk_keys[] = {
+        { 0x03, 0x00, 0x0183, "Media" },
+        { 0x03, 0x00, 0x0223, "Home" },
+        { 0x03, 0x00, 0x0221, "Search" },
+        { 0x03, 0x00, 0x00B6, "SkipBackward" },
+        { 0x03, 0x00, 0x00CD, "PlayPause" },
+        { 0x03, 0x00, 0x00B5, "SkipForward" },
+        { 0x01, 0x01, 0x0007, "Dvr" },
+        { 0x01, 0x01, 0x000B, "Guide" },
+        { 0x01, 0x01, 0x000C, "Info" },
+        { 0x01, 0x01, 0x000E, "Menu" },
+        { 0x01, 0x00, 0x0004, "KeyA" },
+        { 0x01, 0x00, 0x0007, "KeyD" },
+        { 0x01, 0x00, 0x001D, "KeyZ" },
+        { 0x01, 0x00, 0x0029, "Escape" },
+        { 0x01, 0x00, 0x002A, "Back" },
+        { 0x01, 0x00, 0x002B, "Tab" },
+        { 0x01, 0x00, 0x002C, "Space" },
+        { 0x01, 0x00, 0x0038, "Slash" },
+        { 0x01, 0x00, 0x0039, "CapsLock" },
+        { 0x01, 0x00, 0x003A, "F1" },
+        { 0x01, 0x00, 0x0045, "F12" },
+        { 0x01, 0x00, 0x0063, "Exit" },
+    };
+    for (size_t i = 0; i < sizeof(sk_keys) / sizeof(sk_keys[0]); i++) {
+        const char *got = map_smart_keyboard_code(sk_keys[i].sub, sk_keys[i].mod, sk_keys[i].code);
+        CHECK(got != NULL && strcmp(got, sk_keys[i].want) == 0, "Smart Keyboard key mapping");
+    }
 
     if (s_failures) {
         printf("[-] test_rf_companion_timeout: %d check(s) failed\n", s_failures);

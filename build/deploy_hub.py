@@ -33,6 +33,18 @@ for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).
         break
 import ssh_hostkeys  # noqa: E402
 
+# The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
+# has no build_webui.py)
+APP_WWW = "app"
+# The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
+# and the folders are made readable after it
+WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
+
+
+def www_dir_paths(suffix: str = "") -> str:
+    """The Hub's web UI folders (WWW_DIRS) as shell words, each followed by suffix"""
+    return " ".join(f"/cache/www/{d}".rstrip("/") + suffix for d in WWW_DIRS)
+
 
 def find_default_ssh_key() -> str | None:
     """Find newest harmony_owner key or standard SSH key."""
@@ -357,16 +369,57 @@ class HubDeployer:
         return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
 
     def purge_obsolete_assets(self) -> None:
-        """Remove the Hub's web UI assets that the build being deployed no longer has."""
-        remote_assets_res = self.run_ssh("for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true")
-        for r_file in remote_assets_res.stdout.splitlines():
-            r_file = r_file.strip()
-            if r_file and not (self.www_dir / "assets" / r_file).is_file():
-                if self.dry_run:
-                    print(f"    -> Would purge obsolete asset: {r_file}")
-                else:
-                    print(f"    [-] Purging obsolete asset: {r_file}")
-                    self.run_ssh(f"rm -f '/cache/www/assets/{r_file}' 2>/dev/null || true")
+        """Remove the Hub's web UI assets, the legacy UI's and the new app's, that the build being
+        deployed no longer has."""
+        for assets in ("assets", f"{APP_WWW}/assets"):
+            remote_assets_res = self.run_ssh(
+                f"for f in /cache/www/{assets}/*; do [ -f \"$f\" ] && echo \"${{f##*/}}\"; done; true")
+            for r_file in remote_assets_res.stdout.splitlines():
+                r_file = r_file.strip()
+                if r_file and not (self.www_dir / assets / r_file).is_file():
+                    if self.dry_run:
+                        print(f"    -> Would purge obsolete asset: {assets}/{r_file}")
+                    else:
+                        print(f"    [-] Purging obsolete asset: {assets}/{r_file}")
+                        self.run_ssh(f"rm -f '/cache/www/{assets}/{r_file}' 2>/dev/null || true")
+
+    def build_web(self) -> bool:
+        """In the source repository, build the web UI into payload/www before anything on the Hub
+        changes: a failed build stops the deploy with the Hub as it was, its services running. The
+        new app (www/app) only warns when it fails: the legacy web UI is the default, and a web UI
+        deployed without the app removes the Hub's (deploy_webui_files). False when the web UI
+        build failed."""
+        if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
+            return True
+        if self.dry_run:
+            print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
+            return True
+        ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
+        # One copy of the build steps for build_webui.py and this tool (same folder)
+        sys.path.insert(0, str(self.script_dir))
+        import build_webui
+        if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
+            print("[-] WebUI build failed. Nothing was changed on the Hub.", file=sys.stderr)
+            return False
+        if not build_webui.build_app(self.www_dir, self.repo_root):
+            print("[!] The new app (app/ui) was not built (see above): the web UI is deployed without it, "
+                  "and the Hub's /app/ is removed.", file=sys.stderr)
+        return True
+
+    def switch_to_kernel6(self, install_tool: pathlib.Path) -> bool:
+        """Switch a stock-kernel Hub to the Linux 6.18 system (install_kernel6.py --no-deploy: this
+        deploy goes on after it). False when the tool failed or the Hub still runs the stock kernel."""
+        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
+        if self.ssh_key:
+            cmd.extend(["--key", self.ssh_key])
+        print(f"[*] Running {install_tool.name}...")
+        if subprocess.call(cmd) != 0:
+            print("[-] install_kernel6.py failed.", file=sys.stderr)
+            return False
+        if "harmony" not in self.run_ssh("uname -r").stdout.strip():
+            print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
+            return False
+        return True
 
     def deploy_webui_files(self) -> bool:
         """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
@@ -378,13 +431,23 @@ class HubDeployer:
         room on /cache purges the old assets first and is tried once more (the room the old bundle
         held, as before this order); after that the old page has no bundle until a deploy gets
         through, and the output says so."""
+        if not (self.www_dir / APP_WWW).is_dir():
+            # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
+            # older build or a failed app build, leaves no app older or newer than it at /app/
+            if self.dry_run:
+                print(f"    -> Would remove the new app (/cache/www/{APP_WWW}): this web UI has none")
+            else:
+                print(f"    [-] Removing the new app (/cache/www/{APP_WWW}): this web UI has none")
+                self.run_ssh(f"rm -rf /cache/www/{APP_WWW} 2>/dev/null || true")
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        is_page = lambda w: w.parent == self.www_dir and w.name.startswith("index.html")
+        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
+        is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
+        remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
         for wfile in [w for w in files if not is_page(w)]:
-            dst = f"/cache/www/{wfile.relative_to(self.www_dir).as_posix()}"
+            dst = remote(wfile)
             failures = len(self.deploy_failures)
             if self.deploy_file_if_changed(wfile, dst, "644"):
                 continue
@@ -408,7 +471,7 @@ class HubDeployer:
             return False
 
         for wfile in [w for w in files if is_page(w)]:
-            self.deploy_file_if_changed(wfile, f"/cache/www/{wfile.name}", "644")
+            self.deploy_file_if_changed(wfile, remote(wfile), "644")
         if any(f.startswith("/cache/www/") for f in self.deploy_failures):
             print("    [-] Web UI: the page was not deployed"
                   + (" after the old assets were purged for room: the web UI does not load until a deploy "
@@ -418,6 +481,78 @@ class HubDeployer:
         if not purged:
             self.purge_obsolete_assets()
         return True
+
+    STOCK_IMPORT_FAILED = "stock configuration (not imported: the next deploy imports it again)"
+
+    def push_migrated_config(self, out_dir: pathlib.Path) -> bool:
+        """Upload the stock configuration that migrate_hub_configs.py wrote to out_dir: config/*.json
+        to /data/harmony/config/ and the remote maps (*.json) to /data/harmony/. Each copy is given
+        its full name on the Hub: scp into a folder names the copy after the local path, and the
+        Windows scp sends the whole path (C:\\...\\out\\config\\devices.json), so the Hub found no
+        devices.json. Each file goes through deploy_file_if_changed(): staged as <dst>.new, MD5
+        checked, then renamed, so a cut copy leaves no empty devices.json that would skip the next
+        import. config/devices.json goes last and the first failed copy ends the upload: a Hub
+        without it imports again on the next deploy. False when a copy failed."""
+        uploads = [(f, f"/data/harmony/config/{f.name}") for f in sorted((out_dir / "config").glob("*.json"))]
+        uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
+        uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
+        for src, dst in uploads:
+            if not self.deploy_file_if_changed(src, dst, "644"):
+                print(f"[-] Stock configuration not imported: {dst} was not uploaded. The next deploy imports it again.",
+                      file=sys.stderr)
+                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                return False
+        return True
+
+    def local_libc_versions(self) -> tuple[str, str]:
+        """The C library version of the local Hub binaries and of the shared-library remote_ui, as
+        build/compile_all.sh wrote them; "" when there is none."""
+        versions = []
+        for path in (self.repo_root / "build" / "output" / "libc",
+                     self.repo_root / "remote" / "bin" / "shared" / "libc"):
+            versions.append(path.read_text(encoding="utf-8").strip() if path.is_file() else "")
+        return versions[0], versions[1]
+
+    def stage_remote_ota_images(self) -> None:
+        """Local remote OTA images into the Hub's /tmp (RAM only, no flash wear) with
+        --stage-remote-ota: the static one and, when built (build/compile_all.sh
+        remote/bin/shared), the shared-library one that hub_rf sends to remotes whose root file
+        system has its C library (rf_ota.h). A staged image wins over a download, so a shared one
+        not built here is removed: an older staged one would go to those remotes instead. The same
+        for one that links another C library version than the Hub binaries (publish_ota.py stops a
+        release for that): hub_rf would send it to remotes that report the Hub's version. Both
+        together take about 1.5 MB of the Hub's RAM (with themes) until hub_rf ages them out
+        (2 hours). Without --stage-remote-ota, staged images are removed."""
+        if not self.stage_remote_ota:
+            if not self.dry_run:
+                self.run_ssh("rm -f /tmp/remote_ui.ota.gz /tmp/remote_ui-shared.ota.gz /tmp/remote_manifest.json 2>/dev/null || true")
+            return
+        for image in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
+            candidates = [
+                self.repo_root / "remote" / "bin" / image,
+                self.bin_dir / image,
+                self.repo_root / "remote" / image,
+            ]
+            staged = False
+            if image == "remote_ui-shared.ota.gz" and not self.bundle_layout and any(c.is_file() for c in candidates):
+                hub_libc, image_libc = self.local_libc_versions()
+                if not hub_libc or hub_libc != image_libc:
+                    print(f"[-] Warning: {image} not staged: it links uClibc-ng {image_libc or 'unknown'}, the Hub "
+                          f"binaries were built with {hub_libc or 'unknown'} (build/compile_all.sh, the same "
+                          "toolchain version for both). Remotes get the static image.", file=sys.stderr)
+                    candidates = []
+            for cand in candidates:
+                if cand.is_file():
+                    print(f"[*] Staging local {cand} to Hub /tmp/{image} (RAM tmpfs)...")
+                    if not self.dry_run:
+                        self.deploy_file_if_changed(cand, f"/tmp/{image}", "644")
+                        self.run_ssh("rm -f /tmp/remote_manifest.json 2>/dev/null || true")
+                    staged = True
+                    break
+            if not staged and image == "remote_ui.ota.gz":
+                print("[-] Warning: --stage-remote-ota requested but no remote_ui.ota.gz found locally", file=sys.stderr)
+            elif not staged and not self.dry_run:
+                self.run_ssh(f"rm -f /tmp/{image} 2>/dev/null || true")
 
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
@@ -516,7 +651,7 @@ class HubDeployer:
 
     def deploy(self) -> bool:
         """Run the deployment. Whatever ends it early after the services were stopped (a failed
-        web UI build, a missing npm, Ctrl+C, an exception), the services are started again."""
+        upload, Ctrl+C, an exception), the services are started again."""
         try:
             return self._deploy()
         finally:
@@ -679,31 +814,23 @@ class HubDeployer:
         # These binaries need the Linux 6.18 system (shared uClibc-ng): on the stock kernel they
         # cannot start. tools/install_kernel6.py switches a Hub (and deploys after it).
         rel = self.run_ssh("uname -r").stdout.strip()
+        # set when the user agrees to switch a stock-kernel Hub: the switch runs once the local
+        # checks and the web UI build passed, so a refusal there leaves the Hub as it was
+        kernel6_tool: pathlib.Path | None = None
         if "harmony" not in rel:
             # always refused (also with --skip-kernel-check): these binaries do not start on it
             install_tool = self.find_install_kernel_tool()
-            run_install = False
-            if install_tool and not self.dry_run:
+            # not offered with --webui-only: the switch would leave the Hub on 6.18 with only the
+            # web UI uploaded (install_kernel6.py deploys everything when run on its own)
+            if install_tool and not self.dry_run and not self.webui_only:
                 try:
                     reply = input(f"[?] {self.hub_host} runs the stock kernel ({rel or 'no answer'}). "
                                   "Run install_kernel6.py now? [y/N] ")
-                    run_install = reply.strip().lower() in ("y", "yes")
+                    if reply.strip().lower() in ("y", "yes"):
+                        kernel6_tool = install_tool
                 except (EOFError, OSError):
-                    run_install = False
-            if run_install and install_tool:
-                cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
-                if self.ssh_key:
-                    cmd.extend(["--key", self.ssh_key])
-                print(f"[*] Running {install_tool.name}...")
-                ret = subprocess.call(cmd)
-                if ret != 0:
-                    print("[-] install_kernel6.py failed.", file=sys.stderr)
-                    return False
-                rel = self.run_ssh("uname -r").stdout.strip()
-                if "harmony" not in rel:
-                    print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
-                    return False
-            else:
+                    pass
+            if not kernel6_tool:
                 print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
                       "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
                       f"{self.hub_host}", file=sys.stderr)
@@ -720,6 +847,16 @@ class HubDeployer:
         if wrong:
             print(f"[-] Not built for the Hub (MIPS) in {self.bin_dir}: {', '.join(wrong)}. Nothing was changed.",
                   file=sys.stderr)
+            return False
+        local_pf = "" if self.webui_only else self.local_platform()
+        if not self.webui_only and not local_pf:
+            print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
+                  "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
+            return False
+
+        if not self.build_web():
+            return False
+        if kernel6_tool and not self.switch_to_kernel6(kernel6_tool):
             return False
 
         # The Hub's 6.18 system against the local images (same build or not; neither is called newer)
@@ -775,11 +912,6 @@ class HubDeployer:
         # offered this tree's images, the way out this refusal names. Only exit status 0 is an
         # answer (no mark prints v4): a failed SSH call is not read as v4.
         if not self.webui_only:
-            local_pf = self.local_platform()
-            if not local_pf:
-                print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
-                      "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
-                return False
             rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
             if getattr(rom, "returncode", 1) != 0:
                 msg = "The Hub's root file system platform could not be read (SSH failed)."
@@ -918,7 +1050,9 @@ class HubDeployer:
                         break
 
                 if has_stock and not mig_script:
-                    print("[!] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.")
+                    print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
+                          file=sys.stderr)
+                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
                 elif has_stock and mig_script and self.dry_run:
                     print("    [dry-run] would migrate stock configuration and upload")
                 elif has_stock and mig_script:
@@ -930,29 +1064,30 @@ class HubDeployer:
                         if self.ssh_key and os.path.isfile(self.ssh_key):
                             scp_pull.extend(["-i", self.ssh_key])
                         scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
-                        subprocess.run(scp_pull, capture_output=True)
+                        pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
 
                         out_dir = tmp_p / "out"
-                        mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
-                        if (out_dir / "config" / "devices.json").is_file():
-                            scp_push = ["scp", "-O", "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
-                            if self.ssh_key and os.path.isfile(self.ssh_key):
-                                scp_push.extend(["-i", self.ssh_key])
-                            # Push config/*.json
-                            for c_file in (out_dir / "config").glob("*.json"):
-                                subprocess.run(scp_push + [str(c_file), f"{self.hub_user}@{self.hub_host}:/data/harmony/config/"])
-                            for m_file in out_dir.glob("*.json"):
-                                subprocess.run(scp_push + [str(m_file), f"{self.hub_user}@{self.hub_host}:/data/harmony/"])
-                            print("[+] Stock configurations converted and uploaded successfully.")
+                        if pull_res.returncode != 0:
+                            print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
+                                  f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
+                                  "The next deploy imports it again.", file=sys.stderr)
+                            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
                         else:
-                            print(f"[!] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}")
+                            mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
+                            if (out_dir / "config" / "devices.json").is_file():
+                                if self.push_migrated_config(out_dir):
+                                    print("[+] Stock configurations converted and uploaded successfully.")
+                            else:
+                                print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
+                                      "The next deploy imports it again.", file=sys.stderr)
+                                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
             elif self.dry_run:
                 print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
 
             # Query remote hashes for core binaries and configs
             self.query_remote_hashes(
-                "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* /cache/www/* "
-                "/cache/www/assets/* /cache/www/assets/themes/* /cache/modules/* /cache/kernel6/busybox "
+                "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* "
+                f"{www_dir_paths('/*')} /cache/modules/* /cache/kernel6/busybox "
                 "/cache/icons.tar.gz /etc/init.d/rcS.local"
             )
 
@@ -1132,27 +1267,7 @@ class HubDeployer:
                              "cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || "
                              "cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true")
 
-            # Stage local remote OTA image into /tmp (RAM only, no flash wear) if requested
-            if self.stage_remote_ota:
-                candidates = [
-                    self.repo_root / "remote" / "bin" / "remote_ui.ota.gz",
-                    self.bin_dir / "remote_ui.ota.gz",
-                    self.repo_root / "remote" / "remote_ui.ota.gz",
-                ]
-                staged = False
-                for cand in candidates:
-                    if cand.is_file():
-                        print(f"[*] Staging local {cand} to Hub /tmp/remote_ui.ota.gz (RAM tmpfs)...")
-                        if not self.dry_run:
-                            self.deploy_file_if_changed(cand, "/tmp/remote_ui.ota.gz", "644")
-                            self.run_ssh("rm -f /tmp/remote_manifest.json 2>/dev/null || true")
-                        staged = True
-                        break
-                if not staged:
-                    print("[-] Warning: --stage-remote-ota requested but no remote_ui.ota.gz found locally", file=sys.stderr)
-            else:
-                if not self.dry_run:
-                    self.run_ssh("rm -f /tmp/remote_ui.ota.gz /tmp/remote_manifest.json 2>/dev/null || true")
+            self.stage_remote_ota_images()
 
             # Deploy configs
             if self.config_dir.is_dir():
@@ -1186,37 +1301,10 @@ class HubDeployer:
                 self.deploy_file_if_changed(rcs_local, "/etc/init.d/rcS.local", "755")
         else:
             print("[*] WebUI-only deployment mode active (--webui-only).")
-            self.query_remote_hashes("/cache/www/* /cache/www/assets/* /cache/www/assets/themes/* /cache/icons.tar.gz")
+            self.query_remote_hashes(f"{www_dir_paths('/*')} /cache/icons.tar.gz")
 
-        # 4. Deploy WebUI to /cache/www/
-        print(f"[4/5] Building & syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
-        # Build WebUI if in source repo
-        if self.www_dir == (self.repo_root / "payload" / "www") and (self.repo_root / "frontend").is_dir():
-            if self.dry_run:
-                print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
-            else:
-                ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
-                # One copy of the build steps for build_webui.py and this tool (same folder)
-                sys.path.insert(0, str(self.script_dir))
-                import build_webui
-                if not build_webui.build_extras(ui_src_dir, self.repo_root):
-                    print("[-] WebUI build failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                if not build_webui.ensure_node_modules(ui_src_dir):
-                    print("[-] WebUI build failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                print(f"[*] Compiling frontend bundle with Vite ({ui_src_dir.name})...")
-                build_res = subprocess.run([build_webui.npm_command(), "run", "build"], cwd=ui_src_dir)
-                if build_res.returncode != 0 or not (ui_src_dir / "dist" / "index.html").is_file():
-                    print(f"[-] WebUI build failed in {ui_src_dir.name}. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                if not build_webui.sync_dist_to_www(ui_src_dir / "dist", self.www_dir, self.repo_root):
-                    print("[-] WebUI packaging failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
+        # 4. Deploy WebUI to /cache/www/ (built before the Hub was touched: build_web)
+        print(f"[4/5] Syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
         if not self.dry_run:
             self.run_ssh(
                 "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; "
@@ -1285,7 +1373,7 @@ class HubDeployer:
                 )
 
         if not self.dry_run:
-            self.run_ssh("chmod 755 /cache/www /cache/www/assets 2>/dev/null || true")
+            self.run_ssh(f"chmod 755 {www_dir_paths()} 2>/dev/null || true")
 
         # 5. Reboot, hot restart, or nothing to restart (web UI only)
         if not self.finish_services():
@@ -1330,8 +1418,11 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
     parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    import backup_location  # tools/, found with ssh_hostkeys: where backup_hub.py saves the backup
+    backup_location.add_option(parser)
 
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
     target_host = args.flag_host or args.host
     if not target_host:
         parser.error("HUB_ADDRESS is required (pass as first argument or --host=IP)")

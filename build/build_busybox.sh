@@ -25,9 +25,9 @@ mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 BB_BUILD_STAMP="2026-12-12 08:00:00 UTC"
 [ "${TOOLCHAIN_VER:-}" != "2017.05" ] || BB_BUILD_STAMP="2026-11-30 08:00:00 UTC"
 
-# One source folder for each toolchain version: build_rootfs6.sh and build_rootfs6_remote.sh take
-# the applet links from the folder of the 2026.08-1 build, and a busybox_stock build (more applets)
-# after it must not replace them.
+# One source folder for each toolchain version: build_rootfs6.sh takes the applet links from the
+# folder of the 2026.08-1 build, and a busybox_stock build (more applets) after it must not replace
+# them. (build_rootfs6_remote.sh takes them from the LINK=shared folder, build_arm.)
 BB_DIR_SUFFIX=""
 [ "${TOOLCHAIN_VER:-2026.08-1}" = "2026.08-1" ] || BB_DIR_SUFFIX="-$TOOLCHAIN_VER"
 
@@ -193,8 +193,9 @@ build_mips() {
     # no modprobe or depmod applet: the system's /sbin/modprobe (build/kernel6/modprobe.sh) follows
     # modules.dep, and Harmony-NG's "busybox --install -s /cache/bin" (first in PATH) must not hide it
     sed -i 's/^CONFIG_MODPROBE=y/# CONFIG_MODPROBE is not set/; s/^CONFIG_DEPMOD=y/# CONFIG_DEPMOD is not set/' .config
-    # IPv4 only: the Hub kernel has no IPv6, and every name lookup also asked for AAAA records
-    # (wget, ping, nslookup) and waited for an answer it could never use
+    # IPv4 only: IPv6 is off unless a plugin needs it (build/kernel6/modprobe.sh), and every name
+    # lookup also asked for AAAA records (wget, ping, nslookup) and waited for an answer it could
+    # rarely use
     sed -i 's/^CONFIG_FEATURE_IPV6=y/# CONFIG_FEATURE_IPV6 is not set/' .config
 
     # Enable built-in TLS & HTTPS for wget
@@ -228,7 +229,17 @@ build_mips() {
 
 build_arm() {
     echo "=== Building BusyBox ${BB_VER} for the remote (ARM little-endian) ==="
+    # LINK=shared: the copy of the remote's Linux 6.18 root file system, which links the C library
+    # that system ships (build/build_rootfs6_remote.sh takes it and its applet list from this
+    # build folder). Otherwise static: the /data/busybox that remote/deploy_remote.py installs.
+    ARM_SHARED=0
+    [ "${LINK:-static}" = shared ] && ARM_SHARED=1
+    if [ "$ARM_SHARED" = 1 ] && [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        echo "[!] LINK=shared is for the Linux 6.18 root file system: its C library comes from the default toolchain" >&2
+        exit 1
+    fi
     ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm$BB_DIR_SUFFIX"
+    [ "$ARM_SHARED" = 1 ] && ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm-shared"
     rm -rf "$ARM_BUILD"
     mkdir -p "$ARM_BUILD"
     tar -xjf "$BB_SRC" -C "$ARM_BUILD" --strip-components=1
@@ -238,9 +249,11 @@ build_arm() {
     use_toolchain armv5-eabi arm-buildroot-linux-uclibcgnueabi-
 
     make defconfig
-    # Enable static compilation and disable tc and seedrng
-    sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
-    sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    # Static unless LINK=shared; tc and seedrng disabled
+    if [ "$ARM_SHARED" = 0 ]; then
+        sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
+        sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    fi
     sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
     sed -i 's/CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' .config
     sed -i 's/CONFIG_SEEDRNG=y/# CONFIG_SEEDRNG is not set/' .config
@@ -249,6 +262,9 @@ build_arm() {
     if [ "${TOOLCHAIN_VER:-}" != "2017.05" ]; then
         BB_KEEP=("${BB_KEEP_REMOTE[@]}")
         prune_config "${BB_PRUNE[@]}" "${BB_PRUNE_K6[@]}"
+        # Use full modprobe (reads modules.dep) instead of modprobe-small (trial-and-retry,
+        # which logs Unknown symbol errors and can fail on module dependencies)
+        sed -i 's/^CONFIG_MODPROBE_SMALL=y/# CONFIG_MODPROBE_SMALL is not set/' .config
     fi
 
     # The remote runs Linux 2.6.37. A static glibc BusyBox breaks there (tar -c,
@@ -262,6 +278,8 @@ build_arm() {
     # tools/install_remote_kernel6.py). The 2026.08-1 build (64-bit time) needs Linux 6.18.
     dest="$REPO_ROOT/remote/bin/busybox"
     [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/remote/bin/busybox_stock"
+    [ "$ARM_SHARED" = 1 ] && dest="$REPO_ROOT/build/output/kernel6_remote/bin/busybox"
+    mkdir -p "$(dirname "$dest")"
     cp busybox "$dest"
     echo "[+] ARM BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
 }
