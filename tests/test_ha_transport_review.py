@@ -252,6 +252,43 @@ def main():
         a, _ = wsc.ask({"action": "send_command", "deviceId": "1", "command": "VolumeUp", "value": 1.5})
         check(a and a.get("code") == 400 and a.get("error") == "value must be an integer",
               "WebSocket: a non-integer value to another device is still value must be an integer", str(a))
+
+        # ---- 9. a hold of a Home Assistant command is never queued behind a running job: it
+        # ticks the held key now, and nothing keeps stepping after the release (12.4)
+        time.sleep(1.2)
+        m = br.mark()
+        wsc.ask({"action": "send_command", "deviceId": lights, "command": "BrightUp", "cmdAction": "press"})
+        a, _ = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "StepB"],
+                        "delay_secs": 2.0})
+        for _ in range(4):
+            time.sleep(0.3)
+            wsc.ask({"action": "send_command", "deviceId": lights, "command": "BrightUp", "cmdAction": "hold"})
+        wsc.ask({"action": "send_command", "deviceId": lights, "command": "BrightUp", "cmdAction": "release"})
+        released = time.monotonic()
+        time.sleep(2.5)  # the job ends; anything queued behind it goes out
+        ups = [(round(t - released, 2), x.get("commandKey")) for t, x in br.timed_since(m) if x.get("commandKey") == "up"]
+        steps = [x.get("commandKey") for x in br.since(m) if x.get("commandKey") in ("a", "b")]
+        check(a and a.get("ok") is True and steps == ["a", "b"] and len(ups) >= 2 and all(t < 0.3 for t, _ in ups),
+              "WebSocket holds while a job runs: they tick the held key, none goes out after the release",
+              "%s %s %s" % (a, steps, ups))
+        # the MQTT topic <base>/send_command with "action": "repeat": a hold beat, never a tap of
+        # its own (a held key whose command is unanswered sends no tick)
+        time.sleep(1.2)
+        cmdc = MockClient("127.0.0.1", broker.port, "reviewer3")
+        time.sleep(0.3)
+        m = br.mark()
+        topic = BASE + "/send_command"
+        cmdc.publish(topic, json.dumps({"device_id": lights, "command": "SlowUp", "action": "press"}), qos=1)
+        br.wait_cmds(m, 1, 2.0)
+        for _ in range(3):
+            time.sleep(0.25)
+            cmdc.publish(topic, json.dumps({"device_id": lights, "command": "SlowUp", "action": "repeat"}), qos=1)
+        cmdc.publish(topic, json.dumps({"device_id": lights, "command": "SlowUp", "action": "release"}), qos=1)
+        time.sleep(0.8)
+        got = [(x.get("commandKey"), x.get("origin")) for x in br.since(m)]
+        check(got == [("slowup", "mqtt")], "MQTT send_command topic: repeat beats of an unanswered held key send nothing",
+              str(got))
+        cmdc.close()
         wsc.close()
 
         br.close()

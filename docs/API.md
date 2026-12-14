@@ -3671,7 +3671,9 @@ Multiple commands or repeats can be queued as an array:
   `repeat`), `release` (or `up`); anything else or nothing is a tap. In a list or with repeats,
   `press` and `hold` without `hold_secs` are sent as taps.
 - `ir_send` is another name of this action.
-- A single command with no repeat or hold is sent at once, unless a job is still running.
+- A single command with no repeat or hold is sent at once, unless a job is still running. A
+  `hold` of a Home Assistant command (12.4) is never queued: it goes to its held key at once,
+  also while a job runs, so nothing steps after the release.
 - `live` (optional): `true` sends such a single command as a person's press, as `live` of
   `POST /api/ir-send` (5.1). A list, repeats, holds and a command queued behind a job are never
   live.
@@ -4933,8 +4935,9 @@ on the main loop blocks at all:
   has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
   tick while one is pending is skipped. So a held key has at most one command in flight, a slow
   device steps as fast as it answers, and nothing is queued that could keep stepping after the
-  release. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to
-  any other command.
+  release: a `hold` is never queued behind a command job (10.3), on the WebSocket, MQTT
+  `<base>/cmd` or the MQTT topic `<base>/send_command` (`"action": "repeat"`). `release` sends
+  nothing. The 90 ms duplicate filter of `hw_action.c` applies as to any other command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
   `hub_daemon` (one line: device, command, origin, the integration's error) and, once the
   `device_command` event exists (section 14, roadmap 3.7), shows in its `result`.

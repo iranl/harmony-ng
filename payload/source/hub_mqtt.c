@@ -766,6 +766,17 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
             return -9;
         }
     }
+    /* A hold beat of a Home Assistant command is never queued (12.4: nothing is queued that could
+     * keep stepping after the release). Queued, it went out as a tap (seq_tick_job), outside
+     * ha_command_send()'s one-in-flight and 300 ms limits, and after the release when a job ran
+     * before it. It goes there now, as a hold, with the caller's context: it ticks only a held
+     * step command. (send_command of hub_cmd.c sends such a beat itself, not through here.) */
+    if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && btn_action == HW_BTN_ACTION_REPEAT &&
+        hw_device_command_ha_class_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[0], use_tr, use_plug, NULL, 0)) {
+        hw_device_command_send_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[0], use_tr, use_plug, HW_BTN_ACTION_REPEAT,
+                                   HW_VALUE_NONE);
+        return 0;
+    }
     if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
         HUB_LOG_ERROR("MQTT send_command: sequence queue full (%d jobs), rejecting", g_mqtt_q_count);
         return -2;
