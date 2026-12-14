@@ -13,6 +13,8 @@ import { deviceNameTooLong } from '../../../lib/services/devices';
 /** What the user fills in to finish a template (docs/UI_INVENTORY.md 7.1.05). */
 export interface TemplateSetup {
   name: string;
+  /** The name the device gets when the field is emptied: the one the setup opened with. */
+  defaultName: string;
   /** The transports ticked. */
   transports: string[];
   /** Each setup field as typed. */
@@ -20,14 +22,19 @@ export interface TemplateSetup {
 }
 
 /** The template's name made unique among the devices ("Sonos speaker 2"). */
-export function templateDeviceName(template: DeviceTemplate, taken: readonly string[]): string {
+function templateDeviceName(template: DeviceTemplate, taken: readonly string[]): string {
   return uniqueDeviceName(template.name || 'Device', taken);
 }
 
+/** The name the device is sent with: as typed, or its default when the field is emptied. */
+export const setupName = (setup: TemplateSetup) => setup.name.trim() || setup.defaultName;
+
 /** The setup a template opens with: its default transports and the defaults of its fields. */
 export function openSetup(template: DeviceTemplate, taken: readonly string[]): TemplateSetup {
+  const name = templateDeviceName(template, taken);
   return {
-    name: templateDeviceName(template, taken),
+    name,
+    defaultName: name,
     transports: templateTransports(template)
       .filter((transport) => transport.default)
       .map(({ key }) => key),
@@ -58,7 +65,7 @@ export function setupErrors(template: DeviceTemplate, setup: TemplateSetup): Set
     fields[field.key] = 'device_new.field_invalid';
   }
   return {
-    ...(deviceNameTooLong(setup.name.trim()) && { name: 'device_new.name_too_long' }),
+    ...(deviceNameTooLong(setupName(setup)) && { name: 'device_new.name_too_long' }),
     ...(setup.transports.length === 0 && { transports: 'device_new.transports_required' }),
     fields,
   };

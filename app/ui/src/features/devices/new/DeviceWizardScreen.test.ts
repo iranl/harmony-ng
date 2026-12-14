@@ -59,8 +59,8 @@ const template: DeviceTemplate = {
   commands: [{ name: 'PowerOn', transport: 'tcp', tcpPayload: 'PWON\\r' }],
 };
 
-/** The template repository, answering from jsDelivr. */
-function templateCatalog(): TemplateCatalog {
+/** The template repository, answering from jsDelivr; `changes` alter the Demo AVR template. */
+function templateCatalog(changes: Partial<DeviceTemplate> = {}): TemplateCatalog {
   const files: Record<string, unknown> = {
     'devices/index.json': {
       schema: 1,
@@ -69,7 +69,7 @@ function templateCatalog(): TemplateCatalog {
         { id: 'kodi', name: 'Kodi', file: 'devices/kodi.json', description: 'Media center' },
       ],
     },
-    'devices/demo-avr.json': template,
+    'devices/demo-avr.json': { ...template, ...changes },
   };
   return new TemplateCatalog(async (url) => {
     const file = String(url).replace(/^.*@main\//, '');
@@ -134,7 +134,7 @@ function fakeHub(options: HubOptions = {}) {
   return { http, saves, listing };
 }
 
-function open(params: RouteParams = {}, hub = fakeHub()) {
+function open(params: RouteParams = {}, hub = fakeHub(), templates = templateCatalog()) {
   const router = createRouter();
   const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
   const snackbar = new SnackbarService();
@@ -147,7 +147,7 @@ function open(params: RouteParams = {}, hub = fakeHub()) {
       inventory: new InventoryStore({ ...hub.http, baseUrl: '' } as InventoryHttp, store),
       session: { status: 'signed-in' },
       snackbar,
-      templates: templateCatalog(),
+      templates,
     },
   });
   return { ...hub, router, navigate, snackbar };
@@ -515,6 +515,32 @@ describe('DeviceWizardScreen', () => {
     await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
     await userEvent.click(field('Name'));
     await userEvent.paste('a'.repeat(256));
+    await userEvent.type(field('IP address (required)'), '10.0.0.5');
+    await click('Create device');
+
+    expect(field('Name')).toHaveAccessibleDescription(
+      'Shorten the name: the Hub keeps up to 255 bytes.',
+    );
+    expect(hub.saves).toEqual([]);
+  });
+
+  it('gives a template device its unique default name when the field is emptied', async () => {
+    const hub = open();
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
+    await userEvent.type(field('IP address (required)'), '10.0.0.5');
+    await click('Create device');
+
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0].name).toBe('Demo AVR 2');
+  });
+
+  it('refuses a template’s default name the Hub would cut when the field is emptied', async () => {
+    const hub = open({}, fakeHub(), templateCatalog({ name: 'x'.repeat(256) }));
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
     await userEvent.type(field('IP address (required)'), '10.0.0.5');
     await click('Create device');
 

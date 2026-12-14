@@ -47,7 +47,7 @@
     hasSetupErrors,
     openSetup,
     setupErrors,
-    templateDeviceName,
+    setupName,
     type TemplateSetup,
   } from './template-setup';
   import TemplateListStep from './TemplateListStep.svelte';
@@ -95,7 +95,7 @@
   let fromTemplate = $state(false);
   let entry = $state.raw<TemplateEntry | null>(null);
   let template = $state.raw<DeviceTemplate | null>(null);
-  let setup = $state<TemplateSetup>({ name: '', transports: [], typed: {} });
+  let setup = $state<TemplateSetup>({ name: '', defaultName: '', transports: [], typed: {} });
   let opening = $state<string | null>(null);
   let haBridge = $state.raw<HaBridgeStatus | null>(null);
   let current = $state(0);
@@ -357,14 +357,12 @@
       const pluginId = template.transports.plugin?.id ?? '';
       const plugin = setup.transports.includes('plugin') ? await ensurePlugin(pluginId) : null;
       if (setup.transports.includes('plugin') && !plugin) return;
-      // An emptied name gives the unique default, as the setup opened with.
-      const name = setup.name.trim() || templateDeviceName(template, taken);
       await create(
         buildDeviceFromTemplate(
           template,
           setup.transports,
           setupValues(template, setup.typed),
-          name,
+          setupName(setup),
           plugin?.device_definition,
         ),
       );

@@ -63,6 +63,8 @@ describe('draftErrors', () => {
     expect(draftErrors(typed({ kind: 'IR', name: 'a'.repeat(254) + 'é' }))).toEqual({
       name: 'device_new.name_too_long',
     });
+    // Sent without its outer spaces.
+    expect(draftErrors(typed({ kind: 'IR', name: ` ${'a'.repeat(255)} ` }))).toEqual({});
   });
 
   it('lets a plugin device take its plugin’s maker and model', () => {
