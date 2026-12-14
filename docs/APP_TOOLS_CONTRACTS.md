@@ -31,7 +31,8 @@ A step is one thing done to one device, small enough to check and to undo. It de
 | `observe` | Reads the device's real state for this step: `not_done`, `done`, or `unknown`. Used to resume (2.4) and to skip a step whose effect is already there. |
 | `run` | The action, with progress events. A write goes through the context (2.2), never around it, so the dry run and the journal see it. |
 | `verify` | Checks that it worked (read back, compare, the device answers as expected). A failed check: error `verification_failed`, exit code 10. |
-| `way_back` | For a step that writes: `automatic` (restore what the run saved before, such as the stock backup) or `manual` (a short recovery text, and the guide it comes from). A step that writes to `flash` must have an automatic way back. |
+| `way_back` | For a step that writes: `automatic` (restore what the run saved before, such as the stock backup) or `manual` (a short recovery text, and the guide it comes from). A step that writes to `flash` has an automatic way back, or a manual one that it declares as needing the user's consent, for a step that cannot have a backup before it (6.3 item 1): before that step runs, the engine asks a `confirm` that names the risk and the recovery, records the answer in the journal, and a no ends the run `cancelled`, exit code 17. |
+| `backup` | The backup the step needs before it runs (2.2 rule 1): a backup step of the same flow, earlier in it. A step that writes to `flash` with an automatic way back names one. A backup file of an earlier run (6.3 item 2) comes with the typed files of 6.2 item 5. |
 
 Sketch of the Rust shape (names may change in the code, the parts above do not):
 
@@ -44,6 +45,7 @@ pub trait Step {
     fn run(&self, cx: &mut Context) -> Result<Changed, Error>;
     fn verify(&self, cx: &mut Context) -> Result<(), Error>;
     fn way_back(&self) -> WayBack;
+    fn backup(&self) -> Option<Backup>;
 }
 ```
 
@@ -51,10 +53,10 @@ pub trait Step {
 
 ### 2.2 Rules the engine enforces
 
-1. **Backup before flash.** A step that writes to `flash` runs only after the flow's backup step has finished and verified in the same run. The engine checks the journal, not a flag a step sets.
+1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
 2. **Write ahead.** Before a step changes anything, the journal records what it is about to change; after, what it changed. Both entries are on disk (flushed) before the engine goes on.
 3. **No blind replay.** A step is never run again because the journal says it did not finish: the engine asks `observe` first (2.4).
-4. **One device per run.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used.
+4. **One device per run, one run per device.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used. A lock file in the device's journal folder, held with the operating system's file lock from the check for an unfinished run to the end of the run, keeps a second run on the same device out, from the app or the CLI: it stops with `device_busy`, exit code 8.
 5. **Dry run.** In a dry run, preconditions and reads run as usual and every write is replaced by a `would` entry in the events and the report. A dry run journal is kept for the report but never resumed.
 6. **Cancel at safe points.** Cancelling (Ctrl-C, closing the app) stops at the next safe point, where the step calls `cx.checkpoint()` between two writes, never in the middle of a flash write; the run ends as `interrupted`, exit code 11.
 
@@ -62,13 +64,14 @@ pub trait Step {
 
 - **Where:** the app's data folder (the same place for the app and the CLI), `journal/<unit-id>/<run-id>.jsonl`. `run-id` is the start time in UTC plus a random suffix.
 - **Format:** JSON Lines, one entry per line, append only. Every entry has `run`, `seq`, `time` and `type`.
-- **Entries:** `run_started` (flow, flow version, tool version, device, mode, the step list), `step_started` (step, `intends`: what it is about to change), `step_finished` (step, `changed`, verified or not), `step_failed` (step, the error report), `rollback_started`, `rollback_step`, `rollback_finished`, `run_finished` (result, exit code).
+- **Entries:** `run_started` (flow, flow version, tool version, device, mode, the step list), `step_started` (step, `intends`: what it is about to change), `step_finished` (step, `changed`, verified or not), `step_failed` (step, the error report), `consent` (step, accepted: the answer before a step whose manual way back needs the user's consent, 2.1), `rollback_started`, `rollback_step`, `rollback_finished`, `run_finished` (result, exit code), `run_stopped` (result, exit code).
+- **Last entry:** `run_finished` closes the run. A run that failed or was cancelled after a step that changed the device (`device` or `flash`), not undone since, ends with `run_stopped` instead, and an interrupted run has no last entry: both stay open, so the device can still be rolled back (2.4). A run that failed before changing the device closes with `run_finished`.
 - **Content:** redacted at the source (section 5). It names files, partitions and sizes, never their secret content.
 - **Kept:** until the user deletes it; the report button (5.3) bundles it.
 
 ### 2.4 Resume and rollback
 
-When a run starts for a device whose last run did not end with `run_finished`:
+When a run starts for a device whose last run did not end with `run_finished` (it was cut, interrupted, or stopped after changing the device, 2.3):
 
 1. The engine reads that journal and calls `observe` on each step from the first not marked finished.
 2. It offers **Continue** (from the first step that is not `done`) and **Roll back** (undo the finished steps that wrote, newest first, through their way back). The CLI asks, or takes `--resume` / `--rollback`; without either and without a terminal it stops with exit code 11.
