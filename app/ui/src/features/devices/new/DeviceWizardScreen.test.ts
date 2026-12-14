@@ -88,6 +88,8 @@ interface HubOptions {
   loseReply?: 'stored' | 'not stored' | 'another';
   /** Installing a plugin removes the demo TV plugin, as from another window. */
   dropTvOnInstall?: boolean;
+  /** Holds each save's answer until `answer()`. */
+  holdSaves?: boolean;
 }
 
 /** A Hub that stores the devices it is sent and lists them back (docs/API.md 3.1, 3.2). */
@@ -96,6 +98,7 @@ function fakeHub(options: HubOptions = {}) {
   let installed: InstalledPlugin[] = [tvPlugin];
   const saves: NewDevice[] = [];
   const listing: { fails: HubOptions['listFails'] | false } = { fails: options.listFails ?? false };
+  let answer = () => {};
   const http = mockHubHttp(
     async (path: string) => {
       if (path === '/api/inventory') {
@@ -119,6 +122,7 @@ function fakeHub(options: HubOptions = {}) {
       }
       if (path !== '/api/device-save') throw new Error(`unexpected POST ${path}`);
       saves.push(body);
+      if (options.holdSaves) await new Promise<void>((resolve) => (answer = resolve));
       if (options.refuse) throw options.refuse;
       const id = String(6 + saves.length);
       const lost = saves.length === 1 ? options.loseReply : undefined;
@@ -131,7 +135,7 @@ function fakeHub(options: HubOptions = {}) {
       return { ok: true, deviceId: id, id };
     },
   );
-  return { http, saves, listing };
+  return { http, saves, listing, answer: () => answer() };
 }
 
 function open(params: RouteParams = {}, hub = fakeHub(), templates = templateCatalog()) {
@@ -336,8 +340,8 @@ describe('DeviceWizardScreen', () => {
     expect(hub.router.leavePending).toBe(true);
   });
 
-  it('holds Push back until the device is created', async () => {
-    const hub = open();
+  it('holds Push back until the device is created, its save included', async () => {
+    const hub = open({}, fakeHub({ holdSaves: true }));
     expect(hub.router.pushHeld).toBe(false);
     await click(/^Infrared/);
     expect(hub.router.pushHeld).toBe(true);
@@ -347,6 +351,10 @@ describe('DeviceWizardScreen', () => {
     await userEvent.type(field('Model'), 'C2');
     await click('Next: Icon');
     await click('Create device');
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.router.pushHeld).toBe(true);
+
+    hub.answer();
     await waitFor(() => expect(hub.navigate).toHaveBeenCalled());
     expect(hub.router.pushHeld).toBe(false);
   });
