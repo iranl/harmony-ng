@@ -152,6 +152,10 @@ DROPBEAR_SELFTEST = (
     'if [ "$t" != 0 ]; then rm -f "$s"; echo selftest-failed; exit; fi; '
 )
 
+# Written when a deploy leaves the Logitech setup on the Hub out (--start-fresh), so a later deploy
+# does not bring it in after all (stock_setup_step)
+STOCK_LEFT_OUT_MARK = "/data/harmony/config/.stock_setup_left_out"
+
 RECOVERY_AP_CLEANUP = (
     "if [ -f /var/run/hub-recovery-ap.pid ]; then "
     "_l=$(cat /var/run/hub-recovery-ap.pid 2>/dev/null); [ -n \"$_l\" ] && kill -9 \"$_l\" 2>/dev/null; "
@@ -181,6 +185,8 @@ class HubDeployer:
         skip_kernel_check: bool = False,
         wifi_ssid: str | None = None,
         wifi_pass: str | None = None,
+        start_fresh: bool = False,
+        import_stock_setup: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -190,6 +196,8 @@ class HubDeployer:
         self.reboot_hub = reboot_hub
         self.dry_run = dry_run
         self.no_backup = no_backup
+        self.start_fresh = start_fresh
+        self.import_stock_setup = import_stock_setup
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
@@ -354,6 +362,102 @@ class HubDeployer:
                 print(f"[*] Recorded the Hub's Ed25519 host key in {ssh_hostkeys.known_hosts_file()}.")
         except OSError as e:
             print(f"[!] Could not record the Hub's Ed25519 host key: {e}")
+
+    def stock_activity_names(self) -> list[str]:
+        """The activities of the Logitech setup on the Hub (not PowerOff), in the stock order, to
+        show what is brought in or left out. Empty when the list cannot be read."""
+        res = self.run_ssh("cat /data/resources/ActivityList.json 2>/dev/null")
+        try:
+            stock = json.loads(res.stdout or "null")
+        except ValueError:
+            return []
+        arr = stock.get("Activities") if isinstance(stock, dict) else stock
+        found = []
+        for entry in arr if isinstance(arr, list) else []:
+            a = entry.get("Activity") if isinstance(entry, dict) and "Activity" in entry else entry
+            if not isinstance(a, dict) or str(a.get("Id-") or a.get("Id") or "").strip() in ("", "0", "-1"):
+                continue
+            order = a.get("ActivityOrder") or a.get("Order") or 0
+            try:
+                order = int(order)
+            except (TypeError, ValueError):
+                order = 0
+            found.append((order, len(found), str(a.get("Name") or "Activity")))
+        return [name for _, _, name in sorted(found)]
+
+    def stock_setup_step(self) -> None:
+        """Bring the Logitech setup already on the Hub (its devices and activities) into Harmony-NG,
+        or, with --start-fresh, leave it out: a second-hand Hub carries its previous owner's setup
+        (on 2026-12-10 one brought another home's Watch TV and Apple TV into the smart-home app).
+        Only a Hub without a Harmony-NG setup yet: one that has one keeps it either way. Leaving it
+        out writes STOCK_LEFT_OUT_MARK, so a later deploy does not bring it in after all;
+        --import-stock-setup does. The stock files stay where they are (a restore to stock uses
+        them)."""
+        has_dev = self.run_ssh("[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if has_dev:
+            if self.start_fresh:
+                print("[*] This Hub already has a Harmony-NG setup: --start-fresh changes nothing "
+                      "(remove devices and activities in the web UI)")
+            elif self.dry_run:
+                print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
+            return
+        has_stock = self.run_ssh("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0").stdout.strip() == "1"
+        if not has_stock:
+            return
+        names = self.stock_activity_names()
+        shown = ", ".join(names) if names else "none"
+        if self.start_fresh:
+            print(f"[*] Starting fresh: the setup already on this Hub is left out (activities: {shown}).")
+            print("    To bring it in later, deploy again with --import-stock-setup.")
+            if not self.dry_skip(f"mark the stock setup as left out ({STOCK_LEFT_OUT_MARK})"):
+                self.run_ssh(f"mkdir -p /data/harmony/config && : > {STOCK_LEFT_OUT_MARK}")
+            return
+        left_out = self.run_ssh(f"[ -f {STOCK_LEFT_OUT_MARK} ] && echo 1 || echo 0").stdout.strip() == "1"
+        if left_out and not self.import_stock_setup:
+            print("[*] The setup already on this Hub is left out: an earlier deploy started it fresh "
+                  "(--import-stock-setup brings it in).")
+            return
+        print(f"[*] Bringing in the setup already on this Hub (activities: {shown}).")
+        print("    Not yours (a second-hand Hub)? Deploy with --start-fresh instead.")
+        mig_script = None
+        for cand in ((self.script_dir if self.bundle_layout else self.repo_root) / "tools" / "migrate_hub_configs.py",):
+            if cand.is_file():
+                mig_script = cand
+                break
+
+        if not mig_script:
+            print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
+                  file=sys.stderr)
+            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+        elif self.dry_run:
+            print("    [dry-run] would migrate stock configuration and upload")
+        else:
+            print("[*] Migrating stock Logitech configurations to canonical v2.0 format...")
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_p = pathlib.Path(tmp_dir)
+                # Pull /data/resources
+                scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
+                if self.ssh_key and os.path.isfile(self.ssh_key):
+                    scp_pull.extend(["-i", self.ssh_key])
+                scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
+                pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
+
+                out_dir = tmp_p / "out"
+                if pull_res.returncode != 0:
+                    print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
+                          f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
+                          "The next deploy imports it again.", file=sys.stderr)
+                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
+                else:
+                    mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
+                    if (out_dir / "config" / "devices.json").is_file():
+                        if self.push_migrated_config(out_dir):
+                            print("[+] Stock configurations converted and uploaded successfully.")
+                            self.run_ssh(f"rm -f {STOCK_LEFT_OUT_MARK}")
+                    else:
+                        print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
+                              "The next deploy imports it again.", file=sys.stderr)
+                        self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
 
     def dry_skip(self, msg: str) -> bool:
         if self.dry_run:
@@ -1037,52 +1141,7 @@ class HubDeployer:
             if not self.dry_skip("remove the recovery access point files (recovery_ap.sh, recovery_ap.conf, hub_portal and hub_dhcpd links)"):
                 self.run_ssh(RECOVERY_AP_CLEANUP)
 
-            # Stock config conversion via migrate_hub_configs.py if needed
-            has_dev_res = self.run_ssh("[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0")
-            has_dev = has_dev_res.stdout.strip() == "1"
-            if not has_dev:
-                has_stock_res = self.run_ssh("[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0")
-                has_stock = has_stock_res.stdout.strip() == "1"
-                mig_script = None
-                for cand in ((self.script_dir if self.bundle_layout else self.repo_root) / "tools" / "migrate_hub_configs.py",):
-                    if cand.is_file():
-                        mig_script = cand
-                        break
-
-                if has_stock and not mig_script:
-                    print("[-] Stock configuration found but migrate_hub_configs.py missing: configs NOT migrated.",
-                          file=sys.stderr)
-                    self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-                elif has_stock and mig_script and self.dry_run:
-                    print("    [dry-run] would migrate stock configuration and upload")
-                elif has_stock and mig_script:
-                    print("[*] Migrating stock Logitech configurations to canonical v2.0 format...")
-                    with tempfile.TemporaryDirectory() as tmp_dir:
-                        tmp_p = pathlib.Path(tmp_dir)
-                        # Pull /data/resources
-                        scp_pull = ["scp", "-O", "-q", "-r", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
-                        if self.ssh_key and os.path.isfile(self.ssh_key):
-                            scp_pull.extend(["-i", self.ssh_key])
-                        scp_pull.extend([f"{self.hub_user}@{self.hub_host}:/data/resources", str(tmp_p / "resources")])
-                        pull_res = subprocess.run(scp_pull, capture_output=True, text=True)
-
-                        out_dir = tmp_p / "out"
-                        if pull_res.returncode != 0:
-                            print("[-] Stock configuration not imported: copying /data/resources from the Hub failed "
-                                  f"({pull_res.stderr.strip() or f'scp exit {pull_res.returncode}'}). "
-                                  "The next deploy imports it again.", file=sys.stderr)
-                            self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-                        else:
-                            mig_res = subprocess.run([sys.executable, str(mig_script), "--src", str(tmp_p / "resources"), "--dest", str(out_dir)], capture_output=True, text=True)
-                            if (out_dir / "config" / "devices.json").is_file():
-                                if self.push_migrated_config(out_dir):
-                                    print("[+] Stock configurations converted and uploaded successfully.")
-                            else:
-                                print(f"[-] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}. "
-                                      "The next deploy imports it again.", file=sys.stderr)
-                                self.deploy_failures.append(self.STOCK_IMPORT_FAILED)
-            elif self.dry_run:
-                print("    [dry-run] /data/harmony/config/devices.json exists: stock config would not be imported")
+            self.stock_setup_step()
 
             # Query remote hashes for core binaries and configs
             self.query_remote_hashes(
@@ -1415,6 +1474,13 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    stock = parser.add_mutually_exclusive_group()
+    stock.add_argument("--start-fresh", action="store_true",
+                       help="Leave out the Logitech setup already on the Hub (a second-hand Hub's devices and "
+                            "activities); later deploys leave it out too. Default: bring it in")
+    stock.add_argument("--import-stock-setup", action="store_true",
+                       help="Bring in the Logitech setup already on the Hub after an earlier --start-fresh "
+                            "(only while the Hub has no Harmony-NG setup)")
     parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
     parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
@@ -1455,6 +1521,8 @@ def main() -> None:
         skip_kernel_check=args.skip_kernel_check,
         wifi_ssid=args.wifi_ssid,
         wifi_pass=args.wifi_pass,
+        start_fresh=args.start_fresh,
+        import_stock_setup=args.import_stock_setup,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)
