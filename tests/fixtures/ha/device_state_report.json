@@ -45,7 +45,7 @@
         "playing": "playing",
         "app": "Netflix",
         "level": null,
-        "since": 1797248240,
+        "since": 1797279150,
         "age": 0
       }
     ]
@@ -86,7 +86,7 @@
     "error": "seq not newer",
     "last_seq": 18
   },
-  "input_refused_request": {
+  "input_dropped_request": {
     "reporter": "ha",
     "session": 1764769912000,
     "seq": 19,
@@ -103,32 +103,33 @@
       }
     ]
   },
-  "input_refused_response": {
+  "input_dropped_response": {
     "ok": true,
-    "accepted": 0,
-    "rejected": [
+    "accepted": 1,
+    "rejected": [],
+    "inputs_dropped": [
       {
         "device": "1",
         "error": "input is not one of the device's inputs"
       }
     ]
   },
-  "input_refused_after": {
+  "input_dropped_after": {
     "ok": true,
     "devices": [
       {
         "device": "1",
         "source": "ha",
-        "available": false,
-        "power": "unknown",
+        "available": true,
+        "power": "on",
         "input": null,
-        "volume": null,
-        "muted": null,
-        "playing": null,
-        "app": null,
+        "volume": 0.35,
+        "muted": false,
+        "playing": "playing",
+        "app": "Netflix",
         "level": null,
-        "since": 1797248243,
-        "age": 1
+        "since": 1797279152,
+        "age": 0
       }
     ]
   }
