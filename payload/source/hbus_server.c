@@ -461,6 +461,16 @@ static cJSON *cmd_changechannel(const char *cmd, const cJSON *id, const cJSON *p
     if (g_chan_digits[g_chan_idx]) return reply(cmd, id, 500, "Busy", NULL);
     char dev[32];
     if (!channel_device(dev, sizeof(dev))) return reply(cmd, id, 500, "No channel device", NULL);
+    /* this port has no authentication: a digit that is a Home Assistant command (a Combined
+     * channel device's "ha" command) refuses the whole channel at once, nothing sent (12.1) */
+    for (const char *p = channel; *p; p++) {
+        char digit[2] = { *p, '\0' };
+        if (hw_device_command_never_ir(dev, 0, NULL, digit, NULL, NULL)) {
+            HUB_LOG_INFO("HBUS: changeChannel %s refused: digit %s of device %s is a Home Assistant command",
+                         channel, digit, dev);
+            return reply(cmd, id, 403, HW_ERR_HA_LEGACY_TEXT, NULL);
+        }
+    }
     snprintf(g_chan_device, sizeof(g_chan_device), "%s", dev);
     snprintf(g_chan_digits, sizeof(g_chan_digits), "%s", channel);
     g_chan_idx = 0;

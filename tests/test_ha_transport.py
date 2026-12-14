@@ -953,9 +953,9 @@ def main():
         rep5 = legacy_cmd("harmony.engine?changeChannel", {"timestamp": 0, "channel": "12"})
         time.sleep(1.0)
         delta = log_text(log)[lt0:]
-        check(rep5 is not None and rep5.get("code") == 200 and br.since(m16b) == []
-              and delta.count("not available on port 8088") >= 2,
-              "port 8088 changeChannel to a Combined device's ha digits: nothing sent, logged",
+        check(rep5 is not None and rep5.get("code") == 403 and br.since(m16b) == []
+              and "changeChannel 12 refused: digit 1" in delta,
+              "port 8088 changeChannel to a Combined device's ha digits: 403 at once, nothing sent, logged",
               "%s %s %s" % (rep5, br.since(m16b), delta[-300:]))
         # a Combined device's ha command named PowerToggle is its power toggle by name, in Help as
         # in the activity queue, whatever class the command it points at has (StepA: action)

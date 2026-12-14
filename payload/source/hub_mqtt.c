@@ -922,16 +922,34 @@ static void handle_command_topic(const char *topic, const char *payload) {
     /* A payload that is a plain integer is the command's value (a plugin slider, a level) */
     char *end = NULL;
     long v = (payload && payload[0]) ? strtol(payload, &end, 10) : 0;
-    /* a Home Assistant command: origin mqtt, refused without a broker login (12.1), logged */
+    /* a Home Assistant command: origin mqtt, refused without a broker login (12.1), logged. For a
+     * slider or select the payload is its value (12.4): a number for a slider, the option's text
+     * for a select (a number-looking option too, "1080"); another command takes none, so a text
+     * payload such as discovery's "PRESS" is not a value */
+    char kind[16] = "";
+    cJSON *hv = NULL;
+    if (payload && payload[0] && hw_device_command_ha_kind(dev, 0, cmd, kind, sizeof(kind))) {
+        if (strcmp(kind, "slider") == 0) {
+            cJSON *pv = cJSON_Parse(payload);
+            hv = cJSON_IsNumber(pv) ? pv : cJSON_CreateString(payload); /* text: out of range */
+            if (hv != pv) cJSON_Delete(pv);
+        } else if (strcmp(kind, "select") == 0) {
+            cJSON *pv = cJSON_Parse(payload);
+            hv = cJSON_CreateString(cJSON_IsString(pv) ? pv->valuestring : payload); /* "HDMI 2" quoted or not */
+            cJSON_Delete(pv);
+        }
+    }
     ha_send_ctx_t hctx;
     ha_ctx_init(&hctx, HA_ORIGIN_MQTT);
     hctx.mqtt_login = hub_mqtt_broker_has_login();
+    hctx.value = hv;
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
-    if (end && end != payload && *end == '\0')
+    if (!hv && end && end != payload && *end == '\0')
         hw_device_command_send_value(dev, 0, cmd, HW_BTN_ACTION_TAP, (int)v);
     else
         hw_device_command_send(dev, cmd);
     ha_ctx_pop(hprev);
+    cJSON_Delete(hv);
 }
 
 /* <base>/sleep_timer/set: minutes 1..240 start the sleep timer for the running activity (or

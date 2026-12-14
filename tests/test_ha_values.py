@@ -7,9 +7,10 @@ Covers: the saves that refuse a binding or step on a slider or select without a 
 command takes (key map, screen layout and Bluetooth remote map saves at any depth, activity
 saves in JSON and text form, power sequences of device-save, Test Live), the value a stored
 activity step or power step sends, Test Live's value, a remote key's value through the key
-channel, the MQTT alias topic's payload as the value, port 8088's changeChannel refused when a
-digit is a Home Assistant command, and an activity started from port 8088 (runactivity) or MQTT
-(activity/set) without a broker login that still sends its Home Assistant steps (12.1).
+channel, the MQTT alias topic's payload as the value of a slider or select (a text payload to
+another command is no value), and an activity started from port 8088 (runactivity) or MQTT
+(activity/set) without a broker login that still sends its Home Assistant steps (12.1). Port
+8088's changeChannel refused for Home Assistant digits is checked in tests/test_ha_transport.py.
 """
 
 import json
@@ -51,7 +52,7 @@ LIGHTS = {"key": "light.values", "name": "Values light", "group": "light", "stat
     cmd("scene", "Scene"),
     cmd("one", "1"), cmd("two", "2")]}
 MEDIA = {"key": "media_player.values_tv", "name": "Values TV", "group": "media_player", "state": False,
-         "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2"])]}
+         "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2", "1080"])]}
 
 
 def wait_idle(session, act=None, timeout=8.0):
@@ -279,6 +280,50 @@ def main():
               "an activity started over MQTT without a broker login sends its Home Assistant steps", str(got))
         call("POST", "/api/poweroff", {}, session)
         wait_idle(session)
+
+        # ---- the MQTT alias topic <base>/command/<device>/<command>: its payload is the value of
+        # a slider (a number) or a select (an option's text, quoted or not); with a broker login
+        st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
+        check(st == 200, "MQTT login saved", "%s %s" % (st, r))
+        time.sleep(1.5)
+        mc.close()
+        mc = MockClient("127.0.0.1", broker.port, "values-mqtt2")
+        time.sleep(0.3)
+
+        def alias(dev, command, payload, n=1):
+            m = br.mark()
+            mc.publish("%s/command/%s/%s" % (BASE, dev, command), payload, qos=1)
+            got = frames(br, m, n)
+            time.sleep(0.15)  # past the 90 ms duplicate filter before the next one
+            return got
+
+        got = alias(light, "Brightness", "0.4")
+        check(len(got) == 1 and got[0].get("value") == 0.4 and got[0].get("origin") == "mqtt",
+              "MQTT alias: a slider takes the payload as its number", str(got))
+        got = alias(tv, "Source", "HDMI 2")
+        check(len(got) == 1 and got[0].get("value") == "HDMI 2", "MQTT alias: a select takes the payload as its option", str(got))
+        got = alias(tv, "Source", '"HDMI 1"')
+        check(len(got) == 1 and got[0].get("value") == "HDMI 1", "MQTT alias: a quoted option is taken as its text", str(got))
+        got = alias(tv, "Source", "1080")
+        check(len(got) == 1 and got[0].get("value") == "1080",
+              "MQTT alias: an option that looks like a number is sent as the option's text", str(got))
+        got = alias(light, "Scene", "PRESS")
+        check(len(got) == 1 and "value" not in got[0] and got[0].get("commandKey") == "scene",
+              "MQTT alias: a text payload to a command that takes no value is no value, still sent", str(got))
+        lt0 = len(T.log_text(log))
+        m = br.mark()
+        mc.publish("%s/command/%s/%s" % (BASE, light, "Brightness"), "high", qos=1)
+        time.sleep(0.8)
+        delta = T.log_text(log)[lt0:]
+        check(not br.since(m) and "value out of range" in delta,
+              "MQTT alias: a text payload to a slider is out of range, nothing sent, logged", delta[-300:])
+        lt0 = len(T.log_text(log))
+        m = br.mark()
+        mc.publish("%s/command/%s/%s" % (BASE, tv, "Source"), "HDMI 9", qos=1)
+        time.sleep(0.8)
+        delta = T.log_text(log)[lt0:]
+        check(not br.since(m) and "value out of range" in delta,
+              "MQTT alias: an option the select has not, nothing sent, logged", delta[-300:])
         mc.close()
 
         br.stop()

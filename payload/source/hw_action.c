@@ -1843,6 +1843,29 @@ int hw_steps_value_check(const cJSON *steps, const char *own_device) {
     return 0;
 }
 
+int hw_device_command_ha_kind(const char *target, int match_mode, const char *command, char *out, size_t len) {
+    if (out && len) out[0] = '\0';
+    if (!target || !target[0] || !command || !command[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int found = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambiguous = 0;
+    const cJSON *c = dev ? find_device_command(dev, NULL, command, NULL, NULL, 0, &ambiguous) : NULL;
+    if (c && routes_to_ha(dev, c)) {
+        ha_cmd_t hc;
+        int r = ha_resolve(devs, dev, c, &hc);
+        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) {
+            if (out && len) snprintf(out, len, "%s", hc.kind);
+            found = 1;
+        }
+    }
+    release_device_list(&snap);
+    return found;
+}
+
 const char *hw_value_refusal_text(int rc) {
     return rc == HW_ERR_HA_VALUE_REQUIRED ? "value required" : rc == HW_ERR_VALUE_RANGE ? "value out of range" : NULL;
 }
