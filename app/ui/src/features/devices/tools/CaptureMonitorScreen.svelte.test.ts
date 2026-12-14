@@ -167,6 +167,24 @@ describe('CaptureMonitorScreen', () => {
     expect(http.post).toHaveBeenCalledTimes(1);
   });
 
+  it('does not say another client turned it on while its own start waits for the answer', async () => {
+    const { hub, http } = renderMonitor();
+    let answer: () => void = () => undefined;
+    http.post.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ ok: true, ir_capture: true }))),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    // The event comes before the answer.
+    hub.irCapture = irCaptureFixture;
+    expect(await screen.findByText('On')).toBeTruthy();
+    expect(screen.queryByText(heldElsewhere)).toBeNull();
+
+    answer();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled());
+    expect(screen.queryByText(heldElsewhere)).toBeNull();
+  });
+
   it('turns off again when it was left while the Hub turned it on', async () => {
     const { http, unmount } = renderMonitor();
     let answer: () => void = () => undefined;

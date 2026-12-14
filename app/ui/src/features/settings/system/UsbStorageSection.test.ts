@@ -161,6 +161,22 @@ describe('UsbStorageSection', () => {
     expect(screen.getByText('USB storage')).toBeTruthy();
   });
 
+  it('says a read the Hub refused after an action, without reading again', async () => {
+    const usb: UsbStorageStatus = { ...flash, mode: 'usb', device: '/dev/sda1' };
+    const { http } = renderSection(usb, new HubError('http', 'Internal error', { status: 500 }));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Use the flash' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Use the flash' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not read the USB storage: Internal error',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
   it('gives up on an unanswered read when no action runs', async () => {
     renderSection(unreachable());
 

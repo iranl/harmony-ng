@@ -1741,7 +1741,7 @@ const it: Catalog = {
     capture_start: 'Avvia',
     capture_stop: 'Ferma',
     capture_held_elsewhere:
-      'Un altro client ha attivato la modalità di acquisizione: Ferma la spegne per tutti i client, Home Assistant compreso.',
+      'Un altro client ha attivato la modalità di cattura: Ferma la spegne per tutti i client, Home Assistant compreso.',
     capture_failed: 'L’Hub non ha potuto cambiare la modalità di cattura: {error}',
     receiver_error:
       'Il ricevitore infrarossi ha un problema ({error}). L’Hub lo riapre ogni 5 s; un riavvio lo risolve.',

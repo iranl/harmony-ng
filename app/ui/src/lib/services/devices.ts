@@ -59,6 +59,9 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
   };
 }
 
+/** The wait for a send without `live`: the device's gap, up to 10 s, comes before the answer. */
+const QUEUED_SEND_TIMEOUT_MS = 30000;
+
 /**
  * Sends one command of a device at once, outside any activity (docs/API.md 5.1). By default it
  * is a person's press (`live`): the Hub sends it like a remote key, without the gaps an
@@ -69,7 +72,8 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
  * `live: false` is for a program sending a list (the IR lab): its commands wait the device's
  * gaps, and the Hub never drops one that waited in the queue, as it drops a stale live key. The
  * Hub then refuses a name several commands share (409) where a live key takes the first, so the
- * command always gives what picks it.
+ * command always gives what picks it. The Hub answers it only once it went out, after the send
+ * in progress and the device's gap (`interKeyDelay`, up to 10 s): it gets a longer wait than the default 12 s.
  */
 export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
@@ -79,12 +83,10 @@ export function sendDeviceCommand(
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
-  return http.post('/api/ir-send', {
-    deviceId,
-    command: command.name,
-    ...slot,
-    ...(live && { live: true }),
-  });
+  const body = { deviceId, command: command.name, ...slot };
+  return live
+    ? http.post('/api/ir-send', { ...body, live: true })
+    : http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

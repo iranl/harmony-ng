@@ -1773,7 +1773,7 @@ const de: Catalog = {
     capture_start: 'Starten',
     capture_stop: 'Stoppen',
     capture_held_elsewhere:
-      'Ein anderer Client hat den Erfassungsmodus eingeschaltet: Stoppen schaltet ihn für alle Clients aus, Home Assistant eingeschlossen.',
+      'Ein anderer Client hat den Empfangsmodus eingeschaltet: Stoppen schaltet ihn für alle Clients aus, Home Assistant eingeschlossen.',
     capture_failed: 'Der Hub konnte den Empfangsmodus nicht ändern: {error}',
     receiver_error:
       'Der Infrarotempfänger hat ein Problem ({error}). Der Hub öffnet ihn alle 5 s neu; ein Neustart behebt es.',

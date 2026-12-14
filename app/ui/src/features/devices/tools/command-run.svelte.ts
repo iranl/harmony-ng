@@ -57,7 +57,7 @@ export class CommandRun {
   /** The command being sent, or waiting for its turn during the gap before it. */
   current = $state<string | null>(null);
   failures = $state.raw<readonly RunFailure[]>([]);
-  /** The last run ended with Stop, or because the session ended. */
+  /** The last run ended with Stop, because the session ended, or with the Hub out of reach. */
   stopped = $state(false);
 
   /** Each run and each Stop take a new number: a run whose number is old stops. */

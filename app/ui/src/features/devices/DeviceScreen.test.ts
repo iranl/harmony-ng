@@ -274,10 +274,11 @@ describe('DeviceScreen', () => {
     const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
     await waitFor(() =>
-      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
-        deviceId: '2001',
-        command: 'PowerOn',
-      }),
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/ir-send',
+        { deviceId: '2001', command: 'PowerOn' },
+        { timeoutMs: 30000 },
+      ),
     );
     await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
 

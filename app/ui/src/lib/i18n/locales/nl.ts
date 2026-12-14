@@ -1753,7 +1753,7 @@ const nl: Catalog = {
     capture_start: 'Starten',
     capture_stop: 'Stoppen',
     capture_held_elsewhere:
-      'Een andere client zette de opnamemodus aan: Stoppen zet hem uit voor alle clients, Home Assistant inbegrepen.',
+      'Een andere client zette de ontvangstmodus aan: Stoppen zet hem uit voor alle clients, Home Assistant inbegrepen.',
     capture_failed: 'De Hub kon de ontvangstmodus niet wijzigen: {error}',
     receiver_error:
       'De infraroodontvanger heeft een probleem ({error}). De Hub opent hem elke 5 s opnieuw; een herstart lost het op.',

@@ -42,11 +42,11 @@ describe('CommandRun', () => {
     await done;
     expect(sentNames(http)).toEqual(['PowerOn', 'Input HDMI 1', 'PowerOff']);
     // Not a person's press, which the Hub may drop after saying yes; the id picks the command.
-    expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
-      deviceId: '2001',
-      command: 'PowerOff',
-      commandId: 'c_3',
-    });
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/api/ir-send',
+      { deviceId: '2001', command: 'PowerOff', commandId: 'c_3' },
+      { timeoutMs: 30000 },
+    );
     expect(run).toMatchObject({ running: false, stopped: false, done: 3, failures: [] });
   });
 
