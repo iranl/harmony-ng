@@ -111,6 +111,8 @@ Rules:
 - The embedded rules of the project hold in the library: one process on the Hub's radio device, `kill -9` only, no `head`/`tail`/`grep -E` on the devices, the remote's watchdog kept fed during a deploy.
 - Logs are redacted at the source: Wi-Fi password, keys and tokens never reach a log line. A "report a problem" button collects the journal and logs into one file the user can attach to an issue.
 
+The engine's contract (the step API, the journal, resume, the events and the redaction) is in `docs/APP_TOOLS_CONTRACTS.md`.
+
 ## 8. Flows
 
 ### 8.1 Install on a stock Hub
