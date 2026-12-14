@@ -10,11 +10,18 @@ device modules are empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information and [read-only plugin resource planning](core/src/plugins.rs). Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
 will come later; this workspace only contains the library and the CLI.
+
+The plugin planner reads an authorized plugin list and optional system
+information from the same Hub. Supply estimates separately, keyed by plugin
+ID, version and SHA-256. The Hub may select a different release while leaving
+optional fields on a marketplace row unchanged. Missing measurements stay
+unknown. The planner does no I/O. The Hub decides whether an installation
+can proceed.
 
 ## Requirements
 
