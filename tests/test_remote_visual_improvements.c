@@ -252,12 +252,15 @@ int main(void) {
     CHECK(npages == 6 && pages[3] == VIEW_FAVORITES, "VIEW_FAVORITES inserted into top-bar page dots");
     CHECK(favorites_open() && g_current_view == VIEW_FAVORITES, "favorites_open enters VIEW_FAVORITES");
     drain_rf(NULL, 0, bp, 8);
+    int saved_dc = g_rf_device_count;
+    if (g_rf_device_count < 1) g_rf_device_count = 1;
     g_browse_dev = 0;
     g_touch_down_x = 200;
     g_touch_down_y = 150;
     handle_screen_touch_tap(60, 150);
     CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1 && drain_rf(NULL, 0, bp, 8) == 0,
           "a right-to-left swipe on VIEW_FAVORITES opens the Device Browser with no RF command sent");
+    g_rf_device_count = saved_dc;
     favorites_open();
 
     /* Item 0 top-left, Item 13 on row 4 (requires scrolling past row 0..3) */
