@@ -1,7 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SnackbarService, appSnackbar } from '../../lib/components/snackbar.svelte.js';
+import {
+  SNACKBAR_ACTION_DURATION,
+  SnackbarService,
+  appSnackbar,
+} from '../../lib/components/snackbar.svelte.js';
 import type { RouteParams } from '../../lib/router/match';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
@@ -206,7 +210,7 @@ describe('ActivityEditorScreen, a new activity', () => {
   });
 
   it('keeps the input and shows the Hub’s message when the save is refused', async () => {
-    const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
+    const { back, snackbar } = open({ id: '2' }, fakeHub([music], { refuse: true }));
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Records');
@@ -216,6 +220,8 @@ describe('ActivityEditorScreen, a new activity', () => {
     expect(
       await screen.findByText('The Hub did not save the activity: Activity file too large'),
     ).toBeInTheDocument();
+    // The banner says it on the editor the user is on: no snackbar besides.
+    expect(snackbar.current).toBeNull();
     expect(back).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Name and icon' }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Records');
@@ -473,6 +479,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       await vi.waitFor(() =>
         expect(snackbar.current?.message).toBe(`Could not ${action} Music room: flash full`),
       );
+      expect(snackbar.current?.duration).toBe(SNACKBAR_ACTION_DURATION);
       expect(screen.queryByRole('alert')).toBeNull();
     });
 

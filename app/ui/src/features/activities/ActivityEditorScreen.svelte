@@ -198,7 +198,7 @@
   async function write(
     request: () => Promise<ActivityDraft>,
     done: (stored: ActivityDraft) => string,
-    failed: (reason: string) => string,
+    failure: (reason: string) => string,
   ): Promise<void> {
     const address = opening;
     saving = true;
@@ -212,7 +212,7 @@
       else router.back('/activities');
     } catch (error) {
       if (address === opening) saveError = reason(error);
-      else showFailure(snackbar, failed(reason(error)));
+      else showFailure(snackbar, failure(reason(error)));
     } finally {
       if (address === opening) saving = false;
     }
