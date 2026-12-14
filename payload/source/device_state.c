@@ -587,14 +587,11 @@ static int json_unit(const cJSON *j, double *out) {
     return 1;
 }
 
-/* Reported text goes out unchanged in the JSON of every reader (GET, the event, the snapshot of
- * each new WebSocket client, the retained MQTT list): it must be valid UTF-8 (a browser closes a
- * WebSocket on a text frame that is not) and hold no control character (13.4) */
-static int ds_text_ok(const char *t) {
-    return utf8_text_ok(t); /* the rule of an input name too (config_sanitize.h) */
-}
-
-/* The values of one entry (13.4 table); the first one out of range rejects the entry */
+/* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
+ * (input, app) goes out unchanged in the JSON of every reader (GET, the event, the snapshot of each
+ * new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of an input name too
+ * (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a text frame that is
+ * not) without control characters (13.4) */
 static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "available");
     if (!cJSON_IsBool(j)) return "available must be true or false";
@@ -610,7 +607,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : 0;
         if (l == 0 || l > DS_INPUT_MAX) return "input must be a name of 1 to 63 bytes, or null";
-        if (!ds_text_ok(j->valuestring)) return "input must be UTF-8 text without control characters";
+        if (!utf8_text_ok(j->valuestring)) return "input must be UTF-8 text without control characters";
         memcpy(f->input, j->valuestring, l + 1);
         f->set |= DS_F_INPUT;
     }
@@ -639,7 +636,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : DS_APP_MAX + 1;
         if (l > DS_APP_MAX) return "app must be a string of at most 32 bytes, or null";
-        if (!ds_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
+        if (!utf8_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
         memcpy(f->app, j->valuestring, l + 1);
         f->set |= DS_F_APP;
     }
