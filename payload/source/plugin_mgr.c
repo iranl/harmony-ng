@@ -1476,7 +1476,7 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) 
 }
 
 /* A release block of a repository entry: {"version", "download_url", "sha256"[, "min_harmony_version",
- * "platform"]}, for this Hub's version and platform (no "platform": v4) */
+ * "platform", "unpacked_bytes"]}, for this Hub's version and platform (no "platform": v4) */
 static int release_block_ok(const cJSON *r) {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(r, "version");
     const cJSON *u = cJSON_GetObjectItemCaseSensitive(r, "download_url");
@@ -1517,7 +1517,8 @@ static void apply_next_release(cJSON *e) {
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             const cJSON *src = cJSON_GetObjectItemCaseSensitive(best, keys[i]);
             cJSON *copy = cJSON_IsString(src) ? cJSON_CreateString(src->valuestring)
-                        : cJSON_IsNumber(src) ? cJSON_CreateNumber(src->valuedouble) : NULL;
+                        : cJSON_IsNumber(src) && !strcmp(keys[i], "unpacked_bytes")
+                              ? cJSON_CreateNumber(src->valuedouble) : NULL;
             cJSON_DeleteItemFromObjectCaseSensitive(e, keys[i]);
             if (copy) cJSON_AddItemToObject(e, keys[i], copy);
         }

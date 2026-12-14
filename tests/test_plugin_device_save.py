@@ -82,7 +82,7 @@ def check_min_version_and_next(hub, repo_dir):
          "download_url": f"{base}/bad-1.0.0.tar.gz", "sha256": bad_sha},
         # three blocks this Hub meets, the newest in the middle: the newest one, not the first or last
         {"id": "newest", "name": "newest", "version": "1.2.0", "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha,
-         "next": [dict(met, version="1.3.0"), dict(met, version="1.5.0"), dict(met, version="1.4.0")]},
+         "next": [dict(met, version="1.3.0"), dict(met, version="1.5.0", platform=4), dict(met, version="1.4.0")]},
         # a top level this Hub runs that is newer than the block: the top level stays
         {"id": "older", "name": "older", "version": "1.6.0", "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha,
          "next": [met]},
@@ -114,8 +114,9 @@ def check_min_version_and_next(hub, repo_dir):
         check(cat.get("only4", {}).get("compatible") is False, "only a release this Hub cannot run: incompatible",
               str(cat.get("only4")))
         check(cat.get("bad", {}).get("compatible") is False, "a minimum that is not a version: incompatible", str(cat.get("bad")))
-        check(cat.get("newest", {}).get("version") == "1.5.0", "of several next releases the newest one stands in",
-              str(cat.get("newest")))
+        nw = cat.get("newest", {})
+        check(nw.get("version") == "1.5.0" and nw.get("unpacked_bytes") == 2222 and "platform" not in nw,
+              "of several next releases the newest one stands in; only its size is copied as a number", str(nw))
         o = cat.get("older", {})
         check(o.get("version") == "1.6.0" and o.get("compatible") is True and "min_harmony_version" not in o,
               "a next release older than a top level this Hub runs is left out", str(o))
