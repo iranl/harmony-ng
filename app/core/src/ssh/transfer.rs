@@ -145,28 +145,39 @@ impl Session {
             .await?
             .split();
         let sending = async {
-            let mut hasher = Sha256::new();
-            let mut buffer = vec![0; CHUNK_SIZE];
-            let mut done = 0;
-            progress(Progress { done, total });
-            loop {
-                let count = file.read(&mut buffer).await.map_err(unreadable)?;
-                if count == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..count]);
-                write
-                    .data_bytes(buffer[..count].to_vec())
-                    .await
-                    .map_err(|error| self.broken(&error))?;
-                done += count as u64;
+            let streamed = async {
+                let mut hasher = Sha256::new();
+                let mut buffer = vec![0; CHUNK_SIZE];
+                let mut done = 0;
                 progress(Progress { done, total });
+                loop {
+                    let count = file.read(&mut buffer).await.map_err(unreadable)?;
+                    if count == 0 {
+                        break;
+                    }
+                    hasher.update(&buffer[..count]);
+                    write
+                        .data_bytes(buffer[..count].to_vec())
+                        .await
+                        .map_err(|error| self.broken(&error))?;
+                    done += count as u64;
+                    progress(Progress { done, total });
+                }
+                Ok::<_, Error>((done, hex(&hasher.finalize())))
             }
-            write.eof().await.map_err(|error| self.broken(&error))?;
-            Ok::<_, Error>((done, hex(&hasher.finalize())))
+            .await;
+            // End the command's input even after an error, so that it ends
+            // and `collect` returns instead of waiting for the time limit.
+            let ended = write.eof().await.map_err(|error| self.broken(&error));
+            streamed.and_then(|streamed| ended.map(|()| streamed))
         };
         let (sent, written) = tokio::join!(sending, collect(&mut read));
 
+        // A local read error is the cause: the device only saw its input end
+        // early. It is the only I/O error the sending can return.
+        if let Err(error @ Error::Io(_)) = sent {
+            return Err(error);
+        }
         // The device's own report says more than a channel it closed early.
         if !written.success() {
             return Err(transfer_error(

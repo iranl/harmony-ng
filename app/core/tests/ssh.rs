@@ -383,6 +383,30 @@ fn an_upload_into_a_missing_folder_reports_the_device_error() {
 }
 
 #[test]
+fn a_local_read_error_stops_the_upload_at_once() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    // A folder opens on Unix, and reading it fails once the upload started.
+    let folder = fixture.folder.path().join("a folder");
+    fs::create_dir(&folder).expect("the folder exists");
+    let remote = fixture.path("target");
+    let start = Instant::now();
+
+    let error = session
+        .upload(&folder, &remote, None, &limits(), &mut |_| {})
+        .expect_err("a folder cannot be read");
+
+    assert_eq!(error.kind(), "io", "{error}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(!Path::new(&remote).exists());
+    assert!(
+        !Path::new(&format!("{remote}.hng-new")).exists(),
+        "the temporary file is removed"
+    );
+}
+
+#[test]
 fn downloading_a_missing_file_fails_and_writes_nothing() {
     let fixture = Fixture::new();
     let device = fixture.device(1);
