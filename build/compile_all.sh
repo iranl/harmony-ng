@@ -257,6 +257,7 @@ build_daemon() {
         payload/source/ws_server.c \
         payload/source/state_watch.c \
         payload/source/device_state.c \
+        payload/source/bt_ack.c \
         payload/source/hub_events.c \
         payload/source/hub_info.c \
         payload/source/hub_mdns.c \

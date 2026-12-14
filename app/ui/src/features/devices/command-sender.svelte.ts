@@ -2,7 +2,7 @@ import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar
 import { t } from '../../lib/i18n/index.svelte';
 import { appHubHttp } from '../../lib/services/app-hub';
 import { sendDeviceCommand, type KeyAction } from '../../lib/services/devices';
-import { HubError, type HubHttpClient } from '../../lib/services/http';
+import { HubError, hubUnreachable, type HubHttpClient } from '../../lib/services/http';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { errorMessage } from '../../lib/util/errors';
 
@@ -53,7 +53,7 @@ export class CommandSender {
     // The holds of a held key belong to its press, which the line and the log show. A lost hold
     // costs a beat: an infrared code stops after 600 ms without one (docs/API.md 5.1).
     if (action === 'hold') {
-      await sendDeviceCommand(this.http, device.id, command, action).catch(() => undefined);
+      await sendDeviceCommand(this.http, device.id, command, { action }).catch(() => undefined);
       return;
     }
     if (action === 'release') return this.release(device, command, label);
@@ -61,7 +61,7 @@ export class CommandSender {
     const press = ++this.presses;
     const entry = this.record({ label, device: device.name, command: name });
     try {
-      await sendDeviceCommand(this.http, device.id, command, action);
+      await sendDeviceCommand(this.http, device.id, command, { action });
       entry.pending = false;
       if (press === this.presses) {
         this.status = label
@@ -74,9 +74,7 @@ export class CommandSender {
       if (press === this.presses) this.status = '';
       // A session that ended brings the sign-in card: no message of its own.
       if (error instanceof HubError && error.kind === 'unauthorized') return;
-      const unreachable =
-        error instanceof HubError && (error.kind === 'network' || error.kind === 'timeout');
-      const message = unreachable
+      const message = hubUnreachable(error)
         ? t('devices.send_unreachable', { command: name })
         : t('devices.send_failed', { command: name, error: errorMessage(error) });
       // Retry where it can help: a request that never left, or a full send queue (docs/API.md
@@ -107,7 +105,7 @@ export class CommandSender {
    * and one that still fails is logged and said, as the key may still be down.
    */
   private async release(device: Device, command: DeviceCommand, label?: string): Promise<void> {
-    const send = () => sendDeviceCommand(this.http, device.id, command, 'release');
+    const send = () => sendDeviceCommand(this.http, device.id, command, { action: 'release' });
     try {
       await send().catch((error: unknown) => {
         if (error instanceof HubError && error.kind === 'network') return send();

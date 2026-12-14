@@ -76,7 +76,7 @@ describe('sendDeviceCommand', () => {
     const client = http as unknown as HubHttpClient;
 
     for (const action of ['press', 'hold', 'release', 'tap'] as const) {
-      await sendDeviceCommand(client, '2001', { name: 'VolumeUp' }, action);
+      await sendDeviceCommand(client, '2001', { name: 'VolumeUp' }, { action });
     }
 
     const key = { deviceId: '2001', command: 'VolumeUp', live: true };
@@ -100,6 +100,19 @@ describe('sendDeviceCommand', () => {
       command: 'Mute',
       live: true,
     });
+  });
+
+  it('sends a program command without live, naming it by its id, with time for its gap', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '1', { id: 7, name: 'Mute', keyCode: '0000' }, { live: false });
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/ir-send',
+      { deviceId: '1', command: 'Mute', commandId: '7' },
+      { timeoutMs: 30000 },
+    );
   });
 });
 

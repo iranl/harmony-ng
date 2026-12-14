@@ -6,6 +6,7 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
 #include "bt_cmd.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
@@ -410,7 +411,8 @@ void update_status(const char *state_str) {
         snprintf(h->addr, sizeof(h->addr), "%s", bd_addr_to_str(g_hosts[i].addr));
         h->name = g_hosts[i].name;
         h->connected = g_hosts[i].connected;
-        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt);
+        /* a PS3 host never has one: it is paired once it registered the BD Remote */
+        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
@@ -418,6 +420,16 @@ void update_status(const char *state_str) {
         h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;
     }
+    /* The links, also as events to hub_daemon (bt_reply.h), at the moments the file changes: its
+     * device state sees the same thing from either */
+    bt_reply_link_t links[BT_STATUS_MAX_HOSTS];
+    for (int i = 0; i < v.nhosts; i++) {
+        snprintf(links[i].addr, sizeof(links[i].addr), "%s", v.hosts[i].addr);
+        links[i].connected = v.hosts[i].connected;
+        links[i].end = v.hosts[i].link_end;
+        links[i].ms = v.hosts[i].link_ms;
+    }
+    bt_reply_links(links, v.nhosts);
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
     FILE *f = fopen(STATUS_FILE ".new", "w");
