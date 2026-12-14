@@ -199,8 +199,10 @@
     background: var(--key-blue);
   }
 
+  /* A long caption ("Enregistrements") breaks between syllables, with a hyphen, not anywhere. */
   .caption {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    hyphens: auto;
     text-align: center;
   }
 
