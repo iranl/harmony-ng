@@ -252,9 +252,9 @@ function rankedDevices(devices: readonly Device[]): Record<DeviceRank, Device[]>
   };
 }
 
-/** One command of one device, as a key: two bindings to it are one command. */
-export function bindingKey({ device, command }: KeyBinding): string {
-  return `${device.id}\n${command.name}`;
+/** One command of one device, by name, as a set key. */
+export function commandKey(deviceId: string, name: string): string {
+  return `${deviceId}\n${name}`;
 }
 
 /**
@@ -271,7 +271,7 @@ export function bindKeys(devices: readonly Device[]): KeyBindings {
         .map((name) => commandNamed(device, name))
         .find((found) => found !== undefined);
       if (command === undefined) continue;
-      const key = bindingKey({ device, command });
+      const key = commandKey(device.id, command.name);
       if (!taken.has(key)) {
         taken.add(key);
         bindings[role] = { device, command };
@@ -280,6 +280,24 @@ export function bindKeys(devices: readonly Device[]): KeyBindings {
     }
   }
   return bindings;
+}
+
+const POWER_OFF = ['poweroff', 'systempoweroff', 'off'];
+
+/**
+ * The buttons of the default layout the legacy remote makes from these devices
+ * (engine_base.js `generateDefaultLayout`): one per bound key, with Off in Info's place when a
+ * display device has one.
+ */
+export function legacyDefaultButtons(devices: readonly Device[]): KeyBinding[] {
+  const { info, ...bindings } = bindKeys(devices);
+  const [off] = rankedDevices(devices).display.flatMap((device) => {
+    const command = POWER_OFF.map((name) => commandNamed(device, name)).find(Boolean);
+    return command ? [{ device, command }] : [];
+  });
+  const buttons = Object.values(bindings);
+  const last = off ?? info;
+  return last ? [...buttons, last] : buttons;
 }
 
 // Names a held key never repeats with (legacy `isRepeatableCommand`): toggles, confirmations and

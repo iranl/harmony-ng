@@ -79,14 +79,18 @@ export function sendDeviceCommand(
 ): Promise<unknown> {
   const slot =
     typeof command.transport === 'string' && command.transport !== '' ? commandSlot(command) : {};
-  return http.post('/api/ir-send', {
+  const body = {
     deviceId,
     command: command.name,
     ...slot,
     // A tap is the route's default: its body stays as it was.
     ...(action !== 'tap' && { action }),
     live: true,
-  });
+  };
+  // A release outlives the page: a Bluetooth key stays down until it reaches the Hub.
+  return action === 'release'
+    ? http.post('/api/ir-send', body, { keepalive: true })
+    : http.post('/api/ir-send', body);
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

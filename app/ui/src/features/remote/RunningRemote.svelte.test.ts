@@ -226,13 +226,14 @@ describe('RunningRemote', () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
       document.dispatchEvent(new Event('visibilitychange'));
     };
-    vi.useFakeTimers();
-
-    for (const leave of [
+    const leaves = [
       () => window.dispatchEvent(new Event('blur')),
       () => window.dispatchEvent(new Event('pagehide')),
       hide,
-    ]) {
+    ];
+    vi.useFakeTimers();
+
+    for (const leave of leaves) {
       await fireEvent.pointerDown(volumeUp, { button: 0 });
       await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
       leave();
@@ -240,16 +241,42 @@ describe('RunningRemote', () => {
       vi.restoreAllMocks();
     }
     // A key held from the keyboard too.
-    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
-    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
-    window.dispatchEvent(new Event('blur'));
-    await vi.advanceTimersByTimeAsync(0);
+    for (const leave of leaves) {
+      await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      leave();
+      await vi.advanceTimersByTimeAsync(0);
+      vi.restoreAllMocks();
+    }
 
     expect(sends().map(({ command, action }) => `${command} ${action}`)).toEqual([
       ...Array(3).fill(['VolumeUp press', 'VolumeUp release']).flat(),
-      'DirectionUp press',
-      'DirectionUp release',
+      ...Array(3).fill(['DirectionUp press', 'DirectionUp release']).flat(),
     ]);
+  });
+
+  it('sends the release at once when the page closes, ahead of a press not yet answered', async () => {
+    const { http, sends } = setup();
+    const keypad = await findKeypad();
+    const answer = http.post.getMockImplementation();
+    http.post.mockImplementation(async (path: string, body: unknown) =>
+      (body as { action?: string }).action === 'press'
+        ? new Promise(() => undefined)
+        : answer?.(path, body),
+    );
+    vi.useFakeTimers();
+
+    await fireEvent.pointerDown(within(keypad).getByRole('button', { name: 'Volume up' }), {
+      button: 0,
+    });
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sends().map(({ command, action }) => `${command} ${action}`)).toEqual(
+      expect.arrayContaining(['VolumeUp release', 'DirectionUp release']),
+    );
   });
 
   it('lets a held key go when the keypad goes away', async () => {

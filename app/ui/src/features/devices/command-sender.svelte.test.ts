@@ -180,6 +180,12 @@ describe('CommandSender', () => {
     await sender.send(tv, { name: 'DirectionUp' }, { action: 'release', label: 'Up' });
     expect(actions()).toHaveLength(5);
     expect(sender.log).toHaveLength(2);
+
+    // A session that ended brings the sign-in card, with no message of its own.
+    http.post.mockRejectedValueOnce(new HubError('unauthorized', 'Sign in', { status: 401 }));
+    await sender.send(tv, { name: 'DirectionUp' }, { action: 'release', label: 'Up' });
+    expect(sender.log).toHaveLength(3);
+    expect(snackbar.show).toHaveBeenCalledTimes(2);
   });
 
   it('leaves an ended session to the sign-in card', async () => {

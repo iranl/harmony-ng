@@ -84,6 +84,27 @@ describe('KeyPress', () => {
     expect(sent).toEqual(['press', 'release']);
   });
 
+  it('sends the release of a held key at once when the page closes, ahead of any answer', async () => {
+    const sent: KeyAction[] = [];
+    const press = new KeyPress((action) => {
+      sent.push(action);
+      return new Promise<void>(() => undefined);
+    }, true);
+
+    press.press();
+    press.leave();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    expect(sent).toEqual([]);
+
+    press.press();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    press.leave();
+    await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 2);
+
+    // The press is still unanswered, and so is everything queued behind it.
+    expect(sent).toEqual(['press', 'release']);
+  });
+
   it('keeps press and release in order and skips beats while a hold is on its way', async () => {
     const answers: (() => void)[] = [];
     const sent: KeyAction[] = [];

@@ -90,13 +90,13 @@
   /** The keyboard keys held down, each pressing its remote key until it is let go. */
   const held: Partial<Record<string, KeyPress>> = {};
 
-  function letGo(code: string, how: 'release' | 'cancel'): void {
+  function letGo(code: string, how: 'release' | 'cancel' | 'leave'): void {
     held[code]?.[how]();
     delete held[code];
   }
 
-  function letGoAll(): void {
-    for (const code of Object.keys(held)) letGo(code, 'cancel');
+  function letGoAll(how: 'cancel' | 'leave' = 'cancel'): void {
+    for (const code of Object.keys(held)) letGo(code, how);
   }
 
   function keydown(event: KeyboardEvent): void {
@@ -132,10 +132,10 @@
     if (document.visibilityState === 'hidden') letGoAll();
   }
 
-  $effect(() => letGoAll);
+  $effect(() => () => letGoAll());
 </script>
 
-<svelte:window onblur={letGoAll} onpagehide={letGoAll} />
+<svelte:window onblur={() => letGoAll()} onpagehide={() => letGoAll('leave')} />
 <svelte:document onvisibilitychange={hidden} />
 
 <!-- The keypad is one group with named keys, and takes the focus itself to map the arrow keys,

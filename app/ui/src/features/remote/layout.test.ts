@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { Device } from '../../lib/services/types';
 import { receiver, remoteDevicesFixture, streamer, tv } from '../../test/fixtures/remote';
-import { bindKeys } from './keys';
+import { bindKeys, legacyDefaultButtons } from './keys';
 import { onScreenKeys } from './layout';
 
 const bindings = bindKeys([receiver, streamer, tv]);
@@ -72,12 +72,48 @@ describe('onScreenKeys', () => {
       commands: [
         { id: 'c_1', name: 'Play', transport: 'tcp' },
         { id: 'c_2', name: 'Play', transport: 'ir' },
+        { id: 'c_3', name: 'Rewind', transport: 'ir' },
       ],
     };
     const grid = [{ deviceId: '50', command: 'Play', commandId: 'c_2' }];
 
-    const [key] = onScreenKeys({ grid }, [combined], {});
+    // The keypad's Play sends the first one: the button sends another command, and stays.
+    const keypad = bindKeys([combined]);
+    expect(keypad.play?.command.id).toBe('c_1');
+    const [key] = onScreenKeys({ grid }, [combined], keypad);
     expect(key?.binding?.command).toEqual({ id: 'c_2', name: 'Play', transport: 'ir' });
+  });
+
+  it('makes the default again of a layout an older legacy remote saved from every device', () => {
+    // As it was made for every device, then saved: the keypad of devices the activity has not.
+    const grid = [
+      ...legacyDefaultButtons(remoteDevicesFixture).map(({ device, command }) => ({
+        deviceId: device.id,
+        command: command.name,
+        label: command.name.toUpperCase(),
+      })),
+      null,
+    ];
+    const radio = bindKeys([receiver]);
+
+    expect(onScreenKeys({ grid }, remoteDevicesFixture, radio)).toEqual(
+      onScreenKeys(undefined, remoteDevicesFixture, radio),
+    );
+    // One button more, and it is the user's: the keys of the other devices stay.
+    const edited = { grid: [...grid, { deviceId: '3004', command: 'Toggle', label: 'Lamp' }] };
+    const keys = onScreenKeys(edited, remoteDevicesFixture, radio);
+    expect(keys.at(-1)?.label).toBe('Lamp');
+    expect(keys.some(({ binding }) => binding?.device === streamer)).toBe(true);
+  });
+
+  it('puts Off in place of Info in the legacy default, as the legacy remote does', () => {
+    const tvWithOff: Device = { ...tv, commands: [...tv.commands, { name: 'PowerOff' }] };
+    const names = (devices: Device[]) =>
+      legacyDefaultButtons(devices).map(({ command }) => command.name);
+
+    expect(names([tv])).toContain('Info');
+    expect(names([tvWithOff])).toContain('PowerOff');
+    expect(names([tvWithOff])).not.toContain('Info');
   });
 
   it('gives the default buttons when none is saved, or none is left', () => {

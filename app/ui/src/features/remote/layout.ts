@@ -2,10 +2,12 @@ import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import {
-  bindingKey,
+  commandKey,
   commandKeyName,
   holdRepeats,
+  legacyDefaultButtons,
   roleKey,
+  type KeyBinding,
   type KeyBindings,
   type KeyRole,
   type RemoteKey,
@@ -50,6 +52,37 @@ function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey |
 }
 
 /**
+ * Whether two keys send one command. A combined device can name two commands alike, one per
+ * transport: their ids tell them apart.
+ */
+function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
+  const { id: one } = a.command;
+  const { id: other } = b.command;
+  return (
+    a.device.id === b.device.id &&
+    a.command.name === b.command.name &&
+    (one === undefined || other === undefined || String(one) === String(other))
+  );
+}
+
+/**
+ * Whether a saved grid is still the default an older legacy remote made for an activity from
+ * the commands of every device, and saved on the first visit (engine_base.js
+ * `isOldActivityDefault`). Never edited, it is the default again, for the activity's devices.
+ * Captions are not compared: the legacy ones ("VOL +") are not this remote's.
+ */
+function isOldDefault(grid: readonly (LayoutButton | null)[], devices: readonly Device[]): boolean {
+  const buttons = grid.filter((button): button is LayoutButton => Boolean(button?.command));
+  const old = new Set(
+    legacyDefaultButtons(devices).map(({ device, command }) => commandKey(device.id, command.name)),
+  );
+  return (
+    buttons.length === old.size &&
+    buttons.every(({ deviceId, command }) => old.has(commandKey(String(deviceId), String(command))))
+  );
+}
+
+/**
  * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
  * buttons in their order, without those whose device or command is gone (UI_INVENTORY 3.13). A
  * layout with none left, or none saved, gives the buttons of the default layout instead.
@@ -64,16 +97,17 @@ export function onScreenKeys(
   bindings: KeyBindings,
 ): RemoteKey[] {
   // Every role has a key of its own but these, and Power: the header's Power ends the activity.
-  const placed = new Set(
-    (Object.keys(bindings) as KeyRole[])
-      .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
-      .flatMap((role) => bindings[role] ?? [])
-      .map(bindingKey),
-  );
-  const saved = (layout?.grid ?? []).flatMap((button) => {
-    const key = button && savedKey(button, devices);
-    return key?.binding && !placed.has(bindingKey(key.binding)) ? [key] : [];
-  });
+  const placed = (Object.keys(bindings) as KeyRole[])
+    .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .flatMap((role) => bindings[role] ?? []);
+  const grid = layout?.grid ?? [];
+  const saved = isOldDefault(grid, devices)
+    ? []
+    : grid.flatMap((button) => {
+        const key = button && savedKey(button, devices);
+        const binding = key?.binding;
+        return binding && !placed.some((other) => sameCommand(binding, other)) ? [key] : [];
+      });
   if (saved.length > 0) return saved;
   return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
 }

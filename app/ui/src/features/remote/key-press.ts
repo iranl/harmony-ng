@@ -60,6 +60,15 @@ export class KeyPress {
     if (this.end()) this.queue('release');
   }
 
+  /**
+   * The page is closing: a held key's release leaves now, not behind the answers it would wait
+   * for, which the closing page would never get.
+   */
+  leave(): void {
+    if (!this.down) return;
+    if (this.end()) void this.send('release');
+  }
+
   /** Ends the press and says whether the key was held. */
   private end(): boolean {
     const held = this.held;

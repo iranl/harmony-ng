@@ -65,18 +65,27 @@ describe('sendDeviceCommand', () => {
   });
 
   it('names the part of a held key, and leaves a tap as the route default', async () => {
-    const http = { post: vi.fn(async (path: string, body: unknown) => ({ ok: true, path, body })) };
+    const http = {
+      post: vi.fn(async (path: string, body: unknown, options?: unknown) => ({
+        ok: true,
+        path,
+        body,
+        options,
+      })),
+    };
     const client = http as unknown as HubHttpClient;
 
     for (const action of ['press', 'hold', 'release', 'tap'] as const) {
       await sendDeviceCommand(client, '2001', { name: 'VolumeUp' }, action);
     }
 
-    expect(http.post.mock.calls.map(([, body]) => body)).toEqual([
-      { deviceId: '2001', command: 'VolumeUp', action: 'press', live: true },
-      { deviceId: '2001', command: 'VolumeUp', action: 'hold', live: true },
-      { deviceId: '2001', command: 'VolumeUp', action: 'release', live: true },
-      { deviceId: '2001', command: 'VolumeUp', live: true },
+    const key = { deviceId: '2001', command: 'VolumeUp', live: true };
+    expect(http.post.mock.calls.map(([, ...rest]) => rest)).toEqual([
+      [{ ...key, action: 'press' }],
+      [{ ...key, action: 'hold' }],
+      // The release outlives a page closed while the key is held.
+      [{ ...key, action: 'release' }, { keepalive: true }],
+      [key],
     ]);
   });
 

@@ -62,6 +62,12 @@
     if (document.visibilityState === 'hidden') cancel();
   }
 
+  function closing(): void {
+    if (!pressed) return;
+    pressed = false;
+    press.leave();
+  }
+
   // A touch keeps sending its moves to the key it started on: a finger that slides off is seen
   // here, a mouse by `pointerleave`.
   function move(event: PointerEvent): void {
@@ -93,7 +99,7 @@
   }
 </script>
 
-<svelte:window onblur={cancel} onpagehide={cancel} />
+<svelte:window onblur={cancel} onpagehide={closing} />
 <svelte:document onvisibilitychange={hidden} />
 
 <button
