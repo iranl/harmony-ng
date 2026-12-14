@@ -19,7 +19,7 @@ export interface RemoteKey {
 }
 
 /** Which devices a key looks at first: the one that shows the picture, plays sound or navigates. */
-type DeviceRank = 'nav' | 'audio' | 'display';
+export type DeviceRank = 'nav' | 'audio' | 'display';
 
 interface RoleSpec {
   readonly rank: DeviceRank;
@@ -229,8 +229,9 @@ export function activityDevices(activity: Activity, devices: readonly Device[]):
   return ids.size === 0 ? [...devices] : devices.filter((device) => ids.has(device.id));
 }
 
-// The legacy engine's guesses at what a device is, from its type, name and model
-// (engine_base.js `classifyDevices`): the Hub's devices carry no category.
+// Guesses at what a device is, from its type, name and model, after the legacy engine's
+// `classifyDevices` (engine_base.js): the Hub's devices carry no category. Each word here counts
+// in any field, so a device named "Streaming Box" is a source, as a person would read it.
 const DISPLAY = /tv|television|projector|display|samsung|lg|sony|oled/;
 const AUDIO = /receiver|stereo|soundbar|audio|amplifier|avr|denon|yamaha|sonos|marantz|onkyo|bose/;
 const SOURCE =
@@ -240,11 +241,16 @@ function describes(pattern: RegExp, device: Device): boolean {
   return pattern.test(`${device.type} ${device.name} ${device.model ?? ''}`.toLowerCase());
 }
 
+/** The devices of each kind of device. */
+export type DeviceKinds = Record<'display' | 'audio' | 'source', readonly Device[]>;
+
 /** The devices in the order each kind of key tries them; every device comes last. */
-function rankedDevices(devices: readonly Device[]): Record<DeviceRank, Device[]> {
-  const of = (pattern: RegExp) => devices.filter((device) => describes(pattern, device));
-  const [display, audio, source] = [of(DISPLAY), of(AUDIO), of(SOURCE)];
-  const unique = (...lists: Device[][]) => [...new Set([...lists.flat(), ...devices])];
+export function rankDevices(
+  devices: readonly Device[],
+  kinds: DeviceKinds,
+): Record<DeviceRank, Device[]> {
+  const { display, audio, source } = kinds;
+  const unique = (...lists: (readonly Device[])[]) => [...new Set([...lists.flat(), ...devices])];
   return {
     nav: unique(source, display, audio),
     audio: unique(audio, display),
@@ -252,17 +258,19 @@ function rankedDevices(devices: readonly Device[]): Record<DeviceRank, Device[]>
   };
 }
 
-/** One command of one device, by name, as a set key. */
-export function commandKey(deviceId: string, name: string): string {
-  return `${deviceId}\n${name}`;
-}
-
 /**
  * The command each key sends, from the devices of the remote: the first device of the key's
  * rank that has one of its names. Each command goes to one key only.
  */
 export function bindKeys(devices: readonly Device[]): KeyBindings {
-  const ranked = rankedDevices(devices);
+  const of = (pattern: RegExp) => devices.filter((device) => describes(pattern, device));
+  return bindRanked(
+    rankDevices(devices, { display: of(DISPLAY), audio: of(AUDIO), source: of(SOURCE) }),
+  );
+}
+
+/** {@link bindKeys}, from devices already in the order each kind of key tries them. */
+export function bindRanked(ranked: Record<DeviceRank, readonly Device[]>): KeyBindings {
   const taken = new Set<string>();
   const bindings: KeyBindings = {};
   for (const [role, spec] of Object.entries(ROLES) as [KeyRole, RoleSpec][]) {
@@ -271,7 +279,7 @@ export function bindKeys(devices: readonly Device[]): KeyBindings {
         .map((name) => commandNamed(device, name))
         .find((found) => found !== undefined);
       if (command === undefined) continue;
-      const key = commandKey(device.id, command.name);
+      const key = `${device.id}\n${command.name}`;
       if (!taken.has(key)) {
         taken.add(key);
         bindings[role] = { device, command };
@@ -280,24 +288,6 @@ export function bindKeys(devices: readonly Device[]): KeyBindings {
     }
   }
   return bindings;
-}
-
-const POWER_OFF = ['poweroff', 'systempoweroff', 'off'];
-
-/**
- * The buttons of the default layout the legacy remote makes from these devices
- * (engine_base.js `generateDefaultLayout`): one per bound key, with Off in Info's place when a
- * display device has one.
- */
-export function legacyDefaultButtons(devices: readonly Device[]): KeyBinding[] {
-  const { info, ...bindings } = bindKeys(devices);
-  const [off] = rankedDevices(devices).display.flatMap((device) => {
-    const command = POWER_OFF.map((name) => commandNamed(device, name)).find(Boolean);
-    return command ? [{ device, command }] : [];
-  });
-  const buttons = Object.values(bindings);
-  const last = off ?? info;
-  return last ? [...buttons, last] : buttons;
 }
 
 // Names a held key never repeats with (legacy `isRepeatableCommand`): toggles, confirmations and

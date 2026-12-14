@@ -2,16 +2,15 @@ import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import {
-  commandKey,
   commandKeyName,
   holdRepeats,
-  legacyDefaultButtons,
   roleKey,
   type KeyBinding,
   type KeyBindings,
   type KeyRole,
   type RemoteKey,
 } from './keys';
+import { isOldActivityDefault } from './legacy-layout';
 
 /**
  * The keys of the legacy default layout that the keypad and More keys do not have a place of
@@ -66,23 +65,6 @@ function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
 }
 
 /**
- * Whether a saved grid is still the default an older legacy remote made for an activity from
- * the commands of every device, and saved on the first visit (engine_base.js
- * `isOldActivityDefault`). Never edited, it is the default again, for the activity's devices.
- * Captions are not compared: the legacy ones ("VOL +") are not this remote's.
- */
-function isOldDefault(grid: readonly (LayoutButton | null)[], devices: readonly Device[]): boolean {
-  const buttons = grid.filter((button): button is LayoutButton => Boolean(button?.command));
-  const old = new Set(
-    legacyDefaultButtons(devices).map(({ device, command }) => commandKey(device.id, command.name)),
-  );
-  return (
-    buttons.length === old.size &&
-    buttons.every(({ deviceId, command }) => old.has(commandKey(String(deviceId), String(command))))
-  );
-}
-
-/**
  * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
  * buttons in their order, without those whose device or command is gone (UI_INVENTORY 3.13). A
  * layout with none left, or none saved, gives the buttons of the default layout instead.
@@ -101,7 +83,7 @@ export function onScreenKeys(
     .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
     .flatMap((role) => bindings[role] ?? []);
   const grid = layout?.grid ?? [];
-  const saved = isOldDefault(grid, devices)
+  const saved = isOldActivityDefault(grid, devices)
     ? []
     : grid.flatMap((button) => {
         const key = button && savedKey(button, devices);

@@ -26,7 +26,10 @@ export class KeyPress {
   /** Past the delay: the Hub was sent `press` and holds the key until its `release`. */
   private held = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** Press and release go out in order and are never dropped. */
+  /**
+   * Press and release go out in order and are never dropped, but for {@link leave}: its release
+   * may overtake a press still on its way, and a Bluetooth key then stays down to the Hub's limit.
+   */
   private chain: Promise<void> = Promise.resolve();
   /** A hold waits for no other: one still on its way makes the next beat skip. */
   private holdPending = false;
@@ -61,8 +64,8 @@ export class KeyPress {
   }
 
   /**
-   * The page is closing: a held key's release leaves now, not behind the answers it would wait
-   * for, which the closing page would never get.
+   * The page is closing, or hidden, where a phone may freeze it: a held key's release leaves now,
+   * not behind the answers it would wait for, which the page may never get.
    */
   leave(): void {
     if (!this.down) return;

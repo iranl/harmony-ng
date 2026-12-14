@@ -58,8 +58,9 @@
   }
 
   // A page left for another window, tab or app lets a held key go: its pointerup goes elsewhere.
+  // A page closed or hidden sends the release at once (KeyPress.leave).
   function hidden(): void {
-    if (document.visibilityState === 'hidden') cancel();
+    if (document.visibilityState === 'hidden') closing();
   }
 
   function closing(): void {

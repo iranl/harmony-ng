@@ -129,7 +129,7 @@
   }
 
   function hidden(): void {
-    if (document.visibilityState === 'hidden') letGoAll();
+    if (document.visibilityState === 'hidden') letGoAll('leave');
   }
 
   $effect(() => () => letGoAll());
