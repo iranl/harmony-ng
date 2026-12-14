@@ -339,7 +339,7 @@ The remote can be operated **100% via physical buttons**, allowing full control 
 
 ### Capacitive Fixed Buttons (Directly Below LCD)
 - **Left Button (`KEY_FAVORITES`, code 364)**: Jumps immediately to the **ACTIVITIES** view.
-- **Right Button (`KEY_HOME`, code 102)**: Jumps immediately to the **DEVICES** view.
+- **Right Button (`KEY_HOME`, code 102)**: Opens **DEVICES** by default in Harmony-NG and **ACTIVITIES** by default in Original. Change the destination in **Settings → Touch → Home key**.
 *These buttons never transmit over RF to the Hub; they exclusively control UI navigation.*
 
 ### Bottom Navigation Row (Dimmer & Smart Home Buttons)
@@ -396,7 +396,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 [SETTINGS]
   ├── 1. CONFIG          --> Confirm switch, language, sync config from Hub, activity order
   ├── 2. DISPLAY         --> Brightness, timeout, button backlight, night start and end, theme, home layout
-  ├── 3. TOUCH           --> Touchscreen, capacitive buttons, sensitivity, physical button nav, vibration
+  ├── 3. TOUCH           --> Touchscreen, capacitive buttons, sensitivity, physical button nav, vibration, Home key
   ├── 4. POWER           --> Tilt / pickup wake, gyroscope rate, deep standby, battery, debug logging, suspend
   ├── 5. SYSTEM          --> RF pairing & link, reboot, factory reset
   └── 6. FIRMWARE UPDATE --> Pull firmware OTA from Hub, check for updates
@@ -460,6 +460,7 @@ settings does not restore the schedule. No RF protocol change or new assets are 
 - **`Touch Sensitivity`**: `[ LOW ]`, `[ NORMAL ]`, `[ HIGH ]`. Adjusts tap slop tolerances and swipe thresholds.
 - **`Physical Button Nav`**: `[ ON ]` or `[ OFF ]`: drive the screen with the physical keys (see "Physical Button Navigation").
 - **`Vibration`**: `[ OFF ]` (default), `[ 20 ms ]`, `[ 40 ms ]` or `[ 80 ms ]`; each tap on the row steps to the next length and gives one pulse of it. A pulse of the vibration motor when an on-screen button sends a command (an activity, a command of a device or of the running activity) and on the two capacitive keys below the display; menus, swipes and the hard keys give none. The remote has a TI DRV2605 driving an LRA motor: `remote_ui` writes the driver's timed command to `/dev/drv2605` (`03`, then the length in ms, little endian), which returns at once.
+- **`Home key`**: `[ DEVICES ]` or `[ ACTIVITIES ]`: choose where `KEY_HOME` (102) and the right half of the capacitive strip take you. With Activities selected, both capacitive keys open the activity list. In the carousel, the running activity is selected. Home still opens Devices if no activities are configured. To reach all devices with touch enabled and Physical Button Nav off, open the top level of Settings and press `Prev Tab`. The remote remembers the choice separately for each interface. Harmony-NG defaults to Devices (`home_key_activities`). Original defaults to Activities (`original_home_activities`), with Devices available from the left footer button. Both preferences are local and reset to their defaults after a factory reset. Home commands inside activities are unchanged.
 
 ### 4. `POWER`
 - **`Tilt / Pickup Wake`**: `[ ON ]` or `[ OFF ]`. LIS3DH lift-to-wake while the screen is off. The

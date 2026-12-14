@@ -472,27 +472,31 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "ON", "EIN", "ACTIF", "AAN", "SI", "SI", "פעיל" },
     /* STR_THEME_OFF */
     { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
+    /* STR_HOME_KEY */
+    { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home", "כפתור הבית" },
+
+    /* STR_KEY_HINT_HOME_ACTIVITIES */
+    { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+
     /* STR_INTERFACE */
-    { "Interface", "Oberflaeche", "Interface", "Interface", "Interfaz", "Interfaccia" },
+    { "Interface", "Oberflaeche", "Interface", "Interface", "Interfaz", "Interfaccia", "ממשק" },
     /* STR_ORIGINAL */
-    { "Original", "Original", "Original", "Origineel", "Original", "Originale" },
+    { "Original", "Original", "Original", "Origineel", "Original", "Originale", "מקורי" },
     /* STR_ORIGINAL_MENU */
-    { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU" },
+    { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
     /* STR_MANUAL_FIX */
-    { "Fix it myself", "Manuell beheben", "Corriger moi-meme", "Zelf herstellen", "Corregir manualmente", "Correggi manualmente" },
+    { "Fix it myself", "Manuell beheben", "Corriger moi-meme", "Zelf herstellen", "Corregir manualmente", "Correggi manualmente", "תיקון ידני" },
     /* STR_EDIT_WEBUI */
-    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI" },
+    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI", "עריכה בממשק האינטרנט" },
     /* STR_EDIT_WEBUI_NOTICE */
-    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub" },
-    /* STR_ORIGINAL_HOME_HINT */
-    { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita" },
+    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub", "עריכת פעילויות בממשק האינטרנט של הרכזת" },
     /* STR_ORIGINAL_MENU_HINT */
-    { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu" },
+    { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על פעילויות" },
     /* STR_NO_GESTURES */
-    { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato" },
+    { "No gestures configured", "Keine Gesten konfiguriert", "Aucun geste configure", "Geen gebaren ingesteld", "Sin gestos configurados", "Nessun gesto configurato", "לא הוגדרו מחוות" },
 
     /* STR_ORIGINAL_GESTURE_PAGE */
-    { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti" },
+    { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
 
 };
 

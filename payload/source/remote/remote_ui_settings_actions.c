@@ -270,6 +270,11 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 remote_haptic_tap();
                 break;
+            case 5:
+                if (g_stock_ux) g_original_home_activities = !g_original_home_activities;
+                else g_home_key_activities = !g_home_key_activities;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
