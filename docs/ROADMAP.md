@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.57 (2026-12-14). Status: proposal for review. It collects the
+Version 0.58 (2026-12-14). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 open |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 merged |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `iranl/harmony-ng-plugins`) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (#489: reply datagrams on `HARMONY_HUB_SOCKET`, `"wait"` on `/api/ir-send`, the capability `plugin_reply`) |
@@ -212,9 +212,9 @@ removed.
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
 | 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | done (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375, overlays #376, served by the Hub at `/app/` #430, Phosphor icons #484, sign-in, sign out and admin-only pages #485, #491, #492, saved Hubs with a token each #493, dry-run banner #500, snackbar host #502); #430 not yet tested on hardware |
 | 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (router, navigation, app shell #378 merged; parity list in `docs/UI_INVENTORY.md`, #352; today's sections moved open) |
-| 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | in progress (Remote tab at rest, starting and stopping an activity #509; the running remote with switch activity #538 open; keyboard open) |
+| 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | in progress (Remote tab at rest, starting and stopping an activity #509; the running remote with more keys and switch activity #538 merged; keyboard open) |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | in progress (Activities tab and the activity editor #510; buttons editor: hard keys in the button map of Harmony RF remotes #540; on-screen buttons and gestures open) |
-| 5.6 | Devices tab: list with badges, device page, add device (infrared, Bluetooth, plugin), settings, tools | P1 | L | in progress (Devices list and device page #508; add device #537, device settings #539 and a device's commands #545 open; tools: IR lab, Send all and capture monitor #546) |
+| 5.6 | Devices tab: list with badges, device page, add device (infrared, Bluetooth, plugin), settings, tools | P1 | L | in progress (Devices list and device page #508; add device #537 and device settings #539 merged; a device's commands #545 open; tools: IR lab, Send all and capture monitor #546) |
 | 5.7 | Settings pages in the list and save-bar pattern, Remotes first | P1 | L | in progress (Remotes #506, Bluetooth and the Homatics B25 remote #513, Hub and System #507, Users and access, tokens, Hubs and first run #491, #514, Network and Integrations #515, Plugins and Backup #516; unsaved changes guard #503; button maps of Harmony RF remotes #540; USB storage on the System page #546; the App page open) |
 | 5.8 | State strip and repair sheet (needs 3.7, 3.8) | P1 | M | open |
 | 5.9 | Light theme, accessibility pass, language pass | P1 | M | in progress (six-language support of the new app #377 merged; light theme, accessibility and language passes over the screens open) |
@@ -238,7 +238,7 @@ version.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; the update archive freed from RAM before the room check, for 32 MB Hubs, #578 open; automatic roll back of a Hub update open) |
+| 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, remote falls back to `remote_ui.bak` #199, deploy dry run #61, real update state and service restart #249, #326, #328, room check before writing #322, #323, #324, Ed25519 checks #254, #276, kernel checksum check #344, power-loss warning #393; the update archive freed from RAM before the room check, for 32 MB Hubs, #578 merged; automatic roll back of a Hub update open) |
 | 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | open |
 | 6.3 | Setting up a factory-fresh Hub without a Logitech account: research, then document or automate | P2 | M | not needed: Harmony-NG installs on a factory-fresh Hub with no Logitech account the same way as on a set-up Hub |
 | 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | done (Samsung and Toshiba #47, Sky 28 Bit #279, stock polarity #282, START once #283, RC5 toggle #286, press frames as stock #288, #353, all 631 protocols of the stock IR archive #371); left from the #371 review: the gap between parts hides leading spaces in 5 protocols |
@@ -354,3 +354,4 @@ state.
 | 0.55 | 2026-12-14 | #541 merged: 6.15 records Wi-Fi channels 12 and 13 on Linux 6.18 (world regulatory domain) and the Wi-Fi country setting, and stays in progress |
 | 0.56 | 2026-12-14 | 3.14 records the agreed rule for a reported input outside the device's list (entry taken with `input` null, listed in `inputs_dropped`; #549) |
 | 0.57 | 2026-12-14 | #544 merged: 2.2 records the held IR frames sent without gaps between them and stays done. Open pull request recorded: 6.1 the update archive freed from RAM before the room check, for 32 MB Hubs (#578); 6.1 stays in progress |
+| 0.58 | 2026-12-14 | #570 merged: 1.1 records the optional `kind` of plugin manifests and `unpacked_bytes` of repository entries and stays done. #538 merged: 5.4 records the running remote with more keys and switch activity and stays in progress (keyboard open). #537 and #539 merged: 5.6 records add device and device settings and stays in progress (#545 open). #578 merged: 6.1 records the update archive freed from RAM before the room check and stays in progress |
