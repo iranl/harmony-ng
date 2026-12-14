@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
 import type { HubSnapshot, NetworkStatus } from '../../../lib/services/types';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
 import { networkStatusFixture, wifiScanFixture } from '../../../test/fixtures/network';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import WithRouter from '../../../test/harness/WithRouter.svelte';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import NetworkScreen from './NetworkScreen.svelte';
 
@@ -37,7 +38,7 @@ const hub = {
 
 function renderScreen(http: ReturnType<typeof fakeHub>['http']) {
   const props = { http, hub };
-  render(WithRouter<typeof props>, { props: { screen: NetworkScreen, props } });
+  render(NetworkScreen, { props, context: routerContext(createRouter()) });
 }
 
 const MDNS = 'http://harmony-ng-1234-5678.local:8089';

@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
 import { HubError } from '../../../lib/services/http';
 import type { MqttStatusEvent, MqttStatusResponse } from '../../../lib/services/types';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
 import { mqttStatusFixture, mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import WithRouter from '../../../test/harness/WithRouter.svelte';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import IntegrationsScreen from './IntegrationsScreen.svelte';
 
@@ -42,7 +43,7 @@ function renderScreen(
     hub,
     inventory: { devices: [], error: null, follow: vi.fn(), load: vi.fn() },
   };
-  render(WithRouter<typeof props>, { props: { screen: IntegrationsScreen, props } });
+  render(IntegrationsScreen, { props, context: routerContext(createRouter()) });
   return hub;
 }
 

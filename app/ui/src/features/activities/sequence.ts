@@ -1,0 +1,121 @@
+import type { ActivityStep, StoredSequence } from '../../lib/services/types';
+
+/**
+ * The steps of a turn-on or turn-off sequence (docs/API.md 4.6), as the Hub reads and stores
+ * them. Only this module knows the step format: the completion rules of
+ * docs/ACTIVITY_FSM_DESIGN.md section 4 (lot 09) extend it here. A step keeps every field it
+ * came with, those this module does not know included, so a save changes only what was edited.
+ */
+
+export type StepKind = 'command' | 'delay' | 'switched';
+
+/** Bounds of the Hub (config_sanitize.c): a delay up to 120 s, a hold up to 10 s. */
+export const MAX_DELAY_MS = 120000;
+export const MAX_HOLD_MS = 10000;
+/** A Delay step without its delay waits one second (docs/API.md 4.6). */
+export const DEFAULT_DELAY_MS = 1000;
+/** What a held key starts with in the editor, as the legacy editor offers. */
+export const DEFAULT_HOLD_MS = 2000;
+
+const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
+
+/** What a step does, by the Hub's own rules (`sanitize_activity_steps`). */
+export function stepKind(step: ActivityStep): StepKind {
+  if (same(step.type, 'Switched') || same(step.type, 'ActivitySwitched')) return 'switched';
+  if (same(step.command, 'Switched')) return 'switched';
+  if (same(step.type, 'Delay') || ((step.delay ?? 0) > 0 && !step.command)) return 'delay';
+  return 'command';
+}
+
+export function commandStep(deviceId: string, command: string): ActivityStep {
+  return { type: 'Command', deviceId, command };
+}
+
+export function delayStep(delay = DEFAULT_DELAY_MS): ActivityStep {
+  return { type: 'Delay', deviceId: '0', command: '', delay };
+}
+
+/** The point from which the activity counts as started; the steps after it run in the background. */
+export function switchedStep(): ActivityStep {
+  return { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 };
+}
+
+function toInt(text: string | undefined): number {
+  const value = Number.parseInt(text ?? '', 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * One text line, `Type|deviceId|command|delay|hold`, read as `build_activity_steps_cjson()`
+ * (http_api_activities.c) reads it: `Delay|1500` and `Delay|0|1500` hold their delay in the
+ * second or third field, `IRCommand` and any other type is a device command.
+ */
+function readLine(line: string): ActivityStep {
+  const [type = '', deviceId = '', command = '', delayText, holdText] = line.split('|');
+  let delay = toInt(delayText);
+  if (same(type, 'Delay')) {
+    if (delayText === undefined || delayText === '') delay = toInt(deviceId) || toInt(command);
+    return delayStep(delay > 0 ? delay : DEFAULT_DELAY_MS);
+  }
+  if (same(type, 'Switched') || same(type, 'ActivitySwitched') || same(command, 'Switched')) {
+    return switchedStep();
+  }
+  const step: ActivityStep = same(type, 'BTCommand')
+    ? { type: 'BTCommand', deviceId: deviceId || '0', command }
+    : commandStep(deviceId, command);
+  if (delay > 0) step.delay = delay;
+  const hold = toInt(holdText);
+  if (hold > 0 && step.type === 'Command') step.hold = hold;
+  return step;
+}
+
+/** A stored sequence as a list of steps: a list as it is, text one step per line. */
+export function readSequence(stored: StoredSequence | null | undefined): ActivityStep[] {
+  if (Array.isArray(stored)) return stored.map((step) => ({ ...step }));
+  if (typeof stored !== 'string') return [];
+  return stored
+    .split(/[\r\n]+/)
+    .filter((line) => line !== '')
+    .map(readLine);
+}
+
+/** The list with the item at `from` moved to `to`; out-of-range moves change nothing. */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  if (from < 0 || from >= next.length || to < 0 || to >= next.length) return next;
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+/** A command step whose device has a command of that name, letter case aside as on the Hub. */
+export function stepUsesCommand(step: ActivityStep, deviceId: string, names: string[]): boolean {
+  return (
+    stepKind(step) === 'command' &&
+    step.deviceId === deviceId &&
+    names.some((name) => same(step.command, name))
+  );
+}
+
+/** A raw Bluetooth code, which the Hub sends as a `BTCommand` step whatever its type says. */
+export const RAW_BT = /^(HID|BT):/;
+
+/**
+ * The step with another command. The command id, transport and plugin pointed at the old
+ * command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
+ * Bluetooth step given a device command becomes a device command step.
+ */
+export function withCommand(step: ActivityStep, deviceId: string, command: string): ActivityStep {
+  const type = RAW_BT.test(command)
+    ? 'BTCommand'
+    : same(step.type, 'BTCommand')
+      ? 'Command'
+      : step.type;
+  const next: ActivityStep = { ...step, type, deviceId, command };
+  delete next.commandId;
+  delete next.transport;
+  delete next.plugin;
+  // A raw Bluetooth code has no hold (docs/API.md 4.6).
+  if (type === 'BTCommand') delete next.hold;
+  return next;
+}

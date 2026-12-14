@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface Step {
+  type: string;
+  deviceId?: string;
+  command?: string;
+  delay?: number;
+  hold?: number;
+}
+
+interface StoredActivity {
+  id: string;
+  name: string;
+  icon?: string;
+  order: number;
+  deviceIds: string[];
+  startSequence: Step[] | string;
+  stopSequence: Step[] | string;
+  [key: string]: unknown;
+}
+
+const devices = [
+  { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['PowerOn', 'InputGame', 'InputCd'] },
+  { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
+  { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
+];
+
+/**
+ * A Hub with sign-in off (or on, for `role`) that stores the activities it is sent and lists them
+ * back (docs/API.md 4.1 to 4.7). `vite preview` has no Hub, so these routes answer as one.
+ */
+async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
+  const hub = {
+    activities: [
+      {
+        id: '2',
+        name: 'Music',
+        icon: 'music.png',
+        type: 'ListenToMusic',
+        order: 1,
+        deviceIds: ['1'],
+        startSequence: 'IRCommand|1|InputCd|300\nDelay|0|1500',
+        stopSequence: [],
+      },
+    ] as StoredActivity[],
+    current: '-1',
+    posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
+  };
+  await page.routeWebSocket('**/ws', () => undefined);
+  await page.route('**/health', (route) =>
+    route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
+  );
+  await page.route('**/api/settings', (route) =>
+    route.fulfill({ json: { ok: true, hub_name: 'Test Hub', dry_run: false } }),
+  );
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({
+      json:
+        role === null
+          ? { ok: true, auth_enabled: false, authenticated: false }
+          : { ok: true, auth_enabled: true, authenticated: true, username: 'guest', role },
+    }),
+  );
+  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
+  await page.route('**/api/activities', (route) =>
+    route.fulfill({
+      json: {
+        activities: [...hub.activities].sort((a, b) => a.order - b.order),
+        currentId: hub.current,
+        state: hub.current === '-1' ? 0 : 2,
+      },
+    }),
+  );
+  for (const path of ['activity-save', 'activity-delete', 'activity-start', 'activity-stop']) {
+    await page.route(`**/api/${path}`, (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      hub.posts.push({ path, body });
+      if (path === 'activity-save') {
+        const id = (body.id as string | undefined) ?? String(10 + hub.activities.length);
+        hub.activities = [
+          ...hub.activities.filter((activity) => activity.id !== id),
+          { ...(body as unknown as StoredActivity), id },
+        ];
+      } else if (path === 'activity-delete') {
+        hub.activities = hub.activities.filter((activity) => activity.id !== body.id);
+      } else if (path === 'activity-start') {
+        hub.current = body.activity as string;
+      } else {
+        hub.current = '-1';
+      }
+      return route.fulfill({ json: { ok: true, success: true, state: 'starting' } });
+    });
+  }
+  return hub;
+}
+
+test('creates an activity in four steps and finds it in the list', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities');
+
+  await page.getByRole('button', { name: 'New activity' }).click();
+  await expect(page.getByText('Step 1 of 4')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Play');
+  await page.getByText('Game', { exact: true }).click();
+  await page.getByRole('button', { name: 'Next: Devices and roles' }).click();
+
+  await page.getByRole('button', { name: 'Add Console' }).click();
+  await page.getByRole('button', { name: 'Add Receiver' }).click();
+  await page.getByRole('button', { name: 'Next: Inputs' }).click();
+  await expect(
+    page.getByText('We filled these in from the devices you picked. 1 of 1 set.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Next: Review' }).click();
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Add a delay' }).click();
+  await page.getByRole('button', { name: 'Back to review' }).click();
+  await page.getByRole('button', { name: 'Save activity' }).click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  await expect(page.getByRole('list', { name: 'All activities' })).toContainText('Play');
+  expect(hub.posts).toEqual([
+    {
+      path: 'activity-save',
+      body: {
+        type: 'Custom',
+        name: 'Play',
+        icon: 'game.png',
+        order: 2,
+        deviceIds: ['5', '1'],
+        startSequence: [
+          { type: 'Command', deviceId: '1', command: 'InputGame' },
+          { type: 'Delay', deviceId: '0', command: '', delay: 1000 },
+        ],
+        stopSequence: [],
+      },
+    },
+  ]);
+});
+
+test('saves an activity of an older generation without losing a step', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+
+  await page.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByText('Steps: 2 on, 0 off')).toBeVisible();
+  await page.getByRole('button', { name: 'Save activity' }).click();
+
+  await expect(page).toHaveURL(/#\/activities$/);
+  expect(hub.posts[0].body.startSequence).toEqual([
+    { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
+    { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+  ]);
+});
+
+test('starts an activity and turns everything off from the list', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities');
+
+  await page.getByRole('button', { name: 'Start Music' }).click();
+  await expect.poll(() => hub.posts.map((post) => post.path)).toEqual(['activity-start']);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('region', { name: 'Music' })).toContainText('Running now');
+
+  await page.getByRole('button', { name: 'Turn everything off' }).click();
+  await expect
+    .poll(() => hub.posts.map((post) => post.path))
+    .toEqual(['activity-start', 'activity-stop']);
+});
+
+test('deletes an activity once confirmed', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities');
+
+  await page.getByRole('button', { name: 'More for Music' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Delete Music?' })
+    .getByRole('button', {
+      name: 'Delete',
+    })
+    .click();
+
+  await expect(page.getByText('No activities yet.')).toBeVisible();
+  expect(hub.posts).toEqual([{ path: 'activity-delete', body: { id: '2' } }]);
+});
+
+test('asks before leaving the editor with unsaved changes', async ({ page }) => {
+  await fakeHub(page);
+  await page.goto('/#/activities');
+  await page.getByRole('button', { name: 'More for Music' }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+
+  await page.getByRole('textbox', { name: 'Name' }).fill('Records');
+  await page.getByRole('link', { name: 'Devices' }).first().click();
+
+  const dialog = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Records');
+});
+
+test('lets the user role run activities, and not edit them even by address', async ({ page }) => {
+  await fakeHub(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('harmony-ng.session.token', 'hht_e2e'));
+  await page.goto('/#/activities');
+
+  await expect(page.getByRole('button', { name: 'Start Music' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New activity' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More for Music' })).toHaveCount(0);
+
+  for (const path of ['/#/activities/new', '/#/activities/2/edit', '/#/activities/new/2']) {
+    await page.goto(path);
+    await expect(page.getByText('This page is for administrators', { exact: false })).toBeVisible();
+  }
+});
