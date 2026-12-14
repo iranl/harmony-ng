@@ -20,7 +20,7 @@ This guide covers initial USB rooting and installation of the **Harmony-NG** cus
 - **Host PC**: Windows 10/11, macOS, or Linux.
 - **USB network adapter with a static IP**: Windows needs the RNDIS driver; macOS and Linux need no driver. All need a static IP on the remote's subnet (see [`RNDIS_AND_NETWORK_SETUP.md`](RNDIS_AND_NETWORK_SETUP.md)).
 - **Python 3.13 or newer**: Installed on host PC (standard library only; USB HID goes through `ctypes` and, on Linux, the USB device node `/dev/bus/usb/<bus>/<device>`). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
-- **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node directly. They need read and write access to it: run them with `sudo`, or add the udev rule of [`FIRST_INSTALL_HUB.md`](FIRST_INSTALL_HUB.md) (Prerequisites, Linux), which covers the remote (`046d:c12b`) too. Without access the tools say that the device is on USB but may not be opened, and name the node.
+- **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node directly. They need read and write access to it: run them with `sudo`, or install the udev rule `tools/udev/60-harmony.rules` as [`FIRST_INSTALL_HUB.md`](FIRST_INSTALL_HUB.md) (Prerequisites, Linux) says; it covers the remote (`046d:c12b`) too. Without access the tools say that the device is on USB but may not be opened, and name the node.
 - **OpenSSH client and `tar`**: `ssh`, `scp` and `ssh-keygen` in the PATH (the tools run these programs), and `tar`, which `deploy_remote.py` uses to pack the themes.
 
 ### Choose Your Installation Method
@@ -115,7 +115,7 @@ The tool automatically:
 
 ## 3. Stock Remote Backup (Automatic)
 
-As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite.
+As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite. `--backup-dir <folder>` or `HNG_BACKUP_DIR` puts `remote/` in another folder, and tools installed outside a checkout or bundle use `$XDG_STATE_HOME/harmony-ng/backups` ([where the backups are](FIRST_INSTALL_HUB.md#3-stock-backup--recovery-safety)).
 
 The stock BusyBox on the Elite, 950, Touch and Ultimate has no `tar`. The tool copies the project's own ARM BusyBox to `/tmp/busybox` (RAM) for the backup and removes it afterwards; nothing is written to flash. It looks for that BusyBox in `bin/` of the release bundle or in `remote/bin/` after `./build/build_busybox.sh arm`.
 
@@ -279,7 +279,12 @@ python tools/install_remote_kernel6.py
 
 On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
 roughly 20 minutes over USB), then copies the files and writes the kernel. On 6.18 it updates
-the kernel and root file system. It waits until the remote is back on 6.18. If the kernel write
+the kernel and root file system. During the first switch it holds the older UI off with
+`kernel6/ui-upgrade-pending`: a 3.x UI uses stock-only power-supply paths and can mistake
+USB for disconnected on 6.18, stopping USB networking and SSH. It waits until the remote is
+back on 6.18. Run `python remote/deploy_remote.py` again to install the compatible UI and
+release that hold (from a release bundle: `python deploy_remote.py`). A failed deployment
+keeps the hold; a separately configured `kernel6/no-ui` marker is preserved. If the kernel write
 fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
 complete; a rerun's backup takes the stock kernel kept on the remote, as the cut `kernel` volume
 cannot be read). If the remote restarted first, it runs stock from `kernel2`: run the tool again from

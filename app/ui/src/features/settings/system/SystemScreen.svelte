@@ -5,9 +5,10 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { formatNumber, t } from '../../../lib/i18n/index.svelte';
-  import { appHubHttp } from '../../../lib/services/app-hub';
+  import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
+  import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import {
     canRevertToStock,
     getDiskSpace,
@@ -19,24 +20,30 @@
   import KernelPackagesPanel from '../KernelPackagesPanel.svelte';
   import { formatMegabytes, formatUptime, uptimeSeconds } from './format';
   import LogsSection from './LogsSection.svelte';
-  import { getSetupOverview, type SetupOverview } from './overview';
+  import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
-   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage and drivers, the system's state,
-   * the RF and Bluetooth services, the logs, and the revert to the stock firmware.
+   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage (a USB stick too) and drivers, the
+   * system's state, the RF and Bluetooth services, the logs, and the revert to the stock firmware.
    */
   interface Props {
     http?: HubHttpClient;
     hub?: Pick<HubStore, 'activityState' | 'connection'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
   }
 
-  let { http = appHubHttp, hub = getHub() }: Props = $props();
+  let { http = appHubHttp, hub = getHub(), inventory = appInventory() }: Props = $props();
+
+  // The screen follows the list it opened with: the shell never passes another one.
+  // svelte-ignore state_referenced_locally
+  inventory.follow();
 
   let info = $state.raw<SystemInfo | null>(null);
   let disk = $state.raw<DiskSpace | null>(null);
-  let overview = $state.raw<SetupOverview | null>(null);
+  let activityNames = $state.raw<ReadonlyMap<string, string> | null>(null);
   let infoFailed = $state(false);
   let diskFailed = $state(false);
 
@@ -61,17 +68,22 @@
   onMount(() => {
     void loadInfo();
     void loadDisk();
-    getSetupOverview(http).then(
-      (value) => (overview = value),
+    getActivityNames(http).then(
+      (names) => (activityNames = names),
       () => undefined,
     );
   });
+
+  const devices = $derived(inventory.devices);
+  const commands = $derived(
+    devices ? devices.reduce((sum, device) => sum + device.commands.length, 0) : null,
+  );
 
   const activity = $derived.by(() => {
     const id = hub.activityState?.activity;
     if (id === undefined) return undefined;
     if (id === '-1') return t('system.activity_none');
-    return t('system.activity_value', { name: overview?.activityNames.get(id) ?? id, id });
+    return t('system.activity_value', { name: activityNames?.get(id) ?? id, id });
   });
 
   const uptime = $derived.by(() => {
@@ -98,8 +110,8 @@
 <ListGroup labelledby="status-label">
   <ListRow title={t('system.uptime')} value={uptime ?? '–'} />
   <ListRow title={t('system.activity')} value={activity ?? '–'} />
-  <ListRow title={t('system.devices')} value={overview ? formatNumber(overview.devices) : '–'} />
-  <ListRow title={t('system.commands')} value={overview ? formatNumber(overview.commands) : '–'} />
+  <ListRow title={t('system.devices')} value={devices ? formatNumber(devices.length) : '–'} />
+  <ListRow title={t('system.commands')} value={commands === null ? '–' : formatNumber(commands)} />
 </ListGroup>
 
 <SectionLabel label={t('system.storage')} id="storage-label" />
@@ -129,6 +141,8 @@
 <div class="actions">
   <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
 </div>
+
+<UsbStorageSection {http} />
 
 <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
 

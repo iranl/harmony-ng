@@ -29,6 +29,7 @@
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #endif
 #include "../payload/source/hub_btstack/bt_cmd.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
 
 static int s_fail;

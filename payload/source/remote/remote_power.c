@@ -512,18 +512,18 @@ void remote_power_resumed(uint64_t suspended_ms) {
 
 void trigger_manual_suspend_to_ram(void) {
     if (remote_suspend_blocked()) {
-        show_notice("Busy: suspend after the transfer", 2500);
+        show_notice(tr(STR_DETAIL_BUSY_SUSPEND_AFTER_THE_TRANSFER), 2500);
         render_screen();
         return;
     }
     read_remote_battery();
     if (strcmp(g_battery_info.powersource, "usb") == 0) {
-        show_notice("Unplug USB first!", 2500);
+        show_notice(tr(STR_DETAIL_UNPLUG_USB_FIRST), 2500);
         render_screen();
         return;
     }
     printf("[*] Manual Suspend to RAM initiated from Settings\n");
-    show_notice("Suspending system...", 1200);
+    show_notice(tr(STR_DETAIL_SUSPENDING_SYSTEM), 1200);
     render_screen();
     usleep(400000);
     fb_set_blank(true);

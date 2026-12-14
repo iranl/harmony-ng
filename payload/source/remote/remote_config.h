@@ -22,6 +22,8 @@ void load_activities(void);
 void init_act_triggers(void);
 /* A hard key that starts or stops an activity or opens its Help (atype 0x02, 0x03, 0x04) */
 void add_act_trigger(const rf_button_t *b);
+void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
+                                  const char *name, char *out, size_t len);
 void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *clean_name, char *out_path, size_t max_len);
 bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev_name, const char *dev_id, char *out_path, size_t max_len);
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len);

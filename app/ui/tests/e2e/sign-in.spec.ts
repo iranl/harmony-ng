@@ -84,7 +84,7 @@ test('signs out from Settings, Users and access, after a confirmation', async ({
   await signIn(page);
 
   await page.getByRole('link', { name: /Users and access/ }).click();
-  await expect(page.getByRole('list', { name: 'Account' })).toContainText('admin');
+  await expect(page.getByRole('list', { name: 'Account', exact: true })).toContainText('admin');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page
     .getByRole('dialog', { name: 'Sign out?' })
@@ -105,7 +105,7 @@ test('keeps the admin pages from the user role, also by their address', async ({
   await signIn(page);
 
   const rows = page.getByRole('list', { name: 'Settings' }).getByRole('link');
-  await expect(rows).toHaveText([/Users and access/, /App/]);
+  await expect(rows).toHaveText([/Users and access/, /Hubs/, /App/]);
 
   await page.goto('/#/settings/network');
   await expect(page.getByText('This page is for administrators', { exact: false })).toBeVisible();

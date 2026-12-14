@@ -152,6 +152,79 @@ export interface BtStatusEvent extends BtStatus, HubEventEnvelope {
   type: 'bt_status';
 }
 
+/** The HID pages a `keyboard` host gets (docs/API.md 6.2), in the Hub's order. */
+export const BT_PAGES = ['keyboard', 'media', 'mouse'] as const;
+
+export type BtPage = (typeof BT_PAGES)[number];
+
+/** What the Hub pairs as with a new host (docs/API.md 6.2). */
+export type BtProfile = 'keyboard' | 'ps3';
+
+/** `POST /api/bt-pairing` turning pairing mode on (docs/API.md 6.2). */
+export interface BtPairingRequest {
+  /** The name the host sees; not shown for `ps3`. */
+  name: string;
+  /** The device the new host is linked to. */
+  deviceId: string;
+  profile: BtProfile;
+  /** `keyboard` profile only. */
+  pages?: BtPage[];
+}
+
+/** A Bluetooth LE remote the last scan found (docs/API.md 6.6). */
+export interface BtScanDevice {
+  addr?: string;
+  bdaddr?: string;
+  name?: string;
+  rssi?: number;
+  pairing?: boolean;
+}
+
+/**
+ * `GET /api/remote-status` (docs/API.md 6.6): the `bt-status` object, with the pinned remote's
+ * address in `bdaddr` and, during and after a scan, `scanning` and the remotes it found. Without a
+ * status file the Hub sends only `state`.
+ */
+export interface BtRemoteStatus extends Partial<Omit<BtStatus, 'connected'>> {
+  ok?: boolean;
+  running?: boolean;
+  bdaddr?: string;
+  name?: string;
+  scanning?: boolean;
+  devices?: BtScanDevice[];
+}
+
+/**
+ * One key of the Bluetooth remote's map (`bt_remote_map.json`, docs/API.md 6.7), as `hub_btstack`
+ * reads it: `action` (older files: `type`), the device or activity in `deviceId` / `activityId`
+ * (older: `targetDevice` / `targetActivity`) and the device's `command`. A combined device's
+ * command also names its id, transport and plugin (docs/API.md 3.10). Other fields are kept.
+ */
+export interface BtKeyBinding {
+  action?: 'device_cmd' | 'activity_start' | 'activity_stop' | (string & {});
+  type?: string;
+  deviceId?: string;
+  targetDevice?: string;
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  activityId?: string;
+  targetActivity?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * `GET /api/remote-mapping` (docs/API.md 6.7): each activity's keys by activity id, `-1` for no
+ * activity running (the default of every activity). `POST /api/remote-mapping-save` stores the
+ * object as it is, so fields this app does not edit are sent back unchanged.
+ */
+export interface BtRemoteMap {
+  remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
+  activities?: Record<string, Record<string, BtKeyBinding>>;
+  [key: string]: unknown;
+}
+
 export interface RfBattery {
   percent: number;
   charging: boolean;
@@ -175,15 +248,21 @@ export interface RfLink {
   last_seen_s: number;
 }
 
+/**
+ * The RF firmware update (docs/API.md 7.5, `GET /api/rf/ota-status`). `status`: 0 idle, 3
+ * downloading and checking the image, 1 sending (`in_progress`), 2 sent and installing, -1 failed.
+ */
 export interface RfOtaState {
   in_progress: boolean;
   slot: number;
-  status: number;
+  status: -1 | 0 | 1 | 2 | 3;
   sent_bytes: number;
   total_bytes: number;
   sent_chunks: number;
   total_chunks: number;
   error: string;
+  /** `static` or `shared`, empty before one is chosen; left out by older Hubs. */
+  image?: string;
 }
 
 /** One CC2544 remote slot (docs/API.md 7.1). A slot without a remote has `active: false`. */
@@ -208,6 +287,8 @@ export interface RfSlot {
   link?: RfLink;
   ota_available?: boolean;
   ota_sent?: string | null;
+  /** Older than 2.4.0: updated once over USB, never offered an RF update. */
+  needs_usb?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -232,6 +313,22 @@ export interface RfStatus {
 export interface RfStatusEvent extends RfStatus, HubEventEnvelope {
   type: 'rf_status';
 }
+
+/** `GET /api/services` (docs/API.md 1.6): the RF and Bluetooth services, set and running. */
+export interface HubServices {
+  ok: boolean;
+  rf_enabled: boolean;
+  rf_running: boolean;
+  bt_enabled: boolean;
+  bt_running: boolean;
+}
+
+/**
+ * A touchscreen remote's stored settings (docs/API.md 7.4): every setting under its camelCase
+ * and snake_case names. The app reads and writes the ones `remote-config.ts` knows and sends
+ * the others back unchanged, since a `POST` replaces the whole file.
+ */
+export type RfRemoteConfig = Record<string, unknown>;
 
 /** docs/API.md 10.13a. */
 export interface MqttStatus {
@@ -557,6 +654,11 @@ export interface DeviceCommand {
   tcpFormat?: string;
   irKeyCode?: string;
   irWhen?: string;
+  /**
+   * The command's class when it is not the one its name gives (docs/ACTIVITY_FSM_DESIGN.md
+   * section 6), such as `input` for a scene of a Home Assistant device.
+   */
+  class?: string;
   [key: string]: unknown;
 }
 
@@ -619,20 +721,34 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
+ * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
+ * has them) are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
   type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
   deviceId?: string;
   command?: string;
+  /** The command among several of the same name (a combined device), with its transport. */
+  commandId?: string;
+  transport?: string;
+  /** The plugin of a command two plugins of the device share. */
+  plugin?: string;
   /** Milliseconds after the step; 0 to 120000. */
   delay?: number;
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   order?: number;
+  [key: string]: unknown;
 }
 
-/** docs/API.md 4.1 and 4.6. */
+/**
+ * A stored sequence. Old configurations hold it as text, one `Type|deviceId|command|delay|hold`
+ * line per step (docs/API.md 4.6); the Hub hands it back as it is stored.
+ */
+export type StoredSequence = ActivityStep[] | string;
+
+/** docs/API.md 4.1 and 4.6. Fields this client does not know are kept as they came. */
 export interface Activity {
   id: string;
   name: string;
@@ -641,8 +757,9 @@ export interface Activity {
   order: number;
   isDefault?: boolean;
   deviceIds: string[];
-  startSequence: ActivityStep[];
-  stopSequence: ActivityStep[];
+  startSequence: StoredSequence;
+  stopSequence: StoredSequence;
+  [key: string]: unknown;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */
@@ -831,6 +948,8 @@ export interface SystemInfo {
   swap_free_kb: number;
   swap_used_kb: number;
   log_level: LogLevel;
+  /** The interface counters (`/proc/net/dev`) and the routing table (`/proc/net/route`) as text. */
+  network_details?: string;
 }
 
 /** docs/API.md 1.4 `GET /api/disk-space`. */
@@ -879,19 +998,139 @@ export interface LogLevelState {
   rf_applied?: boolean;
 }
 
-/** docs/API.md 1.5 `GET /api/network-status`; only the fields a status line reads. */
+/**
+ * The stored Ethernet settings (`ethernet.conf`, docs/API.md 1.5 and 8.3). Only `usb_wifi_setup`
+ * when the Hub has no file; `usb_wifi_adapter` only on the Linux 6.18 system.
+ */
+export interface EthernetConfig {
+  eth_enabled?: boolean;
+  eth_fallback_wifi?: boolean;
+  eth_mode?: 'dhcp' | 'static';
+  eth_ip?: string;
+  eth_netmask?: string;
+  eth_gateway?: string;
+  /** One address, or several separated by spaces or commas. */
+  eth_dns?: string;
+  usb_wifi_setup: boolean;
+  usb_wifi_adapter?: boolean;
+}
+
+/** docs/API.md 1.5 `GET /api/network-status`. */
 export interface NetworkStatus {
   ok: boolean;
   /** The interface the Hub is reached on. */
   mode: 'wifi' | 'ethernet';
   ip: string;
+  /** Free text: `Wi-Fi`, `Dual (Ethernet Active + Wi-Fi Standby)`… */
+  connection_type?: string;
+  active_interface?: string;
+  netmask?: string;
+  gateway?: string;
+  mac?: string;
+  /** The USB port is a host (an adapter is plugged in), not a device. */
+  usb_host_mode?: boolean;
+  eth_present?: boolean;
+  /** An Ethernet port of the Hub itself rather than a USB adapter. */
+  eth_onboard?: boolean;
+  eth_carrier?: boolean;
+  /** `none` without an adapter. */
+  eth_interface?: string;
+  eth_ip?: string;
+  eth_mask?: string;
+  eth_mac?: string;
+  wifi_connected?: boolean;
+  wifi_interface?: string;
+  wifi_ip?: string;
+  wifi_mask?: string;
+  wifi_mac?: string;
+  wifi_ssid?: string;
+  /** A USB Wi-Fi adapter is the Hub's Wi-Fi now. */
+  wifi_usb_adapter?: boolean;
+  /** The stored networks after the Hub's own one, best first; left out by an older Hub. */
+  wifi_fallbacks?: string[];
+  config?: EthernetConfig;
+  /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
+  ifconfig?: string;
 }
 
-/** `GET /api/plugins` (docs/PLUGINS.md, admin only); only the list's length is read here. */
-export interface PluginList {
-  ok: boolean;
-  plugins: unknown[];
+/** `POST /api/ethernet-save` (docs/API.md 8.3): every field, each time. */
+export interface EthernetSaveRequest {
+  eth_enabled: boolean;
+  eth_fallback_wifi: boolean;
+  eth_mode: 'dhcp' | 'static';
+  eth_ip: string;
+  eth_netmask: string;
+  eth_gateway: string;
+  eth_dns: string;
+  /** Left out: the stored value stays. */
+  usb_wifi_setup?: boolean;
+  usb_wifi_adapter?: boolean;
+  apply?: 'save' | 'apply' | 'reboot';
 }
+
+/** The answer of `POST /api/ethernet-save`: the adapter switch on starts a driver install. */
+export interface EthernetSaveResponse {
+  ok: boolean;
+  message?: string;
+  package_install?: boolean;
+}
+
+/** One access point of `GET /api/wifi-scan` (docs/API.md 8.2). */
+export interface WifiNetwork {
+  ssid: string;
+  bssid: string;
+  /** dBm. */
+  signal: number;
+  channel: number;
+  frequency: number;
+  /** `WPA2`, `WPA`, `WEP`, `Open`… */
+  security: string;
+  flags: string;
+}
+
+export interface WifiScanResponse {
+  ok: boolean;
+  networks: WifiNetwork[];
+}
+
+/** `POST /api/wifi-test` and `POST /api/wifi-save` (docs/API.md 8.2). */
+export interface WifiRequest {
+  ssid: string;
+  password: string;
+  open: boolean;
+  hidden: boolean;
+  /** With an empty password: the key stored for this SSID. */
+  keep_password: boolean;
+}
+
+export interface WifiSaveRequest extends WifiRequest {
+  /** `save` writes only; `apply` and `reboot` test the network first. */
+  apply: 'save' | 'apply' | 'reboot';
+}
+
+/** The stored MQTT settings (`mqtt.json`, docs/API.md 8.1), without the password. */
+export interface MqttConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  baseTopic: string;
+  clientId: string;
+  discoveryPrefix: string;
+  haDiscovery: boolean;
+  /** A password is stored: saving with an empty one keeps it. */
+  has_password: boolean;
+}
+
+/** `GET /api/mqtt-status` (docs/API.md 8.1). */
+export interface MqttStatusResponse extends MqttStatus {
+  /** The id a first save stores when it sends none. */
+  defaultClientId?: string;
+  config?: Partial<MqttConfig>;
+}
+
+/** `POST /api/mqtt-save`: a field left out keeps its stored value, an empty password too. */
+export type MqttSaveRequest = Partial<Omit<MqttConfig, 'has_password'>> & { password?: string };
 
 /** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
 export interface KernelPackagesStatus {
@@ -902,6 +1141,32 @@ export interface KernelPackagesStatus {
   busy: boolean;
   failed?: boolean;
   /** The update source holds a newer system: an update installs the package with it. */
+  update_required?: boolean;
+  message: string;
+}
+
+/** A USB disk the Hub sees in USB host mode (docs/API.md 1.5 `GET /api/usb-storage`). */
+export interface UsbDisk {
+  device: string;
+  size_kb: number;
+}
+
+/**
+ * docs/API.md 1.5 `GET /api/usb-storage`: where the Hub keeps its data and cache. `device`,
+ * `total_kb` and `free_kb` describe the stick in `usb` mode; `disks` are listed after a scan.
+ */
+export interface UsbStorageStatus {
+  ok: boolean;
+  mode: 'flash' | 'usb' | 'usb-missing';
+  device?: string;
+  total_kb?: number;
+  free_kb?: number;
+  /** The drivers; an older Hub does not report it. */
+  package?: 'installed' | 'missing' | 'builtin';
+  disks: UsbDisk[];
+  busy: boolean;
+  failed?: boolean;
+  /** The last action could not install the drivers: a software update brings them. */
   update_required?: boolean;
   message: string;
 }
@@ -926,4 +1191,159 @@ export interface AuthToken {
   expires_in: number;
   username: string;
   role: UserRole;
+}
+
+/** A plugin's pairing block (docs/PLUGINS.md, manifest `pairing`; "Pairing Protocol"). */
+export interface PluginPairing {
+  supported?: boolean;
+  /** `pin_display` when left out. */
+  type?: 'pin_display' | 'confirm' | 'listen';
+  /** True when left out, except for `listen`. */
+  requires_host?: boolean;
+  timeout_s?: number;
+  title?: string;
+  button_label?: string;
+  instructions?: string;
+  host_label?: string;
+  prompt?: string;
+  pin_length?: number;
+}
+
+/** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */
+export interface PluginDeviceDefinition {
+  device_type: string;
+  display_name?: string;
+  config_fields?: { key: string; label?: string; type?: string }[];
+}
+
+/** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
+export interface InstalledPlugin {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  /** Starts with the Hub. */
+  enabled: boolean;
+  running: boolean;
+  /** Stopped on request: the watchdog leaves it stopped (docs/PLUGINS.md, Process Supervisor). */
+  stopped: boolean;
+  restarts: number;
+  /** False: built for another Harmony-NG or platform, so the Hub does not start it. */
+  compatible: boolean;
+  incompatible_reason?: string;
+  pid?: number;
+  device_definition?: PluginDeviceDefinition;
+  manifest?: { pairing?: PluginPairing; homepage?: string };
+  size_formatted?: string;
+}
+
+/** The space on the Hub's plugin storage (`/data`), as `GET /api/plugins` gives it. */
+export interface PluginStorage {
+  total_bytes: number;
+  free_bytes: number;
+  used_bytes: number;
+  total_formatted: string;
+  free_formatted: string;
+  used_formatted: string;
+}
+
+/** `GET /api/plugins` (docs/PLUGINS.md, admin only). */
+export interface PluginList {
+  ok: boolean;
+  plugins: InstalledPlugin[];
+  storage?: PluginStorage;
+}
+
+/** An entry of `GET /api/plugins/marketplace`: a repository's `repository.json` entry, checked. */
+export interface MarketplacePlugin {
+  id: string;
+  name?: string;
+  author?: string;
+  description?: string;
+  /** Its source or documentation. */
+  homepage?: string;
+  device_definition?: PluginDeviceDefinition;
+  /** The repository that lists it. */
+  repository?: string;
+  /** False for a community repository without a signature (docs/PLUGINS.md, Security). */
+  verified?: boolean;
+  version?: string;
+  download_url?: string;
+  sha256?: string;
+  min_harmony_version?: string;
+  compatible?: boolean;
+  incompatible_reason?: string;
+}
+
+/** `POST /api/plugins/pair`: the plugin's status file (docs/PLUGINS.md, Pairing Protocol). */
+export interface PluginPairStatus {
+  ok: boolean;
+  /** `pin_required`, `listening`, `confirm_on_device`, `waiting`, `done` or `error`. */
+  stage?: string;
+  message?: string;
+  /** What a `listen` or `confirm` pairing learned, for the device's config fields. */
+  config?: Record<string, string | number | boolean>;
+  timeout_s?: number;
+}
+
+/** `POST /import` (docs/API.md 9.2). */
+export interface ImportResponse {
+  ok: boolean;
+  message?: string;
+  warning?: string;
+  /** The import turned sign-in on: the accounts and tokens to check (docs/API.md 11.1). */
+  auth_enabled?: boolean;
+}
+
+/** An account of `GET /api/users` (docs/API.md 11.6). */
+export interface HubAccount {
+  username: string;
+  role: UserRole;
+}
+
+/** GET /api/users (docs/API.md 11.6). */
+export interface HubAccounts {
+  ok: boolean;
+  auth_enabled: boolean;
+  users: HubAccount[];
+}
+
+/** A personal access token of `GET /api/auth/tokens` (docs/API.md 11.3, 11.6): never the token. */
+export interface AccessToken {
+  id: string;
+  name: string;
+  role: UserRole;
+  /** The account the token acts for and ends with; an admin sees every token's owner. */
+  owner?: string;
+  /** Unix seconds. */
+  created_at?: number;
+  last_used_at?: number;
+}
+
+/** POST /api/auth/tokens (docs/API.md 11.3): the only answer that holds the token itself. */
+export interface CreatedAccessToken {
+  ok: boolean;
+  id: string;
+  name: string;
+  role: UserRole;
+  token: string;
+}
+
+/**
+ * The accounts and tokens to check that a request turning sign-in on answers with (docs/API.md
+ * 11.1): whatever is not deleted keeps working.
+ */
+export interface AccessToCheck {
+  users?: HubAccount[];
+  tokens?: (AccessToken & { owner_missing?: boolean })[];
+  /** The token file could not be read: its tokens are not listed. */
+  tokens_unreadable?: boolean;
+}
+
+/** POST /api/system-action `auth` (docs/API.md 11.6). */
+export interface SignInSwitchReply {
+  ok: boolean;
+  auth_enabled: boolean;
+  /** Only when the request turned sign-in from off to on. */
+  to_check?: AccessToCheck;
 }

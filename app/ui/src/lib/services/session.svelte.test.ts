@@ -1,27 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HubError, HubHttpClient } from './http';
 import {
+  appTokenIdKey,
   SESSION_TOKEN_KEY,
   SessionStore,
   SignInError,
   sessionTokenKey,
   type SessionHub,
 } from './session.svelte';
-import { LocalStorageStore, type StorageLike } from './storage';
-
-function memoryStorage(): StorageLike {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    key: (index) => [...items.keys()][index] ?? null,
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => void items.set(key, value),
-    removeItem: (key) => void items.delete(key),
-    clear: () => items.clear(),
-  };
-}
+import { memoryStore } from '../../test/memory-storage';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -42,7 +29,7 @@ function setup(
     return reply(init);
   });
   const http = new HubHttpClient({ fetch });
-  const storage = new LocalStorageStore(memoryStorage());
+  const storage = memoryStore();
   if (token) storage.set(SESSION_TOKEN_KEY, token);
   return { session: new SessionStore(http, storage, hub), http, storage, fetch };
 }
@@ -291,6 +278,57 @@ describe('SessionStore', () => {
 
     expect(session.status).toBe('unknown');
     expect(http.token).toBe('Bearer hht_signed_in_meanwhile');
+  });
+
+  describe('the app token of a saved Hub', () => {
+    const hub = { tokenKey: sessionTokenKey('hub-b'), tokenIdKey: appTokenIdKey('hub-b') };
+
+    it('signs in once and keeps an access token with its id, never the password', async () => {
+      const { session, http, storage, fetch } = setup(
+        {
+          'POST /api/auth/token': () =>
+            json(200, { ok: true, access_token: 'hht_once', username: 'bob', role: 'user' }),
+          'GET /api/auth/me': me({ auth_enabled: true, authenticated: true }),
+          'POST /api/auth/tokens': () =>
+            json(201, { ok: true, id: 'tok_b', name: 'n', role: 'user', token: 'pat_b' }),
+          'POST /api/auth/logout': () => json(200, { ok: true }),
+        },
+        undefined,
+        hub,
+      );
+
+      await session.signIn('bob', 'secret');
+
+      expect([storage.get(hub.tokenKey), storage.get(hub.tokenIdKey)]).toEqual(['pat_b', 'tok_b']);
+      expect(http.token).toBe('Bearer pat_b');
+      expect([session.status, session.username, session.role]).toEqual([
+        'signed-in',
+        'bob',
+        'user',
+      ]);
+      expect(fetch.mock.calls.map(([url, init]) => `${init.method} ${url}`)).toContain(
+        'POST /api/auth/logout',
+      );
+      expect(JSON.stringify(storage.keys().map((key) => storage.get(key)))).not.toContain('secret');
+    });
+
+    it('deletes the access token on the Hub when signing out', async () => {
+      const { session, storage, fetch } = setup(
+        { 'GET /api/auth/me': signedIn, 'DELETE /api/auth/tokens?id=tok_b': () => json(200, {}) },
+        undefined,
+        hub,
+      );
+      storage.set(hub.tokenKey, 'pat_b');
+      storage.set(hub.tokenIdKey, 'tok_b');
+      await session.start();
+
+      await session.signOut();
+
+      const [url, init] = fetch.mock.calls.at(-1)!;
+      expect(`${init.method} ${url}`).toBe('DELETE /api/auth/tokens?id=tok_b');
+      expect(new Headers(init.headers).get('Authorization')).toBe('Bearer pat_b');
+      expect([storage.get(hub.tokenKey), storage.get(hub.tokenIdKey)]).toEqual([null, null]);
+    });
   });
 
   describe('one session per Hub', () => {

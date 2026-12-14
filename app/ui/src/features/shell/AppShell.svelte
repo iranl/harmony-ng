@@ -16,40 +16,61 @@
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
-  import { appHubHttp, appSession } from '../../lib/services/app-hub';
+  import {
+    ActivityControl,
+    setActivityControl,
+    type ActivityHub,
+  } from '../../lib/services/activity-control.svelte';
+  import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
+  import ActivityBanner from './ActivityBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = Pick<
-    HubStore,
-    'connection' | 'configChanged' | 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'
-  >;
+  type ShellHub = ActivityHub &
+    Pick<
+      HubStore,
+      'configChanged' | 'resyncCount' | 'rfStatus' | 'updateState' | 'start' | 'dispose' | 'retry'
+    >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
     hub = getHub(),
     session = appSession(),
     dryRun = new DryRunState(appHubHttp),
+    // One for the whole app, so a start from any screen shows in the banner over every view.
+    activities = new ActivityControl(hub, appHubHttp),
+    hubs = appHubs(),
+    wrapped = !servedByHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
+    activities?: ActivityControl;
+    hubs?: Pick<HubsStore, 'active'>;
+    /** A wrapped app: no Hub served the page, so the user picks one first. */
+    wrapped?: boolean;
     update?: HubUpdate;
   } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
+  // The control is the shell's for its whole life: a later prop value is not handed down.
+  // svelte-ignore state_referenced_locally
+  setActivityControl(activities);
   const topBar = new TopBarSlot();
   setTopBarContext(topBar);
   const windowSize = createWindowSize();
@@ -88,10 +109,12 @@
     unauthorized: null,
   };
 
-  const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
+  const needsHub = $derived(wrapped && hubs.active === null);
+  const connectionBanner = $derived(needsHub ? null : connectionBanners[hub.connection]);
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
-    session.status === 'signed-out' || hub.connection === 'unauthorized',
+    !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -111,7 +134,7 @@
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
   );
-  const showBottomBar = $derived(!(compact && subPage));
+  const showBottomBar = $derived(!needsHub && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -119,11 +142,13 @@
   );
 
   $effect(() => {
-    untrack(() => {
+    const stopActivities = untrack(() => {
       router.start();
       hub.start();
+      return activities.start();
     });
     return () => {
+      stopActivities();
       hub.dispose();
       router.stop();
       windowSize.destroy();
@@ -192,7 +217,7 @@
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded}
+  {#if expanded && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -202,7 +227,7 @@
   {/if}
 
   <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
-    {#if subPage && router.route}
+    {#if subPage && router.route && !needsHub}
       <TopBar
         {title}
         backLabel={t('actions.back')}
@@ -222,14 +247,24 @@
             : undefined}
         />
       {/if}
-      <DryRunBanner
-        {hub}
-        {dryRun}
-        canTurnOff={session.role === 'admin'}
-        onturnedoff={() =>
-          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
-      />
-      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+      {#if !needsHub}
+        <DryRunBanner
+          {hub}
+          {dryRun}
+          canTurnOff={session.role === 'admin'}
+          onturnedoff={() =>
+            shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
+        />
+        <RfBanners {hub} canPush={session.role === 'admin'} />
+        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+        {#if !signInNeeded}
+          <ActivityBanner
+            control={activities}
+            canRepair={session.role === 'admin'}
+            details={activeTab !== 'remote'}
+          />
+        {/if}
+      {/if}
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
@@ -261,7 +296,12 @@
 />
 
 {#snippet screen()}
-  {#if signInNeeded}
+  {#if needsHub}
+    <!-- Only the wrapped apps ever show it: the web app does not load it. -->
+    {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
+      <ConnectScreen />
+    {/await}
+  {:else if signInNeeded}
     <SignInCard {session} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->

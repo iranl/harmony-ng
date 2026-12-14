@@ -13,7 +13,7 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 - **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
 - **OpenSSH client**: `ssh`, `scp` and `ssh-keygen` in the PATH. The tools run these programs.
 - **7-Zip** (`7z` or `7zz` in the PATH): only for the icon archive of the deploy (section 4).
-- **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or add a udev rule as `/etc/udev/rules.d/60-harmony.rules`, run `sudo udevadm control --reload` and connect the device again. This rule gives the user logged in at the desktop access:
+- **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or install the udev rule [`tools/udev/60-harmony.rules`](../tools/udev/60-harmony.rules) (in the checkout and in `tools/udev/` of both release bundles): `sudo cp tools/udev/60-harmony.rules /etc/udev/rules.d/`, run `sudo udevadm control --reload` and connect the device again. A distribution package can install the same file in `/usr/lib/udev/rules.d/`. Its rule gives the user logged in at the desktop access:
   ```
   SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", TAG+="uaccess"
   ```
@@ -154,6 +154,8 @@ When rooting via `tools/root_hub_usb.py`, a backup of your Hub's `/cache` and `/
 backups/stock_hub_backup_<timestamp>.tar
 backups/stock_hub_backup_latest.tar
 ```
+
+`backups/` is the folder in the checkout or release bundle the tools run from. Every tool that writes or reads backups takes `--backup-dir <folder>` to use another folder, and the `HNG_BACKUP_DIR` environment variable does the same for every run; `--backup-dir` comes first and is handed on to the tools a tool runs (`factory_reset.py` runs `restore_stock.py`). Tools installed outside a checkout or bundle, for example by a distribution package, keep their backups in `$XDG_STATE_HOME/harmony-ng/backups` (`~/.local/state/harmony-ng/backups` when `XDG_STATE_HOME` is not set), a folder only your account can open. When the backups are kept outside the checkout or bundle, a `backups/<name>` path from this guide that is not in the current folder is looked up in that folder.
 
 When `backups/golden_hub_backup.tar` does not exist yet, the root tool also copies the archive to that name; later runs never replace it. Every rooting run replaces `stock_hub_backup_latest.tar` (`--backup-only` keeps an existing one): after a factory reset and a new rooting it holds the reset Hub, and the backup with your stock configuration is the dated file (or the golden one).
 

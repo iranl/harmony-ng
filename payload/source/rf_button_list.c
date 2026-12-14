@@ -30,7 +30,7 @@ static uint8_t is_bool_true(const cJSON *obj, const char *k1, const char *k2) {
 static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_t ctype, uint8_t atype, int idx) {
     memset(e, 0, sizeof(*e));
     snprintf(e->ctx, sizeof(e->ctx), "%s", ctx ? ctx : "-1");
-    snprintf(e->label, sizeof(e->label), "%s", label ? label : "Button");
+    rf_label_copy(e->label, sizeof(e->label), label ? label : "Button");
     e->ctype = ctype;
     e->atype = atype;
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
