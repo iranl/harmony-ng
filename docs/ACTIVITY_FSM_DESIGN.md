@@ -1,12 +1,16 @@
 # Activity transitions as a state machine
 
-Design document, version 0.7 (2026-12-12). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.8 (2026-12-14). Status: agreed (roadmap task 3.1, discussion #452),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.8: a new transition drops the tail steps of an earlier one that have not gone out
+yet, and its plan covers their power steps (3). Section 8 points to the reply protocol of
+`docs/API.md` 6.9 (#466) and lists where it differs from the first version.
 
 Changes in 0.7: the design is agreed in discussion #452. The background tails of today's
 orchestrator stay, as a second track (3). A switch requested during a transition takes over at
@@ -83,7 +87,8 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   their own timeline from that marker, and do not hold up the main steps. The steps after the
   Switched marker of the entering activity's start sequence (`Start tail`) run once that
   activity is current, so the remotes and the UIs show it as soon as it is usable. Both tails
-  keep today's anchors and timing and leave out the power steps of devices both activities use.
+  keep today's anchors and timing and leave out the power steps of devices both activities use,
+  until a new transition starts: then the steps not sent yet are dropped (below).
 - One step is active at a time in each track: a step waits for its own criterion before the
   next step of its track. Neither track waits for the other. A tail step without a criterion
   behaves as today.
@@ -100,6 +105,19 @@ Running ──repair requested──> Repairing(step i) ──> ... ──> Runn
   those the interrupted start powered on that are not in the activity being left; devices of
   the new activity that are off are powered on (with a known state, one already on gets no
   power step, 5.3).
+- Tail steps that have not gone out yet are dropped when a new transition starts: a switch
+  that takes over during a transition, a switch requested while the activity runs and a tail
+  of the last transition still waits, and a power off. The new plan covers their power steps,
+  because it is built from the devices that are on: it powers off every device that is on and
+  not in the new activity, and leaves on the ones it uses. Example: switching from A to B, the
+  stop tail of A will power off the TV in 20 s. After 5 s the user switches to C, which uses
+  the TV. The TV is on, so C leaves it alone; if the old tail still ran, it would power the TV
+  off under C. "Leave out the power steps of devices both activities use" does not help here,
+  because that was worked out for A and B, not for C. So the waiting tail is dropped, and a
+  device it would have powered off that C does not use is powered off by C's plan, at C's step
+  instead of at its tail time. The tail's other steps (keys, inputs) are dropped with it: the
+  new activity's steps select what it needs. Today `orch_take_pending_tail()` sends the waiting
+  tail first, before the new sequence; the machine replaces that.
 - The target is written to `/tmp/activity_target` from the first step (`hub_btstack` reads it to
   reconnect the right host); the current activity changes at the Switched point, as today
   (#106), so the remotes follow when the activity is usable. A failed or cancelled start clears
@@ -328,13 +346,24 @@ edited by hand) is caught when the next catalog is applied.
 
 Both rules below are in main since #104: the orchestrator adds a "close the Bluetooth link" step
 after a departing device's power-off commands, and `hub_btstack` sends a buffered wake key 1.5 s
-after the host's channel opens. This section adds acknowledgements and moves the link-close
-rule into `hub_btstack`, next to the link state.
+after the host's channel opens.
 
-`hub_btstack` gets a request id on every command and answers on the same socket:
-`ACK <id> <addr>` when the report was handed to the controller on that host's open channel,
-`NACK <id> <reason>` (no link, host busy, timeout). Link events (`LINK_UP <addr>`,
-`LINK_DOWN <addr> <reason>`) are pushed to the daemon instead of polled from the status file.
+The reply protocol is `docs/API.md` 6.9 (roadmap 3.3, #466): `hub_daemon` adds a request id to
+each command, and `hub_btstack` answers `ACK <id> <addr>` once the command's reports went to the
+controller on that host's open channel, or `NACK <id> <reason>`; link events (`LINK_UP`,
+`LINK_DOWN`, `LINK_GONE`, `HELLO`) are pushed to `hub_daemon` instead of read from the status
+file. It differs from the first version of this section in three points, agreed in the review
+of #466:
+
+- the reply socket belongs to `hub_daemon` (`/tmp/hub_daemon_bt.sock`), and `hub_btstack`
+  answers there, not on the command's own channel;
+- the step that closes a host's link after its device's power off stays in the orchestrator;
+  it does not move into `hub_btstack`;
+- the `NACK` reasons are those of 6.9 (`no_host`, `no_link`, `link_closed`, `queue_full`,
+  `refused`, `not_sent`, `timeout`, `too_many`), not "no link, host busy, timeout".
+
+How the replies become the result of a step or of a `device_command` event (`acked`, `skipped`,
+`failed`) is in `docs/API.md` 14.3.
 
 The two rules, as the machine keeps them:
 
@@ -404,7 +433,7 @@ With the step contract and device state it becomes a set of small, named repairs
 | Component | Change | Size |
 |---|---|---|
 | `orchestrator.c`, `orchestrator_queue.c` | the machine of section 3; the public API (`orch_switch_activity`, `orch_power_off`, `orch_repair_activity`, dry-run previews) kept | large |
-| `hub_btstack` IPC | request ids, ACK/NACK replies, pushed link events; the link-close rule of section 8 moved here | medium |
+| `hub_btstack` IPC | request ids, ACK/NACK replies, pushed link events (`docs/API.md` 6.9, #466); the link-close step stays in the orchestrator (8) | medium |
 | `hw_action.c` | per-transport delivery result instead of 0/-1; command classes; the command event | medium |
 | device state module (new) | sources `bt_link`, `probe`, reported states with the rules of 5.2, the `device_state` event and routes | medium |
 | plugin manager | optional reply and state datagrams (5.4) | small |
