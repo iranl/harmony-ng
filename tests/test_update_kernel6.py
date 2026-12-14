@@ -1057,6 +1057,28 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
 
+    def test_archive_removed_before_room_check_on_crossing(self):
+        """On a v4 -> v4-time64 crossing, hub_ota.tar.gz is removed before install_room_check"""
+        self.u.write(self.u.data / "bin/hub_util", K6_HUB_UTIL.replace("@ROOT@", str(self.root)), 0o755)
+        self.u.write(
+            self.root / "serve/manifest.json",
+            f'{{"version": "{tua.NEW_VER}", "platform": "v4-time64", '
+            '"files": {"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}}\n',
+        )
+        seen = self.root / "tmp/tarball_during_df"
+        self.u.write(
+            self.root / "fakebin/df",
+            f"#!/bin/sh\n"
+            f"if [ -e '{self.root}/tmp/ota_update/hub_ota.tar.gz' ]; then echo present; else echo gone; fi >> '{seen}'\n"
+            f"exec /bin/df \"$@\"\n",
+            0o755,
+        )
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        lines = seen.read_text().splitlines()
+        self.assertTrue(lines, "df was not called")
+        self.assertTrue(all(l == "gone" for l in lines), lines)
+
 
 class PruneWww(unittest.TestCase):
     """prune_www() alone: the web UI files no page loads go before the room is measured (bundles
