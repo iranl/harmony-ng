@@ -706,8 +706,8 @@ fn failed<D>(
 /// rollback (section 2.4): an interrupted run writes nothing, and a run that
 /// failed or was cancelled after a step that changed the device, not undone
 /// since, writes `run_stopped`. Both stay open, so the next start offers to
-/// continue or to roll back. A flow that writes nothing always closes: there
-/// is nothing to go on with or to undo.
+/// continue or to roll back. The journal of a flow that writes nothing is
+/// never an open run, so how it ends does not matter (`journal::find_open`).
 fn finish<D>(
     outcome: Result<RunResult, Error>,
     flow: &Flow<D>,
@@ -722,7 +722,7 @@ fn finish<D>(
     };
     let changed_device = cx.mode == Mode::Normal && changed_device(flow, journal);
     let closed = match result {
-        RunResult::Interrupted if !flow.writes_nothing() => Ok(()),
+        RunResult::Interrupted => Ok(()),
         RunResult::Failed | RunResult::Cancelled if changed_device => {
             journal.append(&Entry::RunStopped { result, exit_code }, cx.redactor)
         }

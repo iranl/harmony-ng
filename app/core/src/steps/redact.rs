@@ -48,10 +48,14 @@ const DEVICE_FIELDS: [&str; 1] = ["unit_id"];
 /// `message` and the fields added later are checked.
 const ERROR_FIELDS: [&str; 3] = ["kind", "step", "exit_code"];
 
-/// A message is an object with `params`, free text whatever their names,
-/// and a `key`, a `&'static str` from the code that the app translates.
-const PARAMS: &str = "params";
+/// The fields that hold lists of messages the engine writes, such as
+/// `changed`: each one keeps its key, a `&'static str` from the code that the
+/// app translates. A record that is itself a message, such as a `status`,
+/// keeps its key too. Any other object, a device's answer in a parameter or
+/// in a step's `output`, is free text whatever its fields are named.
+const MESSAGE_LISTS: [&str; 3] = ["changed", "intends", "options"];
 const KEY: &str = "key";
+const PARAMS: &str = "params";
 
 /// The secrets of one run, and the replacement of their values.
 #[derive(Default)]
@@ -108,54 +112,40 @@ impl Redactor {
     /// message flattened into the record, such as a `status`, keeps its key.
     fn redact_record(&self, value: &mut Value) {
         let Value::Object(fields) = value else {
-            return self.redact_free_text(value);
+            return self.redact_all(value);
         };
         let message = fields.contains_key(PARAMS);
         for (name, field) in fields.iter_mut() {
             match name.as_str() {
                 "device" => self.redact_object(field, &DEVICE_FIELDS),
                 "error" => self.redact_object(field, &ERROR_FIELDS),
-                PARAMS => self.redact_all(field),
                 KEY if message => {}
+                name if MESSAGE_LISTS.contains(&name) => self.redact_messages(field),
                 name if ENGINE_FIELDS.contains(&name) => {}
-                _ => self.redact_free_text(field),
+                _ => self.redact_all(field),
             }
         }
     }
 
+    /// Redacts an object but its engine fields.
     fn redact_object(&self, value: &mut Value, engine_fields: &[&str]) {
-        match value {
-            Value::Object(fields) => {
-                for (name, field) in fields.iter_mut() {
-                    if !engine_fields.contains(&name.as_str()) {
-                        self.redact_free_text(field);
-                    }
-                }
+        let Value::Object(fields) = value else {
+            return self.redact_all(value);
+        };
+        for (name, field) in fields.iter_mut() {
+            if !engine_fields.contains(&name.as_str()) {
+                self.redact_all(field);
             }
-            value => self.redact_free_text(value),
         }
     }
 
-    /// Redacts free text at any depth: every string but the key of a
-    /// message. Below `params`, every string, a key included: a parameter
-    /// may hold a device's JSON answer of any shape.
-    fn redact_free_text(&self, value: &mut Value) {
-        match value {
-            Value::Object(fields) => {
-                let message = fields.contains_key(PARAMS);
-                for (name, field) in fields.iter_mut() {
-                    match name.as_str() {
-                        PARAMS => self.redact_all(field),
-                        KEY if message => {}
-                        _ => self.redact_free_text(field),
-                    }
-                }
-            }
-            Value::Array(items) => items
-                .iter_mut()
-                .for_each(|item| self.redact_free_text(item)),
-            Value::String(text) => *text = self.text(text),
-            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    /// Redacts a list of messages but their keys.
+    fn redact_messages(&self, value: &mut Value) {
+        let Value::Array(messages) = value else {
+            return self.redact_all(value);
+        };
+        for message in messages {
+            self.redact_object(message, &[KEY]);
         }
     }
 
@@ -230,6 +220,8 @@ mod tests {
             "bytes",
             "confirm",
             "2099-01-01",
+            "roll_back",
+            "1.2.3",
         ]);
         let records = [
             json!({
@@ -239,6 +231,7 @@ mod tests {
                 "mode": "normal",
                 "device": {"unit_id": "20990101000000-000123"},
                 "changed": [{"key": "wifi.password_set", "params": {}}],
+                "intends": [{"key": "wifi.password_send", "params": {}}],
             }),
             json!({
                 "type": "prompt",
@@ -247,8 +240,10 @@ mod tests {
                 "kind": "confirm",
                 "key": "wifi.keep_password",
                 "params": {},
+                "options": [{"id": "keep", "key": "wifi.password_keep", "params": {}}],
             }),
             json!({"type": "progress", "unit": "bytes"}),
+            json!({"type": "run_resumed", "choice": "roll_back", "tool": {"version": "1.2.3"}}),
             json!({"type": "step_failed", "error": {"kind": "password", "step": "password"}}),
         ];
 

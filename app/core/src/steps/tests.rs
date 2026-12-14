@@ -1575,11 +1575,10 @@ fn a_flow_that_writes_nothing_runs_beside_an_open_run() {
         .expect("journals readable")
         .is_none());
     bench.start(&status()).expect("the status runs");
-    // A status that is cut closes its journal all the same.
+    // A status that is cut, or killed, leaves its journal open.
     bench.cancel.cancel();
     bench.start(&status()).expect_err("the status stops");
     bench.restart();
-    // One cut hard, by a kill, leaves its journal without a last entry.
     bench.write_journal_named("20270101T000000Z-0002", &[status_run_started()]);
 
     let open = bench
@@ -1588,6 +1587,31 @@ fn a_flow_that_writes_nothing_runs_beside_an_open_run() {
         .expect("the install is still open");
     assert_eq!(open.continue_at(), None);
     assert_eq!(bench.journal_files().len(), 4);
+}
+
+#[test]
+fn a_run_with_a_reading_and_a_write_stays_the_open_run() {
+    let flow = flow(1, vec![backup(), on_device("a")]);
+    // A reading before a write, as `stock_fw_check` in `hub_install`; and a
+    // `writes` value from a later tool, which counts as a write.
+    for (name, writes) in [
+        ("mixed", ["nothing", "device"]),
+        ("unknown", ["nothing", "nvram"]),
+    ] {
+        let mut bench = Bench::new(&format!("open-{name}"));
+        let mut started = hand_run_started(UNIT, 1, &["backup", "a"]);
+        started["steps"] = json!([
+            {"id": "backup", "writes": writes[0]},
+            {"id": "a", "writes": writes[1]},
+        ]);
+        bench.write_journal(&[started]);
+
+        assert!(bench.open_run(&flow).expect("journal readable").is_some());
+        assert_eq!(
+            bench.start(&flow).expect_err("refused").kind(),
+            "interrupted"
+        );
+    }
 }
 
 #[test]
