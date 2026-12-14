@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
@@ -179,6 +179,20 @@
     return error instanceof Error ? error.message : String(error);
   }
 
+  /** Set once the editor is gone, for a save that answers after the user left by Discard. */
+  let gone = false;
+  onDestroy(() => (gone = true));
+
+  /**
+   * Leaves once the Hub has the activity: where the user asked to go while it saved (nothing is
+   * left to discard, so the dialog closes on it), else back to the list.
+   */
+  function leaveSaved(): void {
+    if (gone) return;
+    if (router.leavePending) router.confirmLeave();
+    else router.back('/activities');
+  }
+
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
     saving = true;
@@ -188,7 +202,7 @@
       // What the Hub stored is the new starting point, with the id it gave a new activity.
       edit(draftFromActivity(stored));
       snackbar.show(t('activity_editor.saved', { name: stored.name }));
-      router.back('/activities');
+      leaveSaved();
     } catch (error) {
       saveError = reason(error);
     } finally {
@@ -205,7 +219,7 @@
       await deleteActivity(http, draft.id);
       edit($state.snapshot(draft) as ActivityDraft);
       snackbar.show(t('activities.deleted', { name: draft.name }));
-      router.back('/activities');
+      leaveSaved();
     } catch (error) {
       saveError = reason(error);
     } finally {
@@ -343,7 +357,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    padding-bottom: calc(var(--touch-min) + var(--space-6));
   }
 
   .question {

@@ -69,7 +69,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
   const store = { configChanged: null, configRevisions: {}, staleFiles: [], markFresh: vi.fn() };
-  const { rerender } = render(ActivityEditorScreen, {
+  const { rerender, unmount } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {
       params,
@@ -82,7 +82,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
       ),
     },
   });
-  return { ...hub, back, snackbar, rerender, router };
+  return { ...hub, back, snackbar, rerender, unmount, router };
 }
 
 const next = (name: RegExp | string = /^Next/) =>
@@ -382,22 +382,50 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].id).toBeUndefined();
   });
 
-  it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
+  /** Opens Music, renames it and presses Save with the Hub's answer held until `answer()`. */
+  async function saveHeld() {
     const hub = fakeHub([music]);
     const store = hub.http.post.getMockImplementation()!;
     let answer = () => {};
     hub.http.post.mockImplementation(
       (path, body) => new Promise((done) => (answer = () => done(store(path, body)))),
     );
-    const { router, back } = open({ id: '2' }, hub);
+    const opened = open({ id: '2' }, hub);
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save activity');
+    return { ...opened, answer: () => answer() };
+  }
+
+  it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
+    const { router, back, answer } = await saveHeld();
 
     expect(router.pushHeld).toBe(true);
     answer();
     await vi.waitFor(() => expect(back).toHaveBeenCalled());
     expect(router.pushHeld).toBe(false);
+  });
+
+  it('goes where the user asked while it saved, once saved, without asking to discard', async () => {
+    const { router, back, answer } = await saveHeld();
+    const leave = vi.spyOn(router, 'confirmLeave');
+    await router.navigate('/devices');
+    expect(router.leavePending).toBe(true);
+
+    answer();
+    await vi.waitFor(() => expect(leave).toHaveBeenCalled());
+    expect(router.leavePending).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('stays where the user went by Discard while it saved', async () => {
+    const { back, unmount, answer, snackbar } = await saveHeld();
+    unmount();
+
+    answer();
+    // The snackbar says it saved just before the editor would leave.
+    await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
+    expect(back).not.toHaveBeenCalled();
   });
 
   it('keeps the app snackbar above its bar of Back and Next', async () => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import { expectSnackbarAbove } from './support/snackbar.ts';
+import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 /**
  * Settings, Remotes against a Hub with sign-in off (docs/API.md 7): its answers follow the Hub's
@@ -322,7 +322,7 @@ test('keeps the snackbar above the Save bar of a remote, at the end of the page'
   await page.getByRole('button', { name: /Theme/ }).click();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await page.getByRole('button', { name: 'Save and send' }).click();
-  await page.mouse.wheel(0, 10_000);
+  await scrollToEnd(page);
 
   await expectSnackbarAbove(
     page,
