@@ -12,6 +12,7 @@
 pub mod error;
 pub mod output;
 pub mod plugin_contract;
+pub mod plugin_measurements;
 pub mod plugins;
 pub mod version;
 
