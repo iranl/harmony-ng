@@ -152,6 +152,79 @@ export interface BtStatusEvent extends BtStatus, HubEventEnvelope {
   type: 'bt_status';
 }
 
+/** The HID pages a `keyboard` host gets (docs/API.md 6.2), in the Hub's order. */
+export const BT_PAGES = ['keyboard', 'media', 'mouse'] as const;
+
+export type BtPage = (typeof BT_PAGES)[number];
+
+/** What the Hub pairs as with a new host (docs/API.md 6.2). */
+export type BtProfile = 'keyboard' | 'ps3';
+
+/** `POST /api/bt-pairing` turning pairing mode on (docs/API.md 6.2). */
+export interface BtPairingRequest {
+  /** The name the host sees; not shown for `ps3`. */
+  name: string;
+  /** The device the new host is linked to. */
+  deviceId: string;
+  profile: BtProfile;
+  /** `keyboard` profile only. */
+  pages?: BtPage[];
+}
+
+/** A Bluetooth LE remote the last scan found (docs/API.md 6.6). */
+export interface BtScanDevice {
+  addr?: string;
+  bdaddr?: string;
+  name?: string;
+  rssi?: number;
+  pairing?: boolean;
+}
+
+/**
+ * `GET /api/remote-status` (docs/API.md 6.6): the `bt-status` object, with the pinned remote's
+ * address in `bdaddr` and, during and after a scan, `scanning` and the remotes it found. Without a
+ * status file the Hub sends only `state`.
+ */
+export interface BtRemoteStatus extends Partial<Omit<BtStatus, 'connected'>> {
+  ok?: boolean;
+  running?: boolean;
+  bdaddr?: string;
+  name?: string;
+  scanning?: boolean;
+  devices?: BtScanDevice[];
+}
+
+/**
+ * One key of the Bluetooth remote's map (`bt_remote_map.json`, docs/API.md 6.7), as `hub_btstack`
+ * reads it: `action` (older files: `type`), the device or activity in `deviceId` / `activityId`
+ * (older: `targetDevice` / `targetActivity`) and the device's `command`. A combined device's
+ * command also names its id, transport and plugin (docs/API.md 3.10). Other fields are kept.
+ */
+export interface BtKeyBinding {
+  action?: 'device_cmd' | 'activity_start' | 'activity_stop' | (string & {});
+  type?: string;
+  deviceId?: string;
+  targetDevice?: string;
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  activityId?: string;
+  targetActivity?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * `GET /api/remote-mapping` (docs/API.md 6.7): each activity's keys by activity id, `-1` for no
+ * activity running (the default of every activity). `POST /api/remote-mapping-save` stores the
+ * object as it is, so fields this app does not edit are sent back unchanged.
+ */
+export interface BtRemoteMap {
+  remote?: { name?: string; bdaddr?: string; [key: string]: unknown };
+  activities?: Record<string, Record<string, BtKeyBinding>>;
+  [key: string]: unknown;
+}
+
 export interface RfBattery {
   percent: number;
   charging: boolean;

@@ -195,6 +195,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/system/SystemScreen.svelte'),
   },
   {
+    name: 'settings-bluetooth',
+    pattern: '/settings/bluetooth',
+    tab: 'settings',
+    titleKey: 'settings.bluetooth',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/bluetooth/BluetoothScreen.svelte'),
+  },
+  {
     name: 'settings-section',
     pattern: '/settings/:section',
     tab: 'settings',
@@ -203,6 +213,17 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/settings',
     adminOnly: true,
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+  },
+  {
+    // Before the RF slots' route, whose `:slot` would take `b25`.
+    name: 'bt-remote',
+    pattern: '/settings/remotes/b25',
+    tab: 'settings',
+    titleKey: 'screen.bt_remote',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/bt-remote/BtRemoteScreen.svelte'),
   },
   {
     name: 'remote-settings',
@@ -314,8 +335,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/remotes',
-    to: '/settings/remotes',
-    reason: 'Physical remote settings live under Settings, Remotes.',
+    to: '/settings/remotes/b25',
+    reason: 'The legacy remotes view is the Bluetooth remote, under Settings, Remotes.',
   },
   {
     from: '/rf-remote',
@@ -361,7 +382,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/setup/b25-remote',
-    to: '/settings/remotes',
+    to: '/settings/remotes/b25',
     reason: 'The Bluetooth remote lives under Settings, Remotes.',
   },
   {

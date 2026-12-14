@@ -281,13 +281,13 @@ Legacy: `#view-bluetooth`, `app/app_bluetooth.js`, `app/bt_pin_dialog.js`, `app/
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 8.01 | BTstack service state, PID, backend; Refresh | `loadBtView` | 🟡 stack state and Refresh; no PID or backend | 7.6 Bluetooth | ☐ |
-| 8.02 | Connected host name and address, HID link state, physical BLE remote state | `#btStatus*` | 🟡 active link; no BLE remote state | 7.6 Bluetooth | ☐ |
-| 8.03 | Pairing mode: Hub name it shows, target device, profile (keyboard, PS3); start, stop; disconnect all | `toggleBtPairing` | 🟡 no Hub name field, no disconnect all | 7.6 Bluetooth | ☐ |
-| 8.04 | PIN entry when the host asks for one | `#btPinBox`, `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☐ |
-| 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☐ |
-| 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☐ |
-| 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☐ |
+| 8.01 | BTstack service state, PID, backend; Refresh | `loadBtView` | 🟡 stack state and Refresh; no PID or backend | 7.6 Bluetooth | ☑ #513 |
+| 8.02 | Connected host name and address, HID link state, physical BLE remote state | `#btStatus*` | 🟡 active link; no BLE remote state | 7.6 Bluetooth | ☑ #513 |
+| 8.03 | Pairing mode: Hub name it shows, target device, profile (keyboard, PS3); start, stop; disconnect all | `toggleBtPairing` | 🟡 no Hub name field, no disconnect all | 7.6 Bluetooth | ☑ #513 |
+| 8.04 | PIN entry when the host asks for one | `#btPinBox`, `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
+| 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☑ #513 |
+| 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☑ #513 |
+| 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☑ #513 |
 
 ## 9. Bluetooth keyboard and macros
 
@@ -311,13 +311,13 @@ Legacy: `#view-remotes`, `app/app_remotes_b25.js`. `frontend/`: `views/setup/b25
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 10.01 | Status: paired name, address, state, badge | `updateB25StatusUI` | ❌ | 7.6 Remotes | ☐ |
-| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log | `scanB25Remote`, `pairB25Remote` | 🟡 scan only, no pair, no stop | 7.6 Remotes | ☐ |
-| 10.03 | Activity context picker | `#b25ActivitySelect` | ✅ | 7.6 Remotes | ☐ |
-| 10.04 | Picture of the remote with 38 hotspots (power, input, numbers, colours, assistant keys, D-pad, volume, channel, app keys) | `index.html` `#b25ColVisual` | 🟡 list of keys | 7.6 Remotes | ☐ |
-| 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☐ |
-| 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☐ |
-| 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☐ |
+| 10.01 | Status: paired name, address, state, badge | `updateB25StatusUI` | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log | `scanB25Remote`, `pairB25Remote` | 🟡 scan only, no pair, no stop | 7.6 Remotes | ☑ #513 |
+| 10.03 | Activity context picker | `#b25ActivitySelect` | ✅ | 7.6 Remotes | ☑ #513 |
+| 10.04 | Picture of the remote with 38 hotspots (power, input, numbers, colours, assistant keys, D-pad, volume, channel, app keys) | `index.html` `#b25ColVisual` | 🟡 list of keys | 7.6 Remotes | ☑ #513 |
+| 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☑ #513 |
+| 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☑ #513 |
 
 ## 11. Harmony RF remote
 
@@ -488,8 +488,8 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☐ |
 | 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☑ #514 |
 | 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☐ |
-| 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☐ |
-| 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☐ |
+| 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
+| 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☐ |
 
 ## 19. Background behaviour

@@ -1,7 +1,8 @@
 name: App UI
 
 # The new Svelte app (roadmap task 5.2). Runs when the app, recorded contracts, the old Setup
-# section list (its redirects are tested) or this workflow change.
+# section list (its redirects are tested), the Bluetooth remote's key names (the B25 page is
+# tested against them) or this workflow change.
 on:
   push:
     branches: [ main ]
@@ -9,6 +10,7 @@ on:
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
       - 'frontend/src/views/setup/index.js'
+      - 'payload/source/hub_btstack/bt_remote.c'
       - '.github/workflows/app-ui.yml'
   pull_request:
     branches: [ main ]
@@ -16,6 +18,7 @@ on:
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
       - 'frontend/src/views/setup/index.js'
+      - 'payload/source/hub_btstack/bt_remote.c'
       - '.github/workflows/app-ui.yml'
 
 jobs:
