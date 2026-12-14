@@ -81,7 +81,7 @@ The Plugins view has three tabs:
 
 #### Which release gets installed
 
-The Hub matches a marketplace download to its repository, plugin ID, version and SHA-256. A pull uses the installed plugin's repository. If the same archive appears under two repositories and the Hub cannot identify the right one, it stops before switching versions. Check the selected repository and refresh its catalog. A browser upload with only a checksum can recover its source only from an unambiguous match in the cached catalog. Development pulls keep the original plugin ID.
+The Hub matches a marketplace download to its repository, plugin ID, version and SHA-256. A pull uses the installed plugin's repository. Several catalog entries may list the same archive under different plugin IDs or versions: the ID and version in its manifest pick the entry. If the same release appears under two repositories and the Hub cannot identify the right one, or one address is listed with two different checksums, it stops before switching versions. Check the selected repository and refresh its catalog. A browser upload with only a checksum can recover its source only from an unambiguous match in the cached catalog. Development pulls keep the original plugin ID.
 
 #### Updating a plugin with little free space
 
