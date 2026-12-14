@@ -25,12 +25,14 @@ import {
   type ButtonEvent,
   type ConfigChangedEvent,
   type ConfigFileName,
+  type HubAck,
   type HubEvent,
   type HubSnapshot,
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
   type RfStatusEvent,
+  type SendCommandRequest,
   type SleepTimerEvent,
   type UpdateStateEvent,
 } from './types';
@@ -250,6 +252,15 @@ export class HubStore {
     this.staleFiles = [...CONFIG_FILE_NAMES];
     this.resyncPending = false;
     this.rejectedFor = null;
+  }
+
+  /**
+   * Sends device commands over the socket (docs/API.md 10.3): the one route that takes a list,
+   * repeats, a delay and a hold, as the MQTT `send_command` topic does. Resolves with the Hub's
+   * ack, `ok` false when it refused; rejects when the socket is not open or the ack is late.
+   */
+  sendCommand(request: SendCommandRequest): Promise<HubAck> {
+    return this.ws.request<HubAck>('send_command', { ...request });
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */

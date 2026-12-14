@@ -86,6 +86,27 @@ const tabRoutes: readonly AppRoute[] = [
 
 const subPageRoutes: readonly AppRoute[] = [
   {
+    name: 'activity-new',
+    pattern: '/activities/new',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // A new activity with the devices and steps of another one.
+    name: 'activity-copy',
+    pattern: '/activities/new/:from',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
     name: 'activity-editor',
     pattern: '/activities/:id/edit',
     tab: 'activities',
@@ -115,23 +136,23 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
-    name: 'device-settings',
-    pattern: '/devices/:id/settings',
-    tab: 'devices',
-    titleKey: 'screen.device_settings',
-    subPage: true,
-    parent: '/devices/:id',
-    adminOnly: true,
-    load: () => import('../../features/devices/DeviceSettingsScreen.svelte'),
-  },
-  {
     name: 'settings-users',
     pattern: '/settings/users',
     tab: 'settings',
     titleKey: 'settings.users',
     subPage: true,
     parent: '/settings',
-    load: () => import('../../features/settings/UsersScreen.svelte'),
+    load: () => import('../../features/settings/users/UsersScreen.svelte'),
+  },
+  {
+    // Which Hub this app talks to is kept on this device: open to every role.
+    name: 'settings-hubs',
+    pattern: '/settings/hubs',
+    tab: 'settings',
+    titleKey: 'settings.hubs',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
   },
   {
     // The app's own preferences (theme, language), kept on this device: open to every role.
@@ -144,6 +165,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
+    name: 'settings-remotes',
+    pattern: '/settings/remotes',
+    tab: 'settings',
+    titleKey: 'settings.remotes',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotesScreen.svelte'),
+  },
+  {
     name: 'settings-hub',
     pattern: '/settings/hub',
     tab: 'settings',
@@ -152,6 +183,26 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/settings',
     adminOnly: true,
     load: () => import('../../features/settings/hub/HubScreen.svelte'),
+  },
+  {
+    name: 'settings-network',
+    pattern: '/settings/network',
+    tab: 'settings',
+    titleKey: 'settings.network',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/network/NetworkScreen.svelte'),
+  },
+  {
+    name: 'settings-integrations',
+    pattern: '/settings/integrations',
+    tab: 'settings',
+    titleKey: 'settings.integrations',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/integrations/IntegrationsScreen.svelte'),
   },
   {
     name: 'settings-system',
@@ -164,6 +215,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/system/SystemScreen.svelte'),
   },
   {
+    name: 'settings-bluetooth',
+    pattern: '/settings/bluetooth',
+    tab: 'settings',
+    titleKey: 'settings.bluetooth',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/bluetooth/BluetoothScreen.svelte'),
+  },
+  {
     name: 'settings-section',
     pattern: '/settings/:section',
     tab: 'settings',
@@ -174,14 +235,35 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
+    // Before the RF slots' route, whose `:slot` would take `b25`.
+    name: 'bt-remote',
+    pattern: '/settings/remotes/b25',
+    tab: 'settings',
+    titleKey: 'screen.bt_remote',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/bt-remote/BtRemoteScreen.svelte'),
+  },
+  {
     name: 'remote-settings',
     pattern: '/settings/remotes/:slot',
     tab: 'settings',
     titleKey: 'screen.remote_settings',
     subPage: true,
-    parent: '/settings',
+    parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
+  },
+  {
+    name: 'remote-buttons',
+    pattern: '/settings/remotes/:slot/buttons',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
 ];
 
@@ -273,8 +355,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/remotes',
-    to: '/settings/remotes',
-    reason: 'Physical remote settings live under Settings, Remotes.',
+    to: '/settings/remotes/b25',
+    reason: 'The legacy remotes view is the Bluetooth remote, under Settings, Remotes.',
   },
   {
     from: '/rf-remote',
@@ -320,7 +402,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/setup/b25-remote',
-    to: '/settings/remotes',
+    to: '/settings/remotes/b25',
     reason: 'The Bluetooth remote lives under Settings, Remotes.',
   },
   {
