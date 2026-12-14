@@ -10,7 +10,8 @@
  *  - a HomeAssistant device: no stored list, its input select's options as the view, and
  *    device_inputs_find() / device_inputs_has_name() on both kinds (the check of a reported
  *    input, docs/API.md 13.4, uses them);
- *  - utf8_text_ok(), the rule names share with a reported input.
+ *  - utf8_text_ok(), the rule names share with a reported input;
+ *  - hw_command_is_repeatable(): a command named in the list fires once while held (class auto).
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -21,6 +22,7 @@
 
 #include "cJSON.h"
 #include "config_sanitize.h"
+#include "cmd_class.h"
 
 static int g_failures;
 #define CHECK(cond, msg) do { if (!(cond)) { g_failures++; printf("  FAIL %s\n", msg); } else printf("  PASS %s\n", msg); } while (0)
@@ -376,6 +378,28 @@ int main(void) {
         CHECK(!device_inputs_has_name(d, "HDMI 2") && !device_inputs_has_name(d, "") && !device_inputs_has_name(d, NULL),
               "another name, an empty name: not found");
         CHECK(!device_inputs_has_name(dev, "HDMI 1"), "a device without a list has no names");
+        cJSON_Delete(d);
+    }
+
+    printf("[-] a command named in inputs fires once while held (design section 6)\n");
+    {
+        cJSON *d = cJSON_Parse("{\"id\":\"3\",\"name\":\"TV\",\"type\":\"IR\",\"commands\":["
+                               "{\"id\":\"c1\",\"name\":\"InputHdmi1\",\"keyCode\":\"x\"},"
+                               "{\"id\":\"c2\",\"name\":\"Netflix\",\"keyCode\":\"x\"},"
+                               "{\"id\":\"c3\",\"name\":\"HDMI3\",\"keyCode\":\"x\"},"
+                               "{\"id\":\"c4\",\"name\":\"VolumeUp\",\"keyCode\":\"x\"},"
+                               "{\"id\":\"c5\",\"name\":\"Amazon\",\"keyCode\":\"x\",\"commandClass\":\"repeatable\"}],"
+                               "\"inputs\":[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"},"
+                               "{\"name\":\"Netflix\",\"command\":\"netflix\"},{\"name\":\"HDMI 3\",\"command\":\"HDMI3\"},"
+                               "{\"name\":\"Amazon\",\"command\":\"Amazon\"}]}");
+        const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
+        CHECK(!hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 1)) && !hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 2)),
+              "Netflix and HDMI3, named in the list (one without case), fire once");
+        CHECK(!hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 0)), "InputHdmi1 fires once, as before");
+        CHECK(hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 3)), "VolumeUp, not in the list, repeats");
+        CHECK(hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 4)), "an explicit class repeatable wins over the list");
+        cJSON_DeleteItemFromObjectCaseSensitive(d, "inputs");
+        CHECK(hw_command_is_repeatable(d, cJSON_GetArrayItem(cmds, 1)), "without the list Netflix repeats, as on main");
         cJSON_Delete(d);
     }
 

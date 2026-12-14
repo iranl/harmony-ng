@@ -1222,7 +1222,10 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
   and logs one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
-  the file loads. A `HomeAssistant` device stores no list (below).
+  the file loads. A `HomeAssistant` device stores no list (below). A command an entry names fires
+  once while its key is held when its `commandClass` is `auto` (or not set), as `Input*` and
+  `Source*` commands do (design section 6, `docs/INPUT_MODEL.md` section 4); an explicit
+  `repeatable` still repeats.
 - **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
@@ -1367,7 +1370,7 @@ Adds or updates a single command for a device.
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
     Combined device, or `"macro"` for a device command sequence (`macroSteps`).
   - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
-    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden), `"repeatable"` (repeat while held),
+    held, HTTP/TCP/MQTT/Plugin/Macro and the commands the device's `inputs` name fire once unless overridden), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
