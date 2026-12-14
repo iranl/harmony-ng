@@ -26,7 +26,7 @@ void show_notice(const char *msg, int duration_ms) {
     g_screen_dirty = true;
 }
 
-/* Right side of the status bar, laid out from the right edge: time, percentage, battery, USB, RF link,
+/* Right side of the status bar, laid out from the right edge: time, battery (icon or percentage), USB, RF link,
    sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
@@ -45,20 +45,11 @@ static const char *link_badge(const link_quality_t *q) {
 void header_layout(header_layout_t *l) {
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     int x = FB_WIDTH - 4 - fb_text_width_aa("00:00", hdr_font); /* time */
-    x -= 4 + fb_text_width_aa("100%", hdr_font); /* fixed slot: no movement at 9/10 or 99/100 */
     x -= 4 + BATT_W + 4;                                          /* battery */
     if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
     const char *badge = link_badge(&l->link);
-    bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
-    int reserved = ui_sleep_timer_running() ? 2 + SLEEP_ICON_W + 4 : 0;
-    if (g_update_config_available || ota_avail) reserved += 6 + 18;
-    int available = x - 4 - reserved - HDR_GEAR_W - 4;
     l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
-    /* Leave room for the gear and other indicators when a translated warning is long. */
-    if (badge && l->link_w > available) {
-        l->link_w = available > LINK_BARS_W ? available : LINK_BARS_W;
-    }
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
     l->sleep_x = -1;
@@ -69,6 +60,7 @@ void header_layout(header_layout_t *l) {
     }
     l->nav_x = -1;
     l->nav_w = 0;
+    bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
     l->update_x = -1;
     l->update_w = 18;
     if (g_update_config_available || ota_avail) {
@@ -94,6 +86,27 @@ static void draw_stopwatch(int x, int base, uint16_t col) {
     fb_fill_rect(cx - 1, top - 3, 3, 2, col);   /* the button */
     fb_fill_rect(cx, top + 2, 1, 4, col);       /* the hand, from the centre up */
     fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
+}
+
+/* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
+ * Keep this independent of theme/list font scaling so link warnings retain their width. */
+static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
+    static const uint8_t glyphs[11][7] = {
+        {6,9,9,9,9,9,6}, {2,6,2,2,2,2,7}, {6,9,1,2,4,8,15},
+        {14,1,1,6,1,1,14}, {2,6,10,10,15,2,2}, {15,8,8,14,1,1,14},
+        {6,8,8,14,9,9,6}, {15,1,2,2,4,4,4}, {6,9,9,6,9,9,6},
+        {6,9,9,7,1,1,6}, {9,10,2,4,8,5,9}
+    };
+    char text[8];
+    snprintf(text, sizeof(text), "%d%%", percent);
+    int width = (int)strlen(text) * 5 - 1;
+    x += (BATT_W - width) / 2;
+    for (const char *c = text; *c; c++, x += 5) {
+        int glyph = *c == '%' ? 10 : *c - '0';
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 4; col++)
+                if (glyphs[glyph][row] & (1 << (3-col))) fb_fill_rect(x+col, y+row, 1, 1, color);
+    }
 }
 
 void render_header(void) {
@@ -142,16 +155,6 @@ void render_header(void) {
     if (badge) {
         fb_fill_rect(x, HDR_Y, l.link_w, 16, RGB_RED);
         fb_draw_rect(x, HDR_Y, l.link_w, 16, RGB_WHITE);
-        char fitted[64];
-        int chars = (l.link_w - 6) / 8;
-        if (chars >= (int)sizeof(fitted)) chars = sizeof(fitted) - 1;
-        if ((int)strlen(badge) > chars) {
-            memcpy(fitted, badge, chars);
-            int dots = chars < 3 ? chars : 3;
-            memset(fitted + chars - dots, '.', dots);
-            fitted[chars] = '\0';
-            badge = fitted;
-        }
         fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
     } else {
         /* Signal bars, like Wi-Fi: one bar is amber */
@@ -172,22 +175,21 @@ void render_header(void) {
     int bx = x + 4, by = HDR_BASE + 1 - HDR_GLYPH_H, bw = BATT_W - 2;
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
     uint16_t fill = g_battery_info.charging ? RGB_TEAL : pct <= 20 ? RGB_RED : RGB_WHITE;
-    fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
-    fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
-    int fw = (bw - 4) * pct / 100;
-    if (fw < 1) fw = 1;
-    fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    if (g_battery_display == BATTERY_DISPLAY_PERCENT) {
+        draw_battery_percent(bx, HDR_BASE - 6, pct, fill);
+    } else {
+        fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
+        fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
+        int fw = (bw - 4) * pct / 100;
+        if (fw < 1) fw = 1;
+        fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    }
 
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
     char time_str[16] = "12:00";
     if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
     const font_aa_t *hdr_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-    char percent_text[8];
-    snprintf(percent_text, sizeof(percent_text), "%d%%", pct);
-    int percent_right = FB_WIDTH - 8 - fb_text_width_aa("00:00", hdr_font);
-    fb_draw_text_aa(percent_right - fb_text_width_aa(percent_text, hdr_font), HDR_Y,
-                    percent_text, RGB_WHITE, hdr_font);
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, hdr_font), HDR_Y, time_str, RGB_WHITE, hdr_font);
 
     render_activity_page_dots(&l);

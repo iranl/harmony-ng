@@ -93,10 +93,10 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 # Long-lived fds of remote_ui, hub_daemon and hub_rf are close-on-exec
 python3 "$SCRIPT_DIR/test_fd_cloexec.py"
 
-# Battery percentage beside the clock, including crowded headers and each theme/font/language.
+# Battery icon or percentage in the same slot, including each theme/font/language.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_battery_header" \
     "$SCRIPT_DIR/test_remote_battery_header.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=ui_sleep_timer_running,--wrap=blit_png_file,--wrap=fb_draw_text_aa,--wrap=fb_draw_text,--wrap=fb_draw_rect -lpthread -lm
+    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=ui_sleep_timer_running,--wrap=blit_png_file,--wrap=fb_draw_text,--wrap=fb_draw_rect,--wrap=fb_fill_rect,--wrap=ui_wall_time -lpthread -lm
 BATTERY_HEADER_DIR="$(mktemp -d /tmp/hng_battery_header.XXXXXX)"
 mkdir -p "$BATTERY_HEADER_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"

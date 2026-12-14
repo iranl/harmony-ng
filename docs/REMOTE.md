@@ -300,9 +300,11 @@ Live hardware telemetry was captured via battery ADC moving-average tracking (`/
 
 ## Status Bar
 
-The top status bar shows the battery percentage beside its icon and the clock. It uses the
-existing battery estimate and sampling schedule; charging and low-battery icon colors are unchanged.
-Long connection-warning labels are shortened with dots when needed to leave room for the other indicators.
+Settings > POWER > Battery display selects **Icon** (default) or **Percent**. The modes
+are mutually exclusive and use the same 21-pixel slot in the status bar, leaving the clock
+and connection warnings unchanged. Compact percentage digits use the charging/low-battery
+color of the icon. The choice is saved locally in `battery_display` (0 or 1); it does not
+change the battery estimate, sampling schedule or RF protocol.
 
 ## Physical Button Navigation
 
