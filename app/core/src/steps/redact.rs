@@ -1,7 +1,7 @@
 //! The second check of the redaction (`docs/APP_TOOLS_CONTRACTS.md`,
 //! section 5.2): before a journal entry or an event is written, every value
 //! that a secret of the run holds is replaced with `[redacted]` in its free
-//! text.
+//! text: every string but the engine's own fields.
 //!
 //! The first check is at the source: secrets travel as [`Secret`], and
 //! journal entries and events carry message keys and typed fields. This one
@@ -9,18 +9,37 @@
 //! message from the device that repeats the password.
 
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
+use super::message::Message;
 use crate::error::Error;
 use crate::secret::{Secret, REDACTED};
 
-/// The fields of a journal entry or an event that hold free text: the
-/// parameters of a message, at any depth, and the `message` of an error
-/// report. Every other field is written by the engine from its own ids,
-/// names and numbers, which the journal's reader depends on: a secret that
-/// happens to equal part of a unit id or of `step_finished` must not change
-/// them.
-const FREE_TEXT: [&str; 2] = ["params", "message"];
+/// The fields that the engine writes itself, from its own ids, names and
+/// numbers, at any depth: the journal's reader depends on them, and a secret
+/// that happens to equal part of a unit id or of `step_finished` must not
+/// change them. Every other string is checked, fields added later included.
+const ENGINE_FIELDS: [&str; 16] = [
+    "run",
+    "seq",
+    "time",
+    "type",
+    "step",
+    "flow",
+    "flow_version",
+    "tool",
+    "mode",
+    "device",
+    "steps",
+    "result",
+    "exit_code",
+    "kind",
+    "choice",
+    "verified",
+];
+
+/// The parameters of a message: free text, whatever their names.
+const PARAMS: &str = "params";
 
 /// The secrets of one run, and the replacement of their values.
 #[derive(Default)]
@@ -54,10 +73,15 @@ impl Redactor {
     /// Serializes a record and redacts its free text.
     pub(crate) fn to_value<T: Serialize>(&self, record: &T) -> Result<Value, Error> {
         let mut value = serde_json::to_value(record)?;
-        if let Value::Object(fields) = &mut value {
-            self.redact_fields(fields);
-        }
+        self.redact_free_text(&mut value);
         Ok(value)
+    }
+
+    /// Redacts a message's parameters, before it is rendered as text: in a
+    /// text, a secret inside a parameter that is itself JSON, such as a
+    /// device's answer, is escaped twice and no longer matches.
+    pub(crate) fn message(&self, message: Message) -> Message {
+        message.map_params(|value| self.redact_all(value))
     }
 
     /// Replaces every secret of the run in a text.
@@ -67,23 +91,22 @@ impl Redactor {
         })
     }
 
-    /// Redacts the free text among the fields of an object, and looks for
-    /// more in its nested objects and arrays.
-    fn redact_fields(&self, fields: &mut Map<String, Value>) {
-        for (name, field) in fields.iter_mut() {
-            if FREE_TEXT.contains(&name.as_str()) {
-                self.redact_all(field);
-            } else {
-                self.redact_nested(field);
-            }
-        }
-    }
-
-    fn redact_nested(&self, value: &mut Value) {
+    fn redact_free_text(&self, value: &mut Value) {
         match value {
-            Value::Object(fields) => self.redact_fields(fields),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.redact_nested(item)),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            Value::Object(fields) => {
+                for (name, field) in fields.iter_mut() {
+                    if name == PARAMS {
+                        self.redact_all(field);
+                    } else if !ENGINE_FIELDS.contains(&name.as_str()) {
+                        self.redact_free_text(field);
+                    }
+                }
+            }
+            Value::Array(items) => items
+                .iter_mut()
+                .for_each(|item| self.redact_free_text(item)),
+            Value::String(text) => *text = self.text(text),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
     }
 
@@ -119,6 +142,8 @@ mod tests {
             "params": {"echo": "the device said hunter22", "list": ["x", "hunter22"]},
             "changed": [{"key": "wifi.set", "params": {"password": "hunter22"}}],
             "error": {"kind": "io", "message": "refused hunter22", "exit_code": 4},
+            "options": [{"id": "hunter22", "key": "wifi.network"}],
+            "added_later": "hunter22",
             "size": 8,
         });
 
@@ -129,6 +154,8 @@ mod tests {
                 "params": {"echo": "the device said [redacted]", "list": ["x", "[redacted]"]},
                 "changed": [{"key": "wifi.set", "params": {"password": "[redacted]"}}],
                 "error": {"kind": "io", "message": "refused [redacted]", "exit_code": 4},
+                "options": [{"id": "[redacted]", "key": "wifi.network"}],
+                "added_later": "[redacted]",
                 "size": 8,
             })
         );

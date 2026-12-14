@@ -841,9 +841,28 @@ fn a_flash_step_checks_its_backup_again_when_a_run_goes_on() {
         .resume(&flow, Resume::Continue)
         .expect_err("the gate refuses");
 
-    assert_eq!(error.kind(), "verification_failed");
+    assert_eq!(error.kind(), "precondition_failed");
+    assert_eq!(error.exit_code(), 9);
     assert_eq!(error.report().step.as_deref(), Some("kernel"));
+    assert!(error
+        .report()
+        .message
+        .contains(r#"steps.backup_gone (backup="backup""#));
     assert!(bench.device.log.is_empty());
+}
+
+#[test]
+fn a_backup_found_done_by_a_later_session_lets_the_flash_step_run() {
+    let mut bench = Bench::new("gate-skipped");
+    let flow = flow(1, vec![backup(), on_flash("kernel")]);
+    bench.interrupt_in(&flow, "backup");
+
+    bench
+        .resume(&flow, Resume::Continue)
+        .expect("the run goes on");
+
+    assert_eq!(bench.device.log, ["apply kernel", "finish kernel"]);
+    assert_eq!(bench.events_of("step_finished")[0]["result"], "skipped");
 }
 
 // Cancellation.
@@ -1140,6 +1159,25 @@ fn rollback_leaves_a_step_whose_state_is_unknown_alone() {
 }
 
 #[test]
+fn a_flash_step_is_not_undone_without_its_backup() {
+    let mut bench = Bench::new("rollback-backup-gone");
+    let flow = flow(1, vec![backup(), on_flash("kernel")]);
+    bench.interrupt_in(&flow, "kernel");
+    bench.device.applied.remove("backup");
+
+    let error = bench
+        .resume(&flow, Resume::RollBack)
+        .expect_err("the rollback stops");
+
+    assert_eq!(error.kind(), "precondition_failed");
+    assert_eq!(error.report().step.as_deref(), Some("kernel"));
+    assert!(error.report().message.contains("steps.backup_gone"));
+    assert!(bench.device.log.is_empty());
+    bench.restart();
+    assert!(bench.open_run(&flow).expect("journal readable").is_some());
+}
+
+#[test]
 fn an_undo_that_leaves_the_step_done_stops_the_rollback() {
     let mut bench = Bench::new("rollback-stuck");
     let flow = flow(1, vec![backup(), on_device("a"), on_device("b")]);
@@ -1255,6 +1293,26 @@ fn a_dry_run_looks_for_no_open_run_and_leaves_it_open() {
 }
 
 // One device per run.
+
+#[test]
+fn a_result_from_a_later_tool_version_does_not_lock_the_device_out() {
+    let mut bench = Bench::new("later-value");
+    let flow = flow(1, vec![backup(), on_device("a")]);
+    bench.write_journal(&[
+        hand_run_started(UNIT, 1, &["backup", "a"]),
+        hand_line(
+            2,
+            json!({"type": "rollback_step", "step": "a", "result": "skipped_by_newer_tool"}),
+        ),
+        hand_line(
+            3,
+            json!({"type": "run_finished", "result": "rolled_back", "exit_code": 0}),
+        ),
+    ]);
+
+    assert!(bench.open_run(&flow).expect("journals readable").is_none());
+    bench.start(&flow).expect("a new run starts");
+}
 
 #[test]
 fn a_journal_of_another_device_is_never_used() {
@@ -1693,8 +1751,28 @@ fn no_sentinel_secret_reaches_the_journal_the_events_or_the_error() {
 /// A Wi-Fi password with the characters that JSON escapes inside a text.
 const QUOTED_SENTINEL: &str = "sentinel-\"quote\\slash\ttab-71e0";
 
-/// A step whose check fails with a message that repeats the password.
-struct Mismatch;
+/// Where [`Mismatch`] repeats the password.
+#[derive(Clone, Copy, Debug)]
+enum Leak {
+    Precondition,
+    Observe,
+    Check,
+    /// The step is the backup of a flash step, whose gate runs its check.
+    Backup,
+}
+
+/// A step that fails with a message repeating the password, at its
+/// precondition, its `observe` or its check.
+struct Mismatch(Leak);
+
+/// The device's answer as a parameter: JSON text, so the password is escaped
+/// once in it, and once more when the message is rendered as text.
+fn leaky_message(key: &'static str) -> Message {
+    let reply = json!({"ssid": "home", "psk": QUOTED_SENTINEL}).to_string();
+    Message::new(key)
+        .with("stored", QUOTED_SENTINEL)
+        .with("reply", reply)
+}
 
 impl Step<Device> for Mismatch {
     fn id(&self) -> &'static str {
@@ -1710,11 +1788,19 @@ impl Step<Device> for Mismatch {
     }
 
     fn preconditions(&self, _cx: &mut Context<'_, Device>) -> Result<(), Error> {
-        Ok(())
+        match self.0 {
+            Leak::Precondition => Err(Error::PreconditionFailed {
+                unmet: leaky_message("wifi.other_network"),
+            }),
+            Leak::Observe | Leak::Check | Leak::Backup => Ok(()),
+        }
     }
 
     fn observe(&self, _cx: &mut Context<'_, Device>) -> Result<Observed, Error> {
-        Ok(Observed::NotDone)
+        Ok(match self.0 {
+            Leak::Observe => Observed::Unknown(leaky_message("wifi.unreadable")),
+            Leak::Precondition | Leak::Check | Leak::Backup => Observed::NotDone,
+        })
     }
 
     fn run(&self, _cx: &mut Context<'_, Device>) -> Result<Vec<Message>, Error> {
@@ -1723,7 +1809,7 @@ impl Step<Device> for Mismatch {
 
     fn verify(&self, _cx: &mut Context<'_, Device>) -> Result<(), Error> {
         Err(Error::VerificationFailed {
-            mismatch: Message::new("wifi.stored_differs").with("stored", QUOTED_SENTINEL),
+            mismatch: leaky_message("wifi.stored_differs"),
         })
     }
 
@@ -1734,21 +1820,72 @@ impl Step<Device> for Mismatch {
 
 #[test]
 fn a_secret_that_json_escapes_is_redacted_from_a_step_s_error() {
-    let mut bench = Bench::new("redaction-quoted");
-    let flow = Flow::new("mismatch_flow", 1, vec![Box::new(Mismatch)]).expect("a valid flow");
+    for leak in [Leak::Precondition, Leak::Observe, Leak::Check] {
+        let mut bench = Bench::new(&format!("redaction-quoted-{leak:?}"));
+        let flow =
+            Flow::new("mismatch_flow", 1, vec![Box::new(Mismatch(leak))]).expect("a valid flow");
+
+        let mut runner = bench.runner();
+        runner.keep_secret(&Secret::new(QUOTED_SENTINEL));
+        let error = runner.start(&flow).expect_err("the step fails");
+        drop(runner);
+
+        let journal = fs::read_to_string(&bench.journal_files()[0]).expect("a journal");
+        let events = serde_json::to_string(&bench.events.0).expect("events serialize");
+        let report = error.report().to_json().expect("report serializes");
+        for output in [&journal, &events, &error.to_string(), &report] {
+            assert!(
+                !output.contains("quote"),
+                "{leak:?}: the secret in {output}"
+            );
+        }
+        assert!(error.to_string().contains(r#"stored="[redacted]""#));
+        assert!(error.to_string().contains(r#"\"psk\":\"[redacted]\""#));
+    }
+}
+
+#[test]
+fn a_secret_in_the_check_of_a_backup_that_is_gone_is_redacted() {
+    let mut bench = Bench::new("redaction-backup");
+    let flow = flow(
+        1,
+        vec![
+            Box::new(Mismatch(Leak::Backup)),
+            step(
+                "kernel",
+                Writes::Flash,
+                WayBack::Automatic,
+                Some(Backup::Step("mismatch")),
+            ),
+        ],
+    );
+    bench.write_journal(&[
+        hand_run_started(UNIT, 1, &["mismatch", "kernel"]),
+        hand_line(
+            2,
+            json!({"type": "step_finished", "step": "mismatch", "result": "done", "changed": [], "verified": false}),
+        ),
+        hand_line(3, json!({"type": "step_verified", "step": "mismatch"})),
+    ]);
 
     let mut runner = bench.runner();
     runner.keep_secret(&Secret::new(QUOTED_SENTINEL));
-    let error = runner.start(&flow).expect_err("the check fails");
+    let open = runner
+        .open_run(&flow)
+        .expect("journal readable")
+        .expect("an open run");
+    let error = runner
+        .resume(&flow, open, Resume::Continue)
+        .expect_err("the gate refuses");
     drop(runner);
 
+    assert!(error.report().message.contains("steps.backup_gone"));
     let journal = fs::read_to_string(&bench.journal_files()[0]).expect("a journal");
     let events = serde_json::to_string(&bench.events.0).expect("events serialize");
     let report = error.report().to_json().expect("report serializes");
     for output in [&journal, &events, &error.to_string(), &report] {
         assert!(!output.contains("quote"), "the secret in {output}");
     }
-    assert!(error.to_string().contains(r#"stored="[redacted]""#));
 }
 
 // Shapes.

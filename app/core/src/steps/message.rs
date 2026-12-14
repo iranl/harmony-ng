@@ -35,6 +35,12 @@ impl Message {
         self.params.insert(name, value.into());
         self
     }
+
+    /// Changes each parameter's value in place: the redaction of section 5.2.
+    pub(crate) fn map_params(mut self, change: impl Fn(&mut Value)) -> Self {
+        self.params.values_mut().for_each(change);
+        self
+    }
 }
 
 /// The key followed by the parameters as JSON, such as

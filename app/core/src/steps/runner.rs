@@ -336,11 +336,8 @@ fn observe_from<D>(
             Observed::Done => {}
             Observed::NotDone => return Ok(Some(step.id())),
             Observed::Unknown(what) => {
-                return Err(step_error(
-                    step.id(),
-                    unknown_state(step, &what),
-                    cx.redactor,
-                ));
+                let error = unknown_state(step, what, cx.redactor);
+                return Err(step_error(step.id(), error, cx.redactor));
             }
         }
     }
@@ -377,7 +374,7 @@ fn run_step<D>(
     cx.enter(id);
     cx.emit(&Event::StepStarted { step: id })?;
     match step.observe(cx)? {
-        Observed::Unknown(what) => return Err(unknown_state(step, &what)),
+        Observed::Unknown(what) => return Err(unknown_state(step, what, cx.redactor)),
         Observed::Done => {
             step.verify(cx)?;
             journal.append(
@@ -434,9 +431,9 @@ fn run_step<D>(
 
 /// A step that names a backup runs only after that backup step has finished
 /// and verified in the same run, as the journal records it (section 2.2,
-/// rule 1), and the backup's check passes again now: a run continued days
-/// later must not trust a backup that was removed since. In a dry run, the
-/// backup's own dry run is enough.
+/// rule 1), and the backup is still there: a run continued days later must
+/// not trust a backup that was removed since. In a dry run, the backup's own
+/// dry run is enough.
 fn backup_gate<D>(
     flow: &Flow<D>,
     backup: &'static str,
@@ -453,10 +450,29 @@ fn backup_gate<D>(
             unmet: Message::new("steps.backup_not_verified").with("backup", backup),
         });
     }
-    match (cx.mode, flow.step(backup)) {
-        (Mode::Normal, Some(step)) => step.verify(cx),
-        _ => Ok(()),
+    match cx.mode {
+        Mode::Normal => backup_still_there(flow, backup, cx),
+        Mode::DryRun => Ok(()),
     }
+}
+
+/// Runs the backup step's check again. A backup that is gone is an unmet
+/// precondition of the step that needs it, named after the backup: making
+/// it again is no answer once a flash step was cut, since it would copy a
+/// half-written device.
+fn backup_still_there<D>(
+    flow: &Flow<D>,
+    backup: &'static str,
+    cx: &mut Context<'_, D>,
+) -> Result<(), Error> {
+    let Some(step) = flow.step(backup) else {
+        return Ok(());
+    };
+    step.verify(cx).map_err(|error| Error::PreconditionFailed {
+        unmet: Message::new("steps.backup_gone")
+            .with("backup", backup)
+            .with("check", redact_messages(error, cx.redactor).to_string()),
+    })
 }
 
 /// Asks the user to accept a step whose way back is manual, before it runs,
@@ -521,7 +537,7 @@ fn roll_back<D>(
     journal.append(&Entry::RollbackStarted { steps: &ids }, cx.redactor)?;
     cx.emit(&Event::RollbackStarted { steps: &ids })?;
 
-    let outcome = undo_all(&steps, cx, journal);
+    let outcome = undo_all(flow, &steps, cx, journal);
     let result = match outcome {
         Ok(()) => RollbackResult::Done,
         Err(_) => RollbackResult::Stopped,
@@ -532,20 +548,24 @@ fn roll_back<D>(
 }
 
 fn undo_all<D>(
+    flow: &Flow<D>,
     steps: &[&dyn Step<D>],
     cx: &mut Context<'_, D>,
     journal: &mut Journal,
 ) -> Result<(), Error> {
     for step in steps {
         cx.checkpoint()?;
-        undo_step(*step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
+        undo_step(flow, *step, cx, journal)
+            .map_err(|error| failed(step.id(), error, cx, journal))?;
     }
     Ok(())
 }
 
 /// Undoes one step through its way back. A step whose state `observe` cannot
-/// tell is not touched (section 2.4, point 3).
+/// tell is not touched (section 2.4, point 3), and a step whose way back
+/// restores a backup is not touched without it.
 fn undo_step<D>(
+    flow: &Flow<D>,
     step: &dyn Step<D>,
     cx: &mut Context<'_, D>,
     journal: &mut Journal,
@@ -553,14 +573,17 @@ fn undo_step<D>(
     let id = step.id();
     cx.enter(id);
     let observed = step.observe(cx)?;
-    if let Observed::Unknown(what) = &observed {
-        return Err(unknown_state(step, what));
+    if let Observed::Unknown(what) = observed {
+        return Err(unknown_state(step, what, cx.redactor));
     }
     let result = match step.way_back() {
         // Undone even when `observe` finds it not done: a write cut halfway
         // can leave the device in neither state, and restoring what the run
         // saved before is right in both.
         WayBack::Automatic => {
+            if let Some(Backup::Step(backup)) = step.backup() {
+                backup_still_there(flow, backup, cx)?;
+            }
             step.undo(cx)?;
             match step.observe(cx)? {
                 Observed::NotDone => RollbackStepResult::Undone,
@@ -569,7 +592,7 @@ fn undo_step<D>(
                         mismatch: Message::new("steps.still_done_after_undo"),
                     });
                 }
-                Observed::Unknown(what) => return Err(unknown_state(step, &what)),
+                Observed::Unknown(what) => return Err(unknown_state(step, what, cx.redactor)),
             }
         }
         WayBack::Manual(recovery) | WayBack::ManualWithConsent(recovery)
@@ -586,8 +609,10 @@ fn undo_step<D>(
 }
 
 /// The error for a step whose state `observe` cannot tell: the engine stops
-/// and says what it could not tell, with the step's manual way back.
-fn unknown_state<D>(step: &dyn Step<D>, what: &Message) -> Error {
+/// and says what it could not tell, redacted, with the step's manual way
+/// back.
+fn unknown_state<D>(step: &dyn Step<D>, what: Message, redactor: &Redactor) -> Error {
+    let what = redactor.message(what);
     let reason = match step.way_back().recovery() {
         Some(recovery) => format!(
             "cannot tell whether the step is done ({what}); to recover by hand: {} (see {})",
@@ -610,8 +635,24 @@ fn manual_way_back(recovery: Recovery) -> Error {
     }
 }
 
-/// Wraps an error raised inside a step, redacted, with the step's id.
+/// Redacts the message an error carries as parameters, before the error is
+/// rendered as text.
+fn redact_messages(error: Error, redactor: &Redactor) -> Error {
+    match error {
+        Error::PreconditionFailed { unmet } => Error::PreconditionFailed {
+            unmet: redactor.message(unmet),
+        },
+        Error::VerificationFailed { mismatch } => Error::VerificationFailed {
+            mismatch: redactor.message(mismatch),
+        },
+        error => error,
+    }
+}
+
+/// Wraps an error raised inside a step, redacted, with the step's id: its
+/// message as parameters first, then its text.
 fn step_error(step: &'static str, error: Error, redactor: &Redactor) -> Error {
+    let error = redact_messages(error, redactor);
     let mut report = error.report();
     report.message = redactor.text(&report.message);
     report.step = Some(step.to_owned());

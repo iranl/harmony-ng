@@ -22,9 +22,9 @@ pub trait EventSink {
     /// last one of a run being `run_finished`.
     ///
     /// The event comes as JSON because the engine redacts that form
-    /// (section 5.2): every message parameter and error text is checked, at
-    /// any depth, fields added later included. The CLI prints it as it is with `--json`, or renders
-    /// its `key` and `params` as text.
+    /// (section 5.2): every string but the engine's own fields is checked,
+    /// at any depth, fields added later included. The CLI prints it as it is
+    /// with `--json`, or renders its `key` and `params` as text.
     fn emit(&mut self, event: &Value) -> Result<(), Error>;
 }
 

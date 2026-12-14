@@ -15,6 +15,7 @@ use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::context::{Mode, UnitId};
 use super::event::{
@@ -238,6 +239,20 @@ impl Journal {
     /// Appends an entry, redacted, and waits until it is on disk: the engine
     /// goes on only then (section 2.2, rule 2).
     pub(crate) fn append(&mut self, entry: &Entry<'_>, redactor: &Redactor) -> Result<(), Error> {
+        self.append_with(entry, redactor, |file, bytes| {
+            file.write_all(bytes)?;
+            file.sync_data()
+        })
+    }
+
+    /// [`Journal::append`], through `write`, which a test replaces with one
+    /// that fails halfway.
+    fn append_with(
+        &mut self,
+        entry: &Entry<'_>,
+        redactor: &Redactor,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) -> Result<(), Error> {
         let line = Stamped {
             run: &self.run,
             seq: self.next_seq,
@@ -246,7 +261,7 @@ impl Journal {
         };
         let mut bytes = serde_json::to_vec(&redactor.to_value(&line)?)?;
         bytes.push(b'\n');
-        if let Err(error) = self.write_line(&bytes) {
+        if let Err(error) = write(&mut self.file, &bytes) {
             // A write cut short, by a full disk for example, leaves part of
             // the entry in the file: cut it off, so the journal stays
             // readable and the next entry starts on a line of its own. The
@@ -269,11 +284,6 @@ impl Journal {
             _ => {}
         }
         Ok(())
-    }
-
-    fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.file.write_all(bytes)?;
-        self.file.sync_data()
     }
 }
 
@@ -394,9 +404,12 @@ enum ReadEntry {
     StepVerified {
         step: String,
     },
+    /// The result is read as any value: one that a later version of the
+    /// tool adds is no reason to refuse the journal. Only `undone` changes
+    /// what the journal says.
     RollbackStep {
         step: String,
-        result: RollbackStepResult,
+        result: Value,
     },
     RunFinished,
     #[serde(other)]
@@ -486,10 +499,12 @@ impl Recorded {
             ReadEntry::StepStarted { step } => self.state.start(&step),
             ReadEntry::StepVerified { step } => self.state.verify(&step),
             ReadEntry::StepFinished { step, verified } => self.state.finish(&step, verified),
-            ReadEntry::RollbackStep {
-                step,
-                result: RollbackStepResult::Undone,
-            } => self.state.undo(&step),
+            ReadEntry::RollbackStep { step, result }
+                if RollbackStepResult::deserialize(&result).ok()
+                    == Some(RollbackStepResult::Undone) =>
+            {
+                self.state.undo(&step)
+            }
             ReadEntry::RunFinished => self.closed = true,
             ReadEntry::RunStarted { .. } | ReadEntry::RollbackStep { .. } | ReadEntry::Other => {}
         }
@@ -561,5 +576,37 @@ mod tests {
         assert!(time.ends_with('Z') && time.as_bytes()[8] == b'T');
         assert_eq!(suffix.len(), 4);
         assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn a_write_that_fails_halfway_is_cut_back() {
+        let data_dir = std::env::temp_dir().join(format!("hng-journal-{}-cut", std::process::id()));
+        let unit = UnitId::new("unit-1").expect("a unit id");
+        let run = RunId::new();
+        let redactor = Redactor::default();
+        let mut journal = Journal::create(&data_dir, &unit, &run).expect("a journal");
+        let entry = Entry::StepVerified { step: "a" };
+
+        journal.append(&entry, &redactor).expect("the first entry");
+        let error = journal
+            .append_with(&entry, &redactor, |file, bytes| {
+                file.write_all(&bytes[..bytes.len() / 2])?;
+                Err(io::Error::other("disk full"))
+            })
+            .expect_err("the write fails");
+        journal.append(&entry, &redactor).expect("the next entry");
+
+        let path = folder(&data_dir, &unit).join(format!("{run}.jsonl"));
+        let text = fs::read_to_string(&path).expect("the journal");
+        let _ = fs::remove_dir_all(&data_dir);
+        assert_eq!(error.kind(), "io");
+        let seqs: Vec<u64> = text
+            .lines()
+            .map(|line| {
+                let line: Value = serde_json::from_str(line).expect("a whole entry");
+                line["seq"].as_u64().expect("a seq")
+            })
+            .collect();
+        assert_eq!(seqs, [1, 2]);
     }
 }
