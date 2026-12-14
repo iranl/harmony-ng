@@ -40,9 +40,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 
-/* A press's "repeats" given as text: its whole number, or -1 (not given) for anything else, so
- * "abc" or "" is not taken as 0, which is an N of its own */
-/* POST /api/ir-send "wait": how long the answer waits for hub_btstack's reply (6.9) */
+/* POST /api/ir-send "wait": the longest the answer waits for hub_btstack's reply (6.9) */
 static int bt_rest_wait_ms(void) {
 #ifdef TEST_HARNESS
     const char *e = getenv("HARMONY_TEST_BT_WAIT_MS");
@@ -51,6 +49,8 @@ static int bt_rest_wait_ms(void) {
     return BT_ACK_REST_WAIT_MS;
 }
 
+/* A press's "repeats" given as text: its whole number, or -1 (not given) for anything else, so
+ * "abc" or "" is not taken as 0, which is an N of its own */
 static int repeats_from_text(const char *s) {
     if (!s || !s[0]) return -1;
     char *end = NULL;
