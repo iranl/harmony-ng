@@ -115,6 +115,7 @@ impl Redactor {
             match name.as_str() {
                 "device" => self.redact_object(field, &DEVICE_FIELDS),
                 "error" => self.redact_object(field, &ERROR_FIELDS),
+                PARAMS => self.redact_all(field),
                 KEY if message => {}
                 name if ENGINE_FIELDS.contains(&name) => {}
                 _ => self.redact_free_text(field),
@@ -136,14 +137,17 @@ impl Redactor {
     }
 
     /// Redacts free text at any depth: every string but the key of a
-    /// message.
+    /// message. Below `params`, every string, a key included: a parameter
+    /// may hold a device's JSON answer of any shape.
     fn redact_free_text(&self, value: &mut Value) {
         match value {
             Value::Object(fields) => {
                 let message = fields.contains_key(PARAMS);
                 for (name, field) in fields.iter_mut() {
-                    if !(message && name == KEY) {
-                        self.redact_free_text(field);
+                    match name.as_str() {
+                        PARAMS => self.redact_all(field),
+                        KEY if message => {}
+                        _ => self.redact_free_text(field),
                     }
                 }
             }
@@ -184,8 +188,11 @@ mod tests {
         let redactor = redactor(&["hunter22"]);
         let record = json!({
             "type": "step_failed",
-            "params": {"step": "hunter22", "result": ["x", "hunter22"]},
-            "changed": [{"key": "wifi.set", "params": {"password": "hunter22"}}],
+            "params": {"step": "hunter22", "result": ["x", "hunter22"], "reply": {"key": "hunter22", "params": {}}},
+            "changed": [{"key": "wifi.set", "params": {
+                "password": "hunter22",
+                "reply": {"key": "hunter22", "params": {"ssid": "hunter22"}},
+            }}],
             "device": {"unit_id": "unit-1", "model": "hunter22"},
             "error": {"kind": "io", "message": "refused hunter22", "check": "hunter22"},
             "options": [{"id": "hunter22", "key": "wifi.network"}],
@@ -197,8 +204,11 @@ mod tests {
             redactor.to_value(&record).expect("record serializes"),
             json!({
                 "type": "step_failed",
-                "params": {"step": "[redacted]", "result": ["x", "[redacted]"]},
-                "changed": [{"key": "wifi.set", "params": {"password": "[redacted]"}}],
+                "params": {"step": "[redacted]", "result": ["x", "[redacted]"], "reply": {"key": "[redacted]", "params": {}}},
+                "changed": [{"key": "wifi.set", "params": {
+                    "password": "[redacted]",
+                    "reply": {"key": "[redacted]", "params": {"ssid": "[redacted]"}},
+                }}],
                 "device": {"unit_id": "unit-1", "model": "[redacted]"},
                 "error": {"kind": "io", "message": "refused [redacted]", "check": "[redacted]"},
                 "options": [{"id": "[redacted]", "key": "wifi.network"}],

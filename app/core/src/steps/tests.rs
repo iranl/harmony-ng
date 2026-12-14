@@ -38,6 +38,9 @@ struct Device {
     cancel_in_check: Option<(&'static str, Cancel)>,
     /// Steps whose check cannot read what it checks.
     unreadable: BTreeSet<&'static str>,
+    /// Steps whose check finds what it checks missing, as an unmet
+    /// precondition rather than a mismatch.
+    missing: BTreeSet<&'static str>,
     /// When set, the first write of each step logs the last journal entry on
     /// disk in this folder at that moment.
     journal_probe: Option<PathBuf>,
@@ -119,6 +122,11 @@ impl Step<Device> for Fake {
         let device = cx.device();
         if device.unreadable.contains(self.id) {
             return Err(Error::Io(io::Error::other("permission denied")));
+        }
+        if device.missing.contains(self.id) {
+            return Err(Error::PreconditionFailed {
+                unmet: Message::new("fake.missing"),
+            });
         }
         if device.applied.contains(self.id) && !device.failing_check.contains(self.id) {
             return Ok(());
@@ -841,15 +849,19 @@ fn a_flash_step_checks_its_backup_again_when_a_run_goes_on() {
     let flow = flow(1, vec![backup(), on_flash("kernel")]);
     // The journal says that the backup passed its check, but the backup is
     // gone from the device's fake state since.
-    bench.write_journal(&[
+    let journal = [
         hand_run_started(UNIT, 1, &["backup", "kernel"]),
-        hand_line(2, json!({"type": "step_started", "step": "backup", "intends": []})),
+        hand_line(
+            2,
+            json!({"type": "step_started", "step": "backup", "intends": []}),
+        ),
         hand_line(
             3,
             json!({"type": "step_finished", "step": "backup", "result": "done", "changed": [], "verified": false}),
         ),
         hand_line(4, json!({"type": "step_verified", "step": "backup"})),
-    ]);
+    ];
+    bench.write_journal(&journal);
 
     let error = bench
         .resume(&flow, Resume::Continue)
@@ -863,6 +875,18 @@ fn a_flash_step_checks_its_backup_again_when_a_run_goes_on() {
         .message
         .contains(r#"steps.backup_gone (backup="backup""#));
     assert!(bench.device.log.is_empty());
+
+    // A check that reports the backup missing as an unmet precondition says
+    // the same.
+    bench.restart();
+    bench.write_journal(&journal);
+    bench.device.applied.insert("backup");
+    bench.device.missing.insert("backup");
+    let error = bench
+        .resume(&flow, Resume::Continue)
+        .expect_err("the gate refuses");
+    assert!(error.report().message.contains("steps.backup_gone"));
+    assert!(error.report().message.contains("fake.missing"));
 }
 
 #[test]
@@ -1543,24 +1567,70 @@ fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
 fn a_flow_that_writes_nothing_runs_beside_an_open_run() {
     let mut bench = Bench::new("read-only");
     let install = flow(1, vec![backup(), on_device("a")]);
-    let status = flow(
-        1,
-        vec![step("status", Writes::Nothing, WayBack::NotNeeded, None)],
-    );
     bench.interrupt_in(&install, "a");
 
-    bench.start(&status).expect("the status runs");
+    // As a caller does: look for an open run first, then start.
+    assert!(bench
+        .open_run(&status())
+        .expect("journals readable")
+        .is_none());
+    bench.start(&status()).expect("the status runs");
     // A status that is cut closes its journal all the same.
     bench.cancel.cancel();
-    bench.start(&status).expect_err("the status stops");
+    bench.start(&status()).expect_err("the status stops");
     bench.restart();
+    // One cut hard, by a kill, leaves its journal without a last entry.
+    bench.write_journal_named("20270101T000000Z-0002", &[status_run_started()]);
 
     let open = bench
         .open_run(&install)
         .expect("journals readable")
         .expect("the install is still open");
     assert_eq!(open.continue_at(), None);
-    assert_eq!(bench.journal_files().len(), 3);
+    assert_eq!(bench.journal_files().len(), 4);
+}
+
+#[test]
+fn a_status_cut_hard_does_not_hold_the_device() {
+    let mut bench = Bench::new("read-only-alone");
+    bench.write_journal(&[status_run_started()]);
+
+    bench
+        .start(&flow(1, vec![backup(), on_device("a")]))
+        .expect("a writing flow starts");
+}
+
+#[test]
+fn a_flow_with_one_step_that_writes_is_refused_beside_an_open_run() {
+    let mut bench = Bench::new("read-only-mixed");
+    bench.interrupt_in(&flow(1, vec![backup(), on_device("a")]), "a");
+    let mixed = flow(
+        1,
+        vec![
+            step("check", Writes::Nothing, WayBack::NotNeeded, None),
+            on_device("b"),
+        ],
+    );
+
+    let error = bench.start(&mixed).expect_err("refused");
+
+    assert_eq!(error.kind(), "interrupted");
+    assert!(bench.device.log.is_empty());
+}
+
+/// A flow that reads a status and writes nothing.
+fn status() -> Flow<Device> {
+    flow(
+        1,
+        vec![step("status", Writes::Nothing, WayBack::NotNeeded, None)],
+    )
+}
+
+/// The `run_started` line of a status run, written by hand.
+fn status_run_started() -> Value {
+    let mut line = hand_run_started(UNIT, 1, &["status"]);
+    line["steps"] = json!([{"id": "status", "writes": "nothing"}]);
+    line
 }
 
 // Flow versions.

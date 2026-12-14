@@ -117,10 +117,12 @@ impl<'r, D> Runner<'r, D> {
     ///
     /// A step whose state `observe` cannot tell stops here: an
     /// [`Error::Interrupted`] that says what it could not tell, with the
-    /// step's manual way back. A dry run never resumes, so it gets `None`.
+    /// step's manual way back. A dry run never resumes, and a flow that
+    /// writes nothing runs beside an open run (see [`Runner::start`]), so
+    /// both get `None`.
     pub fn open_run(&mut self, flow: &Flow<D>) -> Result<Option<OpenRun>, Error> {
         self.lock_device()?;
-        if self.mode == Mode::DryRun {
+        if self.mode == Mode::DryRun || flow.writes_nothing() {
             return Ok(None);
         }
         let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? else {

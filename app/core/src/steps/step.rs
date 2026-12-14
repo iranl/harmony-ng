@@ -1,7 +1,7 @@
 //! A step: one thing done to one device, small enough to check and to undo
 //! (`docs/APP_TOOLS_CONTRACTS.md`, section 2.1).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::context::Context;
 use super::message::Message;
@@ -63,7 +63,7 @@ pub trait Step<D> {
 }
 
 /// What a step changes. The names are stable: journals and events use them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Writes {
     /// Only reads.
