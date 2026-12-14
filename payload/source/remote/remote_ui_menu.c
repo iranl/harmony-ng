@@ -85,7 +85,12 @@ void render_menu(void) {
         for(int i=0;i<ui_menu_item_count();i++) {
             int y=38+i*54-off;
             if(y+54<=38 || y>=320)continue;
-            fb_draw_text_aa(14,y+(54-g_font_title.height)/2,labels[i],RGB_WHITE,&g_font_title);
+            if (i == g_menu_sel)
+                fb_fill_rect(0, y, 4, 53, RGB_WHITE);
+            char fit[128];
+            fb_draw_text_aa(14, y + (54 - g_font_title.height) / 2,
+                            fb_fit_text_aa(fit, sizeof(fit), labels[i], &g_font_title, FB_WIDTH - 28),
+                            RGB_WHITE, &g_font_title);
             fb_fill_rect(8,y+53,224,1,0x5497);
         }
         fb_clip_reset();return;

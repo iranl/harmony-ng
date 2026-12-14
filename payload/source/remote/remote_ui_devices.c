@@ -273,6 +273,9 @@ void render_devices_screen(void) {
         else fb_fill_rect(x, y, w, h, bg);
         if (!g_theme.flat_rows || confirming) fb_draw_rect(x, y, w, h, border);
 
+        if (g_theme.flat_rows && is_sel && (g_physical_nav_enabled || !g_touch_enabled))
+            fb_draw_rect(x, y, w, h, border);
+
         char btn_icon_path[128] = {0};
         bool has_btn_icon = resolve_button_icon_id(icon_id, btn_icon_path, sizeof(btn_icon_path)) ||
                             resolve_button_icon(icon_key, label, btn_icon_path, sizeof(btn_icon_path));
@@ -478,6 +481,9 @@ void render_device_browser_view(void) {
         if(g_theme.flat_rows)fb_fill_rect(8,y+card_h-1,224,1,0xbdf7);
         else fb_fill_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
         if(!g_theme.flat_rows)fb_draw_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
+
+        if (g_theme.flat_rows && is_sel && (g_physical_nav_enabled || !g_touch_enabled))
+            fb_fill_rect(0, y, 4, card_h, 0x18e3);
 
         /* Device images are 45 px line art, drawn at 28 px; command glyphs stay at 22 px */
         int icon_size = g_browse_dev < 0 ? 28 : 22;

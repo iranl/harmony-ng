@@ -34,7 +34,6 @@ static void usage(void) {
         "  --language CODE   remote UI language (en, de, fr, nl, es, it, he)\n"
         "  --settings-page N settings subpage 0..9 (render)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --stock-ux        original-style navigation and layout\n"
         "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|numpad|favorites|gestures|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
@@ -148,7 +147,7 @@ static void demo_scroll(const char *dir, int *frame, int start, int end) {
 
 static void cmd_demo(render_options_t *o, const char *dir) {
     int frame = 0;
-    o->stock_ux = true; o->view = "activities"; o->scroll = 0;
+    o->view = "activities"; o->scroll = 0;
     render_load(o); render_frame(); demo_hold(dir, &frame, 30);
     demo_scroll(dir, &frame, 0, 180); demo_hold(dir, &frame, 20);
     demo_scroll(dir, &frame, 180, 0); demo_hold(dir, &frame, 15);
@@ -267,7 +266,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--theme")) { TAKE(); o.theme = v; }
         else if (!strcmp(a, "--layout")) { TAKE(); o.layout = v; }
         else if (!strcmp(a, "--font-size")) { TAKE(); o.font_size = v; }
-        else if (!strcmp(a, "--stock-ux")) { o.stock_ux=true; }
         else if (!strcmp(a, "--scroll")) { TAKE(); o.scroll = atoi(v); }
         else if (!strcmp(a, "--icons")) { TAKE(); o.icons = v; }
         else if (!strcmp(a, "--title")) { TAKE(); title = v; }

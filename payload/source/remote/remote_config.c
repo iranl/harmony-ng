@@ -1048,11 +1048,13 @@ void record_activity_start(const char *id) {
 static void apply_theme_visual(const char *name, bool scheduled) {
     if (scheduled && name && !strcmp(name, g_theme.name)) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
+    theme_layout_t manual_layout = g_theme.layout;
     bool footer = g_theme.footer_navigation;
     bool telephone = g_theme.telephone_keypad;
     theme_load(name);
     /* Day/night changes must never remap navigation during use. */
     if (scheduled) {
+        g_theme.layout = manual_layout;
         g_theme.footer_navigation = footer;
         g_theme.telephone_keypad = telephone;
     } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {

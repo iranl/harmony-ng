@@ -99,6 +99,8 @@ int gestures_direction(int dx, int dy) {
 }
 
 bool gestures_pull_handle_at(int x, int y) {
+    if (g_theme.footer_navigation)
+        return g_current_view == VIEW_DEVICES && gestures_available() && footer_gesture_area(x, y);
     return g_current_view == VIEW_DEVICES && gestures_available() &&
            y >= FB_HEIGHT - GESTURE_PULL_H && y < FB_HEIGHT && abs(x - FB_WIDTH / 2) <= GESTURE_PULL_W / 2;
 }

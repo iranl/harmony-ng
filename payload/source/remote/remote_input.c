@@ -373,7 +373,7 @@ void handle_screen_touch_tap(int x, int y) {
     }
 
     if (is_tap && y < UI_CONTENT_Y) {
-        if(g_theme.footer_navigation)return;
+        if (ui_footer_visible()) return;
         header_layout_t l;
         pthread_mutex_lock(&g_render_mutex); /* measures text with the theme fonts, which a theme change frees */
         header_layout(&l);
@@ -404,7 +404,7 @@ void handle_screen_touch_tap(int x, int y) {
         if (dx > 0 && ui_go_back()) render_screen();
         else if (dx < 0) {
             bool changed = false;
-            if (g_theme.footer_navigation) {
+            if (g_theme.footer_navigation && g_current_view != VIEW_NOT_PAIRED) {
                 /* Original uses the footer and menu for pages beyond the keypad. */
                 if (g_current_view == VIEW_ACTIVITIES) changed = ui_open_running_activity();
                 else if (g_current_view == VIEW_DEVICES) changed = numpad_open();

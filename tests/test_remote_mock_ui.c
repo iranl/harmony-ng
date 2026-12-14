@@ -718,6 +718,13 @@ int main(void) {
             assert(g_current_view == VIEW_NOT_PAIRED);
         }
 
+        g_theme.footer_navigation = true;
+        g_current_view = VIEW_NOT_PAIRED;
+        assert(!ui_footer_visible());
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        g_theme.footer_navigation = false;
         g_pairing_state = saved_pairing;
         g_rf_link_connected = saved_link;
         memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
@@ -1276,11 +1283,17 @@ int main(void) {
             assert((numpad_key_at(40, 270) == -1) == g_theme.telephone_keypad);
             if (i >= 3) assert(numpad_key_at(120, STOCK_FOOTER_Y) == -1);
         }
-        snprintf(g_theme_day, sizeof(g_theme_day), "classic");
-        snprintf(g_theme_night, sizeof(g_theme_night), "classic");
+        mkdir("/data/themes/scheduled", 0755);
+        FILE *scheduled = fopen("/data/themes/scheduled/theme.json", "w");
+        assert(scheduled);
+        fputs("{\"layout\":\"carousel\"}", scheduled);
+        fclose(scheduled);
+        snprintf(g_theme_day, sizeof(g_theme_day), "scheduled");
+        snprintf(g_theme_night, sizeof(g_theme_night), "scheduled");
         g_screen_on = g_theme_auto = true;
         theme_schedule_tick(time(NULL));
-        assert(!strcmp(g_theme.name, "classic") && !g_theme.flat_rows);
+        assert(!strcmp(g_theme.name, "scheduled") && !g_theme.flat_rows);
+        assert(g_theme.layout == THEME_LAYOUT_LIST);
         assert(g_theme.footer_navigation && g_theme.telephone_keypad);
         g_theme_auto = false;
         apply_theme("example");
@@ -1297,6 +1310,15 @@ int main(void) {
         snprintf(g_active_activity_id,sizeof(g_active_activity_id),"101");
         g_current_view=VIEW_ACTIVITIES;list_scroll_to(0);
         assert(home_layout()==HOME_LAYOUT_LIST);
+        bool physical = g_physical_nav_enabled;
+        g_physical_nav_enabled = true;
+        render_activities_screen();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        handle_navigation_key(74, 1);
+        render_activities_screen();
+        assert(g_selected_activity == 1 && g_backbuffer[114 * FB_WIDTH] == RGB_WHITE);
+        g_physical_nav_enabled = physical;
+        g_selected_activity = 0;
         assert(home_activity_at(60,38)==0);
         assert(home_activity_at(60,109)==0);
         assert(home_activity_at(60,110)==1);
@@ -1364,6 +1386,12 @@ int main(void) {
         g_rf_activity_count=0;g_rf_button_count=0;
         stock_go_home();
         assert(stock_footer_tap(220,306) && g_menu_open);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] == RGB_WHITE);
+        assert(ui_menu_handle_key(108) && g_menu_sel == 1);
+        render_menu();
+        assert(g_backbuffer[42 * FB_WIDTH] != RGB_WHITE);
+        assert(g_backbuffer[96 * FB_WIDTH] == RGB_WHITE);
         screen_place_t menu=screen_place();
         ui_menu_handle_tap(220,12);assert(!g_menu_open && g_current_view==VIEW_ACTIVITIES);
         assert(transition_between(screen_place(),menu)==TRANSITION_MENU_UP);
