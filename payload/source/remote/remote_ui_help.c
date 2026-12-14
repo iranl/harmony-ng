@@ -58,7 +58,7 @@ bool ui_help_active(void) {
 }
 
 void ui_help_start(void) {
-    if (strcmp(g_active_activity_id, "-1") == 0 || !g_active_activity_id[0]) return;
+    if (!remote_activity_running()) return;
     pthread_mutex_lock(&s_help_lock);
     memset(&s_help, 0, sizeof(s_help));
     snprintf(s_help.act_id, sizeof(s_help.act_id), "%s", g_active_activity_id);

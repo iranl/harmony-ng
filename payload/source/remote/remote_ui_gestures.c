@@ -64,12 +64,8 @@ static bool s_wake_touch;
  * frames after a minute too (remote_input.c KEY_REPEAT_MAX_MS) */
 #define GESTURE_HELD_AWAKE_MAX_MS (60 * 1000)
 
-static bool activity_running(void) {
-    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
-}
-
 bool gestures_available(void) {
-    return g_touch_enabled && activity_running();
+    return g_touch_enabled && remote_activity_running();
 }
 
 bool gestures_open(void) {
@@ -180,7 +176,7 @@ bool gestures_touch_move(int x, int y) {
         g_screen_dirty = true;
     }
     if (s_touch.ignore || s_touch.pull || s_touch.top || s_touch.held >= 0 || s_touch.shown >= 0) return true;
-    if (g_current_view != VIEW_GESTURES || !activity_running()) return true;
+    if (g_current_view != VIEW_GESTURES || !remote_activity_running()) return true;
     int g = gestures_direction(x - s_touch.x0, y - s_touch.y0);
     if (g < 0) return true;
     /* one key per touch: the first direction recognised, kept until the finger lifts */
@@ -231,7 +227,7 @@ bool gestures_touch_up(int x, int y) {
         }
         return true;
     }
-    if (tap && activity_running()) {
+    if (tap && remote_activity_running()) {
         remote_haptic_tap();
         remote_key_tap(k_codes[GESTURE_TAP]);
         g_screen_dirty = true;

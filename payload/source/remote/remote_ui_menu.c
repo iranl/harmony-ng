@@ -25,7 +25,7 @@ static int menu_items(menu_item_t *out) {
         if(activity_favorites_enabled()){out[6]=MENU_FAVORITES;return 7;}
         return 6;
     }
-    if (g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0) out[n++] = MENU_HELP;
+    if (remote_activity_running()) out[n++] = MENU_HELP;
     out[n++] = MENU_SETTINGS;
     return n;
 }

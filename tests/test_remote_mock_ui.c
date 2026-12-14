@@ -652,6 +652,82 @@ int main(void) {
     #undef SETTLE
     printf("[+] Home drag scrolling: drag, flick, snap back, edge resistance, taps, carousel\n");
 
+    /* 12b. Swipes routed through home_scroll_touch_* before handle_screen_touch_tap(), as touch_released() does */
+    {
+        int saved_act_count = g_activity_count;
+        char saved_active[sizeof(g_active_activity_id)];
+        snprintf(saved_active, sizeof(saved_active), "%s", g_active_activity_id);
+        int saved_pairing = g_pairing_state;
+        bool saved_link = g_rf_link_connected;
+        uint8_t saved_addr[4];
+        memcpy(saved_addr, g_paired_hub_addr, sizeof(saved_addr));
+
+        g_activity_count = 3;
+        snprintf(g_activities[0].id, sizeof(g_activities[0].id), "1001");
+        snprintf(g_activities[1].id, sizeof(g_activities[1].id), "1002");
+        snprintf(g_activities[2].id, sizeof(g_activities[2].id), "1003");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+        g_selected_activity = 0;
+
+        /* List layout: horizontal swipe is not taken by vertical home_scroll, so it opens commands */
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_current_view = VIEW_ACTIVITIES;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(130, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        if (!home_scroll_touch_up(60, 150, ms)) handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Carousel with >1 activities: horizontal swipe pages between activities and does not enter commands */
+        g_home_layout = HOME_LAYOUT_CAROUSEL;
+        g_current_view = VIEW_ACTIVITIES;
+        g_selected_activity = 2; /* last page */
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 40; home_scroll_touch_move(130, 150, ms);
+        ms += 40; home_scroll_touch_move(60, 150, ms);
+        ms += 40;
+        assert(home_scroll_touch_up(60, 150, ms));
+        home_scroll_cancel();
+        assert(g_current_view == VIEW_ACTIVITIES);
+
+        /* Carousel with 1 activity: home_scroll does not activate, so swipe opens commands */
+        g_activity_count = 1;
+        g_selected_activity = 0;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        assert(!home_scroll_touch_up(60, 150, ms));
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Unpaired VIEW_NOT_PAIRED <-> VIEW_SETTINGS */
+        g_pairing_state = 0;
+        memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+        g_rf_link_connected = false;
+        g_current_view = VIEW_NOT_PAIRED;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        if (!is_remote_paired()) {
+            g_touch_down_x = 60; g_touch_down_y = 150;
+            handle_screen_touch_tap(200, 150);
+            assert(g_current_view == VIEW_NOT_PAIRED);
+        }
+
+        g_pairing_state = saved_pairing;
+        g_rf_link_connected = saved_link;
+        memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_activity_count = saved_act_count;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", saved_active);
+        g_current_view = VIEW_ACTIVITIES;
+        printf("[+] Home-scroll + swipe dispatch: list opens commands, multi-card carousel pages, 1-card carousel opens commands\n");
+    }
+
     /* 13. Screen transitions */
     {
         g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
@@ -1221,6 +1297,8 @@ int main(void) {
         g_numpad_enabled=true;g_rf_activity_count=0;
         g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
         assert(g_current_view==VIEW_NUMPAD);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_NUMPAD); /* Original stops here. */
         g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
         assert(g_current_view==VIEW_DEVICES);
         g_touch_down_x=30;g_touch_down_y=150;handle_screen_touch_tap(200,150);
@@ -1232,10 +1310,23 @@ int main(void) {
         /* Favorites stays reachable without adding it to the stock-style swipe sequence. */
         g_has_hub_config=true;g_rf_activity_count=1;g_rf_button_count=1;
         snprintf(g_rf_activities[0].id,sizeof(g_rf_activities[0].id),"101");
-        g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED;
+        g_rf_activities[0].ui_flags=RF_ACT_FLAG_FAVORITES_ENABLED | RF_ACT_FLAG_NUMPAD_DISABLED;
         snprintf(g_rf_buttons[0].context_id,sizeof(g_rf_buttons[0].context_id),"101");
         g_rf_buttons[0].context_type=RF_CTYPE_FAVORITE;
         assert(ui_menu_item_count()==7);
+        list_scroll_to(53);
+        g_confirm_pending_idx = 2;
+        g_confirm_pending_deadline_ms = get_monotonic_ms() + 4000;
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES && g_confirm_pending_idx == -1);
+        assert(g_confirm_pending_deadline_ms == 0 && list_scroll_offset() == 0);
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_DEVICES); /* No pad: Favorites is in the menu. */
+        stock_go_home();
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+        g_touch_down_x=200;g_touch_down_y=150;handle_screen_touch_tap(30,150);
+        assert(g_current_view == VIEW_ACTIVITIES && !g_is_switching_activity);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "101");
         ui_menu_open();list_scroll_to(96);
         ui_menu_handle_tap(80,300);
         assert(g_current_view==VIEW_FAVORITES);

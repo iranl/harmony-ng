@@ -394,18 +394,43 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    if(g_stock_ux && is_tap && stock_footer_tap(x,y)){render_screen();return;}
-    if(g_stock_ux && !is_tap && dx<0 && abs(dx)>=h_thresh && abs(dx)>=abs(dy)*3/2 &&
-       g_current_view==VIEW_ACTIVITIES && g_active_activity_id[0] && strcmp(g_active_activity_id,"-1")) {
-        g_current_view=VIEW_DEVICES; g_selected_device_cmd=0; list_scroll_to(0);render_screen();return;
+    if (g_stock_ux && is_tap && stock_footer_tap(x, y)) {
+        render_screen();
+        return;
     }
-    /* Left to right goes back; right to left advances from commands -> number pad -> favorites */
+    /* Left to right goes back; right to left advances along the primary pages
+     * (activities -> commands -> number pad -> favorites -> device browser -> settings) */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();
-        else if (dx < 0 && g_current_view == VIEW_DEVICES) {
-            if (numpad_open() || favorites_open()) render_screen();
-        } else if (!g_stock_ux && dx < 0 && g_current_view == VIEW_NUMPAD && favorites_open()) {
-            render_screen();
+        else if (dx < 0) {
+            bool changed = false;
+            if (g_stock_ux) {
+                /* Original uses the footer and menu for pages beyond the keypad. */
+                if (g_current_view == VIEW_ACTIVITIES) changed = ui_open_running_activity();
+                else if (g_current_view == VIEW_DEVICES) changed = numpad_open();
+            } else if (g_current_view == VIEW_ACTIVITIES) {
+                if (!ui_open_running_activity()) {
+                    ui_clear_activity_confirm();
+                    open_device_browser();
+                }
+                changed = true;
+            } else if (g_current_view == VIEW_DEVICES) {
+                if (!numpad_open() && !favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_NUMPAD) {
+                if (!favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_FAVORITES) {
+                open_device_browser();
+                changed = true;
+            } else if ((g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) ||
+                       g_current_view == VIEW_NOT_PAIRED) {
+                g_current_view = VIEW_SETTINGS;
+                g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                g_selected_sub_item = 0;
+                changed = true;
+            }
+            if (changed) render_screen();
         }
         return;
     }
@@ -757,7 +782,15 @@ void handle_navigation_key(int code, int value) {
                 if (g_browse_dev >= 0) {
                     device_browser_back();
                 } else if (!favorites_open() && !numpad_open()) {
-                    g_current_view = VIEW_DEVICES;
+                    if (remote_activity_running()) {
+                        g_current_view = VIEW_DEVICES;
+                    } else if (has_configured_activities()) {
+                        g_current_view = VIEW_ACTIVITIES;
+                    } else {
+                        g_current_view = VIEW_SETTINGS;
+                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                        g_selected_sub_item = 0;
+                    }
                 }
             } else if (g_current_view == VIEW_PAIRING) {
                 g_current_view = VIEW_SETTINGS;
@@ -824,7 +857,7 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
-                g_current_view = VIEW_DEVICES;
+                if (!ui_open_running_activity()) open_device_browser();
             } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
                 if (!numpad_open() && !favorites_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {
@@ -840,7 +873,8 @@ void handle_navigation_key(int code, int value) {
                     g_factory_reset_stage = 0;
                     g_suspend_countdown_start_ms = 0;
                 } else {
-                    g_current_view = VIEW_ACTIVITIES;
+                    if (has_configured_activities()) g_current_view = VIEW_ACTIVITIES;
+                    else open_device_browser();
                 }
             }
             render_screen();
