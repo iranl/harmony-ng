@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
 import type { BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
 import { activitiesFixture } from '../../../test/fixtures/activities';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
-import WithRouter from '../../../test/harness/WithRouter.svelte';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import BtRemoteScreen from './BtRemoteScreen.svelte';
 
@@ -46,7 +47,7 @@ function setup(start: Partial<Hub> = {}, fail?: string) {
   );
   const snackbar = { show: vi.fn(() => 0) };
   const props = { http, inventory: { devices, follow: () => {} }, snackbar, pollMs: 60_000 };
-  render(WithRouter<typeof props>, { props: { screen: BtRemoteScreen, props } });
+  render(BtRemoteScreen, { props, context: routerContext(createRouter()) });
   return { hub, http, snackbar };
 }
 
