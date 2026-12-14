@@ -1,25 +1,25 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import type { DeviceCommand } from '../../../lib/services/types';
+  import type { KeyedCommand } from './command-run.svelte';
 
   /** The commands of the IR lab's run, ticked in a list, with Select all and Clear. */
   interface Props {
     label: string;
-    commands: readonly DeviceCommand[];
-    /** The positions of the ticked commands in `commands`. */
-    chosen: ReadonlySet<number>;
+    commands: readonly KeyedCommand[];
+    /** The keys of the ticked commands. */
+    chosen: ReadonlySet<string>;
     disabled?: boolean;
-    onchange: (chosen: ReadonlySet<number>) => void;
+    onchange: (chosen: ReadonlySet<string>) => void;
   }
 
   let { label, commands, chosen, disabled = false, onchange }: Props = $props();
 
   const labelId = $props.id();
 
-  function toggle(index: number, checked: boolean): void {
-    const others = [...chosen].filter((other) => other !== index);
-    onchange(new Set(checked ? [...others, index] : others));
+  function toggle(key: string, checked: boolean): void {
+    const others = [...chosen].filter((other) => other !== key);
+    onchange(new Set(checked ? [...others, key] : others));
   }
 </script>
 
@@ -29,7 +29,7 @@
     <Button
       size="small"
       variant="text"
-      onclick={() => onchange(new Set(commands.keys()))}
+      onclick={() => onchange(new Set(commands.map(({ key }) => key)))}
       disabled={disabled || chosen.size === commands.length}
     >
       {t('ir_tools.select_all')}
@@ -44,13 +44,13 @@
     </Button>
   </div>
   <ul>
-    {#each commands as command, index (index)}
+    {#each commands as { key, command } (key)}
       <li>
         <label>
           <input
             type="checkbox"
-            checked={chosen.has(index)}
-            onchange={(event) => toggle(index, event.currentTarget.checked)}
+            checked={chosen.has(key)}
+            onchange={(event) => toggle(key, event.currentTarget.checked)}
           />
           <span>{command.name}</span>
         </label>

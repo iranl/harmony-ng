@@ -14,6 +14,28 @@ export function runnableCommands(device: Device): DeviceCommand[] {
   return device.commands.map(commandOf).filter((command) => !isMacro(command));
 }
 
+/** A command with a key that stays its own when the list is read again or reordered. */
+export interface KeyedCommand {
+  readonly key: string;
+  readonly command: DeviceCommand;
+}
+
+/**
+ * Keys each command by its stable id, or else by its transport, its name and its rank among the
+ * commands of that name: never by its place in the list, which another client's edit can change.
+ */
+export function keyedCommands(commands: readonly DeviceCommand[]): KeyedCommand[] {
+  // A plain record: a key always holds a '/', so it never meets an inherited name.
+  const seen: Record<string, number> = {};
+  return commands.map((command) => {
+    if (command.id !== undefined) return { key: `id:${command.id}`, command };
+    const name = `${command.transport ?? ''}/${command.name}`;
+    const rank = seen[name] ?? 0;
+    seen[name] = rank + 1;
+    return { key: `name:${name}#${rank}`, command };
+  });
+}
+
 export interface RunFailure {
   readonly command: string;
   readonly error: string;

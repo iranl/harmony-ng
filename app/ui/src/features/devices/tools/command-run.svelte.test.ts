@@ -3,7 +3,7 @@ import { HubError } from '../../../lib/services/http';
 import type { Device } from '../../../lib/services/types';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { mockHubHttp } from '../../../test/mock-hub-http';
-import { CommandRun, runnableCommands } from './command-run.svelte';
+import { CommandRun, keyedCommands, runnableCommands } from './command-run.svelte';
 
 const tv: Device = inventoryFixture.devices[0];
 const commands = [{ name: 'PowerOn' }, { name: 'Input HDMI 1' }, { name: 'PowerOff' }];
@@ -117,5 +117,25 @@ describe('runnableCommands', () => {
     };
 
     expect(runnableCommands(device)).toEqual([{ name: 'Mute' }, { name: 'Up' }]);
+  });
+});
+
+describe('keyedCommands', () => {
+  it('keys a command by its id, else by its transport, name and rank among its namesakes', () => {
+    const keys = keyedCommands([
+      { name: 'Power', id: 7, transport: 'ir' },
+      { name: 'Mute' },
+      { name: 'Mute' },
+      { name: 'Mute', transport: 'bt' },
+    ]).map(({ key }) => key);
+
+    expect(keys).toEqual(['id:7', 'name:/Mute#0', 'name:/Mute#1', 'name:bt/Mute#0']);
+  });
+
+  it('gives a command the same key when the others move', () => {
+    const before = keyedCommands([{ name: 'Up' }, { name: 'Down' }]);
+    const after = keyedCommands([{ name: 'Down' }, { name: 'Up' }]);
+
+    expect(after.find(({ command }) => command.name === 'Up')?.key).toBe(before[0].key);
   });
 });

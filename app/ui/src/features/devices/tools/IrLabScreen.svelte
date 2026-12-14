@@ -7,7 +7,7 @@
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import InventoryGate from '../InventoryGate.svelte';
-  import { CommandRun, runnableCommands } from './command-run.svelte';
+  import { CommandRun, keyedCommands, runnableCommands } from './command-run.svelte';
   import CommandChecklist from './CommandChecklist.svelte';
   import CommandRunPanel from './CommandRunPanel.svelte';
 
@@ -33,16 +33,25 @@
   );
   let deviceId = $state('');
   const device = $derived(devices.find(({ id }) => id === deviceId) ?? devices[0]);
-  const commands = $derived(device ? runnableCommands(device) : []);
-  let chosen = $state.raw<ReadonlySet<number>>(new Set());
+  const commands = $derived(device ? keyedCommands(runnableCommands(device)) : []);
+  let chosen = $state.raw<ReadonlySet<string>>(new Set());
+  /** The device the ticks belong to. */
+  let chosenFor: string | undefined;
 
-  // Another device, or its commands read again: every command ticked, as a fresh start.
+  // Another device starts with every command ticked. The same device read again (another
+  // client's edit) keeps the ticks of the commands it still has.
   $effect.pre(() => {
-    const all = new Set(commands.keys());
-    untrack(() => (chosen = all));
+    const id = device?.id;
+    const keys = commands.map(({ key }) => key);
+    untrack(() => {
+      chosen = new Set(id === chosenFor ? keys.filter((key) => chosen.has(key)) : keys);
+      chosenFor = id;
+    });
   });
 
-  const picked = $derived(commands.filter((_, index) => chosen.has(index)));
+  const picked = $derived(
+    commands.filter(({ key }) => chosen.has(key)).map(({ command }) => command),
+  );
 </script>
 
 <InventoryGate {inventory}>
