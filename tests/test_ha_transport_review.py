@@ -239,6 +239,19 @@ def main():
         el = time.time() - t0
         check(st == 504 and el >= T.TIMEOUT_MS / 1000.0 - 0.1,
               "REST tap of the same command still waits for its result (504)", "%s %s %.2f" % (st, r, el))
+
+        # ---- 5. a wrong value over WebSocket: "value out of range", as POST /api/ir-send answers
+        time.sleep(1.2)
+        got = []
+        for dev, command, value in ((lights, "Brightness", 1.5), (media, "Source", "HDMI 3")):
+            a, _ = wsc.ask({"action": "send_command", "deviceId": dev, "command": command, "value": value})
+            st, r = T.send(dev, command, session, value=value)
+            got.append(((a or {}).get("code"), (a or {}).get("error"), st, (r or {}).get("error")))
+        check(got == [(400, "value out of range", 400, "value out of range")] * 2,
+              "WebSocket and REST: slider 1.5 and an unknown select option answer value out of range", str(got))
+        a, _ = wsc.ask({"action": "send_command", "deviceId": "1", "command": "VolumeUp", "value": 1.5})
+        check(a and a.get("code") == 400 and a.get("error") == "value must be an integer",
+              "WebSocket: a non-integer value to another device is still value must be an integer", str(a))
         wsc.close()
 
         br.close()

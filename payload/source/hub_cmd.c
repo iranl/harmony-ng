@@ -617,12 +617,14 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             const char *ha_text = NULL;
             int ha_code = hw_send_result_http(rc, &ha_text);
             if (rc != 0 && ha_text) return ack(req, action, 0, ha_code, ha_text);
+            /* a value a Home Assistant slider or select does not take (1.5, an unknown option),
+             * also when it is not an integer: as POST /api/ir-send answers */
+            if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
             /* a value that is not an integer, sent to no Home Assistant command (an unknown device
              * or command too): 400 as before 12.4, nothing went out */
             if (rc != 0 && hctx.value_not_int) return ack(req, action, 0, 400, "value must be an integer");
             if (rc == -5) return ack(req, action, 0, 404, "Device not found");
             if (rc == -6) return ack(req, action, 0, 404, "Command not found");
-            if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
             if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
