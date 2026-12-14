@@ -64,6 +64,22 @@ describe('sendDeviceCommand', () => {
     });
   });
 
+  it('names the part of a held key, and leaves a tap as the route default', async () => {
+    const http = { post: vi.fn(async (path: string, body: unknown) => ({ ok: true, path, body })) };
+    const client = http as unknown as HubHttpClient;
+
+    for (const action of ['press', 'hold', 'release', 'tap'] as const) {
+      await sendDeviceCommand(client, '2001', { name: 'VolumeUp' }, action);
+    }
+
+    expect(http.post.mock.calls.map(([, body]) => body)).toEqual([
+      { deviceId: '2001', command: 'VolumeUp', action: 'press', live: true },
+      { deviceId: '2001', command: 'VolumeUp', action: 'hold', live: true },
+      { deviceId: '2001', command: 'VolumeUp', action: 'release', live: true },
+      { deviceId: '2001', command: 'VolumeUp', live: true },
+    ]);
+  });
+
   it('keeps to the name for the command of a single-transport device', async () => {
     const http = { post: vi.fn(async () => ({ ok: true })) };
     const client = http as unknown as HubHttpClient;

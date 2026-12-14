@@ -36,6 +36,11 @@ export interface AppRoute {
    * `user` role, whose calls the Hub would refuse.
    */
   readonly adminOnly?: boolean;
+  /**
+   * The screen may be wider than the 720 px of lists and forms: the remote shows More keys beside
+   * its keypad from 1100 px (docs/UI_DESIGN.md 6.1); it keeps its own lists narrow.
+   */
+  readonly wide?: boolean;
   readonly load: RouteLoader;
 }
 
@@ -59,6 +64,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/remote',
     tab: 'remote',
     titleKey: 'nav.remote',
+    wide: true,
     load: () => import('../../features/remote/RemoteScreen.svelte'),
   },
   {

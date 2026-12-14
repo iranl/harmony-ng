@@ -60,6 +60,12 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
 }
 
 /**
+ * A key's part in a send (docs/API.md 5.1): `tap` is one whole keystroke; a held key sends
+ * `press`, then `hold` while it stays down, then `release`, and the Hub repeats it natively.
+ */
+export type KeyAction = 'tap' | 'press' | 'hold' | 'release';
+
+/**
  * Sends one command of a device at once, outside any activity (docs/API.md 5.1). `live` marks a
  * person's press: the Hub sends it like a remote key, without the gaps an automation waits for.
  * A combined device can hold one name on several transports (3.10): a command that names its
@@ -69,10 +75,18 @@ export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   command: DeviceCommand,
+  action: KeyAction = 'tap',
 ): Promise<unknown> {
   const slot =
     typeof command.transport === 'string' && command.transport !== '' ? commandSlot(command) : {};
-  return http.post('/api/ir-send', { deviceId, command: command.name, ...slot, live: true });
+  return http.post('/api/ir-send', {
+    deviceId,
+    command: command.name,
+    ...slot,
+    // A tap is the route's default: its body stays as it was.
+    ...(action !== 'tap' && { action }),
+    live: true,
+  });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

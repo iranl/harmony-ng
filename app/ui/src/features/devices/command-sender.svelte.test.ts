@@ -102,6 +102,47 @@ describe('CommandSender', () => {
     expect(sender.status).toBe('Sent PowerOff to TV');
   });
 
+  it('says which remote key sent what, and logs each press with its outcome', async () => {
+    const { http, sender } = setup();
+    http.post.mockResolvedValueOnce({ ok: true });
+    http.post.mockRejectedValueOnce(new HubError('http', 'IR transmit failed', { status: 500 }));
+
+    await sender.send(tv, { name: 'Select' }, { label: 'OK' });
+    expect(sender.status).toBe('OK → TV · Select');
+    await sender.send(tv, { name: 'VolumeUp' }, { action: 'press', label: 'Volume up' });
+
+    expect(sender.log).toEqual([
+      expect.objectContaining({
+        label: 'Volume up',
+        device: 'TV',
+        command: 'VolumeUp',
+        pending: false,
+        error: 'IR transmit failed',
+      }),
+      expect.objectContaining({ label: 'OK', command: 'Select', pending: false }),
+    ]);
+    expect(sender.log[1]?.error).toBeUndefined();
+  });
+
+  it('sends the hold and release of a held key quietly, with no log or retry of its press', async () => {
+    const { http, snackbar, sender } = setup();
+    http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+
+    await sender.send(tv, { name: 'VolumeUp' }, { action: 'press', label: 'Volume up' });
+    await sender.send(tv, { name: 'VolumeUp' }, { action: 'release', label: 'Volume up' });
+
+    const calls = http.post.mock.calls as unknown as [string, { action: string }][];
+    expect(calls.map(([, body]) => body.action)).toEqual(['press', 'release']);
+    // The key is let go by now: pressing it again is the way, not a Retry that would hold it.
+    expect(snackbar.show).toHaveBeenCalledTimes(1);
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'Could not send VolumeUp: the Hub did not answer.',
+      {},
+    );
+    expect(sender.log).toHaveLength(1);
+  });
+
   it('leaves an ended session to the sign-in card', async () => {
     const { http, snackbar, sender } = setup();
     http.post.mockRejectedValueOnce(new HubError('unauthorized', 'Sign in', { status: 401 }));
