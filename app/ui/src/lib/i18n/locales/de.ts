@@ -696,7 +696,7 @@ const de: Catalog = {
     banner_pending: 'Einstellungen der Fernbedienungen geändert: An die Fernbedienungen senden.',
     banner_pending_slot: 'Einstellungen für Slot {slot} geändert: An die Fernbedienung senden.',
     banner_push: 'An Fernbedienung senden',
-    push_save_first: 'Speichern Sie zuerst Ihre Änderungen auf dieser Seite und senden Sie dann.',
+    push_save_first: 'Speichern Sie zuerst die Änderungen auf dieser Seite.',
     pending_details: 'Ausstehende Änderungen',
   },
   remote_settings: {

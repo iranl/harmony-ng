@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expectSnackbarAbove } from './support/snackbar.ts';
 
 /**
  * Settings, Remotes against a Hub with sign-in off (docs/API.md 7): its answers follow the Hub's
@@ -299,7 +300,7 @@ test('keeps Push from a remote page with unsaved changes until they are saved', 
   await page.goto('/#/settings/remotes/1');
   hub.push(rfStatus({ sync_pending: true, sync_pending_slot: 1 }));
   const push = page.getByRole('button', { name: 'Push to remote' });
-  const hint = page.getByText('Save your changes on this page first, then push.');
+  const hint = page.getByText('Save the changes on this page first.');
   await expect(push).toBeVisible();
 
   await page.getByRole('button', { name: /Theme/ }).click();
@@ -310,4 +311,35 @@ test('keeps Push from a remote page with unsaved changes until they are saved', 
   await page.getByRole('button', { name: 'Save and send' }).click();
   await expect(push).toBeVisible();
   await expect(hint).toBeHidden();
+});
+
+test('keeps the snackbar above the Save bar of a remote, at the end of the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await fakeHub(page);
+  await page.goto('/#/settings/remotes/1');
+  await page.getByRole('button', { name: /Theme/ }).click();
+  await page.getByRole('radio', { name: 'Dark' }).click();
+  await page.getByRole('button', { name: 'Save and send' }).click();
+  await page.mouse.wheel(0, 10_000);
+
+  await expectSnackbarAbove(
+    page,
+    'Saved. A remote that is asleep gets the settings when it wakes.',
+  );
+});
+
+test('keeps the Save bar of a remote above the bottom navigation of a medium window', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 520 });
+  await fakeHub(page);
+  await page.goto('/#/settings/remotes/1');
+  const save = page.getByRole('button', { name: 'Save and send' });
+  await expect(save).toBeVisible();
+
+  const { y, height } = (await save.boundingBox())!;
+  const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
+  expect(y + height).toBeLessThanOrEqual(navigation.y);
 });

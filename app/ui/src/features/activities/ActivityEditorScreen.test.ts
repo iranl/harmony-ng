@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
+import { SnackbarService, appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import type { RouteParams } from '../../lib/router/match';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
@@ -380,6 +380,33 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', deviceIds: ['1'] });
     expect(saves[0].id).toBeUndefined();
+  });
+
+  it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
+    const hub = fakeHub([music]);
+    const store = hub.http.post.getMockImplementation()!;
+    let answer = () => {};
+    hub.http.post.mockImplementation(
+      (path, body) => new Promise((done) => (answer = () => done(store(path, body)))),
+    );
+    const { router, back } = open({ id: '2' }, hub);
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+
+    expect(router.unsavedChanges).toBe(true);
+    answer();
+    await vi.waitFor(() => expect(back).toHaveBeenCalled());
+    expect(router.unsavedChanges).toBe(false);
+  });
+
+  it('keeps the app snackbar above its bar of Back and Next', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    vi.restoreAllMocks();
+
+    expect(appSnackbar().clearance).toBe(72);
   });
 
   it('still asks before leaving changes made after a save', async () => {

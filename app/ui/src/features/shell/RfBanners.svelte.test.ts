@@ -88,14 +88,21 @@ describe('RfBanners', () => {
   it('keeps Push from a page with unsaved changes, which the push would leave out', async () => {
     const { rerender } = setup({ rfStatus: pendingSlot2, unsaved: true });
 
-    expect(
-      await screen.findByText('Save your changes on this page first, then push.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('Save the changes on this page first.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Push to remote' })).toBeNull();
 
     await rerender({ unsaved: false });
     expect(await screen.findByRole('button', { name: 'Push to remote' })).toBeTruthy();
-    expect(screen.queryByText('Save your changes on this page first, then push.')).toBeNull();
+    expect(screen.queryByText('Save the changes on this page first.')).toBeNull();
+  });
+
+  it('asks a user, who cannot push, for no save either', async () => {
+    setup({ rfStatus: pendingSlot2, canPush: false, unsaved: true });
+
+    expect(
+      await screen.findByText('Remote settings changed for slot 2: push them to the remote.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Save the changes on this page first.')).toBeNull();
   });
 
   it('shows the Hub refusing the push', async () => {

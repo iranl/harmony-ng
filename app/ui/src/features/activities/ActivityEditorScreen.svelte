@@ -89,7 +89,8 @@
   const blocked = $derived(problems.some((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
 
-  guardUnsavedChanges(() => changed && !saving);
+  // A save in flight still holds the changes: the RF banner keeps Push back until the Hub has them.
+  guardUnsavedChanges(() => changed);
 
   /** Edits a copy of `from`, which stays as it was to tell what changed. */
   function edit(from: ActivityDraft): void {
@@ -368,7 +369,8 @@
   /* Back and Next stay in reach at the bottom of the page (docs/UI_DESIGN.md 10.2). */
   .bar {
     position: sticky;
-    bottom: 0;
+    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
+    bottom: var(--shell-bottom-inset, 0px);
     display: flex;
     flex-wrap: wrap;
     align-items: center;

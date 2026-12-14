@@ -116,7 +116,9 @@
 -->
 <div
   class="snackbar"
-  style:--snackbar-clearance="{service.clearance}px"
+  style:--snackbar-clearance={service.clearance > 0
+    ? `calc(${service.clearance}px + var(--snackbar-bar-rest, 0px))`
+    : '0px'}
   {...{ [FOCUS_TRAP_COMPANION]: '' }}
 >
   <div
@@ -149,7 +151,8 @@
     z-index: 60;
     /* The host keeps it off its bars: --snackbar-inset-left for a rail, --snackbar-inset-bottom for
        a bottom bar, whose height already covers the safe area. A Save bar sticks above that bar:
-       --snackbar-clearance keeps the snackbar off it too (keepSnackbarAbove). */
+       --snackbar-clearance keeps the snackbar off it too (keepSnackbarAbove), also at the end of
+       the page, where the bar rests --snackbar-bar-rest higher than while it is stuck. */
     right: var(--gutter);
     bottom: calc(
       var(--space-4) + max(var(--snackbar-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)) +

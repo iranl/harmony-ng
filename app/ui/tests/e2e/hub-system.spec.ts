@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type WebSocketRoute } from '@playwright/test';
+import { expectSnackbarAbove } from './support/snackbar.ts';
 
 const KERNEL_6 = 'Linux version 6.18.65-harmony (harmony@harmony-ng) (gcc 12.4.0) #1 Thu Dec 10';
 const KERNEL_STOCK = 'Linux version 2.6.31 (logitech@build) (gcc version 4.3.3) #1 Mon Jan 1 2018';
@@ -167,25 +168,43 @@ test.describe('Hub page', () => {
     await expect(page.getByRole('combobox', { name: 'Time zone' })).toHaveValue('Europe/Lisbon');
     await expect(page.getByRole('radio', { name: 'Amber' })).toBeChecked();
   });
-  // Both layouts of the shell: a phone, full width, and a wide window, beside the rail.
+
+  // Both layouts of the shell (a phone, full width; a wide window, beside the rail), with the bar
+  // stuck to the bottom and resting at the end of the page, on the content's bottom padding.
   for (const [layout, viewport] of [
     ['phone', { width: 390, height: 700 }],
     ['wide', { width: 1280, height: 600 }],
   ] as const) {
-    test(`keeps the snackbar above the Save bar on a ${layout}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await fakeHub(page);
-      await page.goto('/#/settings/hub');
-      await page.getByRole('textbox', { name: 'Hub name' }).fill('Living room');
-      await page.getByRole('button', { name: 'Save' }).click();
+    for (const end of [false, true]) {
+      test(`keeps the snackbar above the Save bar on a ${layout}${end ? ', at the end' : ''}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(viewport);
+        await fakeHub(page);
+        await page.goto('/#/settings/hub');
+        await page.getByRole('textbox', { name: 'Hub name' }).fill('Living room');
+        await page.getByRole('button', { name: 'Save' }).click();
+        if (end) await page.mouse.wheel(0, 10_000);
 
-      const snackbar = page.getByRole('group').filter({ hasText: 'Hub settings saved' });
-      await expect(snackbar).toBeVisible();
-      const message = await snackbar.boundingBox();
-      const bar = await page.locator('.save-bar').boundingBox();
-      expect(message!.y + message!.height).toBeLessThanOrEqual(bar!.y);
-    });
+        await expectSnackbarAbove(page, 'Hub settings saved');
+      });
+    }
   }
+
+  test('keeps the snackbar above a Save bar that grows', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await fakeHub(page);
+    await page.goto('/#/settings/hub');
+    const name = page.getByRole('textbox', { name: 'Hub name' });
+    await name.fill('Living room');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Hub settings saved')).toBeVisible();
+
+    // The form's problem goes over the button: the bar gets taller under the snackbar.
+    await name.fill('');
+    await expect(page.locator('.save-bar').getByText('Enter a name for the Hub.')).toBeVisible();
+    await expectSnackbarAbove(page, 'Hub settings saved');
+  });
 });
 
 test.describe('Software update', () => {
