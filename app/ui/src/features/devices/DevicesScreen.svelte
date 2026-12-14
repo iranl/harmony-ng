@@ -1,6 +1,8 @@
 <script lang="ts">
+  import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
+  import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
   import devicesIcon from '@phosphor-icons/core/assets/regular/television.svg?raw';
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
@@ -37,7 +39,8 @@
   /**
    * The Devices tab (docs/UI_DESIGN.md 7.5): every device the Hub has, but those set to "Hide in
    * Devices tab", and one search over the devices and their commands. A command found is sent
-   * from here, without opening its device. Admins add devices from the round "+".
+   * from here, without opening its device. Admins add devices from the round "+". The device
+   * tools follow the list.
    */
   interface Props {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow'>;
@@ -69,6 +72,8 @@
   const plusPaths = phosphorPaths(plusIcon);
   // The user role sends commands only: the Hub refuses it a new device (docs/API.md 11.5).
   const canAdd = $derived(session.role !== 'user');
+  const labPaths = phosphorPaths(flaskIcon);
+  const capturePaths = phosphorPaths(waveformIcon);
 </script>
 
 <div class="screen">
@@ -136,7 +141,40 @@
       <SendStatus {sender} />
     {/if}
   </InventoryGate>
+
+  {#if !searching}
+    <section>
+      <SectionLabel label={t('ir_tools.title')} id="tools-label" />
+      <ListGroup labelledby="tools-label">
+        {@render toolRow(
+          t('screen.ir_lab'),
+          t('ir_tools.lab_subtitle'),
+          '/devices/tools/ir-lab',
+          labPaths,
+        )}
+        <!-- The capture mode is admin only (docs/API.md 5.5). -->
+        {#if session.role === 'admin'}
+          {@render toolRow(
+            t('screen.capture_monitor'),
+            t('ir_tools.capture_subtitle'),
+            '/devices/tools/capture',
+            capturePaths,
+          )}
+        {/if}
+      </ListGroup>
+    </section>
+  {/if}
 </div>
+
+{#snippet toolRow(title: string, subtitle: string, path: string, paths: readonly string[])}
+  <ListRow {title} {subtitle} href={`#${path}`} chevron>
+    {#snippet leading()}
+      <IconTile>
+        {#snippet icon()}<Icon {paths} />{/snippet}
+      </IconTile>
+    {/snippet}
+  </ListRow>
+{/snippet}
 
 {#snippet deviceRow(device: Device)}
   <ListRow

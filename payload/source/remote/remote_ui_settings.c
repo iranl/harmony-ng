@@ -18,7 +18,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_DISPLAY:    return 9;
         case SETTINGS_VIEW_THEME_SCHEDULE: return 6;
         case SETTINGS_VIEW_TOUCH:      return 5;
-        case SETTINGS_VIEW_POWER:      return 5;
+        case SETTINGS_VIEW_POWER:      return 6;
         case SETTINGS_VIEW_SYSTEM:     return 3;
         case SETTINGS_VIEW_UPDATE:     return 2;
         case SETTINGS_VIEW_FACTORY_RESET: return 2;
@@ -538,8 +538,8 @@ void render_settings_screen(void) {
             break;
         }
         case SETTINGS_VIEW_POWER: {
-            const char *labels[5] = { tr(STR_TILT_WAKE), tr(STR_DEEP_STANDBY), tr(STR_BATTERY_LEVEL), tr(STR_DEBUG_LOGGING), tr(STR_SUSPEND_RAM) };
-            char values[5][32];
+            const char *labels[6] = { tr(STR_TILT_WAKE), tr(STR_DEEP_STANDBY), tr(STR_BATTERY_LEVEL), tr(STR_DEBUG_LOGGING), tr(STR_SUSPEND_RAM), tr(STR_BATTERY_DISPLAY) };
+            char values[6][32];
             snprintf(values[0], sizeof(values[0]), "[ %s ]", g_gyro_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             if (g_deep_standby_min == 0) {
                 snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_NEVER));
@@ -552,21 +552,25 @@ void render_settings_screen(void) {
             snprintf(values[2], sizeof(values[2]), "[ %d%% %dmV ]", g_battery_info.percent, g_battery_info.voltage_mv);
             snprintf(values[3], sizeof(values[3]), "[ %s ]", g_power_debug ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[4], sizeof(values[4]), tr(STR_DETAIL_FORMAT_SLEEP));
-            uint16_t cols[5] = {
+            const remote_str_id_t modes[] = { STR_BATTERY_ICON, STR_BATTERY_PERCENT };
+            snprintf(values[5], sizeof(values[5]), "[ %s ]", tr(modes[g_battery_display]));
+            uint16_t cols[6] = {
                 g_gyro_enabled ? RGB_GREEN : RGB_RED,
                 (g_deep_standby_min == 0) ? RGB_YELLOW : RGB_TEAL,
                 (g_battery_info.percent < 20) ? RGB_RED : RGB_GREEN,
                 g_power_debug ? RGB_GREEN : RGB_TEXT_MUTED,
+                RGB_TEAL,
                 RGB_TEAL
             };
-            const char *icons[5] = {
+            const char *icons[6] = {
                 "/opt/luadraws/appscommon/asset/footer/flip.png",
                 "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png",
                 "/opt/luadraws/appscommon/asset/battery/level100.png",
                 "/opt/luadraws/appscommon/asset/header/charging.png",
-                "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png"
+                "/opt/luadraws/appscommon/asset/footer/footermenu_sleeptimer.png",
+                "/opt/luadraws/appscommon/asset/battery/level100.png"
             };
-            render_settings_items(tr(STR_CAT_POWER), 5, labels, values, cols, icons, g_selected_sub_item);
+            render_settings_items(tr(STR_CAT_POWER), 6, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {

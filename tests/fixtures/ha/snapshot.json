@@ -19,21 +19,24 @@
       "update_state",
       "sleep_timer",
       "device_state",
-      "device_state_reports"
+      "device_state_reports",
+      "plugin_reply",
+      "plugin_state",
+      "bt_ack"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1796900083,
+    "boot_time": 1797198642,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 38180
+    "uptime_sec": 42978
   },
   "activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1796938261,
+    "ts": 1797241618,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -44,7 +47,7 @@
   "bt_status": {
     "type": "bt_status",
     "seq": 4,
-    "ts": 1796938262,
+    "ts": 1797241619,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -113,7 +116,7 @@
   "rf_status": {
     "type": "rf_status",
     "seq": 5,
-    "ts": 1796938262,
+    "ts": 1797241619,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -387,10 +390,18 @@
     "endsAt": null,
     "remainingS": null
   },
+  "ha_bridge": {
+    "connected": false,
+    "instance": null,
+    "name": null,
+    "since": null,
+    "devices": 0,
+    "notExported": 0
+  },
   "mqtt_status": {
     "type": "mqtt_status",
     "seq": 2,
-    "ts": 1796938261,
+    "ts": 1797241618,
     "enabled": false,
     "connected": false,
     "broker": "",
@@ -410,18 +421,18 @@
       "playing": null,
       "app": null,
       "level": null,
-      "since": 1796938261,
+      "since": 1797241618,
       "age": null
     }
   ],
   "config": {
     "files": {
-      "devices": 1796938261,
-      "activities": 1796938261,
-      "settings": 1796938261,
-      "remote_map": 1796938261
+      "devices": 1797241618,
+      "activities": 1797241618,
+      "settings": 1797241618,
+      "remote_map": 1797241618
     }
   },
   "seq": 5,
-  "ts": 1796938263
+  "ts": 1797241620
 }

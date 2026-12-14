@@ -310,6 +310,11 @@ void execute_settings_action(int idx) {
                 g_suspend_countdown_start_ms = get_monotonic_ms();
                 g_selected_sub_item = 0;
                 break;
+            case 5:
+                g_battery_display = (g_battery_display + 1) % BATTERY_DISPLAY_COUNT;
+                save_settings_conf();
+                g_screen_dirty = true;
+                break;
             default: break;
         }
         return;
