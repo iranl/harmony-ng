@@ -115,7 +115,7 @@ The tool automatically:
 
 ## 3. Stock Remote Backup (Automatic)
 
-As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite.
+As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite. `--backup-dir <folder>` or `HNG_BACKUP_DIR` puts `remote/` in another folder, and tools installed outside a checkout or bundle use `$XDG_STATE_HOME/harmony-ng/backups` ([where the backups are](FIRST_INSTALL_HUB.md#3-stock-backup--recovery-safety)).
 
 The stock BusyBox on the Elite, 950, Touch and Ultimate has no `tar`. The tool copies the project's own ARM BusyBox to `/tmp/busybox` (RAM) for the backup and removes it afterwards; nothing is written to flash. It looks for that BusyBox in `bin/` of the release bundle or in `remote/bin/` after `./build/build_busybox.sh arm`.
 

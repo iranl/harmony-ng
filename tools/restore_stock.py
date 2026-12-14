@@ -37,7 +37,6 @@ import time
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
-BACKUP_DIR = REPO_DIR / "backups"
 
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
@@ -68,6 +67,12 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
 import backup_hub  # noqa: E402
+import backup_location  # noqa: E402
+
+# Where the root tools and backup_hub.py write: backups/ of the checkout or release bundle, else the
+# folder tools/backup_location.py picks (main() applies --backup-dir)
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
+BACKUP_DIR = backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
 
 
 def get_ssh_opts(priv_key_path: pathlib.Path | None, host: str) -> list[str]:
@@ -90,7 +95,7 @@ def run_ssh_cmd(target: str, cmd: str, ssh_opts: list[str], timeout: int = 30) -
 
 def find_latest_stock_backup(specified_path: str | None = None) -> pathlib.Path:
     if specified_path:
-        p = pathlib.Path(specified_path)
+        p = backup_location.find(pathlib.Path(specified_path), BACKUP_DIR, REPO_DIR / "backups")
         if not p.is_file():
             raise FileNotFoundError(f"Specified backup file not found: {specified_path}")
         return p
@@ -498,6 +503,7 @@ def confirm_prompt(backup_file: pathlib.Path, pure_stock: bool) -> bool:
 
 
 def main() -> None:
+    global BACKUP_DIR
     parser = argparse.ArgumentParser(
         description="All-in-one tool to restore Harmony Hub to stock with full configuration restored"
     )
@@ -515,7 +521,12 @@ def main() -> None:
                              "default it is added only on a stock restore whose archive has no data/resources")
     parser.add_argument("--skip-usb-root", action="store_true", help="Skip USB HID root (use if Hub SSH is already online)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
+    BACKUP_DIR = backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
+    if args.stock_resources:
+        args.stock_resources = backup_location.find(args.stock_resources, BACKUP_DIR, REPO_DIR / "backups")
     # Before any USB or device work: a stop here leaves the device untouched
     ssh_hostkeys.require_known_hosts()
 
