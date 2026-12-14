@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.51 (2026-12-14). Status: proposal for review. It collects the
+Version 0.52 (2026-12-14). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `iranl/harmony-ng-plugins`) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (#489: reply datagrams on `HARMONY_HUB_SOCKET`, `"wait"` on `/api/ir-send`, the capability `plugin_reply`) |
@@ -222,7 +222,7 @@ removed.
 | 5.11 | Android app in Tauri, replacing the Capacitor app (same app id and signing key, so it updates in place): Hub discovery and connect screen, haptics, volume keys | P1 | M | open |
 | 5.12 | Android extras, each a small native plugin: Quick Settings tile, home-screen widget, notification and lock-screen remote, deep links | P2 | L | open |
 | 5.13 | Desktop app in Tauri (Windows, macOS, Linux): the same app, discovery, tray menu, media keys, and the Hub and remote tools of 5.17 with no external scripts | P1 | L | open |
-| 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524; the measure at each release and today's interface open) |
+| 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524; on today's interface the translation keys shipped once #560 open; the measure at each release, the chosen language only and the remote preview's wasm open) |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
 | 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
 | 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 open; the step engine #551 and the ssh module #550 open) |
@@ -348,3 +348,4 @@ state.
 | 0.49 | 2026-12-14 | Open pull requests recorded: 3.14 in progress, device inputs (#549); 5.6 a device's commands (#545) and the device tools (#546); 5.7 USB storage on the System page (#546); 5.17 the contracts of the app tools (#547); 5.6, 5.7 and 5.17 stay in progress |
 | 0.50 | 2026-12-14 | Open pull requests recorded: 5.17 the step engine (#551) and the ssh module (#550); 5.17 stays in progress. 6.15: #542 closed without merge (the current flash size estimate of kernel module packages is right), #543 still open; 6.15 stays in progress |
 | 0.51 | 2026-12-14 | #546 merged: 5.6 records the device tools (IR lab, Send all, capture monitor), 5.7 USB storage on the System page; both stay in progress. Open pull requests recorded: 3.13 in progress, power one device (#556); 4.4 the `ha` transport (#553), stays in progress |
+| 0.52 | 2026-12-14 | Open pull requests recorded: 1.1 plugin updates staged with little free space (#561) and versioned corrections of plugin device settings (#563), 1.1 stays done; 5.14 the translation keys of today's interface shipped once (#560), 5.14 stays in progress |
