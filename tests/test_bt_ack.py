@@ -8,7 +8,7 @@ link_sync on its own command socket (HARMONY_TEST_BTSTACK_SOCK).
   - an older hub_btstack (no HELLO): the key line has no req=, "wait": true answers at once with
     bt.result "untracked", bt_link follows the status file as before
   - hub_daemon asks a running hub_btstack for its links at start (link_sync)
-  - after a HELLO: "TARGET <addr> req=<id>"; "wait": true answers 200 acked (with the host),
+  - after a HELLO: "TARGET <addr> req=<id>"; "wait": true (or a millisecond count) answers 200 acked (with the host),
     503 on a NACK (ok false, the reason, an error text), 202 pending when no reply comes within
     the limit; without "wait" the answer is 200 at once, also with no reply
   - a NACK of a press or tap is logged with the key, the device and the reason; of a release not
@@ -370,6 +370,15 @@ def main():
               "no reply within the limit: 202 pending", "%s %s %.2f" % (st, r, dt))
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home"})
         check(st == 200 and "bt" not in r and dt < 0.5, "without wait: 200 at once, no reply needed", "%s %s %.2f" % (st, r, dt))
+        # "wait" as a millisecond count (the form plugin replies take too): that long, at most the limit
+        st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": 400})
+        check(st == 202 and r.get("bt", {}).get("result") == "pending" and 0.35 < dt < 1.0,
+              "wait: 400 waits 0.4 s: 202 pending", "%s %s %.2f" % (st, r, dt))
+        fake.answer = lambda req, target, line: "ACK %s %s" % (req, target)
+        st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "wait": 400})
+        check(st == 200 and r.get("bt", {}).get("result") == "acked" and dt < 0.4,
+              "wait: 400 with a reply: 200 acked at once", "%s %s %.2f" % (st, r, dt))
+        fake.answer = None
 
         print("[-] NACKs in the log (one line per 1.5 s here, 5 s on the Hub)")
         time.sleep(0.2)  # the 503 check's line is 1.5 s old by now (the 202 check waited 1.5 s)
