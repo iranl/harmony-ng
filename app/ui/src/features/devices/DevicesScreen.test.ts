@@ -5,12 +5,18 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { phosphorPaths } from '../../lib/icons/phosphor';
 import { HubError } from '../../lib/services/http';
+import type { UserRole } from '../../lib/services/types';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 import DevicesScreen from './DevicesScreen.svelte';
 
-function renderScreen(tab = devicesTab()) {
-  render(DevicesScreen, { inventory: tab.inventory, hub: tab.hub, sender: tab.sender });
+function renderScreen(tab = devicesTab(), role: UserRole = 'admin') {
+  render(DevicesScreen, {
+    inventory: tab.inventory,
+    hub: tab.hub,
+    sender: tab.sender,
+    session: { role },
+  });
   return tab;
 }
 
@@ -144,5 +150,32 @@ describe('DevicesScreen', () => {
     expect(
       within(screen.getByRole('list', { name: 'Commands' })).getAllByRole('button'),
     ).toHaveLength(2);
+  });
+
+  it('ends with the device tools, the capture monitor for administrators only', async () => {
+    renderScreen();
+    const tools = await screen.findByRole('list', { name: 'Tools' });
+    expect(within(tools).getByRole('link', { name: /IR lab/ })).toHaveAttribute(
+      'href',
+      '#/devices/tools/ir-lab',
+    );
+    expect(within(tools).getByRole('link', { name: /Capture monitor/ })).toHaveAttribute(
+      'href',
+      '#/devices/tools/capture',
+    );
+
+    await userEvent.type(screen.getByRole('searchbox'), 'TV');
+    expect(screen.queryByRole('list', { name: 'Tools' })).toBeNull();
+  });
+
+  it('gives the user role the IR lab but not the capture monitor', async () => {
+    renderScreen(devicesTab(), 'user');
+
+    const tools = await screen.findByRole('list', { name: 'Tools' });
+    expect(
+      within(tools)
+        .getAllByRole('link')
+        .map((link) => link.textContent?.trim()),
+    ).toEqual([expect.stringMatching(/^IR lab/)]);
   });
 });

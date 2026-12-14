@@ -22,6 +22,7 @@ function renderDevice(
     hub: tab.hub,
     session: { role },
     sender: tab.sender,
+    http: tab.http,
   });
   return { ...tab, rerender };
 }
@@ -263,6 +264,26 @@ describe('DeviceScreen', () => {
     expect(within(await commandList()).getByRole('button', { name: /PowerOn/ })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Power' }));
     expect(screen.getByRole('menuitem', { name: 'Turn on' })).toBeDisabled();
+  });
+
+  it('sends every command of the device from Send all, and stops when the sheet closes', async () => {
+    const { http } = renderDevice('#/devices/2001/commands');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Send all' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        deviceId: '2001',
+        command: 'PowerOn',
+        live: true,
+      }),
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(http.post).toHaveBeenCalledTimes(1);
   });
 
   describe('command editors', () => {
