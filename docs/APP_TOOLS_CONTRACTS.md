@@ -559,6 +559,7 @@ Steps that only read or only ask (`usb_find`, `hub_usb_status`, `stock_fw_check`
 - Preconditions: skin known.
 - Run: compare with `newest_known`; only when they differ, ask the service with a short limit.
 - Verify: an answer, or "unknown" with the reason (service unreachable is the normal case since December 2026).
+- When the Hub is not on the newest known version and no bundle can be had (the service does not answer and the user points to no `.hfw2` file), the step warns that the stock firmware could not be updated and the flow goes on; a local `.hfw2` file is never required (decided 2026-12-14, 7.7 item 5).
 
 **M2.3 `stock_fw_flash`** (only when the user chose it; **no checkpoint** once the first image write starts)
 - Preconditions: a bundle (downloaded, cached or a local file) whose intended skins list the device's skin; the device on USB power from this computer; a `confirm` that names the risk (6.3 item 1).
@@ -923,7 +924,7 @@ Each fake takes a scenario (a list of events at steps or byte counts), so that e
 2. **The network way in for a standard Hub**: the docs present `root_hub_lan.py` for the Pro 2400 (factory reset first); the report says a standard Hub was installed over Wi-Fi. Is that path supported and tested on the standard Hub, and with which conditions (Hub already on Wi-Fi from its Logitech days, factory reset or not)? The app's wording in 7.5.5 depends on it.
 3. **Unit id before SSH**: does `/sys/sysinfo` on a stock Hub or remote carry the unit id, or must the first-access step return it? Until known, the journal starts under a provisional key (6.3 item 4) and is merged when the unit id is read over SSH.
 4. **What "the screen UI answers" means for M5.6's check** (a `remote_ui` PID, a socket, a framebuffer change).
-5. **Stock firmware step**: iranl answered "always update" in #360, but Logitech's service no longer answers: is a local `.hfw2` file a required input for a Hub that is not on the newest version, or does the app go on with a warning?
+5. **Stock firmware step**: decided 2026-12-14: no local `.hfw2` file is required. When the newest firmware cannot be had (Logitech's service no longer answers), the app warns and goes on (M2.2); updating the stock firmware first stays optional.
 6. **Personal data in reports**: network names, unit ids, MAC addresses: hashed, dropped, or kept with consent? Design goal 5 names passwords, keys and tokens only (6.2 item 7).
 7. **Exit codes** (7.4): the new codes 12 to 17; the wider meanings of 6 and 8; the `kind` strings of 6 to 8, which are new too (`error.rs` names them in prose only); and whether 2.4 offers Continue and Roll back for a run that ended `cancelled` after steps that wrote. To agree before M1 lands, since 6 to 8 are used from M1.
 8. **The exceptions of 6.3**: a `flash` step with a manual way back, a backup from an earlier run, a run that touches two devices, a provisional journal key.
