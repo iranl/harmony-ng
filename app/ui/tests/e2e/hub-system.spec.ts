@@ -179,7 +179,8 @@ test.describe('Software update', () => {
     await page.getByRole('button', { name: 'Hide until the next version' }).click();
     await expect(page.getByText('Version 4.1.0 is available.')).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Remote' })).toBeVisible();
+    // The app is back: the Remote tab's title names the state, whatever it is.
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByText('Version 4.1.0 is available.')).toHaveCount(0);
 
     hub.update = { ...hub.update, remote_version: '4.2.0' };

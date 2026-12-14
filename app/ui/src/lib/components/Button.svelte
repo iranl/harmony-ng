@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { HTMLButtonAttributes } from 'svelte/elements';
+  import type { HTMLAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
   export type ButtonVariant = 'filled' | 'tonal' | 'outlined' | 'text' | 'power' | 'inverse';
   export type ButtonSize = 'small' | 'medium' | 'large';
@@ -16,6 +16,8 @@
     /** The underlying button, for callers that need its DOM node. */
     element?: HTMLButtonElement;
     onclick?: (event: MouseEvent) => void;
+    /** Draws the button as a link to this address, for an action that opens another screen. */
+    href?: string;
   }
 
   let {
@@ -28,8 +30,13 @@
     class: className = '',
     element = $bindable(),
     onclick,
+    href,
     ...rest
   }: Props = $props();
+
+  // A link takes the attributes every element has (aria-*, data-*, id, title); the button-only
+  // ones (form, name, value) mean nothing on it.
+  const linkAttributes = $derived(rest as HTMLAttributes<HTMLElement>);
 
   function handleClick(event: MouseEvent): void {
     if (disabled || loading) {
@@ -41,23 +48,37 @@
   }
 </script>
 
-<button
-  {...rest}
-  bind:this={element}
-  {type}
-  class="button {className}"
-  data-variant={variant}
-  data-size={size}
-  {disabled}
-  aria-disabled={loading ? 'true' : undefined}
-  aria-busy={loading || undefined}
-  onclick={handleClick}
->
-  {#if loading}
-    <span class="spinner" aria-hidden="true"></span>
-  {/if}
-  <span class="label">{@render children()}</span>
-</button>
+{#if href}
+  <!-- A link opens its screen: it has no disabled or loading state. -->
+  <a
+    {...linkAttributes}
+    {href}
+    class="button {className}"
+    data-variant={variant}
+    data-size={size}
+    {onclick}
+  >
+    <span class="label">{@render children()}</span>
+  </a>
+{:else}
+  <button
+    {...rest}
+    bind:this={element}
+    {type}
+    class="button {className}"
+    data-variant={variant}
+    data-size={size}
+    {disabled}
+    aria-disabled={loading ? 'true' : undefined}
+    aria-busy={loading || undefined}
+    onclick={handleClick}
+  >
+    {#if loading}
+      <span class="spinner" aria-hidden="true"></span>
+    {/if}
+    <span class="label">{@render children()}</span>
+  </button>
+{/if}
 
 <style>
   .button {
