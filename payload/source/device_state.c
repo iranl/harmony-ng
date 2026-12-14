@@ -265,6 +265,24 @@ static void note_fallback(const char *id, const char *why, char seen[][DS_ID_LEN
 /* Rebuilds the table from the device list (13.1). An entry whose source, Bluetooth address or
  * probe target is the same keeps its state; any other change of them starts it again as
  * unknown; a device that left the list is queued for its removed form. */
+/* A reported input after the device's list changed (13.4): looked up again in a device that has a
+ * list, given out as the list now spells it; a name the list no longer has becomes null. A device
+ * without a list keeps what was reported. Marks the entry for the next event when it changes. */
+static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now) {
+    if (!(e->rep.set & DS_F_INPUT) || !device_inputs_present(dev)) return;
+    const char *name = device_inputs_find(dev, e->rep.input);
+    if (name && strcmp(name, e->rep.input) == 0) return;
+    if (name) {
+        snprintf(e->rep.input, sizeof(e->rep.input), "%s", name);
+    } else {
+        e->rep.set &= ~(unsigned)DS_F_INPUT;
+        e->rep.input[0] = '\0';
+    }
+    e->since_ms = now;
+    e->since_wall = 0;
+    e->dirty = 1;
+}
+
 static void ds_reload_locked(const cJSON *root, long long now) {
     ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
     if (!next) return; /* out of memory: keep the old table, the next change tries again */
@@ -336,6 +354,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (same) {
             *e = *old;  /* its state, its probe address and counters, its event timing */
             e->probe = target;
+            ds_input_follow_list(e, dev, now);
             continue;
         }
         /* new, or its source or target changed: its state is dropped (13.1) */

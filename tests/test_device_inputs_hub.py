@@ -370,6 +370,25 @@ def test_report_input():
         check(st == 200 and rej.get("6") == "state source is assumed",
               "a device the reporter does not own gives its state source reason, not the input one",
               "%s %s" % (st, r))
+        time.sleep(0.1)
+        st, r = send([state("3", "HDMI 1")])
+
+        def wait_input(want):
+            deadline = time.time() + 5
+            while time.time() < deadline and entry("3").get("input") != want:
+                time.sleep(0.05)
+            return entry("3")
+
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [
+            {"name": "Hdmi 1", "command": "InputHdmi1"}, {"name": "TV", "command": "InputTv"}]})
+        e3 = wait_input("Hdmi 1")
+        check(st == 200 and e3.get("power") == "on" and e3.get("input") == "Hdmi 1",
+              "a list that spells the stored input otherwise: given out as the list now spells it", str(e3))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [
+            {"name": "HDMI One", "command": "InputHdmi1"}, {"name": "TV", "command": "InputTv"}]})
+        e3 = wait_input(None)
+        check(st == 200 and e3.get("power") == "on" and e3.get("input") is None,
+              "a list without the stored input: input null, the rest of the state kept", str(e3))
 
 
 def test_plugin_report_input():
