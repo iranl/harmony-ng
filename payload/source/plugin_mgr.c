@@ -8,6 +8,7 @@
 #include "sha256.h"
 #include "harmony_version.h"
 #include "ota_source.h"
+#include "ota_verify.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -760,6 +761,16 @@ static int do_start(const char *plugin_id) {
     char plug_dir[256];
     snprintf(plug_dir, sizeof(plug_dir), "%s/%s", HARMONY_PLUGINS_DIR, plugin_id);
     if (access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
+    if (plugin_mgr_id_reserved(plugin_id)) {
+        /* installed by an older firmware: not started, logged once (13.4) */
+        static int logged;
+        if (!logged) {
+            logged = 1;
+            printf("[!] Plugin '%s' is not started: the id is reserved for the Hub; uninstall it\n",
+                   plugin_id);
+        }
+        return -1;
+    }
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
     sweep_leftovers(plugin_id, 0);
@@ -801,15 +812,16 @@ static int do_start(const char *plugin_id) {
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
     if (access(exe, X_OK) != 0) return -1;
 
-    char e_id[96], e_sock[160], e_data[288];
+    char e_id[96], e_sock[160], e_hub_sock[160], e_data[288];
     snprintf(e_id, sizeof(e_id), "HARMONY_PLUGIN_ID=%s", plugin_id);
     snprintf(e_sock, sizeof(e_sock), "HARMONY_SOCKET=%s", sock_path);
+    snprintf(e_hub_sock, sizeof(e_hub_sock), "HARMONY_HUB_SOCKET=%s/hub.sock", HARMONY_PLUGINS_RUN_DIR);
     snprintf(e_data, sizeof(e_data), "HARMONY_PLUGIN_DATA=%s", data_dir);
     snapshot_env();
     if (!s_env_path || !s_env_ldpath) return -1;
     size_t n_env = 0;
     while (s_base_env && s_base_env[n_env]) n_env++;
-    char **envp = calloc(n_env + 6, sizeof(char *));
+    char **envp = calloc(n_env + 7, sizeof(char *));
     if (!envp) return -1;
     size_t k = 0;
     for (size_t i = 0; i < n_env; i++) envp[k++] = s_base_env[i];
@@ -817,6 +829,7 @@ static int do_start(const char *plugin_id) {
     envp[k++] = s_env_ldpath;
     envp[k++] = e_id;
     envp[k++] = e_sock;
+    envp[k++] = e_hub_sock;
     envp[k++] = e_data;
     envp[k] = NULL;
     char *argv[] = { exe, sock_path, NULL };
@@ -1350,6 +1363,7 @@ void plugin_mgr_watchdog_tick(void) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
         if (!is_plugin_enabled(de->d_name) || is_stopped_by_request(de->d_name)) continue;
+        if (plugin_mgr_id_reserved(de->d_name)) continue; /* never started (do_start): no restart line */
         char pdir[256], pf[32];
         snprintf(pdir, sizeof(pdir), "%s/%s", HARMONY_PLUGINS_DIR, de->d_name);
         plugin_dir_platform(pdir, pf, sizeof(pf));
@@ -1514,6 +1528,10 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(m, "id");
     if (!cJSON_IsObject(m) || !cJSON_IsString(j_id) || !is_safe_plugin_id(j_id->valuestring)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing valid alphanumeric plugin id");
+        return -1;
+    }
+    if (plugin_mgr_id_reserved(j_id->valuestring)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for the Hub", j_id->valuestring);
         return -1;
     }
     const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(m, "version");
@@ -2209,6 +2227,42 @@ static cJSON *read_catalog_cache(const char *cache_path) {
     return c_root;
 }
 
+int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const char *sig_bytes, size_t sig_len) {
+    if (!repo_bytes || repo_len == 0 || !sig_bytes || sig_len == 0) return 0;
+    unsigned char sig[OTA_SIG_BYTES];
+    if (sig_len == OTA_SIG_BYTES) {
+        memcpy(sig, sig_bytes, OTA_SIG_BYTES);
+    } else {
+        /* sig_bytes is NUL-terminated when read via read_file_text_alloc, or caller passes text */
+        char sig_buf[256];
+        size_t copy_len = sig_len < sizeof(sig_buf) - 1 ? sig_len : sizeof(sig_buf) - 1;
+        memcpy(sig_buf, sig_bytes, copy_len);
+        sig_buf[copy_len] = '\0';
+        if (!ota_parse_sig_hex(sig_buf, sig)) return 0;
+    }
+    return ota_verify_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
+}
+
+static int is_official_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
+}
+
+/* Adds the official entries of a cached catalog whose signature was valid to out (NULL: only
+ * counts them). Returns how many there are. */
+static int verified_official_entries(const cJSON *cache, cJSON *out) {
+    int n = 0;
+    const cJSON *e = NULL;
+    if (!cJSON_IsArray(cache)) return 0;
+    cJSON_ArrayForEach(e, cache) {
+        const cJSON *repo = cJSON_GetObjectItemCaseSensitive(e, "repository");
+        if (!cJSON_IsString(repo) || !is_official_repo_url(repo->valuestring) ||
+            !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "verified"))) continue;
+        n++;
+        if (out) cJSON_AddItemToArray(out, cJSON_Duplicate(e, 1));
+    }
+    return n;
+}
+
 cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     const char *cache_path = HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json";
     struct stat st;
@@ -2217,6 +2271,7 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         if (c_root) return c_root;
     }
 
+    cJSON *stale_cache = read_catalog_cache(cache_path);
     cJSON *repos = plugin_mgr_get_repositories();
     cJSON *catalog = cJSON_CreateArray();
     int n_repos = cJSON_GetArraySize(repos);
@@ -2227,16 +2282,45 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
         char tmp_repo[128];
         tmp_name(tmp_repo, sizeof(tmp_repo), HARMONY_PLUGINS_RUN_DIR "/repo_tmp", ".json");
 
+        int official = is_official_repo_url(repo_url->valuestring);
+        int listed = 0; /* its plugin list was read and accepted */
+
         if (fetch_url(repo_url->valuestring, tmp_repo, FETCH_SMALL_MAX_BYTES, FETCH_SMALL_MAX_MS) == 0 &&
             access(tmp_repo, R_OK) == 0) {
             size_t rlen = 0;
             char *rtxt = read_file_text_alloc(tmp_repo, FETCH_SMALL_MAX_BYTES, &rlen);
             if (rtxt) {
-                cJSON *rjson = cJSON_Parse(rtxt);
+                int verified = 0;
+                int sig_ok = !official;
+                if (official) {
+                    char sig_url[600], tmp_sig[128];
+                    snprintf(sig_url, sizeof(sig_url), "%s.sig", repo_url->valuestring);
+                    tmp_name(tmp_sig, sizeof(tmp_sig), HARMONY_PLUGINS_RUN_DIR "/repo_sig", ".sig");
+                    if (fetch_url(sig_url, tmp_sig, 512, FETCH_SMALL_MAX_MS) == 0 &&
+                        access(tmp_sig, R_OK) == 0) {
+                        size_t slen = 0;
+                        char *stxt = read_file_text_alloc(tmp_sig, 512, &slen);
+                        if (stxt) {
+                            if (plugin_mgr_verify_repo_sig(rtxt, rlen, stxt, slen)) {
+                                sig_ok = 1;
+                                verified = 1;
+                            }
+                            free(stxt);
+                        }
+                        if (!sig_ok) {
+                            printf("[!] Official plugin repository signature verification failed; catalog rejected\n");
+                        }
+                    } else {
+                        printf("[!] Official plugin repository signature could not be downloaded; catalog rejected\n");
+                    }
+                    unlink(tmp_sig);
+                }
+                cJSON *rjson = sig_ok ? cJSON_Parse(rtxt) : NULL;
                 free(rtxt);
                 if (rjson) {
                     cJSON *plugs = cJSON_GetObjectItemCaseSensitive(rjson, "plugins");
                     if (plugs && cJSON_IsArray(plugs)) {
+                        listed = 1;
                         cJSON *p = NULL;
                         cJSON_ArrayForEach(p, plugs) {
                             /* a null or malformed entry broke the whole list in the UIs */
@@ -2245,6 +2329,8 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
                             /* the repository it was read from, never one the entry names */
                             cJSON_DeleteItemFromObjectCaseSensitive(e, "repository");
                             cJSON_AddStringToObject(e, "repository", repo_url->valuestring);
+                            cJSON_DeleteItemFromObjectCaseSensitive(e, "verified");
+                            cJSON_AddBoolToObject(e, "verified", verified);
                             apply_next_release(e);
                             cJSON_AddItemToArray(catalog, e);
                         }
@@ -2254,6 +2340,10 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
             }
         }
         unlink(tmp_repo);
+
+        /* The official list could not be read or was refused (the CDN can serve a new catalog with
+         * the old signature for a while): its last verified entries stay */
+        if (official && !listed) verified_official_entries(stale_cache, catalog);
     }
     cJSON_Delete(repos);
 
@@ -2261,16 +2351,17 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
      * no repository at all the catalog is empty. */
     if (cJSON_GetArraySize(catalog) == 0) {
         if (n_repos == 0) {
+            if (stale_cache) cJSON_Delete(stale_cache);
             unlink(cache_path);
             return catalog;
         }
-        cJSON *stale = read_catalog_cache(cache_path);
-        if (stale) {
+        if (stale_cache) {
             cJSON_Delete(catalog);
-            return stale;
+            return stale_cache;
         }
         return catalog;
     }
+    if (stale_cache) cJSON_Delete(stale_cache);
 
     char *cat_str = cJSON_PrintUnformatted(catalog);
     if (cat_str) {

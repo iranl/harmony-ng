@@ -1,0 +1,8 @@
+# Harmony-NG: read and write access to the Logitech Harmony Hub (046d:c129), the touchscreen remotes
+# (046d:c12b) and 046d:c132 for the user logged in at the desktop. The kernel binds no driver to
+# them, so the tools open the USB device node /dev/bus/usb/<bus>/<device> (tools/harmony_hid.py).
+#
+# Install: sudo cp 60-harmony.rules /etc/udev/rules.d/ (a distribution package: /usr/lib/udev/rules.d/),
+# then sudo udevadm control --reload and connect the device again.
+# Without a desktop login, see docs/FIRST_INSTALL_HUB.md (Prerequisites, Linux) for the plugdev rule.
+SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", TAG+="uaccess"

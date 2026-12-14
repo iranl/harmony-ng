@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include "mono_cond.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -141,8 +142,49 @@ static void *rf_pairing_worker(void *arg) {
     return NULL;
 }
 
-void rf_start_pairing(void) {
+int rf_open_device(const char *path, int tries) {
+    for (int i = 0; i < tries; i++) {
+        if (i) usleep(100000);
+        int fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd >= 0) {
+            g_rf_open_errno = 0;
+            if (i) printf("[+] %s opened after %d tries\n", path, i + 1);
+            return fd;
+        }
+        g_rf_open_errno = errno;
+    }
+    printf("[-] Failed to open %s in %d tries: %s (errno %d)\n", path, tries, strerror(g_rf_open_errno), g_rf_open_errno);
+    return -1;
+}
+
+static uint64_t s_info_query_ms; /* the last rf_query_device_info() */
+
+void rf_retry_device_info(uint64_t now_ms) {
+    if (g_rf_fd < 0 || now_ms - s_info_query_ms < 2000) return;
+    if (g_remote_own_addr[0] || g_remote_own_addr[1] || g_remote_own_addr[2] || g_remote_own_addr[3]) return;
+    rf_query_device_info();
+}
+
+void rf_query_device_info(void) {
     if (g_rf_fd < 0) return;
+    s_info_query_ms = get_monotonic_ms();
+    uint8_t q_own[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_own, sizeof(q_own)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+    usleep(10000);
+    uint8_t q_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
+    pthread_mutex_lock(&g_rf_write_mutex);
+    if (write(g_rf_fd, q_hub, sizeof(q_hub)) < 0) {}
+    pthread_mutex_unlock(&g_rf_write_mutex);
+}
+
+void rf_start_pairing(void) {
+    if (g_rf_fd < 0) {
+        printf("[-] Cannot start pairing: RF device is not open\n");
+        show_notice("RF device unavailable", 2500);
+        return;
+    }
     g_pairing_state = 1;
     g_rf_link_connected = false;
 
@@ -249,6 +291,22 @@ void rf_unpair(void) {
     rf_perform_unpair_cleanup(true);
 }
 
+static pthread_mutex_t s_key_ack_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_key_ack_cv;
+static int s_key_ack_init = 0;
+static bool s_key_ack_waiting = false;
+static uint8_t s_key_ack_seq = 0;
+static bool s_key_ack_got = false;
+
+void remote_rf_note_key_ack(uint8_t seq) {
+    pthread_mutex_lock(&s_key_ack_lock);
+    if (s_key_ack_waiting && seq == s_key_ack_seq) {
+        s_key_ack_got = true;
+        pthread_cond_signal(&s_key_ack_cv);
+    }
+    pthread_mutex_unlock(&s_key_ack_lock);
+}
+
 void rf_send_button_event(uint16_t key_code, int value) {
     if (key_code == 0 || g_rf_fd < 0) return;
     if (value < 0 || value > 2) return;
@@ -275,13 +333,37 @@ void rf_send_button_event(uint16_t key_code, int value) {
      * main loop sends presses and releases, the repeat thread sends holds, and two frames
      * written out of order would be counted as lost. */
     static pthread_mutex_t s_key_lock = PTHREAD_MUTEX_INITIALIZER;
+
     static uint8_t s_key_counter = 0;
+    bool want_ack = g_key_ack_enabled && g_rf_link_connected && (value == 1 || value == 0);
     pthread_mutex_lock(&s_key_lock);
     s_key_counter = rf_key_counter_next(s_key_counter);
     uint8_t counter = s_key_counter;
     payload[RF_KEY_COUNTER_OFF] = counter;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, ++g_tx_seq, 0, payload, sizeof(payload));
+    uint8_t seq = ++g_tx_seq;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_BUTTON_PRESS, seq, want_ack ? RF_FLAG_ACK_REQ : 0, payload, sizeof(payload));
+    if (want_ack) {
+        pthread_mutex_lock(&s_key_ack_lock);
+        if (!s_key_ack_init) { mono_cond_init(&s_key_ack_cv); s_key_ack_init = 1; }
+        s_key_ack_seq = seq;
+        s_key_ack_got = false;
+        s_key_ack_waiting = true;
+        pthread_mutex_unlock(&s_key_ack_lock);
+    }
     rf_send_frame(&f);
+    if (want_ack) {
+        pthread_mutex_lock(&s_key_ack_lock);
+        struct timespec dl = mono_deadline(45);
+        while (!s_key_ack_got) {
+            if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
+        }
+        bool got = s_key_ack_got;
+        s_key_ack_waiting = false;
+        pthread_mutex_unlock(&s_key_ack_lock);
+        if (!got) {
+            rf_send_frame(&f); /* 1 retry with same seq and RF_KEY_COUNTER_OFF */
+        }
+    }
     pthread_mutex_unlock(&s_key_lock);
 
     printf("[*] RF TX BUTTON_PRESS: 0x%04X %s %s dev=%s #%u\n", key_code,
@@ -348,6 +430,11 @@ static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *
     rf_send_frame(&f);
     printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
            (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);
+}
+
+void rf_send_screen_button_action(const char *act_id, uint8_t btn_idx, const char *label, bool is_fav, uint8_t action_flag) {
+    uint8_t flags = (uint8_t)((is_fav ? RF_CMD_FLAG_FAVORITE : 0) | action_flag);
+    send_act_btn_press(act_id, btn_idx, label, flags);
 }
 
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
@@ -500,10 +587,11 @@ void send_remote_config_backup_rf(void) {
     payload[17] = (uint8_t)(g_cap_buttons_enabled ? 1 : 0);
     payload[18] = 0;
     payload[19] = (uint8_t)(g_language & 0xFF);
-    payload[20] = rf_theme_id(g_theme.name); /* 0 for a theme the Hub has no id for */
+    payload[20] = rf_theme_id(g_theme_auto ? g_theme_manual : g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
     payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
-    payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));
+    payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
+                            (g_key_ack_enabled ? RF_SET_KEY_ACK_ENABLED : 0));
     rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
     rf_send_frame(&f);
     printf("[*] Sent remote config backup over RF to Hub (slot %d): bright=%d touch=%d cap=%d gyro=%d timeout=%d lang=%d\n",
@@ -534,6 +622,36 @@ bool rf_kernel_has_time64(const char *release) {
     return release && atoi(release) >= 5;
 }
 
+/* The directory of the shared C library of the Linux 6.18 root file system (tests move it) */
+const char *g_rf_libc_dir = "/lib";
+
+/* The shared C library of the root file system (build/build_rootfs6_remote.sh) as RF_LIBC_ID:
+ * the loader under both names uClibc-ng 1.0.59 programs use (ld-uClibc.so.0, and
+ * ld-uClibc.so.1 as a library), and libc.so.0, whose link names the version
+ * (libuClibc-1.0.59.so). RF_LIBC_NONE when one is missing or the version is not a uClibc-ng 1.0
+ * one: the stock system's /lib (uClibc 0.9.30.1), a library copied without its link. */
+uint8_t rf_rootfs_libc_id(void) {
+    static const char *const loaders[] = { "ld-uClibc.so.0", "ld-uClibc.so.1" };
+    char p[256];
+    for (size_t i = 0; i < sizeof(loaders) / sizeof(loaders[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", g_rf_libc_dir, loaders[i]);
+        if (access(p, R_OK) != 0) return RF_LIBC_NONE;
+    }
+    snprintf(p, sizeof(p), "%s/libc.so.0", g_rf_libc_dir);
+    if (access(p, R_OK) != 0) return RF_LIBC_NONE;
+    char target[128];
+    ssize_t n = readlink(p, target, sizeof(target) - 1);
+    if (n <= 0) return RF_LIBC_NONE;
+    target[n] = '\0';
+    const char *base = strrchr(target, '/');
+    base = base ? base + 1 : target;
+    unsigned int maj, min, sub;
+    char tail[8];
+    if (sscanf(base, "libuClibc-%u.%u.%u%7s", &maj, &min, &sub, tail) != 4 || strcmp(tail, ".so") != 0)
+        return RF_LIBC_NONE;
+    return (uint8_t)RF_LIBC_ID(maj, min, sub);
+}
+
 void send_version_report_rf(void) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -546,16 +664,25 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS) >> 8); /* the second byte of the capabilities */
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS |
+                            RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK | RF_CAP_BUTTON_LABELS) >> 8); /* the second byte of the capabilities */
     /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
      * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock
      * never claims it. */
     struct utsname un;
-    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
+    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) {
+        payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
+        /* payload[6]: the root file system's shared C library (RF_LIBC_ID), so the Hub may send
+         * the remote image that links it (smaller over RF) when it is the one that image was
+         * built with. Only with the Linux 6.18 kernel: the stock system's /lib has another C
+         * library. */
+        payload[6] = rf_rootfs_libc_id();
+    }
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
+           payload[6]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

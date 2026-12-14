@@ -33,7 +33,9 @@
 #endif
 /* Shared libraries for plugins (libbearssl.so.0), passed as LD_LIBRARY_PATH (no rpath on uClibc 0.9.30) */
 #define HARMONY_PLUGIN_LIB_DIR      HARMONY_PLUGIN_ROOT "/lib"
+#ifndef HARMONY_DEFAULT_REPO_URL
 #define HARMONY_DEFAULT_REPO_URL    "https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json"
+#endif
 
 /* Error codes besides -1: another install is running (HTTP 409), no such plugin (404) */
 #define PLUGIN_ERR_BUSY      (-3)
@@ -126,6 +128,10 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 
+/* Verify an official repository.json payload against its Ed25519 signature text (128 hex chars
+   or 64 raw bytes). Returns 1 when valid, 0 when invalid. */
+int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const char *sig_bytes, size_t sig_len);
+
 #ifdef __cplusplus
 }
 #endif
@@ -140,6 +146,13 @@ static inline int plugin_mgr_is_safe_id(const char *id) {
         }
     }
     return 1;
+}
+
+/* 1 for the plugin id "ha" (Home Assistant device state reporter, docs/API.md 13.4) or "hub"
+ * (the Hub's own datagram socket <run_dir>/hub.sock), so no plugin may have it. It cannot be
+ * installed, and one installed by an older firmware is not started. */
+static inline int plugin_mgr_id_reserved(const char *id) {
+    return id && (strcmp(id, "ha") == 0 || strcmp(id, "hub") == 0);
 }
 
 /* The plugin a device belongs to: its "plugin" field, or a type "plugin:<id>". Nothing else

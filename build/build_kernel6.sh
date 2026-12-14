@@ -10,9 +10,16 @@
 #                                 boot from U-Boot (loady/loadb to 0x81000000, bootm 0x81000000).
 #   harmony-hub-recovery.uImage   same kernel with Dropbear SSH + USB NCM gadget in RAM, for
 #                                 serial recovery (requires BUSYBOX; uses RECOVERY_DROPBEAR).
-#   modules.tar.gz, config, System.map
-#   kernel6-modules.tgz           the modules the Hub gets (build/kernel6/modules.list + needs),
-#                                 for the root file system (build/build_rootfs6.sh)
+#   modules.tar.gz, config, System.map, Module.symvers
+#   kernel6-modules.tgz           the modules of the Hub's root file system (build/kernel6/modules.list
+#                                 + needs), with one modules.dep for them and the packages' modules
+#                                 (build/build_rootfs6.sh)
+#   kpkg/<name>-modules.tgz       the modules of each kernel module package (build/kernel6/packages.list
+#                                 + needs the root file system lacks), modules/<path> (build_rootfs6.sh
+#                                 makes the packages; docs/KERNEL_PACKAGES.md)
+#   kpkg/index                    "<package> <module path>" for every packaged module
+#   kbuild-id                     this kernel build (16 hex digits of the SHA-256 of its vmlinux.bin): a
+#                                 package fits only the kernel build it came from
 #
 #   KERNEL_TARBALL  kernel.org linux-$KVER.tar.xz (default ~/kbuild6/linux-$KVER.tar.xz)
 #   INITRAMFS_MODULES=1  put every module in the initramfs image too (about 1 MB more: each
@@ -24,6 +31,7 @@
 #                   tools/bin/dropbearmulti_mips)
 #   HOST_TOOLS      optional prefix with flex, bison, m4 and mkimage (usr/bin, usr/share/bison)
 #                   for a build host without them installed (apt-get download + dpkg -x)
+#   HOST_DEPMOD     depmod of the build host (default /sbin/depmod, from kmod)
 #
 # Host needs: mips-linux-gnu-gcc (gcc-mips-linux-gnu), flex, bison, bc, xz, mkimage (u-boot-tools).
 set -euo pipefail
@@ -103,6 +111,8 @@ echo "dtb-\$(CONFIG_ATH79) += $DTS.dtb" >> arch/mips/boot/dts/qca/Makefile
 
 echo "=== Configuring (ath79_defconfig + harmony_hub.config) ==="
 tr -d '\r' < "$SRC/harmony_hub.config" > harmony_hub.config
+# CONFIG_UNUSED_KSYMS_WHITELIST of the fragment, relative to the kernel source
+tr -d '\r' < "$SRC/ksyms_whitelist" > harmony_ksyms_whitelist
 "${MAKE[@]}" ath79_defconfig > /dev/null
 scripts/kconfig/merge_config.sh -m .config harmony_hub.config > merge.log
 "${MAKE[@]}" olddefconfig > /dev/null
@@ -117,11 +127,13 @@ while IFS= read -r line; do
 done < harmony_hub.config
 [ "$missing" = 0 ] || exit 1
 
-# vmlinux.bin + DTB, LZMA with the stock image's header (props 0x5d, 8 MB dictionary, known
-# size: the Atheros U-Boot 1.1.4 decoder reads the size from the header), then a uImage
+# vmlinux.bin + DTB, LZMA with the stock image's header layout (8 MB dictionary, known size: the
+# Atheros U-Boot 1.1.4 decoder reads the size from the header), then a uImage. lc=1,lp=2,pb=2
+# (props 0x6d; stock and xz's default 0x5d is lc=3,lp=0) fit MIPS code, 4-byte instructions:
+# about 19 KB smaller, the same decoder memory (lc + lp = 3), as OpenWrt's ath79 images.
 make_uimage() {  # $1 output, $2 name
     cat arch/mips/boot/vmlinux.bin "arch/mips/boot/dts/qca/$DTS.dtb" > kernel-dtb.bin
-    xz --format=lzma --lzma1=preset=9e,dict=8MiB -c kernel-dtb.bin > kernel-dtb.lzma
+    xz --format=lzma --lzma1=preset=9e,dict=8MiB,lc=1,lp=2,pb=2 -c kernel-dtb.bin > kernel-dtb.lzma
     python3 - kernel-dtb.bin kernel-dtb.lzma <<'EOF'
 import os, struct, sys
 size = os.path.getsize(sys.argv[1])
@@ -139,35 +151,95 @@ echo "=== Building kernel, modules, DTB ==="
 "${MAKE[@]}" vmlinux.bin modules dtbs > build.log 2>&1 || { grep -n -m 20 -i "error" build.log >&2; exit 1; }
 cp .config "$OUT_DIR/config"
 cp System.map "$OUT_DIR/System.map"
+cp Module.symvers "$OUT_DIR/Module.symvers"  # the exports, for build/check_fallback_modules.py
 rm -rf modroot
 rm -rf harmony_drivers && mkdir harmony_drivers
 for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile; do tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"; done
-"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
+"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || {
+    grep -n -m 20 -i "error\|warning" build-drivers.log >&2
+    ! grep -q 'undefined!' build-drivers.log ||
+        echo "A driver uses a kernel symbol not in build/kernel6/ksyms_whitelist: add it there" >&2
+    exit 1
+}
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
-/sbin/depmod -b "$WORK/modroot" "$(cat include/config/kernel.release)"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modroot" "$(cat include/config/kernel.release)"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
 
-# the Hub's subset (build/kernel6/modules.list and what those need), own modules.dep
+# The Hub's modules: build/kernel6/modules.list (root file system) and build/kernel6/packages.list
+# (kernel module packages), each with what it needs. One modules.dep and modules.alias for all of
+# them in the root file system: modprobe.sh finds a packaged module in its installed package
+# (docs/KERNEL_PACKAGES.md), rc.sh the USB Wi-Fi driver of an adapter by its alias. A module the
+# root file system's modules need stays there; so does one that two packages need.
 KREL_SET="$(cat include/config/kernel.release)"
-rm -rf modset && mkdir -p "modset/$KREL_SET"
-(cd "modroot/lib/modules/$KREL_SET" && \
-    tr -d '\r' < "$SRC/modules.list" | grep -v '^#' | grep . | while read -r m; do
-        [ -f "$m" ] || { echo "Error: $m not built" >&2; exit 1; }
-        echo "$m"
-        grep "^$m:" modules.dep | cut -d: -f2 | tr ' ' '\n' | grep . || true  # none for some
-    done | sort -u | while read -r m; do
-        mkdir -p "$WORK/modset/$KREL_SET/$(dirname "$m")" && cp "$m" "$WORK/modset/$KREL_SET/$m"
-    done)
+# the kernel build a package fits: no MODVERSIONS, and the exported symbols depend on the modules
+# built with it (TRIM_UNUSED_KSYMS): a package only loads into the kernel of its own build
+sha256sum arch/mips/boot/vmlinux.bin | cut -c1-16 > "$OUT_DIR/kbuild-id"
+rm -rf modset modset-root "$OUT_DIR/kpkg" && mkdir -p "modset/$KREL_SET" "$OUT_DIR/kpkg"
+python3 - "$SRC/modules.list" "$SRC/packages.list" "modroot/lib/modules/$KREL_SET/modules.dep" > modset.owners <<'EOF'
+import sys
+def entries(path):
+    with open(path, newline="") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                yield line.split()
+dep = {}
+with open(sys.argv[3]) as f:
+    for line in f:
+        mod, _, needs = line.partition(":")
+        dep[mod.strip()] = needs.split()
+def closure(mods):
+    out = set()
+    for m in mods:
+        if m not in dep:
+            sys.exit(f"Error: {m} not built")
+        out.add(m)
+        out.update(dep[m])   # modules.dep lists every need, also the needs' needs
+    return out
+base = closure(e[0] for e in entries(sys.argv[1]))
+pkgs = {}
+for e in entries(sys.argv[2]):
+    if len(e) != 2:
+        sys.exit(f"Error: packages.list: '{' '.join(e)}' is not '<package> <module>'")
+    pkgs.setdefault(e[0], []).append(e[1])
+owner = {m: "-" for m in base}
+for name in sorted(pkgs):
+    for m in sorted(closure(pkgs[name]) - base):
+        if owner.get(m, name) != name:
+            print(f"[!] {m}: needed by packages {owner[m]} and {name}, kept in the root file system", file=sys.stderr)
+            owner[m] = "-"
+        elif m not in owner:
+            owner[m] = name
+for m in sorted(owner):
+    print(owner[m], m)
+EOF
+while read -r owner m; do
+    mkdir -p "modset/$KREL_SET/$(dirname "$m")" && cp "modroot/lib/modules/$KREL_SET/$m" "modset/$KREL_SET/$m"
+done < modset.owners
 cp "modroot/lib/modules/$KREL_SET"/modules.builtin* "modset/$KREL_SET/"
-mkdir -p modset-root/lib/modules && rm -rf modset-root/lib/modules/* && cp -a "modset/$KREL_SET" modset-root/lib/modules/
-/sbin/depmod -b "$WORK/modset-root" "$KREL_SET"
+mkdir -p modset-root/lib/modules && cp -a "modset/$KREL_SET" modset-root/lib/modules/
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modset-root" "$KREL_SET"
+# the packaged modules out of the root file system's tree, into their packages
+awk '$1 != "-"' modset.owners > "$OUT_DIR/kpkg/index"
+for name in $(cut -d' ' -f1 "$OUT_DIR/kpkg/index" | sort -u); do
+    rm -rf "kpkg-$name" && mkdir -p "kpkg-$name/modules"
+    awk -v n="$name" '$1 == n { print $2 }' "$OUT_DIR/kpkg/index" | while read -r m; do
+        mkdir -p "kpkg-$name/modules/$(dirname "$m")"
+        mv "modset-root/lib/modules/$KREL_SET/$m" "kpkg-$name/modules/$m"
+    done
+    tar -czf "$OUT_DIR/kpkg/$name-modules.tgz" -C "kpkg-$name" modules
+    echo "kpkg/$name-modules.tgz: $(find "kpkg-$name" -name '*.ko' | wc -l) modules, $(du -sk "kpkg-$name" | cut -f1) KB"
+done
+find modset-root -type d -empty -delete
 tar -czf "$OUT_DIR/kernel6-modules.tgz" -C modset-root/lib/modules "$KREL_SET"
 echo "kernel6-modules.tgz: $(find modset-root -name '*.ko' | wc -l) modules, $(du -sk modset-root | cut -f1) KB"
 
-# $1 initramfs list, $2 output, $3 image name
+# $1 initramfs list, $2 output, $3 image name, $4 initramfs compression (default XZ; NONE for
+# the flash image, which make_uimage compresses as a whole: XZ inside LZMA is about 5 KB more)
 build_with_initramfs() {
-    ./scripts/config --set-str INITRAMFS_SOURCE "$1" -e INITRAMFS_COMPRESSION_XZ
+    ./scripts/config --set-str INITRAMFS_SOURCE "$1" -d INITRAMFS_COMPRESSION_XZ \
+        -d INITRAMFS_COMPRESSION_NONE -e "INITRAMFS_COMPRESSION_${4:-XZ}"
     "${MAKE[@]}" olddefconfig > /dev/null
     "${MAKE[@]}" vmlinux.bin > build-initramfs.log 2>&1 || { grep -n -m 20 -i "error" build-initramfs.log >&2; exit 1; }
     make_uimage "$2" "$3"
@@ -182,7 +254,7 @@ echo "=== Building the flash image ==="
     echo "nod /dev/console 600 0 0 c 5 1"
     echo "file /init $WORK/flash-init 755 0 0"
 } > flash.list
-build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony"
+build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony" NONE
 size=$(stat -c %s "$OUT_DIR/harmony-hub-flash.uImage")
 if [ "$size" -gt "$SLOT_SIZE" ]; then
     echo "Error: harmony-hub-flash.uImage is $size bytes, the slot holds $SLOT_SIZE" >&2

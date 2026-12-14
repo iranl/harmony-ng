@@ -93,6 +93,16 @@ def step_plugin_checks(check, cfg, tmp):
                      if "Plugin command simulated" in ln and "dev=59" in ln]
             if len(sends) >= 3:
                 break
+        # The third send is not the end of the activity: wait until the Hub is idle, or the next
+        # request finds it busy (409), and the next key of the same command within 90 ms is
+        # dropped by the duplicate filter.
+        end = time.time() + 10
+        while time.time() < end:
+            _, a = hub.http_get("/api/activity")
+            if isinstance(a, dict) and not a.get("busy") and not a.get("sending"):
+                break
+            time.sleep(0.1)
+        time.sleep(0.2)
         return st, sends
 
     want = ["plugin=kodi dev=59 (Two) cmd=System.Wake", "plugin=kodi dev=59 (Two) cmd=Player.Play",

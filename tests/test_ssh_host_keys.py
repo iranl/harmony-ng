@@ -72,8 +72,11 @@ NO_FAKE_SSH = ("the tools start ssh and scp by name, and Windows then starts onl
 
 
 def kh_option(path: pathlib.Path) -> str:
-    """The UserKnownHostsFile option the tools must pass for path: with forward slashes on Windows."""
+    """The UserKnownHostsFile option the tools must pass for path: with forward slashes on Windows,
+    in double quotes when it contains whitespace."""
     text = path.as_posix() if WINDOWS else str(path)
+    if any(c.isspace() for c in text):
+        text = f'"{text}"'
     return f"UserKnownHostsFile={text}"
 
 
@@ -135,6 +138,8 @@ class HelperTests(unittest.TestCase):
         self.assertIn("HostKeyAlias=harmonyhub.local", opts)
         self.assertIn("CheckHostIP=no", opts)
         self.assertTrue(self.kh.parent.is_dir(), "folder of the known_hosts file not created")
+        self.assertEqual(ssh_hostkeys.format_ssh_path(pathlib.Path("/tmp/plain/key")), "/tmp/plain/key")
+        self.assertEqual(ssh_hostkeys.format_ssh_path(pathlib.Path("/tmp/with space/key")), '"/tmp/with space/key"')
 
     @unittest.skipIf(IS_ROOT, ROOT_WRITES)
     def test_unwritable_file_stops_the_tool(self):

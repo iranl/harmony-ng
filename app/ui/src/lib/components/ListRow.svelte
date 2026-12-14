@@ -1,9 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Badge from './Badge.svelte';
 
   interface Props {
     title: string;
     subtitle?: string;
+    /** A short label in a pill after the text, part of the row's action: "Admin", "IR". */
+    badge?: string;
     /** A plain value shown before the chevron, part of the row's action. */
     value?: string;
     leading?: Snippet;
@@ -22,6 +25,7 @@
   let {
     title,
     subtitle,
+    badge,
     value,
     leading,
     trailing,
@@ -56,6 +60,10 @@
       <span class="subtitle">{subtitle}</span>
     {/if}
   </span>
+
+  {#if badge}
+    <Badge label={badge} />
+  {/if}
 
   {#if value}
     <span class="value">{value}</span>

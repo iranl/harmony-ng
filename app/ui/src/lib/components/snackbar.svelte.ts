@@ -109,4 +109,15 @@ export class SnackbarService {
   }
 }
 
-export const snackbar = new SnackbarService();
+/** A failure stays as long as a snackbar with an action: its reason takes longer to read. */
+export function showFailure(snackbar: Pick<SnackbarService, 'show'>, message: string): number {
+  return snackbar.show(message, { duration: SNACKBAR_ACTION_DURATION });
+}
+
+let instance: SnackbarService | null = null;
+
+/** The app's snackbar queue, shown by the app shell's snackbar host. Created on first call. */
+export function appSnackbar(): SnackbarService {
+  instance ??= new SnackbarService();
+  return instance;
+}

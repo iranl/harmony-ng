@@ -219,7 +219,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +256,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1438,8 +1438,23 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
-                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
+                commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                macroSteps:
+                  type: array
+                  maxItems: 32
+                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros)"
+                  items:
+                    type: object
+                    properties:
+                      type: {type: string, enum: [command, delay]}
+                      command: {type: string}
+                      commandId: {type: string}
+                      transport: {type: string}
+                      plugin: {type: string}
+                      delay: {type: integer, minimum: 0, maximum: 120000}
+                      hold: {type: integer, minimum: 0, maximum: 10000}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1523,7 +1538,8 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
-                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -1818,7 +1834,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level) are present for the ha and plugin sources only, always all five. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. Reports (13.4) are not accepted yet: ha and plugin devices are listed as unknown.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level) are present for the ha and plugin sources only, always all five. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -1835,6 +1851,83 @@ paths:
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
                   - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, since: 1764768000, age: null}
+    post:
+      tags:
+        - Devices & Commands
+      summary: Device state report
+      description: |
+        A device state report (docs/API.md 13.4, capability device_state_reports): the state of every device the reporter reports, in one object. Admin only. The same object goes over the WebSocket action device_state and MQTT <base>/device_state/report. Only the reporter ha is taken here (plugins report through the plugin protocol). One report replaces everything the reporter said before: a device it leaves out, or whose entry is rejected, goes to unknown. available false stores power unknown. Nothing accepted from the reporter for 90 s makes all its devices unknown and forgets its session. RAM only. At most one accepted report a second. The checks run in this order: the 400s, the 403, the 429, the 409s, then the entries. While a Home Assistant instance is stored (section 12) only the bridge's WebSocket connection may report as ha (403 for any other sender, REST and MQTT included); the bridge's admin connection may send a report of up to 65535 bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reporter, session, seq, states]
+              properties:
+                reporter: {type: string, enum: [ha]}
+                session: {type: integer, minimum: 0, maximum: 9007199254740991, description: Higher each time the reporter starts (its start time in milliseconds)}
+                seq: {type: integer, minimum: 0, maximum: 9007199254740991, description: Higher in each report of a session}
+                states:
+                  type: array
+                  maxItems: 96
+                  description: At most the Hub's device limit (96); each device once
+                  items:
+                    type: object
+                    required: [device, available, power]
+                    properties:
+                      device: {type: string, minLength: 1, maxLength: 63}
+                      available: {type: boolean}
+                      power: {type: string, enum: ["on", "off", unknown]}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      volume: {type: [number, "null"], minimum: 0, maximum: 1}
+                      muted: {type: [boolean, "null"]}
+                      playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
+                      app: {type: [string, "null"], maxLength: 32, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      level: {type: [number, "null"], minimum: 0, maximum: 1}
+            example:
+              reporter: ha
+              session: 1764769912000
+              seq: 17
+              states:
+                - {device: "3", available: true, power: "on", input: HDMI 2, volume: 0.35, muted: false, playing: playing, app: Netflix}
+                - {device: "12", available: true, power: "on", level: 0.5}
+      responses:
+        '200':
+          description: Accepted; the entries that could not be applied are listed with the reason
+          content:
+            application/json:
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}]}
+        '400':
+          description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
+          content:
+            application/json:
+              example: {ok: false, error: plugins report through the plugin protocol}
+        '401':
+          description: Authentication on and no credential
+        '403':
+          description: A user-role credential (admin only), or reporter ha from a sender that is not the Home Assistant bridge while an instance is stored
+          content:
+            application/json:
+              example: {ok: false, error: reporter ha is the Home Assistant bridge}
+        '409':
+          description: Out of order. The same session with a seq not higher than the last accepted one (last_seq), or a lower session (last_session). Both numbers are printed as whole numbers.
+          content:
+            application/json:
+              examples:
+                seq:
+                  value: {ok: false, error: seq not newer, last_seq: 17}
+                session:
+                  value: {ok: false, error: session older, last_session: 1764769912000}
+        '429':
+          description: More than one accepted report a second from the reporter; also sends Retry-After 1
+          headers:
+            Retry-After:
+              schema: {type: integer}
+          content:
+            application/json:
+              example: {ok: false, error: too many reports, retry_after: 1}
+
   /api/sleep-timer:
     get:
       tags:
@@ -2917,6 +3010,7 @@ paths:
                   sent_chunks: 0
                   total_chunks: 0
                   error: ""
+                  image: ""
                 slots:
                   - slot: 1
                     name: "Harmony Companion (Slot 1)"
@@ -3578,6 +3672,9 @@ paths:
                 powerDebug: false
                 language: en
                 language_id: 0
+                keyAckEnabled: false
+                longPressMs: 500
+                doublePressMs: 280
     post:
       tags:
         - RF & Remote
@@ -3619,7 +3716,7 @@ paths:
                 physicalNavEnabled: {type: boolean, default: false, description: "Navigation with the keys; sets layout to list"}
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
-                language: {type: string, default: en, description: "en, de, fr, nl, es or it (or 0..5)"}
+                language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}
                 theme: {type: string, description: "classic, dark, light or colourful; left out keeps the remote's own choice"}
                 layout: {type: string, description: "theme, list, grid or carousel; left out keeps the remote's own choice"}
                 fontSize: {type: string, enum: [normal, large, xlarge], default: normal, description: "Also font_size, or 0..2; used by remotes that report RF_CAP_ACT_UI_OPTS"}
@@ -3787,6 +3884,7 @@ paths:
                 sent_chunks: 0
                 total_chunks: 0
                 error: ""
+                image: ""
 
   /api/rf/ota-start:
     post:
@@ -4007,7 +4105,12 @@ paths:
       summary: MQTT connection state and settings
       responses:
         '200':
-          description: Status. config is the stored settings without the password, plus has_password; it is missing until the settings were saved once.
+          description: |
+            Status. config is the stored settings without the password, plus has_password; it is
+            missing until the settings were saved once. Its clientId is harmony-local-mqtt when the
+            stored file has none. defaultClientId is the id a first save stores when it sends none:
+            harmony_hub_ and the last 11 letters or digits of hub_id (harmony_hub alone when the Hub
+            has no id).
           content:
             application/json:
               example:
@@ -4017,7 +4120,8 @@ paths:
                 port: 1883
                 baseTopic: harmony/hub
                 v2: true
-                config: {enabled: true, host: 192.168.1.50, port: 1883, username: homeassistant, baseTopic: harmony/hub, clientId: harmony_hub, discoveryPrefix: homeassistant, haDiscovery: true, has_password: true}
+                defaultClientId: harmony_hub_35959123456
+                config: {enabled: true, host: 192.168.1.50, port: 1883, username: homeassistant, baseTopic: harmony/hub, clientId: harmony_hub_35959123456, discoveryPrefix: homeassistant, haDiscovery: true, has_password: true}
 
   /api/mqtt-save:
     post:
@@ -4043,7 +4147,16 @@ paths:
                 username: {type: string, description: "An empty user name removes the stored password"}
                 password: {type: string, description: "kept when absent or empty; stored only when a user name is stored"}
                 baseTopic: {type: string, default: harmony/hub}
-                clientId: {type: string, default: harmony-local-mqtt}
+                clientId:
+                  type: string
+                  description: |
+                    Must differ between Hubs on one broker (the broker drops a connection when
+                    another client connects with the same id). Also the base of the discovery ids.
+                    Kept when absent or empty. With none stored or sent, a first save stores
+                    harmony_hub_ and the last 11 letters or digits of hub_id (defaultClientId of
+                    GET /api/mqtt-status); a first save sending exactly harmony_hub (filled in by
+                    older forms) counts as none. A stored file without one keeps
+                    harmony-local-mqtt, the id it connects with. docs/API.md 8.1.
                 discoveryPrefix: {type: string, default: homeassistant}
                 haDiscovery: {type: boolean, default: true, description: "publish the Home Assistant discovery entities; off clears them"}
             example:
@@ -4053,7 +4166,7 @@ paths:
               username: homeassistant
               password: secret
               baseTopic: harmony/hub
-              clientId: harmony_hub
+              clientId: harmony_hub_35959123456
               discoveryPrefix: homeassistant
               haDiscovery: true
       responses:
@@ -4294,6 +4407,63 @@ paths:
         '500':
           description: The settings could not be saved
 
+  /api/kernel-packages:
+    get:
+      tags:
+        - System & Status
+      summary: Kernel module packages (drivers downloaded on demand)
+      description: |
+        Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
+        downloaded from the update source and checked against the signed release manifest:
+        usb-storage (USB sticks, with mke2fs) and usb-wifi (USB Wi-Fi 5 adapters, with firmware).
+        build is the system's kernel build (empty, and no packages, when the root file system
+        has every driver). needed: the Hub uses the package and it is missing, reason usb-data
+        (the data are on a USB stick) or adapter (a USB Wi-Fi adapter at boot, driver its driver);
+        used: the Hub cannot do without it (the data on a stick, the adapter switch on), so it
+        cannot be removed; restart_needed: installed after the boot found the adapter.
+        update_required: the last install found only a newer system on the update source, whose
+        update installs the package.
+        The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
+        setup); an update brings every used package, and the others when there is room.
+      responses:
+        '200':
+          description: Packages and the last install or remove
+          content:
+            application/json:
+              example: {ok: true, build: 5d939b7ffad8d448, packages: [{name: usb-storage, installed: true, needed: false, used: false}, {name: usb-wifi, installed: true, needed: false, used: true, restart_needed: true}], busy: false, message: ""}
+    post:
+      tags:
+        - System & Status
+      summary: Install or remove a kernel module package
+      description: |
+        install downloads the package of the running system (update.sh kpkg-install), checks it
+        against the signed manifest and unpacks it to /cache/kernel6/pkg (refused without room in
+        RAM or on flash; a newer release on the source: update_required). remove is refused for
+        usb-storage while the data are on a stick, usb-wifi while the adapter switch is on, and a
+        package whose driver is loaded.
+        Runs in the background; GET shows busy until it ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, name]
+              properties:
+                action: {type: string, enum: [install, remove]}
+                name: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "a package from GET packages"}
+            example: {action: install, name: usb-wifi}
+      responses:
+        '202':
+          description: Action started
+          content:
+            application/json:
+              example: {ok: true, status: running, action: install, name: usb-wifi}
+        '400':
+          description: Unknown action, or a name that is not a package of this system
+        '409':
+          description: An install or remove is running
+
   /api/usb-storage:
     get:
       tags:
@@ -4304,7 +4474,9 @@ paths:
         cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
         (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
         at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
-        only, see scan).
+        only, see scan). package: the USB storage drivers installed (kernel module package),
+        missing (scan and setup install it first) or builtin; update_required: a software update
+        installs it.
       responses:
         '200':
           description: USB storage state
@@ -4378,6 +4550,12 @@ paths:
           description: Ethernet configuration saved
           content:
             application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  message: {type: string}
+                  package_install: {type: boolean, description: "true when turning usb_wifi_adapter on started the install of the usb-wifi driver package (GET /api/kernel-packages shows it); left out otherwise"}
               example:
                 ok: true
                 message: Ethernet configuration saved

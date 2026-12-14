@@ -1,7 +1,8 @@
 name: App UI
 
 # The new Svelte app (roadmap task 5.2). Runs when the app, recorded contracts, the old Setup
-# section list (its redirects are tested) or this workflow change.
+# section list (its redirects are tested), the Bluetooth remote's key names (the B25 page is
+# tested against them) or this workflow change.
 on:
   push:
     branches: [ main ]
@@ -9,6 +10,7 @@ on:
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
       - 'frontend/src/views/setup/index.js'
+      - 'payload/source/hub_btstack/bt_remote.c'
       - '.github/workflows/app-ui.yml'
   pull_request:
     branches: [ main ]
@@ -16,6 +18,7 @@ on:
       - 'app/ui/**'
       - 'tests/fixtures/ha/**'
       - 'frontend/src/views/setup/index.js'
+      - 'payload/source/hub_btstack/bt_remote.c'
       - '.github/workflows/app-ui.yml'
 
 jobs:
@@ -49,7 +52,10 @@ jobs:
         run: npm run build
       - name: Size budget
         run: npm run size
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+      # On the runner image's Google Chrome: no Playwright browser download and no apt-get
+      # (`playwright install --with-deps` updated every apt source of the runner, and failed
+      # whenever one of them did)
       - name: End-to-end smoke test
         run: npm run test:e2e
+        env:
+          E2E_BROWSER_CHANNEL: chrome

@@ -399,6 +399,33 @@ await t.check('profile dialog: Test sends no password with requests, checks the 
   assert.match(modal.querySelector('#hubTestStatus').innerHTML, /Invalid username or password/);
 });
 
+await t.check('profile dialog: Test and Save accept a pasted HTTP URL', async () => {
+  native(true);
+  const modal = hubDialog();
+  const profile = { id: 'pasted', name: 'Test', host: '', port: 8089, wsPort: 8089 };
+  hubApp().openEditHubModal(profile, false);
+  const host = modal.querySelector('#hubFormHost');
+  const port = modal.querySelector('#hubFormPort');
+  modal.querySelector('#hubFormPass').value = '';
+  calls = [];
+  for (const bad of ['https://hub.local', 'http://user@hub.local', 'hub.local/path', 'hub.local:65536']) {
+    host.value = bad;
+    await modal.querySelector('#btnHubTest').onclick();
+    await modal.querySelector('#btnHubSave').onclick();
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(stored('pasted'), undefined);
+  host.value = ' http://hub.local:8181/ ';
+  await modal.querySelector('#btnHubTest').onclick();
+  assert.equal(calls[0].host, 'hub.local');
+  assert.equal(port.value, '8181');
+  host.value = 'hub.local:8282';
+  await modal.querySelector('#btnHubSave').onclick();
+  assert.equal(stored('pasted').host, 'hub.local');
+  assert.equal(stored('pasted').port, 8282);
+  assert.equal(stored('pasted').wsPort, 8282);
+});
+
 await t.check('header badge shows the account, not the token name', async () => {
   native(true);
   const { HarmonyAppActivitiesState } = await import('../android-app/src/app/app_activities_state.js');

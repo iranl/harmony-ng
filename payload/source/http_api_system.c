@@ -84,9 +84,47 @@ static void write_file_if_changed(const char *path, const char *text) {
     }
 }
 
+static void apply_hub_hostname(const char *hub_name) {
+#ifdef TEST_HARNESS
+    (void)hub_name;
+#else
+    if (g_dry_run) return;
+    char host[64];
+    net_sanitize_hostname(hub_name, host, sizeof(host));
+    char cur[64];
+    cur[0] = '\0';
+    if (gethostname(cur, sizeof(cur)) == 0) {
+        cur[sizeof(cur) - 1] = '\0';
+    } else {
+        cur[0] = '\0';
+    }
+    int changed = (strcmp(cur, host) != 0);
+    if (changed && sethostname(host, strlen(host)) != 0) {
+        fprintf(stderr, "[-] Could not set hostname to %s: %s\n", host, strerror(errno));
+    }
+    char line[80];
+    snprintf(line, sizeof(line), "%s\n", host);
+    write_file_if_changed("/etc/hostname", line);
+    if (changed) {
+        const char *nm = (access("/data/harmony/network_manager.sh", X_OK) == 0)
+                         ? "/data/harmony/network_manager.sh"
+                         : (access("/data/harmony/bin/network_manager.sh", X_OK) == 0
+                            ? "/data/harmony/bin/network_manager.sh" : NULL);
+        if (nm) {
+            char cmd[192];
+            snprintf(cmd, sizeof(cmd), "/bin/sh -c 'sleep 1; %s renew_dhcp' >/dev/null 2>&1 &", nm);
+            if (system(cmd) < 0) {
+                /* best-effort background DHCP renewal */
+            }
+        }
+    }
+#endif
+}
+
 void apply_hub_settings(const struct hub_settings *s) {
     if (!s) return;
     hw_set_hub_name(s->hub_name);   /* sent to plugins as "hub_name" */
+    apply_hub_hostname(s->hub_name);
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
@@ -210,6 +248,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(resp, "port", mport);
         cJSON_AddStringToObject(resp, "baseTopic", mbase);
         cJSON_AddBoolToObject(resp, "v2", 1);
+        /* what a first save stores when it sends no client id: the forms show it */
+        char def_cid[64];
+        hub_mqtt_default_client_id(def_cid, sizeof(def_cid));
+        cJSON_AddStringToObject(resp, "defaultClientId", def_cid);
 
         cJSON *cfg = config_store_get_mqtt_json();
         if (cfg) {
@@ -219,6 +261,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             int has_pw = cJSON_IsString(pw) && pw->valuestring && pw->valuestring[0];
             cJSON_DeleteItemFromObjectCaseSensitive(cfg, "password");
             cJSON_AddBoolToObject(cfg, "has_password", has_pw);
+            /* the id the Hub connects with when the file has none */
+            cJSON *cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(cid) || !cid->valuestring || !cid->valuestring[0]) {
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", HUB_MQTT_LEGACY_CLIENT_ID);
+            }
             cJSON_AddItemToObject(resp, "config", cfg);
         }
         send_cjson_resp(client_fd, 200, resp);
@@ -450,6 +498,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON *params = parse_request_params(body);
         if (params) {
             cJSON *cfg = config_store_get_mqtt_json();
+            int had_cfg = cfg != NULL;
             if (!cfg) cfg = cJSON_CreateObject();
 
             cJSON *p_en = cJSON_GetObjectItemCaseSensitive(params, "enabled");
@@ -503,9 +552,26 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
 
             cJSON *p_cid = cJSON_GetObjectItemCaseSensitive(params, "clientId");
+            /* an older cached form fills in the id all Hubs once shared: on a first save that one
+             * counts as none, so the Hub gets its own below */
+            if (!had_cfg && p_cid && cJSON_IsString(p_cid) && strcmp(p_cid->valuestring, HUB_MQTT_SHARED_CLIENT_ID) == 0)
+                p_cid = NULL;
             if (p_cid && cJSON_IsString(p_cid) && p_cid->valuestring[0]) {
                 cJSON_DeleteItemFromObject(cfg, "clientId");
                 cJSON_AddStringToObject(cfg, "clientId", p_cid->valuestring);
+            }
+            /* Still no client id: a new configuration gets one of this Hub's own (the broker drops
+             * a connection when another client connects with the same id, so two Hubs with one
+             * shared default take the connection from each other every few seconds). A stored
+             * configuration without one keeps the id it connects with, which the discovery ids
+             * are built from. */
+            cJSON *s_cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(s_cid) || !s_cid->valuestring || !s_cid->valuestring[0]) {
+                char cid[64];
+                if (had_cfg) snprintf(cid, sizeof(cid), "%s", HUB_MQTT_LEGACY_CLIENT_ID);
+                else hub_mqtt_default_client_id(cid, sizeof(cid));
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", cid);
             }
 
             cJSON *p_disc = cJSON_GetObjectItemCaseSensitive(params, "discoveryPrefix");

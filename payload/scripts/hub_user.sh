@@ -132,7 +132,8 @@ drop_dev_channel() {
     esac
     rm -f /data/harmony/update_channel /data/harmony/update_channel_switch /data/harmony/latest_version \
           /data/harmony/update_available.flag /data/harmony/update_state.conf \
-          "/tmp/remote_ui.ota.gz" "/tmp/remote_manifest.json" "/tmp/remote_manifest.json.sig" "/tmp/remote_ui.ota.channel"
+          "/tmp/remote_ui.ota.gz" "/tmp/remote_manifest.json" "/tmp/remote_manifest.json.sig" "/tmp/remote_ui.ota.channel" \
+          "/tmp/remote_ui-shared.ota.gz" "/tmp/remote_ui-shared.ota.channel"
     echo "[*] Authentication is off: update channel $_ch set back to stable"
 }
 

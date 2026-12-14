@@ -34,6 +34,13 @@ describe('EmptyState', () => {
     expect(screen.getByText('Nothing here yet.')).toBeInTheDocument();
   });
 
+  it('works without an action', () => {
+    render(EmptyState, { props: { icon, message: 'Nothing here yet.' } });
+
+    expect(screen.getByText('Nothing here yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('hides its icon from assistive technology', () => {
     render(EmptyState, { props: { icon, message: 'Nothing here yet.', action } });
 

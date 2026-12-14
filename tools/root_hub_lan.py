@@ -59,6 +59,17 @@ try:
     import ssh_hostkeys  # type: ignore
 except ImportError:
     ssh_hostkeys = None
+import backup_location  # noqa: E402  (next to this file, as ssh_hostkeys)
+
+# Decided by where this file is, once: tests move REPO_DIR to a temporary folder
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout; installed elsewhere, or with HNG_BACKUP_DIR set, the folder
+    tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
+
 
 DEFAULT_XMPP_PORT = 5222
 DEFAULT_HBUS_PORT = 8088
@@ -965,8 +976,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     unless the Hub is still stock, and an existing stock_hub_backup_latest.tar is kept
     (restore_stock.py takes that one first)."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
-    backup_dir = REPO_DIR / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = backup_folder()
+    backup_location.mkdir(backup_dir)
 
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     backup_path = backup_dir / f"stock_hub_backup_{timestamp}.tar"
@@ -1173,8 +1184,10 @@ def main() -> None:
 
     if ssh_hostkeys:
         ssh_hostkeys.add_reset_option(parser, "the Hub")
+    backup_location.add_option(parser)
 
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
 
     print("=" * 70)
     print(" LOGITECH HARMONY HUB LAN ROOT & PERSISTENCE TOOL (XMPP)")
@@ -1510,7 +1523,8 @@ def main() -> None:
     print(f"  Host:         {host}")
     print(f"  SSH Port:     22")
     print(f"  SSH Key:      {priv_key}")
-    print(f"  Connect:      ssh -i {priv_key} root@{host}")
+    priv_q = ssh_hostkeys.format_ssh_path(priv_key) if ssh_hostkeys else (f'"{priv_key}"' if any(c.isspace() for c in str(priv_key)) else str(priv_key))
+    print(f"  Connect:      ssh -i {priv_q} root@{host}")
     print(f"  Stock backup: {stock_backup}")
     if session_only:
         print("  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot")

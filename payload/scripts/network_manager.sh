@@ -26,6 +26,37 @@ log() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') [NET] $*" >> "$LOG"
 }
 
+get_hub_hostname() {
+  local raw="" h=""
+  if [ -f /etc/hostname ]; then
+    h=$(sed -n '1{s/[[:space:]]//g;p;}' /etc/hostname 2>/dev/null)
+  fi
+  if [ -z "$h" ] && [ -f /data/harmony/config/settings.json ]; then
+    raw=$(sed -n 's/.*"hub_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /data/harmony/config/settings.json 2>/dev/null | sed -n 1p)
+    if [ -n "$raw" ]; then
+      if [ "$raw" = "Harmony Hub" ]; then
+        h="HarmonyHub"
+      else
+        h=$(printf '%s' "$raw" | sed 's/[^A-Za-z0-9]/-/g; s/--*/-/g; s/^-//; s/-$//' | cut -c1-63 | sed 's/-$//')
+      fi
+    fi
+  fi
+  [ -z "$h" ] && h="HarmonyHub"
+  printf '%s' "$h"
+}
+
+start_udhcpc_wifi() {
+  local h
+  h=$(get_hub_hostname)
+  udhcpc -i ath0 -p /var/run/udhcpc.ath0.pid -b -t 5 -T 3 -A 15 -x "hostname:$h" >/dev/null 2>&1 &
+}
+
+start_udhcpc_eth() {
+  local iface="$1" h
+  h=$(get_hub_hostname)
+  udhcpc -i "$iface" -p "/var/run/udhcpc.$iface.pid" -b -t 5 -T 3 -x "hostname:$h" >> "$LOG" 2>&1
+}
+
 # USB port mode. The Hub's one USB port is either a USB device (a computer can set the Wi-Fi
 # over USB: stock usbhid + hub_usbwifi) or a USB host (Ethernet over USB, start_usb_eth.sh); a
 # switch back to device mode needs a restart. The port stays a device for the boot when a
@@ -39,6 +70,7 @@ log() {
 # boot waits USB_PC_WAIT seconds. USB_WIFI_SETUP=0 in ethernet.conf skips the wait altogether.
 # The mode decided is written to USB_MODE_FILE (init.sh starts usbhid again only in device mode).
 UDC_PROC=/proc/udc
+PROC_DIR=/proc
 USBWIFI_STATE=/tmp/harmony_usbwifi.state
 USB_MODE_FILE=/tmp/harmony_usb_port_mode
 USB_PC_WAIT=6
@@ -325,7 +357,7 @@ ensure_wifi() {
   if [ -z "$wifi_ip" ]; then
     log "Requesting DHCP lease on ath0..."
     if [ ! -f /var/run/udhcpc.ath0.pid ] || ! kill -0 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null; then
-      udhcpc -i ath0 -p /var/run/udhcpc.ath0.pid -b -t 5 -T 3 -A 15 >/dev/null 2>&1 &
+      start_udhcpc_wifi
     fi
     for i in 1 2 3 4 5 6 7 8 9 10; do
       wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
@@ -427,7 +459,7 @@ start_eth() {
     # Pure DHCP mode
     log "Requesting DHCP lease on $eth_if..."
     kill -9 $(cat /var/run/udhcpc.$eth_if.pid 2>/dev/null) 2>/dev/null || true
-    udhcpc -i "$eth_if" -p /var/run/udhcpc.$eth_if.pid -b -t 5 -T 3 >> "$LOG" 2>&1
+    start_udhcpc_eth "$eth_if"
     for i in 1 2 3 4 5 6 7 8; do
       eth_ip=$(ifconfig "$eth_if" 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
       [ -n "$eth_ip" ] && break
@@ -623,7 +655,7 @@ monitor_wifi() {
       log "ath0 has no IP (fail count: $dhcp_fail_count), requesting DHCP lease..."
       kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
       rm -f /var/run/udhcpc.ath0.pid
-      udhcpc -i ath0 -p /var/run/udhcpc.ath0.pid -b -t 5 -T 3 -A 15 >/dev/null 2>&1 &
+      start_udhcpc_wifi
       dhcp_fail_count=0
     fi
     return 1
@@ -661,7 +693,7 @@ monitor_wifi() {
                   log "Gateway unreachable for 3 checks. Restarting DHCP on ath0..."
                   kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
                   rm -f /var/run/udhcpc.ath0.pid
-                  udhcpc -i ath0 -p /var/run/udhcpc.ath0.pid -b -t 5 -T 3 -A 15 >/dev/null 2>&1 &
+                  start_udhcpc_wifi
                 fi
               elif [ "$gw_fail_count" -ge 5 ]; then
                 log "Gateway unreachable for 5 checks. Reassociating Wi-Fi..."
@@ -689,7 +721,7 @@ monitor_wifi() {
               log "ath0 has IP $wifi_ip but no default gateway. Restarting DHCP..."
               kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
               rm -f /var/run/udhcpc.ath0.pid
-              udhcpc -i ath0 -p /var/run/udhcpc.ath0.pid -b -t 5 -T 3 -A 15 >/dev/null 2>&1 &
+              start_udhcpc_wifi
             fi
             no_gw_count=0
           fi
@@ -844,6 +876,7 @@ done
 do_boot() {
   log "Boot initialization started..."
   load_config
+  hostname "$(get_hub_hostname)" 2>/dev/null || true
 
   # Kill stock Pro 2400 network_switch.sh to avoid routing conflicts
   killall -9 network_switch.sh 2>/dev/null || true
@@ -905,6 +938,35 @@ do_boot() {
   start_monitor
 }
 
+do_renew_dhcp() {
+  load_config
+  [ "$ETH_MODE" = "static" ] && return 0
+  local h pidfile iface pid cmd
+  h=$(get_hub_hostname)
+  hostname "$h" 2>/dev/null || true
+  for pidfile in /var/run/udhcpc.*.pid; do
+    [ -f "$pidfile" ] || continue
+    iface=${pidfile#/var/run/udhcpc.}
+    iface=${iface%.pid}
+    pid=$(cat "$pidfile" 2>/dev/null)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || continue
+    cmd=$(tr '\0' ' ' < "$PROC_DIR/$pid/cmdline" 2>/dev/null || true)
+    case "$cmd" in
+      *"hostname:$h "*|*"hostname:$h")
+        continue
+        ;;
+    esac
+    log "Renewing DHCP lease on $iface with hostname $h..."
+    kill -9 "$pid" 2>/dev/null || true
+    rm -f "$pidfile"
+    if [ "$iface" = "ath0" ]; then
+      start_udhcpc_wifi
+    else
+      start_udhcpc_eth "$iface"
+    fi
+  done
+}
+
 do_apply() {
   log "Applying network configuration live..."
   load_config
@@ -939,6 +1001,9 @@ case "$1" in
   apply|restart)
     do_apply
     ;;
+  renew_dhcp)
+    do_renew_dhcp
+    ;;
   start_eth)
     load_config
     start_eth
@@ -966,7 +1031,7 @@ case "$1" in
     cat "$STATE_FILE" 2>/dev/null
     ;;
   *)
-    echo "Usage: $0 {boot|apply|start_eth|stop_eth|ensure_wifi|monitor|start_monitor|stop_monitor|status}"
+    echo "Usage: $0 {boot|apply|renew_dhcp|start_eth|stop_eth|ensure_wifi|monitor|start_monitor|stop_monitor|status}"
     exit 1
     ;;
 esac
