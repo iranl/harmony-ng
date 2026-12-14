@@ -1145,6 +1145,32 @@ export interface KernelPackagesStatus {
   message: string;
 }
 
+/** A USB disk the Hub sees in USB host mode (docs/API.md 1.5 `GET /api/usb-storage`). */
+export interface UsbDisk {
+  device: string;
+  size_kb: number;
+}
+
+/**
+ * docs/API.md 1.5 `GET /api/usb-storage`: where the Hub keeps its data and cache. `device`,
+ * `total_kb` and `free_kb` describe the stick in `usb` mode; `disks` are listed after a scan.
+ */
+export interface UsbStorageStatus {
+  ok: boolean;
+  mode: 'flash' | 'usb' | 'usb-missing';
+  device?: string;
+  total_kb?: number;
+  free_kb?: number;
+  /** The drivers; an older Hub does not report it. */
+  package?: 'installed' | 'missing' | 'builtin';
+  disks: UsbDisk[];
+  busy: boolean;
+  failed?: boolean;
+  /** The last action could not install the drivers: a software update brings them. */
+  update_required?: boolean;
+  message: string;
+}
+
 /** An account's role (docs/API.md 11.5): `user` runs the remote, `admin` changes the setup. */
 export type UserRole = 'admin' | 'user';
 

@@ -23,10 +23,11 @@
   import { getActivityNames } from './overview';
   import RevertSection from './RevertSection.svelte';
   import ServicesSection from './ServicesSection.svelte';
+  import UsbStorageSection from './UsbStorageSection.svelte';
 
   /**
-   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage and drivers, the system's state,
-   * the RF and Bluetooth services, the logs, and the revert to the stock firmware.
+   * Settings, System (docs/UI_DESIGN.md 7.6): status, storage (a USB stick too) and drivers, the
+   * system's state, the RF and Bluetooth services, the logs, and the revert to the stock firmware.
    */
   interface Props {
     http?: HubHttpClient;
@@ -140,6 +141,8 @@
 <div class="actions">
   <Button variant="text" onclick={() => void loadDisk()}>{t('system.refresh')}</Button>
 </div>
+
+<UsbStorageSection {http} />
 
 <KernelPackagesPanel names={['usb-storage', 'usb-wifi']} {http} />
 
