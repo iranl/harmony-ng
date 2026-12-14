@@ -11,17 +11,35 @@ description = "Device tools shared by the Harmony-NG desktop app and the hng com
 name = "hng_core"
 path = "src/lib.rs"
 
+[features]
+# Public Setup builds may check or update existing Harmony-NG remotes only.
+remote-update-only = []
+# Offline, synthetic capture for Setup walkthroughs and deterministic tests.
+stock-export-preview = []
+
 [dependencies]
+base64.workspace = true
+ed25519-compact.workspace = true
 getrandom.workspace = true
-md-5.workspace = true
-russh.workspace = true
+hng-remotes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+hng-plugins.workspace = true
+hng-hub-account = { path = "../hub-account" }
 sha2.workspace = true
+md-5.workspace = true
+tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+russh.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+hidapi.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nusb.workspace = true
 
 [dev-dependencies]
 # The fake device of tests/ssh.rs runs each command with the local shell.

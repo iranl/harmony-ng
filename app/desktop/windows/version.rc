@@ -1,0 +1,25 @@
+1 ICON "@ICON@"
+
+1 VERSIONINFO
+FILEVERSION @NUMERIC@
+PRODUCTVERSION @NUMERIC@
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "ProductName", "Harmony-NG"
+            VALUE "ProductVersion", "@VERSION@"
+            VALUE "FileVersion", "@VERSION@"
+            VALUE "FileDescription", "Harmony-NG Setup"
+            VALUE "InternalName", "harmony-ng-setup"
+            VALUE "OriginalFilename", "Harmony-NG Setup.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

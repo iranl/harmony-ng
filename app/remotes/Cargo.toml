@@ -1,0 +1,13 @@
+[package]
+name = "hng-remotes"
+description = "The remotes screen shared by the Harmony-NG setup app and phone app: the remotes a Hub knows, their drawings, live key presses, unpair and PS3 remote pairing, and the wording. No network code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# serde_json only: each app sends the requests this crate describes and feeds it the Hub's events.
+[dependencies]
+serde_json.workspace = true

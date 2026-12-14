@@ -1,0 +1,4 @@
+module HNGInput {
+  header "hng_input.h"
+  export *
+}

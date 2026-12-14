@@ -1,0 +1,16 @@
+name: LibraryCheck
+options:
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  LibraryTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.LibraryCheck
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+    scheme:
+      testTargets: [LibraryTests]

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Get Harmony-NG Companion for Linux. Download a standalone Debian package or Flatpak for Intel, AMD or ARM64. Control an existing Harmony-NG Hub or try the demo.">
+  <title>Harmony-NG Companion for Linux</title>
+  <link rel="canonical" href="https://www.avivarma.ca/harmony-ng/companion/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Harmony-NG Companion for Linux">
+  <meta property="og:description" content="Control your Hub from your desktop or try the demo. Get the standalone Debian package or Flatpak for x86-64 and ARM64.">
+  <meta property="og:url" content="https://www.avivarma.ca/harmony-ng/companion/">
+  <meta property="og:image" content="https://www.avivarma.ca/harmony-ng/companion/companion.png">
+  <meta property="og:image:width" content="1160">
+  <meta property="og:image:height" content="810">
+  <meta property="og:image:alt" content="Companion showing the remote for the Movie night activity">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../guide.css">
+  <link rel="stylesheet" href="companion.css">
+</head>
+<body>
+<a class="skip" href="#download">Skip to downloads</a>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="../"><img src="icon.svg" alt="" width="36" height="36">Harmony-NG</a>
+    <nav aria-label="Project">
+      <a href="https://github.com/avias8/harmony-ng#companion-apps">Other platforms</a>
+      <a href="https://github.com/avias8/harmony-ng">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="download">
+  <div class="product">
+    <div>
+      <p class="eyebrow">Linux preview 1 <span aria-hidden="true">·</span> Version 0.2.0</p>
+      <h1>Companion<br>for Linux</h1>
+      <p class="intro">Start activities, adjust the volume and see live remote button presses on a Hub running Harmony-NG.</p>
+      <fieldset>
+        <legend>Choose your processor</legend>
+        <input id="pc" type="radio" name="cpu" value="x86_64" checked>
+        <label for="pc">Intel / AMD (most PCs)</label>
+        <input id="arm" type="radio" name="cpu" value="aarch64">
+        <label for="arm">ARM64</label>
+        <div class="files intel">
+          <a class="package deb" href="https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-amd64.deb">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span><span class="visually-hidden">Download </span>Ubuntu / Debian<small>.deb · x86-64</small></span>
+          </a>
+          <a class="package flatpak" href="https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-x86_64.flatpak">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span><span class="visually-hidden">Download </span>Flatpak<small>.flatpak · x86-64</small></span>
+          </a>
+        </div>
+        <div class="files arm">
+          <a class="package deb" href="https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/harmony-ng-companion-arm64.deb">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span><span class="visually-hidden">Download </span>Ubuntu / Debian<small>.deb · ARM64</small></span>
+          </a>
+          <a class="package flatpak" href="https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/Harmony-NG-Companion-aarch64.flatpak">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span><span class="visually-hidden">Download </span>Flatpak<small>.flatpak · ARM64</small></span>
+          </a>
+        </div>
+      </fieldset>
+      <p class="verification">Unsigned preview <span aria-hidden="true">·</span> <a href="https://github.com/avias8/harmony-ng/releases/download/linux-companion-preview-1/SHA256SUMS.txt">Checksums</a> <span aria-hidden="true">·</span> <a href="https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1">Release notes</a></p>
+    </div>
+    <figure>
+      <a href="companion.png" title="View full-size screenshot"><img src="companion.png" width="1160" height="810" alt="Companion in demo mode with Movie night selected, remote controls and a list of connected devices"></a>
+      <figcaption>Explore the remote with <strong>Try demo</strong>. No Hub required.</figcaption>
+    </figure>
+  </div>
+  <section aria-labelledby="install">
+    <h2 id="install">Open the download to install</h2>
+    <div class="steps">
+      <div>
+        <h3>Ubuntu or Debian</h3>
+        <p>Open the <strong>.deb</strong> in App Center or your package installer and select <strong>Install</strong>. Use Ubuntu 24.04 or a compatible desktop with glibc 2.39 or newer.</p>
+      </div>
+      <div>
+        <h3>Flatpak</h3>
+        <p>Open the <strong>.flatpak</strong> in a compatible software center and choose <strong>Install</strong>. If prompted, allow the shared runtime from Flathub. <a href="https://flatpak.org/setup/">Set up Flatpak</a></p>
+      </div>
+      <div>
+        <h3>Connect to your Hub</h3>
+        <p>Open <strong>Harmony-NG Companion Preview</strong> in your applications menu. Choose a nearby Hub on your network or enter its address. Sign in if prompted.</p>
+      </div>
+    </div>
+  </section>
+  <section aria-labelledby="help" class="help">
+    <h2 id="help">Installation help</h2>
+    <details>
+      <summary>Which file do I need?</summary>
+      <p>Most PCs use Intel or AMD. For a 64-bit Arm desktop, choose ARM64. Run <code>uname -m</code> if unsure. Select Intel / AMD for <code>x86_64</code> or ARM64 for <code>aarch64</code>.</p>
+      <p>Choose one format. The Debian package works on compatible Ubuntu and Debian desktops. Flatpak also works on other distributions with Flatpak support. Both use X11 or Wayland and need a Vulkan driver.</p>
+    </details>
+    <details>
+      <summary>Do I need Setup too?</summary>
+      <p>Companion works with a Hub already running Harmony-NG. If you have the combined Linux package, you already have Companion. If your Hub still runs Logitech software, read the <a href="https://github.com/avias8/harmony-ng/releases/tag/linux-preview-1">separate Setup guide and warnings</a> before changing it.</p>
+    </details>
+    <details>
+      <summary>What if the installer or app won’t open?</summary>
+      <p>Right-click the file and select <strong>Open With</strong> to choose a compatible installer. You can also use the <a href="https://github.com/avias8/harmony-ng/blob/linux-companion-preview-1/app/desktop/linux/companion/README.md#if-your-desktop-will-not-open-the-installer">terminal instructions</a>.</p>
+      <p>If GNOME Software installs the Flatpak but its <strong>Open</strong> button fails, start <strong>Harmony-NG Companion Preview</strong> from the applications menu. On Ubuntu 24.04 we recommend the Debian package.</p>
+    </details>
+    <details>
+      <summary>How do I update Companion?</summary>
+      <p>These preview downloads update manually. Install the newer file in the same format when available. The <a href="https://github.com/avias8/harmony-ng/releases/tag/linux-companion-preview-1">GitHub release</a> includes verification instructions.</p>
+    </details>
+  </section>
+</main>
+<footer class="wrap">
+  <a href="../">Harmony-NG Setup guide</a>
+  <a href="https://github.com/avias8/harmony-ng/issues">Report an issue <span aria-hidden="true">↗</span></a>
+</footer>
+<script>
+  // Only preselect Arm on desktops that identify themselves explicitly.
+  // Both choices and all download links work without JavaScript.
+  if (/^Linux (aarch64|arm64)$/i.test(navigator.platform) && !/Android/i.test(navigator.userAgent)) {
+    document.getElementById("arm").checked = true;
+  }
+</script>
+</body>
+</html>

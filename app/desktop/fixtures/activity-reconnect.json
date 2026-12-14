@@ -1,0 +1,12 @@
+{
+  "activities": [
+    { "id": "1", "name": "Watch TV", "deviceIds": ["1"], "startSequence": [], "stopSequence": [] },
+    { "id": "2", "name": "Movie night", "deviceIds": ["1"], "startSequence": [], "stopSequence": [] }
+  ],
+  "started": { "type": "activity_state", "activity": "1", "state": 2, "busy": false },
+  "reconnected": {
+    "type": "snapshot",
+    "activity_state": { "type": "activity_state", "activity": "2", "state": 2, "busy": false },
+    "sleep_timer": { "active": false }
+  }
+}

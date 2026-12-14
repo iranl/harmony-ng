@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli"]
+members = ["core", "cli", "plugins", "remotes", "hub-account"]
+# The desktop installer (GPUI) is a workspace of its own: it needs a newer Rust than the 1.89
+# minimum of hng and hng-core, and its many dependencies stay out of their builds and lock file.
+# Keep the optional MCP adapter and its SDK separate from device tools.
+exclude = ["desktop", "mcp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,26 +15,43 @@ repository = "https://github.com/iranl/harmony-ng"
 
 [workspace.dependencies]
 hng-core = { path = "core" }
+hng-plugins = { path = "plugins" }
+hng-remotes = { path = "remotes" }
 
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 
-# The ssh module. russh is the SSH client (pure Rust; the ring backend needs
-# only a C compiler, unlike aws-lc; no RSA or ECDSA: the devices use Ed25519).
-# tokio runs it behind the module's blocking API. getrandom seeds new keys.
-# md-5 and sha2 hash transferred files: MD5 is the checksum every device
-# BusyBox has, sha2 the major russh already uses. tempfile gives atomic
-# writes, created with mode 600 on Unix. zeroize wipes key material held
-# outside russh's own types.
+# Checks SSH public keys before they are sent to a Hub.
+base64 = "0.22"
+
+# Release verification: the Ed25519 signature of sha256sums.txt (no dependencies of its own),
+# plus SHA-256 and MD5 (shared with the ssh module).
+ed25519-compact = { version = "2.1", default-features = false, features = ["std", "random"] }
 getrandom = "0.4"
 md-5 = "0.11"
-russh = { version = "0.66.1", default-features = false, features = ["ring"] }
 sha2 = "0.11"
 tempfile = "3"
-tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
 zeroize = "1"
+
+# USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
+# backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
+# HID range and gives these devices no hidraw node.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+nusb = "0.2"
+
+# SSH to the Hub (docs/APP_TOOLS_DESIGN.md 6): russh, pure Rust, with ring for its crypto (the
+# default aws-lc-rs needs CMake and NASM to build on Windows) and no RSA: the Hub's Dropbear offers
+# Ed25519, curve25519 and chacha20-poly1305 only (tools/bin/README.md).
+# tokio runs it behind the module's blocking API.
+russh = { version = "0.66.1", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
+# Checks the backup archives (plain tar, as the Hub's BusyBox writes them).
+tar = { version = "0.4", default-features = false }
+
+# Asks the Wi-Fi password without echoing it.
+rpassword = "7.5"
 
 assert_cmd = "2.0"
 predicates = "3.1"

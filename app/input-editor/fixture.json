@@ -1,0 +1,20 @@
+{
+  "status":{"hub_name":"Studio","hub_id":"fixture-01","role":"admin","auth_enabled":true},
+  "slot":0,
+  "remote":{"running":true,"bd_remote":{"addr":"02:00:00:00:00:01","scoped_mapping":true}},
+  "plugins":{"plugins":[{"id":"harmony-matter","enabled":true,"running":true}]},
+  "activities":[{"id":"1","name":"Movie night"},{"id":"2","name":"Listen to music"},{"id":"3","name":"Watch TV"}],
+  "devices":[{"id":"tv","name":"Apple TV","commands":["Play/Pause","Menu","Home"]},
+    {"id":"audio","name":"Receiver","commands":["Mute","VolumeUp","VolumeDown"]},
+    {"id":"smart","plugin":"harmony-matter","name":"Matter buttons","commands":[
+      {"name":"Button1","label":"Reading lights"},{"name":"Button2","label":"Curtains"},
+      {"name":"Button3","label":"Kitchen"},{"name":"Button4","label":"Movie lights"}]}],
+  "map":{"activities":{"-1":{
+    "ps3:home":{"action":"activity_start","activityId":"1"},
+    "ps3:play":{"action":"device_cmd","deviceId":"tv","command":"Play/Pause"},
+    "ps3:red":{"action":"device_cmd","deviceId":"smart","command":"Button1"},
+    "ps3:green":{"action":"device_cmd","deviceId":"smart","command":"Button2"},
+    "ps3:yellow":{"action":"device_cmd","deviceId":"smart","command":"Button3"},
+    "ps3:blue":{"action":"activity_start","activityId":"2"}
+  }}}
+}

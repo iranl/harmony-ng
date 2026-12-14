@@ -1,0 +1,71 @@
+[package]
+name = "hng-desktop"
+version = "0.60.0"
+edition = "2021"
+license = "MIT"
+description = "Harmony-NG Setup and Companion desktop apps (GPUI)"
+default-run = "harmony-ng-setup"
+publish = false
+
+# its own workspace: see the exclude in ../Cargo.toml
+[workspace]
+
+[[bin]]
+name = "harmony-ng-setup"
+path = "src/main.rs"
+
+[[bin]]
+name = "harmony-ng-companion"
+path = "src/companion/main.rs"
+required-features = ["companion"]
+
+[features]
+companion = ["dep:tungstenite"]
+upgrade-only = ["hng-core/remote-update-only"]
+# Windows USB setup for stock firmware with existing owner access, plus upgrades.
+owner-setup = ["hng-core/remote-update-only"]
+
+[dependencies]
+sha2 = "0.10"
+gpui = "0.3"
+gpui_platform = "0.3"
+unicode-segmentation = "1.14"
+hng-core = { path = "../core", features = ["stock-export-preview"] }
+# the simulated Hub's status objects (already in the build through hng-core)
+serde_json = "1"
+zeroize = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"], optional = true }
+
+[build-dependencies]
+sha2 = "0.10"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+# In-memory window and clipboard only. No desktop input, Hub or vault.
+gpui = { version = "0.3", features = ["test-support"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+# The Wi-Fi step's list of nearby networks (src/wifi_scan.rs): the WLAN API. Already in the
+# build through GPUI; only the feature is new.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi"] }
+
+# App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
+[target.'cfg(target_os = "macos")'.dependencies]
+hng-input-editor = { path = "../input-editor" }
+hng-apple-passwords = { path = "../apple-passwords" }
+core-foundation = "0.10"
+gpui_platform = { version = "0.3", features = ["font-kit"] }
+
+# Both Linux window systems are opt-in in GPUI 0.3. Without them it starts headless.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
+# Same Linux async runtime and keyring already used by GPUI.
+oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
+smol = "2"

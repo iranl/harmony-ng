@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.avias8.harmonyng.companion</id>
+  <name>Harmony-NG Companion</name>
+  <summary>Control a Harmony-NG Hub on your home network</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.avias8">
+    <name>avias8</name>
+  </developer>
+  <description>
+    <p>Use your computer as a home theater remote. Start a movie, change the volume or
+    send commands to one device. See which buttons your Hub receives from a physical remote.</p>
+    <p>Find a nearby Hub running Harmony-NG or enter its address. Hub administrators can
+    edit devices, activities and command sequences. Try the built-in demo without a Hub.</p>
+    <p>This independent app works over your local network. Switching a Hub from Logitech
+    software to Harmony-NG requires the separate Setup app.</p>
+  </description>
+  <launchable type="desktop-id">io.github.avias8.harmonyng.companion.desktop</launchable>
+  <provides>
+    <binary>harmony-ng-companion-app</binary>
+  </provides>
+  <url type="homepage">https://www.avivarma.ca/harmony-ng/companion/</url>
+  <url type="bugtracker">https://github.com/avias8/harmony-ng/issues</url>
+  <url type="vcs-browser">https://github.com/avias8/harmony-ng/tree/main/app/desktop</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Control the Movie night activity and review its connected devices</caption>
+      <image type="source" width="1160" height="810">https://raw.githubusercontent.com/avias8/harmony-ng/aaeb28c146ca758708e77f34c6983f1fa38a126a/.github/images/linux-companion.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release type="development" version="0.3.0" date="2026-12-13">
+      <description>
+        <p>This Linux preview includes Hub discovery, live remote
+        feedback, device controls, activity editing and a local demo.</p>
+      </description>
+    </release>
+  </releases>
+</component>

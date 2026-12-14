@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Harmony-NG Companion Preview
+GenericName=Home theater remote
+Comment=Control devices and activities on your Harmony-NG Hub
+Icon=io.github.avias8.harmonyng.companion
+Exec=harmony-ng-companion-app
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=Harmony;Logitech;Remote;Control;Activities;Hub;
+StartupWMClass=io.github.avias8.harmonyng.companion
+Actions=Demo;
+
+[Desktop Action Demo]
+Name=Try a simulated Hub
+Exec=harmony-ng-companion-app --preview

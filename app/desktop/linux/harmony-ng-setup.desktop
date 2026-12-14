@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Harmony-NG Setup
+Comment=Install Harmony-NG on a Hub or touchscreen remote and manage your setup
+Icon=harmony-ng-setup
+Exec=harmony-ng-setup
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=Harmony;Logitech;Hub;Remote;USB;
+StartupWMClass=harmony-ng-setup

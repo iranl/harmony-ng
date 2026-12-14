@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="792" height="540" viewBox="0 0 264 180">
+  <!-- The shell is static. Setup draws the status light separately at (132, 146). -->
+  <defs>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#273240"/><stop offset=".73" stop-color="#090b10"/>
+      <stop offset="1" stop-color="#252c34"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2="0">
+      <stop stop-color="#313b49"/><stop offset=".05" stop-color="#090b11"/>
+      <stop offset=".18" stop-color="#141922"/><stop offset=".37" stop-color="#090b0e"/>
+      <stop offset=".68" stop-color="#06080c"/><stop offset=".89" stop-color="#121720"/>
+      <stop offset=".98" stop-color="#080a0d"/><stop offset="1" stop-color="#293240"/>
+    </linearGradient>
+    <radialGradient id="lid" cx=".65" cy="1.08" r="1.27">
+      <stop stop-color="#030508"/><stop offset=".44" stop-color="#0d1118"/>
+      <stop offset=".75" stop-color="#1d2530"/><stop offset=".95" stop-color="#343e4b"/>
+      <stop offset="1" stop-color="#636f7c"/>
+    </radialGradient>
+    <linearGradient id="reflection" x1=".2" y1="0" x2=".56" y2="1">
+      <stop stop-color="#aec4da" stop-opacity=".42"/>
+      <stop offset=".52" stop-color="#8393a8" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#808999" stop-opacity=".03"/>
+    </linearGradient>
+    <linearGradient id="lip" x2="1" y2="0">
+      <stop stop-color="#687788"/><stop offset=".06" stop-color="#c5cfdb"/>
+      <stop offset=".24" stop-color="#657483"/><stop offset=".53" stop-color="#303842"/>
+      <stop offset=".86" stop-color="#3a4451"/><stop offset=".98" stop-color="#8b9aaa"/>
+      <stop offset="1" stop-color="#323c49"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#000" stop-opacity=".96"/><stop offset=".62" stop-color="#000" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="132" cy="152" rx="131" ry="24" fill="url(#shadow)"/>
+  <path d="M15 112 Q15 143 48 152 C86 164 181 164 216 152 Q249 143 249 112Z" fill="url(#base)" stroke="#030509" stroke-width="2"/>
+  <path d="M7 101 C7 129 15 142 51 150 C98 161 166 161 213 150 C249 142 257 129 257 101 L132 65Z" fill="url(#edge)" stroke="#343c47" stroke-width=".7"/>
+  <path d="M7 102 C7 87 24 53 38 38 C50 25 71 21 100 19 Q132 17 164 19 C193 21 214 25 226 38 C240 53 257 87 257 102 C257 124 234 133 205 137 Q132 147 59 137 C30 133 7 124 7 102Z" fill="url(#lid)" stroke="url(#lip)" stroke-width="1.4"/>
+  <path d="M10 102 Q12 81 34 48 C48 26 64 24 103 21 Q172 17 206 31 C167 27 146 38 113 62 C76 88 56 112 31 125 Q11 118 10 102Z" fill="url(#reflection)"/>
+  <path d="M42 37 C64 16 193 14 220 35 C189 18 79 18 42 37Z" fill="#e5eefb" opacity=".56"/>
+  <path d="M17 89 Q31 53 45 41 C32 57 28 75 17 89Z" fill="#edf6ff" opacity=".36"/>
+  <path d="M220 35 Q248 71 253 100 C253 112 246 117 237 123 C250 109 247 100 240 83 Q232 55 220 35Z" fill="#a1b1c2" opacity=".14"/>
+  <path d="M9 105 C15 138 93 140 132 141 C94 141 18 140 9 105Z" fill="#b4c4d5" opacity=".5"/>
+  <path d="M16 127 C40 159 224 159 248 127 C226 162 38 162 16 127Z" fill="#3e4752" opacity=".33"/>
+  <rect x="122" y="143.5" width="20" height="5" rx="2.5" fill="#020407" stroke="#30363d" stroke-width=".7"/>
+</svg>

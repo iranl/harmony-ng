@@ -1,0 +1,223 @@
+{
+ "normal": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "killall -9 init.sh hub_daemon hub_btstack hub_rf hub_dhcpd hub_portal hal luaworks luadraws lua watchdog bluetoothd 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi"
+  ],
+  [
+   "run",
+   "/cache/bin/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "cp -f /cache/bin/busybox /tmp/busybox && chmod 755 /tmp/busybox && echo copied"
+  ],
+  [
+   "run",
+   "rm -rf /cache/* 2>/dev/null || true"
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   12288
+  ],
+  [
+   "run",
+   "touch /etc/tdeenable; chmod 644 /etc/tdeenable 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "/tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; /tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/busybox 2>/dev/null; sleep 2; /bin/sh -c 'true'"
+  ],
+  [
+   "run",
+   "reboot -f 2>/dev/null &"
+  ]
+ ],
+ "pure_stock": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "killall -9 init.sh hub_daemon hub_btstack hub_rf hub_dhcpd hub_portal hal luaworks luadraws lua watchdog bluetoothd 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi"
+  ],
+  [
+   "send",
+   "cat > /tmp/busybox && chmod 755 /tmp/busybox",
+   4020
+  ],
+  [
+   "run",
+   "/tmp/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "rm -rf /cache/* 2>/dev/null || true"
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   12288
+  ],
+  [
+   "run",
+   "rm -f /usr/sbin/dropbear /usr/sbin/dropbearkey /data/dropbearmulti /etc/tdeenable /etc/nowatchdog 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "/tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; /tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/busybox 2>/dev/null; sleep 2; /bin/sh -c 'true'"
+  ],
+  [
+   "run",
+   "reboot -f 2>/dev/null &"
+  ]
+ ],
+ "stock_resources": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "killall -9 init.sh hub_daemon hub_btstack hub_rf hub_dhcpd hub_portal hal luaworks luadraws lua watchdog bluetoothd 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi"
+  ],
+  [
+   "run",
+   "/tmp/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "send",
+   "cat > /tmp/busybox && chmod 755 /tmp/busybox",
+   4020
+  ],
+  [
+   "run",
+   "/tmp/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "rm -rf /cache/* 2>/dev/null || true"
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   7680
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   5632
+  ],
+  [
+   "run",
+   "touch /etc/tdeenable; chmod 644 /etc/tdeenable 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "/tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; /tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/busybox 2>/dev/null; sleep 2; /bin/sh -c 'true'"
+  ],
+  [
+   "run",
+   "reboot -f 2>/dev/null &"
+  ]
+ ],
+ "stock_resources_found": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "walk() { for f in \"$1\"/* \"$1\"/.[!.]* \"$1\"/..?*; do if [ -L \"$f\" ]; then echo \"0 link $f\"; elif [ -f \"$f\" ]; then echo \"$(ls -ld \"$f\" | awk '{print $5}') $(md5sum \"$f\" | awk '{print $1}') $f\"; elif [ -d \"$f\" ]; then walk \"$f\"; fi; done; }; if [ -L /data/resources ]; then echo LINK; elif [ -d /data/resources ]; then walk /data/resources; fi"
+  ],
+  [
+   "run",
+   "cat /sys/class/net/ath0/address 2>/dev/null"
+  ],
+  [
+   "run",
+   "killall -9 init.sh hub_daemon hub_btstack hub_rf hub_dhcpd hub_portal hal luaworks luadraws lua watchdog bluetoothd 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi"
+  ],
+  [
+   "run",
+   "/cache/bin/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "cp -f /cache/bin/busybox /tmp/busybox && chmod 755 /tmp/busybox && echo copied"
+  ],
+  [
+   "send",
+   "cat > /tmp/busybox && chmod 755 /tmp/busybox",
+   4020
+  ],
+  [
+   "run",
+   "/tmp/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "rm -rf /cache/* 2>/dev/null || true"
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   7680
+  ],
+  [
+   "send",
+   "/tmp/busybox tar -xf - -C /",
+   5632
+  ],
+  [
+   "run",
+   "touch /etc/tdeenable; chmod 644 /etc/tdeenable 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "/tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; /tmp/busybox sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/busybox 2>/dev/null; sleep 2; /bin/sh -c 'true'"
+  ],
+  [
+   "run",
+   "reboot -f 2>/dev/null &"
+  ]
+ ]
+}

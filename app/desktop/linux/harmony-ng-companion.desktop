@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Harmony-NG Companion
+Comment=Control activities, devices and remotes on a Harmony-NG Hub
+Icon=harmony-ng-companion
+Exec=harmony-ng-companion
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=Harmony;Logitech;Hub;Remote;Control;
+StartupWMClass=harmony-ng-companion
+Actions=Demo;
+
+[Desktop Action Demo]
+Name=Try a simulated Hub
+Exec=harmony-ng-companion --preview

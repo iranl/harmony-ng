@@ -1,0 +1,73 @@
+name: Harmony-NG
+options:
+  deploymentTarget:
+    iOS: '15.0'
+    watchOS: '10.0'
+packages:
+  AppleHubKit:
+    path: ../../apple-shared
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "7"
+    HARMONY_IOS_BUNDLE_ID: com.avias8.harmonyng
+    # The two simulators build with different SDKs but must agree on the parent.
+    "HARMONY_IOS_BUNDLE_ID[sdk=iphonesimulator*]": com.harmony.hubcontrol.gpui
+    "HARMONY_IOS_BUNDLE_ID[sdk=watchsimulator*]": com.harmony.hubcontrol.gpui
+targets:
+  Harmony-NG:
+    platform: iOS
+    type: application
+    dependencies:
+      - target: HarmonyWatch
+        embed: true
+    sources:
+      - Assets.xcassets
+      - path: ../../../LICENSE
+        buildPhase: resources
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HARMONY_IOS_BUNDLE_ID)
+        CODE_SIGN_ENTITLEMENTS: ../../AppleAutoFill.entitlements
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ENABLE_DEBUG_DYLIB: NO
+        ARCHS: arm64
+        # Cargo links the executable and produces its matching dSYM.
+        COPY_PHASE_STRIP: NO
+    preBuildScripts:
+      - name: Build Harmony-NG with Cargo
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/../scripts/xcode-build-rust.sh"
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
+    scheme:
+      archive:
+        config: Release
+  HarmonyWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: ../../watchos/Watch
+        excludes: [Info.plist]
+      - ../../tvos/TV/HubAccess.swift
+      - path: ../../../LICENSE
+        buildPhase: resources
+    dependencies:
+      - package: AppleHubKit
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: $(HARMONY_IOS_BUNDLE_ID).watchkitapp
+        CODE_SIGN_ENTITLEMENTS: ../../AppleAutoFill.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Watch-Info.plist
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

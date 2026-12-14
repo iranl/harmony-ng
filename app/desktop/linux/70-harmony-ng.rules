@@ -1,0 +1,2 @@
+# Only the Logitech Harmony Hub and touchscreen usbfs devices. systemd-logind grants the active local user access.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="046d", ATTR{idProduct}=="c129|c12b|c132", TAG+="uaccess"

@@ -1,0 +1,254 @@
+name: Linux Companion
+
+on:
+  push:
+    branches: [main]
+    tags: ['linux-companion-preview-*']
+    paths:
+      - '.github/workflows/linux-companion.yml'
+      - 'app/Cargo.*'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/hub-account/**'
+      - 'app/apple-passwords/**'
+      - 'app/input-editor/**'
+      - 'app/input_art_build.rs'
+      - 'app/apple_library_build.rs'
+      - 'app/matter_targets.rs'
+      - 'app/gpui-ios/assets/products/*.png'
+      - 'plugins/ps3-bd-remote/**'
+      - 'tests/fixtures/hub_ram.json'
+      - 'tests/fixtures/activity-reconnect.json'
+      - 'app/desktop/Cargo.*'
+      - 'app/desktop/build.rs'
+      - 'app/desktop/src/**'
+      - 'app/desktop/fixtures/**'
+      - 'app/desktop/assets/**'
+      - 'app/desktop/linux/**'
+      - 'LICENSE'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/linux-companion.yml'
+      - 'app/Cargo.*'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/hub-account/**'
+      - 'app/apple-passwords/**'
+      - 'app/input-editor/**'
+      - 'app/input_art_build.rs'
+      - 'app/apple_library_build.rs'
+      - 'app/matter_targets.rs'
+      - 'app/gpui-ios/assets/products/*.png'
+      - 'plugins/ps3-bd-remote/**'
+      - 'tests/fixtures/hub_ram.json'
+      - 'tests/fixtures/activity-reconnect.json'
+      - 'app/desktop/Cargo.*'
+      - 'app/desktop/build.rs'
+      - 'app/desktop/src/**'
+      - 'app/desktop/fixtures/**'
+      - 'app/desktop/assets/**'
+      - 'app/desktop/linux/**'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-companion-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  plan:
+    name: Check Companion release policy
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      preview: ${{ steps.plan.outputs.preview }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test package versions and publication safeguards
+        run: python3 -B app/desktop/linux/test_companion_release.py
+      - name: Validate the event, tag and Linux branch ancestry
+        id: plan
+        run: python3 -I app/desktop/linux/companion_release.py plan >> "$GITHUB_OUTPUT"
+
+  companion:
+    name: Companion · ${{ matrix.arch }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/desktop
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
+      HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
+      HNG_COMPANION_PREVIEW: ${{ needs.plan.outputs.preview }}
+      RUSTUP_TOOLCHAIN: 1.100.1
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build, display and packaging dependencies
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libssl-dev libfontconfig-dev libwayland-dev \
+            libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool x11-utils imagemagick fonts-dejavu-core \
+            fonts-noto-core fonts-liberation sway grim dbus-x11 desktop-file-utils python3-pil \
+            flatpak appstream-compose librsvg2-bin librsvg2-common
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          platform=$(python3 -c 'import sys; sys.path.insert(0, "linux"); import package_companion as c; print(c.RUNTIME)')
+          flatpak --user install --noninteractive -y flathub "org.freedesktop.Platform//$platform"
+      - name: Test and build Companion without the Setup runtime
+        run: |
+          rustfmt --edition 2021 --check src/companion/main.rs
+          python3 -B ../../plugins/ps3-bd-remote/pack.py
+          cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
+          cargo test --locked --manifest-path ../Cargo.toml -p hng-hub-account --lib
+          cargo test --locked --features companion --lib --bin harmony-ng-companion
+          cargo clippy --locked --features companion --lib --bin harmony-ng-companion -- -D warnings
+          cargo build --release --locked --features companion --bin harmony-ng-companion
+      - name: Package the Debian and Flatpak downloads
+        run: python3 linux/package_companion.py
+      - name: Verify both packages on X11 and Wayland with a local test Hub
+        run: linux/check-companion.sh target/companion-downloads target/release/harmony-ng-companion
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion-${{ matrix.arch }}
+          path: |
+            app/desktop/target/companion-downloads/*.deb
+            app/desktop/target/companion-downloads/*.flatpak
+            app/desktop/target/companion-downloads/screens/*/*.png
+          if-no-files-found: error
+          compression-level: 0
+
+  provenance:
+    name: Checksum and attest the four Companion downloads
+    needs: [plan, companion]
+    if: >-
+      github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || needs.plan.outputs.preview != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      manifest: ${{ steps.collect.outputs.manifest }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      # No checkout or execution of repository code in the job with signing access.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: companion-*
+          path: packages
+      - name: Collect only the tested downloads and calculate SHA-256
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir downloads
+          for file in \
+            packages/companion-x86_64/harmony-ng-companion-amd64.deb \
+            packages/companion-aarch64/harmony-ng-companion-arm64.deb \
+            packages/companion-x86_64/Harmony-NG-Companion-x86_64.flatpak \
+            packages/companion-aarch64/Harmony-NG-Companion-aarch64.flatpak
+          do
+            [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+            install -m 0644 "$file" downloads/
+          done
+          cd downloads
+          export LC_ALL=C
+          sha256sum Harmony-NG-Companion-*.flatpak harmony-ng-companion-*.deb > SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
+          echo "manifest=$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            downloads/*.deb
+            downloads/*.flatpak
+            downloads/SHA256SUMS.txt
+          create-storage-record: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-companion-downloads
+          path: downloads/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  prerelease:
+    name: Publish the numbered Linux Companion preview
+    needs: [plan, provenance]
+    if: >-
+      github.repository == 'avias8/harmony-ng' && github.event_name == 'push' &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      startsWith(github.ref, 'refs/tags/linux-companion-preview-') && needs.plan.outputs.preview != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      attestations: read
+    steps:
+      # Read the publisher and its data from the checked tag. Never run code from the artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app/desktop/Cargo.toml
+            /app/desktop/linux/companion_release.py
+            /app/desktop/linux/companion/release-notes.md
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-companion-downloads
+          path: downloads
+      - name: Verify provenance for this tag and commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in downloads/*.deb downloads/*.flatpak downloads/SHA256SUMS.txt; do
+            [[ -f "$file" && ! -L "$file" ]]
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/linux-companion.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+          done
+      - name: Verify the draft assets, publish and refresh the download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_SHA256: ${{ needs.provenance.outputs.manifest }}
+        run: python3 -I app/desktop/linux/companion_release.py publish

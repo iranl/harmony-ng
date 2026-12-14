@@ -1,0 +1,33 @@
+[
+  {
+    "id": "harmony-matter",
+    "name": "Matter bridge (Apple Home, Google Home)",
+    "version": "0.3.1",
+    "description": "Shows the Hub's activities in Apple Home and Google Home as on/off devices, and the remote's keys as buttons, locally, with no cloud.",
+    "homepage": "https://github.com/avias8/harmony-matter",
+    "download_url": "https://github.com/avias8/harmony-matter/releases/download/v0.3.1/harmony-matter.tar.gz",
+    "sha256": "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d",
+    "download_bytes": 943561,
+    "unpacked_bytes": 2169005,
+    "pairing": "matter",
+    "needs": ["ipv6"],
+    "platform": "v4",
+    "min_harmony_version": "4.0.0"
+  },
+  {
+    "id": "apple-tv",
+    "kind": "device",
+    "require_known_source": true,
+    "name": "Apple TV (Companion Link)",
+    "version": "1.1.0",
+    "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
+    "author": "Harmony-NG Community",
+    "min_harmony_version": "4.0.0",
+    "description": "Pair with a four-digit PIN to control Apple TV over Wi-Fi. Includes App Switcher, separate Play and Pause, and 10-second skips.",
+    "download_url": "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.0/apple-tv-plugin.tar.gz",
+    "sha256": "53684a8873d3c7eb674917b2eac8a4f5877c87bf8fc52eb856483435b7f73df8",
+    "download_bytes": 29740,
+    "unpacked_bytes": 58858,
+    "platform": "v4"
+  }
+]

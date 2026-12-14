@@ -1,0 +1,701 @@
+{
+ "fresh": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "cat /rom/etc/harmony/platform 2>/dev/null || echo v4"
+  ],
+  [
+   "run",
+   "test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "cat /sys/class/net/ath0/address 2>/dev/null"
+  ],
+  [
+   "run",
+   "test -x /cache/bin/busybox"
+  ],
+  [
+   "run",
+   "/cache/bin/busybox tar -cf - /etc/passwd >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "walk() { for f in \"$1\"/* \"$1\"/.[!.]* \"$1\"/..?*; do if [ -L \"$f\" ]; then echo \"0 link $f\"; elif [ -f \"$f\" ]; then echo \"$(ls -ld \"$f\" | awk '{print $5}') $(md5sum \"$f\" | awk '{print $1}') $f\"; elif [ -d \"$f\" ]; then walk \"$f\"; fi; done; }; if [ -L /data/resources ]; then echo LINK; elif [ -d /data/resources ]; then walk /data/resources; fi"
+  ],
+  [
+   "read",
+   "/cache/bin/busybox tar -cf - /data/resources /etc/passwd /etc/network /etc/TZ /etc/wpa_supplicant.conf /etc/dropbear 2>/dev/null || true"
+  ],
+  [
+   "read",
+   "/cache/bin/busybox tar -cf - /data/harmony /data/resources /data/stock_backup /etc/passwd /etc/network /etc/TZ /etc/wpa_supplicant.conf /etc/dropbear 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p /data/stock_backup; if [ -f /etc/init.d/rcS.local ] && [ ! -f /data/stock_backup/rcS.local.orig ]; then   if ! grep -q 'elite' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'remote_' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'codex' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'harmony' /etc/init.d/rcS.local 2>/dev/null; then     cp -f /etc/init.d/rcS.local /data/stock_backup/rcS.local.orig;     echo '[+] Saved /etc/init.d/rcS.local to /data/stock_backup/rcS.local.orig';   fi; fi"
+  ],
+  [
+   "run",
+   "touch /tmp/harmony_stop 2>/dev/null || true; if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh stop; elif [ -x /data/harmony/scripts/init.sh ]; then /data/harmony/scripts/init.sh stop; else killall -15 hub_rf 2>/dev/null || true; sleep 1; killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -d /data/codex ] && [ ! -L /data/codex ]; then   if [ ! -d /data/harmony ]; then mv /data/codex /data/harmony 2>/dev/null || true;   else cp -rn /data/codex/* /data/harmony/ 2>/dev/null || true; rm -rf /data/codex 2>/dev/null || true; fi; fi; rm -f /data/codex /data/codex_p 2>/dev/null || true; [ -f /data/harmony/mqtt_config.json ] && [ ! -f /data/harmony/mqtt.json ] && mv -f /data/harmony/mqtt_config.json /data/harmony/mqtt.json 2>/dev/null || true; [ -f /data/harmony/elite_remote_map.json ] && [ ! -f /data/harmony/remote_slot1_map.json ] && mv -f /data/harmony/elite_remote_map.json /data/harmony/remote_slot1_map.json 2>/dev/null || true; [ -f /data/harmony/bt_devices.json ] && [ ! -f /data/harmony/bt-devices.json ] && mv -f /data/harmony/bt_devices.json /data/harmony/bt-devices.json 2>/dev/null || true; rm -rf /data/codex-backups /data/codexmqtt /data/harmony-backups /cache/crashlog-*.json 2>/dev/null; rm -f /data/harmony/mqtt_config.json /data/harmony/elite_remote_map.json /data/harmony/bt_devices.json /data/devices.json /data/activities.json /data/harmony/devices.json /data/harmony/config/.imported /data/remote_ui.ota.gz /data/remote_ui.version 2>/dev/null || true; rm -f /cache/codex_*.ota.gz /cache/codex_*.ota /cache/*.new /cache/*/*.new /data/harmony/*.new /data/harmony/*/*.new /data/rf_pair_test /data/test_hub_tx /data/codex_rf /data/hub_rf /data/harmony/bin/codex_* /cache/bin/codex_* /var/run/codex_* 2>/dev/null || true; mkdir -p /data/harmony/bin /data/harmony/www/assets /data/harmony/config /data/harmony/custom_icons; if [ -x /data/dropbearmulti ] && [ ! -s /data/harmony/bin/dropbearmulti ]; then cp -p /data/dropbearmulti /data/harmony/bin/dropbearmulti 2>/dev/null || true; fi; _dbm=\"\"; [ -s /data/harmony/bin/dropbearmulti ] && [ -x /data/harmony/bin/dropbearmulti ] && _dbm=/data/harmony/bin/dropbearmulti; [ -z \"$_dbm\" ] && [ -s /data/dropbearmulti ] && [ -x /data/dropbearmulti ] && _dbm=/data/dropbearmulti; if [ -n \"$_dbm\" ]; then   if [ \"$_dbm\" = \"/data/harmony/bin/dropbearmulti\" ]; then     _harm_m=$(md5sum /data/harmony/bin/dropbearmulti 2>/dev/null | awk '{print $1}'); _data_m=$(md5sum /data/dropbearmulti 2>/dev/null | awk '{print $1}');     if [ -n \"$_harm_m\" ] && [ \"$_harm_m\" = \"$_data_m\" ]; then rm -f /data/dropbearmulti /usr/sbin/dropbearmulti 2>/dev/null || true; fi;     for _a in dropbear dropbearkey scp; do [ -f /data/harmony/bin/$_a ] && [ ! -L /data/harmony/bin/$_a ] && rm -f /data/harmony/bin/$_a 2>/dev/null; ln -sf /data/harmony/bin/dropbearmulti /data/harmony/bin/$_a 2>/dev/null || true; done;   fi;   for _a in dropbearkey scp; do ln -sf \"$_dbm\" /usr/sbin/$_a 2>/dev/null || true; done; fi"
+  ],
+  [
+   "run",
+   "if [ -f /var/run/hub-recovery-ap.pid ]; then _l=$(cat /var/run/hub-recovery-ap.pid 2>/dev/null); [ -n \"$_l\" ] && kill -9 \"$_l\" 2>/dev/null; rm -f /var/run/hub-recovery-ap.pid /tmp/hostapd-recovery.conf; killall -9 hub_portal hub_dhcpd hostapd 2>/dev/null; ifconfig ath1 down 2>/dev/null; wlanconfig ath1 destroy 2>/dev/null; fi; rm -f /data/harmony/recovery_ap.sh /data/harmony/scripts/recovery_ap.sh /data/harmony/bin/recovery_ap.sh /data/harmony/recovery_ap.conf /data/harmony/bin/hub_portal /data/harmony/bin/hub_dhcpd /tmp/harmony-recovery.log 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0"
+  ],
+  [
+   "run",
+   "[ -f /data/resources/DeviceList.json ] && echo 1 || echo 0"
+  ],
+  [
+   "run",
+   "cat /data/resources/ActivityList.json 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p /data/harmony/config && : > /data/harmony/config/.stock_setup_left_out"
+  ],
+  [
+   "run",
+   "md5sum /data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* /cache/www/* /cache/www/assets/* /cache/www/assets/themes/* /cache/modules/* /cache/kernel6/busybox /cache/icons.tar.gz /etc/init.d/rcS.local 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_util.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_util' ] && o=$(ls -l '/data/harmony/bin/hub_util' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_util.new'",
+   68
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_util.new'; d='/data/harmony/bin/hub_util'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"44a58d11d28170fd2dad6ab2541a3cb7\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"44a58d11d28170fd2dad6ab2541a3cb7\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "for _app in hub_sntp hub_usbwifi; do   [ -f /data/harmony/bin/$_app ] && [ ! -L /data/harmony/bin/$_app ] && rm -f /data/harmony/bin/$_app 2>/dev/null;   ln -sf /data/harmony/bin/hub_util /data/harmony/bin/$_app 2>/dev/null || true; done; rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_daemon.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_daemon' ] && o=$(ls -l '/data/harmony/bin/hub_daemon' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_daemon.new'",
+   70
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_daemon.new'; d='/data/harmony/bin/hub_daemon'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"45d18f293c2f95d2142389aaea55e0b2\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"45d18f293c2f95d2142389aaea55e0b2\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_fetch.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_fetch' ] && o=$(ls -l '/data/harmony/bin/hub_fetch' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_fetch.new'",
+   69
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_fetch.new'; d='/data/harmony/bin/hub_fetch'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"0e9e44b42930321222f90875f52b0463\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"0e9e44b42930321222f90875f52b0463\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_rf.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_rf' ] && o=$(ls -l '/data/harmony/bin/hub_rf' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_rf.new'",
+   66
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_rf.new'; d='/data/harmony/bin/hub_rf'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"597b5ac51d3135d1e6180079b345fc63\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"597b5ac51d3135d1e6180079b345fc63\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_btstack.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_btstack' ] && o=$(ls -l '/data/harmony/bin/hub_btstack' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_btstack.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_btstack.new'; d='/data/harmony/bin/hub_btstack'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"2f25e5cf99a88300ba44c324954f2996\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"2f25e5cf99a88300ba44c324954f2996\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p /cache/kernel6 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/kernel6' 2>/dev/null; rm -f '/cache/kernel6/busybox.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/kernel6' 2>/dev/null || /tmp/busybox df -k '/cache/kernel6' 2>/dev/null || df -k '/cache/kernel6' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/kernel6/busybox' ] && o=$(ls -l '/cache/kernel6/busybox' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/kernel6/busybox.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/cache/kernel6/busybox.new'; d='/cache/kernel6/busybox'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"020c99bda08862eac6d00081da7240ae\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"020c99bda08862eac6d00081da7240ae\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "ln -sf /cache/bin/busybox /data/harmony/bin/busybox 2>/dev/null; bb=/cache/bin/busybox; for _l in /usr/bin/* /cache/bin/*; do [ -L \"$_l\" ] && [ \"$($bb readlink \"$_l\" 2>/dev/null)\" = \"$bb\" ] && rm -f \"$_l\" 2>/dev/null || true; done; $bb --install -s /cache/bin 2>/dev/null || true; mkdir -p /etc/profile.d 2>/dev/null; echo 'export PATH=/cache/bin:/data/harmony/bin:$PATH' > /etc/profile.d/00-harmony.sh 2>/dev/null; chmod 644 /etc/profile.d/00-harmony.sh 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "for prof in /root/.profile /home/root/.profile; do mkdir -p \"$(dirname \"$prof\")\" 2>/dev/null; printf \"BB_PATH=\\\"\\\"\n[ -x /cache/bin/busybox ] && BB_PATH=/cache/bin/busybox\n[ -x /cache/busybox ] && BB_PATH=/cache/busybox\nif [ -t 0 ] && [ -n \\\"\\$BB_PATH\\\" ] && [ -z \\\"\\$BB_EXTENDED\\\" ]; then\n  export BB_EXTENDED=1\n  export PATH=/cache/bin:/data/harmony/bin:\\$PATH\n  exec \\\"\\$BB_PATH\\\" sh -l\nfi\nexport PATH=/cache/bin:/data/harmony/bin:\\$PATH\n\" > \"$prof\"; chmod 644 \"$prof\" 2>/dev/null || true; done"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/init.sh.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/init.sh' ] && o=$(ls -l '/data/harmony/init.sh' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/init.sh.new'",
+   17
+  ],
+  [
+   "run",
+   "s='/data/harmony/init.sh.new'; d='/data/harmony/init.sh'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"bb23ea19a4bae3b10c1665f3334c81cb\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"bb23ea19a4bae3b10c1665f3334c81cb\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/rcS.local.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/rcS.local' ] && o=$(ls -l '/data/harmony/rcS.local' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/rcS.local.new'",
+   16
+  ],
+  [
+   "run",
+   "s='/data/harmony/rcS.local.new'; d='/data/harmony/rcS.local'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"e106994201295579fbd1c0e7f841d6c4\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"e106994201295579fbd1c0e7f841d6c4\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/update.sh.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/update.sh' ] && o=$(ls -l '/data/harmony/update.sh' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/update.sh.new'",
+   19
+  ],
+  [
+   "run",
+   "s='/data/harmony/update.sh.new'; d='/data/harmony/update.sh'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"2ee6c563bf014568f13190bdfe704789\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"2ee6c563bf014568f13190bdfe704789\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/VERSION.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/VERSION' ] && o=$(ls -l '/data/harmony/VERSION' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/VERSION.new'",
+   6
+  ],
+  [
+   "run",
+   "s='/data/harmony/VERSION.new'; d='/data/harmony/VERSION'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"383f47f8c5f7863987ca8bdee5dfe41a\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"383f47f8c5f7863987ca8bdee5dfe41a\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "[ \"$(cat /data/harmony/platform 2>/dev/null)\" = v4 ] || echo v4 > /data/harmony/platform"
+  ],
+  [
+   "run",
+   "cur=$(cat /data/harmony/skin 2>/dev/null); skin=$(/data/harmony/bin/hub_util mfg skin 2>/dev/null); [ -n \"$skin\" ] || skin=$(/usr/lib/kernel6/bin/hub_util mfg skin 2>/dev/null); [ -n \"$skin\" ] || skin=$cur; if [ -n \"$skin\" ] && [ \"$cur\" != \"$skin\" ]; then echo \"$skin\" > /data/harmony/skin; fi; echo \"$skin\""
+  ],
+  [
+   "run",
+   "rm -f /data/harmony/remote_ui.ota.gz /cache/remote_ui.ota.gz /data/harmony/elite_ui.ota.gz /cache/elite_ui.ota.gz /data/harmony/elite_ui.version 2>/dev/null || true; cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "rm -f /tmp/remote_ui.ota.gz /tmp/remote_manifest.json 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p /data/harmony/config 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/config' 2>/dev/null; rm -f '/data/harmony/config/cacert.pem.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/config' 2>/dev/null || /tmp/busybox df -k '/data/harmony/config' 2>/dev/null || df -k '/data/harmony/config' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/config/cacert.pem' ] && o=$(ls -l '/data/harmony/config/cacert.pem' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/config/cacert.pem.new'",
+   28
+  ],
+  [
+   "run",
+   "s='/data/harmony/config/cacert.pem.new'; d='/data/harmony/config/cacert.pem'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"c03c900eb26f80d40a9693abcee273fa\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"c03c900eb26f80d40a9693abcee273fa\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "ln -sf /data/harmony/config/cacert.pem /data/harmony/cacert.pem 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p /data/harmony/lib 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/lib' 2>/dev/null; rm -f '/data/harmony/lib/libbearssl.so.0.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/lib' 2>/dev/null || /tmp/busybox df -k '/data/harmony/lib' 2>/dev/null || df -k '/data/harmony/lib' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/lib/libbearssl.so.0' ] && o=$(ls -l '/data/harmony/lib/libbearssl.so.0' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/lib/libbearssl.so.0.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/data/harmony/lib/libbearssl.so.0.new'; d='/data/harmony/lib/libbearssl.so.0'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"ec5d1c58f0a7889137937fd0dd7d362d\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"ec5d1c58f0a7889137937fd0dd7d362d\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/etc/init.d' 2>/dev/null; rm -f '/etc/init.d/rcS.local.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/etc/init.d' 2>/dev/null || /tmp/busybox df -k '/etc/init.d' 2>/dev/null || df -k '/etc/init.d' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/etc/init.d/rcS.local' ] && o=$(ls -l '/etc/init.d/rcS.local' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/etc/init.d/rcS.local.new'",
+   16
+  ],
+  [
+   "run",
+   "s='/etc/init.d/rcS.local.new'; d='/etc/init.d/rcS.local'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"e106994201295579fbd1c0e7f841d6c4\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"e106994201295579fbd1c0e7f841d6c4\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; if [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ]; then rm -rf /data/harmony/www 2>/dev/null; fi; mkdir -p /data/harmony 2>/dev/null; [ -L /data/harmony/www ] || ln -sfn /cache/www /data/harmony/www 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www/assets' 2>/dev/null; rm -f '/cache/www/assets/app.js.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www/assets' 2>/dev/null || /tmp/busybox df -k '/cache/www/assets' 2>/dev/null || df -k '/cache/www/assets' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/assets/app.js' ] && o=$(ls -l '/cache/www/assets/app.js' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/www/assets/app.js.new'",
+   15
+  ],
+  [
+   "run",
+   "s='/cache/www/assets/app.js.new'; d='/cache/www/assets/app.js'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"6cd237310244539a24846274a3f71803\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"6cd237310244539a24846274a3f71803\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www/assets/themes' 2>/dev/null; rm -f '/cache/www/assets/themes/dark.css.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www/assets/themes' 2>/dev/null || /tmp/busybox df -k '/cache/www/assets/themes' 2>/dev/null || df -k '/cache/www/assets/themes' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/assets/themes/dark.css' ] && o=$(ls -l '/cache/www/assets/themes/dark.css' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/www/assets/themes/dark.css.new'",
+   7
+  ],
+  [
+   "run",
+   "s='/cache/www/assets/themes/dark.css.new'; d='/cache/www/assets/themes/dark.css'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"0ebcd2e1d497aaf869184d42e8dd1707\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"0ebcd2e1d497aaf869184d42e8dd1707\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www' 2>/dev/null; rm -f '/cache/www/favicon.png.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www' 2>/dev/null || /tmp/busybox df -k '/cache/www' 2>/dev/null || df -k '/cache/www' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/favicon.png' ] && o=$(ls -l '/cache/www/favicon.png' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/www/favicon.png.new'",
+   4
+  ],
+  [
+   "run",
+   "s='/cache/www/favicon.png.new'; d='/cache/www/favicon.png'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"3bdaf5969285188ac756c339f69f5c79\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"3bdaf5969285188ac756c339f69f5c79\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www' 2>/dev/null; rm -f '/cache/www/index.html.gz.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www' 2>/dev/null || /tmp/busybox df -k '/cache/www' 2>/dev/null || df -k '/cache/www' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/index.html.gz' ] && o=$(ls -l '/cache/www/index.html.gz' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/www/index.html.gz.new'",
+   7
+  ],
+  [
+   "run",
+   "s='/cache/www/index.html.gz.new'; d='/cache/www/index.html.gz'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"5149f9dd2faa6d78136cb5be53d25ab4\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"5149f9dd2faa6d78136cb5be53d25ab4\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache' 2>/dev/null; rm -f '/cache/icons.tar.gz.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache' 2>/dev/null || /tmp/busybox df -k '/cache' 2>/dev/null || df -k '/cache' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/icons.tar.gz' ] && o=$(ls -l '/cache/icons.tar.gz' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/icons.tar.gz.new'",
+   117
+  ],
+  [
+   "run",
+   "s='/cache/icons.tar.gz.new'; d='/cache/icons.tar.gz'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"fd242845f6f37649ecc414cdb70c681d\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"fd242845f6f37649ecc414cdb70c681d\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "if [ -f /data/harmony/icons.tar.gz ] && [ ! -L /data/harmony/icons.tar.gz ]; then rm -f /data/harmony/icons.tar.gz 2>/dev/null; fi; [ -L /data/harmony/icons.tar.gz ] || ln -sf /cache/icons.tar.gz /data/harmony/icons.tar.gz 2>/dev/null"
+  ],
+  [
+   "run",
+   "chmod 755 /cache/www /cache/www/assets 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "pidof hub_daemon hub_rf hub_btstack 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "for f in /data/harmony/bin/* /data/harmony/*.sh; do [ -L \"$f\" ] || chmod +x \"$f\" 2>/dev/null; done; mkdir -p /data/harmony/scripts 2>/dev/null || true; ln -sf /data/harmony/init.sh /data/harmony/scripts/init.sh 2>/dev/null || true; rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true; /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/harmony_stop 2>/dev/null || true; if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh restart >/dev/null 2>&1 & fi"
+  ],
+  [
+   "run",
+   "pidof hub_daemon 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "pidof hub_daemon hub_rf hub_btstack 2>/dev/null || true"
+  ]
+ ],
+ "again": [
+  [
+   "run",
+   "uname -m"
+  ],
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "for f in /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry; do [ -e \"$f\" ] && echo mark; done; p() { n=$(grep \"\\\"$1\\\"\" /proc/mtd | cut -d: -f1); [ -n \"$n\" ] && echo /dev/$n; }; cat $(p kernel) $(p kernel2) </dev/null 2>/dev/null | head -c 64 | sha256sum; k=$(p root); [ -n \"$k\" ] && head -c 64 $k 2>/dev/null | sha256sum; true"
+  ],
+  [
+   "run",
+   "cat /rom/etc/harmony/platform 2>/dev/null || echo v4"
+  ],
+  [
+   "run",
+   "test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1"
+  ],
+  [
+   "run",
+   "mkdir -p /data/stock_backup; if [ -f /etc/init.d/rcS.local ] && [ ! -f /data/stock_backup/rcS.local.orig ]; then   if ! grep -q 'elite' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'remote_' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'codex' /etc/init.d/rcS.local 2>/dev/null && ! grep -q 'harmony' /etc/init.d/rcS.local 2>/dev/null; then     cp -f /etc/init.d/rcS.local /data/stock_backup/rcS.local.orig;     echo '[+] Saved /etc/init.d/rcS.local to /data/stock_backup/rcS.local.orig';   fi; fi"
+  ],
+  [
+   "run",
+   "touch /tmp/harmony_stop 2>/dev/null || true; if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh stop; elif [ -x /data/harmony/scripts/init.sh ]; then /data/harmony/scripts/init.sh stop; else killall -15 hub_rf 2>/dev/null || true; sleep 1; killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "if [ -d /data/codex ] && [ ! -L /data/codex ]; then   if [ ! -d /data/harmony ]; then mv /data/codex /data/harmony 2>/dev/null || true;   else cp -rn /data/codex/* /data/harmony/ 2>/dev/null || true; rm -rf /data/codex 2>/dev/null || true; fi; fi; rm -f /data/codex /data/codex_p 2>/dev/null || true; [ -f /data/harmony/mqtt_config.json ] && [ ! -f /data/harmony/mqtt.json ] && mv -f /data/harmony/mqtt_config.json /data/harmony/mqtt.json 2>/dev/null || true; [ -f /data/harmony/elite_remote_map.json ] && [ ! -f /data/harmony/remote_slot1_map.json ] && mv -f /data/harmony/elite_remote_map.json /data/harmony/remote_slot1_map.json 2>/dev/null || true; [ -f /data/harmony/bt_devices.json ] && [ ! -f /data/harmony/bt-devices.json ] && mv -f /data/harmony/bt_devices.json /data/harmony/bt-devices.json 2>/dev/null || true; rm -rf /data/codex-backups /data/codexmqtt /data/harmony-backups /cache/crashlog-*.json 2>/dev/null; rm -f /data/harmony/mqtt_config.json /data/harmony/elite_remote_map.json /data/harmony/bt_devices.json /data/devices.json /data/activities.json /data/harmony/devices.json /data/harmony/config/.imported /data/remote_ui.ota.gz /data/remote_ui.version 2>/dev/null || true; rm -f /cache/codex_*.ota.gz /cache/codex_*.ota /cache/*.new /cache/*/*.new /data/harmony/*.new /data/harmony/*/*.new /data/rf_pair_test /data/test_hub_tx /data/codex_rf /data/hub_rf /data/harmony/bin/codex_* /cache/bin/codex_* /var/run/codex_* 2>/dev/null || true; mkdir -p /data/harmony/bin /data/harmony/www/assets /data/harmony/config /data/harmony/custom_icons; if [ -x /data/dropbearmulti ] && [ ! -s /data/harmony/bin/dropbearmulti ]; then cp -p /data/dropbearmulti /data/harmony/bin/dropbearmulti 2>/dev/null || true; fi; _dbm=\"\"; [ -s /data/harmony/bin/dropbearmulti ] && [ -x /data/harmony/bin/dropbearmulti ] && _dbm=/data/harmony/bin/dropbearmulti; [ -z \"$_dbm\" ] && [ -s /data/dropbearmulti ] && [ -x /data/dropbearmulti ] && _dbm=/data/dropbearmulti; if [ -n \"$_dbm\" ]; then   if [ \"$_dbm\" = \"/data/harmony/bin/dropbearmulti\" ]; then     _harm_m=$(md5sum /data/harmony/bin/dropbearmulti 2>/dev/null | awk '{print $1}'); _data_m=$(md5sum /data/dropbearmulti 2>/dev/null | awk '{print $1}');     if [ -n \"$_harm_m\" ] && [ \"$_harm_m\" = \"$_data_m\" ]; then rm -f /data/dropbearmulti /usr/sbin/dropbearmulti 2>/dev/null || true; fi;     for _a in dropbear dropbearkey scp; do [ -f /data/harmony/bin/$_a ] && [ ! -L /data/harmony/bin/$_a ] && rm -f /data/harmony/bin/$_a 2>/dev/null; ln -sf /data/harmony/bin/dropbearmulti /data/harmony/bin/$_a 2>/dev/null || true; done;   fi;   for _a in dropbearkey scp; do ln -sf \"$_dbm\" /usr/sbin/$_a 2>/dev/null || true; done; fi"
+  ],
+  [
+   "run",
+   "if [ -f /var/run/hub-recovery-ap.pid ]; then _l=$(cat /var/run/hub-recovery-ap.pid 2>/dev/null); [ -n \"$_l\" ] && kill -9 \"$_l\" 2>/dev/null; rm -f /var/run/hub-recovery-ap.pid /tmp/hostapd-recovery.conf; killall -9 hub_portal hub_dhcpd hostapd 2>/dev/null; ifconfig ath1 down 2>/dev/null; wlanconfig ath1 destroy 2>/dev/null; fi; rm -f /data/harmony/recovery_ap.sh /data/harmony/scripts/recovery_ap.sh /data/harmony/bin/recovery_ap.sh /data/harmony/recovery_ap.conf /data/harmony/bin/hub_portal /data/harmony/bin/hub_dhcpd /tmp/harmony-recovery.log 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "[ -f /data/harmony/config/devices.json ] && echo 1 || echo 0"
+  ],
+  [
+   "run",
+   "md5sum /data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* /cache/www/* /cache/www/assets/* /cache/www/assets/themes/* /cache/modules/* /cache/kernel6/busybox /cache/icons.tar.gz /etc/init.d/rcS.local 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_util.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_util' ] && o=$(ls -l '/data/harmony/bin/hub_util' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_util.new'",
+   68
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_util.new'; d='/data/harmony/bin/hub_util'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"44a58d11d28170fd2dad6ab2541a3cb7\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"44a58d11d28170fd2dad6ab2541a3cb7\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "for _app in hub_sntp hub_usbwifi; do   [ -f /data/harmony/bin/$_app ] && [ ! -L /data/harmony/bin/$_app ] && rm -f /data/harmony/bin/$_app 2>/dev/null;   ln -sf /data/harmony/bin/hub_util /data/harmony/bin/$_app 2>/dev/null || true; done; rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_fetch.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_fetch' ] && o=$(ls -l '/data/harmony/bin/hub_fetch' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_fetch.new'",
+   69
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_fetch.new'; d='/data/harmony/bin/hub_fetch'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"0e9e44b42930321222f90875f52b0463\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"0e9e44b42930321222f90875f52b0463\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_rf.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_rf' ] && o=$(ls -l '/data/harmony/bin/hub_rf' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_rf.new'",
+   66
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_rf.new'; d='/data/harmony/bin/hub_rf'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"597b5ac51d3135d1e6180079b345fc63\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"597b5ac51d3135d1e6180079b345fc63\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/bin' 2>/dev/null; rm -f '/data/harmony/bin/hub_btstack.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/bin' 2>/dev/null || /tmp/busybox df -k '/data/harmony/bin' 2>/dev/null || df -k '/data/harmony/bin' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/bin/hub_btstack' ] && o=$(ls -l '/data/harmony/bin/hub_btstack' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/bin/hub_btstack.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/data/harmony/bin/hub_btstack.new'; d='/data/harmony/bin/hub_btstack'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"2f25e5cf99a88300ba44c324954f2996\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"2f25e5cf99a88300ba44c324954f2996\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p /cache/kernel6 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/kernel6' 2>/dev/null; rm -f '/cache/kernel6/busybox.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/kernel6' 2>/dev/null || /tmp/busybox df -k '/cache/kernel6' 2>/dev/null || df -k '/cache/kernel6' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/kernel6/busybox' ] && o=$(ls -l '/cache/kernel6/busybox' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/kernel6/busybox.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/cache/kernel6/busybox.new'; d='/cache/kernel6/busybox'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"020c99bda08862eac6d00081da7240ae\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"020c99bda08862eac6d00081da7240ae\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "ln -sf /cache/bin/busybox /data/harmony/bin/busybox 2>/dev/null; bb=/cache/bin/busybox; for _l in /usr/bin/* /cache/bin/*; do [ -L \"$_l\" ] && [ \"$($bb readlink \"$_l\" 2>/dev/null)\" = \"$bb\" ] && rm -f \"$_l\" 2>/dev/null || true; done; $bb --install -s /cache/bin 2>/dev/null || true; mkdir -p /etc/profile.d 2>/dev/null; echo 'export PATH=/cache/bin:/data/harmony/bin:$PATH' > /etc/profile.d/00-harmony.sh 2>/dev/null; chmod 644 /etc/profile.d/00-harmony.sh 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "for prof in /root/.profile /home/root/.profile; do mkdir -p \"$(dirname \"$prof\")\" 2>/dev/null; printf \"BB_PATH=\\\"\\\"\n[ -x /cache/bin/busybox ] && BB_PATH=/cache/bin/busybox\n[ -x /cache/busybox ] && BB_PATH=/cache/busybox\nif [ -t 0 ] && [ -n \\\"\\$BB_PATH\\\" ] && [ -z \\\"\\$BB_EXTENDED\\\" ]; then\n  export BB_EXTENDED=1\n  export PATH=/cache/bin:/data/harmony/bin:\\$PATH\n  exec \\\"\\$BB_PATH\\\" sh -l\nfi\nexport PATH=/cache/bin:/data/harmony/bin:\\$PATH\n\" > \"$prof\"; chmod 644 \"$prof\" 2>/dev/null || true; done"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/init.sh.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/init.sh' ] && o=$(ls -l '/data/harmony/init.sh' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/init.sh.new'",
+   17
+  ],
+  [
+   "run",
+   "s='/data/harmony/init.sh.new'; d='/data/harmony/init.sh'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"bb23ea19a4bae3b10c1665f3334c81cb\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"bb23ea19a4bae3b10c1665f3334c81cb\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/rcS.local.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/rcS.local' ] && o=$(ls -l '/data/harmony/rcS.local' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/rcS.local.new'",
+   16
+  ],
+  [
+   "run",
+   "s='/data/harmony/rcS.local.new'; d='/data/harmony/rcS.local'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"e106994201295579fbd1c0e7f841d6c4\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"e106994201295579fbd1c0e7f841d6c4\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony' 2>/dev/null; rm -f '/data/harmony/update.sh.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony' 2>/dev/null || /tmp/busybox df -k '/data/harmony' 2>/dev/null || df -k '/data/harmony' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/update.sh' ] && o=$(ls -l '/data/harmony/update.sh' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/update.sh.new'",
+   19
+  ],
+  [
+   "run",
+   "s='/data/harmony/update.sh.new'; d='/data/harmony/update.sh'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"2ee6c563bf014568f13190bdfe704789\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"2ee6c563bf014568f13190bdfe704789\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true"
+  ],
+  [
+   "run",
+   "[ \"$(cat /data/harmony/platform 2>/dev/null)\" = v4 ] || echo v4 > /data/harmony/platform"
+  ],
+  [
+   "run",
+   "cur=$(cat /data/harmony/skin 2>/dev/null); skin=$(/data/harmony/bin/hub_util mfg skin 2>/dev/null); [ -n \"$skin\" ] || skin=$(/usr/lib/kernel6/bin/hub_util mfg skin 2>/dev/null); [ -n \"$skin\" ] || skin=$cur; if [ -n \"$skin\" ] && [ \"$cur\" != \"$skin\" ]; then echo \"$skin\" > /data/harmony/skin; fi; echo \"$skin\""
+  ],
+  [
+   "run",
+   "rm -f /data/harmony/remote_ui.ota.gz /cache/remote_ui.ota.gz /data/harmony/elite_ui.ota.gz /cache/elite_ui.ota.gz /data/harmony/elite_ui.version 2>/dev/null || true; cmp -s /data/harmony/VERSION /data/harmony/remote_ui.version || cp -f /data/harmony/VERSION /data/harmony/remote_ui.version 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "rm -f /tmp/remote_ui.ota.gz /tmp/remote_manifest.json 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p /data/harmony/config 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/config' 2>/dev/null; rm -f '/data/harmony/config/cacert.pem.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/config' 2>/dev/null || /tmp/busybox df -k '/data/harmony/config' 2>/dev/null || df -k '/data/harmony/config' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/config/cacert.pem' ] && o=$(ls -l '/data/harmony/config/cacert.pem' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/config/cacert.pem.new'",
+   28
+  ],
+  [
+   "run",
+   "s='/data/harmony/config/cacert.pem.new'; d='/data/harmony/config/cacert.pem'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"c03c900eb26f80d40a9693abcee273fa\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"c03c900eb26f80d40a9693abcee273fa\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "ln -sf /data/harmony/config/cacert.pem /data/harmony/cacert.pem 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p /data/harmony/lib 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/data/harmony/lib' 2>/dev/null; rm -f '/data/harmony/lib/libbearssl.so.0.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/data/harmony/lib' 2>/dev/null || /tmp/busybox df -k '/data/harmony/lib' 2>/dev/null || df -k '/data/harmony/lib' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/data/harmony/lib/libbearssl.so.0' ] && o=$(ls -l '/data/harmony/lib/libbearssl.so.0' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/data/harmony/lib/libbearssl.so.0.new'",
+   71
+  ],
+  [
+   "run",
+   "s='/data/harmony/lib/libbearssl.so.0.new'; d='/data/harmony/lib/libbearssl.so.0'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"ec5d1c58f0a7889137937fd0dd7d362d\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"ec5d1c58f0a7889137937fd0dd7d362d\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/etc/init.d' 2>/dev/null; rm -f '/etc/init.d/rcS.local.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/etc/init.d' 2>/dev/null || /tmp/busybox df -k '/etc/init.d' 2>/dev/null || df -k '/etc/init.d' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/etc/init.d/rcS.local' ] && o=$(ls -l '/etc/init.d/rcS.local' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/etc/init.d/rcS.local.new'",
+   16
+  ],
+  [
+   "run",
+   "s='/etc/init.d/rcS.local.new'; d='/etc/init.d/rcS.local'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"e106994201295579fbd1c0e7f841d6c4\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 755 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"e106994201295579fbd1c0e7f841d6c4\" ]; then chmod 755 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; if [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ]; then rm -rf /data/harmony/www 2>/dev/null; fi; mkdir -p /data/harmony 2>/dev/null; [ -L /data/harmony/www ] || ln -sfn /cache/www /data/harmony/www 2>/dev/null"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www/assets' 2>/dev/null; rm -f '/cache/www/assets/app.js.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www/assets' 2>/dev/null || /tmp/busybox df -k '/cache/www/assets' 2>/dev/null || df -k '/cache/www/assets' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/assets/app.js' ] && o=$(ls -l '/cache/www/assets/app.js' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "run",
+   "for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true"
+  ],
+  [
+   "run",
+   "rm -f '/cache/www/assets/old.js' 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache/www/assets' 2>/dev/null; rm -f '/cache/www/assets/app.js.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache/www/assets' 2>/dev/null || /tmp/busybox df -k '/cache/www/assets' 2>/dev/null || df -k '/cache/www/assets' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/www/assets/app.js' ] && o=$(ls -l '/cache/www/assets/app.js' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/www/assets/app.js.new'",
+   15
+  ],
+  [
+   "run",
+   "s='/cache/www/assets/app.js.new'; d='/cache/www/assets/app.js'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"6cd237310244539a24846274a3f71803\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"6cd237310244539a24846274a3f71803\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "mkdir -p '/cache' 2>/dev/null; rm -f '/cache/icons.tar.gz.new' 2>/dev/null; a=$( (/cache/bin/busybox df -k '/cache' 2>/dev/null || /tmp/busybox df -k '/cache' 2>/dev/null || df -k '/cache' 2>/dev/null) | awk 'END { if (NR > 0 && NF >= 3) print $(NF-2), $(NF-4) }' ); o=0; [ -f '/cache/icons.tar.gz' ] && o=$(ls -l '/cache/icons.tar.gz' 2>/dev/null | awk '{print int(($5+1023)/1024)}'); echo \"${a:-unknown unknown} ${o:-0}\""
+  ],
+  [
+   "send",
+   "cat > '/cache/icons.tar.gz.new'",
+   117
+  ],
+  [
+   "run",
+   "s='/cache/icons.tar.gz.new'; d='/cache/icons.tar.gz'; m=$(md5sum \"$s\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" != \"fd242845f6f37649ecc414cdb70c681d\" ]; then rm -f \"$s\"; echo staged-mismatch; exit; fi; chmod 644 \"$s\" 2>/dev/null; if [ \"$s\" = \"$d.new\" ]; then mv -f \"$s\" \"$d\" && echo ok || echo move-failed; exit; fi; rm -f \"$d\"; cp \"$s\" \"$d\" 2>/dev/null; m=$(md5sum \"$d\" 2>/dev/null | cut -d' ' -f1); if [ \"$m\" = \"fd242845f6f37649ecc414cdb70c681d\" ]; then chmod 644 \"$d\" 2>/dev/null; rm -f \"$s\"; echo ok; else rm -f \"$d\"; echo copy-failed; fi"
+  ],
+  [
+   "run",
+   "if [ -f /data/harmony/icons.tar.gz ] && [ ! -L /data/harmony/icons.tar.gz ]; then rm -f /data/harmony/icons.tar.gz 2>/dev/null; fi; [ -L /data/harmony/icons.tar.gz ] || ln -sf /cache/icons.tar.gz /data/harmony/icons.tar.gz 2>/dev/null"
+  ],
+  [
+   "run",
+   "chmod 755 /cache/www /cache/www/assets 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "pidof hub_daemon hub_rf hub_btstack 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "for f in /data/harmony/bin/* /data/harmony/*.sh; do [ -L \"$f\" ] || chmod +x \"$f\" 2>/dev/null; done; mkdir -p /data/harmony/scripts 2>/dev/null || true; ln -sf /data/harmony/init.sh /data/harmony/scripts/init.sh 2>/dev/null || true; rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true; /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; rm -f /tmp/harmony_stop 2>/dev/null || true; if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh restart >/dev/null 2>&1 & fi"
+  ],
+  [
+   "run",
+   "pidof hub_daemon 2>/dev/null || true"
+  ],
+  [
+   "run",
+   "pidof hub_daemon hub_rf hub_btstack 2>/dev/null || true"
+  ]
+ ]
+}

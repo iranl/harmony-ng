@@ -1,0 +1,16 @@
+[package]
+name = "hng-plugins"
+description = "The plugin library shared by the Harmony-NG setup app and phone app: the catalog, the Hub's plugin API, the checks and the wording. No network code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# No network code: the setup app (hng-core's own HTTP) and the phone app (ureq) each send the
+# requests this crate describes. qrcodegen (no dependencies of its own) draws the Matter QR code.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+qrcodegen = "1.8"

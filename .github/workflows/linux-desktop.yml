@@ -1,0 +1,98 @@
+name: Linux Setup and Companion
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'plugins/ps3-bd-remote/**'
+      - 'tests/fixtures/hub_ram.json'
+      - 'tests/fixtures/activity-reconnect.json'
+      - 'remote/**'
+      - 'tools/**'
+      - '.github/workflows/linux-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Ubuntu 24.04 · ${{ matrix.arch }}
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/desktop
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/app/desktop/target
+      HNG_GIT_DESCRIBE_OVERRIDE: ${{ github.sha }}
+      RUSTUP_TOOLCHAIN: 1.100.1
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native build and graphical test dependencies
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libssl-dev libfontconfig-dev libwayland-dev \
+            libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan1 mesa-vulkan-drivers xvfb xauth xdotool imagemagick fonts-dejavu-core fonts-noto-core \
+            fonts-liberation sway grim dbus-x11 desktop-file-utils tesseract-ocr tesseract-ocr-eng python3-venv python3-pil udev iproute2 openssh-client
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Verify the pinned runtime and build the full touchscreen installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install pyinstaller==6.22.0
+          gh release download setup-runtime-v4.0.2 --repo "$GITHUB_REPOSITORY" --pattern setup-runtime-v4.0.2.zip --dir "$RUNNER_TEMP"
+          python linux/package.py helper "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
+          echo "HNG_REMOTE_SHA256=$(cat target/remote/sha256)" >> "$GITHUB_ENV"
+      - name: Run native core, installer and Companion tests
+        run: |
+          python scripts/test_remote_install.py
+          python scripts/test_remote_update.py
+          cargo test --locked --manifest-path ../Cargo.toml -p hng-core -p hng-plugins -p hng-remotes -p hng-hub-account --lib
+          python3 -B ../../plugins/ps3-bd-remote/pack.py
+          cargo test --locked --manifest-path ../input-editor/Cargo.toml --lib
+          cargo test --locked --features companion
+          cargo test --locked --features companion --bin harmony-ng-setup walkthroughs:: -- --ignored
+          cargo clippy --locked --features companion --all-targets -- -D warnings
+          rustfmt --edition 2021 --check src/companion/main.rs src/{linux,wifi_scan_linux}.rs ../core/src/usb/device/linux.rs
+      - name: Build both apps and package the native downloads
+        run: |
+          cargo build --locked --release --features companion --bins
+          python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.2.zip"
+      - name: Verify packages, X11, native Wayland and loopback control
+        run: linux/check-packages.sh target/downloads
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            app/desktop/target/downloads/*.deb
+            app/desktop/target/downloads/*.tar.gz
+            app/desktop/target/downloads/screens/*.png
+          if-no-files-found: error
+          compression-level: 0

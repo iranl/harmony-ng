@@ -1,0 +1,238 @@
+{
+ "backup": [
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "rm -rf /tmp/rb && mkdir -p /tmp/rb"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/hub_util'",
+   64
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/hub_util'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/kernels.bin'",
+   2700
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/kernels.bin'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/root.bin'",
+   3004
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/root.bin'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/datacache.bin'",
+   10485760
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/datacache.bin'"
+  ],
+  [
+   "run",
+   "chmod 755 /tmp/rb/hub_util && /tmp/rb/hub_util restore --dry-run /tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin"
+  ],
+  [
+   "run",
+   "touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; setsid sh -c 'echo $$ > /tmp/rb/pid; exec /tmp/rb/hub_util restore /tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin' > /tmp/rb/log 2>&1 < /dev/null & sleep 5; echo \"pid=$(cat /tmp/rb/pid 2>/dev/null)\"; echo \"boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\"; cat /tmp/rb/log"
+  ],
+  [
+   "sleep",
+   60
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ]
+ ],
+ "factory_fresh": [
+  [
+   "run",
+   "uname -r"
+  ],
+  [
+   "run",
+   "rm -rf /tmp/rb && mkdir -p /tmp/rb"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/hub_util'",
+   64
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/hub_util'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/kernels.bin'",
+   2700
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/kernels.bin'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/root.bin'",
+   3004
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/root.bin'"
+  ],
+  [
+   "send",
+   "cat > '/tmp/rb/datacache.bin'",
+   10485760
+  ],
+  [
+   "run",
+   "md5sum '/tmp/rb/datacache.bin'"
+  ],
+  [
+   "run",
+   "chmod 755 /tmp/rb/hub_util && /tmp/rb/hub_util restore --dry-run /tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin"
+  ],
+  [
+   "run",
+   "touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; setsid sh -c 'echo $$ > /tmp/rb/pid; exec /tmp/rb/hub_util restore /tmp/rb/kernels.bin /tmp/rb/root.bin /tmp/rb/datacache.bin' > /tmp/rb/log 2>&1 < /dev/null & sleep 5; echo \"pid=$(cat /tmp/rb/pid 2>/dev/null)\"; echo \"boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\"; cat /tmp/rb/log"
+  ],
+  [
+   "sleep",
+   60
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "sleep",
+   10
+  ],
+  [
+   "run",
+   "true"
+  ],
+  [
+   "run",
+   "if b=\"\"; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ \"$b\" = \"6f1c2b9e-0d4a-4c1e-9b7a-3e5f2d8c1a40\" ] && [ -d /proc/1234 ]; then echo state=run; else echo state=gone; fi; echo \"rel=$(uname -r 2>/dev/null)\"; if [ -f /tmp/rb/log ]; then w=0; l=\"\"; e=\"\"; while IFS= read -r x; do l=\"$x\"; case \"$x\" in \"restore: writing\"*) w=$((w + 1));; \"restore: kernels:\"*|\"restore: root:\"*|\"restore: data + cache:\"*) e=\"$x\";; esac; done < /tmp/rb/log; echo \"wrote=$w\"; echo \"last=$l\"; echo \"err=$e\"; else echo nolog=1; fi"
+  ]
+ ]
+}
