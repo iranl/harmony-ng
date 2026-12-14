@@ -373,7 +373,7 @@ void handle_screen_touch_tap(int x, int y) {
     }
 
     if (is_tap && y < UI_CONTENT_Y) {
-        if(g_stock_ux)return;
+        if(g_theme.footer_navigation)return;
         header_layout_t l;
         pthread_mutex_lock(&g_render_mutex); /* measures text with the theme fonts, which a theme change frees */
         header_layout(&l);
@@ -394,7 +394,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    if (g_stock_ux && is_tap && stock_footer_tap(x, y)) {
+    if (g_theme.footer_navigation && is_tap && stock_footer_tap(x, y)) {
         render_screen();
         return;
     }
@@ -404,7 +404,7 @@ void handle_screen_touch_tap(int x, int y) {
         if (dx > 0 && ui_go_back()) render_screen();
         else if (dx < 0) {
             bool changed = false;
-            if (g_stock_ux) {
+            if (g_theme.footer_navigation) {
                 /* Original uses the footer and menu for pages beyond the keypad. */
                 if (g_current_view == VIEW_ACTIVITIES) changed = ui_open_running_activity();
                 else if (g_current_view == VIEW_DEVICES) changed = numpad_open();
@@ -488,7 +488,7 @@ void handle_screen_touch_tap(int x, int y) {
         }
         if ((x < FB_WIDTH / 2 || home_opens_activities()) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
-            if (g_stock_ux) stock_go_home();
+            if (g_theme.footer_navigation) stock_go_home();
             else {
                 home_select_running();
                 g_current_view = VIEW_ACTIVITIES;
@@ -656,7 +656,7 @@ void handle_navigation_key(int code, int value) {
         ui_menu_close();
         bool activities = home_opens_activities() && has_configured_activities();
         printf("[*] Capacitive key pressed: %s (code=102)\n", activities ? "Activities" : "Devices");
-        if (activities && g_stock_ux) {
+        if (activities && g_theme.footer_navigation) {
             stock_go_home();
         } else if (activities) {
             g_current_view = VIEW_ACTIVITIES;
@@ -683,14 +683,14 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity > 0) ? g_selected_activity - 1 : count - 1;
-                if (g_stock_ux)list_scroll_reveal(get_monotonic_ms());
+                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
                 do { g_numpad_sel = (g_numpad_sel + NUMPAD_KEYS - 1) % NUMPAD_KEYS; }
-                while(g_stock_ux && (g_numpad_sel==9 || g_numpad_sel==11));
+                while(g_theme.footer_navigation && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel > 0) ? g_fav_sel - 1 : count - 1;
@@ -717,14 +717,14 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 int count = activity_list_count(), old_page = g_selected_activity / activity_page_size();
                 if (count > 0) g_selected_activity = (g_selected_activity < count - 1) ? g_selected_activity + 1 : 0;
-                if (g_stock_ux)list_scroll_reveal(get_monotonic_ms());
+                if (g_theme.footer_navigation)list_scroll_reveal(get_monotonic_ms());
                 else if (home_layout_is_carousel()) home_scroll_slide_from(old_page, get_monotonic_ms());
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
                 do { g_numpad_sel = (g_numpad_sel + 1) % NUMPAD_KEYS; }
-                while(g_stock_ux && (g_numpad_sel==9 || g_numpad_sel==11));
+                while(g_theme.footer_navigation && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel < count - 1) ? g_fav_sel + 1 : 0;

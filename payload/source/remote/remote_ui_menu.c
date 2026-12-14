@@ -19,7 +19,7 @@ typedef enum { MENU_HELP, MENU_SETTINGS, MENU_FIX, MENU_DEVICES, MENU_EDIT, MENU
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
-    if(g_stock_ux) {
+    if(g_theme.footer_navigation) {
         out[0]=MENU_HELP;out[1]=MENU_FIX;out[2]=MENU_DEVICES;
         out[3]=MENU_SETTINGS;out[4]=MENU_EDIT;out[5]=MENU_SLEEP;
         if(activity_favorites_enabled()){out[6]=MENU_FAVORITES;return 7;}
@@ -38,17 +38,17 @@ int ui_menu_item_count(void) {
 static int saved_list_offset;
 
 void ui_menu_open(void) {
-    if(g_stock_ux && !g_menu_open)saved_list_offset=list_scroll_offset();
+    if(g_theme.footer_navigation && !g_menu_open)saved_list_offset=list_scroll_offset();
     g_menu_open = true;
     g_menu_sel = 0;
-    if(g_stock_ux)list_scroll_to(0);
+    if(g_theme.footer_navigation)list_scroll_to(0);
     g_screen_dirty = true;
 }
 
 void ui_menu_close(void) {
     bool was_open=g_menu_open;
     g_menu_open = false;
-    if(g_stock_ux && was_open)list_scroll_to(saved_list_offset);
+    if(g_theme.footer_navigation && was_open)list_scroll_to(saved_list_offset);
     g_screen_dirty = true;
 }
 
@@ -76,7 +76,7 @@ static void menu_activate(int idx) {
 }
 
 void render_menu(void) {
-    if(g_stock_ux) {
+    if(g_theme.footer_navigation) {
         const char *labels[]={tr(STR_HELP),tr(STR_MANUAL_FIX),tr(STR_DEVICES),tr(STR_SETTINGS),tr(STR_EDIT_WEBUI),tr(STR_SLEEP_TIMER),tr(STR_FAVORITES)};
         fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
         fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
@@ -139,7 +139,7 @@ bool ui_menu_handle_key(int code) {
         default:
             return false;
     }
-    if(g_stock_ux && g_menu_open)list_scroll_reveal(get_monotonic_ms());
+    if(g_theme.footer_navigation && g_menu_open)list_scroll_reveal(get_monotonic_ms());
     render_screen();
     return true;
 }
@@ -148,7 +148,7 @@ bool ui_menu_handle_key(int code) {
 void ui_menu_handle_tap(int x, int y) {
     menu_item_t items[MENU_MAX];
     int n = menu_items(items);
-    if(g_stock_ux) {
+    if(g_theme.footer_navigation) {
         if(y<38){if(x>=195)ui_menu_close();}
         else {int idx=list_item_at(x,y);if(idx>=0)menu_activate(idx);}
         render_screen();return;

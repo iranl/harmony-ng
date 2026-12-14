@@ -186,13 +186,6 @@ void execute_settings_action(int idx) {
                 g_clean_wake = !g_clean_wake;
                 save_settings_conf();
                 break;
-            case 9:
-                g_stock_ux=!g_stock_ux;
-                home_scroll_cancel();list_scroll_cancel();
-                pthread_mutex_lock(&g_render_mutex);
-                load_wallpaper_asset();
-                pthread_mutex_unlock(&g_render_mutex);
-                save_settings_conf();break;
             case 8:
                 g_font_size = (g_font_size + 1) % 3;
                 pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
@@ -271,7 +264,7 @@ void execute_settings_action(int idx) {
                 remote_haptic_tap();
                 break;
             case 5:
-                if (g_stock_ux) g_original_home_activities = !g_original_home_activities;
+                if (g_theme.footer_navigation) g_original_home_activities = !g_original_home_activities;
                 else g_home_key_activities = !g_home_key_activities;
                 save_settings_conf();
                 break;

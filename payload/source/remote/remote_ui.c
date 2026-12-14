@@ -144,7 +144,7 @@ void stock_go_home(void) {
 }
 
 void render_stock_footer(void) {
-    if(!g_stock_ux || (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
+    if(!g_theme.footer_navigation || (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
        g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER)) return;
     fb_fill_rect(0,STOCK_FOOTER_Y,240,28,0x130f);
     if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
@@ -156,7 +156,7 @@ void render_stock_footer(void) {
 }
 
 bool stock_footer_tap(int x,int y) {
-    if(!g_stock_ux || y<STOCK_FOOTER_Y || y>=FB_HEIGHT ||
+    if(!g_theme.footer_navigation || y<STOCK_FOOTER_Y || y>=FB_HEIGHT ||
        (g_current_view!=VIEW_ACTIVITIES && g_current_view!=VIEW_DEVICES &&
         g_current_view!=VIEW_NUMPAD && g_current_view!=VIEW_DEVICE_BROWSER))return false;
     if(x<80) { if(g_current_view==VIEW_DEVICE_BROWSER)stock_go_home(); else open_device_browser(); }
@@ -187,7 +187,7 @@ static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
 }
 
 void render_header(void) {
-    if(g_stock_ux){render_stock_header();return;}
+    if(g_theme.footer_navigation){render_stock_header();return;}
     if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
     }
@@ -276,13 +276,13 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    if(g_stock_ux) return STOCK_ROW_PITCH - 6;
+    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
-    if (g_stock_ux) return STOCK_ROW_PITCH - LIST_ROW_GAP;
+    if (g_theme.footer_navigation) return STOCK_ROW_PITCH - LIST_ROW_GAP;
     int h = g_font_main.height + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
@@ -310,9 +310,9 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         if (running) {
             list[n++] = VIEW_DEVICES;
             if (activity_numpad_enabled()) list[n++] = VIEW_NUMPAD;
-            if (!g_stock_ux && activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
+            if (!g_theme.footer_navigation && activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
         }
-        if(!g_stock_ux) { list[n++] = VIEW_DEVICE_BROWSER; list[n++] = VIEW_SETTINGS; }
+        if(!g_theme.footer_navigation) { list[n++] = VIEW_DEVICE_BROWSER; list[n++] = VIEW_SETTINGS; }
     }
     if (out) {
         for (int i = 0; i < n && i < max; i++) out[i] = list[i];
@@ -381,7 +381,7 @@ void render_key_hint(void) {
     fb_draw_text_aa(x, y + 44, tr(STR_KEY_HINT_ACTIVITIES), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 66, tr(home_opens_activities() ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 88, tr(STR_KEY_HINT_OFF), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 110, tr(g_stock_ux ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 110, tr(g_theme.footer_navigation ? STR_ORIGINAL_MENU_HINT : STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 138, tr(STR_KEY_HINT_DISMISS), RGB_CYAN, &g_font_main);
 }
 

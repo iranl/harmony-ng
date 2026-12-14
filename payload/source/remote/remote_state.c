@@ -105,7 +105,6 @@ int g_selected_pair_opt = 0;
 bool g_touch_enabled = true;
 bool g_physical_nav_enabled = false;
 bool g_cap_buttons_enabled = true;
-bool g_stock_ux = false;
 bool g_original_home_activities = true;
 bool g_home_key_activities = false;
 int g_haptic_ms = 0;   /* the Vibration setting: pulse length in ms (0 off, 20, 40 or 80) */

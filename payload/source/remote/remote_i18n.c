@@ -478,10 +478,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_KEY_HINT_HOME_ACTIVITIES */
     { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
 
-    /* STR_INTERFACE */
-    { "Interface", "Oberflaeche", "Interface", "Interface", "Interfaz", "Interfaccia", "ממשק" },
-    /* STR_ORIGINAL */
-    { "Original", "Original", "Original", "Origineel", "Original", "Originale", "מקורי" },
     /* STR_ORIGINAL_MENU */
     { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
     /* STR_MANUAL_FIX */

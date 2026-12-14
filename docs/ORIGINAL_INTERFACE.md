@@ -1,9 +1,28 @@
 # Original-style interface
 
 This opt-in handset interface follows the navigation demonstrated on a Harmony
-Touch running Logitech firmware. It is independent of theme and command mappings.
-Enable **Settings → Display → Interface → Original**, or set `stock_ux=1` in the
-handset's settings. Selecting Harmony-NG restores the normal interface.
+Touch running Logitech firmware. This experimental branch uses the Original
+theme package. Select Original under Display → Theme. Selecting Classic restores
+the normal layout. A scheduled palette change preserves manual navigation.
+The old prototype's stock_ux setting is ignored.
+
+## Theme feasibility experiment
+
+A theme manifest can opt into the footer layout using `"navigation": "footer"`.
+Missing or unknown values select standard navigation. Build the example with
+`python3 tools/remote_render/build_theme.py original`. Use `--theme original`
+with the built package under the renderer root's data/themes directory.
+
+This demonstrates selection and fallback only. The single profile still
+couples visual styling to behaviour across 14 remote files. Before proposing
+a replacement, separate style roles (including wallpaper and icon precedence)
+from a shared layout descriptor for content bounds, footer actions and pager
+order. Rendering and hit testing must consume the same geometry. Keep RF
+dispatch, confirmations and physical key preferences under firmware control.
+Check theme changes during open menus and drags, scheduled changes and hub
+settings pushes on a test device before deployment.
+
+## Behaviour
 
 - Activities scroll continuously, with flat rows, left-hand icons and wrapped names.
 - A fixed footer toggles Devices/Activities, opens existing gestures, and opens Menu.

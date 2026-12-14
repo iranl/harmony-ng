@@ -130,7 +130,7 @@ int main(void) {
             check_text(page, (remote_lang_t)lang);
         }
         for (int original = 0; original <= 1; original++) {
-            g_stock_ux = original;
+            g_theme.footer_navigation = original;
             for (int activities = 0; activities <= 1; activities++) {
                 g_home_key_activities = original ? !activities : activities;
                 g_original_home_activities = original ? activities : !activities;
@@ -144,7 +144,7 @@ int main(void) {
                 expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
             }
         }
-        g_stock_ux = false;
+        g_theme.footer_navigation = false;
         g_original_home_activities = true;
         g_home_key_activities = false;
         draw_page(SETTINGS_VIEW_THEME_SCHEDULE);

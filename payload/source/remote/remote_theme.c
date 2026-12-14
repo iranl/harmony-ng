@@ -265,6 +265,8 @@ void theme_load(const char *name) {
     set_font(&g_theme.font_title_xlarge, NULL, fonts, "title_xlarge");
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
+    const cJSON *nav = cJSON_GetObjectItemCaseSensitive(root, "navigation");
+    g_theme.footer_navigation = cJSON_IsString(nav) && !strcmp(nav->valuestring, "footer");
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;
@@ -325,7 +327,7 @@ bool theme_keyword_icon(const char *keyword, char *out, size_t len) {
 
 const char *theme_stock_path(const char *path, char *buf, size_t len) {
     size_t n = strlen(STOCK_ASSET_PREFIX);
-    if (g_stock_ux || !g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
+    if (g_theme.footer_navigation || !g_theme.dir[0] || !path || strncmp(path, STOCK_ASSET_PREFIX, n) != 0) return path;
     snprintf(buf, len, "%s/stock/%s", g_theme.dir, path + n);
     return readable(buf) ? buf : path;
 }

@@ -44,13 +44,13 @@ screen_place_t screen_place(void) {
         case VIEW_PAIRING:    p.section = SECTION_SETTINGS; p.depth = 2; p.id = 100; break;
         default: break;
     }
-    if(g_stock_ux && g_menu_open){p.section=4;p.depth=0;p.id=0;}
+    if(g_theme.footer_navigation && g_menu_open){p.section=4;p.depth=0;p.id=0;}
     return p;
 }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay) return TRANSITION_NONE;
-    if(g_stock_ux && from.section!=to.section) {
+    if(g_theme.footer_navigation && from.section!=to.section) {
         if(to.section==4)return TRANSITION_MENU_UP;
         if(from.section==4)return TRANSITION_MENU_DOWN;
     }
@@ -94,7 +94,7 @@ void transition_compose(transition_t t, const uint16_t *from, const uint16_t *to
     uint32_t a = (uint32_t)progress / 8;
     for (int y = TRANSITION_TOP; y < FB_HEIGHT; y++) {
         const uint16_t *f = from + y * FB_WIDTH, *n = to + y * FB_WIDTH;
-        if(g_stock_ux && y>=STOCK_FOOTER_Y && (t==TRANSITION_PUSH || t==TRANSITION_POP)) {
+        if(g_theme.footer_navigation && y>=STOCK_FOOTER_Y && (t==TRANSITION_PUSH || t==TRANSITION_POP)) {
             memcpy(out+y*FB_WIDTH,n,FB_WIDTH*sizeof(uint16_t));continue;
         }
         uint16_t *o = out + y * FB_WIDTH;

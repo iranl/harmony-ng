@@ -493,9 +493,9 @@ bool blit_png_file_tinted(int x, int y, int tw, int th, const char *path, uint16
 
 void load_wallpaper_asset(void) {
     g_has_wallpaper = false;
-    if (!g_stock_ux && strcmp(g_theme.wallpaper, "none") == 0) return; /* render_frame fills the theme's background */
+    if (!g_theme.footer_navigation && strcmp(g_theme.wallpaper, "none") == 0) return; /* render_frame fills the theme's background */
     const char *paths[] = {
-        g_stock_ux ? "/opt/luadraws/appscommon/asset/background/8d8f352a-131e-11e2-8581-b78bf89f9455.png" :
+        g_theme.footer_navigation ? "/opt/luadraws/appscommon/asset/background/8d8f352a-131e-11e2-8581-b78bf89f9455.png" :
         (g_theme.wallpaper[0] ? g_theme.wallpaper : "/data/background.png"),
         "/data/background.png",
         "/opt/luadraws/appscommon/asset/background/b8bb2074-131e-11e2-ae9f-b3f5f4c18767.png",
@@ -527,7 +527,7 @@ void load_wallpaper_asset(void) {
         if (data) stbi_image_free(data);
     }
 
-    if (g_stock_ux) {
+    if (g_theme.footer_navigation) {
         for (int y = 0; y < FB_HEIGHT; y++)
             for (int x = 0; x < FB_WIDTH; x++) {
                 int green = 132 + 18 * x / FB_WIDTH - 20 * y / FB_HEIGHT;

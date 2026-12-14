@@ -36,7 +36,7 @@ uint16_t numpad_key_code(int n) {
 }
 
 static void cell_rect(int n, int *x, int *y) {
-    if(g_stock_ux) {
+    if(g_theme.footer_navigation) {
         *x=(n%3)*80;*y=UI_CONTENT_Y+(n/3)*63;return;
     }
     *x = NUMPAD_X + (n % NUMPAD_COLS) * (NUMPAD_CELL_W + NUMPAD_GAP);
@@ -62,8 +62,8 @@ int numpad_key_at(int x, int y) {
     for (int n = 0; n < NUMPAD_KEYS; n++) {
         int cx, cy;
         cell_rect(n, &cx, &cy);
-        if(g_stock_ux && (n==9 || n==11))continue;
-        if (x >= cx && x < cx + (g_stock_ux?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_stock_ux?63:NUMPAD_CELL_H)) return n;
+        if(g_theme.footer_navigation && (n==9 || n==11))continue;
+        if (x >= cx && x < cx + (g_theme.footer_navigation?80:NUMPAD_CELL_W) && y >= cy && y < cy + (g_theme.footer_navigation?63:NUMPAD_CELL_H)) return n;
     }
     return -1;
 }
@@ -80,7 +80,7 @@ void numpad_press(int n) {
 }
 
 void render_numpad_screen(void) {
-    if(g_stock_ux) {
+    if(g_theme.footer_navigation) {
         const char *letters[]={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
         for(int n=0;n<NUMPAD_KEYS;n++) {
             if(n==9 || n==11)continue;

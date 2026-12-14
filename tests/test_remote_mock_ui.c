@@ -784,7 +784,7 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 10);
+        assert(get_settings_sub_count() == 9);
         /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
         assert(!g_clean_wake);
         execute_settings_action(7);
@@ -1253,7 +1253,16 @@ int main(void) {
     /* Original interface: the same geometry drives rendering, hit testing and scrolling.
        No RF command is needed to navigate an already active activity. */
     {
-        g_stock_ux=true;g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
+        mkdir("/data/themes", 0755);
+        mkdir("/data/themes/example", 0755);
+        FILE *manifest = fopen("/data/themes/example/theme.json", "w");
+        assert(manifest);
+        fputs("{\"navigation\":\"footer\"}", manifest);
+        fclose(manifest);
+        g_theme_auto = false;
+        apply_theme("example");
+        assert(g_theme.footer_navigation);
+        g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
         g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
         g_is_switching_activity=g_is_syncing_config=g_is_ota_updating=false;
         g_menu_open=g_key_hint_pending=g_link_panel_open=false;
@@ -1358,10 +1367,10 @@ int main(void) {
         g_home_key_activities = true;
         execute_settings_action(5);
         assert(!home_opens_activities() && g_home_key_activities);
-        g_stock_ux = false;
+        g_theme.footer_navigation = false;
         g_original_home_activities = true;
         load_settings_conf();
-        assert(g_stock_ux && !home_opens_activities() && g_home_key_activities);
+        assert(g_theme.footer_navigation && !home_opens_activities() && g_home_key_activities);
         handle_navigation_key(102, 1);
         assert(g_current_view == VIEW_DEVICE_BROWSER);
         g_current_view = VIEW_ACTIVITIES;
@@ -1376,7 +1385,8 @@ int main(void) {
         g_current_view = VIEW_ACTIVITIES;
         tap(180, FB_HEIGHT + 5);
         assert(g_current_view == VIEW_DEVICE_BROWSER);
-        g_stock_ux=false;load_wallpaper_asset();
+        apply_theme("classic");
+        assert(!g_theme.footer_navigation);
         printf("[+] Original UI geometry, scrolling, footer, menu, Home, digits and persistence passed\n");
     }
     /* A local opt-in affects both reports of the capacitive house key, not AV keys. */

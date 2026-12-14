@@ -57,6 +57,7 @@ typedef struct {
     const font_aa_t *font_title_large;
     const font_aa_t *font_title_xlarge;
     theme_layout_t layout;
+    bool footer_navigation;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
                                   dark themes, dark on light ones (theme.json "line_art") */

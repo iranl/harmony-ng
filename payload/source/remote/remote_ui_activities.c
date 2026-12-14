@@ -100,7 +100,7 @@ bool ui_open_running_activity(void) {
     ui_clear_activity_confirm();
     g_current_view = VIEW_DEVICES;
     g_selected_device_cmd = 0;
-    if (g_stock_ux) list_scroll_to(0);
+    if (g_theme.footer_navigation) list_scroll_to(0);
     return true;
 }
 
@@ -137,7 +137,7 @@ int activity_list_count(void) {
 }
 
 int home_layout(void) {
-    if (g_stock_ux || g_physical_nav_enabled) return HOME_LAYOUT_LIST;
+    if (g_theme.footer_navigation || g_physical_nav_enabled) return HOME_LAYOUT_LIST;
     if (g_home_layout != HOME_LAYOUT_THEME) return g_home_layout;
     return g_theme.layout == THEME_LAYOUT_GRID ? HOME_LAYOUT_GRID
          : g_theme.layout == THEME_LAYOUT_CAROUSEL ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_LIST;
@@ -189,7 +189,7 @@ void activity_slot_rect(int slot, int *x, int *y, int *w, int *h) {
 }
 
 int home_activity_at(int x, int y) {
-    if(g_stock_ux) return list_item_at(x,y);
+    if(g_theme.footer_navigation) return list_item_at(x,y);
     int page_size = activity_page_size();
     int page_start = (g_selected_activity / page_size) * page_size;
     for (int i = 0; i < page_size && (page_start + i) < activity_list_count(); i++) {
@@ -346,7 +346,7 @@ static void render_page_dots(int page, int pages) {
 }
 
 void render_activities_screen(void) {
-    if(g_stock_ux && activity_list_count()>0) {
+    if(g_theme.footer_navigation && activity_list_count()>0) {
         int offset=list_scroll_offset();
         fb_clip_rows(UI_CONTENT_Y,STOCK_FOOTER_Y);
         for(int i=0;i<activity_list_count();i++) {

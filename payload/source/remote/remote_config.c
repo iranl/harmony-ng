@@ -1044,10 +1044,13 @@ void record_activity_start(const char *id) {
     pthread_mutex_unlock(&g_render_mutex);
 }
 
-static void apply_theme_visual(const char *name) {
-    if (name && strcmp(name, g_theme.name) == 0) return;
+static void apply_theme_visual(const char *name, bool scheduled) {
+    if (scheduled && name && strcmp(name, g_theme.name) == 0) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
+    bool footer = g_theme.footer_navigation;
     theme_load(name);
+    /* Day/night changes must never remap navigation during use. */
+    if (scheduled) g_theme.footer_navigation = footer;
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();
@@ -1061,7 +1064,7 @@ void apply_theme(const char *name) {
     if (!name) return;
     char copy[32];
     snprintf(copy, sizeof(copy), "%s", name);
-    apply_theme_visual(copy);
+    apply_theme_visual(copy, false);
     snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
 }
 
@@ -1082,7 +1085,7 @@ void theme_schedule_tick(time_t now) {
     /* A removed package must not cause a reload/fallback on every frame. */
     if (theme_available(target)) {
         unavailable[0] = '\0';
-        apply_theme_visual(target);
+        apply_theme_visual(target, true);
     } else {
         snprintf(unavailable, sizeof(unavailable), "%s", target);
     }
@@ -1093,7 +1096,6 @@ void theme_schedule_tick(time_t now) {
 
 void load_settings_conf(void) {
     bool theme_set = false;
-    g_stock_ux = false;
     g_original_home_activities = true;
     g_home_key_activities = false;
     g_theme_auto = false;
@@ -1112,7 +1114,6 @@ void load_settings_conf(void) {
         if (sscanf(line, "%63[^=]=%63[^\n\r]", key, sval) == 2) {
             int val = atoi(sval);
             if (strcmp(key, "original_home_activities") == 0) g_original_home_activities = (val == 1);
-            if (strcmp(key, "stock_ux") == 0) g_stock_ux = (val == 1);
             if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
             else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
@@ -1205,7 +1206,6 @@ void save_settings_conf(void) {
         "physical_nav=%d\n"
         "cap_buttons=%d\n"
         "original_home_activities=%d\n"
-        "stock_ux=%d\n"
         "home_key_activities=%d\n"
         "haptic=%d\n"
         "touch_sens=%d\n"
@@ -1241,7 +1241,6 @@ void save_settings_conf(void) {
         g_physical_nav_enabled ? 1 : 0,
         g_cap_buttons_enabled ? 1 : 0,
         g_original_home_activities ? 1 : 0,
-        g_stock_ux ? 1 : 0,
         g_home_key_activities ? 1 : 0,
         g_haptic_ms,
         g_touch_sensitivity,
