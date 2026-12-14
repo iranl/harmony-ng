@@ -185,6 +185,12 @@ export function hasOwnPress(binding: RemoteKeyBinding | null | undefined): boole
   );
 }
 
+/** Off's binding with a long or double press and no press: Off's press still ends the activity. */
+export function holdsOnly(binding: RemoteKeyBinding | null): boolean {
+  const holds = binding !== null && (isEntry(binding.longPress) || isEntry(binding.doublePress));
+  return holds && !hasOwnPress(binding);
+}
+
 /**
  * Off on a remote that sends it (rf_keymap.c): found as any key, in the activity's entry then
  * the fallback entry. Nothing found, or only a long or double press, and its press ends the
@@ -204,10 +210,7 @@ function resolveOff(map: RemoteSlotMap, at: MapContext): ResolvedBinding {
   if (!found) return { source: 'fixed', binding: null };
   const [source, value] = found;
   const binding = isEntry(value) ? value : null;
-  const multiOnly =
-    binding !== null && (isEntry(binding.longPress) || isEntry(binding.doublePress));
-  if (multiOnly && !hasOwnPress(binding)) return { source: 'fixed', binding };
-  return { source, binding };
+  return { source: holdsOnly(binding) ? 'fixed' : source, binding };
 }
 
 /**
@@ -223,14 +226,13 @@ export function resolveBinding(
   devices: readonly Device[],
   { offIsKey = false }: { offIsKey?: boolean } = {},
 ): ResolvedBinding {
+  if (key === OFF_KEY && !offIsKey) return { source: 'fixed', binding: null };
   if (at.scope === 'layer') {
     const own = at.layer ? map.layers?.[at.layer]?.[key] : undefined;
     return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
   }
   if (key === OFF_KEY) {
-    return offIsKey && at.scope === 'activity'
-      ? resolveOff(map, at)
-      : { source: 'fixed', binding: null };
+    return at.scope === 'activity' ? resolveOff(map, at) : { source: 'fixed', binding: null };
   }
   if (at.scope === 'device') return fromDevice(map, devices, at.deviceId, key);
   const own = ownBinding(map, at, key);
@@ -262,17 +264,26 @@ function fallbackBinding(map: RemoteSlotMap, at: MapContext, key: string): Resol
   return { source: ownFallback ? 'here' : 'default', binding };
 }
 
-/** The binding the activity would inherit with none of its own: what "Use the default" gives. */
+/** What the activity's key would do with no binding of its own: what "Use the default" gives. */
 export function inheritedBinding(
   map: RemoteSlotMap,
   at: MapContext,
   key: string,
   devices: readonly Device[],
   options: { offIsKey?: boolean } = {},
-): RemoteKeyBinding | null {
+): ResolvedBinding | null {
   if (at.scope !== 'activity' || at.activityId === OFF_ID) return null;
   const entry = { ...map.activities[at.activityId] };
   delete entry[key];
   const without = { ...map, activities: { ...map.activities, [at.activityId]: entry } };
-  return resolveBinding(without, at, key, devices, options).binding;
+  return resolveBinding(without, at, key, devices, options);
+}
+
+/**
+ * Whether None on the key's press must store an override of what it inherits: a press for any
+ * key; for Off, anything but its end of the activity (a binding that does nothing included).
+ */
+export function noneOverrides(key: string, inherited: ResolvedBinding | null): boolean {
+  if (!inherited) return false;
+  return key === OFF_KEY ? inherited.source !== 'fixed' : hasOwnPress(inherited.binding);
 }

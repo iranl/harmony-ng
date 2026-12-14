@@ -16,6 +16,7 @@
     formFor,
     NOTHING,
     sameAction,
+    sameForm,
     STOP_ACTIVITY,
     stageTarget,
     storedAction,
@@ -25,7 +26,6 @@
     type MappingScope,
     type StageKey,
   } from './button-map';
-  import { hasOwnPress } from './binding-source';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
@@ -39,7 +39,7 @@
     screenItem: boolean;
     /**
      * What the key's press does with none bound (Off ends the activity): the press's None says
-     * so, and stores no press (or, over an inherited one, that action).
+     * so, and stores that action when it overrides what the key inherits.
      */
     pressDefault?: string | null;
     scope: MappingScope;
@@ -49,11 +49,10 @@
     layerNames: string[];
     /** A device page's keys send that device's commands only. */
     fixedDevice: string | null;
-    /**
-     * What the key takes from the fallback entry without a binding of its own: None then stores
-     * a "nothing" that overrides it.
-     */
+    /** What the key takes from the fallback entry without a binding of its own. */
     inherited: RemoteKeyBinding | null;
+    /** None on the press overrides `inherited`: it stores "nothing" (or `pressDefault`'s action). */
+    noneOverrides: boolean;
     /** The button that removes the key's own binding, named for the scope; null for none. */
     clearLabel: string | null;
     onapply: (binding: RemoteKeyBinding) => void;
@@ -72,6 +71,7 @@
     layerNames,
     fixedDevice,
     inherited,
+    noneOverrides,
     clearLabel,
     onapply,
     onclose,
@@ -96,8 +96,9 @@
   const deviceOptions = $derived<SelectOption[]>(
     devices.map((device) => ({ value: String(device.id), label: device.name })),
   );
-  /** The press the key inherits: None then stores an override of it. */
-  const overrides = $derived(stage === 'short' && hasOwnPress(inherited));
+  const overrides = $derived(stage === 'short' && noneOverrides);
+  /** Whether a stage's form was changed: an untouched key is not saved. */
+  let changed = false;
   const noneLabel = $derived.by(() => {
     if (stage === 'short' && pressDefault) return pressDefault;
     if (!overrides) return t('remotes.action_none');
@@ -133,8 +134,10 @@
   /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
   function stashed(): RemoteKeyBinding {
     const existing = stageTarget(draft, stage);
+    const opened = formAt(draft, stage);
+    if (!sameForm(form, opened)) changed = true;
     const built =
-      existing && sameAction(form, formAt(draft, stage))
+      existing && sameAction(form, opened)
         ? storedAction(existing)
         : buildAction(form, {
             devices,
@@ -143,6 +146,12 @@
             nothing: pressDefault ? STOP_ACTIVITY : NOTHING,
           });
     return withStage(draft, stage, built, form, screenless);
+  }
+
+  function save(): void {
+    const next = stashed();
+    if (changed) onapply(next);
+    else onclose();
   }
 
   function selectStage(id: string): void {
@@ -276,7 +285,7 @@
         </span>
       {/if}
       <Button variant="outlined" onclick={onclose}>{t('actions.cancel')}</Button>
-      <Button onclick={() => onapply(stashed())}>{t('actions.save')}</Button>
+      <Button onclick={save}>{t('actions.save')}</Button>
     </div>
   </div>
 </Sheet>

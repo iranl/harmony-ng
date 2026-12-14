@@ -14,8 +14,10 @@
   import BindingEditor from './BindingEditor.svelte';
   import BindingList from './BindingList.svelte';
   import {
+    holdsOnly,
     inheritedBinding,
     isBound,
+    noneOverrides,
     OFF_ID,
     OFF_KEY,
     resolveBinding,
@@ -27,7 +29,6 @@
     copyOf,
     isValidLayerName,
     keyMapOf,
-    sameBinding,
     screenItemDraft,
     screenListOf,
     startableActivities,
@@ -119,9 +120,12 @@
 
   const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
   const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
-  /** What Off's press does with none bound: it ends the activity. */
-  const fixedTap = (id: string) =>
-    resolve(id).source === 'fixed' ? t('remote_map.turns_off') : null;
+  /** Off's press ends the activity: with none bound, or bound to a long or double press only. */
+  function fixedTap(id: string): string | null {
+    const { source, binding } = resolve(id);
+    const ends = source === 'fixed' || (id === OFF_KEY && holdsOnly(binding));
+    return ends ? t('remote_map.turns_off') : null;
+  }
 
   function keyState(id: string): KeyState {
     const resolved = resolve(id);
@@ -138,9 +142,8 @@
     };
   }
 
-  /** Off's long and double press are the map's on a remote that sends Off, its press never. */
-  const editable = (id: string) =>
-    !reserved(id) && !noLayer && (resolve(id).source !== 'fixed' || offIsKey);
+  /** A touch remote never sends Off: the map has nothing to give it. */
+  const editable = (id: string) => !reserved(id) && !noLayer && (id !== OFF_KEY || offIsKey);
 
   function select(id: string): void {
     selected = id;
@@ -163,11 +166,6 @@
 
   function apply(binding: RemoteKeyBinding): void {
     const { key, item } = editing!;
-    // An inherited binding saved as it opened stays inherited.
-    if (!item && !(key in keyMapOf(map, at)) && sameBinding(binding, editedBinding)) {
-      editing = null;
-      return;
-    }
     map = item
       ? withScreenItem(map, activityId, item.kind, item.index, binding)
       : withBinding(map, at, key, binding);
@@ -298,11 +296,14 @@
 
 {#if editing}
   {@const own = editing.item ? null : resolve(editing.key)}
+  {@const inherited = editing.item
+    ? null
+    : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
   <BindingEditor
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
-    pressDefault={!editing.item && editing.key === OFF_KEY && offIsKey
+    pressDefault={!editing.item && editing.key === OFF_KEY && scope === 'activity'
       ? t('remote_map.turns_off')
       : null}
     {scope}
@@ -311,7 +312,8 @@
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
-    inherited={editing.item ? null : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
+    inherited={inherited?.binding ?? null}
+    noneOverrides={noneOverrides(editing.key, inherited)}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
     onapply={apply}
     onclose={() => (editing = null)}

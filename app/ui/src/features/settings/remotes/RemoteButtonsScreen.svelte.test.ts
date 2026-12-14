@@ -398,6 +398,10 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.queryByText(/A press always ends the activity/)).toBeNull();
     const editor = await screen.findByRole('dialog', { name: /Off/ });
+    expect(within(editor).getByRole('tab', { name: 'Short press' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
     await userEvent.click(within(editor).getByRole('tab', { name: 'Double press' }));
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
@@ -409,20 +413,84 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it("ends the activity with Off's None over an inherited Off that does nothing", async () => {
+    const volumeUp = { action: 'device_cmd', deviceId: '2', command: 'VolumeUp' };
+    const { posts } = setup({
+      slot: '2',
+      map: {
+        activities: {
+          '-1': { PowerOffActivity: {} },
+          '100': { PowerOffActivity: volumeUp },
+        },
+      },
+    });
+    await ready();
+
+    // An Off that does nothing, opened and saved untouched, still does nothing.
+    await userEvent.click(key('Off'));
+    let editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Off')).toHaveAccessibleName('Off: Unmapped (Set here)');
+    expect(save()).toBeDisabled();
+
+    await pickActivity('Watch TV');
+    await userEvent.click(key('Off'));
+    editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Off')).toHaveAccessibleName('Off: Stop activity (Power off) (Set here)');
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: { '100': { PowerOffActivity: { action: 'activity_stop' } } },
+    });
+  });
+
+  it("reads Off in a key layer as hub_rf does, and leaves a touch remote's alone", async () => {
+    const help = { type: 'help', action: 'help' };
+    setup({
+      slot: '2',
+      map: { activities: {}, layers: { kodi: { PowerOffActivity: { longPress: help } } } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    expect(key('Off')).toHaveAccessibleName(
+      'Off: Ends the activity · Long press: Activity help (Set here)',
+    );
+    // None in a layer gives Off back to the activity's binding.
+    await userEvent.click(key('Off'));
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    const action = within(editor).getByLabelText('Action type');
+    expect(within(action).getByRole('option', { name: 'Unmapped (do nothing)' })).toBeTruthy();
+    expect(within(action).queryByRole('option', { name: 'Ends the activity' })).toBeNull();
+  });
+
+  it("opens no editor for Off in a touch remote's key layer", async () => {
+    setup({ map: { activities: {}, layers: { kodi: {} } } });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    expect(key('Off')).toHaveAccessibleName('Off: Ends the activity (Fixed)');
+    await userEvent.click(key('Off'));
+    expect(screen.queryByRole('dialog', { name: /Off/ })).toBeNull();
+  });
+
   it('keeps what a key inherits through an edit of one of its presses', async () => {
     const help = { type: 'help', action: 'help' };
     const { posts } = setup({
       map: {
         activities: {
-          '-1': { VolumeMute: { ...ampMute, longPress: help }, Guide: { longPress: help } },
+          '-1': {
+            VolumeMute: { ...ampMute, longPress: help },
+            Guide: { longPress: help },
+            Info: { ...ampMute, confirm: true, longPressMs: 5000 },
+          },
         },
       },
     });
     await ready();
     await pickActivity('Watch TV');
 
-    // Opened and saved as it is, a key stays inherited, a press or not.
-    for (const name of ['Mute', 'Guide']) {
+    // Opened and saved as it is, a key stays inherited, whatever it stores.
+    for (const name of ['Mute', 'Guide', 'Info']) {
       await userEvent.click(key(name));
       const opened = await screen.findByRole('dialog', { name: new RegExp(name) });
       await userEvent.click(within(opened).getByRole('button', { name: 'Save' }));

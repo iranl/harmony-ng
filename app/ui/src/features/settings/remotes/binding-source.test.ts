@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { Device, RemoteSlotMap } from '../../../lib/services/types';
 import {
   fallbackId,
+  hasOwnPress,
+  holdsOnly,
   inheritedBinding,
   isBound,
+  noneOverrides,
   resolveBinding,
   sameNameCommand,
   withActivityKey,
@@ -72,12 +75,42 @@ describe('binding-source', () => {
       source: 'here',
       binding: pressed,
     });
+    const double = map({ '-1': { PowerOffActivity: { doublePress: amp } } });
+    expect(
+      resolveBinding(double, inActivity('10'), 'PowerOffActivity', devices, offIsKey).source,
+    ).toBe('fixed');
+    // A null of the activity's own ends the search: the fallback's press is not read.
+    const ownNull = map({ '-1': { PowerOffActivity: amp }, '10': { PowerOffActivity: null } });
+    expect(
+      resolveBinding(ownNull, inActivity('10'), 'PowerOffActivity', devices, offIsKey),
+    ).toEqual({ source: 'here', binding: null });
+    // The Off context shows the fallback entry's Off as its own.
+    expect(
+      resolveBinding(ownNull, inActivity('-1'), 'PowerOffActivity', devices, offIsKey).source,
+    ).toBe('here');
     for (const nothing of [{}, null, { action: 'none' }]) {
       const keys = map({ '-1': { PowerOffActivity: nothing } });
       const found = resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices, offIsKey);
       expect(found.source).toBe('default');
       expect(isBound(found.binding)).toBe(false);
     }
+  });
+
+  it("reads a layer's Off only on a remote that sends it", () => {
+    const keys = map({}, { layers: { amp: { PowerOffActivity: { longPress: amp } } } });
+    const inLayer: MapContext = { ...inActivity('10'), scope: 'layer', layer: 'amp' };
+    expect(resolveBinding(keys, inLayer, 'PowerOffActivity', devices)).toEqual({
+      source: 'fixed',
+      binding: null,
+    });
+    expect(resolveBinding(keys, inLayer, 'PowerOffActivity', devices, { offIsKey: true })).toEqual({
+      source: 'here',
+      binding: { longPress: amp },
+    });
+    expect(holdsOnly({ longPress: amp })).toBe(true);
+    expect(holdsOnly({ doublePress: amp })).toBe(true);
+    expect(holdsOnly({ ...tv, longPress: amp })).toBe(false);
+    expect(holdsOnly({})).toBe(false);
   });
 
   it("shows the only activity's keys in Off as inherited", () => {
@@ -179,10 +212,45 @@ describe('binding-source', () => {
     expect(layered.layers).toEqual({ amp: {} });
   });
 
-  it('tells what an activity inherits without its own binding', () => {
-    const keys = map({ '-1': { Back: tv }, '10': { Back: NOTHING } });
-    expect(inheritedBinding(keys, inActivity('10'), 'Back', devices)).toEqual(tv);
-    expect(inheritedBinding(keys, inActivity('10'), 'Menu', devices)).toBeNull();
+  it('tells what an activity inherits without its own binding, and what None then overrides', () => {
+    const keys = map({ '-1': { Back: tv, Menu: { longPress: tv } }, '10': { Back: NOTHING } });
+    const back = inheritedBinding(keys, inActivity('10'), 'Back', devices);
+    expect(back).toEqual({ source: 'default', binding: tv });
+    expect(noneOverrides('Back', back)).toBe(true);
+    // A long press alone is no press to override.
+    expect(noneOverrides('Menu', inheritedBinding(keys, inActivity('10'), 'Menu', devices))).toBe(
+      false,
+    );
+    expect(inheritedBinding(keys, inActivity('10'), 'Guide', devices)?.binding).toBeNull();
     expect(inheritedBinding(keys, inActivity('-1'), 'Back', devices)).toBeNull();
+    expect(noneOverrides('Back', null)).toBe(false);
+  });
+
+  it("overrides Off's inherited binding with None unless Off then ends the activity", () => {
+    const offIsKey = { offIsKey: true };
+    const offFrom = (binding: unknown) =>
+      inheritedBinding(
+        map({ '-1': { PowerOffActivity: binding }, '10': { PowerOffActivity: amp } }),
+        inActivity('10'),
+        'PowerOffActivity',
+        devices,
+        offIsKey,
+      );
+    expect(noneOverrides('PowerOffActivity', offFrom(amp))).toBe(true);
+    expect(noneOverrides('PowerOffActivity', offFrom({}))).toBe(true);
+    expect(noneOverrides('PowerOffActivity', offFrom(null))).toBe(true);
+    expect(noneOverrides('PowerOffActivity', offFrom({ longPress: tv }))).toBe(false);
+    const none = inheritedBinding(map({}), inActivity('10'), 'PowerOffActivity', devices, offIsKey);
+    expect(noneOverrides('PowerOffActivity', none)).toBe(false);
+  });
+
+  it('finds a press of its own as hub_rf does', () => {
+    expect(hasOwnPress({ action: 'help' })).toBe(true);
+    expect(hasOwnPress({ type: 'help' })).toBe(true);
+    expect(hasOwnPress({ command: 'Mute' })).toBe(true);
+    expect(hasOwnPress({ commandId: '7' })).toBe(true);
+    expect(hasOwnPress({ action: '' })).toBe(false);
+    expect(hasOwnPress({ longPress: tv })).toBe(false);
+    expect(hasOwnPress(null)).toBe(false);
   });
 });

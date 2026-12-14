@@ -89,17 +89,6 @@ export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
 /** Ends the activity: what Off's press does with none of its own. */
 export const STOP_ACTIVITY: RemoteKeyBinding = { type: 'activity_stop', action: 'activity_stop' };
 
-/** A value with its object keys sorted, so that two bindings compare whatever their key order. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value === null || typeof value !== 'object') return value;
-  const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
-  return Object.fromEntries(entries.map(([key, item]) => [key, canonical(item)]));
-}
-
-export const sameBinding = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-
 const is = (a: RemoteBindingAction, kind: string) => a.action === kind || a.type === kind;
 
 /** The names the page shows activities and devices by. */
@@ -305,11 +294,16 @@ export function buildAction(
 /** The form fields that are the key's own settings rather than its action. */
 const KEY_SETTINGS: ReadonlySet<keyof ActionForm> = new Set(['confirm', 'longMs', 'doubleMs']);
 
-/** Whether two forms describe the same action, whatever the key's own settings. */
-export const sameAction = (a: ActionForm, b: ActionForm): boolean =>
+const sameFields = (a: ActionForm, b: ActionForm, skip?: ReadonlySet<keyof ActionForm>) =>
   (Object.keys(a) as (keyof ActionForm)[]).every(
-    (field) => KEY_SETTINGS.has(field) || a[field] === b[field],
+    (field) => skip?.has(field) || a[field] === b[field],
   );
+
+/** Whether two forms describe the same action, whatever the key's own settings. */
+export const sameAction = (a: ActionForm, b: ActionForm): boolean => sameFields(a, b, KEY_SETTINGS);
+
+/** Whether two forms are the same, the key's own settings included. */
+export const sameForm = (a: ActionForm, b: ActionForm): boolean => sameFields(a, b);
 
 /**
  * A stage's stored action without the key's own settings (its other presses, timings and
