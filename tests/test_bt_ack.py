@@ -15,6 +15,8 @@ link_sync on its own command socket (HARMONY_TEST_BTSTACK_SOCK).
   - a key from a remote (key channel) and a live press never wait for a reply
   - bt_link from the link events: LINK_UP on, LINK_DOWN host off after the hold (1.5 s here),
     the status file ignored while the events run; a sequence gap asks for link_sync again
+  - one name on two transports of a Combined device: "wait" answers for the command the request
+    names (its commandId, or its name with a transport), not for the first of that name
   - hub_btstack killed: its links unknown within about a second, a pending wait answers 202
     unknown; the next HELLO (a new hub_btstack) brings its links back
   - an older hub_daemon with a new hub_btstack is test_bt_reply.c (no socket: keys still go out)
@@ -39,6 +41,8 @@ from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
 
 PORT = 9440
 BOX = "00:11:22:33:44:01"  # test address, not a real device
+COMBO_BT_FIRST = "00:11:22:33:44:04"  # test addresses of the two Combined devices
+COMBO_IR_FIRST = "00:11:22:33:44:05"
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
 failed = 0
 
@@ -177,6 +181,14 @@ def config_dir():
         "id": "3", "name": "Box", "type": "BT", "bdaddr": BOX, "stateSource": "bt_link",
         "commands": [{"name": "Home", "raw": "HID:0C:0223"}, {"name": "Down", "raw": "HID:07:51"}],
     })
+    # one name on two transports, in both orders (iranl's review of #466)
+    for dev_id, name, addr, order in (("4", "ComboBtFirst", COMBO_BT_FIRST, ("bt", "ir")),
+                                      ("5", "ComboIrFirst", COMBO_IR_FIRST, ("ir", "bt"))):
+        cmds = [{"name": "Home", "transport": "bt", "keyCode": "HID:0C:0223"} if t == "bt" else
+                {"name": "Home", "transport": "ir", "raw": "0000 006D 0000 0002 0010 0010 0010 0010"}
+                for t in order]
+        devices["devices"].append({"id": dev_id, "name": name, "type": "Combined", "transports": list(order),
+                                   "bdaddr": addr, "commands": cmds})
     json.dump(devices, open(os.path.join(d, "devices.json"), "w"))
     for name in ("activities.json", "settings.json", "remote_slot1_map.json"):
         src = os.path.join(SAMPLE_CONFIG, name)
@@ -298,6 +310,30 @@ def main():
         fake.take_lines(1)
         check(home_id and st == 200 and r.get("bt", {}).get("result") == "untracked",
               "by commandId alone: untracked too", "%s %s %s" % (home_id, st, r))
+        # one name on two transports (no HELLO: a Bluetooth command answers untracked, any other
+        # gets no bt object): the answer follows the command the request names
+        st, r = hub.http_get("/api/devices")
+        devs = {d.get("id"): d for d in (r.get("devices", []) if isinstance(r, dict) else [])}
+
+        def cmd_id(dev, tr):
+            return next((c.get("id") for c in devs.get(dev, {}).get("commands", [])
+                         if c.get("name") == "Home" and c.get("transport") == tr), None)
+        for dev, first in (("4", "bt"), ("5", "ir")):
+            for tr in ("ir", "bt"):
+                want = "untracked" if tr == "bt" else None
+                for how, body in (("commandId", {"deviceId": dev, "commandId": cmd_id(dev, tr), "wait": True}),
+                                  ("transport", {"deviceId": dev, "command": "Home", "transport": tr, "wait": True})):
+                    st, r, dt = send(hub, body)
+                    targets = [x for x in fake.take_lines(1 if tr == "bt" else 0) if x.startswith("TARGET")]
+                    got = r.get("bt", {}).get("result") if isinstance(r, dict) and "bt" in r else None
+                    check(st == 200 and got == want and (how != "commandId" or body["commandId"]),
+                          "%s first, the %s command by %s: %s" % (first, tr, how, want or "no bt object"),
+                          "%s %s %s" % (st, r, body))
+                    # and the sender agrees: a key line for the bt command only
+                    check(len(targets) == (1 if tr == "bt" else 0),
+                          "  it went out as %s" % tr, str(targets))
+        time.sleep(0.2)
+        fake.take_lines()
         # bt_link from the status file while no events come
         with open(BT_STATUS_FILE + ".tmp", "w") as f:
             json.dump({"pid": os.getpid(), "hosts": [{"addr": BOX, "name": "Box", "connected": True, "link_end": None,

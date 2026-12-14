@@ -1221,7 +1221,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     bt_ack_state_t st = bt_ack_wait(bt_req, bt_ms, &bt_res);
                     bt_ack_release(bt_req);
                     bt_result = st == BT_ACK_ACKED ? "acked" : st == BT_ACK_NACKED ? "nacked" : st == BT_ACK_PENDING ? "pending" : "unknown";
-                } else if (hw_device_command_is_bt_ref(dev_id, 0, cmd_id, cmd_name)) {
+                } else if (hw_device_command_is_bt_ref(dev_id, 0, cmd_id, cmd_name, cmd_tr, cmd_plug)) {
                     bt_result = "untracked"; /* an older hub_btstack, or none running: no reply comes */
                 }
             } else if (bt_req) {

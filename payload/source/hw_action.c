@@ -1705,26 +1705,18 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
  * device by the command's transport; any other device as hw_device_command_send_action() picks it:
  * a plugin, network or BLE advertising command first, then a BT device, a HID: code or a link
  * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth, nor is a
- * command the device does not have (the sender refuses it). */
-static int device_command_is_bt(const cJSON *dev, const char *command) {
-    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
-    if (!cJSON_IsArray(cmds)) cmds = NULL;
-    const char *alt = command_alt_name(command);
-    const cJSON *cmd = NULL, *c = NULL;
-    cJSON_ArrayForEach(c, cmds) {
-        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
-        if (!cJSON_IsString(cn) || !cn->valuestring) continue;
-        if (strcasecmp(cn->valuestring, command) == 0) { cmd = c; break; }
-        if (!cmd && alt && strcasecmp(cn->valuestring, alt) == 0) cmd = c;
-    }
+ * command the device does not have (cmd NULL: the sender refuses it). cmd is the command object
+ * find_device_command() gave, as the sender found it: with one name on two transports of a
+ * combined device, its name alone does not say which one goes out. */
+static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     /* a command the device does not have is refused by the sender (-6): nothing goes out */
-    if (!cmd) return 0;
+    if (!dev || !cmd) return 0;
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
-    const cJSON *kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "keyCode") : NULL;
-    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "raw") : NULL;
+    const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
+    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
     const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
     if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
         strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
@@ -1732,16 +1724,19 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
     if (cJSON_IsString(type) && type->valuestring &&
         (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
+    if (!name) name = "";
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
-           strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-           strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
+           strcasecmp(name, "Connect") == 0 || strcasecmp(name, "Disconnect") == 0 ||
+           strcasecmp(name, "BT_CONNECT") == 0 || strcasecmp(name, "BT_DISCONNECT") == 0;
 }
 
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
-    return hw_device_command_is_bt_ref(target, match_mode, NULL, command);
+    return hw_device_command_is_bt_ref(target, match_mode, NULL, command, NULL, NULL);
 }
 
-int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command) {
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id) {
     int by_id = command_id && command_id[0];
     if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
     struct cfg_snap *snap = NULL;
@@ -1749,15 +1744,11 @@ int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *
     if (!root) return 0;
     const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
-    const char *name = command;
-    if (dev && by_id) {
-        /* the command the id names (its name, when the id is stale), as the sender finds it */
-        int ambig = 0;
-        const cJSON *c = find_device_command(dev, command_id, command, NULL, NULL, 0, &ambig);
-        const cJSON *cn = c ? cJSON_GetObjectItemCaseSensitive(c, "name") : NULL;
-        name = cJSON_IsString(cn) ? cn->valuestring : NULL;
-    }
-    int bt = dev && name && name[0] ? device_command_is_bt(dev, name) : 0;
+    /* the command the sender takes: by id (its name, when the id is stale), else by name, with the
+     * request's transport and plugin as filters */
+    int ambig = 0;
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int bt = device_command_is_bt(dev, cmd);
     release_device_list(&snap);
     return bt;
 }
