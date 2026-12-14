@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.48 (2026-12-14). Status: proposal for review. It collects the
+Version 0.49 (2026-12-14). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -168,7 +168,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.11 | Migration helper: propose verified waits where a device has a state source | P2 | S | open |
 | 3.12 | Co-simulation devices that acknowledge and expose state, so the machine is tested end to end | P1 | M | open |
 | 3.13 | Power one device: a route such as `POST /api/device-power` (`device`, `power` on or off) that runs the Hub's own power steps for one device outside an activity (the power sequence or its fallback, the step's transport or plugin, the Bluetooth disconnect after power off, the waits), so clients such as the integration's power switch (4.7) need not replay them; shares the one-device step builder with 3.8 | P2 | M | open |
-| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name refuses that device's entry); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | open |
+| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name refuses that device's entry); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | in progress (the list with its checks on every write, the read APIs, the stock migration, the legacy editor and the check of a reported `input`, #549 open; the new app's editor open) |
 
 ## Phase 4. Home Assistant, both ways
 
@@ -214,8 +214,8 @@ removed.
 | 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (router, navigation, app shell #378 merged; parity list in `docs/UI_INVENTORY.md`, #352; today's sections moved open) |
 | 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | in progress (Remote tab at rest, starting and stopping an activity #509; the running remote with switch activity #538 open; keyboard open) |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | in progress (Activities tab and the activity editor #510; buttons editor open, its hard keys in the button map #540 open) |
-| 5.6 | Devices tab: list with badges, device page, add device (infrared, Bluetooth, plugin), settings, tools | P1 | L | in progress (Devices list and device page #508; add device #537 and device settings #539 open; tools open) |
-| 5.7 | Settings pages in the list and save-bar pattern, Remotes first | P1 | L | in progress (Remotes #506, Bluetooth and the Homatics B25 remote #513, Hub and System #507, Users and access, tokens, Hubs and first run #491, #514, Network and Integrations #515, Plugins and Backup #516; unsaved changes guard #503; button maps #540 open; the App page open) |
+| 5.6 | Devices tab: list with badges, device page, add device (infrared, Bluetooth, plugin), settings, tools | P1 | L | in progress (Devices list and device page #508; add device #537, device settings #539 and a device's commands #545 open; tools: IR lab, Send all and capture monitor #546 open) |
+| 5.7 | Settings pages in the list and save-bar pattern, Remotes first | P1 | L | in progress (Remotes #506, Bluetooth and the Homatics B25 remote #513, Hub and System #507, Users and access, tokens, Hubs and first run #491, #514, Network and Integrations #515, Plugins and Backup #516; unsaved changes guard #503; button maps #540 open; USB storage on the System page #546 open; the App page open) |
 | 5.8 | State strip and repair sheet (needs 3.7, 3.8) | P1 | M | open |
 | 5.9 | Light theme, accessibility pass, language pass | P1 | M | in progress (six-language support of the new app #377 merged; light theme, accessibility and language passes over the screens open) |
 | 5.10 | Legacy interface and `frontend/` retired | P1 | S | open |
@@ -225,7 +225,7 @@ removed.
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524; the measure at each release and today's interface open) |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
 | 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
-| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0) |
+| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 open) |
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
 
@@ -345,3 +345,4 @@ state.
 | 0.46 | 2026-12-14 | #489 merged: 1.3, 1.4 and 1.5 done, 3.5 done (reports of the `plugin` source). #497 merged: 2.1, 2.2, 2.3, 2.5, 2.9, 2.10, 2.12 and 2.13 done, 2.14 records the editors; the statuses its own edit wrote name the pull requests again. Phase 5: 5.2 done (#430, #484, #485, #491, #492, #493, #500, #502); 5.4 (#509), 5.5 (#510), 5.6 (#508) and 5.14 (#524) in progress; 5.7 records the Settings pages (#503, #506, #507, #513, #514, #515, #516) and no longer names #437 (now a PS3 host fix only); open #537 to #540 recorded. 6.15 records #438, #442, #443, #444, #446 merged and the fixes #474, #478, #481, #499, #520; #541 open. New task 6.17: Harmony Smart Keyboard (#505) |
 | 0.47 | 2026-12-14 | Integration pull requests merged: 4.1 (ha-harmony-ng #89, state reports) and 4.7 (ha-harmony-ng #88, power switch and input select), both in integration release 0.1.17 (not released yet) |
 | 0.48 | 2026-12-14 | #466 merged: 3.3 done (Bluetooth acknowledgements and link events), not yet tested on hardware. #453 merged: 3.7 records the `device_command` formats and stays in progress (its code open); 3.1 names design 0.8. 4.5 records ha-harmony-ng #89 merged and stays in progress. Open pull requests recorded: 2.2 held IR frames without gaps (#544), 6.15 kernel module package fixes (#542, #543) |
+| 0.49 | 2026-12-14 | Open pull requests recorded: 3.14 in progress, device inputs (#549); 5.6 a device's commands (#545) and the device tools (#546); 5.7 USB storage on the System page (#546); 5.17 the contracts of the app tools (#547); 5.6, 5.7 and 5.17 stay in progress |
