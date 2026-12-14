@@ -211,6 +211,8 @@ export interface BtKeyBinding {
   plugin?: string;
   activityId?: string;
   targetActivity?: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
+  value?: number | string;
   [key: string]: unknown;
 }
 
