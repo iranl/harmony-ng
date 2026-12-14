@@ -795,8 +795,7 @@ void load_rf_config(void) {
             if (jctx && jlbl && cJSON_IsString(jctx) && cJSON_IsString(jlbl)) {
                 strncpy(g_rf_buttons[g_rf_button_count].context_id, jctx->valuestring, 12);
                 g_rf_buttons[g_rf_button_count].context_id[12] = '\0';
-                strncpy(g_rf_buttons[g_rf_button_count].label, jlbl->valuestring, 15);
-                g_rf_buttons[g_rf_button_count].label[15] = '\0';
+                rf_label_copy(g_rf_buttons[g_rf_button_count].label, sizeof(g_rf_buttons[0].label), jlbl->valuestring);
                 g_rf_buttons[g_rf_button_count].context_type = jctype ? (uint8_t)jctype->valueint : 0;
                 g_rf_buttons[g_rf_button_count].action_type = jatype ? (uint8_t)jatype->valueint : 1;
                 cJSON *jbidx = cJSON_GetObjectItem(b, "bidx");

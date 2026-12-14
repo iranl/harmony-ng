@@ -203,7 +203,9 @@
     const timeouts = [...new Set([...SCREEN_TIMEOUTS, edited?.timeout ?? 10])].sort(
       (a, b) => a - b,
     );
-    const language = (code: string) => LOCALES.find((locale) => locale.code === code)?.name ?? code;
+    const REMOTE_LANGUAGE_NAMES: Record<string, string> = { he: 'עברית' };
+    const language = (code: string) =>
+      LOCALES.find((locale) => locale.code === code)?.name ?? REMOTE_LANGUAGE_NAMES[code] ?? code;
     return {
       language: {
         title: t('remote_settings.language'),
