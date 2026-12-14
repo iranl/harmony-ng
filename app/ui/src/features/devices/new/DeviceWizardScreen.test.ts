@@ -82,6 +82,8 @@ interface HubOptions {
   refuse?: unknown;
   /** Answers a save without storing the device. */
   forget?: boolean;
+  /** Fails reading the device list once a device was saved, until `listing.fails` is cleared. */
+  listFails?: boolean;
 }
 
 /** A Hub that stores the devices it is sent and lists them back (docs/API.md 3.1, 3.2). */
@@ -89,9 +91,13 @@ function fakeHub(options: HubOptions = {}) {
   let devices: Device[] = [{ id: '1', name: 'Demo AVR', type: 'IR', commands: [] }];
   let installed: InstalledPlugin[] = [tvPlugin];
   const saves: NewDevice[] = [];
+  const listing = { fails: options.listFails ?? false };
   const http = mockHubHttp(
     async (path: string) => {
-      if (path === '/api/inventory') return { devices };
+      if (path === '/api/inventory') {
+        if (listing.fails && saves.length > 0) throw new Error('Network error');
+        return { devices };
+      }
       if (path === '/api/plugins') return { ok: true, plugins: installed };
       if (path.startsWith('/api/plugins/marketplace')) return { marketplace: [receiverOffer] };
       if (path === '/api/ha-bridge') {
@@ -112,7 +118,7 @@ function fakeHub(options: HubOptions = {}) {
       return { ok: true, deviceId: id, id };
     },
   );
-  return { http, saves };
+  return { http, saves, listing };
 }
 
 function open(params: RouteParams = {}, hub = fakeHub()) {
@@ -194,9 +200,38 @@ describe('DeviceWizardScreen', () => {
     await click('Create device');
 
     expect(
-      await screen.findByText('The device was not created: the Hub does not list it.'),
+      await screen.findByText(
+        'AVR was created as device 7, but the list could not be read again: the Hub does not list it.',
+      ),
     ).toBeInTheDocument();
     expect(hub.navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Open AVR' })).toHaveAttribute('href', '#/devices/7');
+  });
+
+  it('never sends a created device again when the list cannot be read after it', async () => {
+    const hub = open({}, fakeHub({ listFails: true }));
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'TV');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Next: Icon');
+    await click('Create device');
+
+    expect(
+      await screen.findByText(
+        'TV was created as device 7, but the list could not be read again: Network error',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create device' })).not.toBeInTheDocument();
+    expect(hub.router.leavePending).toBe(false);
+
+    await click('Read the list again');
+    expect(await screen.findByText(/could not be read again: Network error/)).toBeInTheDocument();
+
+    hub.listing.fails = false;
+    await click('Read the list again');
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    expect(hub.saves).toHaveLength(1);
   });
 
   it('asks before leaving once something was chosen', async () => {
@@ -280,7 +315,7 @@ describe('DeviceWizardScreen', () => {
     expect(screen.getByText('Tick at least one transport.')).toBeInTheDocument();
 
     await click('Plugin');
-    await click('Infrared');
+    await click('IR');
     await click('Next: Icon');
     expect(screen.getByText('Pick the plugin of the plugin transport.')).toBeInTheDocument();
 

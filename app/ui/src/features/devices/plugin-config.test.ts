@@ -10,7 +10,7 @@ const plugin: InstalledPlugin = {
     device_type: 'demotv',
     config_fields: [
       { key: 'host', label: 'Host', type: 'string' },
-      { key: 'port', label: 'Port', type: 'number', default: 8002 },
+      { key: 'port', label: 'Port', type: 'Number', default: 8002 },
       { key: 'use_ir', label: 'Use IR', type: 'Boolean', default: 'true' },
       { key: 'legacy', type: 'boolean', default: 0 },
       { key: '', label: 'Broken' },

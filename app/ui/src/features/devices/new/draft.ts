@@ -2,6 +2,7 @@ import type { MessageKey } from '../../../lib/i18n/index.svelte';
 import { mqttButtonTopic, type NewDevice } from '../../../lib/services/devices';
 import { pluginDefaultCommands } from '../../../lib/services/plugins';
 import type { DeviceCommand, InstalledPlugin } from '../../../lib/services/types';
+import type { CombinedTransport } from '../devices';
 import { configValues, defaultConfig, type ConfigValue } from '../plugin-config';
 
 /** How a new device is controlled: the types of the legacy wizard (`#newDeviceType`). */
@@ -9,13 +10,6 @@ export type DeviceKind = 'IR' | 'BT' | 'MQTT' | 'HTTP' | 'TCP' | 'Combined' | 'p
 
 /** The kinds the wizard lists before the plugins' own types. */
 export const BASIC_KINDS = ['IR', 'BT', 'MQTT', 'HTTP', 'TCP', 'Combined'] as const;
-
-/**
- * The transports a Combined device can tick (docs/API.md 3.10). `ha` is not offered: its commands
- * point at a Home Assistant device's commands, which the integration exports (12.3).
- */
-export const COMBINED_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'] as const;
-export type CombinedTransport = (typeof COMBINED_TRANSPORTS)[number];
 
 export interface DeviceDraft {
   kind: DeviceKind | null;

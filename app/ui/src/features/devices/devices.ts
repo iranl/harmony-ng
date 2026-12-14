@@ -25,6 +25,27 @@ const TRANSPORT_LABELS: Readonly<Record<DeviceTransport, MessageKey>> = {
   ha: 'devices.transport_ha',
 };
 
+/**
+ * The transports a Combined device can tick (docs/API.md 3.10). `ha` is not offered: its commands
+ * point at a Home Assistant device's commands, which the integration exports (12.3).
+ */
+export const COMBINED_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'] as const;
+export type CombinedTransport = (typeof COMBINED_TRANSPORTS)[number];
+
+/** Their names, as the badges give them, but HTTP and TCP apart where the badge says Network. */
+const COMBINED_TRANSPORT_LABELS: Readonly<Record<CombinedTransport, MessageKey>> = {
+  ir: 'devices.transport_ir',
+  bt: 'devices.transport_bluetooth',
+  http: 'devices.transport_http',
+  tcp: 'devices.transport_tcp',
+  mqtt: 'devices.transport_mqtt',
+  plugin: 'devices.transport_plugin',
+};
+
+export function combinedTransportLabel(transport: CombinedTransport): string {
+  return t(COMBINED_TRANSPORT_LABELS[transport]);
+}
+
 /** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
 export function transportBadge(device: Device): string {
   return deviceTransports(device)

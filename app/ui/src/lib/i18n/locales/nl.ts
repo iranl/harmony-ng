@@ -76,6 +76,8 @@ const nl: Catalog = {
     transport_ir: 'IR',
     transport_bluetooth: 'Bluetooth',
     transport_network: 'Netwerk',
+    transport_http: 'HTTP',
+    transport_tcp: 'TCP',
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plug-in',
     transport_ha: 'Home Assistant',
@@ -135,7 +137,6 @@ const nl: Catalog = {
     kind_tcp_help: 'Elke opdracht is tekst of bytes naar een netwerkpoort.',
     kind_combined: 'Gecombineerd',
     kind_combined_help: 'Meerdere hiervan op één apparaat, elke opdracht via zijn eigen.',
-    transport_plugin: 'Plug-in',
     plugin_types: 'Plug-ins',
     plugin_of: 'Van de plug-in {name}',
     no_plugin_types: 'Geen geïnstalleerde plug-in voegt een apparaattype toe.',
@@ -188,6 +189,10 @@ const nl: Catalog = {
     hub_refused: 'De Hub weigerde het apparaat: controleer de velden.',
     create_failed: 'Het apparaat is niet aangemaakt: {reason}',
     not_stored: 'de Hub toont het niet.',
+    created_unlisted:
+      '{name} is aangemaakt als apparaat {id}, maar de lijst kon niet opnieuw worden gelezen: {reason}',
+    read_again: 'Lijst opnieuw lezen',
+    open_created: '{name} openen',
     created: '{name} aangemaakt',
   },
   device_icons: {

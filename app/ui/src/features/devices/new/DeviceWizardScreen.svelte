@@ -59,7 +59,7 @@
    */
   interface Props extends ScreenProps {
     http?: HubHttpClient;
-    inventory?: Pick<InventoryStore, 'devices' | 'load' | 'follow'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow'>;
     session?: Pick<SessionStore, 'status'>;
     snackbar?: SnackbarService;
     templates?: TemplateCatalog;
@@ -99,8 +99,11 @@
   let asking = $state.raw<{ entry: MarketplacePlugin; answer: (yes: boolean) => void } | null>(
     null,
   );
-  /** Set once the Hub lists the new device: leaving then asks nothing. */
-  let created = false;
+  /**
+   * The device the Hub answered for. From then on it exists: Create is never sent again, and
+   * leaving asks nothing.
+   */
+  let stored = $state.raw<{ id: string; name: string } | null>(null);
   /** Counts the templates opened, so a slow download of an earlier one is dropped. */
   let openingRun = 0;
   /** Counts the addresses opened, so the plugin list read for an earlier one is dropped. */
@@ -113,7 +116,7 @@
   const busy = $derived(saving || installing !== null);
   const changed = $derived(fromTemplate || draftChanged(draft, initial));
 
-  guardUnsavedChanges(() => changed && !created);
+  guardUnsavedChanges(() => changed && stored === null);
 
   onMount(() => {
     getHaBridge(http).then(
@@ -135,6 +138,7 @@
       current = reached = 0;
       tried = false;
       failure = null;
+      stored = null;
       void plugins.load().then(() => {
         if (run !== address || pluginId === undefined) return;
         const plugin = plugins.find(pluginId);
@@ -238,26 +242,51 @@
     return errorMessage(error);
   }
 
-  /** Creates the device, then reads the list again: the Hub is the only source of truth. */
+  /** Creates the device, then opens it once the Hub lists it. */
   async function create(device: NewDevice): Promise<void> {
     failure = null;
     try {
-      const id = await createDevice(http, device);
+      stored = { id: await createDevice(http, device), name: device.name };
+    } catch (error) {
+      failure = t('device_new.create_failed', { reason: refusal(error) });
+      return;
+    }
+    await openStored();
+  }
+
+  /** Reads the list again, the Hub being the only source of truth, and opens the new device. */
+  async function openStored(): Promise<void> {
+    if (!stored) return;
+    const { id, name } = stored;
+    failure = null;
+    try {
+      // The store keeps a failed read's error rather than throwing it.
       await inventory.load();
+      if (inventory.error) throw inventory.error;
       if (!inventory.devices?.some((listed) => listed.id === id)) {
         throw new Error(t('device_new.not_stored'));
       }
-      created = true;
-      snackbar.show(t('device_new.created', { name: device.name }));
-      await router.navigate(fillPattern('/devices/:id', { id }), { replace: true });
     } catch (error) {
-      failure = t('device_new.create_failed', { reason: refusal(error) });
+      failure = t('device_new.created_unlisted', { name, id, reason: errorMessage(error) });
+      return;
+    }
+    snackbar.show(t('device_new.created', { name }));
+    await router.navigate(fillPattern('/devices/:id', { id }), { replace: true });
+  }
+
+  async function readAgain(): Promise<void> {
+    if (saving) return;
+    saving = true;
+    try {
+      await openStored();
+    } finally {
+      saving = false;
     }
   }
 
   async function finish(): Promise<void> {
     tried = true;
-    if (saving) return;
+    if (saving || stored) return;
     saving = true;
     try {
       if (!fromTemplate) {
@@ -362,17 +391,31 @@
     <TemplateSetupStep {template} bind:setup showErrors={tried} />
   {/if}
 
-  {#if failure}<Banner tone="error" message={failure} />{/if}
+  {#if failure && stored}
+    <Banner
+      tone="warning"
+      message={failure}
+      action={{ label: t('device_new.read_again'), onclick: () => void readAgain() }}
+    />
+  {:else if failure}
+    <Banner tone="error" message={failure} />
+  {/if}
 
   {#snippet actions()}
-    {#if current > 0}
-      <Button variant="outlined" disabled={busy} onclick={() => open(current - 1)}>
-        {t('actions.back')}
+    {#if stored}
+      <Button href={'#' + fillPattern('/devices/:id', { id: stored.id })}>
+        {t('device_new.open_created', { name: stored.name })}
+      </Button>
+    {:else}
+      {#if current > 0}
+        <Button variant="outlined" disabled={busy} onclick={() => open(current - 1)}>
+          {t('actions.back')}
+        </Button>
+      {/if}
+      <Button loading={saving} disabled={nextDisabled || installing !== null} onclick={next}>
+        {nextLabel}
       </Button>
     {/if}
-    <Button loading={saving} disabled={nextDisabled || installing !== null} onclick={next}>
-      {nextLabel}
-    </Button>
   {/snippet}
 </WizardFrame>
 

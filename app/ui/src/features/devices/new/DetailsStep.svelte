@@ -6,16 +6,15 @@
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { MarketplacePlugin } from '../../../lib/services/types';
-  import { errorMessage } from '../../../lib/util/errors';
+  import { COMBINED_TRANSPORTS, combinedTransportLabel, type CombinedTransport } from '../devices';
   import {
-    COMBINED_TRANSPORTS,
     draftErrors,
     pluginDefaults,
     pluginTypeName,
     togglePlugin,
-    type CombinedTransport,
     type DeviceDraft,
   } from './draft';
+  import FindPlugins from './FindPlugins.svelte';
   import type { PluginTypes } from './plugin-types.svelte';
   import PluginSettings from './PluginSettings.svelte';
 
@@ -44,15 +43,6 @@
     installing,
     onoffer,
   }: Props = $props();
-
-  const TRANSPORT_LABELS: Record<CombinedTransport, MessageKey> = {
-    ir: 'device_new.kind_ir',
-    bt: 'device_new.kind_bt',
-    http: 'device_new.kind_http',
-    tcp: 'device_new.kind_tcp',
-    mqtt: 'device_new.kind_mqtt',
-    plugin: 'device_new.transport_plugin',
-  };
 
   const errors = $derived(showErrors ? draftErrors(draft) : {});
   const error = (key: MessageKey | undefined) => (key ? t(key) : undefined);
@@ -104,7 +94,7 @@
         {#each COMBINED_TRANSPORTS as transport (transport)}
           <Chip
             variant="filter"
-            label={t(TRANSPORT_LABELS[transport])}
+            label={combinedTransportLabel(transport)}
             selected={draft.transports.includes(transport)}
             onchange={(on) => toggleTransport(transport, on)}
           />
@@ -145,23 +135,7 @@
           {/each}
         </div>
       {/if}
-      {#if plugins.catalog === null}
-        <div>
-          <Button
-            variant="tonal"
-            size="small"
-            loading={plugins.catalogLoading}
-            onclick={() => void plugins.loadCatalog()}
-          >
-            {t('device_new.find_plugins')}
-          </Button>
-        </div>
-      {/if}
-      {#if plugins.catalogError}
-        <p class="note" role="alert">
-          {t('plugins.market_failed', { error: errorMessage(plugins.catalogError) })}
-        </p>
-      {/if}
+      <FindPlugins {plugins} size="small" />
       {#if errors.plugins}<p class="error" role="alert">{t(errors.plugins)}</p>{/if}
     </section>
   {/if}

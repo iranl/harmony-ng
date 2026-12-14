@@ -9,7 +9,6 @@
   import shareNetwork from '@phosphor-icons/core/assets/regular/share-network.svg?raw';
   import stack from '@phosphor-icons/core/assets/regular/stack.svg?raw';
   import Banner from '../../../lib/components/Banner.svelte';
-  import Button from '../../../lib/components/Button.svelte';
   import Icon from '../../../lib/components/Icon.svelte';
   import IconTile from '../../../lib/components/IconTile.svelte';
   import ListGroup from '../../../lib/components/ListGroup.svelte';
@@ -21,6 +20,7 @@
   import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { BASIC_KINDS, pluginTypeName, type DeviceKind } from './draft';
+  import FindPlugins from './FindPlugins.svelte';
   import type { PluginTypes } from './plugin-types.svelte';
 
   /**
@@ -149,17 +149,7 @@
     <p class="note">{t('device_new.no_plugin_types')}</p>
   {/if}
 
-  {#if plugins.catalog === null}
-    <div>
-      <Button
-        variant="tonal"
-        loading={plugins.catalogLoading}
-        onclick={() => void plugins.loadCatalog()}
-      >
-        {t('device_new.find_plugins')}
-      </Button>
-    </div>
-  {:else if plugins.offers.length > 0}
+  {#if plugins.offers.length > 0}
     {#if !canInstall}<p class="note">{t('plugins.sign_in_needed')}</p>{/if}
     <ListGroup label={t('device_new.offered_types')}>
       {#each plugins.offers as entry (entry.id)}
@@ -174,14 +164,10 @@
         </ListRow>
       {/each}
     </ListGroup>
-  {:else}
+  {:else if plugins.catalog !== null}
     <p class="note">{t('device_new.no_offers')}</p>
   {/if}
-  {#if plugins.catalogError}
-    <p class="note" role="alert">
-      {t('plugins.market_failed', { error: errorMessage(plugins.catalogError) })}
-    </p>
-  {/if}
+  <FindPlugins {plugins} />
 </section>
 
 <section class="section">

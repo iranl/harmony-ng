@@ -87,6 +87,8 @@ const en = {
     transport_ir: 'IR',
     transport_bluetooth: 'Bluetooth',
     transport_network: 'Network',
+    transport_http: 'HTTP',
+    transport_tcp: 'TCP',
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
@@ -145,7 +147,6 @@ const en = {
     kind_tcp_help: 'Each command is text or bytes sent to a network port.',
     kind_combined: 'Combined',
     kind_combined_help: 'Several of these on one device, each command on its own.',
-    transport_plugin: 'Plugin',
     plugin_types: 'Plugins',
     plugin_of: 'From the {name} plugin',
     no_plugin_types: 'No installed plugin adds a device type.',
@@ -198,6 +199,10 @@ const en = {
     hub_refused: 'The Hub refused the device: check the fields.',
     create_failed: 'The device was not created: {reason}',
     not_stored: 'the Hub does not list it.',
+    created_unlisted:
+      '{name} was created as device {id}, but the list could not be read again: {reason}',
+    read_again: 'Read the list again',
+    open_created: 'Open {name}',
     created: '{name} created',
   },
   device_icons: {

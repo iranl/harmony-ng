@@ -76,6 +76,8 @@ const fr: Catalog = {
     transport_ir: 'IR',
     transport_bluetooth: 'Bluetooth',
     transport_network: 'Réseau',
+    transport_http: 'HTTP',
+    transport_tcp: 'TCP',
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
@@ -136,7 +138,6 @@ const fr: Catalog = {
     kind_tcp_help: 'Chaque commande est du texte ou des octets envoyés à un port réseau.',
     kind_combined: 'Combiné',
     kind_combined_help: 'Plusieurs de ces types sur un appareil, chaque commande par le sien.',
-    transport_plugin: 'Plugin',
     plugin_types: 'Plugins',
     plugin_of: 'Du plugin {name}',
     no_plugin_types: 'Aucun plugin installé n’ajoute de type d’appareil.',
@@ -189,6 +190,10 @@ const fr: Catalog = {
     hub_refused: 'Le Hub a refusé l’appareil : vérifiez les champs.',
     create_failed: 'L’appareil n’a pas été créé : {reason}',
     not_stored: 'le Hub ne le liste pas.',
+    created_unlisted:
+      '{name} a été créé (appareil {id}), mais la liste n’a pas pu être relue : {reason}',
+    read_again: 'Relire la liste',
+    open_created: 'Ouvrir {name}',
     created: '{name} créé',
   },
   device_icons: {

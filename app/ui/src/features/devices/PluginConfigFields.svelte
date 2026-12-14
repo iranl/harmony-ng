@@ -3,7 +3,7 @@
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { PluginConfigField } from '../../lib/services/types';
-  import { isBooleanField, type ConfigValue } from './plugin-config';
+  import { fieldType, isBooleanField, type ConfigValue } from './plugin-config';
 
   /**
    * A plugin's device settings (docs/PLUGINS.md, `config_fields`), one field each: a switch, a
@@ -31,7 +31,7 @@
       checked={values[field.key] === true}
       onchange={(on) => onchange(field.key, on)}
     />
-  {:else if field.type === 'password'}
+  {:else if fieldType(field) === 'password'}
     <TextField
       type="password"
       {label}
@@ -44,7 +44,7 @@
   {:else}
     <!-- A number field gives null while what is typed is not a number. -->
     <TextField
-      type={field.type === 'number' ? 'number' : 'text'}
+      type={fieldType(field) === 'number' ? 'number' : 'text'}
       {label}
       bind:value={() => text(field.key), (value) => onchange(field.key, String(value ?? ''))}
       placeholder={field.placeholder}

@@ -77,6 +77,8 @@ const de: Catalog = {
     transport_ir: 'IR',
     transport_bluetooth: 'Bluetooth',
     transport_network: 'Netzwerk',
+    transport_http: 'HTTP',
+    transport_tcp: 'TCP',
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
@@ -139,7 +141,6 @@ const de: Catalog = {
     kind_tcp_help: 'Jeder Befehl ist Text oder Bytes an einen Netzwerkport.',
     kind_combined: 'Kombiniert',
     kind_combined_help: 'Mehrere davon an einem Gerät, jeder Befehl über seinen eigenen.',
-    transport_plugin: 'Plugin',
     plugin_types: 'Plugins',
     plugin_of: 'Vom Plugin {name}',
     no_plugin_types: 'Kein installiertes Plugin fügt einen Gerätetyp hinzu.',
@@ -192,6 +193,10 @@ const de: Catalog = {
     hub_refused: 'Der Hub hat das Gerät abgelehnt: Prüfen Sie die Felder.',
     create_failed: 'Das Gerät wurde nicht angelegt: {reason}',
     not_stored: 'der Hub listet es nicht.',
+    created_unlisted:
+      '{name} wurde als Gerät {id} angelegt, aber die Liste konnte nicht neu gelesen werden: {reason}',
+    read_again: 'Liste neu lesen',
+    open_created: '{name} öffnen',
     created: '{name} angelegt',
   },
   device_icons: {
