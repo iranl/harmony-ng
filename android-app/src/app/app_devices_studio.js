@@ -18,7 +18,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
-import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows } from './device_inputs.js';
+import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames } from './device_inputs.js';
 import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
@@ -573,12 +573,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   // The device's inputs table (docs/API.md 3.2); rows: the rows to draw (default: the device's
   // list, or the rows being edited when the same device is drawn again before its save, as after
-  // a command dialog or a live refresh). A Home Assistant device's list is shown read only.
+  // a command dialog or a live refresh: they follow a command renamed meanwhile, by its id). A Home
+  // Assistant device's list is shown read only.
   renderDeviceInputs(dev, rows = null) {
     const list = document.getElementById('devInputsList');
     if (!list || !dev) return;
     const same = this.devInputsDeviceId === String(dev.id);
-    if (!rows && same && this.devInputsDirty) rows = readInputRows(list);
+    const refs = (dev.commands || []).map(c => ({ id: c?.id, name: (c && c.name) || '' }));
+    if (!rows && same && this.devInputsDirty) rows = followCommandRenames(readInputRows(list), this.devInputsCommandRefs, refs);
+    this.devInputsCommandRefs = refs;
     if (!same) this.devInputsDirty = false;
     this.devInputsDeviceId = String(dev.id);
     const readOnly = inputsReadOnly(dev);

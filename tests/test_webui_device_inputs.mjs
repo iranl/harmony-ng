@@ -33,9 +33,27 @@ await t.check('names and commands are escaped', () => {
   assert.match(html, /<option value="A&amp;B" selected>A&amp;B<\/option>/);
 });
 
-await t.check('a command the device no longer has stays visible in its row', () => {
+await t.check('a command the device no longer has is not offered: the row asks for a command again', () => {
   const html = di.renderInputRows([{ name: 'TV', command: 'Gone' }], ['PowerOn']);
-  assert.match(html, /<option value="Gone" selected>Gone<\/option>/);
+  assert.doesNotMatch(html, /value="Gone"/, 'the save would end in a 400 the user cannot see the reason of');
+  assert.doesNotMatch(html, / selected>/);
+  const ro = di.renderInputRows([{ name: 'Netflix', command: 'Source' }], ['PowerOn'], true);
+  assert.match(ro, /<option value="Source" selected>Source<\/option>/, 'a read-only list shows its command as it is');
+});
+
+await t.check('rows being edited follow a command renamed meanwhile, by its id', () => {
+  const before = [{ id: 'c1', name: 'InputTv' }, { id: 'c2', name: 'InputHdmi1' }, { id: 3, name: 'Old' }];
+  const after = [{ id: 'c1', name: 'TvTuner' }, { id: 'c2', name: 'InputHdmi1' }, { id: 3, name: 'New' }];
+  assert.deepEqual(di.followCommandRenames([{ name: 'TV', command: 'InputTv' }, { name: 'HDMI 1', command: 'InputHdmi1' },
+    { name: '', command: '' }], before, after),
+  [{ name: 'TV', command: 'TvTuner' }, { name: 'HDMI 1', command: 'InputHdmi1' }, { name: '', command: '' }]);
+  assert.deepEqual(di.followCommandRenames([{ name: 'X', command: 'Old' }], before, after), [{ name: 'X', command: '' }],
+    'no id from the Hub (the mapper\'s index): not followed, the row asks for a command');
+  assert.deepEqual(di.followCommandRenames([{ name: 'TV', command: 'InputTv' }], before, [{ id: 'c2', name: 'InputHdmi1' }]),
+    [{ name: 'TV', command: '' }], 'a command gone: the row asks for a command');
+  const swap = [{ id: 'c1', name: 'InputHdmi1' }, { id: 'c2', name: 'InputTv' }];
+  assert.deepEqual(di.followCommandRenames([{ name: 'TV', command: 'InputTv' }], before, swap),
+    [{ name: 'TV', command: 'InputHdmi1' }], 'a swap of two names: the row stays on its command');
 });
 
 await t.check('a Home Assistant device: read only (no remove button, disabled fields)', () => {
@@ -198,6 +216,19 @@ await t.check('a draw of the same device keeps the rows being edited; another de
   draw.call(app, tvDev);
   assert.match(list.innerHTML, /value="TV"/, 'after a save: the Hub\'s list');
   fill('HDMI 1', 'InputHdmi1');
+  app.devInputsDirty = true;
+  // a command renamed in the command dialog before the inputs were saved (the Hub keeps its id)
+  const ids = { id: '3', type: 'IR', commands: [{ id: 'c1', name: 'InputTv' }, { id: 'c2', name: 'InputHdmi1' }],
+    inputs: [{ name: 'TV', command: 'InputTv' }] };
+  app.devInputsDirty = false;
+  draw.call(app, ids);
+  fill('HDMI 1', 'InputHdmi1');
+  app.devInputsDirty = true;
+  draw.call(app, { ...ids, commands: [{ id: 'c1', name: 'InputTv' }, { id: 'c2', name: 'Hdmi1' }] });
+  assert.match(list.innerHTML, /value="HDMI 1"/, 'the edited row is kept');
+  assert.match(list.innerHTML, /<option value="Hdmi1" selected>Hdmi1<\/option>/, 'and follows the renamed command');
+  assert.doesNotMatch(list.innerHTML, /value="InputHdmi1"/, 'the old name is no longer offered');
+  fill('HDMI 1', 'Hdmi1');
   app.devInputsDirty = true;
   draw.call(app, { id: '4', type: 'IR', commands: [{ name: 'X' }], inputs: [{ name: 'Box', command: 'X' }] });
   assert.match(list.innerHTML, /value="Box"/, 'another device: its own list');

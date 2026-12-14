@@ -24,13 +24,16 @@ export function inputsReadOnly(dev) {
   return dev?.homeAssistant === true || (String(dev?.type || '') === 'HomeAssistant' && Boolean(dev?.ha?.key));
 }
 
-// The rows of the editor table: name field, command select (the device's commands), remove button
+// The rows of the editor table: name field, command select (the device's commands), remove button.
+// A command the device does not have is not offered: its row asks for a command again, so the
+// check before the save names the row (the Hub would refuse the save). A read-only list (a Home
+// Assistant device's) shows its commands as they are.
 export function renderInputRows(rows, commandNames, readOnly = false) {
   if (!rows.length) return `<div class="mini muted dev-input-none">${escapeHtml(t('dev_inputs_none'))}</div>`;
   const names = [...new Set((commandNames || []).filter(Boolean).map(String))];
   return rows.map((r, i) => {
     const opts = [`<option value="">${escapeHtml(t('dev_inputs_cmd_choose'))}</option>`]
-      .concat((names.includes(r.command) || !r.command ? names : [r.command, ...names])
+      .concat((names.includes(r.command) || !r.command || !readOnly ? names : [r.command, ...names])
         .map(n => `<option value="${escapeHtml(n)}"${n === r.command ? ' selected' : ''}>${escapeHtml(n)}</option>`));
     const dis = readOnly ? ' disabled' : '';
     return `<div class="dev-input-row" data-idx="${i}" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; margin-top: 4px;">` +
@@ -41,6 +44,25 @@ export function renderInputRows(rows, commandNames, readOnly = false) {
         ` title="${escapeHtml(t('dev_inputs_remove'))}" aria-label="${escapeHtml(t('dev_inputs_remove'))}">✕</button>`) +
       '</div>';
   }).join('');
+}
+
+// Rows being edited when the device's commands changed under them (a command renamed in the
+// command dialog before the inputs were saved): each row follows its command by the command's id,
+// as the Hub follows the stored list (before/after: the device's commands, {id, name}). A command
+// with no id the Hub gave (a string), or one that is gone, leaves the row without a command.
+export function followCommandRenames(rows, before, after) {
+  const idOf = name => {
+    const c = (before || []).find(b => b && b.name === name);
+    return c && typeof c.id === 'string' && c.id ? c.id : null;
+  };
+  const afterNames = new Set((after || []).map(c => c && c.name).filter(Boolean));
+  return rows.map(r => {
+    if (!r.command) return r;
+    const id = idOf(r.command);
+    const now = id ? (after || []).find(c => c && c.id === id) : null;
+    if (now && now.name) return { ...r, command: now.name };
+    return afterNames.has(r.command) && !id ? r : { ...r, command: '' };
+  });
 }
 
 // The rows as the table holds them now, as typed: a redraw while the user types (a row added, a
