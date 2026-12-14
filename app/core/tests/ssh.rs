@@ -644,13 +644,26 @@ fn the_first_host_key_is_recorded_and_a_changed_one_is_refused() {
     // Another machine answering for the same unit id: refused even when
     // the caller records new keys.
     let other = fixture.device(2);
+    let fingerprints = [1, 2].map(|seed| {
+        host_key(seed)
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string()
+    });
     for new_host_key in [NewHostKey::Refuse, NewHostKey::Record] {
         let error = fixture
             .connect_as(&other, new_host_key)
             .err()
             .expect("the key changed");
         assert_eq!(error.kind(), "host_key_changed");
-        assert!(error.to_string().contains(UNIT_ID), "{error}");
+        let message = error.to_string();
+        assert!(message.contains(UNIT_ID), "{message}");
+        // The recorded and the offered key, for the user to compare, and
+        // the step that records the new one.
+        for fingerprint in &fingerprints {
+            assert!(message.contains(fingerprint.as_str()), "{message}");
+        }
+        assert!(message.contains("Confirm fingerprint"), "{message}");
     }
 
     assert!(fixture.host_keys.forget(UNIT_ID).expect("forgotten"));

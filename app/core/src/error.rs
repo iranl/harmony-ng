@@ -32,7 +32,7 @@
 //! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4
 //! and 7.4): the user has to look at the device before anything goes on. The
 //! other SSH errors share code 4 with [`Error::Io`] until they move to the
-//! contract's codes 13 to 15; a script tells them apart by `kind`.
+//! codes 7.4 gives them; a script tells them apart by `kind`.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
@@ -143,11 +143,12 @@ pub enum Error {
     },
 
     /// The device shows no host key this tool can check: the devices'
-    /// servers have an Ed25519 key once their first access is done, and the
-    /// tool takes no other kind.
+    /// servers set up by this project's tools have an Ed25519 key, and the
+    /// tool takes no other kind (`docs/FIRST_INSTALL_HUB.md`, host keys).
     #[error(
         "the device at {address} shows no Ed25519 host key (it offers {offered}); \
-         run its first access again, or let its SSH server create an Ed25519 host key"
+         let its SSH server create one (Harmony-NG's SSH server on a Hub and the \
+         remote's setup do), then connect again"
     )]
     HostKeyUnsupported {
         /// The device's address and port.

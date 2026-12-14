@@ -108,8 +108,8 @@ impl HostKeyStore {
 
     /// Removes the recorded host key of device `unit_id`, so that the
     /// device's next first access, factory reset or fingerprint confirmation
-    /// records the key it shows; any other step refuses it until then. Returns whether a key was
-    /// recorded.
+    /// records the key it shows; any other step refuses it until then.
+    /// Returns whether a key was recorded.
     ///
     /// The file is rewritten under a temporary name in its folder and then
     /// renamed, so a failure leaves the records as they were. A record that
