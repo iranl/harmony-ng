@@ -4,6 +4,7 @@ import {
   SNACKBAR_INFO_DURATION,
   SnackbarService,
   appSnackbar,
+  showFailure,
 } from './snackbar.svelte.js';
 
 beforeEach(() => {
@@ -15,6 +16,14 @@ afterEach(() => {
 });
 
 describe('SnackbarService', () => {
+  it('keeps a failure as long as a snackbar with an action', () => {
+    const service = new SnackbarService();
+
+    showFailure(service, 'The Hub refused');
+
+    expect(service.current?.duration).toBe(SNACKBAR_ACTION_DURATION);
+  });
+
   it('shows one snackbar at a time and keeps the others queued', () => {
     const service = new SnackbarService();
 

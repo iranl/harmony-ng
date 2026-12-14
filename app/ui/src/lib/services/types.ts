@@ -175,15 +175,21 @@ export interface RfLink {
   last_seen_s: number;
 }
 
+/**
+ * The RF firmware update (docs/API.md 7.5, `GET /api/rf/ota-status`). `status`: 0 idle, 3
+ * downloading and checking the image, 1 sending (`in_progress`), 2 sent and installing, -1 failed.
+ */
 export interface RfOtaState {
   in_progress: boolean;
   slot: number;
-  status: number;
+  status: -1 | 0 | 1 | 2 | 3;
   sent_bytes: number;
   total_bytes: number;
   sent_chunks: number;
   total_chunks: number;
   error: string;
+  /** `static` or `shared`, empty before one is chosen; left out by older Hubs. */
+  image?: string;
 }
 
 /** One CC2544 remote slot (docs/API.md 7.1). A slot without a remote has `active: false`. */
@@ -208,6 +214,8 @@ export interface RfSlot {
   link?: RfLink;
   ota_available?: boolean;
   ota_sent?: string | null;
+  /** Older than 2.4.0: updated once over USB, never offered an RF update. */
+  needs_usb?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -232,6 +240,22 @@ export interface RfStatus {
 export interface RfStatusEvent extends RfStatus, HubEventEnvelope {
   type: 'rf_status';
 }
+
+/** `GET /api/services` (docs/API.md 1.6): the RF and Bluetooth services, set and running. */
+export interface HubServices {
+  ok: boolean;
+  rf_enabled: boolean;
+  rf_running: boolean;
+  bt_enabled: boolean;
+  bt_running: boolean;
+}
+
+/**
+ * A touchscreen remote's stored settings (docs/API.md 7.4): every setting under its camelCase
+ * and snake_case names. The app reads and writes the ones `remote-config.ts` knows and sends
+ * the others back unchanged, since a `POST` replaces the whole file.
+ */
+export type RfRemoteConfig = Record<string, unknown>;
 
 /** docs/API.md 10.13a. */
 export interface MqttStatus {
