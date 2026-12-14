@@ -239,17 +239,18 @@
   async function remove(): Promise<void> {
     confirmingDelete = false;
     const id = draft?.id;
-    if (!id) return;
+    if (!id || !saved) return;
+    // The Hub knows the activity by the name it stored, not by an edit not saved yet.
+    const { name } = saved;
     const deleted = $state.snapshot(draft) as ActivityDraft;
-    const failure = (why: string) =>
-      t('activities.delete_failed', { name: deleted.name, reason: why });
+    const failure = (why: string) => t('activities.delete_failed', { name, reason: why });
     await write(
       async () => {
         await deleteActivity(http, id);
         return deleted;
       },
       {
-        done: (stored) => t('activities.deleted', { name: stored.name }),
+        done: () => t('activities.deleted', { name }),
         refused: failure,
         failure,
       },
@@ -373,7 +374,7 @@
 <Dialog
   open={confirmingDelete}
   destructive
-  title={t('activities.delete_title', { name: draft?.name ?? '' })}
+  title={t('activities.delete_title', { name: saved?.name ?? '' })}
   message={t('activities.delete_message')}
   confirmLabel={t('actions.delete')}
   cancelLabel={t('actions.cancel')}
