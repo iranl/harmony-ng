@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import TextField from './TextField.svelte';
 
 describe('TextField', () => {
@@ -156,5 +156,28 @@ describe('TextField', () => {
     expect(field).toHaveAccessibleDescription('Pronto hex');
     await userEvent.type(field, '0000{enter}006D');
     expect(field).toHaveValue('0000\n006D');
+  });
+
+  it('gives a multi-line field the attributes and handlers it is passed', async () => {
+    const oninput = vi.fn();
+    render(TextField, {
+      props: {
+        label: 'Body',
+        rows: 3,
+        name: 'body',
+        maxlength: 64,
+        required: true,
+        placeholder: '{"on": true}',
+        oninput,
+      },
+    });
+
+    const field = screen.getByLabelText('Body');
+    expect(field).toHaveAttribute('name', 'body');
+    expect(field).toHaveAttribute('maxlength', '64');
+    expect(field).toBeRequired();
+    expect(field).toHaveAttribute('placeholder', '{"on": true}');
+    await userEvent.type(field, 'x');
+    expect(oninput).toHaveBeenCalled();
   });
 });

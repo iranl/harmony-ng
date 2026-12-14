@@ -1,7 +1,7 @@
 <script lang="ts">
   import eyeSlash from '@phosphor-icons/core/assets/regular/eye-slash.svg?raw';
   import eye from '@phosphor-icons/core/assets/regular/eye.svg?raw';
-  import type { HTMLInputAttributes } from 'svelte/elements';
+  import type { HTMLInputAttributes, HTMLTextareaAttributes } from 'svelte/elements';
   import { phosphorPaths } from '../icons/phosphor';
   import Icon from './Icon.svelte';
 
@@ -63,6 +63,9 @@
   const describedBy = $derived(
     [describedByProp, message ? messageId : undefined].filter(Boolean).join(' ') || undefined,
   );
+  // A multi-line field takes the same attributes (name, maxlength, required, handlers…); those
+  // only an input has, such as `accept`, mean nothing on it.
+  const textareaAttributes = $derived(rest as HTMLTextareaAttributes);
   const inputType = $derived(type === 'password' && revealed ? 'text' : type);
   const hasPasswordToggle = $derived(
     type === 'password' && Boolean(showPasswordLabel && hidePasswordLabel),
@@ -78,13 +81,13 @@
   <div class="input-shell" class:invalid={Boolean(error)} class:disabled>
     {#if rows}
       <textarea
+        {...textareaAttributes}
         id={inputId}
         class="input multiline"
         class:code
         {rows}
         bind:value
-        placeholder={rest.placeholder}
-        spellcheck={code ? false : undefined}
+        spellcheck={code ? false : rest.spellcheck}
         {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}></textarea>
