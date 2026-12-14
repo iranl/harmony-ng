@@ -17,7 +17,7 @@
 #define START_FAILED_MARK ".start-failed" /* as in plugin_mgr.c */
 
 static long test_flash = -1;
-static int fail_links, fail_switch, fail_restore, fail_forks, cut_after_failed_start;
+static int fail_links, fail_switch, fail_restore, fail_forks, fail_mark, cut_after_failed_start;
 static int jffs_cost_divisor, window_checks;
 /* As on the 6.18 Hub: the plugins folder is reached through an overlay whose upper layer
  * (UPPER, named in PLUGIN_MOUNTINFO_PATH) is the flash. */
@@ -74,6 +74,11 @@ int __wrap_rename(const char *a, const char *b) {
         if (__real_rename(a, b)) _exit(1);
         _exit(42);
     }
+    if (fail_mark && strstr(b, "/" START_FAILED_MARK)) {
+        fail_mark--;
+        errno = ENOSPC;
+        return -1;
+    }
     if ((fail_switch && !strcmp(a, UPDATE_NEW)) || (fail_restore && !strcmp(a, UPDATE_OLD))) {
         errno = EIO;
         return -1;
@@ -118,12 +123,25 @@ static void check_storage_case(int jffs, int overlay) {
     jffs_cost_divisor = overlay_root = 0;
 }
 
-static void write_mountinfo(int with_root_overlay) {
-    char text[1024];
-    snprintf(text, sizeof(text),
-             "21 1 0:19 / /srv rw - overlay overlay rw,lowerdir=/rom,upperdir=/decoy,workdir=/w\n%s",
-             with_root_overlay ? "22 1 0:20 / / rw,relatime - overlay overlay rw,lowerdir=/rom,"
-                                 "upperdir=" UPPER ",workdir=" ROOT "/work\n" : "");
+static void write_mountinfo(int mode) {
+    char text[1536];
+    if (mode == 0) {
+        /* Prefix without a slash boundary must not match ROOT/plugins. */
+        snprintf(text, sizeof(text),
+                 "21 1 0:19 / %s/plugin rw - overlay overlay rw,lowerdir=/rom,upperdir=" UPPER ",workdir=/w\n",
+                 ROOT);
+    } else if (mode == 1) {
+        snprintf(text, sizeof(text),
+                 "21 1 0:19 / /srv rw - overlay overlay rw,lowerdir=/rom,upperdir=/decoy,workdir=/w\n"
+                 "22 1 0:20 / / rw,relatime - overlay overlay rw,lowerdir=/rom,upperdir=" UPPER ",workdir=" ROOT "/work\n");
+    } else {
+        /* Longer mount point wins even when / and a false prefix come first. */
+        snprintf(text, sizeof(text),
+                 "20 1 0:18 / / rw - overlay overlay rw,lowerdir=/rom,upperdir=/decoy-root,workdir=/w\n"
+                 "21 1 0:19 / %s/plugin rw - overlay overlay rw,lowerdir=/rom,upperdir=/decoy-prefix,workdir=/w\n"
+                 "22 1 0:20 / %s/plugins rw - overlay overlay rw,lowerdir=/rom,upperdir=" UPPER ",workdir=" ROOT "/work\n",
+                 ROOT, ROOT);
+    }
     write_file(PLUGIN_MOUNTINFO_PATH, text, 0);
 }
 
@@ -136,8 +154,10 @@ static void test_space_updates(void) {
     check_storage_case(1, 0);
     check_storage_case(0, 1);
     check_storage_case(1, 1);
+    write_mountinfo(2);
+    check_storage_case(1, 1);
     write_mountinfo(0);
-    check_storage_case(1, 2); /* an overlay the mount table does not describe */
+    check_storage_case(1, 2); /* prefix without slash boundary must not match ROOT/plugins */
     write_mountinfo(1);
     pack_projector("1", 0);
     test_flash = UPDATE_RESERVE + 4096;
@@ -225,7 +245,11 @@ static void test_space_updates(void) {
     jffs_cost_divisor = overlay_root = 0;
     test_flash = -1;
     puts("[+] Simulated JFFS2 under an overlay: 600 KiB changed payload with 384 KiB budget; actual-cost progress and stop.");
+    /* Uninstall cleans leftover staging folders/files too. */
+    write_file(UPDATE_NEW, "leftover-new", 0);
+    write_file(UPDATE_OLD, "leftover-old", 0);
     assert(!plugin_mgr_uninstall(UPDATE_ID));
+    assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
     unlink(UPDATE_TGZ);
     printf("[+] 600 KiB reused with 4 KiB above reserve; full copy fallback, state, stop and rollback checked.\n");
 }
@@ -260,16 +284,19 @@ static void test_update_rules(void) {
     jffs_cost_divisor = 0;
     test_flash = -1;
 
-    /* A leftover that recovery cannot use refuses the install and says what to do. */
-    write_file(UPDATE_OLD, "not a folder", 0);
+    /* Non-directory leftovers cannot be recovered into a plugin and are removed by the next install;
+     * an unrecoverable target refuses the install and says what to check. */
+    write_file(UPDATE_DIR, "not a folder", 0);
     assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
-    assert(strstr(err, "restart the Hub") && access(UPDATE_DIR, F_OK));
-    assert(!unlink(UPDATE_OLD));
+    assert(strstr(err, "check the plugin folder"));
+    assert(!unlink(UPDATE_DIR));
 
-    /* A first install that cannot start stays installed and stopped, as before. */
+    /* A non-directory .old leftover is cleared automatically before a first install whose start
+     * fails stays installed and not running. */
+    write_file(UPDATE_OLD, "not a folder", 0);
     fail_forks = 1;
     assert(!plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)));
-    assert(!fail_forks && !plugin_mgr_is_running(UPDATE_ID));
+    assert(access(UPDATE_OLD, F_OK) && !fail_forks && !plugin_mgr_is_running(UPDATE_ID));
     check_installed_version_no_state("1");
     assert(!plugin_mgr_start(UPDATE_ID) && pid_of_update() > 1);
     write_file(UPDATE_DATA "/fixture-state", "synthetic", 0);
@@ -300,8 +327,17 @@ static void test_update_rules(void) {
     assert(pid_of_update() > 1 && pid_of_update() != pid);
     no_leftovers();
 
-    /* An update whose new version cannot start goes back to the installed version. */
+    /* An update whose new version cannot start goes back even when writing .start-failed fails. */
     pack_projector("5", 0);
+    fail_forks = 1;
+    fail_mark = 1;
+    assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
+    assert(strstr(err, "installed version was put back") && !fail_forks && !fail_mark);
+    check_installed_version("3");
+    assert(pid_of_update() > 1);
+    no_leftovers();
+
+    /* Normal rollback path when .start-failed succeeds. */
     fail_forks = 1;
     assert(plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)) < 0);
     assert(strstr(err, "could not start") && !fail_forks);
@@ -380,7 +416,11 @@ static void test_update_rules(void) {
         assert(strstr(err, "valid entrypoint") && access(ROOT "/plugins/test-reserved-ep", F_OK));
     }
 
+    /* Uninstall cleans leftover staging folders/files too. */
+    write_file(UPDATE_NEW, "leftover-new", 0);
+    write_file(UPDATE_OLD, "leftover-old", 0);
     assert(!plugin_mgr_uninstall(UPDATE_ID));
+    assert(access(UPDATE_NEW, F_OK) && access(UPDATE_OLD, F_OK));
     unlink(UPDATE_TGZ);
     puts("[+] Update rules: first install, leftovers, failed starts, 0755 sharing, recheck, reserve, recovery.");
 }
