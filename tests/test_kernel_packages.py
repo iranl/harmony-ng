@@ -550,7 +550,7 @@ verify_files() {{
         self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
         self.assertEqual((self.root / "elapsed").read_text().strip(), "0")
 
-        # FAIL-BUSY (another scan is running): polls scan_results until it appears or 10 s elapse
+        # FAIL-BUSY (another scan or association is running): polls scan_results until it appears or 10 s elapse
         wpa_cli.write_text(
             "#!/bin/sh\n"
             "d=\"$(dirname \"$0\")/..\"\n"
@@ -575,6 +575,37 @@ verify_files() {{
         (self.root / "need_sec").write_text("99\n")
         self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
         self.assertEqual((self.root / "elapsed").read_text().strip(), "10")
+
+    def test_kpkg_plan_skips_scan_when_stored_or_unpublished(self):
+        (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n}\n'
+        )
+        wpa_cli = self.root / "stub" / "wpa_cli"
+        wpa_cli.write_text("#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/../wpa_calls\"\necho FAIL\n")
+        wpa_cli.chmod(0o755)
+        (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
+
+        # 1. usb-wifi already stored for the staged build -> no wpa_cli call
+        self.serve(NEW_BUILD)
+        pkg_dir = self.pkg("usb-wifi", NEW_BUILD)
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "PACKAGE").write_text(f"name=usb-wifi\nbuild={NEW_BUILD}\nplatform=v4\n")
+        manifest = json.loads((self.root / "serve/ota4/manifest.json").read_text())
+        (pkg_dir / ".sha256").write_text(manifest["files"]["kernel6/pkg/usb-wifi.tar.gz"]["sha256"] + "\n")
+        res = self.run_it("do_kpkg_sync")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse((self.root / "wpa_calls").exists())
+
+        # 2. usb-wifi not published in the manifest -> no wpa_cli call
+        import shutil
+        shutil.rmtree(pkg_dir)
+        (self.root / "cache/kernel6/rootfs.sqfs.kpkg").unlink(missing_ok=True)
+        manifest["files"].pop("kernel6/pkg/usb-wifi.tar.gz")
+        (self.root / "serve/ota4/manifest.json").write_text(json.dumps(manifest))
+        res = self.run_it("do_kpkg_sync")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse((self.root / "wpa_calls").exists())
 
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)

@@ -2461,9 +2461,10 @@ kpkg_adapter_on() {
   tr -d '\r"' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1'
 }
 
-# kpkg_wifi_24_fallback: 0 when an active stored SSID is visible on 2.4 GHz (2412-2484 MHz)
-# in a fresh 2.4 GHz-only scan (TYPE=ONLY avoids roaming a 5 GHz Hub), so built-in ath9k can
-# connect after reboot while rc.sh installs usb-wifi
+# kpkg_wifi_24_fallback: 0 when an active stored SSID is seen on 2.4 GHz (2412-2484 MHz) in a
+# fresh 2.4 GHz-only scan (TYPE=ONLY avoids roaming a 5 GHz Hub) or in the cached scan_results
+# table from the last 3 minutes (polls up to 10 s on OK/FAIL-BUSY, single read on FAIL), so
+# built-in ath9k can connect after reboot while rc.sh installs usb-wifi
 kpkg_wifi_24_fallback() {
   _kwc=/etc/wpa_supplicant.conf
   [ -f "$_kwc" ] || _kwc=/etc/wpa_supplicant.ath0.conf
