@@ -457,7 +457,6 @@ void handle_screen_touch_tap(int x, int y) {
         }
         if ((x < FB_WIDTH / 2 || g_home_key_activities) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
-            ui_menu_close();
             home_select_running();
             g_current_view = VIEW_ACTIVITIES;
         } else {
@@ -621,7 +620,9 @@ void handle_navigation_key(int code, int value) {
             return;
         }
         ui_menu_close();
-        if (g_home_key_activities && has_configured_activities()) {
+        bool activities = g_home_key_activities && has_configured_activities();
+        printf("[*] Capacitive key pressed: %s (code=102)\n", activities ? "Activities" : "Devices");
+        if (activities) {
             g_current_view = VIEW_ACTIVITIES;
             home_select_running();
         } else {

@@ -103,6 +103,13 @@ static void check_text(int page, remote_lang_t lang) {
     }
 }
 
+static void expect_text(const char *expected) {
+    for (int i = 0; i < s_boxes; i++)
+        if (strcmp(s_box[i].text, expected) == 0) return;
+    printf("[-] Missing Home text in %s: %s\n", remote_lang_code(g_language), expected);
+    s_fail = 1;
+}
+
 int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
@@ -122,6 +129,18 @@ int main(void) {
             draw_page(page);
             check_text(page, (remote_lang_t)lang);
         }
+        for (int activities = 0; activities <= 1; activities++) {
+            g_home_key_activities = activities;
+            draw_page(SETTINGS_VIEW_TOUCH);
+            check_text(SETTINGS_VIEW_TOUCH, g_language);
+            char value[64];
+            snprintf(value, sizeof(value), "[ %s ]", tr(activities ? STR_ACTIVITIES : STR_DEVICES));
+            expect_text(value);
+            s_boxes = 0;
+            render_key_hint();
+            expect_text(tr(activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES));
+        }
+        g_home_key_activities = false;
         draw_page(SETTINGS_VIEW_THEME_SCHEDULE);
         check_text(SETTINGS_VIEW_THEME_SCHEDULE, (remote_lang_t)lang);
     }
