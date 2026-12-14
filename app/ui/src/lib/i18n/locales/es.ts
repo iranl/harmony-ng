@@ -1961,6 +1961,27 @@ const es: Catalog = {
     hub_unreachable: 'Hub inalcanzable',
     hub_sign_in: 'Este Hub requiere iniciar sesión',
   },
+  auth: {
+    account: 'Cuenta',
+    switch_hub: 'Elegir otro Hub',
+    title: 'Iniciar sesión',
+    body: 'Este Hub pide un nombre de usuario y una contraseña.',
+    username: 'Nombre de usuario',
+    password: 'Contraseña',
+    autofill: 'Autorrellenar con Contraseñas',
+    autofill_unavailable: 'Autorrelleno no disponible. Introduce la contraseña del Hub.',
+    submit: 'Iniciar sesión',
+    invalid: 'Nombre de usuario o contraseña incorrectos.',
+    locked: {
+      one: 'Demasiados intentos. Espera {count} segundo y vuelve a intentarlo.',
+      other: 'Demasiados intentos. Espera {count} segundos y vuelve a intentarlo.',
+    },
+    unreachable: 'El Hub no respondió. Comprueba que está encendido y vuelve a intentarlo.',
+    failed: 'No se pudo iniciar sesión: {error}',
+    signed_in_as: 'Sesión iniciada como {name}',
+    sign_out: 'Cerrar sesión',
+    auth_off: 'Este Hub no pide iniciar sesión.',
+  },
 };
 
 export default es;

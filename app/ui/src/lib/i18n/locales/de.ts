@@ -1992,6 +1992,29 @@ const de: Catalog = {
     hub_unreachable: 'Hub nicht erreichbar',
     hub_sign_in: 'Anmeldung an diesem Hub erforderlich',
   },
+  auth: {
+    account: 'Konto',
+    switch_hub: 'Anderen Hub wählen',
+    title: 'Anmelden',
+    body: 'Dieser Hub verlangt einen Benutzernamen und ein Passwort.',
+    username: 'Benutzername',
+    password: 'Passwort',
+    autofill: 'Mit Passwörter ausfüllen',
+    autofill_unavailable:
+      'Automatisches Ausfüllen ist nicht verfügbar. Gib das Passwort für den Hub ein.',
+    submit: 'Anmelden',
+    invalid: 'Falscher Benutzername oder falsches Passwort.',
+    locked: {
+      one: 'Zu viele Versuche. Warte {count} Sekunde und versuche es dann erneut.',
+      other: 'Zu viele Versuche. Warte {count} Sekunden und versuche es dann erneut.',
+    },
+    unreachable:
+      'Der Hub hat nicht geantwortet. Prüfe, ob er eingeschaltet ist, und versuche es erneut.',
+    failed: 'Anmeldung nicht möglich: {error}',
+    signed_in_as: 'Angemeldet als {name}',
+    sign_out: 'Abmelden',
+    auth_off: 'Dieser Hub verlangt keine Anmeldung.',
+  },
 };
 
 export default de;

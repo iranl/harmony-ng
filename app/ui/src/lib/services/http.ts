@@ -6,6 +6,7 @@
  * readable message taken from the Hub's `error` / `message` / `reply` field.
  */
 import { isRecord } from '../util/guards';
+import { isHubDestination } from './hubAddress';
 import type { HealthResponse } from './types';
 
 export type HubErrorKind = 'network' | 'timeout' | 'http' | 'unauthorized' | 'parse';
@@ -141,6 +142,19 @@ export class HubHttpClient {
     if (next === this.base) return;
     this.base = next;
     this.contextVersion += 1;
+    // Never carry an old grant across origins. Defer live reconnection until
+    // the caller supplies a new token or explicitly starts/retries the store.
+    this.bearerToken = null;
+  }
+
+  /** Switch a running client atomically, including a switch to an open Hub. */
+  selectHub(baseUrl: string, token: string | null = null): void {
+    const previous = this.base;
+    this.setBaseUrl(baseUrl);
+    this.setToken(token);
+    if (previous !== this.base && !token) {
+      for (const listener of this.tokenListeners) listener(null);
+    }
   }
 
   get token(): string | null {
@@ -210,7 +224,10 @@ export class HubHttpClient {
     let response: Response;
     let text: string;
     try {
-      response = await this.fetchImpl(joinUrl(this.base, path), {
+      const url = joinUrl(this.base, path);
+      if (!isHubDestination(url)) throw new Error('Check the selected Hub address.');
+      response = await this.fetchImpl(url, {
+        redirect: 'error',
         method,
         headers,
         body,

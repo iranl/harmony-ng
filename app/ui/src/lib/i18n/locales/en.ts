@@ -1932,6 +1932,27 @@ const en = {
     hub_unreachable: 'Hub unreachable',
     hub_sign_in: 'Sign-in required on this Hub',
   },
+  auth: {
+    account: 'Account',
+    switch_hub: 'Choose another Hub',
+    title: 'Sign in',
+    body: 'This Hub asks for a user name and password.',
+    username: 'User name',
+    password: 'Password',
+    autofill: 'AutoFill with Passwords',
+    autofill_unavailable: 'AutoFill is unavailable. Enter your Hub password.',
+    submit: 'Sign in',
+    invalid: 'Wrong user name or password.',
+    locked: {
+      one: 'Too many tries. Wait {count} second, then try again.',
+      other: 'Too many tries. Wait {count} seconds, then try again.',
+    },
+    unreachable: 'The Hub did not answer. Check that it is on, then try again.',
+    failed: 'Could not sign in: {error}',
+    signed_in_as: 'Signed in as {name}',
+    sign_out: 'Sign out',
+    auth_off: 'This Hub does not ask for sign-in.',
+  },
 };
 
 type Widen<T> = T extends string

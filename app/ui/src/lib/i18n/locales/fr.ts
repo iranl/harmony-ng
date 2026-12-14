@@ -1975,6 +1975,28 @@ const fr: Catalog = {
     hub_unreachable: 'Hub injoignable',
     hub_sign_in: 'Connexion requise sur ce Hub',
   },
+  auth: {
+    account: 'Compte',
+    switch_hub: 'Choisir un autre Hub',
+    title: 'Se connecter',
+    body: "Ce Hub demande un nom d'utilisateur et un mot de passe.",
+    username: "Nom d'utilisateur",
+    password: 'Mot de passe',
+    autofill: 'Remplir avec Mots de passe',
+    autofill_unavailable:
+      'Le remplissage automatique est indisponible. Saisissez le mot de passe du Hub.',
+    submit: 'Se connecter',
+    invalid: "Nom d'utilisateur ou mot de passe incorrect.",
+    locked: {
+      one: 'Trop de tentatives. Attendez {count} seconde, puis réessayez.',
+      other: 'Trop de tentatives. Attendez {count} secondes, puis réessayez.',
+    },
+    unreachable: "Le Hub n'a pas répondu. Vérifiez qu'il est allumé, puis réessayez.",
+    failed: 'Connexion impossible : {error}',
+    signed_in_as: 'Connecté en tant que {name}',
+    sign_out: 'Se déconnecter',
+    auth_off: 'Ce Hub ne demande pas de connexion.',
+  },
 };
 
 export default fr;

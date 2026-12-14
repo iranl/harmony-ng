@@ -21,6 +21,9 @@
     "size": "node scripts/size-budget.mjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-http": "2.10.0",
+    "@tauri-apps/plugin-websocket": "2.5.1",
     "svelte": "5.60.0"
   },
   "devDependencies": {

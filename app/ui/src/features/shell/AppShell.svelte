@@ -27,6 +27,9 @@
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
+  import { getAuth, type AuthSession } from '../../lib/services/auth.svelte';
+  import NativeSignIn from './SignInCard.svelte';
+  import NativeHubSwitch from '../settings/NativeHubSwitch.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
@@ -48,6 +51,7 @@
   let {
     hub = getHub(),
     session = appSession(),
+    auth = getAuth(),
     dryRun = new DryRunState(appHubHttp),
     // One for the whole app, so a start from any screen shows in the banner over every view.
     activities = new ActivityControl(hub, appHubHttp),
@@ -57,6 +61,7 @@
   }: {
     hub?: ShellHub;
     session?: ShellSession;
+    auth?: (Pick<AuthSession, 'signIn'> & Partial<Pick<AuthSession, 'windows' | 'notice' | 'pickPassword'>>) | null;
     dryRun?: DryRunState;
     activities?: ActivityControl;
     hubs?: Pick<HubsStore, 'active'>;
@@ -110,7 +115,8 @@
   };
 
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
-  const needsHub = $derived(wrapped && hubs.active === null);
+  // Native shells select the Hub before mounting this component.
+  const needsHub = $derived(!auth && wrapped && hubs.active === null);
   const connectionBanner = $derived(needsHub ? null : connectionBanners[hub.connection]);
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
@@ -304,7 +310,20 @@
       <ConnectScreen />
     {/await}
   {:else if signInNeeded}
-    <SignInCard {session} />
+    {#if auth}
+      <NativeSignIn
+        signIn={async (username, password, choice) => {
+          await auth.signIn(username, password, choice);
+          await session.refresh();
+        }}
+        windows={auth.windows}
+        notice={auth.notice}
+        hubName={hub.snapshot?.hub.hub_name}
+        pickPassword={auth.pickPassword}
+      />
+    {:else}
+      <SignInCard {session} />
+    {/if}
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
     <EmptyState message={t('access.admin_only_page')}>
@@ -315,6 +334,9 @@
       <ScreenTitle title={t('nav.route_error')} />
       <Button onclick={() => void router.retry()}>{t('actions.retry')}</Button>
     </div>
+  {:else if auth && router.route?.name === 'settings-hubs'}
+    <!-- A bookmarked browser picker must also use the native account boundary. -->
+    <NativeHubSwitch windows={auth.windows} />
   {:else if router.component && !adminOnlyWaiting}
     {@const Screen = router.component}
     <Screen params={router.params} />

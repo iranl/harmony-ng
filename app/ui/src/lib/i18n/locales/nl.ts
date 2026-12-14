@@ -1972,6 +1972,27 @@ const nl: Catalog = {
     hub_unreachable: 'Hub onbereikbaar',
     hub_sign_in: 'Aanmelden vereist op deze Hub',
   },
+  auth: {
+    account: 'Account',
+    switch_hub: 'Andere Hub kiezen',
+    title: 'Aanmelden',
+    body: 'Deze Hub vraagt om een gebruikersnaam en wachtwoord.',
+    username: 'Gebruikersnaam',
+    password: 'Wachtwoord',
+    autofill: 'Vul in met Wachtwoorden',
+    autofill_unavailable: 'Automatisch invullen is niet beschikbaar. Voer je Hub-wachtwoord in.',
+    submit: 'Aanmelden',
+    invalid: 'Onjuiste gebruikersnaam of onjuist wachtwoord.',
+    locked: {
+      one: 'Te veel pogingen. Wacht {count} seconde en probeer het opnieuw.',
+      other: 'Te veel pogingen. Wacht {count} seconden en probeer het opnieuw.',
+    },
+    unreachable: 'De Hub antwoordde niet. Controleer of hij aan staat en probeer het opnieuw.',
+    failed: 'Aanmelden mislukt: {error}',
+    signed_in_as: 'Aangemeld als {name}',
+    sign_out: 'Afmelden',
+    auth_off: 'Deze Hub vraagt niet om aanmelden.',
+  },
 };
 
 export default nl;

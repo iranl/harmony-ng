@@ -24,6 +24,28 @@ afterEach(() => {
 });
 
 describe('the active Hub of the app', () => {
+  it('leaves a native selection and its browser records alone during browser Hub actions', async () => {
+    vi.doMock('./auth.svelte', () => ({ getAuth: () => ({ signOut: vi.fn() }) }));
+    try {
+      const app = await loadApp();
+      const other = app.appHubs().add('Other', 'other.local');
+      store(`session.token.${other.id}`, 'other-fixture');
+      app.appHubHttp.setBaseUrl('http://selected.local:8089');
+      app.appHubHttp.setToken('native-fixture');
+      expect(await app.selectAppHub(other.id)).toBe(false);
+      await app.reloadAppHub();
+      expect(await app.removeAppHub(other.id)).toBe(false);
+      expect(() => app.hubClient(other.url)).toThrow('native Hub picker');
+      expect(app.appHubHttp.baseUrl).toBe('http://selected.local:8089');
+      expect(app.appHubHttp.token).toBe('Bearer native-fixture');
+      expect(stored(`session.token.${other.id}`)).toBe('other-fixture');
+      expect(app.fetch).not.toHaveBeenCalled();
+      expect(app.retry).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('./auth.svelte');
+    }
+  });
+
   it('starts on the Hub chosen last time', async () => {
     store('hubs.saved', JSON.stringify([{ id: 'hub-b', name: 'B', url: 'http://b.local:8089' }]));
     store('hubs.active', 'hub-b');
@@ -46,6 +68,15 @@ describe('the active Hub of the app', () => {
     expect(appSession().status).toBe('signed-in');
     // The new token already reconnects the Hub store.
     expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('drops the previous token and reconnects to a Hub without a saved session', async () => {
+    const { appHubs, appHubHttp, selectAppHub, retry } = await loadApp();
+    const hub = appHubs().add('B', 'b.local');
+    appHubHttp.setToken('previous');
+    await selectAppHub(hub.id);
+    expect(appHubHttp.token).toBeNull();
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it('reconnects the Hub store itself when the token stays the same', async () => {

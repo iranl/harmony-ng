@@ -1,17 +1,27 @@
 import { endLogin } from './app-token';
-import { HubHttpClient } from './http';
+import { getAuth } from './auth.svelte';
+import { HubHttpClient, type HubFetch } from './http';
 import { getHub, type HubStore } from './hub.svelte';
 import { HubsStore } from './hubs.svelte';
 import { InventoryStore } from './inventory.svelte';
 import { SessionStore } from './session.svelte';
 import { appStorage } from './storage';
+import type { HubWebSocket } from './wsTypes';
+
+let hostFetch: HubFetch = (input, init) => globalThis.fetch(input, init);
 
 /**
  * The app's one Hub HTTP client. The session sets its token (`setToken`), the active Hub its base
  * URL (`setBaseUrl`), and the Hub store reads both from it, so a login or a Hub switch reaches the
  * live connection. Empty base URL: the Hub that serves the page.
  */
-export const appHubHttp = new HubHttpClient();
+export const appHubHttp = new HubHttpClient({ fetch: (input, init) => hostFetch(input, init) });
+
+/** What a host app (the Tauri shell) supplies instead of the browser's `fetch` and `WebSocket`. */
+export interface AppHubHost {
+  fetch?: HubFetch;
+  socketFactory?: (url: string) => HubWebSocket;
+}
 
 let hubs: HubsStore | null = null;
 let session: SessionStore | null = null;
@@ -25,7 +35,7 @@ export function appHubs(): HubsStore {
 
 /** The app's session on {@link appHubHttp}, for the active Hub, created on first use. */
 export function appSession(): SessionStore {
-  session ??= new SessionStore(appHubHttp, appStorage(), appHubs());
+  session ??= new SessionStore(appHubHttp, appStorage(), appHubs(), getAuth());
   return session;
 }
 
@@ -43,9 +53,10 @@ export function appInventory(): InventoryStore {
  * once from `main.ts`, before the shell mounts; the shell and the screens then use `getHub()`
  * without options.
  */
-export function configureAppHub(): HubStore {
-  appHubHttp.setBaseUrl(appHubs().baseUrl);
-  return getHub({ http: appHubHttp });
+export function configureAppHub(host: AppHubHost = {}): HubStore {
+  if (host.fetch) hostFetch = host.fetch;
+  if (!getAuth()) appHubHttp.setBaseUrl(appHubs().baseUrl);
+  return getHub({ http: appHubHttp, socketFactory: host.socketFactory });
 }
 
 /**
@@ -54,6 +65,7 @@ export function configureAppHub(): HubStore {
  * the connection is not restarted.
  */
 export async function selectAppHub(id: string | null): Promise<boolean> {
+  if (getAuth()) return false;
   // Already the active Hub and the client on it (removeAppHub() unsets the active Hub first).
   if (appHubs().activeId === id && appHubHttp.baseUrl === appHubs().baseUrl) return true;
   if (!appHubs().select(id)) return false;
@@ -67,8 +79,10 @@ export async function selectAppHub(id: string | null): Promise<boolean> {
  * change reconnects. Resolves once the session knows the Hub's answer.
  */
 export async function reloadAppHub(): Promise<void> {
-  const previousToken = appHubHttp.token;
+  if (getAuth()) return;
   appHubHttp.setBaseUrl(appHubs().baseUrl);
+  // Changing origins clears the bearer without firing a token event. Compare after that reset.
+  const previousToken = appHubHttp.token;
   const answered = appSession().useHub();
   if (appHubHttp.token === previousToken) getHub().retry();
   await answered;
@@ -79,7 +93,8 @@ export async function reloadAppHub(): Promise<void> {
  * or deleted), so the app's client keeps its Hub, token and 401 hook.
  */
 export function hubClient(baseUrl: string): HubHttpClient {
-  return new HubHttpClient({ baseUrl });
+  if (getAuth()) throw new Error('Use the native Hub picker');
+  return new HubHttpClient({ baseUrl, fetch: hostFetch });
 }
 
 /**
@@ -88,6 +103,7 @@ export function hubClient(baseUrl: string): HubHttpClient {
  * delete it: the Hub is forgotten anyway, and an admin can revoke the token there.
  */
 export async function removeAppHub(id: string): Promise<boolean> {
+  if (getAuth()) return false;
   const hub = appHubs().hubs.find((saved) => saved.id === id);
   const login = appHubs().login(id);
   const ended = hub && login ? await endLogin(hubClient(hub.url), login) : true;

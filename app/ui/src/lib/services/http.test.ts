@@ -347,6 +347,34 @@ describe('HubHttpClient', () => {
   });
 });
 
+describe('Hub credentials stay on one origin', () => {
+  it('never sends account or setup data to the AutoFill domain', async () => {
+    const fetch = recordingFetch([]);
+    const client = new HubHttpClient({ token: 'fixture', fetch });
+    const identifier = 'https://HARMONY-NG.downwithmusk.ca.:443';
+    await expect(client.request(identifier + '/api/status')).rejects.toThrow();
+    client.setBaseUrl(identifier);
+    await expect(client.request('/api/auth/token', { method: 'POST', body: {} })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('clears access across Hub switches and refuses redirects', async () => {
+    const recorded: Recorded[] = [];
+    const client = new HubHttpClient({
+      baseUrl: 'http://one.local:8089',
+      token: 'test-only',
+      fetch: recordingFetch(recorded),
+    });
+    await client.get('/api/status');
+    client.setBaseUrl('http://two.local:8089');
+    expect(client.token).toBeNull();
+    await client.get('/api/status');
+    expect(recorded[0].init.redirect).toBe('error');
+    expect(new Headers(recorded[0].init.headers).has('Authorization')).toBe(true);
+    expect(new Headers(recorded[1].init.headers).has('Authorization')).toBe(false);
+  });
+});
+
 describe('late authentication responses', () => {
   it.each(['hub', 'token', 'round-trip'] as const)(
     'does not invoke the auth hook after a %s change',

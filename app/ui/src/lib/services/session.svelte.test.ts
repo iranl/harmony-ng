@@ -37,6 +37,24 @@ function setup(
 const me = (body: object) => () => json(200, { ok: true, ...body });
 
 describe('SessionStore', () => {
+  it('keeps native grants isolated from saved browser sessions on start and sign-out', async () => {
+    const { http, storage } = setup({
+      'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, role: 'user' }),
+    }, 'browser-only');
+    http.setToken('native-only');
+    const native = { signOut: vi.fn(async () => http.setToken(null)) };
+    const session = new SessionStore(http, storage, undefined, native);
+    await session.start();
+    expect(http.token).toBe('Bearer native-only');
+    expect(session.role).toBe('user');
+    await expect(session.signIn('guest', 'fixture')).rejects.toThrow('native');
+    await session.signOut();
+    expect(native.signOut).toHaveBeenCalledOnce();
+    expect(http.token).toBeNull();
+    expect(storage.get(SESSION_TOKEN_KEY)).toBe('browser-only');
+    expect(session.status).toBe('signed-out');
+  });
+
   it('is open when sign-in is off on the Hub', async () => {
     const { session } = setup({
       'GET /api/auth/me': me({ auth_enabled: false, authenticated: false }),

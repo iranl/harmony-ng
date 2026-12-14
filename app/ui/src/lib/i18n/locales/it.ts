@@ -1957,6 +1957,28 @@ const it: Catalog = {
     hub_unreachable: 'Hub irraggiungibile',
     hub_sign_in: 'Accesso richiesto su questo Hub',
   },
+  auth: {
+    account: 'Account',
+    switch_hub: 'Scegli un altro Hub',
+    title: 'Accedi',
+    body: 'Questo Hub chiede un nome utente e una password.',
+    username: 'Nome utente',
+    password: 'Password',
+    autofill: 'Compila con Password',
+    autofill_unavailable:
+      'La compilazione automatica non è disponibile. Inserisci la password dell’hub.',
+    submit: 'Accedi',
+    invalid: 'Nome utente o password errati.',
+    locked: {
+      one: 'Troppi tentativi. Attendi {count} secondo, poi riprova.',
+      other: 'Troppi tentativi. Attendi {count} secondi, poi riprova.',
+    },
+    unreachable: 'Lo Hub non ha risposto. Controlla che sia acceso, poi riprova.',
+    failed: 'Accesso non riuscito: {error}',
+    signed_in_as: 'Accesso eseguito come {name}',
+    sign_out: 'Esci',
+    auth_off: "Questo Hub non chiede l'accesso.",
+  },
 };
 
 export default it;

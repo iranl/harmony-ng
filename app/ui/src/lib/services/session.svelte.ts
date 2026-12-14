@@ -83,6 +83,7 @@ export class SessionStore {
     private readonly http: SessionHttp,
     private readonly storage: KeyValueStorage,
     private readonly hub: SessionHub = PAGE_HUB,
+    private readonly native: { signOut(): Promise<void> } | null = null,
   ) {}
 
   /**
@@ -100,6 +101,8 @@ export class SessionStore {
    * `selectAppHub()` does.
    */
   useHub(): Promise<void> {
+    // Native account selection owns its token. Never load a browser session over it.
+    if (this.native) return this.refresh();
     this.http.setToken(this.storage.get(this.hub.tokenKey));
     this.set('unknown', null, null);
     return this.refresh();
@@ -145,6 +148,7 @@ export class SessionStore {
    * Rejects with a {@link SignInError}.
    */
   async signIn(username: string, password: string): Promise<void> {
+    if (this.native) throw new Error('Use the native account picker');
     const { baseUrl } = this.http;
     const { tokenKey, tokenIdKey } = this.hub;
     let login: HubLogin | null;
@@ -183,6 +187,11 @@ export class SessionStore {
    * in here, then on the Hub with the token it held: a logout, or the app token deleted.
    */
   async signOut(): Promise<void> {
+    if (this.native) {
+      this.set('signed-out', null, null);
+      await this.native.signOut();
+      return;
+    }
     const token = this.http.token;
     const tokenId = this.hub.tokenIdKey ? this.storage.get(this.hub.tokenIdKey) : null;
     this.end();
@@ -192,8 +201,10 @@ export class SessionStore {
   }
 
   private end(): void {
-    this.storage.remove(this.hub.tokenKey);
-    if (this.hub.tokenIdKey) this.storage.remove(this.hub.tokenIdKey);
+    if (!this.native) {
+      this.storage.remove(this.hub.tokenKey);
+      if (this.hub.tokenIdKey) this.storage.remove(this.hub.tokenIdKey);
+    }
     this.http.setToken(null);
     this.set('signed-out', null, null);
   }
