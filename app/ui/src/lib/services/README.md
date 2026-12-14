@@ -7,7 +7,8 @@ store. Feature-specific logic stays in `src/features/`.
   `docs/openapi.yaml`; the source section is cited on each non-obvious shape.
 - `http.ts` — `HubHttpClient`, a JSON `fetch` wrapper with a configurable Hub origin, bearer
   token, timeout, caller cancellation and the normalised `HubError`
-  (`network | timeout | http | unauthorized | parse`).
+  (`network | timeout | http | unauthorized | parse`), with `hubUnreachable()` for a request that
+  got no answer; `keepalive` lets a last request outlive the page.
 - `ws.ts` — `HubWsClient`: connection lifecycle, snapshot and sequenced events, reconnects,
   pause/resume on page visibility and the half-open probe on resume or `online`.
 - `wsTypes.ts`, `wsUrl.ts` — the socket contract types and the URL/token helpers.
@@ -42,8 +43,10 @@ store. Feature-specific logic stays in `src/features/`.
   the channel choice and the development builds the picker lists. The app reads no release
   feed of its own: whether an update exists is the Hub's answer. Check and Install send a token
   only when one is typed, and never a source: the Hub uses the one it stores.
-- `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
+- `system.ts` — the Hub's status, system info, storage, the data on a USB stick, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `ir.ts` — the IR capture mode (docs/API.md 5.5); its presses come as `ir_received` in
+  `hub.svelte.ts`.
 - `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
   status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
 - `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
@@ -77,7 +80,8 @@ store. Feature-specific logic stays in `src/features/`.
   held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
   (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
-  (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
+  (`POST /api/ir-send`, a person's press with `live` by default, naming a combined device
+  command's transport and plugin; `live: false` for a program's list, named by its id) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
   commands, and `commandSlot()`, the id, transport and plugin that pick one command.

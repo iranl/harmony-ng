@@ -117,6 +117,27 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
   },
   {
+    // The device tools (docs/UI_DESIGN.md 7.5): sends to devices, open to every role.
+    name: 'ir-lab',
+    pattern: '/devices/tools/ir-lab',
+    tab: 'devices',
+    titleKey: 'screen.ir_lab',
+    subPage: true,
+    parent: '/devices',
+    load: () => import('../../features/devices/tools/IrLabScreen.svelte'),
+  },
+  {
+    // The IR capture mode is admin only (docs/API.md 5.5).
+    name: 'capture-monitor',
+    pattern: '/devices/tools/capture',
+    tab: 'devices',
+    titleKey: 'screen.capture_monitor',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: () => import('../../features/devices/tools/CaptureMonitorScreen.svelte'),
+  },
+  {
     name: 'device',
     pattern: '/devices/:id',
     tab: 'devices',
@@ -350,7 +371,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/lab',
-    to: '/devices',
+    to: '/devices/tools/ir-lab',
     reason: 'The IR lab lives in the Devices tab, Tools.',
   },
   {
@@ -414,7 +435,11 @@ export const redirects: readonly Redirect[] = [
     to: '/devices',
     reason: 'The Harmony database search lives in the Devices tab.',
   },
-  { from: '/setup/ir-lab', to: '/devices', reason: 'The IR lab lives in the Devices tab, Tools.' },
+  {
+    from: '/setup/ir-lab',
+    to: '/devices/tools/ir-lab',
+    reason: 'The IR lab lives in the Devices tab, Tools.',
+  },
   {
     from: '/setup/rf-remote',
     to: '/settings/remotes',
