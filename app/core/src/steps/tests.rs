@@ -1166,14 +1166,23 @@ fn an_answer_outside_the_options_is_an_invalid_argument() {
 }
 
 #[test]
-fn a_cancelled_action_interrupts_the_run() {
+fn a_cancelled_action_ends_the_run_as_cancelled() {
     let mut bench = Bench::new("prompt-cancel");
     bench.answers.action = ActionAnswer::Cancel;
 
     let error = bench.start(&asking_flow()).expect_err("the run stops");
 
-    assert_eq!(error.kind(), "interrupted");
-    assert_eq!(bench.last_event()["result"], "interrupted");
+    assert_eq!(error.kind(), "cancelled");
+    assert_eq!(error.exit_code(), 17);
+    assert_eq!(error.report().step.as_deref(), Some("ask"));
+    assert_eq!(bench.last_event()["result"], "cancelled");
+    assert_eq!(bench.last_event()["exit_code"], 17);
+    let journal = bench.journal();
+    assert_eq!(journal.last().expect("an entry")["result"], "cancelled");
+    assert!(bench
+        .open_run(&asking_flow())
+        .expect("journal readable")
+        .is_none());
 }
 
 // Redaction.

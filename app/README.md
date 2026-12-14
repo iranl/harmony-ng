@@ -107,13 +107,15 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 9 | Precondition failed (step engine) |
 | 10 | Verification failed (step engine) |
 | 11 | Interrupted, can resume (step engine) |
+| 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 to 8 are reserved for the USB transport of M1; codes 9 to 11 come from
-the step engine of `hng-core`. Both are documented in `core/src/error.rs`;
+Codes 6 to 8 are reserved for the USB transport of M1, and 12 to 16 are proposed
+for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4); codes 9 to 11
+and 17 come from the step engine of `hng-core`. Both are documented in `core/src/error.rs`;
 `hng` returns them once its device commands land. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.

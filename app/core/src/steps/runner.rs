@@ -571,6 +571,7 @@ fn finish<D>(
     let (result, exit_code) = match &outcome {
         Ok(result) => (*result, EXIT_SUCCESS),
         Err(error) if error.kind() == "interrupted" => (RunResult::Interrupted, error.exit_code()),
+        Err(error) if error.kind() == "cancelled" => (RunResult::Cancelled, error.exit_code()),
         Err(error) => (RunResult::Failed, error.exit_code()),
     };
     let closed = match result {

@@ -42,7 +42,7 @@ pub struct PromptOption {
 pub enum ActionAnswer {
     /// The user did it.
     Done,
-    /// The user gave up: the run stops at this safe point, as interrupted.
+    /// The user gave up: the run ends as cancelled.
     Cancel,
 }
 

@@ -17,6 +17,7 @@
 //! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
 //! | 10 | Verification failed | [`Error::VerificationFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
+//! | 17 | Cancelled by the user at a prompt | [`Error::Cancelled`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
@@ -24,8 +25,9 @@
 //!
 //! Codes 6 to 8 are reserved for the USB transport of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
-//! it: reserving a code does not add dead code. Codes 9 to 11 come from the
-//! step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4).
+//! it: reserving a code does not add dead code. Codes 9 to 11 and 17 come
+//! from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4); codes 12
+//! to 16 are proposed for the device steps (section 7.4) and added with them.
 //!
 //! An error raised inside a step reaches the caller as [`Error::StepFailed`],
 //! which keeps the kind and the code of the step's error and adds the step's
@@ -93,6 +95,14 @@ pub enum Error {
         reason: String,
     },
 
+    /// The user declined a prompt, such as cancelling an `action` prompt: the
+    /// run ends `cancelled`. A cancel at a safe point stays [`Error::Interrupted`].
+    #[error("cancelled: {reason}")]
+    Cancelled {
+        /// Which prompt the user declined.
+        reason: String,
+    },
+
     /// An error raised inside a step, as the engine recorded it.
     ///
     /// The engine keeps the redacted report it wrote to the journal and the
@@ -119,6 +129,7 @@ impl Error {
             Self::PreconditionFailed { .. } => 9,
             Self::VerificationFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
+            Self::Cancelled { .. } => 17,
             Self::StepFailed { report, .. } => report.exit_code,
         }
     }
@@ -133,6 +144,7 @@ impl Error {
             Self::PreconditionFailed { .. } => "precondition_failed",
             Self::VerificationFailed { .. } => "verification_failed",
             Self::Interrupted { .. } => "interrupted",
+            Self::Cancelled { .. } => "cancelled",
             Self::StepFailed { report, .. } => report.kind,
         }
     }
@@ -162,6 +174,7 @@ impl Error {
             Self::PreconditionFailed { unmet } => unmet.to_string(),
             Self::VerificationFailed { mismatch } => mismatch.to_string(),
             Self::Interrupted { reason } => reason.clone(),
+            Self::Cancelled { reason } => reason.clone(),
             Self::StepFailed { report, .. } => report.message.clone(),
         }
     }
@@ -217,6 +230,12 @@ mod tests {
         }
     }
 
+    fn cancelled() -> Error {
+        Error::Cancelled {
+            reason: "the user cancelled prompt plug".to_owned(),
+        }
+    }
+
     /// Wraps an error the way the engine does for a step, without redaction.
     fn in_step(error: Error) -> Error {
         let mut report = error.report();
@@ -246,6 +265,7 @@ mod tests {
         assert_eq!(unmet().exit_code(), 9);
         assert_eq!(mismatch().exit_code(), 10);
         assert_eq!(interrupted().exit_code(), 11);
+        assert_eq!(cancelled().exit_code(), 17);
         assert_eq!(in_step(mismatch()).exit_code(), 10);
     }
 
@@ -267,6 +287,7 @@ mod tests {
         assert_eq!(unmet().kind(), "precondition_failed");
         assert_eq!(mismatch().kind(), "verification_failed");
         assert_eq!(interrupted().kind(), "interrupted");
+        assert_eq!(cancelled().kind(), "cancelled");
         assert_eq!(in_step(interrupted()).kind(), "interrupted");
     }
 

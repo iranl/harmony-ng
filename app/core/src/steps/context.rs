@@ -220,7 +220,7 @@ impl<D> Context<'_, D> {
     }
 
     /// Asks the user to do something, such as plugging the Hub in. A cancel
-    /// stops the run here, as interrupted.
+    /// ends the run as cancelled (exit code 17).
     pub fn action(&mut self, id: &'static str, message: Message) -> Result<(), Error> {
         let answer = self.ask(
             PromptKind::Action,
@@ -231,8 +231,8 @@ impl<D> Context<'_, D> {
         )?;
         match answer {
             ActionAnswer::Done => Ok(()),
-            ActionAnswer::Cancel => Err(Error::Interrupted {
-                reason: format!("cancelled at prompt {id}"),
+            ActionAnswer::Cancel => Err(Error::Cancelled {
+                reason: format!("the user cancelled prompt {id}"),
             }),
         }
     }

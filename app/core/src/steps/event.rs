@@ -176,6 +176,8 @@ pub(crate) enum RunResult {
     Failed,
     /// Stopped before its end; the journal allows a resume.
     Interrupted,
+    /// The user declined a prompt.
+    Cancelled,
     /// A rollback undid the steps of a run that did not finish.
     RolledBack,
 }
