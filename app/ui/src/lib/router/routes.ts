@@ -31,6 +31,11 @@ export interface AppRoute {
   readonly subPage?: boolean;
   /** Where the back button goes when there is no in-app history to return to. */
   readonly parent?: string;
+  /**
+   * Admin only (docs/API.md 11.5): the shell shows "Admin only" instead of the screen to the
+   * `user` role, whose calls the Hub would refuse.
+   */
+  readonly adminOnly?: boolean;
   readonly load: RouteLoader;
 }
 
@@ -44,6 +49,9 @@ export interface Redirect {
 // The component gallery is a development and test tool. Vite replaces these flags at build
 // time, so the production bundle contains neither the route nor the gallery chunk.
 export const galleryEnabled = import.meta.env.DEV || import.meta.env.MODE === 'test';
+
+// A device's Remote and Commands tabs are one screen: one loader, so the router keeps it mounted.
+const loadDeviceScreen: RouteLoader = () => import('../../features/devices/DeviceScreen.svelte');
 
 const tabRoutes: readonly AppRoute[] = [
   {
@@ -78,12 +86,34 @@ const tabRoutes: readonly AppRoute[] = [
 
 const subPageRoutes: readonly AppRoute[] = [
   {
+    name: 'activity-new',
+    pattern: '/activities/new',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // A new activity with the devices and steps of another one.
+    name: 'activity-copy',
+    pattern: '/activities/new/:from',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
     name: 'activity-editor',
     pattern: '/activities/:id/edit',
     tab: 'activities',
     titleKey: 'screen.activity_editor',
     subPage: true,
     parent: '/activities',
+    adminOnly: true,
     load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
   },
   {
@@ -93,16 +123,126 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.device',
     subPage: true,
     parent: '/devices',
-    load: () => import('../../features/devices/DeviceScreen.svelte'),
+    load: loadDeviceScreen,
   },
   {
+    // The device page on its Commands tab.
     name: 'device-commands',
     pattern: '/devices/:id/commands',
     tab: 'devices',
-    titleKey: 'screen.device_commands',
+    titleKey: 'screen.device',
     subPage: true,
-    parent: '/devices/:id',
-    load: () => import('../../features/devices/DeviceCommandsScreen.svelte'),
+    parent: '/devices',
+    load: loadDeviceScreen,
+  },
+  {
+    name: 'settings-users',
+    pattern: '/settings/users',
+    tab: 'settings',
+    titleKey: 'settings.users',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/users/UsersScreen.svelte'),
+  },
+  {
+    // Which Hub this app talks to is kept on this device: open to every role.
+    name: 'settings-hubs',
+    pattern: '/settings/hubs',
+    tab: 'settings',
+    titleKey: 'settings.hubs',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
+  },
+  {
+    // The app's own preferences (theme, language), kept on this device: open to every role.
+    name: 'settings-app',
+    pattern: '/settings/app',
+    tab: 'settings',
+    titleKey: 'settings.app',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+  },
+  {
+    name: 'settings-plugins',
+    pattern: '/settings/plugins',
+    tab: 'settings',
+    titleKey: 'settings.plugins',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/plugins/PluginsScreen.svelte'),
+  },
+  {
+    name: 'settings-backup',
+    pattern: '/settings/backup',
+    tab: 'settings',
+    titleKey: 'settings.backup',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/backup/BackupScreen.svelte'),
+  },
+  {
+    name: 'settings-remotes',
+    pattern: '/settings/remotes',
+    tab: 'settings',
+    titleKey: 'settings.remotes',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotesScreen.svelte'),
+  },
+  {
+    name: 'settings-hub',
+    pattern: '/settings/hub',
+    tab: 'settings',
+    titleKey: 'settings.hub',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/hub/HubScreen.svelte'),
+  },
+  {
+    name: 'settings-network',
+    pattern: '/settings/network',
+    tab: 'settings',
+    titleKey: 'settings.network',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/network/NetworkScreen.svelte'),
+  },
+  {
+    name: 'settings-integrations',
+    pattern: '/settings/integrations',
+    tab: 'settings',
+    titleKey: 'settings.integrations',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/integrations/IntegrationsScreen.svelte'),
+  },
+  {
+    name: 'settings-system',
+    pattern: '/settings/system',
+    tab: 'settings',
+    titleKey: 'settings.system',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/system/SystemScreen.svelte'),
+  },
+  {
+    name: 'settings-bluetooth',
+    pattern: '/settings/bluetooth',
+    tab: 'settings',
+    titleKey: 'settings.bluetooth',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/bluetooth/BluetoothScreen.svelte'),
   },
   {
     name: 'settings-section',
@@ -111,7 +251,19 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'screen.settings_section',
     subPage: true,
     parent: '/settings',
+    adminOnly: true,
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+  },
+  {
+    // Before the RF slots' route, whose `:slot` would take `b25`.
+    name: 'bt-remote',
+    pattern: '/settings/remotes/b25',
+    tab: 'settings',
+    titleKey: 'screen.bt_remote',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/bt-remote/BtRemoteScreen.svelte'),
   },
   {
     name: 'remote-settings',
@@ -119,8 +271,19 @@ const subPageRoutes: readonly AppRoute[] = [
     tab: 'settings',
     titleKey: 'screen.remote_settings',
     subPage: true,
-    parent: '/settings',
-    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
+  },
+  {
+    name: 'remote-buttons',
+    pattern: '/settings/remotes/:slot/buttons',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
 ];
 
@@ -212,8 +375,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/remotes',
-    to: '/settings/remotes',
-    reason: 'Physical remote settings live under Settings, Remotes.',
+    to: '/settings/remotes/b25',
+    reason: 'The legacy remotes view is the Bluetooth remote, under Settings, Remotes.',
   },
   {
     from: '/rf-remote',
@@ -259,7 +422,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/setup/b25-remote',
-    to: '/settings/remotes',
+    to: '/settings/remotes/b25',
     reason: 'The Bluetooth remote lives under Settings, Remotes.',
   },
   {
@@ -341,4 +504,10 @@ export function resolvePath(
   }
 
   return { kind: 'not-found', path };
+}
+
+/** Whether the screen at `path` is for admins only (`adminOnly`); unknown paths are not. */
+export function isAdminOnly(path: string): boolean {
+  const resolution = resolvePath(path);
+  return resolution.kind === 'route' && resolution.route.adminOnly === true;
 }

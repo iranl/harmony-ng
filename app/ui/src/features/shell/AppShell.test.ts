@@ -1,9 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import type { HubsStore } from '../../lib/services/hubs.svelte';
+import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
+import { LocalStorageStore } from '../../lib/services/storage';
+import { hubSettingsFixture } from '../../test/fixtures/settings';
 import AppShell from './AppShell.svelte';
+import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
 interface FakeViewport {
   setWidth(width: number): void;
@@ -66,14 +73,52 @@ function minWidth(query: string): number {
 function createHub(connection: HubConnectionState) {
   return {
     connection,
+    configChanged: null,
+    resyncCount: 0,
+    rfStatus: null,
+    snapshot: null,
+    activityState: null,
+    activityProgress: null,
+    sleepTimer: null,
+    staleFiles: [],
+    markFresh: vi.fn(),
+    updateState: null,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
   };
 }
 
-function renderShell(hub = createHub('connected')) {
-  return render(AppShell, { hub });
+function renderShell(
+  hub = createHub('connected'),
+  session: Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'> = {
+    status: 'open',
+    role: 'admin',
+    signIn: vi.fn(),
+    refresh: vi.fn(),
+  },
+  settingsHttp = fakeSettingsHttp(false),
+  hubs: { wrapped: boolean; hubs: Pick<HubsStore, 'active'> } = {
+    wrapped: false,
+    hubs: { active: null },
+  },
+) {
+  return render(AppShell, {
+    hub,
+    session,
+    dryRun: new DryRunState(settingsHttp as unknown as DryRunHttp),
+    ...hubs,
+  });
+}
+
+function fakeSettingsHttp(dryRun: boolean) {
+  return {
+    get: vi.fn(async () => ({ ...hubSettingsFixture, dry_run: dryRun })),
+    post: vi.fn(async (_path: string, body: { dry_run: boolean }) => ({
+      ...hubSettingsFixture,
+      dry_run: body.dry_run,
+    })),
+  };
 }
 
 function setWidth(width: number): void {
@@ -89,6 +134,20 @@ function setScroll(y: number): void {
   Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
 }
 
+/** jsdom lays nothing out: gives the elements of these classes a size. */
+function stubLayout(sizes: Record<string, [width: number, height: number]>): void {
+  for (const [property, axis] of [
+    ['offsetWidth', 0],
+    ['offsetHeight', 1],
+  ] as const) {
+    vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return sizes[this.classList[0] ?? '']?.[axis] ?? 0;
+    });
+  }
+}
+
 let viewport: FakeViewport;
 
 beforeEach(() => {
@@ -99,6 +158,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  appSnackbar().clear();
   vi.restoreAllMocks();
   await setLocale('en');
 });
@@ -162,11 +222,11 @@ describe('AppShell', () => {
   });
 
   it('shows the top bar and hides the bottom bar on a compact sub-page', async () => {
-    setHash('#/devices/tv-1/commands');
+    setHash('#/settings/users');
     const { container } = renderShell();
 
-    expect(await screen.findByRole('heading', { name: 'Commands' })).toBeTruthy();
-    expect(document.title).toBe('Commands \u2013 Harmony-NG');
+    expect(await screen.findByRole('heading', { name: 'Users and access' })).toBeTruthy();
+    expect(document.title).toBe('Users and access \u2013 Harmony-NG');
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     expect(container.querySelector('.bottom-bar')).toBeNull();
   });
@@ -246,6 +306,33 @@ describe('AppShell', () => {
     expect(hub.retry).toHaveBeenCalledOnce();
   });
 
+  it('opens a wrapped app with no Hub chosen on the connect screen alone', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    renderShell(createHub('unreachable'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: null },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Connect to your Hub' })).toBeTruthy();
+    expect(screen.queryByText('Hub unreachable')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the screens of a wrapped app once a Hub is chosen', async () => {
+    renderShell(createHub('connected'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connect to your Hub' })).toBeNull();
+  });
+
   it('shows no connection banner while the Hub is connecting', async () => {
     renderShell(createHub('connecting'));
 
@@ -253,11 +340,189 @@ describe('AppShell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('shows the sign-in card instead of the screen when the Hub refuses the socket', async () => {
+    const { container } = renderShell(createHub('unauthorized'));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(container.querySelectorAll('.banner')).toHaveLength(0);
+    expect(screen.getByText('Sign-in required on this Hub')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+  });
+
+  it('brings back the same screen once signed in', async () => {
+    const http = {
+      token: null as string | null,
+      setToken: vi.fn((token: string | null) => void (http.token = token)),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(async () => ({ ok: true, auth_enabled: true, authenticated: false })),
+      post: vi.fn(async () => ({ ok: true, access_token: 'hht_x', username: 'a', role: 'admin' })),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    setHash('#/devices');
+    renderShell(createHub('connected'), session);
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('User name'), 'a');
+    await userEvent.type(screen.getByLabelText('Password'), 'b');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
+  });
+
+  it.each<[HubConnectionState, number]>([
+    ['connected', 1],
+    ['connecting', 0],
+    ['unreachable', 0],
+  ])('asks for the account again when it is unknown and the Hub is %s', async (state, calls) => {
+    const session = { status: 'unknown' as const, role: null, signIn: vi.fn(), refresh: vi.fn() };
+    renderShell(createHub(state), session);
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(session.refresh).toHaveBeenCalledTimes(calls);
+  });
+
+  it('shows the account once the Hub is back after a start out of reach', async () => {
+    const account = {
+      ok: true,
+      auth_enabled: true,
+      authenticated: true,
+      username: 'alice',
+      role: 'admin',
+    };
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn(),
+      setOnUnauthorized: vi.fn(),
+      get: vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValue(account),
+      post: vi.fn(),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    expect(session.status).toBe('unknown');
+    renderShell(createHub('connected'), session);
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    await waitFor(() => expect(session.status).toBe('signed-in'));
+    expect(session.username).toBe('alice');
+    expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the focus to the sign-in card, then back to the screen once signed in', async () => {
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn((token: string | null) => void (http.token = token)),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(async () => ({
+        ok: true,
+        auth_enabled: true,
+        authenticated: true,
+        username: 'a',
+        role: 'admin',
+      })),
+      post: vi.fn(async () => ({ ok: true, access_token: 'hht_x', username: 'a', role: 'admin' })),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    await session.start();
+    setHash('#/devices');
+    renderShell(createHub('connected'), session);
+    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
+
+    await session.signOut();
+    const card = await screen.findByRole('heading', { name: 'Sign in' });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+
+    await userEvent.type(screen.getByLabelText('User name'), 'a');
+    await userEvent.type(screen.getByLabelText('Password'), 'b');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const heading = await screen.findByRole('heading', { name: 'Devices' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  const adminOnlyText =
+    'This page is for administrators: sign in with an administrator account to open it.';
+
+  it('shows "Admin only" to the user role instead of an admin page opened by its address', async () => {
+    setHash('#/settings/later');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'user',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    const note = (await screen.findByText(adminOnlyText)).closest('.empty-state') as HTMLElement;
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+
+    expect(within(note).queryByRole('button')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(await screen.findByRole('list', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('waits for the role before it opens an admin page', async () => {
+    let answer: (me: unknown) => void = () => {};
+    const http = {
+      token: 'Bearer hht_kept' as string | null,
+      setToken: vi.fn(),
+      setOnUnauthorized: vi.fn(),
+      get: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      post: vi.fn(),
+    };
+    const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
+    const started = session.start();
+    setHash('#/settings/later');
+    renderShell(createHub('connected'), session);
+    // The page's screen is loaded, so only the unknown role keeps it from mounting.
+    await import('../settings/SettingsSectionScreen.svelte');
+    await tick();
+
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+
+    answer({ ok: true, auth_enabled: true, authenticated: true, username: 'bob', role: 'user' });
+    await started;
+
+    expect(await screen.findByText(adminOnlyText)).toBeTruthy();
+    expect(screen.queryByText('This screen is not available yet.')).toBeNull();
+    expect(http.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an admin page for an admin', async () => {
+    setHash('#/settings/later');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'admin',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(screen.queryByText(adminOnlyText)).toBeNull();
+  });
+
+  it('opens the pages of every role for the user role', async () => {
+    setHash('#/settings/app');
+    renderShell(createHub('connected'), {
+      status: 'signed-in',
+      role: 'user',
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    });
+
+    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(screen.queryByText(adminOnlyText)).toBeNull();
+  });
+
   it.each<[HubConnectionState, string | null, boolean]>([
     ['connecting', null, false],
     ['connected', null, false],
     ['unreachable', 'Hub unreachable', true],
-    ['unauthorized', 'Sign-in required on this Hub', false],
   ])('shows the banner of the %s state', async (state, message, retry) => {
     const { container } = renderShell(createHub(state));
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
@@ -270,6 +535,32 @@ describe('AppShell', () => {
     expect(banners).toHaveLength(1);
     await waitFor(() => expect(banners[0]).toHaveTextContent(message));
     expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
+  });
+
+  const dryRunText = 'Dry run on: nothing goes out over infrared, Bluetooth or MQTT.';
+
+  it('warns of a dry run and turns it off for an admin, then the focus goes to the heading', async () => {
+    const http = fakeSettingsHttp(true);
+    renderShell(createHub('connected'), undefined, http);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+
+    await waitFor(() => expect(screen.queryByText(dryRunText)).toBeNull());
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/settings', { dry_run: false });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Remote' }));
+  });
+
+  it('warns the user role of a dry run without Turn off', async () => {
+    const session = {
+      status: 'signed-in' as const,
+      role: 'user' as const,
+      signIn: vi.fn(),
+      refresh: vi.fn(),
+    };
+    renderShell(createHub('connected'), session, fakeSettingsHttp(true));
+
+    expect(await screen.findByText(dryRunText)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
   });
 
   it('starts the Hub on mount and disposes it on teardown', async () => {
@@ -286,5 +577,31 @@ describe('AppShell', () => {
     renderShell();
 
     expect(await screen.findByRole('heading', { name: 'Component gallery' })).toBeTruthy();
+  });
+
+  it('shows the app snackbars in a polite live region until they are dismissed', async () => {
+    renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    appSnackbar().show('Saved.');
+
+    const message = await screen.findByText('Saved.');
+    expect(message).toHaveAttribute('aria-live', 'polite');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+
+  it.each<[string, number, [number, number], string, string]>([
+    ['bottom bar', 360, [360, 720], '0px', '80px'],
+    ['rail', 1024, [936, 800], '88px', '0px'],
+  ])('keeps the snackbar off the %s', async (_bar, width, main, left, bottom) => {
+    setWidth(width);
+    stubLayout({ shell: [width, 800], shell__main: main });
+    const { container } = renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    const host = container.querySelector<HTMLElement>('.snackbar')?.parentElement;
+    expect(host?.style.getPropertyValue('--snackbar-inset-left')).toBe(left);
+    expect(host?.style.getPropertyValue('--snackbar-inset-bottom')).toBe(bottom);
   });
 });

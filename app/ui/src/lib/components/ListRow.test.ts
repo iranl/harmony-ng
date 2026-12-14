@@ -133,6 +133,14 @@ describe('ListRow', () => {
     expect(onclick).toHaveBeenCalledTimes(1);
   });
 
+  it('puts a badge inside the link, so it is part of the row name', () => {
+    render(ListRow, { props: { title: 'Network', badge: 'Admin', href: '#/settings/network' } });
+
+    expect(screen.getByRole('link', { name: 'Network Admin' })).toContainElement(
+      screen.getByText('Admin'),
+    );
+  });
+
   it('draws the chevron after a trailing snippet', () => {
     const { container } = render(ListRow, {
       props: { title: 'Remotes', trailing, chevron: true },

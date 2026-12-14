@@ -1,15 +1,18 @@
 <script module lang="ts">
-  import type { Snippet } from 'svelte';
+  import type { IconWeights } from '../icons/phosphor';
 
   export interface NavigationItem {
     readonly id: string;
     readonly label: string;
     readonly href: string;
-    readonly icon: Snippet;
+    /** Regular, and fill when the item is selected. */
+    readonly icon: IconWeights;
   }
 </script>
 
 <script lang="ts">
+  import Icon from './Icon.svelte';
+
   let {
     items,
     selectedId,
@@ -28,7 +31,9 @@
       href={item.href}
       aria-current={item.id === selectedId ? 'page' : undefined}
     >
-      <span class="bottom-bar__icon" aria-hidden="true">{@render item.icon()}</span>
+      <span class="bottom-bar__icon" aria-hidden="true">
+        <Icon paths={item.id === selectedId ? item.icon.fill : item.icon.regular} />
+      </span>
       <span class="bottom-bar__label">{item.label}</span>
     </a>
   {/each}

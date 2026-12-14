@@ -316,6 +316,9 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       this.selectB25Button(this.b25SelectedBtn || 'power', false);
     });
     document.getElementById('b25ActionType')?.addEventListener('change', () => this.toggleB25ActionFields());
+    document.querySelectorAll('.b25-stage-tab').forEach(btn => {
+      btn.addEventListener('click', () => this.switchB25Stage(btn.getAttribute('data-stage')));
+    });
     document.getElementById('b25ApplyBtn')?.addEventListener('click', () => this.applyB25Mapping());
     document.getElementById('b25ClearBtn')?.addEventListener('click', () => this.clearB25Mapping());
     document.getElementById('b25ClearMapBtn')?.addEventListener('click', () => this.clearAllB25Mappings());
@@ -341,14 +344,30 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('remoteContextModeSelect')?.addEventListener('change', (e) => {
       this.remoteContextMode = e.target.value;
       const isDev = this.remoteContextMode === 'device';
+      const isLayer = this.remoteContextMode === 'layer';
       const aW = document.getElementById('remoteActivitySelectWrap');
       const dW = document.getElementById('remoteDeviceSelectWrap');
-      if (aW) aW.style.display = isDev ? 'none' : 'block';
+      const lW = document.getElementById('remoteLayerSelectWrap');
+      if (aW) aW.style.display = (!isDev && !isLayer) ? 'block' : 'none';
       if (dW) dW.style.display = isDev ? 'block' : 'none';
+      if (lW) lW.style.display = isLayer ? 'block' : 'none';
       this.updateRemoteButtonStates();
       this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
       this.renderRemoteScreenButtons();
     });
+    document.getElementById('remoteLayerSelect')?.addEventListener('change', (e) => {
+      this.remoteSelectedLayer = e.target.value;
+      this.updateRemoteButtonStates();
+      this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
+    });
+    document.getElementById('btnRemoteAddLayer')?.addEventListener('click', () => this.createRemoteLayer());
+    document.getElementById('btnRemoteRenameLayer')?.addEventListener('click', () => this.renameRemoteLayer());
+    document.getElementById('btnRemoteDelLayer')?.addEventListener('click', () => this.deleteRemoteLayer());
+    document.querySelectorAll('.remote-stage-tab').forEach(btn => {
+      btn.addEventListener('click', () => this.switchRemoteBtnStage(btn.getAttribute('data-stage')));
+    });
+    document.getElementById('remoteLayerOnDevice')?.addEventListener('change', () => this.updateRemoteLayerCommandDropdown('On'));
+    document.getElementById('remoteLayerOffDevice')?.addEventListener('change', () => this.updateRemoteLayerCommandDropdown('Off'));
     document.getElementById('remoteDeviceSelect')?.addEventListener('change', (e) => {
       this.remoteSelectedDeviceId = e.target.value;
       this.updateRemoteButtonStates();

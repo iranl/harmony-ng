@@ -505,6 +505,11 @@
 .remote-hotspot.has-confirm {
   box-shadow: inset 0 0 0 1.5px var(--warning, #ffd166);
 }
+.remote-hotspot.has-multi,
+.b25-hotspot.has-multi {
+  outline: 1.5px solid var(--accent, #38bdf8);
+  outline-offset: 1px;
+}
 .remote-fav-grid-preview {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

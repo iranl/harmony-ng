@@ -162,14 +162,16 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       const active = Boolean(s.active || hasValidAddr || (s.sw_version && s.sw_version !== 'unknown' && s.sw_version !== 'N/A'));
       const isNonLinux = active && (
         s.model === 'smart_control' ||
+        s.model === 'smart_keyboard' ||
         s.model === 'companion' ||
+        s.model === 'usb_dongle' ||
         s.has_screen === false ||
         s.sw_version === 'N/A' ||
         !s.sw_version ||
         s.sw_version === 'unknown' ||
-        (s.name && (s.name.includes('Companion') || s.name.includes('Smart')))
+        (s.name && (s.name.includes('Companion') || s.name.includes('Smart') || s.name.includes('k400')))
       );
-      const isSmart = s.model === 'smart_control' || (s.name && s.name.includes('Smart'));
+      const isSmart = s.model === 'smart_control' || (s.model === 'unknown' && s.name && s.name.includes('Smart'));
       const badgeEl = document.getElementById(`rfSlot${n}Badge`);
       const titleEl = document.getElementById(`rfSlot${n}Title`);
       const addrEl = document.getElementById(`rfSlot${n}Addr`);
@@ -297,7 +299,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       if (!cfg || typeof cfg !== 'object') throw new Error(t('no_settings_in_reply'));
       let langCode = cfg.language || 'en';
       if (typeof cfg.language_id !== 'undefined') {
-        const map = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+        const map = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
         if (cfg.language_id >= 0 && cfg.language_id < map.length) langCode = map[cfg.language_id];
       }
       if (document.getElementById('rfCfgLanguage')) {
@@ -369,6 +371,17 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
       const numpadEnabled = (cfg.numpadEnabled === false || cfg.numpad_enabled === 0) ? '0' : '1';
       if (document.getElementById('rfCfgNumpadEnabled')) document.getElementById('rfCfgNumpadEnabled').value = numpadEnabled;
+
+      const keyAckEnabled = (cfg.keyAckEnabled === true || cfg.key_ack === 1) ? '1' : '0';
+      if (document.getElementById('rfCfgKeyAck')) document.getElementById('rfCfgKeyAck').value = keyAckEnabled;
+      const lpMs = parseInt(cfg.longPressMs || cfg.long_press_ms || 500, 10);
+      if (document.getElementById('rfCfgLongPressMs')) {
+        document.getElementById('rfCfgLongPressMs').value = String(lpMs >= 200 && lpMs <= 2000 ? lpMs : 500);
+      }
+      const dpMs = parseInt(cfg.doublePressMs || cfg.double_press_ms || 280, 10);
+      if (document.getElementById('rfCfgDoublePressMs')) {
+        document.getElementById('rfCfgDoublePressMs').value = String(dpMs >= 150 && dpMs <= 800 ? dpMs : 280);
+      }
     } catch (e) {
       console.warn('Could not fetch existing remote config:', e);
       alert(t('rf_config_load_failed', 'Could not load the remote settings from the Hub (nothing was changed): ') + e.message);
@@ -400,11 +413,16 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const night_end = parseInt(document.getElementById('rfCfgNightEnd')?.value || '7', 10);
     const power_debug = parseInt(document.getElementById('rfCfgPowerDebug')?.value || '0', 10);
     const language = document.getElementById('rfCfgLanguage')?.value || 'en';
-    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
     const language_id = langMap.indexOf(language) >= 0 ? langMap.indexOf(language) : 0;
     const fontSize = document.getElementById('rfCfgFontSize')?.value || 'normal';
     const font_size = fontSize === 'large' ? 1 : (fontSize === 'xlarge' ? 2 : 0);
     const numpad_enabled = document.getElementById('rfCfgNumpadEnabled')?.value === '0' ? 0 : 1;
+    const key_ack_enabled = document.getElementById('rfCfgKeyAck')?.value === '1';
+    const rawLp = parseInt(document.getElementById('rfCfgLongPressMs')?.value || '500', 10);
+    const long_press_ms = Math.max(200, Math.min(2000, Number.isFinite(rawLp) ? rawLp : 500));
+    const rawDp = parseInt(document.getElementById('rfCfgDoublePressMs')?.value || '280', 10);
+    const double_press_ms = Math.max(150, Math.min(800, Number.isFinite(rawDp) ? rawDp : 280));
 
     let no_screen = parseInt(document.getElementById('rfCfgNoScreen')?.value || '0', 10);
     if (no_screen === 1) {
@@ -460,7 +478,10 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       language_id: language_id,
       fontSize: fontSize,
       font_size: font_size,
-      numpadEnabled: numpad_enabled === 1
+      numpadEnabled: numpad_enabled === 1,
+      keyAckEnabled: key_ack_enabled,
+      longPressMs: long_press_ms,
+      doublePressMs: double_press_ms
     };
 
     const saveBtn = document.getElementById('rfConfigSaveBtn');

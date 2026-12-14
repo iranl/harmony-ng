@@ -1160,6 +1160,63 @@ static void test_report_rejections(void) {
     s_have_instance = 0;
 }
 
+static void test_plugin_reports(void) {
+    printf("[-] 13.4 / 1.5 plugin state reports\n");
+    long long now = 90000000;
+    load("{\"devices\":[{\"id\":\"21\",\"plugin\":\"roku-ecp\",\"stateSource\":\"plugin\"},"
+         "{\"id\":\"22\",\"plugin\":\"android-tv\",\"stateSource\":\"plugin\"}]}", now);
+
+    /* Non-plugin sender rejects plugin reporter */
+    cJSON *ans = NULL;
+    cJSON *r = cJSON_Parse("{\"reporter\":\"roku-ecp\",\"session\":100,\"seq\":1,\"states\":[{\"device\":\"21\",\"available\":true,\"power\":\"on\"}]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_REST, now, &ans) == 400, "REST rejects plugin reporter");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+
+    /* Plugin sender rejects reporter ha */
+    r = cJSON_Parse("{\"reporter\":\"ha\",\"session\":100,\"seq\":1,\"states\":[]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now, &ans) == 400, "plugin sender rejects reporter ha");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+
+    /* Valid plugin report applies to own device, rejects other plugin's device */
+    r = cJSON_Parse("{\"reporter\":\"roku-ecp\",\"session\":100,\"seq\":1,"
+                    "\"states\":[{\"device\":\"21\",\"available\":true,\"power\":\"on\",\"input\":\"HDMI 1\",\"volume\":0.4},"
+                    "{\"device\":\"22\",\"available\":true,\"power\":\"on\"}]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now, &ans) == 200, "plugin report accepted");
+    CHECK(cJSON_GetObjectItemCaseSensitive(ans, "accepted")->valueint == 1, "only own plugin device accepted");
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(ans, "rejected")) == 1, "other plugin device rejected");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+    CHECK(find_entry("21")->power == DS_P_ON && strcmp(find_entry("21")->rep.input, "HDMI 1") == 0,
+          "plugin device 21 updated to on / HDMI 1");
+    CHECK(find_entry("22")->power == DS_P_UNKNOWN, "device 22 stayed unknown");
+
+    /* Rate limit (429) and seq order (409) */
+    r = cJSON_Parse("{\"reporter\":\"roku-ecp\",\"session\":100,\"seq\":2,\"states\":[]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + 500, &ans) == 429, "plugin report rate limited within 1 s");
+    cJSON_Delete(ans);
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + 1500, &ans) == 200, "empty states accepted after 1 s");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+    CHECK(find_entry("21")->power == DS_P_UNKNOWN && !find_entry("21")->available,
+          "omitted device goes unknown (rule 1)");
+
+    r = cJSON_Parse("{\"reporter\":\"roku-ecp\",\"session\":100,\"seq\":2,\"states\":[]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + 3000, &ans) == 409, "same seq refused with 409");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+
+    /* 90 s expiry */
+    r = cJSON_Parse("{\"reporter\":\"roku-ecp\",\"session\":100,\"seq\":3,\"states\":[{\"device\":\"21\",\"available\":true,\"power\":\"on\"}]}");
+    CHECK(ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now + 4000, &ans) == 200, "device 21 back on");
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+    ds_tick_locked(now + 4000 + DS_REPORT_STALE_MS);
+    CHECK(find_entry("21")->power == DS_P_UNKNOWN && !find_entry("21")->available,
+          "plugin device expires to unknown after 90 s");
+}
+
 int main(void) {
     test_constants();
     test_table();
@@ -1180,6 +1237,7 @@ int main(void) {
     test_report_long_ids();
     test_report_text();
     test_report_order_and_bounds();
+    test_plugin_reports();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

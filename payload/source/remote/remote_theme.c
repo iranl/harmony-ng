@@ -270,10 +270,27 @@ void theme_load(const char *name) {
     theme_apply_font_size(g_font_size);
 }
 
+bool theme_available(const char *name) {
+    if (!name || !name[0] || strchr(name, '/') || strlen(name) >= 32) return false;
+    if (!strcmp(name, "classic")) return true;
+    char path[160];
+    snprintf(path, sizeof(path), THEME_DIR "/%s/theme.json", name);
+    char *json = read_file(path, NULL);
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    bool valid = cJSON_IsObject(root);
+    cJSON_Delete(root);
+    free(json);
+    return valid;
+}
+
 void theme_next_name(char *out, size_t len) {
+    theme_next_after(g_theme.name, out, len);
+}
+
+void theme_next_after(const char *current, char *out, size_t len) {
     /* The next name after the current one in sort order; Classic sorts before every theme */
     char next[32] = "", buf[256];
-    bool is_classic = strcmp(g_theme.name, "classic") == 0;
+    bool is_classic = strcmp(current, "classic") == 0;
     DIR *d = opendir(remote_fs_path(THEME_DIR, buf, sizeof(buf)));
     struct dirent *e;
     while (d && (e = readdir(d)) != NULL) {
@@ -281,7 +298,7 @@ void theme_next_name(char *out, size_t len) {
         char json[160];
         snprintf(json, sizeof(json), THEME_DIR "/%s/theme.json", e->d_name);
         if (!readable(json)) continue;
-        if ((is_classic || strcmp(e->d_name, g_theme.name) > 0) && (!next[0] || strcmp(e->d_name, next) < 0)) {
+        if ((is_classic || strcmp(e->d_name, current) > 0) && (!next[0] || strcmp(e->d_name, next) < 0)) {
             snprintf(next, sizeof(next), "%s", e->d_name);
         }
     }

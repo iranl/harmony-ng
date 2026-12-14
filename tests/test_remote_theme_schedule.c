@@ -1,0 +1,150 @@
+#define _GNU_SOURCE
+#include "remote/remote_config.h"
+#include "remote/remote_fb.h"
+#include "remote/remote_input.h"
+#include "remote/remote_rf.h"
+#include "remote/remote_state.h"
+#include "remote/remote_ui.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static time_t at(int hour, int minute) {
+    struct tm t = {
+        .tm_year = 126, .tm_mon = 11, .tm_mday = 13, .tm_hour = hour, .tm_min = minute, .tm_isdst = -1};
+    return mktime(&t);
+}
+static char *settings(void) {
+    static char s[4096];
+    FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
+    assert(f);
+    size_t n = fread(s, 1, sizeof(s) - 1, f);
+    s[n] = 0;
+    fclose(f);
+    return s;
+}
+static int boxes;
+void __real_fb_draw_text_aa(int, int, const char *, uint16_t, const font_aa_t *);
+void __wrap_fb_draw_text_aa(int x, int y, const char *s, uint16_t c, const font_aa_t *f) {
+    assert(x >= 0 && x + fb_text_width_aa(s, f) <= FB_WIDTH);
+    assert(y >= 0 && y + f->height <= FB_HEIGHT);
+    boxes++;
+    __real_fb_draw_text_aa(x, y, s, c, f);
+}
+int main(void) {
+    setenv("TZ", "IST-2", 1);
+    tzset();
+    for (int start = 0; start < 24; start++)
+        for (int end = 0; end < 24; end++)
+            for (int minute = 0; minute < 1440; minute++) {
+                int duration = (end - start + 24) % 24;
+                int elapsed = (minute - start * 60 + 1440) % 1440;
+                assert(theme_schedule_is_night(minute / 60, start, end) == (elapsed < duration * 60));
+            }
+    FILE *f = fopen(SETTINGS_CONFIG_FILE, "w");
+    assert(f);
+    fputs("theme=classic\nlanguage=de\nfont_size=2\n", f);
+    fclose(f);
+    load_settings_conf();
+    assert(!g_theme_auto);
+    assert(!strcmp(g_theme_manual, "classic"));
+    assert(theme_available("light") && theme_available("dark"));
+    g_screen_on = true;
+    g_theme_auto = true;
+    g_night_start_hour = 22;
+    g_night_end_hour = 7;
+    save_settings_conf();
+    char saved[4096];
+    strcpy(saved, settings());
+    theme_schedule_tick(at(21, 59));
+    assert(!strcmp(g_theme.name, "light"));
+    theme_schedule_tick(at(22, 0));
+    assert(!strcmp(g_theme.name, "dark"));
+    theme_schedule_tick(at(0, 0));
+    assert(!strcmp(g_theme.name, "dark"));
+    theme_schedule_tick(at(6, 59));
+    assert(!strcmp(g_theme.name, "dark"));
+    g_screen_on = false;
+    g_screen_dirty = false;
+    theme_schedule_tick(at(7, 0));
+    assert(!strcmp(g_theme.name, "dark") && !g_screen_dirty && !g_screen_on);
+    g_screen_on = true;
+    theme_schedule_tick(at(7, 0));
+    assert(!strcmp(g_theme.name, "light"));
+    assert(!strcmp(saved, settings())); // Automatic switches never write settings.
+    assert(!strcmp(g_theme_manual, "classic"));
+    assert(g_font_size == 2 && g_language == REMOTE_LANG_DE);
+    save_settings_conf();
+    g_theme_auto = false;
+    strcpy(g_theme_day, "classic");
+    load_settings_conf();
+    assert(g_theme_auto && !strcmp(g_theme_day, "light") && !strcmp(g_theme_night, "dark"));
+    assert(strstr(settings(), "theme=classic\n"));
+    theme_schedule_tick(at(12, 0));
+    assert(!strcmp(g_theme.name, "light"));
+    g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
+    execute_settings_action(1);
+    assert(!g_theme_auto && !strcmp(g_theme.name, "classic"));
+    theme_schedule_tick(at(23, 0));
+    assert(!strcmp(g_theme.name, "classic"));
+    execute_settings_action(1);
+    assert(g_theme_auto);
+    execute_settings_action(0);
+    assert(!g_theme_auto); // Manual choice takes control.
+    char manual[32];
+    strcpy(manual, g_theme_manual);
+    g_theme_auto = true;
+    strcpy(g_theme_night, "missing");
+    theme_schedule_tick(at(23, 0));
+    assert(!strcmp(g_theme.name, manual));
+    g_night_start_hour = 8;
+    g_night_end_hour = 18;
+    strcpy(g_theme_night, "dark");
+    theme_schedule_tick(at(8, 0));
+    assert(!strcmp(g_theme.name, "dark"));
+    theme_schedule_tick(at(18, 0));
+    assert(!strcmp(g_theme.name, "light"));
+    g_night_start_hour = g_night_end_hour = 8;
+    theme_schedule_tick(at(8, 0));
+    assert(!strcmp(g_theme.name, "light"));
+    g_fb_mem = calloc(1, FB_SIZE);
+    g_fb_size = FB_SIZE;
+    g_rf_fd = -1;
+    g_current_view = VIEW_SETTINGS;
+    for (int lang = 0; lang < REMOTE_LANG_COUNT; lang++) {
+        g_language = lang;
+        g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
+        render_settings_screen();
+        assert(get_settings_sub_count() == 6);
+    }
+    assert(boxes > 60);
+    ui_go_back();
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
+    execute_settings_action(5);
+    assert(g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE);
+    ui_go_back();
+    assert(g_settings_subview == SETTINGS_VIEW_DISPLAY && g_selected_sub_item == 5);
+    int pipefd[2];
+    assert(pipe(pipefd) == 0);
+    g_rf_fd = pipefd[1];
+    g_theme_auto = true;
+    strcpy(g_theme_manual, "classic");
+    theme_load("dark");
+    send_remote_config_backup_rf();
+    unsigned char frame[32];
+    assert(read(pipefd[0], frame, sizeof(frame)) == 32);
+    assert(frame[5] == RF_MSG_REMOTE_CONFIG_BACKUP && frame[7 + 20] == rf_theme_id("classic"));
+    close(pipefd[0]);
+    close(pipefd[1]);
+    g_rf_fd = -1;
+    f = fopen(SETTINGS_CONFIG_FILE, "w");
+    assert(f);
+    fputs("theme_auto=9\ntheme_day=../bad\nnight_start=99\nnight_end=-2\n", f);
+    fclose(f);
+    load_settings_conf();
+    assert(!g_theme_auto && !strcmp(g_theme_day, "light") && g_night_start_hour == 22 &&
+           g_night_end_hour == 7);
+    free(g_fb_mem);
+    puts("PASS: 829440 time-window cases, midnight/daytime/equal boundaries, sleep/wake, no automatic flash "
+         "writes, persistence, fallback, manual override, geometry and Back navigation");
+}

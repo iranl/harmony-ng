@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_rf.h"
@@ -49,7 +50,7 @@ void header_layout(header_layout_t *l) {
     if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
     const char *badge = link_badge(&l->link);
-    l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
+    l->link_w = badge ? 6 + (remote_lang_is_rtl() ? fb_text_width_aa(badge, &g_font_main) : 8 * (int)strlen(badge)) : LINK_BARS_W;
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
     l->sleep_x = -1;
@@ -133,7 +134,8 @@ void render_header(void) {
     if (badge) {
         fb_fill_rect(x, HDR_Y, l.link_w, 16, RGB_RED);
         fb_draw_rect(x, HDR_Y, l.link_w, 16, RGB_WHITE);
-        fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
+        if (remote_lang_is_rtl()) fb_draw_text_aa(x + 3, HDR_Y, badge, RGB_WHITE, &g_font_main);
+        else fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
     } else {
         /* Signal bars, like Wi-Fi: one bar is amber */
         uint16_t on = l.link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
@@ -426,7 +428,9 @@ void render_frame(void) {
 
     if (g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
-        int nw = fb_text_width_aa(g_notice_msg, &g_font_main);
+        char fitted_notice[256];
+        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-8);
+        int nw = fb_text_width_aa(notice, &g_font_main);
         int box_w = nw + 18;
         if (box_w > FB_WIDTH - 8) box_w = FB_WIDTH - 8;
         int fh = g_font_main.height > 0 ? g_font_main.height : 14;
@@ -438,7 +442,7 @@ void render_frame(void) {
         uint16_t border = is_confirm ? RGB_YELLOW : RGB_TEAL;
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);
         fb_draw_rect(box_x, box_y, box_w, box_h, border);
-        fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, g_notice_msg, RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, notice, RGB_WHITE, &g_font_main);
     }
 }
 
@@ -462,6 +466,7 @@ static const char *screen_name(void) {
 
 void render_screen(void) {
     if (!g_fb_mem || !g_screen_on) return;
+    theme_schedule_tick(time(NULL));
     pthread_mutex_lock(&g_render_mutex);
 
     /* Cleared before drawing: the RF and power threads set the flag when they change what the

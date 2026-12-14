@@ -34,9 +34,9 @@ THEMES_DIR = BIN_DIR / "themes"
 
 # Uploaded in this order. busybox goes first: the theme sync unpacks with its tar, which
 # stock BusyBox 1.13.4 lacks.
-DEPLOY_FILES = [BIN_DIR / b for b in ("busybox", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp")] + \
+DEPLOY_FILES = [BIN_DIR / b for b in ("busybox", "remote_bidi_v1", "remote_fonts_v1.bin", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp")] + \
                [SCRIPT_DIR / s for s in ("init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh")]
-REQUIRED_FILES = [BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
+REQUIRED_FILES = [BIN_DIR / "remote_bidi_v1", BIN_DIR / "remote_fonts_v1.bin", BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
 # Static BusyBox of the 2017.05 toolchain (32-bit time_t): runs on the stock 2.6.37 kernel, which
 # has none of the 64-bit time system calls (statx, clock_gettime64) the build's binaries make.
 # tools/install_remote_kernel6.py switches a stock remote with it (md5sum, dd, ubiupdatevol).
@@ -405,7 +405,7 @@ def main() -> None:
                       "missing (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm). Nothing was changed.")
                 sys.exit(1)
             STOCK_ONLY = True
-            skip = {"remote_ui", "remote_sync", "busybox"}
+            skip = {"remote_ui", "remote_sync", "busybox", "remote_bidi_v1", "remote_fonts_v1.bin"}
             DEPLOY_FILES = [STOCK_BUSYBOX] + [f for f in DEPLOY_FILES if f.name not in skip]
             REQUIRED_FILES = [STOCK_BUSYBOX]
             print(f"[!] The remote runs the stock kernel {release}: this runtime is built for the Linux 6.18 "
@@ -467,7 +467,7 @@ def main() -> None:
     # Query remote MD5 hashes, then check that the deployment can finish before changing anything
     print("[*] Querying remote checksums (md5sum)...")
     remote_hashes = {}
-    md5_res = run_cmd(["ssh"] + ssh_opts + [target, "md5sum /data/remote_ui /data/remote_sync /data/init.sh /data/remote_watchdog.sh /data/safe_reboot.sh /data/factory_reset.sh /data/dropbear /data/dropbearkey /data/scp /data/mknod /data/busybox /etc/init.d/rcS.local 2>/dev/null || true"])
+    md5_res = run_cmd(["ssh"] + ssh_opts + [target, "md5sum /data/remote_bidi_v1 /data/remote_fonts_v1.bin /data/remote_ui /data/remote_sync /data/init.sh /data/remote_watchdog.sh /data/safe_reboot.sh /data/factory_reset.sh /data/dropbear /data/dropbearkey /data/scp /data/mknod /data/busybox /etc/init.d/rcS.local 2>/dev/null || true"])
     if md5_res.returncode == 0 and md5_res.stdout:
         for line in md5_res.stdout.strip().splitlines():
             parts = line.strip().split()
@@ -504,8 +504,11 @@ def main() -> None:
     print("[*] Syncing binaries and scripts to /data/ (MD5 check)...")
     failed: list[str] = []
     for src in DEPLOY_FILES:
-        if deploy_file_if_changed(src, f"/data/{remote_name(src)}", target, scp_opts, ssh_opts, remote_hashes, perm="755") == FAILED:
+        if deploy_file_if_changed(src, f"/data/{remote_name(src)}", target, scp_opts, ssh_opts, remote_hashes, perm="644" if src.name == "remote_fonts_v1.bin" else "755") == FAILED:
             failed.append(src.name)
+            if src.name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
+                print("[-] USB text support install failed; stopping before remote_ui is replaced.")
+                sys.exit(1)
         if remote_name(src) == "busybox" and theme_dirs():
             # The check found a working tar; stop here, before any other file changes, if the upload lost it
             ok = subprocess.run(["ssh"] + ssh_opts + [target, "/data/busybox tar -t 2>/dev/null | grep -q ready_to_go && echo ok"],
@@ -557,6 +560,12 @@ def main() -> None:
         print("    remote_ui was NOT restarted. Fix the cause (USB link, free space on /data) and run the deployment again.")
         sys.exit(1)
 
+    # The static remote_ui an RF update with a shared-library build keeps as /data/remote_ui.static
+    # (init.sh starts it where the C library is missing) is not needed next to a static
+    # remote_ui, and an older one there would be started in its place
+    if any(remote_name(f) == "remote_ui" for f in DEPLOY_FILES):
+        run_cmd(["ssh"] + ssh_opts + [target, "rm -f /data/remote_ui.static 2>/dev/null || true"])
+
     # 5. Set permissions and finalize
     print("[*] Verifying permissions and flushing NAND flash buffers...")
     # Stock-only: the stock programs' modes stay as they are. rcS.local makes them executable at a
@@ -579,6 +588,9 @@ def main() -> None:
         "/data/remote_sync 2>/dev/null || sync 2>/dev/null || true"
     )
     final_res = run_cmd(["ssh"] + ssh_opts + [target, post])
+    if final_res.returncode != 0:
+        print("[-] Could not finalize permissions and platform; runtime was NOT restarted. Run deployment again.")
+        sys.exit(1)
     if final_res.stdout.strip():
         print(f"    {final_res.stdout.strip()}")
 
@@ -598,6 +610,16 @@ def main() -> None:
     if not args.no_sync:
         print("[*] Requesting automatic Hub config sync after startup (touch /data/force_sync)...")
         run_cmd(["ssh"] + ssh_opts + [target, "touch /data/force_sync 2>/dev/null || true"])
+
+    # A first kernel migration holds the old runtime off: its stock sysfs paths
+    # make it stop USB and SSH on 6.18. The uploads above were all verified, so
+    # this boot and later boots may now use the new UI. Keep an owner's no-ui
+    # marker separate and untouched.
+    release_hold = run_cmd(["ssh"] + ssh_opts + [target,
+        "rm -f /mnt/data/kernel6/ui-upgrade-pending && sync"])
+    if release_hold.returncode != 0:
+        print("[-] Could not release the kernel migration UI hold; runtime was NOT restarted. Run deployment again.")
+        sys.exit(1)
 
     # The new files are in place and flushed while remote_ui still feeds the hardware watchdog
     # (DaVinci, 10 s, cannot be stopped once armed). Stop the runtime and start the new one in one

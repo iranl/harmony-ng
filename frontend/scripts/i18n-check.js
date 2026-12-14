@@ -14,7 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const appDir = resolve(process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..'));
 const langDir = join(appDir, 'src', 'i18n');
-const LANGS = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+// The languages are the <code>.js files in src/i18n, English first: each UI has its own set.
+const LANGS = ['en', ...readdirSync(langDir).filter(f => /^[a-z]{2}\.js$/.test(f) && f !== 'en.js').map(f => f.slice(0, 2)).sort()];
 
 const dicts = {};
 for (const lang of LANGS) {

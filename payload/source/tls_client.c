@@ -401,8 +401,9 @@ static int tcp_connect(const char *host, const char *addrs, int port, int timeou
     struct addrinfo hints, *res = NULL;
     char ps[8];
     memset(&hints, 0, sizeof hints);
-    /* IPv4 only: the Hub kernel has no IPv6, and AF_UNSPEC also asked the resolver for AAAA
-     * records and waited for them (a plugin manifest fetch took 10 s, 0.2 s by address) */
+    /* IPv4 only: IPv6 is off unless a plugin needs it, and where it is on, a network with broken
+     * IPv6 must not stall an update. AF_UNSPEC also asked the resolver for AAAA records and
+     * waited for them (a plugin manifest fetch took 10 s, 0.2 s by address) */
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     snprintf(ps, sizeof ps, "%d", port);

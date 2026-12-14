@@ -11,6 +11,8 @@ export class HarmonyClientCore {
   }
 
   updateHub(hub) {
+    const prevWsUrl = this.wsUrl;
+    const prevToken = this.token;
     this.hub = hub || {};
     const isBrowser = (typeof window !== 'undefined' && window.location && window.location.host);
     if (isBrowser && (!window.Capacitor || !window.Capacitor.isNativePlatform())) {
@@ -44,10 +46,11 @@ export class HarmonyClientCore {
       this.authHeader = null;
     }
 
-    if (this.wsUrl && (!this.ws || this.ws.readyState >= 2)) {
+    const hubChanged = prevWsUrl !== this.wsUrl;
+    const wsTargetChanged = hubChanged || prevToken !== this.token;
+    if (hubChanged || !this.wsUrl) this.disconnectWebSocket(hubChanged);
+    if (this.wsUrl && (wsTargetChanged || !this.ws || this.ws.readyState >= 2)) {
       this.connectWebSocket(true);
-    } else if (!this.wsUrl) {
-      this.disconnectWebSocket();
     }
   }
 
@@ -74,9 +77,9 @@ export class HarmonyClientCore {
         try {
           const data = JSON.parse(event.data);
           if (data && data.msgId && this.wsPendingReqs.has(data.msgId)) {
-            const cb = this.wsPendingReqs.get(data.msgId);
+            const pending = this.wsPendingReqs.get(data.msgId);
             this.wsPendingReqs.delete(data.msgId);
-            cb(data);
+            pending.resolve(data);
           }
           if (data && this.onWsMessage) {
             this.onWsMessage(data);
@@ -105,13 +108,18 @@ export class HarmonyClientCore {
     }, 3000);
   }
 
-  disconnectWebSocket() {
+  /* hubChanged: the client now talks to another Hub. The requests still waiting are refused with
+     err.hubChanged, and their callers must not send them again over HTTP: that would reach the
+     new Hub. */
+  disconnectWebSocket(hubChanged = false) {
     if (this.wsReconnectTimer) {
       clearTimeout(this.wsReconnectTimer);
       this.wsReconnectTimer = null;
     }
     if (this.ws) {
       try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
         this.ws.onclose = null;
         this.ws.onerror = null;
         this.ws.close();
@@ -120,6 +128,12 @@ export class HarmonyClientCore {
       }
       this.ws = null;
     }
+    for (const pending of this.wsPendingReqs.values()) {
+      const err = new Error(hubChanged ? 'Hub changed before the answer' : 'WS disconnected');
+      err.hubChanged = hubChanged;
+      pending.reject(err);
+    }
+    this.wsPendingReqs.clear();
   }
 
   getHeaders(extra = {}) {
@@ -301,22 +315,33 @@ export class HarmonyClientCore {
     }
   }
 
+  nextWsMsgId() {
+    this.wsMsgSeq = this.wsMsgSeq >= 0x7FFFFFFF ? 1 : this.wsMsgSeq + 1;
+    return this.wsMsgSeq;
+  }
+
   sendWsCommand(action, payload = {}) {
     return new Promise((resolve, reject) => {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = ++this.wsMsgSeq > 0x7FFFFFFF ? (this.wsMsgSeq = 1) : this.wsMsgSeq;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('WS timeout'));
       }, 4000);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        if (res && res.ok === false) {
-          reject(new Error(res.error || 'WS command failed'));
-        } else {
-          resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          if (res && res.ok === false) {
+            reject(new Error(res.error || 'WS command failed'));
+          } else {
+            resolve(res);
+          }
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
         }
       });
       try {
@@ -334,14 +359,20 @@ export class HarmonyClientCore {
       if (!this.isWsConnected()) {
         return reject(new Error('WS offline'));
       }
-      const msgId = this.wsMsgSeq++;
+      const msgId = this.nextWsMsgId();
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
         reject(new Error('Ping timeout'));
       }, timeout);
-      this.wsPendingReqs.set(msgId, (res) => {
-        clearTimeout(timer);
-        resolve(res);
+      this.wsPendingReqs.set(msgId, {
+        resolve: (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
       });
       try {
         this.ws.send(JSON.stringify({ action: 'ping', msgId }));

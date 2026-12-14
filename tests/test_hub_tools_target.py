@@ -196,6 +196,13 @@ class BackupHubTarget(unittest.TestCase):
 class DeployHubTarget(unittest.TestCase):
     def make(self, machine: str = "mips", no_backup: bool = True, release: str = "6.18.65-harmony"):
         d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", no_backup=no_backup)
+        # the Hub binaries, so that a deploy goes past their check (a checkout has none before
+        # build/compile_all.sh)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d.bin_dir = pathlib.Path(tmp.name)
+        for b in deploy_hub.REQUIRED_HUB_BINARIES:
+            (d.bin_dir / b).write_bytes(elf_header(8))
         self.ssh: list[str] = []
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
@@ -207,6 +214,9 @@ class DeployHubTarget(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        # the binaries' platform, as the Hub's root without a mark (v4): a fresh checkout has
+        # no build/output/platform, and the deploy would stop at that check
+        d.local_platform = lambda: "v4"
         d.deploy_file_if_changed = lambda *a, **k: True
         return d
 
@@ -214,6 +224,7 @@ class DeployHubTarget(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(deploy_hub.subprocess, "run",
                                side_effect=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "")), \
+             mock.patch.object(d, "build_web", return_value=True), \
              mock.patch.object(deploy_hub.time, "sleep", lambda s: None), \
              mock.patch("builtins.input", return_value="n"), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -245,14 +256,16 @@ class DeployHubTarget(unittest.TestCase):
 
     def test_failed_backup_stops_before_the_hub_is_touched(self):
         d = self.make(no_backup=False)
-        with mock.patch.object(backup_hub, "backup_hub", return_value=False):
+        with mock.patch.object(backup_hub, "backup_hub", return_value=False) as backup:
             self.assertFalse(self.deploy(d))
+        backup.assert_called_once()
         self.assertFalse(self.stopped(), "services stopped although no backup was made")
 
     def test_backup_exception_stops_too(self):
         d = self.make(no_backup=False)
-        with mock.patch.object(backup_hub, "backup_hub", side_effect=OSError("disk full")):
+        with mock.patch.object(backup_hub, "backup_hub", side_effect=OSError("disk full")) as backup:
             self.assertFalse(self.deploy(d))
+        backup.assert_called_once()
         self.assertFalse(self.stopped())
 
 

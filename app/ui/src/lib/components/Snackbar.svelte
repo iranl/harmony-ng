@@ -2,16 +2,16 @@
   import { tick, untrack } from 'svelte';
   import Button from './Button.svelte';
   import { FOCUS_TRAP_COMPANION } from './focus-trap';
-  import { snackbar as defaultService, type SnackbarService } from './snackbar.svelte.js';
+  import { appSnackbar, type SnackbarService } from './snackbar.svelte.js';
 
   interface Props {
     /** Text of the dismiss button. */
     dismissLabel: string;
-    /** The queue to render. Defaults to the application snackbar service. */
+    /** The queue to render. Defaults to the app's queue, {@link appSnackbar}. */
     service?: SnackbarService;
   }
 
-  let { dismissLabel, service = defaultService }: Props = $props();
+  let { dismissLabel, service = appSnackbar() }: Props = $props();
 
   const current = $derived(service.current);
   const currentId = $derived(current?.id ?? null);
@@ -129,10 +129,12 @@
       {liveText}
     </span>
     {#if current}
-      {#if current.action}
-        <Button variant="inverse" onclick={runAction}>{current.action.label}</Button>
-      {/if}
-      <Button variant="inverse" onclick={dismiss}>{dismissLabel}</Button>
+      <div class="actions">
+        {#if current.action}
+          <Button variant="inverse" onclick={runAction}>{current.action.label}</Button>
+        {/if}
+        <Button variant="inverse" onclick={dismiss}>{dismissLabel}</Button>
+      </div>
     {/if}
   </div>
 </div>
@@ -141,9 +143,13 @@
   .snackbar {
     position: fixed;
     z-index: 60;
+    /* The host keeps it off its bars: --snackbar-inset-left for a rail, --snackbar-inset-bottom for
+       a bottom bar, whose height already covers the safe area. */
     right: var(--gutter);
-    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-    left: var(--gutter);
+    bottom: calc(
+      var(--space-4) + max(var(--snackbar-inset-bottom, 0px), env(safe-area-inset-bottom, 0px))
+    );
+    left: calc(var(--gutter) + var(--snackbar-inset-left, 0px));
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -151,6 +157,7 @@
 
   .surface {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     width: min(560px, 100%);
@@ -173,8 +180,16 @@
     pointer-events: none;
   }
 
+  /* A message without room beside the buttons takes the whole line and the buttons go under it,
+     instead of being squeezed to a letter a line on a phone or at 200% text. */
   .message {
-    flex: 1;
+    flex: 1 1 12rem;
     min-width: 0;
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-3);
+    margin-left: auto;
   }
 </style>

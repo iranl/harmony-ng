@@ -547,8 +547,7 @@ void handle_screen_touch_tap(int x, int y) {
     } else if (g_current_view == VIEW_NOT_PAIRED) {
         if (y >= 190 && y <= 265 && x >= 16 && x <= FB_WIDTH - 16) {
             printf("[*] Touch tap 'PAIR TO HUB' -> switch to VIEW_PAIRING\n");
-            g_current_view = VIEW_PAIRING;
-            g_selected_pair_opt = 0;
+            ui_open_pairing_screen();
             render_screen();
             return;
         }
@@ -715,6 +714,9 @@ void handle_navigation_key(int code, int value) {
                         g_factory_reset_stage = 0;
                         g_suspend_countdown_start_ms = 0;
                         g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
+                    } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
+                        g_settings_subview = SETTINGS_VIEW_DISPLAY;
+                        g_selected_sub_item = 5;
                     } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
                         g_settings_subview = SETTINGS_VIEW_CATEGORIES;
                         g_factory_reset_stage = 0;
@@ -747,6 +749,9 @@ void handle_navigation_key(int code, int value) {
                     g_factory_reset_stage = 0;
                     g_suspend_countdown_start_ms = 0;
                     g_selected_sub_item = was_suspend ? SETTINGS_POWER_SUSPEND_ITEM : (was_reboot ? 1 : 2);
+                } else if (g_settings_subview == SETTINGS_VIEW_THEME_SCHEDULE) {
+                    g_settings_subview = SETTINGS_VIEW_DISPLAY;
+                    g_selected_sub_item = 5;
                 } else if (g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
                     g_settings_subview = SETTINGS_VIEW_CATEGORIES;
                     g_factory_reset_stage = 0;
@@ -895,8 +900,7 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_PAIRING) {
                 execute_pairing_menu_opt(g_selected_pair_opt);
             } else if (g_current_view == VIEW_NOT_PAIRED) {
-                g_current_view = VIEW_PAIRING;
-                g_selected_pair_opt = 0;
+                ui_open_pairing_screen();
                 render_screen();
             }
             break;
@@ -915,4 +919,59 @@ void handle_navigation_key(int code, int value) {
         default:
             break;
     }
+}
+
+/* Multi-second hold of Exit (174) + Menu (127) enters pairing mode when unpaired */
+static bool s_pair_exit_down = false;
+static bool s_pair_menu_down = false;
+static uint64_t s_pair_combo_down_ms = 0;
+static bool s_pair_combo_fired = false;
+
+void pair_combo_key_event(int code, int value) {
+    if (code == 174) {
+        s_pair_exit_down = (value != 0);
+    } else if (code == 127) {
+        s_pair_menu_down = (value != 0);
+    } else {
+        return;
+    }
+
+    if (!s_pair_exit_down || !s_pair_menu_down) {
+        s_pair_combo_down_ms = 0;
+        if (!s_pair_exit_down && !s_pair_menu_down) {
+            s_pair_combo_fired = false;
+        }
+        return;
+    }
+
+    if (value == 1 && !s_pair_combo_fired && !is_remote_paired() && g_pairing_state != 1) {
+        s_pair_combo_down_ms = get_monotonic_ms();
+    }
+}
+
+bool pair_combo_active(void) {
+    return s_pair_combo_down_ms > 0 && !s_pair_combo_fired;
+}
+
+bool pair_combo_check(uint64_t now_ms) {
+    if (s_pair_combo_down_ms == 0 || s_pair_combo_fired) return false;
+    if (is_remote_paired() || g_pairing_state == 1) {
+        s_pair_combo_down_ms = 0;
+        return false;
+    }
+    if (g_btn_fd >= 0 && (!remote_hard_key_down(174) || !remote_hard_key_down(127))) {
+        s_pair_exit_down = remote_hard_key_down(174);
+        s_pair_menu_down = remote_hard_key_down(127);
+        s_pair_combo_down_ms = 0;
+        return false;
+    }
+    if (now_ms - s_pair_combo_down_ms < PAIR_COMBO_HOLD_MS) return false;
+
+    s_pair_combo_fired = true;
+    s_pair_combo_down_ms = 0;
+    printf("[*] Exit + Menu held %d ms while unpaired: starting RF pairing...\n", PAIR_COMBO_HOLD_MS);
+    ui_open_pairing_screen();
+    rf_start_pairing();
+    render_screen();
+    return true;
 }

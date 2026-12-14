@@ -117,6 +117,8 @@ bool g_gyro_enabled = true;
 int g_deep_standby_min = -1;   /* -1 = at once (2 s after the screen blanks, as stock), 15, 30, 60, 120, 240, 0 = never */
 int g_btn_backlight_mode = 2;  /* 0 = OFF, 1 = ON, 2 = NIGHT_SCHEDULE */
 bool g_clean_wake = false;     /* keeps the panel powered while the screen is off (see fb_set_blank) */
+bool g_theme_auto = false;
+char g_theme_day[32] = "light", g_theme_night[32] = "dark", g_theme_manual[32] = "colourful";
 int g_night_start_hour = 22;   /* 10 PM */
 int g_night_end_hour = 7;      /* 7 AM */
 int g_timeout_seconds = 10;
@@ -126,6 +128,7 @@ int g_home_layout = HOME_LAYOUT_THEME;
 int g_activity_order = ACTIVITY_ORDER_YOURS;
 int g_font_size = RF_FONT_NORMAL;
 bool g_numpad_enabled = true;
+bool g_key_ack_enabled = false;
 rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
@@ -161,6 +164,7 @@ int g_btn_fd = -1;
 int g_touch_fd = -1;
 int g_gyro_fd = -1;
 int g_rf_fd = -1;
+int g_rf_open_errno = 0;
 time_t g_last_activity_time = 0;
 uint64_t s_last_blank_time_ms = 0;
 pthread_mutex_t g_render_mutex = PTHREAD_MUTEX_INITIALIZER;

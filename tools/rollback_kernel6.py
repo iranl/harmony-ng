@@ -27,7 +27,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
-from install_kernel6 import Hub, find_key  # noqa: E402
+import backup_location  # noqa: E402
+from install_kernel6 import Hub, backup_folder, find_key  # noqa: E402
 
 STOCK_PART = 0x500000   # the stock data and cache partitions
 
@@ -59,11 +60,14 @@ def main() -> None:
     ap.add_argument("--factory-fresh", action="store_true", help="erase data and cache when the backup has none")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)
 
-    bk = a.backup
+    # where tools/install_kernel6.py wrote it
+    bk = backup_location.find(a.backup, backup_folder(), HERE.parent / "backups")
     for f in ("kernel.bin", "kernel2.bin", "root.bin"):
         if not (bk / f).is_file():
             raise SystemExit(f"Error: {bk / f} not found")

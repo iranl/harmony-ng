@@ -1,6 +1,10 @@
 <script lang="ts">
+  import closeIcon from '@phosphor-icons/core/assets/regular/x.svg?raw';
   import type { Snippet } from 'svelte';
+  import { phosphorPaths } from '../icons/phosphor';
   import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
 
   export type BannerTone = 'info' | 'warning' | 'error';
 
@@ -11,11 +15,15 @@
     message: string;
     /** The action that resolves the condition, for example Retry. */
     action?: { label: string; onclick: () => void };
+    /** A close button for a condition the user may put aside, named by `label`. */
+    dismiss?: { label: string; onclick: () => void };
     /** An optional leading icon; it is decorative, the message carries the meaning. */
     icon?: Snippet;
   }
 
-  let { tone = 'info', message, action, icon }: Props = $props();
+  let { tone = 'info', message, action, dismiss, icon }: Props = $props();
+
+  const closePaths = phosphorPaths(closeIcon);
 
   const role = $derived(tone === 'error' ? 'alert' : 'status');
 
@@ -43,6 +51,11 @@
     <div class="action">
       <Button variant="text" onclick={action.onclick}>{action.label}</Button>
     </div>
+  {/if}
+  {#if dismiss}
+    <IconButton variant="ghost" aria-label={dismiss.label} onclick={dismiss.onclick}>
+      {#snippet icon()}<Icon paths={closePaths} />{/snippet}
+    </IconButton>
   {/if}
 </div>
 

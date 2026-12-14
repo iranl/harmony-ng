@@ -84,9 +84,47 @@ static void write_file_if_changed(const char *path, const char *text) {
     }
 }
 
+static void apply_hub_hostname(const char *hub_name) {
+#ifdef TEST_HARNESS
+    (void)hub_name;
+#else
+    if (g_dry_run) return;
+    char host[64];
+    net_sanitize_hostname(hub_name, host, sizeof(host));
+    char cur[64];
+    cur[0] = '\0';
+    if (gethostname(cur, sizeof(cur)) == 0) {
+        cur[sizeof(cur) - 1] = '\0';
+    } else {
+        cur[0] = '\0';
+    }
+    int changed = (strcmp(cur, host) != 0);
+    if (changed && sethostname(host, strlen(host)) != 0) {
+        fprintf(stderr, "[-] Could not set hostname to %s: %s\n", host, strerror(errno));
+    }
+    char line[80];
+    snprintf(line, sizeof(line), "%s\n", host);
+    write_file_if_changed("/etc/hostname", line);
+    if (changed) {
+        const char *nm = (access("/data/harmony/network_manager.sh", X_OK) == 0)
+                         ? "/data/harmony/network_manager.sh"
+                         : (access("/data/harmony/bin/network_manager.sh", X_OK) == 0
+                            ? "/data/harmony/bin/network_manager.sh" : NULL);
+        if (nm) {
+            char cmd[192];
+            snprintf(cmd, sizeof(cmd), "/bin/sh -c 'sleep 1; %s renew_dhcp' >/dev/null 2>&1 &", nm);
+            if (system(cmd) < 0) {
+                /* best-effort background DHCP renewal */
+            }
+        }
+    }
+#endif
+}
+
 void apply_hub_settings(const struct hub_settings *s) {
     if (!s) return;
     hw_set_hub_name(s->hub_name);   /* sent to plugins as "hub_name" */
+    apply_hub_hostname(s->hub_name);
     hub_mdns_apply_settings(s);
     hbus_apply_settings(s);
     hub_ssdp_apply_settings(s);
