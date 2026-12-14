@@ -279,14 +279,23 @@ esac
                   "successful wifi-test stores country=GB in both files", (st, r, conf.read_text()))
             st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
                                                       "apply": "save", "country": "DE"})
-            check(st == 200 and "country=DE\n" in conf.read_text(), "wifi-save stores country=DE", conf.read_text())
+            check(st == 400 and "POST /api/wifi-country" in str(r) and "country=GB\n" in conf.read_text(),
+                  "wifi-save apply=save refuses changed country=DE", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "force": 1, "country": "DE"})
+            check(st == 400 and "POST /api/wifi-country" in str(r) and "country=GB\n" in conf.read_text(),
+                  "wifi-save force=1 refuses changed country=DE", (st, r))
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "save", "country": "GB"})
+            check(st == 200 and "country=GB\n" in conf.read_text(),
+                  "wifi-save apply=save accepts unchanged country=GB", (st, r))
             st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword", "apply": "save"})
-            check(st == 200 and "country=DE\n" in conf.read_text() and "country=DE\n" in ath0.read_text(),
-                  "wifi-save without country preserves country=DE in both files", conf.read_text())
+            check(st == 200 and "country=GB\n" in conf.read_text() and "country=GB\n" in ath0.read_text(),
+                  "wifi-save without country preserves country=GB in both files", conf.read_text())
 
             # Repeated Apply of the same country is a no-op (no reconfigure)
             log.write_text("")
-            st, r = hub.http_post("/api/wifi-country", {"country": "DE"})
+            st, r = hub.http_post("/api/wifi-country", {"country": "GB"})
             check(st == 200 and "reconfigure" not in log.read_text() and "set country" not in log.read_text(),
                   "repeated wifi-country with same value is a no-op", (st, r, log.read_text()))
 
@@ -300,7 +309,10 @@ esac
             check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
                   "wifi-test with country=00 leaves no country= line", conf.read_text())
             st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
-                                                      "apply": "save", "country": "00"})
+                                                      "apply": "reconfigure", "country": "PT"})
+            check(st == 200 and "country=PT\n" in conf.read_text(), "wifi-save sets country=PT", conf.read_text())
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "00"})
             check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
                   "wifi-save with country=00 leaves no country= line", conf.read_text())
 

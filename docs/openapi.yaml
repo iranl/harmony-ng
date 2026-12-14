@@ -4314,7 +4314,7 @@ paths:
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
-                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -4340,7 +4340,7 @@ paths:
       tags:
         - Network & MQTT
       summary: Set or clear the Wi-Fi regulatory country code
-      description: Admin only. Updates country=XX in both wpa_supplicant files. When wpa_supplicant is running and connected, verifies the link stays COMPLETED after reconfiguring and restores the previous country on failure.
+      description: Admin only. Updates country=XX in both wpa_supplicant files. When wpa_supplicant is running and connected, verifies the link stays COMPLETED after reconfiguring and restores the previous country on failure. Returns 200 as a no-op without reconfiguring when the country is already stored.
       requestBody:
         required: true
         content:
@@ -4421,7 +4421,7 @@ paths:
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
-                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork

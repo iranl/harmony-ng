@@ -522,14 +522,20 @@ static void wifi_cli_set_country(const char *cli, const char *cc) {
 /* Each file back as it was (removed when it did not exist), wpa_supplicant pointed at it, then
  * the copies removed */
 static void wifi_prev_restore(const struct wifi_prev *p, const char *conf, const char *ath0) {
-    char cli_buf[256], old_cc[8] = {0};
+    char cli_buf[256], cur_cc[8] = {0}, old_cc[8] = {0};
     const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 4096, &cur_len);
+    if (cur) {
+        wifi_extract_country(cur, cur_cc, sizeof(cur_cc));
+        free(cur);
+    }
     wifi_extract_country(p->conf ? p->conf : p->ath0, old_cc, sizeof(old_cc));
     if (p->conf) (void)write_file_content(conf, p->conf);
     else unlink(conf);
     if (p->ath0) (void)write_file_content(ath0, p->ath0);
     else unlink(ath0);
-    wifi_cli_set_country(cli, old_cc);
+    if (strcmp(cur_cc, old_cc) != 0) wifi_cli_set_country(cli, old_cc);
     if (p->conf) {
         wifi_cli("reconfigure");
     } else {

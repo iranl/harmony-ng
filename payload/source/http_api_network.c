@@ -695,6 +695,18 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                     return 1;
                 }
 
+                if (req_cc && (!should_apply || force_save)) {
+                    const char *norm_cc = (req_cc[0] && strcmp(req_cc, "00") != 0) ? req_cc : "";
+                    char cur_cc[8] = {0};
+                    (void)wifi_config_get_country(cur_cc, sizeof(cur_cc));
+                    if (strcmp(norm_cc, cur_cc) != 0) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 400, "apply the country with POST /api/wifi-country");
+                        close(client_fd);
+                        return 1;
+                    }
+                }
+
                 if (should_apply && !force_save) {
                     char err_buf[256] = {0};
                     int res = net_test_wifi_connection_country(raw_ssid, esc_pass, is_open, is_hidden, req_cc, err_buf, sizeof(err_buf));
