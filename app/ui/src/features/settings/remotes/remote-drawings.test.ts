@@ -10,7 +10,7 @@ import {
   remoteModel,
   SMART_CONTROL,
   TOUCH_REMOTE,
-} from './remote-layouts';
+} from './remote-drawings';
 
 // Shows which message a text comes from, for the test that every key has one.
 const messages = vi.hoisted(() => ({ shown: false }));
@@ -23,7 +23,7 @@ vi.mock('../../../lib/i18n/index.svelte', async (original) => {
 const slot = (fields: Partial<RfSlot>): RfSlot => ({ slot: 1, active: true, ...fields });
 const ids = (keys: readonly { id: string }[]) => keys.map((key) => key.id);
 
-describe('remote-layouts', () => {
+describe('remote-drawings', () => {
   beforeEach(async () => {
     messages.shown = false;
     await setLocale('fr');

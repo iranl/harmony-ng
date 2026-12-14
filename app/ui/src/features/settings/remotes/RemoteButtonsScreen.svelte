@@ -42,7 +42,7 @@
   import { errorMessage } from '../../../lib/util/errors';
   import CopySlotSheet from './CopySlotSheet.svelte';
   import KeyMap from './KeyMap.svelte';
-  import { remoteModel } from './remote-layouts';
+  import { remoteModel } from './remote-drawings';
   import { slotLabel } from './slot-summary';
 
   /**

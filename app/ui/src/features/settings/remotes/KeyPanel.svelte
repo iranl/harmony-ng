@@ -18,7 +18,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import { summarizeBinding, type MappingScope, type Names } from './button-map';
   import { isBound, type ResolvedBinding } from './binding-source';
-  import { keyName } from './remote-layouts';
+  import { keyName } from './remote-drawings';
 
   /** The selected key: what it does in the page's context, where that comes from, and Edit. */
   interface Props {

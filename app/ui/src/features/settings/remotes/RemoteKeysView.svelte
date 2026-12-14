@@ -10,7 +10,7 @@
   import { OFF_ID } from './binding-source';
   import type { MapContext } from './button-map';
   import RemotePicture, { type KeyState } from './RemotePicture.svelte';
-  import { DRAWINGS, GESTURE_PAD, NUMBER_PAD, type RemoteModel } from './remote-layouts';
+  import { DRAWINGS, GESTURE_PAD, NUMBER_PAD, type RemoteModel } from './remote-drawings';
   import ScreenPreview from './ScreenPreview.svelte';
 
   /**

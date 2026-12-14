@@ -49,7 +49,7 @@
     PHYSICAL_NAV_KEYS,
     physicalNavOn,
     remoteModel,
-  } from './remote-layouts';
+  } from './remote-drawings';
 
   /**
    * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the

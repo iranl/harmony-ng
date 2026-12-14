@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Glyph, KeyShape, RemoteDrawing } from './remote-layouts';
+  import type { Glyph, KeyShape, RemoteDrawing } from './remote-drawings';
 
   /**
    * A remote drawn with its keys (docs/UI_INVENTORY.md 11.3.06 to 11.3.09): each key is a button

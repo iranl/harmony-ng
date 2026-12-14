@@ -7,7 +7,7 @@
   import type { Device, RemoteKeyBinding } from '../../../lib/services/types';
   import { deviceById, summarizeBinding, type Names } from './button-map';
   import { presetChanges, type PresetChange, type PresetKind } from './presets';
-  import { keyName } from './remote-layouts';
+  import { keyName } from './remote-drawings';
 
   /**
    * A preset (docs/UI_INVENTORY.md 11.3.15 and 11.3.16): the keys a device's commands would bind,
