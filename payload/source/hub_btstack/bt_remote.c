@@ -503,6 +503,9 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
             cJSON_AddStringToObject(jb, "action", act_name);
             cJSON_AddBoolToObject(jb, "live", 1);
             cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+            cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
+            if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
             body = cJSON_PrintUnformatted(jb);
             cJSON_Delete(jb);
         }

@@ -145,8 +145,12 @@ int main(void) {
                "{\"activities\":{\"100\":{"
                "\"VolumeUp\":{\"type\":\"command\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.25},"
                "\"screen_buttons\":[{\"label\":\"Input\",\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 2\"}],"
-               "\"favorites\":[{\"label\":\"Half\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.5}]"
-               "}}}");
+               "\"favorites\":[{\"label\":\"Half\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.5}],"
+               "\"VolumeDown\":{\"type\":\"command\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.1,"
+               "\"longPress\":{\"type\":\"command\",\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 1\"},"
+               "\"longPressMs\":400}"
+               "}},"
+               "\"devices\":{\"23\":{\"OK\":{\"command\":\"Input\",\"value\":\"HDMI 3\"}}}}");
     rf_keymap_invalidate_map(1);
     rf_keymap_invalidate_map(2);
 
@@ -167,6 +171,80 @@ int main(void) {
     cJSON_Delete(b);
     enqueue_remote_screen_button(2, "100", 0, 0, "release");
     wait_posts(2);
+
+    /* 2. A hard key with a fixed value: the key channel event carries it on the press and on
+     * every hold (from the held key), the release has none to need */
+    key_channel(1);
+    clear_posts();
+    s_now_ms = 6000;
+    dispatch_remote_button(2, "VolumeUp", "press", NULL);
+    s_now_ms = 6300;
+    dispatch_remote_button(2, "VolumeUp", "hold", NULL);
+    wait_posts(2);
+    cJSON *k1 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    cJSON *k2 = s_post_count > 1 ? cJSON_Parse(s_posts[1].body) : NULL;
+    const cJSON *v1 = cJSON_GetObjectItemCaseSensitive(k1, "value");
+    const cJSON *v2 = cJSON_GetObjectItemCaseSensitive(k2, "value");
+    CHECK(cJSON_IsNumber(v1) && v1->valuedouble == 0.25 && jint(k1, "slot") == 2,
+          "key channel press: value 0.25, slot 2 (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
+    CHECK(cJSON_IsNumber(v2) && v2->valuedouble == 0.25,
+          "key channel hold: the held key keeps the value (%s)", s_post_count > 1 ? s_posts[1].body : "nothing");
+    cJSON_Delete(k1);
+    cJSON_Delete(k2);
+    dispatch_remote_button(2, "VolumeUp", "release", NULL);
+
+    /* 3. The long press stage's own value, not the short one's */
+    clear_posts();
+    s_now_ms = 7000;
+    dispatch_remote_button(1, "VolumeDown", "press", NULL);
+    s_now_ms = 7410;
+    rf_keymap_tick_disambig();
+    wait_posts(1);
+    cJSON *k3 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    CHECK(strcmp(jstr(k3, "command"), "Input") == 0 && strcmp(jstr(k3, "value"), "HDMI 1") == 0,
+          "long press: the longPress binding's value (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
+    cJSON_Delete(k3);
+    dispatch_remote_button(1, "VolumeDown", "release", NULL);
+
+    /* 4. A screen button and a device page key on the key channel carry their values */
+    clear_posts();
+    s_now_ms = 8000;
+    enqueue_remote_screen_button(1, "100", 0, 0, "tap");
+    wait_posts(1);
+    cJSON *k4 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    CHECK(strcmp(jstr(k4, "value"), "HDMI 2") == 0, "screen button tap: value HDMI 2 (%s)",
+          s_post_count > 0 ? s_posts[0].body : "nothing");
+    cJSON_Delete(k4);
+    clear_posts();
+    s_now_ms = 9000;
+    dispatch_remote_button(1, "OK", "press", "23");
+    wait_posts(1);
+    cJSON *k5 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    CHECK(strcmp(jstr(k5, "command"), "Input") == 0 && strcmp(jstr(k5, "value"), "HDMI 3") == 0,
+          "device page key: the map's value (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
+    cJSON_Delete(k5);
+    dispatch_remote_button(1, "OK", "release", "23");
+
+    /* 5. Without a key channel the HTTP fallback carries the value: a hard key, a favourite (a
+     * device command queued with its value) */
+    key_channel(0);
+    clear_posts();
+    s_now_ms = 10000;
+    dispatch_remote_button(2, "VolumeUp", "press", NULL);
+    cJSON *b5 = post_json("/api/ir-send");
+    const cJSON *v5 = cJSON_GetObjectItemCaseSensitive(b5, "value");
+    CHECK(cJSON_IsNumber(v5) && v5->valuedouble == 0.25 && jint(b5, "slot") == 2,
+          "hard key fallback body: value 0.25, slot 2 (%s)", s_post_count ? s_posts[0].body : "nothing");
+    cJSON_Delete(b5);
+    dispatch_remote_button(2, "VolumeUp", "release", NULL);
+    clear_posts();
+    enqueue_remote_device_cmd_slot(2, "23", "Level", NULL, NULL, NULL, "0.5");
+    wait_posts(1);
+    cJSON *b6 = post_json("/api/ir-send");
+    const cJSON *v6 = cJSON_GetObjectItemCaseSensitive(b6, "value");
+    CHECK(cJSON_IsNumber(v6) && v6->valuedouble == 0.5 && jint(b6, "slot") == 2,
+          "favourite fallback body: value 0.5, slot 2 (%s)", s_post_count ? s_posts[0].body : "nothing");
+    cJSON_Delete(b6);
 
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);

@@ -230,6 +230,32 @@ def main():
         check(st == 200 and got and got[0].get("value") == "HDMI 1" and got[0].get("origin") == "api",
               "Test Live: the step's value is sent", "%s %s %s" % (st, r, got))
 
+        # ---- a remote key's fixed value through the key channel (hub_rf sends it with the key)
+        def key(slot, action, dev, command, value=None, button="VolumeUp"):
+            key.seq += 1
+            d = {"seq": key.seq, "ts": int(time.monotonic() * 1000), "slot": slot, "button": button,
+                 "action": action, "deviceId": dev, "command": command}
+            if value is not None:
+                d["value"] = value
+            k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            k.sendto(json.dumps(d).encode(), sock)
+            k.close()
+        key.seq = 0
+        m = br.mark()
+        key(2, "press", tv, "Source", "HDMI 2")
+        key(2, "hold", tv, "Source", "HDMI 2")
+        key(2, "release", tv, "Source", "HDMI 2")
+        got = frames(br, m, 1)
+        check(len(got) == 1 and got[0].get("value") == "HDMI 2" and got[0].get("origin") == "remote"
+              and got[0].get("slot") == 2, "a remote key's value: sent once on the press, origin remote, slot 2", str(got))
+        lt0 = len(T.log_text(log))
+        m = br.mark()
+        key(1, "tap", light, "Brightness", "high")
+        time.sleep(0.5)
+        delta = T.log_text(log)[lt0:]
+        check(not br.since(m) and "value out of range" in delta,
+              "a remote key with a value the slider does not take: nothing sent, logged", delta[-300:])
+
         # ---- 12.1, decided: an activity sends its Home Assistant steps whoever started it, as a
         # normal user action: port 8088 (runactivity) and MQTT activity/set without a broker login
         st, r = call("POST", "/api/activity-save",

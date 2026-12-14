@@ -29,9 +29,11 @@ static int s_failures;
 static int s_cmds;
 static char s_cmd_dev[64], s_cmd_cmd[64];
 static uint8_t s_cmd_slot;
+static char s_cmd_value[80];
 void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev, const char *cmd, const char *cmd_id,
                                            const char *tr, const char *plug, const char *value) {
-    (void)cmd_id; (void)tr; (void)plug; (void)value;
+    (void)cmd_id; (void)tr; (void)plug;
+    snprintf(s_cmd_value, sizeof(s_cmd_value), "%s", value ? value : "");
     s_cmds++;
     s_cmd_slot = slot;
     snprintf(s_cmd_dev, sizeof(s_cmd_dev), "%s", dev);
@@ -122,7 +124,7 @@ int main(void) {
     if (mf) {
         fputs("{\"activities\":{\"a1\":{"
               "\"screen_buttons\":[{\"label\":\"Up\",\"deviceId\":\"8\",\"command\":\"Up\"}],"
-              "\"favorites\":[{\"label\":\"Fav\",\"deviceId\":\"9\",\"command\":\"Down\"}]}}}", mf);
+              "\"favorites\":[{\"label\":\"Fav\",\"deviceId\":\"9\",\"command\":\"Down\",\"value\":\"HDMI 2\"}]}}}", mf);
         fclose(mf);
     }
     rf_keymap_invalidate_map(2);
@@ -142,6 +144,7 @@ int main(void) {
     CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "9") == 0 && strcmp(s_cmd_cmd, "Down") == 0,
           "a slot 2 favorite was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
           s_cmd_cmd, s_cmds);
+    CHECK(strcmp(s_cmd_value, "\"HDMI 2\"") == 0, "a favorite's fixed value was queued as '%s'", s_cmd_value);
     unlink("/data/harmony/remote_slot2_map.json");
     rf_keymap_invalidate_map(2);
 

@@ -1590,8 +1590,15 @@ static void key_channel_handle(const char *msg) {
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
+     * kept until the send is done */
+    j = cJSON_GetObjectItemCaseSensitive(o, "value");
+    cJSON *key_value = (j && (cJSON_IsNumber(j) || cJSON_IsString(j))) ? cJSON_Duplicate(j, 1) : NULL;
     cJSON_Delete(o);
-    if (!button[0] || !action[0]) return;
+    if (!button[0] || !action[0]) {
+        cJSON_Delete(key_value);
+        return;
+    }
 
     if (s_last_seq && seq > s_last_seq + 1) {
         printf("[!] Key channel: %u key event(s) before #%u never arrived\n", seq - s_last_seq - 1, seq);
@@ -1603,6 +1610,7 @@ static void key_channel_handle(const char *msg) {
     uint64_t age = (ts && now > ts) ? now - ts : 0;
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
+        cJSON_Delete(key_value);
         return;
     }
 
@@ -1619,6 +1627,7 @@ static void key_channel_handle(const char *msg) {
         ha_send_ctx_t hctx;
         ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
         hctx.slot = slot;
+        hctx.value = key_value;
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
@@ -1626,6 +1635,8 @@ static void key_channel_handle(const char *msg) {
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
         ha_ctx_pop(hprev);
+        cJSON_Delete(key_value);
+        key_value = NULL;
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
@@ -1651,6 +1662,7 @@ static void key_channel_handle(const char *msg) {
             hub_events_emit(HUB_EV_BUTTON, ev);
         }
     }
+    cJSON_Delete(key_value); /* NULL once the send above took it */
 }
 
 static void *key_channel_thread(void *arg) {
