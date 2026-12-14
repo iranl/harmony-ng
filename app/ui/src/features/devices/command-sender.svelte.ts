@@ -2,7 +2,7 @@ import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar
 import { t } from '../../lib/i18n/index.svelte';
 import { appHubHttp } from '../../lib/services/app-hub';
 import { sendDeviceCommand } from '../../lib/services/devices';
-import { HubError, type HubHttpClient } from '../../lib/services/http';
+import { HubError, hubUnreachable, type HubHttpClient } from '../../lib/services/http';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { errorMessage } from '../../lib/util/errors';
 
@@ -35,9 +35,7 @@ export class CommandSender {
       if (press === this.presses) this.status = '';
       // A session that ended brings the sign-in card: no message of its own.
       if (error instanceof HubError && error.kind === 'unauthorized') return;
-      const unreachable =
-        error instanceof HubError && (error.kind === 'network' || error.kind === 'timeout');
-      const message = unreachable
+      const message = hubUnreachable(error)
         ? t('devices.send_unreachable', { command: name })
         : t('devices.send_failed', { command: name, error: errorMessage(error) });
       // Retry where it can help: a request that never left, or a full send queue (docs/API.md

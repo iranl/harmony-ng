@@ -35,6 +35,7 @@
   import { deviceCommands, matcher, powerState, shownState, stateDetails } from './devices';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
+  import SendAllSheet from './tools/SendAllSheet.svelte';
 
   /**
    * A device's page (docs/UI_DESIGN.md 7.5), at `/devices/<id>` on its Remote tab and
@@ -95,6 +96,7 @@
   let behaviourOf = $state<DeviceCommand | null>(null);
   let macroOpen = $state(false);
   let macro = $state<DeviceCommand | null>(null);
+  let sendAllOpen = $state(false);
 
   function editCommand(command: DeviceCommand): void {
     if (isMacro(command)) editMacro(command);
@@ -115,6 +117,7 @@
       sender.status = '';
       behaviourOf = null;
       macroOpen = false;
+      sendAllOpen = false;
     });
   });
   const commands = $derived(device ? deviceCommands(device) : []);
@@ -207,6 +210,9 @@
     {:else}
       <div class="tools">
         <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
+        <Button variant="tonal" disabled={unreachable} onclick={() => (sendAllOpen = true)}>
+          {t('ir_tools.send_all')}
+        </Button>
         {#if admin}
           <Button
             variant="tonal"
@@ -237,6 +243,17 @@
   </div>
   <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
   <SendStatus {sender} />
+
+  <!-- A run, and what it said, belong to one device. -->
+  {#key device.id}
+    <SendAllSheet
+      open={sendAllOpen}
+      {device}
+      disabled={unreachable}
+      onclose={() => (sendAllOpen = false)}
+      {http}
+    />
+  {/key}
 
   {#if admin}
     <CommandBehaviourSheet
@@ -288,7 +305,7 @@
     margin-top: var(--space-4);
   }
 
-  /* The search takes the row; "New sequence" sits beside it, or under it on a narrow screen. */
+  /* The search takes the row; the buttons sit beside it, or under it on a narrow screen. */
   .tools {
     display: flex;
     flex-wrap: wrap;
