@@ -104,7 +104,7 @@
     stored !== null && edited !== null && changedSettings(stored, edited).length > 0,
   );
   const locked = $derived(rfActionsLocked(status));
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { holdsPush: true });
 
   function show(answer: RfRemoteConfig): void {
     config = answer;

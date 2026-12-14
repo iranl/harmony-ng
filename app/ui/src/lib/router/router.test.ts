@@ -205,6 +205,20 @@ describe('Router leave guards', () => {
     expect(app.unsavedChanges).toBe(false);
   });
 
+  it('holds Push back only for unsaved changes that go to the remotes', async () => {
+    const app = await started();
+    let hubName = false;
+    let remote = false;
+    app.addLeaveGuard(() => hubName);
+    app.addLeaveGuard(() => remote, { holdsPush: true });
+
+    hubName = true;
+    expect(app.unsavedChanges).toBe(true);
+    expect(app.pushHeld).toBe(false);
+    remote = true;
+    expect(app.pushHeld).toBe(true);
+  });
+
   it('asks before navigating away, and stays on "Keep editing"', async () => {
     const app = await onForm();
 

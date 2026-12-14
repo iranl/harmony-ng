@@ -74,9 +74,10 @@ Every way out asks, and the shell shows the dialog, with "Keep editing" focused:
   entry);
 - a reload or a closed tab gets the browser's own prompt (`beforeunload`).
 
-The guards also say whether the current screen has unsaved changes (`router.unsavedChanges`):
-the RF banner holds Push back meanwhile, since a push would leave them out. A screen without a
-guard keeps Push offered, and a save in flight should still count as unsaved.
+A screen whose changes go to the remotes (an activity, a device, a remote's settings or button
+map) passes `{ holdsPush: true }`: the RF banner holds Push back while they are unsaved
+(`router.pushHeld`), since a push would leave them out. Other screens (the Hub, the network)
+keep Push offered. A save in flight should still count as unsaved.
 
 A language change only redraws the texts, so the unsaved values stay
 (docs/UI_INVENTORY.md 19.06). A screen whose data the Hub can change meanwhile uses

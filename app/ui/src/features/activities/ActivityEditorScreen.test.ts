@@ -394,10 +394,10 @@ describe('ActivityEditorScreen, an existing activity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await next('Save activity');
 
-    expect(router.unsavedChanges).toBe(true);
+    expect(router.pushHeld).toBe(true);
     answer();
     await vi.waitFor(() => expect(back).toHaveBeenCalled());
-    expect(router.unsavedChanges).toBe(false);
+    expect(router.pushHeld).toBe(false);
   });
 
   it('keeps the app snackbar above its bar of Back and Next', async () => {

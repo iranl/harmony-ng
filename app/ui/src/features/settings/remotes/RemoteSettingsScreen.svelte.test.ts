@@ -221,6 +221,8 @@ describe('RemoteSettingsScreen', () => {
     await screen.findByText('Harmony Ultimate · Slot 1');
 
     await userEvent.click(screen.getByRole('switch', { name: /Wake on motion/ }));
+    // The remote gets these settings: Push waits for them in the RF banner.
+    expect(router.pushHeld).toBe(true);
     await router.navigate('/settings/remotes');
     expect(router.leavePending).toBe(true);
   });

@@ -22,7 +22,7 @@
     hub: Pick<HubStore, 'connection' | 'rfStatus'>;
     /** Pushing is a settings change: admins only (docs/UI_DESIGN.md 10.3). */
     canPush: boolean;
-    /** The current screen has unsaved changes: a push now would leave them out. */
+    /** The current screen has unsaved changes for the remotes: a push now would leave them out. */
     unsaved?: boolean;
     http?: RfHttp;
     snackbar?: Pick<SnackbarService, 'show'>;

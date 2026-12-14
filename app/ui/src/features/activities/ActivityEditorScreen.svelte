@@ -90,7 +90,7 @@
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
 
   // A save in flight still holds the changes: the RF banner keeps Push back until the Hub has them.
-  guardUnsavedChanges(() => changed);
+  guardUnsavedChanges(() => changed, { holdsPush: true });
 
   /** Edits a copy of `from`, which stays as it was to tell what changed. */
   function edit(from: ActivityDraft): void {
