@@ -137,6 +137,37 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertNotIn("Deployment complete", out)
         self.assertFalse(remote.restarted, "the runtime must not be restarted after failed uploads")
 
+    def test_failed_deploy_preserves_migration_hold(self):
+        remote = FakeRemote(scp_fails={"remote_ui"})
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/ui-upgrade-pending" in c for c in remote.commands))
+
+    def test_failed_finalization_preserves_hold_and_does_not_restart(self):
+        remote = FakeRemote()
+        original = remote.run_cmd
+        def fail_finalize(cmd):
+            if "chmod 755 /data/remote_*" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
+            return original(cmd)
+        remote.run_cmd = fail_finalize
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(remote.restarted)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/ui-upgrade-pending" in c for c in remote.commands))
+
+    def test_failed_hold_release_does_not_start_ui(self):
+        remote = FakeRemote()
+        original = remote.run_cmd
+        def fail_release(cmd):
+            if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
+            return original(cmd)
+        remote.run_cmd = fail_release
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(remote.restarted)
+
     def test_install_step_fails(self):
         remote = FakeRemote(mv_fails={"remote_ui"})
         code, out = self.deploy(remote)
@@ -150,6 +181,10 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Deployment complete", out)
         self.assertTrue(remote.restarted)
+        release = next(i for i, c in enumerate(remote.commands) if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in c)
+        restart = next(i for i, c in enumerate(remote.commands) if "init.sh stop" in c)
+        self.assertLess(release, restart)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/no-ui" in c for c in remote.commands))
         self.assertEqual(remote.files["/data/remote_ui"], b"content of remote_ui\n")
 
 
