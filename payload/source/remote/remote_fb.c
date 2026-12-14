@@ -125,12 +125,17 @@ void fb_clip_reset(void) {
 }
 
 void fb_fill_rect(int x, int y, int w, int h, uint16_t color) {
-    for (int j = y; j < y + h && j < g_clip_y1; j++) {
-        if (j < g_clip_y0) continue;
-        for (int i = x; i < x + w && i < FB_WIDTH; i++) {
-            if (i < 0) continue;
-            g_backbuffer[j * FB_WIDTH + i] = color;
-        }
+    if (w <= 0 || h <= 0) return;
+    /* Widen before addition so even extreme off-screen rectangles are safe. */
+    int64_t right = (int64_t)x + w, bottom = (int64_t)y + h;
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < g_clip_y0 ? g_clip_y0 : y;
+    int x1 = right < FB_WIDTH ? (int)right : FB_WIDTH;
+    int y1 = bottom < g_clip_y1 ? (int)bottom : g_clip_y1;
+    if (x0 >= x1 || y0 >= y1) return;
+    for (int row = y0; row < y1; row++) {
+        uint16_t *p = &g_backbuffer[row * FB_WIDTH + x0];
+        for (int col = x0; col < x1; col++) *p++ = color;
     }
 }
 
