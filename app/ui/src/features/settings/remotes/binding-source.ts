@@ -292,8 +292,8 @@ export type NoneAction = 'nothing' | 'stop' | null;
  * Off on a remote that sends it (`offIsKey`), where a long or double press alone makes its press
  * end the activity. In a key layer (`inLayer`), None stores "nothing", so that a hold set with it
  * cannot make the press end the activity (Remove the binding gives the layer's Off back to the
- * activity); the exception is a layer Off with only a hold, whose press ends the activity and
- * which None leaves so. In an activity, an Off that does nothing keeps doing nothing, and None
+ * activity); the exception is a layer Off with only a hold, whose press ends the activity: None
+ * there stores the stop, which keeps ending it once the hold is removed. In an activity, an Off that does nothing keeps doing nothing, and None
  * otherwise ends the activity: no press when Off would without its binding, else a stop.
  */
 export function noneAction(
@@ -303,7 +303,7 @@ export function noneAction(
   { offIsKey, inLayer }: { offIsKey: boolean; inLayer: boolean },
 ): NoneAction {
   if (key === OFF_KEY && offIsKey) {
-    if (inLayer) return holdsOnly(current.binding) ? null : 'nothing';
+    if (inLayer) return holdsOnly(current.binding) ? 'stop' : 'nothing';
     const named = current.source === 'here' || current.source === 'default';
     if (named && !isBound(current.binding)) return 'nothing';
     return inherited && inherited.source !== 'fixed' ? 'stop' : null;

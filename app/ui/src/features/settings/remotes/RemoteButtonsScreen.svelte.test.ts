@@ -402,6 +402,11 @@ describe('RemoteButtonsScreen', () => {
       'aria-selected',
       'true',
     );
+    // None then stores a stop over the inherited press, under Off's own words.
+    const none = within(within(editor).getByLabelText('Action type')).getByRole('option', {
+      name: 'Ends the activity',
+    });
+    expect(none).toHaveValue('none');
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
     await userEvent.click(within(editor).getByRole('tab', { name: 'Double press' }));
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
@@ -533,11 +538,16 @@ describe('RemoteButtonsScreen', () => {
   it("reads Off in a key layer as hub_rf does, and leaves a touch remote's alone", async () => {
     const help = { type: 'help', action: 'help' };
     const sleep = { type: 'sleep_timer', action: 'sleep_timer' };
+    const stop = { type: 'activity_stop', action: 'activity_stop' };
     const { posts } = setup({
       slot: '2',
       map: {
         activities: {},
-        layers: { kodi: { PowerOffActivity: { longPress: help } }, tv: {} },
+        layers: {
+          kodi: { PowerOffActivity: { longPress: help } },
+          mpd: { PowerOffActivity: { longPress: help } },
+          tv: {},
+        },
       },
     });
     await ready();
@@ -548,7 +558,7 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.getByText('Ends the activity · Long press: Activity help')).toBeTruthy();
     expect(screen.getByText(/A press always ends the activity/)).toBeTruthy();
-    // Its press ends the activity, and None leaves it so.
+    // Its press ends the activity, and None keeps it so, with the hold or without.
     let editor = await screen.findByRole('dialog', { name: /Off/ });
     const action = within(editor).getByLabelText('Action type');
     expect(within(action).getByRole('option', { selected: true })).toHaveTextContent(
@@ -556,6 +566,12 @@ describe('RemoteButtonsScreen', () => {
     );
     await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'sleep_timer');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), 'mpd');
+    await userEvent.click(key('Off'));
+    editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
 
     // A layer without Off: a hold set alone keeps the press doing nothing, as None says.
@@ -572,12 +588,10 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({
       layers: {
-        kodi: { PowerOffActivity: { longPress: sleep } },
+        kodi: { PowerOffActivity: { ...stop, longPress: sleep } },
+        mpd: { PowerOffActivity: stop },
         tv: { PowerOffActivity: { type: 'none', action: 'none', longPress: help } },
       },
-    });
-    expect((posts[0]!.body as RemoteSlotMap).layers?.kodi).toEqual({
-      PowerOffActivity: { longPress: sleep },
     });
   });
 

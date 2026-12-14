@@ -259,7 +259,7 @@ describe('binding-source', () => {
     expect(noneAction('PowerOffActivity', fallbackOff, withoutOwn, sendsOff)).toBe('nothing');
 
     // In a key layer None stores "nothing", so that a hold set with it cannot make the press end
-    // the activity; a layer Off with only a hold, whose press ends the activity, is left so.
+    // the activity; a layer Off with only a hold, whose press ends the activity, gets the stop.
     const layers = {
       amp: { PowerOffActivity: {} },
       tv: { PowerOffActivity: amp },
@@ -273,7 +273,7 @@ describe('binding-source', () => {
     };
     expect(inLayer('amp')).toBe('nothing');
     expect(inLayer('tv')).toBe('nothing');
-    expect(inLayer('hold')).toBeNull();
+    expect(inLayer('hold')).toBe('stop');
     expect(inLayer('none')).toBe('nothing');
     // On a remote that does not send Off, Off is any key.
     expect(offIn(amp)(false)).toBe('nothing');
