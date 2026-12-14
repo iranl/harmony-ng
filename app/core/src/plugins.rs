@@ -53,8 +53,6 @@ pub struct Installed<'a> {
     pub running: Option<bool>,
     pub compatible: Option<bool>,
     pub size_bytes: Option<u64>,
-    /// Optional resident memory in bytes. Never infer this from disk usage.
-    pub rss_bytes: Option<u64>,
     /// The manifest names another ID than the plugin's folder. The Hub lists
     /// such a plugin under the folder name; installs never create one.
     pub manifest_id_differs: bool,
@@ -74,6 +72,7 @@ pub enum InventoryError {
 pub struct Inventory<'a> {
     pub installed: Vec<Installed<'a>>,
     pub storage: Option<Capacity>,
+    /// From `GET /api/system-info` only: the plugin list carries no memory.
     pub memory: Option<Capacity>,
 }
 
@@ -94,11 +93,9 @@ impl<'a> Inventory<'a> {
             .as_array()
             .filter(|_| raw["ok"] == true)
             .ok_or(Unavailable)?;
-        let memory = Capacity::memory(raw).or_else(|| {
-            system
-                .filter(|s| s["ok"] == true)
-                .and_then(Capacity::memory)
-        });
+        let memory = system
+            .filter(|s| s["ok"] == true)
+            .and_then(Capacity::memory);
         let mut seen = HashSet::with_capacity(rows.len());
         let mut installed = Vec::with_capacity(rows.len());
         for row in rows {
@@ -115,9 +112,9 @@ impl<'a> Inventory<'a> {
             if !seen.insert(id) {
                 return Err(DuplicateId);
             }
-            let running = row["running"].as_bool();
             let kind = match manifest.get("kind") {
-                // Legacy device plugins predate the kind field.
+                // The optional manifest `kind` of docs/PLUGINS.md. Plugins
+                // without it are device plugins.
                 None if manifest.is_null() || manifest.is_object() => Kind::Device,
                 Some(v) if v == "device" => Kind::Device,
                 Some(v) if v == "remote" => Kind::Remote,
@@ -131,12 +128,9 @@ impl<'a> Inventory<'a> {
                     .unwrap_or(id),
                 version: row["version"].as_str().filter(|s| !s.trim().is_empty()),
                 kind,
-                running,
+                running: row["running"].as_bool(),
                 compatible: row["compatible"].as_bool(),
                 size_bytes: row["size_bytes"].as_u64(),
-                rss_bytes: kib(&row["rss_kb"]).filter(|&n| {
-                    running == Some(true) && n > 0 && memory.is_none_or(|m| n <= m.total)
-                }),
                 manifest_id_differs,
             });
         }

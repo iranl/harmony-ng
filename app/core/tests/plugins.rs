@@ -36,7 +36,6 @@ fn legacy_manifest_and_unknown_kind_do_not_depend_on_name() {
     );
     assert_eq!(keys.name, "keys-2");
     assert_eq!(player.size_bytes, Some(4096));
-    assert_eq!(player.rss_bytes, None);
     assert_eq!(hub.memory, None);
 }
 
@@ -83,42 +82,17 @@ fn malformed_or_ambiguous_inventory_is_rejected_as_a_whole() {
 }
 
 #[test]
-fn rss_is_optional_checked_and_only_for_a_running_process() {
-    for (running, kib, expected) in [
-        (true, 25, Some(25 * 1024)),
-        (true, 0, None),
-        (true, u64::MAX, None),
-        (false, 100, None),
-    ] {
-        let mut raw = list();
-        raw["plugins"][0]["running"] = json!(running);
-        raw["plugins"][0]["rss_kb"] = json!(kib);
-        assert_eq!(
-            Inventory::read(&raw, None).unwrap().installed[0].rss_bytes,
-            expected
-        );
-    }
-}
-
-#[test]
-fn one_complete_memory_sample_and_no_free_or_swap_substitution() {
-    let system = json!({"ok":true, "mem_total_kb":65536, "mem_available_kb":512});
+fn memory_comes_from_system_info_only() {
     let mut raw = list();
     raw["mem_total_kb"] = json!(32768);
-    raw["mem_free_kb"] = json!(8);
-    raw["swap_free_kb"] = json!(2048);
+    raw["mem_available_kb"] = json!(512);
     assert_eq!(Inventory::read(&raw, None).unwrap().memory, None);
+    let system = json!({"ok":true, "mem_total_kb":65536, "mem_free_kb":8, "mem_available_kb":0});
     let m = Inventory::read(&raw, Some(&system))
         .unwrap()
         .memory
         .unwrap();
-    assert_eq!((m.total, m.available), (65536 * 1024, 512 * 1024));
-    raw["mem_available_kb"] = json!(0);
-    let m = Inventory::read(&raw, Some(&system))
-        .unwrap()
-        .memory
-        .unwrap();
-    assert_eq!((m.total, m.available), (32768 * 1024, 0));
+    assert_eq!((m.total, m.available), (65536 * 1024, 0));
 }
 
 #[test]
@@ -217,13 +191,10 @@ fn memory_advice_is_independent_of_disk_space() {
 #[test]
 fn malformed_metrics_do_not_hide_other_plugin_information() {
     let mut raw = list();
-    raw["mem_total_kb"] = json!(32768);
-    raw["mem_available_kb"] = json!(512);
-    raw["plugins"][0]["rss_kb"] = json!(32769);
     raw["plugins"][1]["manifest"] = json!(42);
     raw["plugins"][1]["running"] = json!("false");
-    let hub = Inventory::read(&raw, None).unwrap();
-    assert_eq!(hub.installed[0].rss_bytes, None);
+    let system = json!({"ok":true, "mem_total_kb":32768, "mem_available_kb":512});
+    let hub = Inventory::read(&raw, Some(&system)).unwrap();
     assert_eq!(hub.installed[0].running, Some(true));
     assert_eq!(hub.installed[1].kind, Kind::Unknown);
     assert_eq!(hub.installed[1].running, None);
@@ -263,15 +234,6 @@ fn a_capacity_with_all_of_it_free_is_known() {
         hub.memory.map(|m| (m.total, m.available)),
         Some((65536, 65536))
     );
-}
-
-#[test]
-fn an_rss_equal_to_the_total_memory_is_kept() {
-    let mut raw = list();
-    raw["plugins"][0]["rss_kb"] = json!(64);
-    let system = json!({"ok":true,"mem_total_kb":64,"mem_available_kb":4});
-    let hub = Inventory::read(&raw, Some(&system)).unwrap();
-    assert_eq!(hub.installed[0].rss_bytes, Some(64 * 1024));
 }
 
 #[test]
