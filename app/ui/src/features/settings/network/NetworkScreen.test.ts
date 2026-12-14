@@ -222,6 +222,55 @@ describe('NetworkScreen', () => {
     expect(screen.queryByRole('switch', { name: 'USB Wi-Fi adapter' })).toBeNull();
   });
 
+  it('keeps the typed address when the state cannot be read back after a save', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('radio', { name: /Fixed address/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.50');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Gateway' }), '192.0.2.1');
+    // The Hub stores the settings, then does not answer the read that follows.
+    const answer = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (path === '/api/network-status') throw new HubError('network', 'down');
+      return answer(path, ...(rest as []));
+    });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith('/api/ethernet-save', expect.anything()),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('192.0.2.50'),
+    );
+  });
+
+  it('drops the networks of a scan the sheet was closed on', async () => {
+    const { http } = fakeHub();
+    const answer = http.get.getMockImplementation()!;
+    let late: (value: unknown) => void = () => {};
+    let scans = 0;
+    http.get.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (path !== '/api/wifi-scan') return answer(path, ...(rest as []));
+      scans += 1;
+      // The first scan answers last, with a network the second one no longer hears.
+      if (scans === 1) return new Promise((resolve) => (late = resolve));
+      return { ok: true, networks: [{ ...wifiScanFixture.networks[0], bssid: '' }] };
+    });
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('button', { name: 'Find networks' }));
+    let sheet = await screen.findByRole('dialog', { name: 'Networks nearby' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Find networks' }));
+    sheet = await screen.findByRole('dialog', { name: 'Networks nearby' });
+    await within(sheet).findByRole('button', {
+      name: new RegExp(wifiScanFixture.networks[0].ssid),
+    });
+
+    late({ ok: true, networks: [{ ...wifiScanFixture.networks[1], ssid: 'Gone' }] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(sheet).queryByRole('button', { name: /Gone/ })).toBeNull();
+  });
+
   it('offers Retry when the state cannot be read', async () => {
     const { http } = fakeHub();
     http.get.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));

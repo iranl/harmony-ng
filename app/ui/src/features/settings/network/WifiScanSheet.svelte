@@ -33,6 +33,8 @@
   let networks = $state.raw<WifiNetwork[] | null>(null);
   let error = $state('');
   let scanning = $state(false);
+  // A scan takes up to 30 s: the answer of one started before the last opening is dropped.
+  let scans = 0;
 
   const icons: Record<SignalLevel, readonly string[]> = {
     strong: phosphorPaths(high),
@@ -42,14 +44,16 @@
   };
 
   async function scan(): Promise<void> {
+    const run = ++scans;
     scanning = true;
     error = '';
     try {
-      networks = (await scanWifi(http)).networks;
+      const found = (await scanWifi(http)).networks;
+      if (run === scans) networks = found;
     } catch (failure) {
-      error = errorMessage(failure);
+      if (run === scans) error = errorMessage(failure);
     } finally {
-      scanning = false;
+      if (run === scans) scanning = false;
     }
   }
 
@@ -68,7 +72,7 @@
     <p class="note">{t('network.scan_empty')}</p>
   {:else if networks}
     <ListGroup label={t('network.scan_title')}>
-      {#each networks as network (network.bssid)}
+      {#each networks as network, index (network.bssid || `#${index}`)}
         {@const level = signalLevel(network.signal)}
         <ListRow
           title={network.ssid}

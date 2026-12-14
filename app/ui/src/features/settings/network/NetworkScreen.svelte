@@ -56,7 +56,8 @@
   async function saved(next?: MoveNotice): Promise<void> {
     if (next) notice = next;
     await load();
-    saves += 1;
+    // Unread (the Hub restarting, or at another address): the forms keep what was sent.
+    if (!loadError) saves += 1;
   }
 
   onMount(() => void load());
