@@ -85,6 +85,13 @@ store. Feature-specific logic stays in `src/features/`.
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
+- `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
+  the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
+  installs with the browser download fallback, pairing, and the rules the screens show
+  (`marketplaceOffer()`, `pluginState()`).
+- `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
+  Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
+  before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
 - `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
   push and pull, a remote's stored settings and the RF firmware update. The status itself also
   comes pushed as `rf_status` in `hub.svelte.ts`.

@@ -1132,12 +1132,6 @@ export interface MqttStatusResponse extends MqttStatus {
 /** `POST /api/mqtt-save`: a field left out keeps its stored value, an empty password too. */
 export type MqttSaveRequest = Partial<Omit<MqttConfig, 'has_password'>> & { password?: string };
 
-/** `GET /api/plugins` (docs/PLUGINS.md, admin only); only the list's length is read here. */
-export interface PluginList {
-  ok: boolean;
-  plugins: unknown[];
-}
-
 /** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
 export interface KernelPackagesStatus {
   ok: boolean;
@@ -1171,6 +1165,108 @@ export interface AuthToken {
   expires_in: number;
   username: string;
   role: UserRole;
+}
+
+/** A plugin's pairing block (docs/PLUGINS.md, manifest `pairing`; "Pairing Protocol"). */
+export interface PluginPairing {
+  supported?: boolean;
+  /** `pin_display` when left out. */
+  type?: 'pin_display' | 'confirm' | 'listen';
+  /** True when left out, except for `listen`. */
+  requires_host?: boolean;
+  timeout_s?: number;
+  title?: string;
+  button_label?: string;
+  instructions?: string;
+  host_label?: string;
+  prompt?: string;
+  pin_length?: number;
+}
+
+/** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */
+export interface PluginDeviceDefinition {
+  device_type: string;
+  display_name?: string;
+  config_fields?: { key: string; label?: string; type?: string }[];
+}
+
+/** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
+export interface InstalledPlugin {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  /** Starts with the Hub. */
+  enabled: boolean;
+  running: boolean;
+  /** Stopped on request: the watchdog leaves it stopped (docs/PLUGINS.md, Process Supervisor). */
+  stopped: boolean;
+  restarts: number;
+  /** False: built for another Harmony-NG or platform, so the Hub does not start it. */
+  compatible: boolean;
+  incompatible_reason?: string;
+  pid?: number;
+  device_definition?: PluginDeviceDefinition;
+  manifest?: { pairing?: PluginPairing; homepage?: string };
+  size_formatted?: string;
+}
+
+/** The space on the Hub's plugin storage (`/data`), as `GET /api/plugins` gives it. */
+export interface PluginStorage {
+  total_bytes: number;
+  free_bytes: number;
+  used_bytes: number;
+  total_formatted: string;
+  free_formatted: string;
+  used_formatted: string;
+}
+
+/** `GET /api/plugins` (docs/PLUGINS.md, admin only). */
+export interface PluginList {
+  ok: boolean;
+  plugins: InstalledPlugin[];
+  storage?: PluginStorage;
+}
+
+/** An entry of `GET /api/plugins/marketplace`: a repository's `repository.json` entry, checked. */
+export interface MarketplacePlugin {
+  id: string;
+  name?: string;
+  author?: string;
+  description?: string;
+  /** Its source or documentation. */
+  homepage?: string;
+  device_definition?: PluginDeviceDefinition;
+  /** The repository that lists it. */
+  repository?: string;
+  /** False for a community repository without a signature (docs/PLUGINS.md, Security). */
+  verified?: boolean;
+  version?: string;
+  download_url?: string;
+  sha256?: string;
+  min_harmony_version?: string;
+  compatible?: boolean;
+  incompatible_reason?: string;
+}
+
+/** `POST /api/plugins/pair`: the plugin's status file (docs/PLUGINS.md, Pairing Protocol). */
+export interface PluginPairStatus {
+  ok: boolean;
+  /** `pin_required`, `listening`, `confirm_on_device`, `waiting`, `done` or `error`. */
+  stage?: string;
+  message?: string;
+  /** What a `listen` or `confirm` pairing learned, for the device's config fields. */
+  config?: Record<string, string | number | boolean>;
+  timeout_s?: number;
+}
+
+/** `POST /import` (docs/API.md 9.2). */
+export interface ImportResponse {
+  ok: boolean;
+  message?: string;
+  warning?: string;
+  /** The import turned sign-in on: the accounts and tokens to check (docs/API.md 11.1). */
+  auth_enabled?: boolean;
 }
 
 /** An account of `GET /api/users` (docs/API.md 11.6). */
