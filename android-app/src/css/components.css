@@ -147,6 +147,42 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+.idle-activities h3 {
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.idle-activity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 10px;
+}
+
+.idle-activity-grid .btn-start-act-idle {
+  min-height: 64px;
+  min-width: 0;
+  padding: 12px;
+  justify-content: flex-start;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.btn-start-act-idle [aria-hidden] {
+  display: flex;
+  flex: none;
+  color: var(--accent);
+}
+
+.btn-start-act-idle:hover {
+  background: var(--bg-btn-hover);
+  border-color: var(--border-focus);
+}
+
+.btn-start-act-idle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 /* Remote Canvas & Tactile Buttons */
 .remote-canvas {
   background: var(--bg-card);
