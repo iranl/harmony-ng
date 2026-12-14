@@ -71,7 +71,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
   for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
-  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+  Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
+  has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).
 - `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
   the transition under way (target, steps, failed steps, the queued "Next" request), followed from
   the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell

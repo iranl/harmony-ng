@@ -4,6 +4,7 @@
   import Button from '../Button.svelte';
   import NavRail from '../NavRail.svelte';
   import TopBar, { type TopBarAction } from '../TopBar.svelte';
+  import WizardSteps from '../WizardSteps.svelte';
 
   const items: readonly NavigationItem[] = [
     { id: 'remote', label: 'Remote', href: '#/dev/gallery', icon: tabIcons.remote },
@@ -16,9 +17,27 @@
     { id: 'power', label: 'Power', icon: powerIcon, onclick: () => {} },
     { id: 'edit', label: 'Edit', icon: editIcon, onclick: () => {}, disabled: true },
   ];
+
+  const wizardSteps = ['Name', 'Devices', 'Inputs', 'Steps', 'Review'].map((label) => ({
+    id: label.toLowerCase(),
+    label,
+  }));
+  let wizardStep = $state(1);
 </script>
 
 <div class="gallery-stack">
+  <section class="gallery-block">
+    <h3 class="gallery-block__title">Wizard steps, the later ones not reached yet</h3>
+    <WizardSteps
+      label="Steps"
+      counter={`Step ${wizardStep + 1} of ${wizardSteps.length}`}
+      steps={wizardSteps}
+      current={wizardStep}
+      reachable={1}
+      onselect={(index) => (wizardStep = index)}
+    />
+  </section>
+
   <section class="gallery-block">
     <h3 class="gallery-block__title">Bottom bar, Remote selected</h3>
     <BottomBar {items} selectedId="remote" ariaLabel="Primary" />
