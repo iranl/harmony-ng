@@ -20,12 +20,8 @@
 
 static char s_fav_activity[sizeof(g_active_activity_id)];
 
-static bool activity_running(void) {
-    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
-}
-
 bool favorites_open(void) {
-    if (!activity_running() || !activity_favorites_enabled()) return false;
+    if (!remote_activity_running() || !activity_favorites_enabled()) return false;
     snprintf(s_fav_activity, sizeof(s_fav_activity), "%s", g_active_activity_id);
     g_current_view = VIEW_FAVORITES;
     int n = get_active_btn_count(RF_CTYPE_FAVORITE);
@@ -73,7 +69,7 @@ int favorites_item_at(int x, int y, int scroll) {
 
 void favorites_press(int n) {
     int count = get_active_btn_count(RF_CTYPE_FAVORITE);
-    if (n < 0 || n >= count || !activity_running()) return;
+    if (n < 0 || n >= count || !remote_activity_running()) return;
     g_fav_sel = n;
     execute_confirmable_btn(RF_CTYPE_FAVORITE, n);
 }

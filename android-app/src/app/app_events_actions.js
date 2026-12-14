@@ -496,6 +496,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       b.addEventListener('click', () => this.saveWifiConfig(b.getAttribute('data-apply')));
     });
     document.getElementById('btnWifiScan')?.addEventListener('click', () => this.scanWifiNetworks());
+    document.getElementById('btnWifiCountryApply')?.addEventListener('click', () => this.applyWifiCountry());
     document.getElementById('btnWifiTest')?.addEventListener('click', () => this.testWifiConfig());
     document.addEventListener('click', (e) => {
       const dd = document.getElementById('wifiScanDropdown');

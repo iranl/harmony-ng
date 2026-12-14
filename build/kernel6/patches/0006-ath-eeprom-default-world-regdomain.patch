@@ -1,0 +1,15 @@
+--- a/drivers/net/wireless/ath/regd.c
++++ b/drivers/net/wireless/ath/regd.c
+@@ -704,7 +704,11 @@
+ 	    regdmn == CTRY_DEFAULT) {
+ 		printk(KERN_DEBUG "ath: EEPROM indicates default "
+ 		       "country code should be used\n");
+-		reg->country_code = CTRY_UNITED_STATES;
++		/* Harmony Hub: EEPROM regdomain 0x0 is unprogrammed, not US-locked.
++		 * Use world regdomain 0x68 (channels 1-13; 12-13 passive until a
++		 * Country IE or user country= hint) so non-US channels work. */
++		reg->current_rd = 0x68;
++		regdmn = 0x68;
+ 	}
+ 
+ 	if (reg->country_code == CTRY_DEFAULT) {

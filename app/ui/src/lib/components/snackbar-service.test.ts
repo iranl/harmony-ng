@@ -151,6 +151,25 @@ describe('SnackbarService', () => {
   });
 });
 
+describe('SnackbarService.keepAbove', () => {
+  it('leaves room for the tallest bar under it, until each bar goes', () => {
+    const service = new SnackbarService();
+    expect(service.clearance).toBe(0);
+
+    let height = 56;
+    const releaseFirst = service.keepAbove(() => height);
+    const releaseSecond = service.keepAbove(() => 72);
+    expect(service.clearance).toBe(72);
+
+    height = 96;
+    expect(service.clearance).toBe(96);
+    releaseFirst();
+    expect(service.clearance).toBe(72);
+    releaseSecond();
+    expect(service.clearance).toBe(0);
+  });
+});
+
 describe('appSnackbar', () => {
   it('returns the same queue on every call', () => {
     expect(appSnackbar()).toBeInstanceOf(SnackbarService);

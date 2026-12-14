@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import SegmentedTabs, { type SegmentItem } from '../../../lib/components/SegmentedTabs.svelte';
+  import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
@@ -13,12 +14,19 @@
     copyOf,
     deviceById,
     formFor,
+    NOTHING,
+    sameAction,
+    sameForm,
+    STOP_ACTIVITY,
     stageTarget,
+    storedAction,
     startableActivities,
+    summarizeBinding,
     withStage,
     type MappingScope,
     type StageKey,
   } from './button-map';
+  import { hasOwnPress, type NoneAction } from './binding-source';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
@@ -30,12 +38,21 @@
     title: string;
     binding: RemoteKeyBinding;
     screenItem: boolean;
+    /** What None on the press does when that is not "nothing" (Off ends the activity). */
+    pressDefault?: string | null;
     scope: MappingScope;
-    bluetooth: boolean;
     screenless: boolean;
     devices: Device[];
     activities: Activity[];
     layerNames: string[];
+    /** A device page's keys send that device's commands only. */
+    fixedDevice: string | null;
+    /** What the key takes from the fallback entry without a binding of its own. */
+    inherited: RemoteKeyBinding | null;
+    /** What None on the press stores ({@link noneAction}). */
+    none: NoneAction;
+    /** The button that removes the key's own binding, named for the scope; null for none. */
+    clearLabel: string | null;
     onapply: (binding: RemoteKeyBinding) => void;
     onclose: () => void;
   }
@@ -44,12 +61,16 @@
     title,
     binding,
     screenItem,
+    pressDefault = null,
     scope,
-    bluetooth,
     screenless,
     devices,
     activities,
     layerNames,
+    fixedDevice,
+    inherited,
+    none,
+    clearLabel,
     onapply,
     onclose,
   }: Props = $props();
@@ -61,9 +82,7 @@
   }));
   let stage = $state<StageKey>(start.stage as StageKey);
   let draft = $state<RemoteKeyBinding>(start.draft);
-  let form = $state(
-    untrack(() => formFor(start.draft, start.stage as StageKey, devices, activities)),
-  );
+  let form = $state(untrack(() => formAt(start.draft, start.stage as StageKey)));
 
   const startable = $derived(startableActivities(activities));
   const stages = $derived<SegmentItem[]>([
@@ -72,42 +91,100 @@
     { id: 'doublePress', label: t('remotes.stage_double') },
   ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId) ?? devices[0]));
+  const deviceOptions = $derived<SelectOption[]>(
+    devices.map((device) => ({ value: String(device.id), label: device.name })),
+  );
+  const overrides = $derived(stage === 'short' && none !== null);
+  /** Whether a stage's form was changed: an untouched key is not saved. */
+  let changed = false;
+  const noneLabel = $derived.by(() => {
+    if (stage === 'short' && pressDefault) return pressDefault;
+    if (!overrides || !hasOwnPress(inherited)) return t('remotes.action_none');
+    const binding = summarizeBinding(inherited, { activities, devices });
+    return t('remote_map.action_nothing_override', { binding });
+  });
+  const actionOptions = $derived<SelectOption[]>([
+    { value: 'none', label: noneLabel },
+    { value: 'command', label: t('remotes.action_command') },
+    ...(scope === 'device'
+      ? []
+      : [
+          { value: 'activity_start', label: t('remotes.action_activity_start') },
+          { value: 'activity_stop', label: t('remotes.action_activity_stop') },
+          ...(screenItem
+            ? []
+            : [
+                { value: 'help', label: t('remotes.action_help') },
+                { value: 'sleep_timer', label: t('remotes.action_sleep_timer') },
+                { value: 'layer_toggle', label: t('remotes.action_layer_toggle') },
+              ]),
+        ]),
+    ...(form.action === 'script'
+      ? [{ value: 'script', label: t('remote_map.action_script') }]
+      : []),
+  ]);
 
-  /** The draft with the stage on screen as the form says. */
+  function formAt(of: RemoteKeyBinding, at: StageKey) {
+    const fields = formFor(of, at, devices, activities);
+    return fixedDevice === null ? fields : { ...fields, deviceId: fixedDevice };
+  }
+
+  /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
   function stashed(): RemoteKeyBinding {
-    const built = buildAction(form, { bluetooth, devices, existing: stageTarget(draft, stage) });
+    const existing = stageTarget(draft, stage);
+    const opened = formAt(draft, stage);
+    if (!sameForm(form, opened)) changed = true;
+    const built =
+      existing && sameAction(form, opened)
+        ? storedAction(existing)
+        : buildAction(form, {
+            devices,
+            existing,
+            ignoreDefault: overrides,
+            nothing: none === 'stop' ? STOP_ACTIVITY : NOTHING,
+          });
     return withStage(draft, stage, built, form, screenless);
+  }
+
+  /** Saves the key, unless nothing was changed or an edit was undone. */
+  function save(): void {
+    const next = stashed();
+    if (changed && JSON.stringify(next) !== JSON.stringify(binding)) onapply(next);
+    else onclose();
   }
 
   function selectStage(id: string): void {
     draft = stashed();
     stage = id as StageKey;
-    form = formFor(draft, stage, devices, activities);
+    form = formAt(draft, stage);
   }
 
   const firstCommand = (deviceId: string) =>
     commandsOf(deviceById(devices, deviceId))[0]?.name ?? '';
+  const commandOptions = (deviceId: string): SelectOption[] =>
+    commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
+  /** A device's commands, each picked by its place: one name can be on two transports. */
+  const commandChoices = $derived<SelectOption[]>(
+    commands.map((c, index) => ({
+      value: String(index),
+      label: c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name,
+    })),
+  );
 </script>
 
 {#snippet commandOf(label: string, which: 'On' | 'Off')}
-  <label class="field">
-    <span>{label}</span>
-    <select
-      bind:value={form[`layer${which}Device`]}
-      onchange={() => (form[`layer${which}Command`] = firstCommand(form[`layer${which}Device`]))}
-    >
-      <option value="">{t('remotes.action_none')}</option>
-      {#each devices as device (device.id)}
-        <option value={String(device.id)}>{device.name}</option>
-      {/each}
-    </select>
-  </label>
+  <SelectField
+    {label}
+    bind:value={form[`layer${which}Device`]}
+    options={[{ value: '', label: t('remotes.action_none') }, ...deviceOptions]}
+    onchange={(device) => (form[`layer${which}Command`] = firstCommand(device))}
+  />
   {#if form[`layer${which}Device`]}
-    <select aria-label={label} bind:value={form[`layer${which}Command`]}>
-      {#each commandsOf(deviceById(devices, form[`layer${which}Device`])) as c (c.id ?? c.name)}
-        <option value={c.name}>{c.name}</option>
-      {/each}
-    </select>
+    <SelectField
+      label={t('remotes.target_command')}
+      bind:value={form[`layer${which}Command`]}
+      options={commandOptions(form[`layer${which}Device`])}
+    />
   {/if}
 {/snippet}
 
@@ -120,57 +197,40 @@
       onselect={selectStage}
     />
 
-    <label class="field">
-      <span>{t('remotes.action_type')}</span>
-      <select bind:value={form.action}>
-        <option value="none">{t('remotes.action_none')}</option>
-        <option value="command">{t('remotes.action_command')}</option>
-        {#if scope !== 'device'}
-          <option value="activity_start">{t('remotes.action_activity_start')}</option>
-          <option value="activity_stop">{t('remotes.action_activity_stop')}</option>
-          {#if !bluetooth && !screenItem}
-            <option value="help">{t('remotes.action_help')}</option>
-            <option value="sleep_timer">{t('remotes.action_sleep_timer')}</option>
-            <option value="layer_toggle">{t('remotes.action_layer_toggle')}</option>
-          {/if}
-        {/if}
-        {#if form.action === 'script'}
-          <option value="script">Script</option>
-        {/if}
-      </select>
-    </label>
+    <SelectField
+      label={t('remotes.action_type')}
+      bind:value={form.action}
+      options={actionOptions}
+    />
 
+    {#if form.action === 'command' && fixedDevice === null}
+      <SelectField
+        label={t('remotes.target_device')}
+        bind:value={form.deviceId}
+        options={deviceOptions}
+        onchange={(device) => (form.commandIndex = firstCommand(device) ? '0' : '')}
+      />
+    {/if}
     {#if form.action === 'command'}
-      <label class="field">
-        <span>{t('remotes.target_device')}</span>
-        <select
-          bind:value={form.deviceId}
-          onchange={() => (form.command = firstCommand(form.deviceId))}
-        >
-          {#each devices as device (device.id)}
-            <option value={String(device.id)}>{device.name}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field">
-        <span>{t('remotes.target_command')}</span>
-        <select bind:value={form.command}>
-          {#each commands as c (c.id ?? `${c.transport ?? ''}:${c.name}`)}
-            <option value={c.name}>
-              {c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name}
-            </option>
-          {/each}
-        </select>
-      </label>
+      <SelectField
+        label={t('remotes.target_command')}
+        bind:value={form.commandIndex}
+        options={commandChoices}
+      />
     {:else if form.action === 'activity_start'}
-      <label class="field">
-        <span>{t('remotes.target_activity')}</span>
-        <select bind:value={form.activityId}>
-          {#each startable as activity (activity.id)}
-            <option value={String(activity.id)}>{activity.name}</option>
-          {/each}
-        </select>
-      </label>
+      <SelectField
+        label={t('remotes.target_activity')}
+        bind:value={form.activityId}
+        options={startable.map((activity) => ({
+          value: String(activity.id),
+          label: activity.name,
+        }))}
+      />
+    {:else if form.action === 'script'}
+      <!-- Kept as stored: hub_rf runs no script (rf_keymap.c), so the editor offers none. -->
+      <p class="note">
+        {t('remote_map.script_not_run', { script: stageTarget(draft, stage)?.script ?? '' })}
+      </p>
     {:else if form.action === 'sleep_timer'}
       <TextField
         type="number"
@@ -180,15 +240,14 @@
         bind:value={form.sleepMinutes}
       />
     {:else if form.action === 'layer_toggle'}
-      <label class="field">
-        <span>{t('remotes.target_layer')}</span>
-        <select bind:value={form.layer}>
-          <option value="">{t('remotes.default_layer_opt')}</option>
-          {#each layerNames as name (name)}
-            <option value={name}>{name}</option>
-          {/each}
-        </select>
-      </label>
+      <SelectField
+        label={t('remotes.target_layer')}
+        bind:value={form.layer}
+        options={[
+          { value: '', label: t('remotes.default_layer_opt') },
+          ...layerNames.map((name) => ({ value: name, label: name })),
+        ]}
+      />
       {@render commandOf(t('remotes.layer_on_cmd'), 'On')}
       {@render commandOf(t('remotes.layer_off_cmd'), 'Off')}
     {/if}
@@ -219,8 +278,13 @@
     {/if}
 
     <div class="footer">
+      {#if clearLabel}
+        <span class="clear">
+          <Button variant="text" onclick={() => onapply({})}>{clearLabel}</Button>
+        </span>
+      {/if}
       <Button variant="outlined" onclick={onclose}>{t('actions.cancel')}</Button>
-      <Button onclick={() => onapply(stashed())}>{t('actions.save')}</Button>
+      <Button onclick={save}>{t('actions.save')}</Button>
     </div>
   </div>
 </Sheet>
@@ -240,25 +304,18 @@
 
   .footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    color: var(--text-variant);
-    font-size: var(--size-label);
+  .clear {
+    margin-inline-end: auto;
   }
 
-  select {
-    min-height: 40px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--divider);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
+  .note {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
   }
 </style>
