@@ -169,6 +169,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `needs` | `array` | *(Optional)* Parts of the Hub that are off until a plugin needs them. `"ipv6"`: IPv6 is not loaded on a Hub until a plugin that needs it starts. The start then writes `/data/harmony/ipv6`, so IPv6 loads at every boot, and loads it at once (addresses come with the next router advertisement). Its addresses are random and new at each boot (and when a USB network adapter is plugged in again), not built from the MAC: do not count on a fixed address. When no enabled plugin needs it any more (the last one is disabled, uninstalled, or updated to a version without the need), the marker goes and IPv6 is off from the next boot. A Hub Pro 2400 gets IPv6 only from the next boot after the first start (its Ethernet bridge loads the module disabled). Harmony-NG itself stays on IPv4, but once IPv6 is on any installed plugin that listens on `[::]` is reachable over it too, also one that does not need it (see [Security](#security)). A Hub that cannot load IPv6 (stock or older firmware, or programs newer than its kernel) refuses the plugin at install, as it does any other value. A Hub from before this field ignores it and starts the plugin without IPv6, so set `min_harmony_version` to the first release with `needs`. |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
 | `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell only) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
+| `kind` | `string` | *(Optional)* What the plugin is for: `"device"`, a plugin that controls equipment through the commands of its `device_definition` (a manifest without the field is one), or `"remote"`, reserved for plugins that receive button presses from a remote, which the Hub does not install yet. The Hub does not read the field: clients use it to group and label plugins, and treat any other value as unknown. |
 
 The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`), or a `needs` entry the Hub does not provide.
 
@@ -514,6 +515,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
       "homepage": "https://github.com/username/my-plugin",
       "download_url": "https://github.com/username/my-plugin/releases/download/v1.0.0/my-plugin.tar.gz",
       "sha256": "<64 hex characters: SHA-256 of the archive at download_url>",
+      "unpacked_bytes": 58858,
       "device_definition": {
         "device_type": "my_device",
         "display_name": "My Device",
@@ -530,6 +532,15 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 ```
 
 Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
+
+**Unpacked size** *(optional)*: `unpacked_bytes` is the total size of the files in the archive at
+`download_url`, the figure the Hub adds up from `tar -tvzf` before an install. The Hub needs that
+much plus 256 KB free on the plugin partition, and that much plus 2 MiB free in `/tmp`, while it
+installs. A client that reads the repository can then tell before a download whether a plugin is
+likely to fit, from the `storage` object of `GET /api/plugins`. The Hub does not use the value for
+its own checks. Its marketplace rows carry it, and a `next` release that stands in brings its own
+value, or none when its block has none. It describes that exact archive: give each release block in
+`next` its own value, never one copied from another release.
 
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes

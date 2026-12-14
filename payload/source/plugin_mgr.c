@@ -1511,11 +1511,13 @@ static void apply_next_release(cJSON *e) {
                  !cJSON_IsString(cur) ||
                  harmony_version_compare(cJSON_GetObjectItemCaseSensitive(best, "version")->valuestring,
                                          cur->valuestring) > 0)) {
-        /* a key the block lacks is removed: no "platform" there means v4 */
-        const char *keys[] = {"version", "download_url", "sha256", "min_harmony_version", "platform"};
+        /* a key the block lacks is removed: no "platform" there means v4, and an "unpacked_bytes"
+         * of the top level does not describe the block's archive */
+        const char *keys[] = {"version", "download_url", "sha256", "min_harmony_version", "platform", "unpacked_bytes"};
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             const cJSON *src = cJSON_GetObjectItemCaseSensitive(best, keys[i]);
-            cJSON *copy = cJSON_IsString(src) ? cJSON_CreateString(src->valuestring) : NULL;
+            cJSON *copy = cJSON_IsString(src) ? cJSON_CreateString(src->valuestring)
+                        : cJSON_IsNumber(src) ? cJSON_CreateNumber(src->valuedouble) : NULL;
             cJSON_DeleteItemFromObjectCaseSensitive(e, keys[i]);
             if (copy) cJSON_AddItemToObject(e, keys[i], copy);
         }
