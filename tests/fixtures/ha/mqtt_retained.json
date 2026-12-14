@@ -2,7 +2,7 @@
   "harmony/hub/activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1797100282,
+    "ts": 1797241629,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -13,7 +13,7 @@
   "harmony/hub/bt": {
     "type": "bt_status",
     "seq": 3,
-    "ts": 1797100282,
+    "ts": 1797241629,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -82,17 +82,17 @@
   "harmony/hub/config": {
     "type": "config",
     "files": {
-      "devices": 1797100282,
-      "activities": 1797100282,
-      "settings": 1797100282,
-      "remote_map": 1797100282
+      "devices": 1797241629,
+      "activities": 1797241629,
+      "settings": 1797241629,
+      "remote_map": 1797241629
     },
-    "inventory_version": "408ddfee",
-    "ts": 1797100282
+    "inventory_version": "9fc340aa",
+    "ts": 1797241629
   },
   "harmony/hub/device_state": {
     "type": "device_state_list",
-    "ts": 1797100282,
+    "ts": 1797241629,
     "devices": [
       {
         "device": "1",
@@ -105,7 +105,7 @@
         "playing": null,
         "app": null,
         "level": null,
-        "since": 1797100283,
+        "since": 1797241629,
         "age": null
       }
     ]
@@ -140,22 +140,24 @@
       "sleep_timer",
       "device_state",
       "device_state_reports",
+      "plugin_reply",
+      "plugin_state",
       "bt_ack"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1796900113,
+    "boot_time": 1797198642,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 200169,
+    "uptime_sec": 42987,
     "ip": "192.0.2.10",
     "device_count": 2,
     "command_count": 8,
     "ha_discovery": true,
     "discovery_prefix": "homeassistant",
-    "ts": 1797100282
+    "ts": 1797241629
   },
   "harmony/hub/inventory/1": {
     "type": "inventory_device",
@@ -189,7 +191,7 @@
   },
   "harmony/hub/inventory/index": {
     "type": "inventory_index",
-    "inventory_version": "408ddfee",
+    "inventory_version": "9fc340aa",
     "devices": [
       {
         "id": "1",
@@ -224,7 +226,7 @@
   "harmony/hub/rf": {
     "type": "rf_status",
     "seq": 6,
-    "ts": 1797100284,
+    "ts": 1797241630,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
