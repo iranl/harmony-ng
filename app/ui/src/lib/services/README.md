@@ -43,6 +43,10 @@ store. Feature-specific logic stays in `src/features/`.
   only when one is typed, and never a source: the Hub uses the one it stores.
 - `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
+  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
+- `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
+  and the map of its keys, saved as a whole.
 - `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
   (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is

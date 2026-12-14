@@ -1,0 +1,276 @@
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+
+/**
+ * Settings, Bluetooth and the Bluetooth remote against a Hub with sign-in off (docs/API.md 6):
+ * its answers follow the Hub's contract with placeholder names and addresses, and its socket
+ * pushes `bt_status` events as hub_daemon does.
+ */
+type Json = Record<string, unknown>;
+
+const appleTv = {
+  addr: 'AA:BB:CC:DD:EE:01',
+  name: 'Living room TV',
+  connected: true,
+  paired: true,
+  cid: 2,
+  profile: 'keyboard',
+  pages: ['keyboard', 'media', 'mouse'],
+  paired_pages: ['keyboard', 'media', 'mouse'],
+};
+
+function btStatus(extra: Json = {}): Json {
+  return {
+    backend: 'btstack',
+    pid: 2968,
+    state: 'standby',
+    target: '00:00:00:00:00:00',
+    remote: { connected: false, addr: '00:00:00:00:00:00' },
+    host: { connected: true, addr: appleTv.addr, name: appleTv.name, pairing: false },
+    pin: { state: 'none', addr: '', name: '', reason: null },
+    hosts: [appleTv],
+    ok: true,
+    running: true,
+    connected: true,
+    pairing: false,
+    ...extra,
+  };
+}
+
+const inventory = {
+  devices: [
+    {
+      id: '3001',
+      name: 'Streaming box',
+      type: 'BT',
+      bdaddr: appleTv.addr,
+      commands: ['PowerToggle', 'DirectionUp', 'DirectionDown', 'Select', 'Back', 'Home'],
+    },
+    { id: '3002', name: 'Amplifier', type: 'AVReceiver', commands: ['VolumeUp', 'VolumeDown'] },
+  ],
+};
+
+const activities = {
+  activities: [
+    {
+      id: '4001',
+      name: 'Watch a film',
+      order: 1,
+      deviceIds: ['3001', '3002'],
+      startSequence: [],
+      stopSequence: [],
+    },
+  ],
+  currentId: '-1',
+};
+
+interface FakeHub {
+  posts: { path: string; body: unknown }[];
+  /** Pushes a `bt_status` event and makes it the answer of `GET /api/bt-status`. */
+  push(status: Json): void;
+  remote: Json;
+  map: Json;
+}
+
+async function fakeHub(page: Page): Promise<FakeHub> {
+  let seq = 1;
+  let socket: WebSocketRoute | null = null;
+  const hub: FakeHub & { status: Json } = {
+    posts: [],
+    status: btStatus(),
+    remote: { ...btStatus(), state: 'standby' },
+    map: { remote: { name: 'Homatics B25', bdaddr: '' }, activities: {} },
+    push(next) {
+      hub.status = next;
+      seq += 1;
+      socket!.send(JSON.stringify({ type: 'bt_status', seq, ts: seq, ...next }));
+    },
+  };
+  // The Bluetooth remote as hub_btstack moves it: a scan that finds one remote, then its pairing,
+  // which also writes its address into the map file (docs/API.md 6.6).
+  const found = { addr: '11:22:33:44:55:66', name: 'B25', rssi: -58, pairing: true };
+  const remoteAfter: Record<string, (body: Json) => void> = {
+    '/api/remote-scan': () => {
+      hub.remote = { ...hub.remote, state: 'scanning', scanning: true, devices: [] };
+    },
+    '/api/remote-scan-stop': () => {
+      hub.remote = { ...hub.remote, state: 'standby', scanning: false, devices: [found] };
+    },
+    '/api/remote-pair': ({ bdaddr }) => {
+      hub.remote = {
+        ...hub.remote,
+        state: 'ready',
+        bdaddr,
+        remote: { connected: true, addr: bdaddr },
+      };
+      hub.map = { ...hub.map, remote: { name: 'Homatics B25', bdaddr } };
+    },
+  };
+  const answers: Record<string, () => unknown> = {
+    '/health': () => ({ service: 'hub_daemon', status: 'ok' }),
+    '/api/auth/me': () => ({ ok: true, auth_enabled: false, authenticated: false }),
+    '/api/settings': () => ({ ok: true, hub_name: 'Test Hub', dry_run: false }),
+    '/api/services': () => ({
+      ok: true,
+      rf_enabled: true,
+      rf_running: true,
+      bt_enabled: true,
+      bt_running: true,
+    }),
+    '/api/inventory': () => inventory,
+    '/api/activities': () => activities,
+    '/api/bt-status': () => hub.status,
+    '/api/remote-status': () => hub.remote,
+    '/api/remote-mapping': () => hub.map,
+  };
+
+  await page.route(/\/(health|api\/.*)$/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as unknown;
+      hub.posts.push({ path, body });
+      if (path === '/api/remote-mapping-save') hub.map = body as Json;
+      remoteAfter[path]?.(body as Json);
+      return route.fulfill({ json: { ok: true } });
+    }
+    const answer = answers[path];
+    return answer ? route.fulfill({ json: answer() }) : route.fulfill({ status: 404, json: {} });
+  });
+  await page.routeWebSocket('**/ws', (ws) => {
+    socket = ws;
+    ws.send(
+      JSON.stringify({
+        type: 'snapshot',
+        hub: { hub_name: 'Test Hub', version: '4.0.0', auth_enabled: false },
+        activity_state: null,
+        bt_status: { type: 'bt_status', ...hub.status },
+        rf_status: null,
+        mqtt_status: null,
+        config: { files: {} },
+        seq,
+        ts: 1,
+      }),
+    );
+  });
+  return hub;
+}
+
+test('pairs a host with a PIN, links a device to it and forgets it', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings');
+  await page.getByRole('link', { name: /Bluetooth/ }).click();
+
+  const status = page.getByRole('list', { name: 'Status' });
+  await expect(status).toContainText('btstack · process 2968');
+  await expect(status).toContainText('Living room TV');
+
+  // Pairing mode for the streaming box, then the PIN the host asks for.
+  const form = page.getByRole('form', { name: 'Pairing' });
+  await form.getByLabel('Device to link the host to').selectOption('3001');
+  await form.getByRole('button', { name: 'Start pairing' }).click();
+  hub.push(btStatus({ pairing: true }));
+  await expect(page.getByText(/Pairing mode is on: open the Bluetooth settings/)).toBeVisible();
+
+  const pc = { ...appleTv, addr: 'AA:BB:CC:DD:EE:02', name: 'Office PC', connected: false };
+  hub.push(
+    btStatus({
+      pairing: true,
+      pin: { state: 'waiting', addr: pc.addr, name: pc.name, reason: null },
+    }),
+  );
+  const sheet = page.getByRole('dialog', { name: 'Pairing code' });
+  await expect(sheet).toContainText('Enter the code shown on Office PC');
+  await sheet.getByLabel('Code').fill('4821');
+  await sheet.getByRole('button', { name: 'Send code' }).click();
+  await expect(sheet).toBeHidden();
+  hub.push(btStatus({ hosts: [appleTv, { ...pc, connected: true }] }));
+
+  const log = page.getByRole('log', { name: 'Diagnostics' });
+  await expect(log).toContainText('Office PC asks for a code');
+  await expect(log).toContainText('Office PC paired');
+  await expect(log).not.toContainText('4821');
+
+  // The new host gets the amplifier's keys, then goes away.
+  const office = page.getByRole('list', { name: 'Office PC' });
+  await office.getByLabel('Linked device').selectOption('3002');
+  await expect.poll(() => hub.posts.length).toBe(3);
+  await office.getByRole('button', { name: 'More for Office PC' }).click();
+  await page.getByRole('menuitem', { name: 'Forget' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Forget' }).click();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+
+  expect(hub.posts).toEqual([
+    {
+      path: '/api/bt-pairing',
+      body: {
+        enable: true,
+        name: 'Harmony Keyboard',
+        deviceId: '3001',
+        profile: 'keyboard',
+        pages: ['keyboard', 'media', 'mouse'],
+      },
+    },
+    { path: '/api/bt-pairing-pin', body: { pin: '4821' } },
+    { path: '/api/bt-link-device', body: { deviceId: '3002', bdaddr: pc.addr } },
+    { path: '/api/bt-forget-host', body: { addr: pc.addr } },
+  ]);
+});
+
+test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings/bluetooth');
+  await page.getByRole('link', { name: /Bluetooth remote/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/remotes\/b25$/);
+
+  // The scan finds a remote, which is paired.
+  await page.getByRole('button', { name: 'Scan for remotes' }).click();
+  await page.getByRole('button', { name: 'Stop the scan' }).click();
+  await expect(page.getByText('1 remote found: choose it, then pair.')).toBeVisible();
+  await page.getByRole('radio', { name: 'B25 · 11:22:33:44:55:66 · -58 dBm' }).check();
+  await page.getByRole('button', { name: 'Pair' }).click();
+  await expect(page.getByRole('list', { name: 'Remote' })).toContainText('Connected');
+
+  // The film activity: auto-map the box, then the volume keys to the amplifier.
+  await page.getByLabel('Activity', { exact: true }).selectOption('4001');
+  await page.getByLabel('Device', { exact: true }).last().selectOption('3001');
+  await page.getByRole('button', { name: 'Auto-map' }).click();
+  const keys = page.getByRole('group', { name: 'Keys of the Homatics B25' });
+  await expect(
+    keys.getByRole('button', { name: 'Up: DirectionUp on Streaming box' }),
+  ).toBeVisible();
+
+  await keys.getByRole('button', { name: /^Volume up/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Key: Volume up' });
+  await sheet.getByLabel('Action').selectOption('device_cmd');
+  await sheet.getByLabel('Device').selectOption('3002');
+  await sheet.getByLabel('Command').selectOption('VolumeUp');
+  await sheet.getByRole('button', { name: 'Apply' }).click();
+
+  await page.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(page.getByText('Mappings saved on the Hub.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save mappings' })).toBeDisabled();
+
+  const box = (command: string) => ({ action: 'device_cmd', deviceId: '3001', command });
+  expect(hub.posts).toEqual([
+    { path: '/api/remote-scan', body: null },
+    { path: '/api/remote-scan-stop', body: null },
+    { path: '/api/remote-pair', body: { bdaddr: '11:22:33:44:55:66' } },
+    {
+      path: '/api/remote-mapping-save',
+      body: {
+        remote: { name: 'Homatics B25', bdaddr: '11:22:33:44:55:66' },
+        activities: {
+          '4001': {
+            power: box('PowerToggle'),
+            up: box('DirectionUp'),
+            down: box('DirectionDown'),
+            select: box('Select'),
+            back: box('Back'),
+            home: box('Home'),
+            vol_up: { action: 'device_cmd', deviceId: '3002', command: 'VolumeUp' },
+          },
+        },
+      },
+    },
+  ]);
+});
