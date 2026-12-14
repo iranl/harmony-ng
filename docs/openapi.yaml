@@ -1342,7 +1342,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -2059,8 +2059,8 @@ paths:
                 type: {type: string}
                 icon: {type: string}
                 order: {type: integer, description: "Display Order. Left out, an existing activity keeps its order and a new one is put after the highest (99 at most)"}
-                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 32 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
-                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 32 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
                 deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
             example:
               id: "123456"
@@ -2087,7 +2087,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -2158,7 +2158,7 @@ paths:
                 ok: true
                 executed: 2
         '400':
-          description: More than 64 steps (the most a saved sequence can hold)
+          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
           content:
             application/json:
               example:
@@ -3026,7 +3026,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':
@@ -4057,7 +4057,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':
@@ -4117,7 +4117,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':

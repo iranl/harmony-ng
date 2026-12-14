@@ -1794,9 +1794,12 @@ Saves activity configuration with start and stop sequence steps.
     after it are sent in the background). `delay` is 0 to 120000 ms (a larger value is lowered to
     120000). A step without a command and without a delay is dropped. A `Command` step that names a
     Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
-    bindings"): the save refuses such a step without a valid value (`400` "value required" or
-    "value out of range"), as does `POST /api/activity-test-sequence` (4.8) and a device's power
-    sequences (3.2).
+    bindings"): a step that gives a value the command does not take is refused (`400` "value out
+    of range: startSequence[2] (device 23, command Input)", naming the step), as by `POST
+    /api/activity-test-sequence` (4.8) and a device's power sequences (3.2). A step without a
+    value is saved and sends nothing at its turn. A value is stored only on a step whose command is
+    a Home Assistant slider or select, and only a number or a text of 1 to 31 bytes (anything else
+    is refused as out of range).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
     (`hold` optional).
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
@@ -1947,8 +1950,10 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `"abc"` or `true` answers `400` "value must be an integer") reaches the plugin as the
   datagram's `value`. A plugin command with `"range": [min, max]` refuses a value outside it with
   `400` and `"error": "value out of range"`, and needs one: without `value` it answers `400`
-  "value required". Senders that have no value (remote keys, activity steps) cannot use such a
-  command; the WebSocket and MQTT `send_command` take `"value"` for a single command. Other
+  "value required". Remote keys, the Bluetooth remote and activity steps pass no value to a
+  plugin, so they cannot use such a command: a binding's fixed `value` (12.4) is only for a Home
+  Assistant `slider` or `select`, and any other command ignores it and is sent as without one
+  (from `hub_rf`, `hub_btstack` and the key channel alike); the WebSocket and MQTT `send_command` take `"value"` for a single command. Other
   command types ignore the value and their `range`. `POST /api/command-save` and
   `/api/commands-batch` take `"range": [min, max]`, remove it with `null` or `[]`, and answer
   `400` for any other range. In `POST /api/device-save`, a command without a `range` key keeps
@@ -2503,7 +2508,7 @@ Returns physical key bindings for BLE remote: the stored `bt_remote_map.json`. W
 the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}`.
 
 #### `POST /api/remote-mapping-save`
-Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); without a valid one the save answers `400` "value required" or "value out of range".
+Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 ### 6.8 Bluetooth Mouse
@@ -3015,7 +3020,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
-Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. Without a valid one the save answers `400` "value required" or "value out of range".
+Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. A device page's bindings (`devices.<id>.<key>`, `devices.<id>.screen_buttons[]`) take the device from the section key when they name none, as `hub_rf` reads them. A value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.100.screen_buttons[2]`); a binding without a value is saved.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
 #### Key layers: other keys within one activity
@@ -4906,11 +4911,16 @@ on the main loop blocks at all:
   command name, chosen in the editor (one of the `options`, or a number from 0 to 1): `{"action":
   "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a key map,
   `{"deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a step. Every press sends that
-  value; a held key sends it once. The save of such a binding or step without a valid `value` is
-  refused (`400`), and one whose value left the `options` in a later catalog sends nothing and is
-  logged, like a command that is not exported. The text form of a sequence (4.6,
-  `Type|deviceId|command|delay|hold`) gets no `value` field: a text line that names a `slider` or
-  `select` command is refused (`400` "value required"), so such steps are saved as JSON steps. So
+  value; a held key sends it once (a `step` slider or select sends it with every tick). The save
+  of such a binding or step with a value the command does not take is refused (`400` "value out
+  of range", naming the binding). One saved without a value (the editors of the web UIs and the
+  app set none yet, and keep a value they read while the binding names the same command) is
+  saved, and at a press it sends nothing and is logged "value required" once; one whose value
+  left the `options` in a later catalog sends nothing and is logged, like a command that is not
+  exported. A value on a binding to any other command (not a Home Assistant slider or select) is
+  ignored on every path, and the key is sent as without one. The text form of a sequence (4.6,
+  `Type|deviceId|command|delay|hold`) gets no `value` field, so such steps are saved as JSON steps.
+  A macro step (3.10) has no `value`: a macro cannot send a slider or select command. So
   an input kept as a `select` with class `input` and `stateField` `input` can be an activity's
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
@@ -4975,24 +4985,31 @@ on the main loop blocks at all:
 - An activity's Home Assistant steps go out with origin `activity` whoever started it (decided,
   12.1): port 8088 (`runactivity`) and MQTT `<base>/activity/set` without a broker login start
   activities, as a remote key does. Help's answer is a device command and is refused there.
-- Fixed values: the value is checked when a key map (6.7, 7.6, the screen layout), an activity
-  (4.6, in JSON; a text line names no value), a test sequence (4.8) or a device's power sequences
-  (3.2, against the device's own commands) are saved, and again at every send. A power sequence
-  step is checked against the commands stored before the save: a command added in the same
-  device save is not checked then, only at the send. A catalog that removes an option a binding
-  uses is accepted; the binding then sends nothing and is logged. A save checks every binding in
-  its body: a key map and an activity are sent whole, so the next save of that slot's map or of
-  that activity answers `400` "value out of range" until the binding is changed; a device save
-  checks the power sequences only when its body carries them. A `hold` beat carries the value of
-  its press and is not checked again. hub_rf sends a binding's value with the key (the key
-  channel datagram's `value`, the fallback request's body), the Bluetooth remote with its
-  binding; the remote's slot goes with the device page, screen buttons and favourites. A stored
-  step keeps its value in 33 bytes (a number, or an option of at most 32 bytes).
+- Fixed values: a value is checked when a key map (6.7, 7.6, the screen layout, device pages
+  included), an activity (4.6), a test sequence (4.8) or a device's power sequences (3.2, against
+  the device's own commands) are saved, and again at every send. A missing value is not refused
+  at a save (decided: no save of today's editors may fail); the refusal of a wrong one names the
+  binding. A power sequence step is checked against the commands stored before the save: a
+  command added in the same device save is not checked then, only at the send. A catalog that
+  removes an option a binding uses is accepted; the binding then sends nothing and is logged. A
+  save checks every binding in its body: a key map and an activity are sent whole, so the next
+  save of that slot's map or of that activity answers `400` "value out of range" until the
+  binding is changed; a device save checks the power sequences only when its body carries them.
+  An activity or device save drops the value of a step whose command takes none. A `hold` beat
+  is not checked again; a `step` slider or select sends its press's value with every tick.
+  hub_rf sends a binding's value with the key (the key channel datagram's `value`, the fallback
+  request's body; an event longer than the key channel's 512 bytes goes as the fallback request),
+  the Bluetooth remote with its binding; the remote's slot goes with the device page, screen
+  buttons and favourites. `hub_daemon` ignores the value of a remote's post (origin `remote` or
+  `bt_remote`) for any command other than a Home Assistant slider or select, as the key channel
+  does (5.1). A stored step keeps its value in 33 bytes (a number with all its digits, or an
+  option of at most 31 bytes). The MQTT alias payload is a value only when it reads whole (no
+  trailing text).
 - A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
   `requestId`, origin, code and the integration's error. Ignored results are logged at most once
   a second, with the number ignored since.
-- `ha_bridge` is not announced in the capabilities yet (12.3 "Remotes" and the bindings' fixed
-  values are missing; discussion #461).
+- `ha_bridge` is not announced in the capabilities yet (12.3 "Remotes" is missing; discussion
+  #461).
 
 ### 12.5 State: `device_state`
 
