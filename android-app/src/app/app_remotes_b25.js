@@ -52,6 +52,7 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { HarmonyAppHarmonySearch } from './app_harmony_search.js';
+import { keptValue } from './binding_value.js';
 
 export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   async loadRemotesView() {
@@ -216,6 +217,10 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       const cmdId = selOpt?.dataset?.cmdId || '';
       const tr = selOpt?.dataset?.tr || '';
       const plug = selOpt?.dataset?.plug || '';
+      // The key's stored binding of this stage: the same device and command keep its fixed value
+      // (docs/API.md 12.4), also after the command was changed and changed back in the dialog.
+      const actId = document.getElementById('b25ActivitySelect')?.value || '-1';
+      const stored = this._b25StageTarget(this.b25MapData?.activities?.[actId]?.[this.b25SelectedBtn], stage);
       obj = {
         action: 'device_cmd',
         type: 'device_cmd',
@@ -224,7 +229,8 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
         command: cmd,
         ...(cmdId ? { commandId: cmdId } : {}),
         ...(tr ? { transport: tr } : {}),
-        ...(plug ? { plugin: plug } : {})
+        ...(plug ? { plugin: plug } : {}),
+        ...keptValue(stored, devId, cmd)
       };
     } else if (type === 'activity_start') {
       const actTarget = document.getElementById('b25TargetActivity')?.value;
@@ -435,7 +441,10 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       for (const a of list) {
         const cmd = dev.commands.find(c => norm(c.name) === norm(a));
         if (cmd) {
-          this.b25MapData.activities[actId][btn] = { type: 'device_cmd', deviceId: devId, command: cmd.name };
+          // a key already bound to that command keeps its fixed value (docs/API.md 12.4)
+          const prev = this.b25MapData.activities[actId][btn];
+          this.b25MapData.activities[actId][btn] = { type: 'device_cmd', deviceId: devId, command: cmd.name,
+            ...keptValue(prev, devId, cmd.name) };
           mapped++;
           break;
         }

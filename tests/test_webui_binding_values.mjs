@@ -13,6 +13,7 @@ console.warn = () => {};
 const { keptValue } = await import('../android-app/src/app/binding_value.js');
 const { HarmonyAppActivitiesEditor } = await import('../android-app/src/app/app_activities_editor.js');
 const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
+const { HarmonyAppRemotesB25 } = await import('../android-app/src/app/app_remotes_b25.js');
 const { HarmonyClient } = await import('../android-app/src/api.js');
 const { RemoteEngineViews } = await import('../android-app/src/remote/engine_views.js');
 console.warn = quietWarn;
@@ -130,6 +131,70 @@ await t.check('auto-map keeps the value of a key it binds to the same command ag
   const map = app.remoteMapData.activities[7];
   assert.equal(map.VolumeUp.value, 0.2);
   assert.equal('value' in map.Mute, false, 'another device\'s value was kept');
+});
+
+await t.check('Bluetooth remote key dialog: the same command applied again keeps its value', () => {
+  const app = Object.create(HarmonyAppRemotesB25.prototype);
+  const stored = { action: 'device_cmd', type: 'device_cmd', deviceId: '4', command: 'Input', value: 'HDMI 2',
+    longPress: { action: 'device_cmd', deviceId: '4', command: 'Dim', value: 0.3 } };
+  app.b25MapData = { activities: { '-1': { home: structuredClone(stored) } } };
+  app.updateB25ButtonStates = () => {};
+  app.b25SelectedBtn = 'home';
+  const nodes = [byId('b25ActivitySelect', select('', '-1')), byId('b25ActionType', select('', 'device_cmd')),
+    byId('b25TargetDevice', select('', '4')), byId('b25TargetCommand', select('', 'Input'))];
+  const cmd = nodes[3];
+  const pick = (name) => { cmd.value = name; cmd.selectedOptions[0].value = name; };
+  try {
+    // applied again as it is: the press and the long press keep their values
+    app._b25Stage = 'short';
+    app._b25Draft = structuredClone(stored);
+    app.applyB25Mapping();
+    assert.equal(app.b25MapData.activities['-1'].home.value, 'HDMI 2');
+    assert.equal(app.b25MapData.activities['-1'].home.longPress.value, 0.3);
+    // another command chosen, another stage shown, then the same command again: the stored value
+    app._b25Draft = structuredClone(stored);
+    pick('Volume');
+    app._renderB25StageForm = () => {};
+    app.switchB25Stage('longPress');
+    assert.equal('value' in app._b25Draft, false, 'another command kept the old command\'s value');
+    app._b25Stage = 'short';
+    pick('Input');
+    app.applyB25Mapping();
+    assert.equal(app.b25MapData.activities['-1'].home.value, 'HDMI 2');
+    // the long press stage: its own stored binding's value
+    app._b25Draft = structuredClone(stored);
+    app._b25Stage = 'longPress';
+    pick('Dim');
+    app.applyB25Mapping();
+    assert.equal(app.b25MapData.activities['-1'].home.longPress.value, 0.3);
+    // another command: no value
+    app._b25Draft = structuredClone(stored);
+    app._b25Stage = 'short';
+    pick('Volume');
+    app.applyB25Mapping();
+    assert.equal('value' in app.b25MapData.activities['-1'].home, false);
+  } finally {
+    nodes.forEach(n => n.remove());
+  }
+});
+
+await t.check('Bluetooth remote auto-map keeps the value of a key it binds to the same command again', () => {
+  const app = Object.create(HarmonyAppRemotesB25.prototype);
+  app.inventory = { devices: [{ id: '4', name: 'TV', commands: [{ name: 'VolumeUp' }, { name: 'Mute' }] }] };
+  app.b25MapData = { activities: { 7: {
+    vol_up: { type: 'device_cmd', deviceId: '4', command: 'VolumeUp', value: 0.2 },
+    mute: { type: 'device_cmd', deviceId: '9', command: 'Mute', value: 'x' } } } };
+  app.updateB25ButtonStates = () => {};
+  globalThis.alert = () => {};
+  const nodes = [byId('b25PresetBtDevice', select('', '4')), byId('b25ActivitySelect', select('', '7'))];
+  try {
+    app.autoMapB25Preset();
+    const map = app.b25MapData.activities[7];
+    assert.equal(map.vol_up.value, 0.2);
+    assert.equal('value' in map.mute, false, 'another device\'s value was kept');
+  } finally {
+    nodes.forEach(n => n.remove());
+  }
 });
 
 await t.check('web remote: a screen button sends its value with the command', async () => {
