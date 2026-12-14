@@ -1,3 +1,4 @@
+import { hubRam } from '../../../../web-shared/hub_ram.mjs';
 // System Administration View (Dashboard, Disk, Logs, Services, Reboot, Updates)
 import { h } from '../../utils/dom.js';
 import { api } from '../../api/index.js';
@@ -274,6 +275,7 @@ export function createView() {
         h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
           h('div', { className: 'card-sub', text: t('firmware_version', 'Firmware Version') }),
           h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' }, text: info?.version || status?.version || t('version_custom', 'Custom') }),
+          h('div', { className: 'card-sub', text: hubRam(status, info) }),
         ]),
         h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
           h('div', { className: 'card-sub', text: t('installed_build', 'Installed Build') }),

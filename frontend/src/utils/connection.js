@@ -155,6 +155,8 @@ class ConnectionMonitor {
       store.set('btStatus', data);
     } else if (data.type === 'mqtt_status') {
       store.set('mqttStatus', data);
+    } else if (data.type === 'pair_session') {
+      store.set('pairSession', data);  // views/setup/network-pairing.js
     }
   }
 }

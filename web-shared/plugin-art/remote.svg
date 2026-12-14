@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="body" x2="1" y2="0">
+    <stop stop-color="#585772"/><stop offset=".09" stop-color="#313146"/><stop offset=".4" stop-color="#222237"/><stop offset=".84" stop-color="#13131f"/><stop offset="1" stop-color="#39374d"/>
+  </linearGradient>
+  <linearGradient id="keys" x2="0" y2="1"><stop stop-color="#54566e"/><stop offset="1" stop-color="#151726"/></linearGradient>
+  <radialGradient id="shade"><stop stop-color="#01020c" stop-opacity=".82"/><stop offset="1" stop-color="#040816" stop-opacity="0"/></radialGradient>
+  <g id="k"><rect width="7" height="3.9" x="-3.5" y="-1.7" rx="1.15" fill="url(#keys)" stroke="#0b0d18" stroke-width=".7"/><path d="M-1 0h2" stroke="#eef1fa" stroke-width=".62"/></g>
+  <g id="row"><use xlink:href="#k" x="-9"/><use xlink:href="#k"/><use xlink:href="#k" x="9"/></g>
+</defs>
+<ellipse cx="113" cy="110" rx="64" ry="11" fill="url(#shade)"/>
+<g transform="translate(120 64) rotate(52)">
+  <ellipse cx="6" cy="8" rx="36" ry="96" fill="url(#shade)"/>
+  <rect x="-16.3" y="-75" width="36" height="153" rx="8" fill="#0a0b16" stroke="#070613"/>
+  <rect x="-17.5" y="-76" width="35" height="152" rx="7" fill="url(#body)" stroke="#988fbc" stroke-width=".7"/>
+  <path d="M-12-70h9" stroke="#e5e6fc" stroke-width="1.2"/><path d="M8-70h5" stroke="#ed7178" stroke-width="1.7"/>
+  <use xlink:href="#row" y="-63"/><use xlink:href="#row" y="-57"/><use xlink:href="#row" y="-51"/><use xlink:href="#row" y="-45"/>
+  <g stroke="#131623" stroke-width=".7">
+    <rect x="-14" y="-40" width="6.5" height="4" fill="#f65767" rx="1"/><rect x="-7" y="-40" width="6.5" height="4" rx="1" fill="#43d4a1"/>
+    <rect y="-40" width="6.5" height="4" rx="1" fill="#ffcf5e"/><rect x="7" y="-40" width="6.5" height="4" rx="1" fill="#479eea"/>
+  </g>
+  <use xlink:href="#row" y="-31"/>
+  <circle cy="-12" r="13.8" fill="#090b16" stroke="#777895" stroke-width=".7"/>
+  <circle cy="-12" r="11.7" fill="url(#keys)"/>
+  <circle cy="-12" r="6.4" fill="#111221" stroke="#8a92a9" stroke-width=".75"/>
+  <circle cy="-12" r="4.6" fill="url(#keys)"/>
+  <path d="M0-23l-2 3h4ZM0-1l-2-3h4ZM-11-12l3-2v4ZM11-12l-3-2v4Z" fill="#d7dced"/>
+  <use xlink:href="#row" y="7"/><use xlink:href="#row" y="13"/>
+  <g fill="#090c16" stroke-width="1.1">
+    <circle cx="-10.3" cy="20" r="2.3" stroke="#e27eaa"/><circle cx="-3.4" cy="20" r="2.3" stroke="#68d4c2"/>
+    <circle cx="3.4" cy="20" r="2.3" stroke="#ee788a"/><circle cx="10.3" cy="20" r="2.3" stroke="#6abafe"/>
+  </g>
+  <use xlink:href="#row" y="27"/><use xlink:href="#row" y="33"/><use xlink:href="#row" y="39"/><use xlink:href="#row" y="45"/><use xlink:href="#row" y="51"/>
+  <path d="M-7 62h14" stroke="#b8bfd6" stroke-width="1.6"/><path d="M-4 65h8" stroke="#c4cada" stroke-width=".8"/>
+</g>
+</svg>

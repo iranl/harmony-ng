@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="rim" x2=".4" y2="1"><stop stop-color="#dbedf5"/><stop offset=".23" stop-color="#4f677a"/><stop offset=".69" stop-color="#162130"/><stop offset="1" stop-color="#707c92"/></linearGradient>
+  <linearGradient id="sky" x2=".75" y2="1"><stop stop-color="#092056"/><stop offset=".4" stop-color="#166eab"/><stop offset=".7" stop-color="#52dfc4"/><stop offset="1" stop-color="#f0faad"/></linearGradient>
+  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#99f7d9"/><stop offset=".28" stop-color="#42baca"/><stop offset="1" stop-color="#143f71"/></linearGradient>
+  <linearGradient id="band" x2=".2" y2="1"><stop stop-color="#cbfff0" stop-opacity=".05"/><stop offset="1" stop-color="#bcffe4" stop-opacity=".85"/></linearGradient>
+  <radialGradient id="shadow"><stop stop-color="#02060f" stop-opacity=".95"/><stop offset="1" stop-color="#010814" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="120" cy="117" rx="104" ry="8" fill="url(#shadow)"/>
+<path d="M71 103l-12 13H49l12-13m109 0 12 13h10l-12-13" fill="#080f1a" stroke="url(#rim)" stroke-width=".85"/>
+<rect x="34" y="13" width="172" height="96" rx="2" fill="#060c14" stroke="url(#rim)" stroke-width="1.2"/>
+<g transform="translate(37 16)">
+  <path fill="url(#sky)" d="M0 0h166v89H0z"/>
+  <path d="M0 0h74C64 18 85 25 41 37Q7 45 0 57Z" fill="url(#band)" opacity=".5"/>
+  <path d="M31 0h112C76 12 143 39 44 46Q8 48 0 66V36C63 35 11 17 31 0Z" fill="url(#band)" opacity=".7"/>
+  <path d="M106 0h48C92 17 157 35 73 43Q137 29 106 0Z" fill="url(#band)"/>
+  <circle cx="125" cy="27" r="7" fill="#f9ffe0"/>
+  <path d="M0 48l21-13 18 14 20-10 16 10 17-5 15 4 19-9 22 6 18-8v31H0" fill="#267d91"/>
+  <path d="M0 41l18 1 46 17 30-5 15 2 45-18 12 3v25H0" fill="#165672"/>
+  <path d="M0 45l25 2 21 11 36 5 35-1 24-13 25-5v23H0" fill="#0b354f"/>
+  <path d="M0 62h166v27H0z" fill="url(#lake)"/>
+  <path d="M0 62h46l26 3-34 2L0 75m166-13h-54l-20 2 20 2 54 13" fill="#154961"/>
+  <path d="M0 52l16 6 7 4 16 2-18 6-21 6Z M166 50l-21 9-34 5 30 3 25 11Z" fill="#0c2b3d"/>
+  <path d="M102 68h13m-43 5h55m-27 2h36m-80 3h47m-7 5h16" stroke="#f5fff8" stroke-opacity=".63" stroke-width=".6"/>
+  <path d="M0 68l31 8 40 13H0zm166 4-29 5-24 12h53z" fill="#051928"/>
+</g>
+<path d="M116 107h8" stroke="#8a9ea9"/>
+</svg>

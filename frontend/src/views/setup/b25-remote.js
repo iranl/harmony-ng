@@ -125,7 +125,7 @@ export function createView() {
     const mount = container.querySelector('#b25-mapping-content');
     if (!mount) return;
     try {
-      const data = await api.getRemoteMappings();
+      const data = await api.getRemoteMappings(true);
       map = data && typeof data === 'object' ? data : {};
       const remote = map.remote?.name || 'Homatics B25';
       const acts = (store.get('activities.list') || []).filter(a => String(a.id) !== '-1');

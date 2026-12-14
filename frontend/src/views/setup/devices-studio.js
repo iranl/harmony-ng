@@ -10,6 +10,7 @@ import { createModal } from '../../components/modal.js';
 import { openIconPicker } from '../../components/icon-picker.js';
 import { showDeviceInUse } from '../../components/hub-decisions.js';
 import { pluginPairingRow } from './plugin-pairing.js';
+import { openNetworkPairing } from './network-pairing.js';
 import { pluginFieldInput, pluginFieldRow, pluginInputValue, irAltBadge } from './plugin-fields.js';
 
 export function createView() {
@@ -23,11 +24,18 @@ export function createView() {
 
     const header = h('div', { className: 'card-header' }, [
       h('h3', { className: 'card-title', text: t('devices_studio', 'Devices Studio') }),
-      h('button', {
-        className: 'btn btn-primary btn-sm',
-        text: `+ ${t('add_device', 'Add Device')}`,
-        onclick: () => openAddDeviceModal(),
-      }),
+      h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, [
+        h('button', {
+          className: 'btn btn-secondary btn-sm',
+          text: `+ ${t('np_title', 'Add network device')}`,
+          onclick: () => openNetworkPairing(),
+        }),
+        h('button', {
+          className: 'btn btn-primary btn-sm',
+          text: `+ ${t('add_device', 'Add Device')}`,
+          onclick: () => openAddDeviceModal(),
+        }),
+      ]),
     ]);
 
     const devGrid = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });

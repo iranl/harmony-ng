@@ -326,6 +326,16 @@ export function createSystemApi(client) {
       return client.postJson('/api/plugins/pair', { id, action, host, pin }, { timeout: 20000 });
     },
 
+    // The network device pairing session (pair_session.c): GET its state; POST one step
+    // (discover, start, pin, finish, cancel). Each step answers at once with the new state.
+    async getPairSession() {
+      return client.request('/api/pair-session');
+    },
+
+    async pairSession(action, body = {}) {
+      return client.postJson('/api/pair-session', { action, ...body }, { timeout: 20000 });
+    },
+
     // The Hub fetches every repository (20 s each at most); refresh skips its 10 minute cache
     async getPluginMarketplace(forceReload = false) {
       return client.request(`/api/plugins/marketplace${forceReload ? '?refresh=1' : ''}`, { timeout: 60000 });
@@ -343,13 +353,16 @@ export function createSystemApi(client) {
     // or isDev for a local build.
     async installPlugin(urlOrBase64, isDev = false, sha256 = '') {
       const opts = { timeout: 130000 };
-      if (typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')) {
-        return client.postJson('/api/plugins/install', { url: urlOrBase64, dev: !!isDev }, opts);
-      }
-      const body = { archive_base64: urlOrBase64 };
+      const body = typeof urlOrBase64 === 'string' && urlOrBase64.startsWith('http')
+        ? { url: urlOrBase64, dev: !!isDev }
+        : { archive_base64: urlOrBase64 };
       if (sha256) body.sha256 = sha256;
       if (isDev) body.dev = true;
       return client.postJson('/api/plugins/install', body, opts);
+    },
+
+    async restoreBundledPlugin(id) {
+      return client.postJson('/api/plugins/install', { bundled: id });
     },
 
     async pluginAction(id, action) {

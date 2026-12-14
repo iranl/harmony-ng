@@ -1,3 +1,4 @@
+@import '../../../web-shared/plugin-library.css';
 /* Setup & Subviews CSS */
 
 .setup-menu-card {
@@ -17,6 +18,11 @@
 
 .setup-content-pane {
   max-width: 800px;
+}
+
+.setup-content-pane:has(.pl-library) {
+  min-width: 0;
+  max-width: 1160px;
 }
 
 @media (max-width: 767px) {

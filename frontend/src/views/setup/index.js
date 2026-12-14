@@ -108,11 +108,11 @@ export function createSetupView(options = {}) {
           text: `‹ ${t('back', 'Back')}`,
           onclick: () => router.navigate('/setup/menu'),
         }) : null,
-        h('h3', { className: 'card-title', text: `${item.icon} ${item.label()}` }),
+        item.id === 'plugins' ? null : h('h3', { className: 'card-title', text: `${item.icon} ${item.label()}` }),
       ]),
     ]);
 
-    contentPane.appendChild(subHeader);
+    if (item.id !== 'plugins' || isMobile) contentPane.appendChild(subHeader);
 
     // Mount sub-view
     const loadingPill = h('div', { className: 'text-dim', text: t('loading_view', 'Loading view...') });

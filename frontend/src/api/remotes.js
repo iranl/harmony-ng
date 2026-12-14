@@ -1,13 +1,14 @@
+import { openMap, saveMap, copyMap, rfSlot } from '../../../web-shared/map_guard.mjs';
 // Physical Remotes (RF & BT) API methods for Harmony Hub
 
 export function createRemotesApi(client) {
   return {
-    async getRemoteMappings() {
-      return client.request('/api/remote-mapping');
+    async getRemoteMappings(readOnly = false) {
+      return readOnly ? client.request('/api/remote-mapping') : openMap(client, 0);
     },
 
     async saveRemoteMappings(data) {
-      return client.postJson('/api/remote-mapping-save', data);
+      return saveMap(client, 0, data);
     },
 
     async getUiRemoteLayout() {
@@ -19,15 +20,15 @@ export function createRemotesApi(client) {
     },
 
     async getRFMapping(slot = 1) {
-      return client.request(`/api/rf-mapping?slot=${slot}`);
+      return openMap(client, rfSlot(slot));
     },
 
     async saveRFMapping(data, slot = 1) {
-      return client.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
+      return saveMap(client, rfSlot(slot), data);
     },
 
     async copyRFMapping(fromSlot, toSlot) {
-      return client.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
+      return copyMap(client, fromSlot, toSlot);
     },
 
     async getRfStatus() {
