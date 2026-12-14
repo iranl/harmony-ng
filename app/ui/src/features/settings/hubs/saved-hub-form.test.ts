@@ -133,6 +133,15 @@ describe('testHub', () => {
     ).toMatchObject({ kind: 'refused' });
   });
 
+  it('does not sign in with a user name made of spaces', async () => {
+    const { deps, fetch } = hubNetwork();
+
+    expect(
+      await testHub(form({ address: '10.0.0.5', username: '  ', password: 'pw' }), deps.clientFor),
+    ).toMatchObject({ kind: 'found', login: 'not-asked' });
+    expect(sent(fetch).some(({ request }) => request.includes('/api/auth/token'))).toBe(false);
+  });
+
   it('finds no Hub where nothing answers', async () => {
     const { http } = scriptedHub({});
 

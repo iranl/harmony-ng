@@ -50,6 +50,8 @@
   let testing = $state(false);
   let failure = $state<string | null>(null);
   let tested = $state<string | null>(null);
+  // Counts the Tests and the openings: an answer for an earlier one is dropped.
+  let tests = 0;
 
   const addressError = $derived(addressProblem(address, deps.hubs.hubs, editing));
   // A password without a name, or the other way round, would be dropped without a word.
@@ -67,6 +69,8 @@
     showErrors = false;
     failure = null;
     tested = null;
+    testing = false;
+    tests += 1;
   });
 
   const values = () => ({ name, address, username, password });
@@ -85,13 +89,16 @@
   }
 
   async function test(): Promise<void> {
-    if (addressError) {
+    if (addressError || loginError) {
       showErrors = true;
       return;
     }
+    const run = ++tests;
     testing = true;
     tested = null;
-    tested = testText(await testHub(values(), deps.clientFor));
+    const result = await testHub(values(), deps.clientFor);
+    if (run !== tests) return;
+    tested = testText(result);
     testing = false;
   }
 

@@ -93,6 +93,40 @@ describe('HubsScreen', () => {
     expect(hubs.hubs).toHaveLength(1);
   });
 
+  it('tests only a complete login, and drops the answer of a Test the sheet was closed on', async () => {
+    renderScreen();
+    await userEvent.click(screen.getByRole('button', { name: /Add a Hub/ }));
+    let sheet = screen.getByRole('dialog', { name: 'Add a Hub' });
+    await userEvent.type(within(sheet).getByLabelText('Address'), '192.168.4.20');
+    await userEvent.type(within(sheet).getByLabelText('User name'), 'bob');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Test' }));
+    expect(
+      within(sheet).getByText('Give both a user name and a password, or neither.'),
+    ).toBeVisible();
+    expect(within(sheet).queryByRole('status')).toBeNull();
+
+    // The Hub answers this Test only once the sheet was closed and opened again.
+    let answer: () => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = () => resolve(Response.json({ status: 'ok', service: 'hub_daemon' }));
+          }),
+      ),
+    );
+    await userEvent.clear(within(sheet).getByLabelText('User name'));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Test' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: /Add a Hub/ }));
+    sheet = screen.getByRole('dialog', { name: 'Add a Hub' });
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(sheet).queryByRole('status')).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Test' })).toBeEnabled();
+  });
+
   it('deletes a Hub once confirmed', async () => {
     const { living, remove } = renderScreen();
 

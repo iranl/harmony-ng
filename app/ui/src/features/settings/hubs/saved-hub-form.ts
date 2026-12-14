@@ -48,6 +48,12 @@ export interface SavedHubResult {
   oldLoginKept: boolean;
 }
 
+/** The user name and password to sign in with; null unless the form has both. */
+function credentials(values: HubFormValues): { username: string; password: string } | null {
+  const username = values.username.trim();
+  return username && values.password ? { username, password: values.password } : null;
+}
+
 /**
  * Saves the form. With a user name and password, the app token is made first: a refused login
  * saves nothing. A new login, or a new address, ends the login kept before.
@@ -59,10 +65,10 @@ export async function saveHubForm(
 ): Promise<SavedHubResult> {
   const url = normalizeHubUrl(values.address);
   if (!url) throw new Error(`Not a Hub address: ${values.address}`);
-  const login =
-    values.username && values.password
-      ? await createAppLogin(clientFor(url), values.username.trim(), values.password)
-      : undefined;
+  const pair = credentials(values);
+  const login = pair
+    ? await createAppLogin(clientFor(url), pair.username, pair.password)
+    : undefined;
 
   const hub = editing ? hubs.update(editing.id, values.name, url) : hubs.add(values.name, url);
   const old = editing ? hubs.login(editing.id) : null;
@@ -91,11 +97,10 @@ export async function testHub(
   const client = url ? clientFor(url) : null;
   const health = client ? await probeHub(client, { timeoutMs: 4000 }) : null;
   if (!client || !health) return { kind: 'no-hub' };
-  if (!values.username || !values.password) {
-    return { kind: 'found', version: health.version, login: 'not-asked' };
-  }
+  const pair = credentials(values);
+  if (!pair) return { kind: 'found', version: health.version, login: 'not-asked' };
   try {
-    await checkLogin(client, values.username.trim(), values.password);
+    await checkLogin(client, pair.username, pair.password);
     return { kind: 'found', version: health.version, login: 'accepted' };
   } catch (error) {
     return { kind: 'refused', error };
