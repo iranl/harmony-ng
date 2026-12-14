@@ -33,11 +33,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
+from key_pipe_reader import KeyPipeReader  # noqa: E402
 
 PORT = 9351
 # a whole Pronto code (the sample TV's PowerOn), so the dry-run sender takes every IR command
 PRONTO = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))["devices"][0]["commands"][0]["raw"]
 PORT_AUTH = 9352
+PORT_RULES = 9353
 BASE = "harmony"
 STREAMER = "00:11:22:33:44:55"  # placeholder
 SPEAKER = "00:11:22:33:44:66"   # placeholder
@@ -109,6 +111,10 @@ def devices(probe_port):
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "InputCd", "raw": PRONTO, "port": 7}],
          "powerOnSequence": [{"type": "Command", "deviceId": "10", "command": "PowerToggle"},
                              {"type": "Command", "deviceId": "10", "command": "InputCd"}]},
+        # long gaps, so a request lands in its command gap or its warm-up on a slow runner too
+        {"id": "20", "name": "SlowTV", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7},
+                      {"name": "InputHdmi1", "raw": PRONTO, "port": 7}]},
         {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
         # two plugins with a PowerOn each: the power sequence's step names kodi
@@ -211,6 +217,9 @@ def main_checks():
     try:
         with HubHarness(port=PORT, config_dir=cfg, log_path=log_path, env=env,
                         extra_data_files={"mqtt.json": mqtt_cfg}) as hub:
+            # the key pipe's reader, as hub_btstack holds it: the Bluetooth keys of a job go out
+            pipe = KeyPipeReader(hub.mock_dir)
+            pipe.settle()
             print("[-] capability")
             st, s = hub.http_get("/api/status")
             check(st == 200 and "device_power" in s.get("capabilities", []), "GET /api/status lists device_power",
@@ -267,6 +276,7 @@ def main_checks():
             check(st == 200 and descs(r) == ["Power off TV"] and r.get("durationMs") == 300, "PowerOff, no warm-up", r)
             wait_quiet(hub)
             mark = log_len(log_path)
+            pipe.clear()
             st, r = power(hub, "3", "on")
             check(st == 200 and descs(r) == ["Power on Streamer: Home", "Power on Streamer: Delay 400ms"],
                   "power-on sequence (no warm-up: powerOnDelay 0)", r)
@@ -274,9 +284,19 @@ def main_checks():
             text = log_since(log_path, mark)
             check(orch_steps(text) == ["Power on Streamer: Home", "Power on Streamer: Delay 400ms"],
                   "the sequence ran", orch_steps(text))
+            keys = [(c["target"], c["command"]) for c in pipe.wait(1)]
+            check(keys[:1] == [(STREAMER, "CONSUMER 223")] and "Orch: device 3 powered on, 0 step(s) not sent" in text,
+                  "the Home key went to the streamer's host on the key pipe, every step sent",
+                  [keys, [ln for ln in text.splitlines() if "not sent" in ln]])
             mark = log_len(log_path)
+            pipe.clear()
             st, r = power(hub, "3", "off")
             wait_quiet(hub)
+            keys = [(c["target"], c["command"]) for c in pipe.wait(1)]
+            check(keys[:1] == [(STREAMER, "CONSUMER 32")] and
+                  "Orch: device 3 powered off, 0 step(s) not sent" in log_since(log_path, mark),
+                  "the held Sleep key went to the streamer's host, every step sent",
+                  [keys, [ln for ln in log_since(log_path, mark).splitlines() if "not sent" in ln]])
             lines = log_since(log_path, mark).splitlines()
             sleep_i = next((i for i, ln in enumerate(lines) if "Orch step" in ln and "Power off Streamer: Sleep" in ln), -1)
             disc_i = next((i for i, ln in enumerate(lines) if "disconnect_host %s" % STREAMER in ln), -1)
@@ -351,11 +371,15 @@ def main_checks():
             st, r = power(hub, "10", "on", dry=True)
             check(st == 200 and descs(r) == ["Power on Amp: InputCd"] and r.get("reason") == "already_on",
                   "on and asked on: the toggle is left out, the input stays, no warm-up", r)
+            mark = log_len(log_path)
             st, r = power(hub, "8", "on")
-            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power on Box"] and
-                  r.get("powerState") == "on" and r.get("reason") is None,
-                  "on and asked on: a discrete PowerOn is still sent", r)
-            wait_quiet(hub)
+            check(st == 200 and r.get("state") == "nothing_to_send" and r.get("steps") == [] and
+                  r.get("powerState") == "on" and r.get("reason") == "already_on",
+                  "probe says on and asked on: the discrete PowerOn is left out too", r)
+            st, r = power(hub, "8", "off", dry=True)
+            check(descs(r) == ["Power off Box"] and r.get("reason") is None, "probe says on and asked off: PowerOff sent", r)
+            time.sleep(0.3)
+            check(orch_steps(log_since(log_path, mark)) == [], "nothing was sent")
             mark = log_len(log_path)
             st, r = power(hub, "2", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
@@ -379,29 +403,6 @@ def main_checks():
                   "off and asked on: the sequence with its toggle is sent", r)
             wait_quiet(hub)
 
-            print("[-] a second device during the first one's warm-up")
-            mark = log_len(log_path)
-            t0 = time.time()
-            st, r = power(hub, "1", "on")
-            st2, r2 = power(hub, "7", "on")
-            check(st == 200 and st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "1",
-                  "while the TV's commands go out: 409", r2)
-            time.sleep(0.7)
-            st, r = power(hub, "7", "on")
-            d = descs(r) or []
-            ms = int(d[1][len("Warmup delay "):-2]) if len(d) == 2 and d[1].startswith("Warmup delay ") else -1
-            # the fan's command waits 500 ms (default interDeviceDelay), its warm-up the rest of the TV's
-            check(st == 200 and r.get("state") == "started" and d[:1] == ["Power on Fan"] and 0 < ms <= 400 and
-                  650 <= r.get("durationMs", 0) <= 900,
-                  "during its warm-up: 200, the fan's command, then the rest of the TV's warm-up", [r, ms])
-            check(wait_quiet(hub) and time.time() - t0 >= 1.45, "the job ends with the TV's warm-up, not before",
-                  time.time() - t0)
-            text = log_since(log_path, mark)
-            check("Orch: device 1 powered on, 0 step(s) not sent; device 7 takes over its warm-up" in text and
-                  "Orch: device 7 powered on, 0 step(s) not sent" in text and
-                  "Power on Fan" in orch_steps(text), "both devices' commands went out",
-                  [ln for ln in text.splitlines() if "Orch" in ln])
-
             print("[-] busy")
             st, _ = hub.http_post("/api/activity", {"activity": "11"})
             time.sleep(0.3)
@@ -414,25 +415,35 @@ def main_checks():
             check(st == 200 and r.get("state") == "nothing_to_send", "a request that sends nothing still answers", r)
             check(wait_quiet(hub), "activity 11 started")
             mark = log_len(log_path)
-            st, r = power(hub, "1", "on")
-            check(st == 200 and r.get("state") == "started", "power the TV in activity 11", r)
+            st, r = power(hub, "20", "on")
+            check(st == 200 and r.get("state") == "started" and isinstance(r.get("jobId"), int),
+                  "power the slow TV in activity 11: started, with a job id", r)
             st2, r2 = power(hub, "3", "on")
-            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "1",
-                  "a second device job: 409 naming the first", r2)
+            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "20",
+                  "a second device job while its command goes out: 409 naming the first", r2)
             st3, r3 = hub.http_post("/api/activity/help", {})
             check(st3 == 409, "Help during a job: 409", r3)
             st, r = hub.http_post("/api/activity", {"activity": "10"})
-            check(st == 200 and r.get("state") == "queued", "an activity switch during a job is queued", r)
+            check(st == 200 and r.get("state") == "queued", "an activity switch during the job's command is queued", r)
             s = activity(hub)
             check(s.get("activity") == "11" and s.get("queued") == "10" and s.get("busy") is False and s.get("sending") is True,
                   "GET /api/activity: still 11, 10 queued, sending", s)
-            end = time.time() + 10
-            while time.time() < end and activity(hub).get("activity") != "10":
-                time.sleep(0.05)
-            check(wait_quiet(hub) and activity(hub).get("activity") == "10", "then 10 starts and runs")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            q0, q1 = wait_log(log_path, mark, "Orch: starting the queued request 10")
+            check(w1 is not None and q1 is not None and q1 - w0 < 1.5,
+                  "10 starts when the job's warm-up begins, not after its 3 s", [w0, w1, q1])
+            check(wait_quiet(hub), "then 10 runs")
+            text = log_since(log_path, mark)
+            steps = orch_steps(text)
+            warm = steps.index("Warmup delay 3000ms") if "Warmup delay 3000ms" in steps else -1
+            start = next((i for i, d in enumerate(steps) if d.startswith("Starting:")), -1)
+            check(warm >= 0 and start > warm and "activity 10 takes over its warm-up" in text,
+                  "the job's command went out first, then the switch took over its warm-up",
+                  [steps, [ln for ln in text.splitlines() if "takes over" in ln]])
             ws.drain(0.2)
             mark2 = log_len(log_path)
-            st, r = power(hub, "1", "on")
+            st, r = power(hub, "20", "off")
+            check(st == 200 and r.get("state") == "started", "the slow TV off, in 10", r)
             hub.http_post("/api/activity", {"activity": "11"})
             frames = ws.drain(0.3)
             check(any(f.get("type") == "activity_state" and f.get("queued") == "11" for f in frames),
@@ -445,10 +456,6 @@ def main_checks():
             check(wait_quiet(hub) and activity(hub).get("activity") == "10" and
                   not [x for x in orch_steps(log_since(log_path, mark2)) if x.startswith("Starting:")],
                   "11 never starts", orch_steps(log_since(log_path, mark2)))
-            steps = orch_steps(log_since(log_path, mark))
-            warm = steps.index("Warmup delay 1200ms") if "Warmup delay 1200ms" in steps else -1
-            start = next((i for i, d in enumerate(steps) if d.startswith("Starting:")), -1)
-            check(warm >= 0 and start > warm, "the job's steps all went out before the switch's", steps)
             st, _ = hub.http_post("/api/activity", {"activity": "12"})
             end = time.time() + 5
             while time.time() < end and activity(hub).get("activity") != "12":
@@ -513,12 +520,13 @@ def main_checks():
 
             print("[-] WebSocket and MQTT")
             ws.drain(0.2)
-            m = ws_ask(ws, {"action": "device_power", "device": "1", "power": "on", "msgId": 71})
-            check(m and m.get("ok") is True and m.get("state") == "started" and m.get("durationMs") == 1500 and
-                  len(m.get("steps", [])) == 2, "WebSocket device_power: ack with the reply's fields", m)
+            m = ws_ask(ws, {"action": "device_power", "device": "20", "power": "on", "msgId": 71})
+            check(m and m.get("ok") is True and m.get("state") == "started" and m.get("durationMs") == 4500 and
+                  len(m.get("steps", [])) == 2 and isinstance(m.get("jobId"), int),
+                  "WebSocket device_power: ack with the reply's fields", m)
             m = ws_ask(ws, {"action": "device_power", "device": "3", "power": "on", "msgId": 72})
             check(m and m.get("ok") is False and m.get("code") == 409 and m.get("busy") == "device_power" and
-                  m.get("busyId") == "1", "WebSocket 409 names the running job", m)
+                  m.get("busyId") == "20", "WebSocket 409 names the running job", m)
             m = ws_ask(ws, {"action": "device_power", "device": "99", "power": "on", "msgId": 73})
             check(m and m.get("code") == 404, "WebSocket 404", m)
             wait_quiet(hub)
@@ -536,7 +544,7 @@ def main_checks():
                   [s.get("description") for s in r.get("steps", [])] == ["Power off TV"],
                   "MQTT <base>/cmd device_power: cmd_response with the steps", r)
             replies = {}
-            for rid, dev in (("p2", "1"), ("p3", "3")):
+            for rid, dev in (("p2", "20"), ("p3", "3")):
                 cmd.publish(BASE + "/cmd", json.dumps({"id": rid, "action": "device_power", "device": dev, "power": "on"}),
                             qos=1)
                 got = cmd.wait_for(BASE + "/cmd/response", 5, lambda p, rid=rid: json.loads(p).get("id") == rid)
@@ -548,10 +556,309 @@ def main_checks():
                   replies["p3"])
             wait_quiet(hub)
             cmd.close()
+            pipe.close()
     finally:
         lsn.close()
         broker.close()
         shutil.rmtree(cfg, ignore_errors=True)
+
+
+def rules_devices(probe_port):
+    probe = {"host": "127.0.0.1", "port": probe_port}
+    devs = devices(probe_port)["devices"]
+    devs += [
+        # a device with a warm-up of its own, shorter than what is left of the slow TV's
+        {"id": "21", "name": "Lamp2", "type": "Switch", "powerOnDelay": 500, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        # a toggle only, no state source, long gaps
+        {"id": "22", "name": "ToggleBox", "type": "MediaPlayer", "powerOnDelay": 2000, "interDeviceDelay": 1500,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+        # on while on: the toggle goes, and the sequence's wait after it
+        {"id": "23", "name": "Amp2", "type": "AudioReceiver", "powerOnDelay": 0, "stateSource": "probe", "stateProbe": probe,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "InputCd", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "23", "command": "PowerToggle"},
+                             {"type": "Delay", "delay": 5000},
+                             {"type": "Command", "deviceId": "23", "command": "InputCd"}]},
+        # power sequences longer than the queue
+        {"id": "24", "name": "Long", "type": "MediaPlayer", "powerOnDelay": 100, "bdaddr": "00:11:22:33:44:77",
+         "commands": [{"name": "InputA", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "24", "command": "InputA"}] * 130,
+         "powerOffSequence": [{"type": "Command", "deviceId": "24", "command": "InputA"}] * 130},
+        # its PowerOn is a macro (a toggle, a wait, an input)
+        {"id": "25", "name": "Mac", "type": "MediaPlayer", "powerOnDelay": 0, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "Input", "raw": PRONTO, "port": 7},
+                      {"name": "PowerOn", "transport": "macro",
+                       "macroSteps": [{"command": "PowerToggle"}, {"type": "delay", "delay": 800}, {"command": "Input"}]}]},
+        # discrete commands with a Home Assistant state, and with an assumed one
+        {"id": "29", "name": "HaBox", "type": "MediaPlayer", "powerOnDelay": 400, "stateSource": "ha",
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        {"id": "35", "name": "AssumedBox", "type": "MediaPlayer", "powerOnDelay": 400, "stateSource": "assumed",
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        # a power sequence of delays only: nothing to send
+        {"id": "28", "name": "OnlyDelay", "type": "Switch", "powerOnDelay": 0,
+         "commands": [{"name": "Other", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Delay", "delay": 400}]},
+        # a power off whose sequence ends with a wait: that wait is not a warm-up
+        {"id": "27", "name": "OffDelay", "type": "Switch", "powerOnDelay": 0, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerOff", "raw": PRONTO, "port": 7}],
+         "powerOffSequence": [{"type": "Command", "deviceId": "27", "command": "PowerOff"},
+                              {"type": "Delay", "delay": 2500}]},
+        # discrete commands, a state source, a long warm-up
+        {"id": "26", "name": "Box2", "type": "MediaPlayer", "powerOnDelay": 2500, "stateSource": "probe", "stateProbe": probe,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+    ]
+    return {"devices": devs}
+
+
+RULES_ACTS = {"activities": [
+    {"id": "30", "name": "UsesSlow", "type": "Custom", "order": 1, "deviceIds": ["20"],
+     "startSequence": [{"type": "Command", "deviceId": "20", "command": "PowerOn"},
+                       {"type": "Command", "deviceId": "20", "command": "InputHdmi1"}], "stopSequence": []},
+    {"id": "32", "name": "UsesSlowPlain", "type": "Custom", "order": 3, "deviceIds": ["20"],
+     "startSequence": [{"type": "Command", "deviceId": "20", "command": "InputHdmi1"}], "stopSequence": []},
+    {"id": "31", "name": "Other", "type": "Custom", "order": 2, "deviceIds": ["7"],
+     "startSequence": [{"type": "Delay", "delay": 300}], "stopSequence": []},
+]}
+
+
+def wait_log(path, mark, text, timeout=10.0):
+    """Waits until text is in the log after mark; returns (last time it was not there, time seen)"""
+    before = time.time()
+    end = before + timeout
+    while time.time() < end:
+        if text in log_since(path, mark):
+            return before, time.time()
+        before = time.time()
+        time.sleep(0.02)
+    return before, None
+
+
+def job_start(hub, dev, pw="on"):
+    """Asks for a job; returns (time asked, time answered, status, reply)"""
+    tb = time.time()
+    st, r = power(hub, dev, pw)
+    return tb, time.time(), st, r
+
+
+def rules_checks():
+    """The rules around a running job: the same device again, a takeover with a warm-up of its
+    own, an activity switch during the warm-up, what a state that is already right leaves out"""
+    lsn = Listener()
+    d = tempfile.mkdtemp(prefix="device_power_rules_")
+    json.dump(rules_devices(lsn.port), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(RULES_ACTS, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    log_path = os.path.join(d, "hub.log")
+    env = {"HARMONY_TEST_PROBE_INTERVAL_MS": "500", "HARMONY_TEST_NET_LOOPBACK_PORTS": str(lsn.port)}
+    try:
+        with HubHarness(port=PORT_RULES, config_dir=d, log_path=log_path, env=env) as hub:
+            print("[-] the job's own device asked again")
+            mark = log_len(log_path)
+            st, r = power(hub, "22", "on")
+            job = r.get("jobId")
+            check(st == 200 and r.get("state") == "started" and isinstance(job, int), "toggle device on: started", r)
+            st, r = power(hub, "22", "on")
+            check(st == 200 and r.get("state") == "running" and r.get("jobId") == job and r.get("steps") == [] and
+                  r.get("durationMs", 0) > 0, "on again while its command goes out: running, the same job, nothing sent", r)
+            wait_log(log_path, mark, "Warmup delay 2000ms (type=0")
+            st, r = power(hub, "22", "on")
+            check(st == 200 and r.get("state") == "running" and r.get("jobId") == job,
+                  "on again during its warm-up: running, the same job", r)
+            check(wait_quiet(hub), "the job ends")
+            check(orch_steps(log_since(log_path, mark)).count("Power on ToggleBox") == 1,
+                  "the toggle went out once", orch_steps(log_since(log_path, mark)))
+
+            mark = log_len(log_path)
+            st, r = power(hub, "20", "on")
+            st2, r2 = power(hub, "20", "off")
+            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "20",
+                  "off while its power-on command goes out: 409", r2)
+            wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            st2, r2 = power(hub, "20", "off")
+            check(st2 == 200 and r2.get("state") == "started" and descs(r2) == ["Power off SlowTV"] and
+                  r2.get("durationMs") == 1500 and r2.get("jobId") != r.get("jobId"),
+                  "off during its own warm-up: taken over, the power off only, no wait for the warm-up", r2)
+            check(wait_quiet(hub), "the job ends")
+            check("device 20 powered on, 0 step(s) not sent; device 20 takes over its warm-up" in log_since(log_path, mark),
+                  "the log says the power off took over", [ln for ln in log_since(log_path, mark).splitlines() if "Orch" in ln])
+
+            print("[-] another device during the warm-up")
+            mark = log_len(log_path)
+            t0 = time.time()
+            st, r = power(hub, "20", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            tb, ta, st2, r2 = job_start(hub, "21")
+            d2 = descs(r2) or []
+            ms = int(d2[1][len("Warmup delay "):-2]) if len(d2) == 2 and d2[1].startswith("Warmup delay ") else -1
+            # the TV is ready 3 s after its warm-up began; the lamp's own warm-up (500 ms) is lengthened to that
+            lo, hi = (w0 + 3.0 - ta) * 1000 - 100, (w1 + 3.0 - tb) * 1000 + 100
+            check(st2 == 200 and d2[:1] == ["Power on Lamp2"] and ms > 500 and lo <= r2.get("durationMs", 0) <= hi,
+                  "a warm-up of its own, shorter than the rest of the TV's: lengthened to it", [r2, lo, hi])
+            check(wait_quiet(hub) and time.time() - w0 >= 2.9, "the job ends with the TV's warm-up, not before",
+                  time.time() - w0)
+            hub.http_post("/api/activity", {"activity": "-1"})
+            wait_quiet(hub)
+            mark = log_len(log_path)
+            st, r = power(hub, "20", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            tb, ta, st2, r2 = job_start(hub, "7")
+            d2 = descs(r2) or []
+            lo, hi = (w0 + 3.0 - ta) * 1000 - 100, (w1 + 3.0 - tb) * 1000 + 100
+            check(st2 == 200 and d2[:1] == ["Power on Fan"] and len(d2) == 2 and
+                  d2[1].startswith("Wait for the warm-up of the devices powered on before: ") and
+                  lo <= r2.get("durationMs", 0) <= hi,
+                  "no warm-up of its own: a wait for the TV's warm-up, named for what it is", [r2, lo, hi])
+            wait_quiet(hub)
+
+            print("[-] a power off whose sequence ends with a wait")
+            mark = log_len(log_path)
+            st, r = power(hub, "27", "off")
+            check(st == 200 and descs(r) == ["Power off OffDelay: PowerOff", "Power off OffDelay: Delay 2500ms"],
+                  "power off, then the sequence's wait", r)
+            wait_log(log_path, mark, "Power off OffDelay: Delay 2500ms (type=0")
+            st2, r2 = power(hub, "7", "on")
+            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "27",
+                  "another device during that wait: 409 (only a warm-up after a power on is taken over)", r2)
+            wait_quiet(hub)
+
+            print("[-] an activity switch queued behind a job")
+            hub.http_post("/api/activity", {"activity": "-1"})
+            wait_quiet(hub)
+            mark = log_len(log_path)
+            t0 = time.time()
+            st, r = power(hub, "20", "on")
+            st, r = hub.http_post("/api/activity", {"activity": "31"})
+            check(st == 200 and r.get("state") == "queued", "a switch while the job's command goes out: queued", r)
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            wait_log(log_path, mark, "Orch: starting the queued request 31")
+            st2, r2 = power(hub, "26", "off")
+            check(st2 == 409 and r2.get("busy") == "activity_switch",
+                  "once the warm-up begins the switch runs: another device is refused, not let in before it", r2)
+            end = time.time() + 10
+            while time.time() < end and activity(hub).get("activity") != "31":
+                time.sleep(0.05)
+            check(activity(hub).get("activity") == "31" and time.time() - w0 < 2.5 and
+                  "activity 31 takes over its warm-up" in log_since(log_path, mark),
+                  "the switch started when the warm-up began, it did not wait it out", time.time() - w0)
+            wait_quiet(hub)
+
+            print("[-] an activity switch during a job's warm-up")
+            hub.http_post("/api/activity", {"activity": "-1"})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "-1", "off")
+            mark = log_len(log_path)
+            t0 = time.time()
+            st, r = power(hub, "20", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            st, pv = hub.http_post("/api/activity", {"activity": "30", "dry_run": True})
+            pdesc = [x.get("description") for x in pv.get("steps", [])]
+            check("Power on SlowTV" not in pdesc and "Starting: PowerOn" not in pdesc and
+                  any(x.startswith("Warmup delay ") for x in pdesc),
+                  "the dry run: no power on of the TV, a wait for the rest of its warm-up", pdesc)
+            tb = time.time()
+            st, r = hub.http_post("/api/activity", {"activity": "30"})
+            ta = time.time()
+            check(st == 200 and r.get("state") != "queued", "the switch starts at once", r)
+            end = time.time() + 10
+            while time.time() < end and activity(hub).get("activity") != "30":
+                time.sleep(0.05)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "30" and time.time() - w0 < 4.5,
+                  "it reaches 30 when the TV is warm (3 s after its warm-up began), not after a second power on "
+                  "and warm-up", time.time() - w0)
+            text = log_since(log_path, mark)
+            steps = orch_steps(text)
+            warm = [x for x in steps[steps.index("Warmup delay 3000ms") + 1:]
+                    if x.startswith("Warmup delay ")] if "Warmup delay 3000ms" in steps else []
+            rest = int(warm[0][len("Warmup delay "):-2]) if warm else -1
+            lo, hi = (w0 + 3.0 - ta) * 1000 - 100, (w1 + 3.0 - tb) * 1000 + 100
+            check(steps.count("Power on SlowTV") == 1 and "Starting: PowerOn" not in steps and
+                  "Starting: InputHdmi1" in steps and lo <= rest <= hi and
+                  "activity 30 takes over its warm-up" in text and "device 20 counted as on" in text,
+                  "the TV is counted as on: no second power on, the rest of its warm-up, then the input",
+                  [steps, rest, lo, hi])
+            hub.http_post("/api/activity", {"activity": "-1"})
+            wait_quiet(hub)
+
+            print("[-] the same, for an activity that powers the TV by its device list")
+            mark = log_len(log_path)
+            st, r = power(hub, "20", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            st, r = hub.http_post("/api/activity", {"activity": "32"})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "32", "in 32")
+            steps = orch_steps(log_since(log_path, mark))
+            check(steps.count("Power on SlowTV") == 1 and "Starting: InputHdmi1" in steps and
+                  any(x.startswith("Warmup delay ") and x != "Warmup delay 3000ms" for x in steps),
+                  "no second power on from the device list, the rest of the warm-up, then the input", steps)
+            hub.http_post("/api/activity", {"activity": "-1"})
+            wait_quiet(hub)
+
+            print("[-] a state that is already right")
+            check(wait_power(hub, "26", "on") and wait_power(hub, "23", "on"), "the probes say on")
+            st, r = power(hub, "26", "on")
+            check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
+                  r.get("steps") == [] and r.get("powerState") == "on",
+                  "measured (probe) on, asked on: the discrete PowerOn is left out, and its warm-up", r)
+            st, r = power(hub, "26", "off", dry=True)
+            check(descs(r) == ["Power off Box2"] and r.get("reason") is None, "and asked off: PowerOff sent", r)
+            st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 1,
+                                                        "states": [{"device": "29", "available": True, "power": "on"}]})
+            check(st == 200, "Home Assistant reports HaBox on", r)
+            st, r = power(hub, "29", "on", dry=True)
+            check(st == 200 and r.get("steps") == [] and r.get("reason") == "already_on" and r.get("powerState") == "on",
+                  "measured (ha) on, asked on: the discrete PowerOn is left out", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
+            st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 2,
+                                                        "states": [{"device": "29", "available": True, "power": "off"}]})
+            st, r = power(hub, "29", "off", dry=True)
+            check(r.get("steps") == [] and r.get("reason") == "already_off",
+                  "measured (ha) off, asked off: the discrete PowerOff is left out", r)
+            time.sleep(1.1)
+            st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 3,
+                                                        "states": [{"device": "29", "available": False, "power": "unknown"}]})
+            st, r = power(hub, "29", "on", dry=True)
+            check(descs(r) == ["Power on HaBox", "Warmup delay 400ms"] and r.get("powerState") == "unknown" and
+                  r.get("reason") is None, "unknown, asked on: the PowerOn and its warm-up are sent", r)
+            st, r = power(hub, "35", "on", dry=True)
+            check(descs(r) == ["Power on AssumedBox", "Warmup delay 400ms"] and r.get("powerState") is None and
+                  r.get("reason") is None, "assumed (no measured state), asked on: sent", r)
+            st, r = power(hub, "28", "on", dry=True)
+            check(r.get("steps") == [] and r.get("reason") == "no_power_commands",
+                  "a power sequence of delays only: nothing to send", r)
+            st, r = power(hub, "23", "on", dry=True)
+            check(st == 200 and descs(r) == ["Power on Amp2: InputCd"] and r.get("durationMs") == 250 and
+                  r.get("reason") == "already_on", "a toggle left out takes the Delay after it with it", r)
+
+            print("[-] power sequences longer than the queue")
+            st, r = power(hub, "24", "on", dry=True)
+            d2 = descs(r) or []
+            check(st == 200 and len(d2) == 127 and d2[-1] == "Warmup delay 100ms" and
+                  d2.count("Power on Long: InputA") == 126, "126 commands, then the warm-up", [len(d2), d2[-2:]])
+            st, r = power(hub, "24", "off", dry=True)
+            d2 = descs(r) or []
+            check(st == 200 and len(d2) == 127 and d2[-1] == "Power off Long: close the Bluetooth link",
+                  "126 commands, then the close of the Bluetooth link", [len(d2), d2[-2:]])
+
+            print("[-] a power command that is a macro (docs/API.md 4.4b: known limits)")
+            mark = log_len(log_path)
+            st, r = power(hub, "25", "on")
+            check(st == 200 and descs(r) == ["Power on Mac"] and r.get("durationMs") == 300 and r.get("reason") is None,
+                  "the step sends the macro; its time is not counted", r)
+            check(wait_quiet(hub), "the job ends after the step's gap")
+            t_end = time.time()
+            n_end = log_since(log_path, mark).count("IR Keycode simulated")
+            time.sleep(1.5)
+            n_after = log_since(log_path, mark).count("IR Keycode simulated")
+            check(n_end <= 1 and n_after == 2, "the macro's toggle and input both go out, the input after the job ended",
+                  [n_end, n_after, time.time() - t_end])
+
+            print("[-] /ir/device-power is a name of device-save, not of this route")
+            st, r = hub.http_post("/ir/device-power", {"id": "7", "powerOnDelay": 600})
+            s = activity(hub)
+            check(st == 200 and s.get("sending") is False, "it stores the device's settings and sends nothing", [r, s])
+            st, r = power(hub, "7", "on", dry=True)
+            check(descs(r) == ["Power on Fan", "Warmup delay 600ms"], "the stored warm-up", r)
+    finally:
+        lsn.close()
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def role_checks():
@@ -576,8 +883,14 @@ def role_checks():
 
 
 def main():
-    main_checks()
-    role_checks()
+    # DEVICE_POWER_PARTS=main,rules,roles runs only those parts (for quick reruns); default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,roles").split(",") if x]
+    if "main" in parts:
+        main_checks()
+    if "rules" in parts:
+        rules_checks()
+    if "roles" in parts:
+        role_checks()
     if failures:
         print("device power: %d FAILED" % len(failures))
         for f in failures:

@@ -61,8 +61,14 @@ typedef struct {
     char reason[32];
     /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
     char power_state[8];
-    uint32_t duration_ms; /* the steps' delays and holds together */
+    uint32_t duration_ms; /* the steps' delays and holds together; for a running job, the time
+                           * it still runs */
     size_t step_count;    /* 0: nothing to send */
+    uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
+    /* the job that runs the request: a new one ("started"), or, when the device already goes that
+     * way in the running job, that job (running = 1, nothing new is sent). 0: no job. */
+    uint32_t job_id;
+    int running;
     /* when refused as busy: "activity_switch" (an activity switch or Help, or the commands of one
      * still going out) or "device_power" (another device's job), and that activity or device */
     char busy[16];

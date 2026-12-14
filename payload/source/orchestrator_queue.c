@@ -159,6 +159,34 @@ static int shared_device_power_step(const struct activity_step *st, const struct
     return 0;
 }
 
+static orch_warm_t s_warm[ORCH_WARM_MAX];
+static size_t s_warm_n;
+
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+    if (n > ORCH_WARM_MAX) n = ORCH_WARM_MAX;
+    if (warm && n) memcpy(s_warm, warm, n * sizeof(*warm));
+    s_warm_n = warm ? n : 0;
+}
+
+/* The entry of a device the takeover hint counts as on, or NULL */
+static const orch_warm_t *warm_entry(const char *dev_id) {
+    for (size_t i = 0; dev_id && i < s_warm_n; i++) {
+        if (strcmp(s_warm[i].device_id, dev_id) == 0) return &s_warm[i];
+    }
+    return NULL;
+}
+
+/* A start-sequence power step (PowerOn, PowerToggle, Power) of a device the hint counts as on:
+ * left out, it would send the power on again (a toggle would switch it off) */
+static int warm_power_on_step(const struct activity_step *st) {
+    if (!st->device_id[0] || !warm_entry(st->device_id)) return 0;
+    if (strcasecmp(st->command, "PowerOn") != 0 && strcasecmp(st->command, "PowerToggle") != 0 &&
+        strcasecmp(st->command, "Power") != 0) return 0;
+    printf("[*] Orch: %s of device %s left out: a device-power job has just powered it on\n", st->command,
+           st->device_id);
+    return 1;
+}
+
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
@@ -340,6 +368,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     }
                 }
                 if (!dev || dev->is_power_always_on) continue;
+                /* powered on by the device-power job this switch takes over: its warm-up is
+                 * counted below, its power on is not sent again */
+                if (warm_entry(dev_id)) continue;
 
                 int in_start_seq = 0;
                 for (int s = 0; s < entering_act->start_count; s++) {
@@ -358,6 +389,12 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     max_warmup = dev->power_on_delay;
                 }
             }
+        }
+        /* the rest of the warm-up of a device a taken-over job powered on, when this activity
+         * uses it */
+        for (int i = 0; i < entering_devs->device_count; i++) {
+            const orch_warm_t *w = warm_entry(entering_devs->device_ids[i]);
+            if (w && (int)w->rest_ms > max_warmup) max_warmup = (int)w->rest_ms;
         }
         if (max_warmup > 0 && main_count < max_main) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
@@ -384,7 +421,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
         int start_limit = (sw4_idx >= 0) ? sw4_idx : entering_act->start_count;
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(&entering_act->start_steps[k], leaving_devs, entering_devs, 1)) continue;
+            if (shared_device_power_step(&entering_act->start_steps[k], leaving_devs, entering_devs, 1) ||
+                warm_power_on_step(&entering_act->start_steps[k])) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -406,7 +444,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1)) {
+                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1) || warm_power_on_step(st)) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
@@ -448,6 +486,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
     if (main_count_out) *main_count_out = main_count;
     if (bg_count_out) *bg_count_out = bg_count;
     return 0;
+}
+
+/* A power command for that direction: PowerToggle or Power, or PowerOn (on) or PowerOff (off).
+ * The steps are the device's own (a power sequence's steps always address their device,
+ * parse_steps() in config_store.c). */
+static int own_power_step(const orch_step_t *s, int on) {
+    if (s->type != STEP_ACT_DEVICE_CMD) return 0;
+    return orch_step_is_power_toggle(s) || strcasecmp(s->command_name, on ? "PowerOn" : "PowerOff") == 0;
 }
 
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
@@ -500,19 +546,25 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         snprintf(info->reason, sizeof(info->reason), "power_always_on");
     } else {
         append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
-        /* A power toggle whose result the device state already shows would switch the device
-         * the wrong way (docs/ACTIVITY_FSM_DESIGN.md 5.3): it is left out. "unknown", or no state
-         * source, sends it, as an activity does. Discrete PowerOn and PowerOff always go out. */
+        /* The skip table of docs/ACTIVITY_FSM_DESIGN.md 5.3: when the device state already shows
+         * the result, and that state is measured (only a measured source gives "on" or "off";
+         * a device without a state source, or assumed, gives ""), the device's power commands
+         * are left out: a toggle would switch it the wrong way, a PowerOn or PowerOff is not
+         * needed. "unknown", or no state source, sends them, as an activity does. */
         int known = strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0;
         int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
         size_t w = 0, cmds = 0;
-        int skipped = 0;
+        int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && orch_step_is_power_toggle(&steps[i])) {
+            if (matches && own_power_step(&steps[i], on)) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
-                skipped = 1;
+                after_skip = 1;
                 continue;
             }
+            /* the wait a sequence has after the toggle (for the device to come up, or to go
+             * down) goes with it (docs/ACTIVITY_FSM_DESIGN.md 5.3) */
+            if (after_skip && steps[i].type == STEP_ACT_DELAY) continue;
+            after_skip = 0;
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
             if (w != i) steps[w] = steps[i];
             w++;
@@ -522,14 +574,16 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         if (cmds == 0) {
             count = 0;
             if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
-        } else if (on && dev->power_on_delay > 0 && !skipped) {
+        } else if (on && dev->power_on_delay > 0 && !matches) {
             /* the device's warm-up, as an activity waits for it before its own steps; not when
-             * the state shows the device on already (its toggle was left out) */
+             * the state shows the device on already (its power commands are left out, and the
+             * steps left, an input for example, do not wait for it to come up) */
             memset(&steps[count], 0, sizeof(orch_step_t));
             steps[count].type = STEP_ACT_DELAY;
             steps[count].delay_ms = (uint32_t)dev->power_on_delay;
             snprintf(steps[count].description, sizeof(steps[count].description), "Warmup delay %dms",
                      dev->power_on_delay);
+            info->warmup_ms = (uint32_t)dev->power_on_delay;
             count++;
         }
     }

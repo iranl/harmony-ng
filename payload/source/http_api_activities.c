@@ -288,7 +288,14 @@ int device_power_request(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "device", dev_id);
     cJSON_AddStringToObject(resp, "name", info.name);
     cJSON_AddStringToObject(resp, "power", on ? "on" : "off");
-    cJSON_AddStringToObject(resp, "state", dry_run ? "dry_run" : info.step_count > 0 ? "started" : "nothing_to_send");
+    cJSON_AddStringToObject(resp, "state", dry_run           ? "dry_run"
+                                           : info.running      ? "running"
+                                           : info.step_count > 0 ? "started"
+                                                                 : "nothing_to_send");
+    /* the job that runs the request: the new one, or the running one that already powers the
+     * device that way; null when nothing runs for it */
+    if (info.job_id) cJSON_AddNumberToObject(resp, "jobId", info.job_id);
+    else cJSON_AddNullToObject(resp, "jobId");
     if (info.reason[0]) cJSON_AddStringToObject(resp, "reason", info.reason);
     else cJSON_AddNullToObject(resp, "reason");
     if (info.power_state[0]) cJSON_AddStringToObject(resp, "powerState", info.power_state);

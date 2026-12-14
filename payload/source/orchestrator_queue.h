@@ -20,6 +20,18 @@ static inline int orch_step_is_power_toggle(const orch_step_t *s) {
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
+/* Devices a device-power job has just powered on, whose warm-up is not over (roadmap 3.13): an
+ * activity switch that takes over such a job counts them as on. The builder leaves out their
+ * power-on steps (section 3 and the start sequence's power steps) and, for those the target
+ * activity uses, waits the rest of their warm-up before the start sequence. Set and cleared by
+ * the orchestrator under its queue lock, around orch_build_steps(); n = 0 clears it. */
+#define ORCH_WARM_MAX 4
+typedef struct {
+    char device_id[32];
+    uint32_t rest_ms;
+} orch_warm_t;
+void orch_build_set_warm(const orch_warm_t *warm, size_t n);
+
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
@@ -28,8 +40,10 @@ int orch_build_steps(const char *current_id, const char *target_id,
 /* The steps that power one device on (on = 1) or off, as an activity switch builds them for it
  * (fills info's name, reason, power_state and duration_ms)
  * (append_device_power): its power sequence, else PowerOn or PowerOff, else PowerToggle or Power;
- * on: the device's warm-up (powerOnDelay) after them; off: the close of its Bluetooth host's link.
- * A power toggle whose result the device state already shows is left out. Returns 0 (count_out
+ * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
+ * already; off: the close of its Bluetooth host's link. The device's power commands (a toggle,
+ * PowerOn, PowerOff) whose result the measured device state already shows are left out, with
+ * the delays right after them. Returns 0 (count_out
  * may be 0: nothing to send, info->reason says why), -5 for an unknown device id, -1 on error. */
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info);
