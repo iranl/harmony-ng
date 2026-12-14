@@ -469,6 +469,61 @@ verify_files() {{
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertTrue((self.pkg("usb-wifi", NEW_BUILD) / "PACKAGE").exists())
 
+    def test_usb_wifi_fresh_scan_and_timeout(self):
+        (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n}\n'
+        )
+        sleep_stub = self.root / "stub" / "sleep"
+        sleep_stub.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "cur=$(cat \"$d/elapsed\" 2>/dev/null || echo 0)\n"
+            "echo $((cur + ${1:-0})) > \"$d/elapsed\"\n"
+        )
+        sleep_stub.chmod(0o755)
+        wpa_cli = self.root / "stub" / "wpa_cli"
+        wpa_cli.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "echo \"$*\" >> \"$d/wpa_calls\"\n"
+            "case \"$*\" in\n"
+            "  *\"scan TYPE=ONLY freq=2412-2484\"*)\n"
+            "    touch \"$d/scanned\"\n"
+            "    echo OK\n"
+            "    ;;\n"
+            "  *scan_results*)\n"
+            "    echo \"bssid / frequency / signal level / flags / ssid\"\n"
+            "    echo \"aa:bb:cc:dd:ee:01\t5180\t-45\t[WPA2-PSK-CCMP][ESS]\tHome5G\"\n"
+            "    t=$(cat \"$d/elapsed\" 2>/dev/null || echo 0)\n"
+            "    need=$(cat \"$d/need_sec\" 2>/dev/null || echo 4)\n"
+            "    if [ -f \"$d/scanned\" ] && [ \"$t\" -ge \"$need\" ]; then\n"
+            "      echo \"aa:bb:cc:dd:ee:02\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\"\n"
+            "    fi\n"
+            "    ;;\n"
+            "esac\n"
+        )
+        wpa_cli.chmod(0o755)
+
+        # Late result arrives at 4 s: scan must precede scan_results, and polling stops at 4 s
+        (self.root / "elapsed").write_text("0\n")
+        (self.root / "need_sec").write_text("4\n")
+        res = self.run_it("kpkg_pre_reboot_required", "usb-wifi")
+        self.assertNotEqual(res.returncode, 0)
+        calls = (self.root / "wpa_calls").read_text().splitlines()
+        self.assertEqual(calls[0], "-i ath0 scan TYPE=ONLY freq=2412-2484")
+        self.assertTrue(all(c == "-i ath0 scan_results" for c in calls[1:]), calls)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "4")
+
+        # Never appears within 10 s -> stays pre-reboot required after 10 s
+        (self.root / "scanned").unlink(missing_ok=True)
+        (self.root / "wpa_calls").unlink(missing_ok=True)
+        (self.root / "elapsed").write_text("0\n")
+        (self.root / "need_sec").write_text("99\n")
+        res = self.run_it("kpkg_pre_reboot_required", "usb-wifi")
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "10")
+
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
         self.serve(NEW_BUILD)

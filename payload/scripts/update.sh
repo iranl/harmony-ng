@@ -2462,37 +2462,49 @@ kpkg_adapter_on() {
 }
 
 # kpkg_wifi_24_fallback: 0 when an active stored SSID is visible on 2.4 GHz (2412-2484 MHz)
-# in a fresh wpa_cli scan, so built-in ath9k can connect after reboot while rc.sh installs usb-wifi
+# in a fresh 2.4 GHz-only scan (TYPE=ONLY avoids roaming a 5 GHz Hub), so built-in ath9k can
+# connect after reboot while rc.sh installs usb-wifi
 kpkg_wifi_24_fallback() {
   _kwc=/etc/wpa_supplicant.conf
   [ -f "$_kwc" ] || _kwc=/etc/wpa_supplicant.ath0.conf
   [ -f "$_kwc" ] || return 1
-  if [ "$(wpa_cli -i ath0 scan 2>/dev/null)" = OK ]; then
-    sleep 3
-  fi
-  {
-    awk '
-      /^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { in_net=1; ssid=""; dis=0; next }
-      in_net && /^[[:space:]]*\}/ {
-        if (ssid != "" && !dis) print ssid
-        in_net=0; next
-      }
-      in_net && /^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/ {
-        s=$0; sub(/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/, "", s); sub(/"[[:space:]]*$/, "", s); ssid=s
-      }
-      in_net && /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*1([[:space:]]|$)/ { dis=1 }
-    ' "$_kwc" 2>/dev/null
-    printf '%s\n' "---SCAN---"
-    wpa_cli -i ath0 scan_results 2>/dev/null
-  } | awk '
-    $0 == "---SCAN---" { scan=1; FS="\t"; next }
-    !scan { if ($0 != "") want[$0]=1; next }
-    scan && NF >= 5 {
-      f = $2 + 0
-      if (f >= 2412 && f <= 2484 && ($5 in want)) { found=1; exit 0 }
+  _kw_ssids=$(awk '
+    /^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { in_net=1; ssid=""; dis=0; next }
+    in_net && /^[[:space:]]*\}/ {
+      if (ssid != "" && !dis) print ssid
+      in_net=0; next
     }
-    END { exit (found ? 0 : 1) }
-  '
+    in_net && /^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/ {
+      s=$0; sub(/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/, "", s); sub(/"[[:space:]]*$/, "", s); ssid=s
+    }
+    in_net && /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*1([[:space:]]|$)/ { dis=1 }
+  ' "$_kwc" 2>/dev/null)
+  [ -n "$_kw_ssids" ] || return 1
+  _kw_match() {
+    {
+      printf '%s\n' "$_kw_ssids"
+      printf '%s\n' "---SCAN---"
+      wpa_cli -i ath0 scan_results 2>/dev/null
+    } | awk '
+      $0 == "---SCAN---" { scan=1; FS="\t"; next }
+      !scan { if ($0 != "") want[$0]=1; next }
+      scan && NF >= 5 {
+        f = $2 + 0
+        if (f >= 2412 && f <= 2484 && ($5 in want)) { found=1; exit 0 }
+      }
+      END { exit (found ? 0 : 1) }
+    '
+  }
+  if [ "$(wpa_cli -i ath0 scan TYPE=ONLY freq=2412-2484 2>/dev/null)" = OK ]; then
+    _kw_t=0
+    while [ "$_kw_t" -lt 10 ]; do
+      sleep 1
+      _kw_t=$((_kw_t + 1))
+      _kw_match && return 0
+    done
+    return 1
+  fi
+  _kw_match
 }
 
 # kpkg_want NAME / kpkg_unwant NAME: in kpkg-wanted or out of it
