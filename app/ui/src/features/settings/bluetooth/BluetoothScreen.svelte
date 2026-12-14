@@ -143,12 +143,28 @@
     await act(
       async () => {
         if (deviceId) await linkBtDevice(http, deviceId, target.addr);
-        if (previous && previous !== deviceId) await linkBtDevice(http, previous, '');
+        if (!previous || previous === deviceId) return;
+        try {
+          await linkBtDevice(http, previous, '');
+        } catch (error) {
+          if (!deviceId) throw error;
+          // The new link is stored: say that both devices now go to the host.
+          throw new Error(
+            t('bt.still_linked', {
+              device: deviceName(deviceId),
+              previous: deviceName(previous),
+              name,
+              error: errorMessage(error),
+            }),
+            { cause: error },
+          );
+        }
       },
       deviceId
         ? t('bt.linked', { device: deviceName(deviceId), name })
         : t('bt.unlinked', { device: deviceName(previous), name }),
     );
+    // Also after a failure: one of the two links may be stored.
     await inventory.load();
   }
 

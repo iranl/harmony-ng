@@ -662,6 +662,7 @@ const en = {
     linked_none: 'None',
     linked: '{device} is linked to {name}.',
     unlinked: '{device} is no longer linked to {name}.',
+    still_linked: '{device} is linked to {name}, but {previous} still is too: {error}',
     forget: 'Forget',
     forget_title: 'Forget {name}?',
     forget_message:

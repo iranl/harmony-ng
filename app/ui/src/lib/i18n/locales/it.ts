@@ -656,6 +656,7 @@ const it: Catalog = {
     linked_none: 'Nessuno',
     linked: '{device} è collegato a {name}.',
     unlinked: '{device} non è più collegato a {name}.',
+    still_linked: '{device} è collegato a {name}, ma anche {previous} lo è ancora: {error}',
     forget: 'Dimentica',
     forget_title: 'Dimenticare {name}?',
     forget_message:

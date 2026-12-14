@@ -659,6 +659,7 @@ const nl: Catalog = {
     linked_none: 'Geen',
     linked: '{device} is gekoppeld aan {name}.',
     unlinked: '{device} is niet meer gekoppeld aan {name}.',
+    still_linked: '{device} is gekoppeld aan {name}, maar {previous} is dat ook nog: {error}',
     forget: 'Vergeten',
     forget_title: '{name} vergeten?',
     forget_message:

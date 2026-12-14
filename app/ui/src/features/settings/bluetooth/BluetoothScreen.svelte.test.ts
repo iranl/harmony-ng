@@ -220,6 +220,24 @@ describe('BluetoothScreen', () => {
     ]);
   });
 
+  it('says when the new device is linked but the one it replaces could not be unlinked', async () => {
+    let calls = 0;
+    const { inventory, snackbar } = setup(btStatusFixture, async () => {
+      calls += 1;
+      if (calls === 2) throw new Error('Hub busy');
+      return { ok: true };
+    });
+    const player = await screen.findByRole('list', { name: 'Media Player' });
+
+    await userEvent.selectOptions(within(player).getByLabelText('Linked device'), '2001');
+
+    await waitFor(() => expect(inventory.load).toHaveBeenCalled());
+    expect(snackbar.show).toHaveBeenCalledWith(
+      expect.stringMatching(/is linked to Media Player, but .* still is too: Hub busy/),
+      expect.anything(),
+    );
+  });
+
   it('forgets a host only once confirmed', async () => {
     const { http, snackbar } = setup();
     const television = await screen.findByRole('list', { name: 'Television' });

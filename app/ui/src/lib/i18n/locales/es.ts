@@ -658,6 +658,8 @@ const es: Catalog = {
     linked_none: 'Ninguno',
     linked: '{device} está vinculado a {name}.',
     unlinked: '{device} ya no está vinculado a {name}.',
+    still_linked:
+      '{device} está vinculado a {name}, pero {previous} también lo sigue estando: {error}',
     forget: 'Olvidar',
     forget_title: '¿Olvidar {name}?',
     forget_message:

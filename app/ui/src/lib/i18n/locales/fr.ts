@@ -663,6 +663,7 @@ const fr: Catalog = {
     linked_none: 'Aucun',
     linked: '{device} est lié à {name}.',
     unlinked: '{device} n’est plus lié à {name}.',
+    still_linked: '{device} est lié à {name}, mais {previous} l’est toujours aussi : {error}',
     forget: 'Oublier',
     forget_title: 'Oublier {name} ?',
     forget_message:

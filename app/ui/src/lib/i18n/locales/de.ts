@@ -669,6 +669,7 @@ const de: Catalog = {
     linked_none: 'Keines',
     linked: '{device} ist mit {name} verknüpft.',
     unlinked: '{device} ist nicht mehr mit {name} verknüpft.',
+    still_linked: '{device} ist mit {name} verknüpft, aber {previous} weiterhin auch: {error}',
     forget: 'Entfernen',
     forget_title: '{name} entfernen?',
     forget_message:
