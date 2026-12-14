@@ -59,7 +59,7 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
   };
 }
 
-/** The wait for a send without `live`: the device's gap, up to 10 s, comes before the answer. */
+/** The wait for a send without `live`: the gaps before its answer can add up past 12 s. */
 const QUEUED_SEND_TIMEOUT_MS = 30000;
 
 /**
@@ -72,8 +72,9 @@ const QUEUED_SEND_TIMEOUT_MS = 30000;
  * `live: false` is for a program sending a list (the IR lab): its commands wait the device's
  * gaps, and the Hub never drops one that waited in the queue, as it drops a stale live key. The
  * Hub then refuses a name several commands share (409) where a live key takes the first, so the
- * command always gives what picks it. The Hub answers it only once it went out, after the send
- * in progress and the device's gap (`interKeyDelay`, up to 10 s): it gets a longer wait than the default 12 s.
+ * command always gives what picks it. The Hub answers only after the gaps before it, each up to
+ * 10 s (the send it waits behind can carry its own), so it gets a longer wait than the default
+ * 12 s. For an HTTP or TCP device the answer means queued, not sent.
  */
 export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
