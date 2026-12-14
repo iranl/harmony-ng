@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { inventoryFixture } from '../../test/fixtures/inventory';
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
+import { mockHubHttp } from '../../test/mock-hub-http';
 import {
   commandOf,
   createDevice,
+  deleteDevice,
   deviceTransports,
+  deviceUsersOf,
   firstOfEachId,
   getInventory,
   mqttButtonTopic,
   storedName,
   deviceNameTooLong,
   powerCommands,
+  saveDevice,
   sendDeviceCommand,
   sendIrCode,
 } from './devices';
@@ -229,6 +233,58 @@ describe('sendIrCode', () => {
       ['/api/ir-send', { pronto: '0000 006d 0001 0000 0010 0020', port: 2, repeats: 0 }],
       ['/api/ir-send', { pronto: 'G:NEC1:(1)()():3', port: 7 }],
     ]);
+  });
+});
+
+describe('saveDevice', () => {
+  it('sends the device id with only the settings given', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: true, deviceId: '7' }));
+
+    await saveDevice(http, '7', { interKeyDelay: 150, stateSource: null });
+
+    expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+      deviceId: '7',
+      interKeyDelay: 150,
+      stateSource: null,
+    });
+  });
+
+  it('fails on an answer that says it did not save', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
+
+    await expect(saveDevice(http, '7', { name: 'TV' })).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('deleteDevice', () => {
+  it('deletes the device by its id', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: true }));
+
+    await deleteDevice(http, '7');
+
+    expect(http.post).toHaveBeenCalledWith('/api/device-delete', { deviceId: '7' });
+  });
+
+  it('fails for a device the Hub does not have, which it answers with ok false', async () => {
+    const http = mockHubHttp(vi.fn(), async () => ({ ok: false }));
+
+    await expect(deleteDevice(http, '7')).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('deviceUsersOf', () => {
+  const users = [{ type: 'activity', id: '10', name: 'Watch TV', fields: ['deviceIds'] }];
+
+  it('reads what uses a device from a refused delete', () => {
+    const error = new HubError('http', 'Device is in use', { status: 409, data: { users } });
+
+    expect(deviceUsersOf(error)).toEqual(users);
+  });
+
+  it('has none for any other failure', () => {
+    expect(deviceUsersOf(new HubError('http', 'Busy', { status: 409, data: {} }))).toBeNull();
+    expect(deviceUsersOf(new HubError('http', 'x', { status: 500, data: { users } }))).toBeNull();
+    expect(deviceUsersOf(new Error('offline'))).toBeNull();
   });
 });
 

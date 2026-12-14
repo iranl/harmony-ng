@@ -33,11 +33,25 @@ const DEVICE_ICONS: Readonly<Record<string, MessageKey | { brand: string }>> = {
   generic: 'device_icons.generic',
 };
 
-/** Each icon drawn as the app and the remotes draw a device that has it (`deviceIconPaths`). */
-export function deviceIconChoices(): IconChoice[] {
-  return Object.entries(DEVICE_ICONS).map(([key, name]) => ({
+const iconName = (key: string): string => {
+  const name = DEVICE_ICONS[key];
+  return typeof name === 'string' ? t(name) : name.brand;
+};
+
+/**
+ * Each icon drawn as the app and the remotes draw a device that has it (`deviceIconPaths`). A
+ * stored icon the list lacks (one set by another client) stays first, as "Current icon".
+ */
+export function deviceIconChoices(current = ''): IconChoice[] {
+  const unlisted = current && !Object.hasOwn(DEVICE_ICONS, current) ? [current] : [];
+  return [...unlisted, ...Object.keys(DEVICE_ICONS)].map((key) => ({
     key,
-    label: typeof name === 'string' ? t(name) : name.brand,
+    label: Object.hasOwn(DEVICE_ICONS, key) ? iconName(key) : t('activity_icons.current'),
     paths: deviceIconPaths({ icon: key, name: '' }),
   }));
+}
+
+/** The name of a stored icon, or the stored value when the list lacks it. */
+export function deviceIconName(icon: string): string {
+  return Object.hasOwn(DEVICE_ICONS, icon) ? iconName(icon) : icon;
 }

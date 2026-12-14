@@ -74,7 +74,11 @@
   const transport = $derived(command ? commandTransport(device, command) : 'ir');
   const locked = $derived(command !== null && isLockedCommand(device, command));
   const portOptions = $derived(
-    COMMAND_PORTS.map((port) => ({ value: String(port), label: t(`commands.port_${port}`) })),
+    COMMAND_PORTS.map((port) => ({
+      value: String(port),
+      // 0 is the device's own port here, where the device's settings call it none.
+      label: port === 0 ? t('commands.port_0') : t(`device_settings.port_${port}`),
+    })),
   );
   const protocolOptions = $derived([
     { value: 'raw', label: t('commands.protocol_raw') },

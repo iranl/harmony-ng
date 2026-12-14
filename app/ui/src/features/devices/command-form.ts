@@ -11,6 +11,7 @@ import {
   type IrProtocol,
 } from './command-codes';
 import { holdClassOf } from './devices';
+import { CONTROL_PORTS } from './settings/device-form';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -18,8 +19,8 @@ import { holdClassOf } from './devices';
  */
 export const COMMAND_REPEATS = { min: 1, max: 20, hubDefault: 3 } as const;
 
-/** A command's own port mask (docs/API.md 3.5): 0 sends it on the device's port. */
-export const COMMAND_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
+/** A command's own port mask (docs/API.md 3.5): the device's list, where 0 sends it on the device's port. */
+export const COMMAND_PORTS = CONTROL_PORTS;
 
 /** The transports whose code the editor shows: the others' are made by their own creators. */
 const CODE_TRANSPORTS = ['ir', 'bluetooth', 'plugin'] as const;

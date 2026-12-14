@@ -1,4 +1,5 @@
 <script lang="ts">
+  import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import { tick, untrack } from 'svelte';
@@ -142,6 +143,7 @@
         }),
   );
 
+  const gearPaths = phosphorPaths(gearIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const searchPaths = phosphorPaths(searchIcon);
 
@@ -165,8 +167,15 @@
   }
 
   useTopBar(() => {
-    // Device settings (the device editor) join these actions with it.
     const actions: TopBarAction[] = [];
+    if (admin && device) {
+      actions.push({
+        id: 'settings',
+        label: t('devices.settings'),
+        icon: gearGlyph,
+        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
+      });
+    }
     // One power command is a button; more open a menu.
     if (powerItems.length === 1) {
       actions.push({
@@ -289,6 +298,8 @@
     />
   {/if}
 {/snippet}
+
+{#snippet gearGlyph()}<Icon paths={gearPaths} />{/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 

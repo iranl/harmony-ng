@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstalledPlugin } from '../../lib/services/types';
 import { runningPlugin } from '../../test/fixtures/plugins';
-import { configFields, configValues, defaultConfig } from './plugin-config';
+import { configFields, configValues, defaultConfig, typedConfig } from './plugin-config';
 
 /** A plugin with settings of each kind, one without a key. */
 const plugin: InstalledPlugin = {
@@ -52,5 +52,17 @@ describe('plugin settings', () => {
       token: ' s3cret ',
     });
     expect(configValues(plugin, { port: '55000' })).toMatchObject({ port: 55000, use_ir: true });
+  });
+
+  it("show a device's stored settings, a switch read as the Hub reads it", () => {
+    expect(
+      typedConfig(plugin, { host: '10.0.0.9', port: 55000, use_ir: 0, token: ' kept ', pin: 1 }),
+    ).toEqual({
+      host: '10.0.0.9',
+      port: '55000',
+      use_ir: false,
+      legacy: false,
+      token: ' kept ',
+    });
   });
 });
