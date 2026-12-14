@@ -66,6 +66,10 @@
   // A multi-line field takes the same attributes (name, maxlength, required, handlers…); those
   // only an input has, such as `accept`, mean nothing on it.
   const textareaAttributes = $derived(rest as HTMLTextareaAttributes);
+  // A code is typed as it is: a phone keyboard would capitalise or correct it, spellcheck or not.
+  const codeAttributes = $derived(
+    code ? ({ spellcheck: false, autocapitalize: 'off', autocorrect: 'off' } as const) : {},
+  );
   const inputType = $derived(type === 'password' && revealed ? 'text' : type);
   const hasPasswordToggle = $derived(
     type === 'password' && Boolean(showPasswordLabel && hidePasswordLabel),
@@ -86,8 +90,8 @@
         class="input multiline"
         class:code
         {rows}
+        {...codeAttributes}
         bind:value
-        spellcheck={code ? false : rest.spellcheck}
         {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}></textarea>
@@ -98,8 +102,8 @@
         class="input"
         class:code
         type={inputType}
+        {...codeAttributes}
         bind:value
-        spellcheck={code ? false : rest.spellcheck}
         {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}

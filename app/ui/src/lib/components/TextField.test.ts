@@ -144,7 +144,7 @@ describe('TextField', () => {
     outside.remove();
   });
 
-  it('takes a code over several lines, monospaced and not spell-checked', async () => {
+  it('takes a code over several lines, monospaced, not spell-checked nor corrected', async () => {
     render(TextField, {
       props: { label: 'Infrared code', rows: 4, code: true, hint: 'Pronto hex' },
     });
@@ -153,6 +153,8 @@ describe('TextField', () => {
     expect(field.tagName).toBe('TEXTAREA');
     expect(field).toHaveAttribute('rows', '4');
     expect(field).toHaveAttribute('spellcheck', 'false');
+    expect(field).toHaveAttribute('autocapitalize', 'off');
+    expect(field).toHaveAttribute('autocorrect', 'off');
     expect(field).toHaveAccessibleDescription('Pronto hex');
     await userEvent.type(field, '0000{enter}006D');
     expect(field).toHaveValue('0000\n006D');
