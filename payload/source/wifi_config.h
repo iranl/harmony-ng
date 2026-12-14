@@ -143,6 +143,17 @@ int wifi_usb_adapter_setting(const char *conf_path);
 /* A path of the list above; test builds (TEST_HARNESS) put it under $HARMONY_WIFI_ROOT */
 const char *wifi_config_path(const char *path, char *buf, size_t len);
 
+/* 1 when cc is NULL/empty/"00" (world/default) or two uppercase ASCII letters (ISO 3166-1 alpha-2). */
+int wifi_country_valid(const char *cc);
+
+/* Reads the global country=XX setting from the stored wpa_supplicant.conf (empty when unset or "00").
+ * 0 on success, -1 on invalid arguments. */
+int wifi_config_get_country(char *out, size_t len);
+
+/* Updates country=XX in both wpa_supplicant files (preserving networks), and when apply is non-zero
+ * pushes the change to the running wpa_supplicant. 0, -1 (invalid or write error), or WIFI_SAVE_BUSY. */
+int wifi_config_set_country(const char *cc, int apply);
+
 #ifdef __cplusplus
 }
 #endif

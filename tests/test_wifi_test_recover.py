@@ -226,6 +226,18 @@ def main():
                 st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
                 check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))
 
+            # Wi-Fi country: set, reported by network-status, preserved across saves, and cleared
+            st, r = hub.http_post("/api/wifi-country", {"country": "PT"})
+            check(st == 200 and r.get("country") == "PT" and "country=PT\n" in conf.read_text(),
+                  "wifi-country writes country=PT to wpa_supplicant.conf", (st, r, conf.read_text()))
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_country") == "PT", "network-status reports wifi_country=PT", r)
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword", "apply": "save"})
+            check(st == 200 and "country=PT\n" in conf.read_text() and "country=PT\n" in ath0.read_text(),
+                  "wifi-save preserves country=PT in both files", conf.read_text())
+            st, r = hub.http_post("/api/wifi-country", {"country": ""})
+            check(st == 200 and "country=" not in conf.read_text(), "clearing wifi-country removes country= line", conf.read_text())
+
     # the forget route under AddressSanitizer (it read the request's SSID after freeing it)
     build_hub_daemon_test(extra_cflags=["-O1", "-fno-omit-frame-pointer", "-fsanitize=address"], out=ASAN_BIN)
     lddout = subprocess.run(["ldd", ASAN_BIN], capture_output=True, text=True).stdout

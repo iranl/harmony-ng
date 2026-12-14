@@ -44,6 +44,19 @@ int wifi_config_has_sae(void) {
     return access(wifi_config_path(WIFI_SAE_MARK_PATH, buf, sizeof(buf)), F_OK) == 0;
 }
 
+/* 0, or -1 when buf is too small */
+static void wifi_append_country(char *buf, size_t len) {
+    char cc[8] = {0};
+    if (wifi_config_get_country(cc, sizeof(cc)) != 0 || !cc[0]) return;
+    char copy[1024];
+    if (strlen(buf) + 16 >= sizeof(copy) || strlen(buf) + 16 >= len) return;
+    snprintf(copy, sizeof(copy), "%s", buf);
+    const char *uc = strstr(copy, "update_config=1\n");
+    if (!uc) return;
+    size_t cut = (size_t)(uc - copy) + 16;
+    snprintf(buf, len, "%.*scountry=%s\n%s", (int)cut, copy, cc, copy + cut);
+}
+
 int wifi_config_text(char *buf, size_t len, const char *ssid, const char *psk, int is_open, int hidden) {
     if (!buf || !len || !ssid) return -1;
     int n;
@@ -571,6 +584,7 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
         if (err_msg && err_len) snprintf(err_msg, err_len, "The Wi-Fi settings are too long");
         return -1;
     }
+    wifi_append_country(test_wpa, sizeof(test_wpa));
 
     /* the network in use before the candidate replaces it: its band is known without the adapter */
     char in_use[sizeof(((struct wifi_status *)0)->ssid)];
@@ -718,6 +732,7 @@ static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int 
     size_t cur_len = 0;
     char *cur = read_file_text_alloc(conf, 16384, &cur_len);
     if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    wifi_append_country(text, sizeof(text));
     int band = wifi_band_unknown(wifi_file_band(cur, text), wifi_usb_adapter_in_use());
     char in_use[sizeof(((struct wifi_status *)0)->ssid)];
     int in_use_24 = wifi_in_use(in_use, sizeof(in_use));
@@ -1048,4 +1063,137 @@ int wifi_usb_setup_setting(const char *conf_path) {
 
 int wifi_usb_adapter_setting(const char *conf_path) {
     return conf_switch(conf_path, "USB_WIFI_ADAPTER", 0);
+}
+
+int wifi_country_valid(const char *cc) {
+    if (!cc || !cc[0] || strcmp(cc, "00") == 0) return 1;
+    return (cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z' && cc[2] == '\0');
+}
+
+static void wifi_extract_country(const char *text, char *out, size_t len) {
+    if (!out || !len) return;
+    out[0] = '\0';
+    if (!text) return;
+    const char *p = text;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+        const char *s = p;
+        size_t rem = ll;
+        while (rem > 0 && (*s == ' ' || *s == '\t')) { s++; rem--; }
+        if (rem >= 9 && strncmp(s, "network={", 9) == 0) break;
+        if (rem >= 8 && strncmp(s, "country=", 8) == 0) {
+            const char *v = s + 8;
+            size_t vl = rem - 8;
+            while (vl > 0 && (v[vl - 1] == '\r' || v[vl - 1] == ' ' || v[vl - 1] == '\t')) vl--;
+            if (vl == 2 && v[0] >= 'A' && v[0] <= 'Z' && v[1] >= 'A' && v[1] <= 'Z') {
+                if (len >= 3) { out[0] = v[0]; out[1] = v[1]; out[2] = '\0'; }
+            } else if (vl == 2 && v[0] == '0' && v[1] == '0') {
+                out[0] = '\0';
+            }
+        }
+        p = nl ? nl + 1 : p + ll;
+    }
+}
+
+int wifi_config_get_country(char *out, size_t len) {
+    if (!out || !len) return -1;
+    out[0] = '\0';
+    char conf_buf[256], ath0_buf[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    if (!cur) return 0;
+    wifi_extract_country(cur, out, len);
+    free(cur);
+    return 0;
+}
+
+static int wifi_rewrite_country(char *out, size_t out_len, const char *src, const char *cc) {
+    size_t pos = 0;
+    out[0] = '\0';
+    int in_net = 0;
+    int inserted = 0;
+    int want_cc = (cc && cc[0] && strcmp(cc, "00") != 0);
+    const char *p = src;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+        const char *s = p;
+        size_t rem = ll;
+        while (rem > 0 && (*s == ' ' || *s == '\t')) { s++; rem--; }
+        if (!in_net && rem >= 9 && strncmp(s, "network={", 9) == 0) {
+            if (want_cc && !inserted) {
+                char cline[16];
+                int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+                if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+                inserted = 1;
+            }
+            in_net = 1;
+        }
+        if (!in_net && rem >= 8 && strncmp(s, "country=", 8) == 0) {
+            p = nl ? nl + 1 : p + ll;
+            continue;
+        }
+        if (wifi_put(out, out_len, &pos, p, ll) != 0) return -1;
+        if (nl && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+        if (!in_net && want_cc && !inserted && rem >= 15 && strncmp(s, "update_config=1", 15) == 0) {
+            if (!nl && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+            char cline[16];
+            int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+            if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+            inserted = 1;
+        }
+        p = nl ? nl + 1 : p + ll;
+    }
+    if (want_cc && !inserted) {
+        if (pos > 0 && out[pos - 1] != '\n' && wifi_put(out, out_len, &pos, "\n", 1) != 0) return -1;
+        char cline[16];
+        int cl = snprintf(cline, sizeof(cline), "country=%s\n", cc);
+        if (cl < 0 || wifi_put(out, out_len, &pos, cline, (size_t)cl) != 0) return -1;
+    }
+    return 0;
+}
+
+int wifi_config_set_country(const char *cc, int apply) {
+    if (!wifi_country_valid(cc)) return -1;
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) { (void)apply; return 0; }
+#endif
+    int lock = wifi_lock_take();
+    if (lock < 0) return WIFI_SAVE_BUSY;
+    char conf_buf[256], ath0_buf[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    const char *src = cur ? cur : "ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n";
+    char *out = malloc(16384);
+    if (!out) {
+        free(cur);
+        wifi_lock_release(lock);
+        return -1;
+    }
+    int rc = wifi_rewrite_country(out, 16384, src, cc);
+    free(cur);
+    if (rc == 0) {
+        rc = atomic_file_write_pair(conf, conf_ath0, out, 16384);
+    }
+    free(out);
+    if (rc == 0 && apply) {
+        char pbuf[256];
+        const char *cli = wifi_config_path(WIFI_CLI_PATH, pbuf, sizeof(pbuf));
+        if (wifi_supplicant_running(cli) > 0) {
+            const char *cval = (cc && cc[0]) ? cc : "00";
+            char cmd[400];
+            snprintf(cmd, sizeof(cmd), "%s -i ath0 set country %s >/dev/null 2>&1; %s -i ath0 reconfigure >/dev/null 2>&1 &",
+                     cli, cval, cli);
+            system(cmd);
+        }
+    }
+    wifi_lock_release(lock);
+    return rc;
 }
