@@ -265,7 +265,11 @@
           />
         {/if}
       {/if}
-      <div class="shell__frame" bind:this={frameElement}>
+      <div
+        class="shell__frame"
+        class:shell__frame--wide={router.route?.wide === true}
+        bind:this={frameElement}
+      >
         {@render screen()}
       </div>
     </main>
@@ -380,6 +384,11 @@
     width: 100%;
     max-width: 720px;
     margin-inline: auto;
+  }
+
+  /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
+  .shell__frame--wide {
+    max-width: 920px;
   }
 
   .shell__status,

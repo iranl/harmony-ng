@@ -65,7 +65,8 @@ test('a failed step offers Retry, Fix and Stop; Power Off acts at once', async (
   );
   await expect(page.getByRole('heading', { name: 'Watch TV' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Stop' }).click();
+  // The failure's Stop comes before the Stop key of the remote's More keys.
+  await page.getByRole('button', { name: 'Stop' }).first().click();
   await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-stop', body: {} });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Turning off…' })).toBeVisible();
@@ -145,4 +146,130 @@ test('keeps the Remote state across tabs and Back, without reading it again', as
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Watch TV' })).toBeVisible();
   expect(hub.reads()).toBe(1);
+});
+
+const keypad = (page: Page) => page.getByRole('group', { name: 'Keypad' });
+const irSends = (hub: Awaited<ReturnType<typeof fakeHub>>) =>
+  hub.posts.filter(({ path }) => path === 'ir-send').map(({ body }) => body);
+
+test('sends the running activity keys: on release, held to repeat, nothing when slid off', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await expect(page.getByText('Living Room TV, Amplifier')).toBeVisible();
+
+  await keypad(page).getByRole('button', { name: 'OK' }).click();
+  await expect
+    .poll(() => irSends(hub))
+    .toEqual([{ deviceId: '2001', command: 'Select', live: true }]);
+  await expect(page.getByRole('status').filter({ hasText: '→' })).toHaveText(
+    'OK → Living Room TV · Select',
+  );
+
+  // Held for a second: pressed after 400 ms, held while down, let go.
+  const volumeUp = keypad(page).getByRole('button', { name: 'Volume up' });
+  await volumeUp.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1000);
+  await page.mouse.up();
+  const actions = () => irSends(hub).map((body) => (body as { action?: string }).action);
+  await expect.poll(() => actions().at(-1)).toBe('release');
+  // A hold every 180 ms after the press; how many fit in the second depends on the machine.
+  expect(actions().slice(0, 2)).toEqual([undefined, 'press']);
+  expect(actions().slice(2, -1)).toEqual(Array(actions().length - 3).fill('hold'));
+  expect(actions().length - 3).toBeGreaterThanOrEqual(2);
+
+  // A click is one tap, so network latency cannot stretch it.
+  const held = irSends(hub).length;
+  await volumeUp.click();
+  await expect
+    .poll(() => irSends(hub).slice(held))
+    .toEqual([{ deviceId: '2002', command: 'VolumeUp', live: true }]);
+
+  // A press that slides off the key sends nothing.
+  const sent = irSends(hub).length;
+  await keypad(page).getByRole('button', { name: 'Back' }).hover();
+  await page.mouse.down();
+  await page.mouse.move(0, 0, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(irSends(hub)).toHaveLength(sent);
+});
+
+test('switches activity from its name and turns it off with Power', async ({ page }) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+
+  await page.getByRole('heading', { name: 'Watch TV' }).getByRole('button').click();
+  await page
+    .getByRole('dialog', { name: 'Switch activity' })
+    .getByRole('button', { name: /Listen to Music/ })
+    .click();
+  await expect
+    .poll(() => hub.posts.at(-1))
+    .toEqual({
+      path: 'activity-start',
+      body: { activity: '1002' },
+    });
+
+  hub.send(activityState('1001', 1), activityState('1002', 2), completed('1002'));
+  await expect(page.getByRole('heading', { name: 'Listen to Music' })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await expect.poll(() => hub.posts.at(-1)).toEqual({ path: 'activity-stop', body: {} });
+});
+
+test('opens More keys in a sheet on a phone: saved buttons, numbers and every command', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+
+  await keypad(page).getByRole('button', { name: 'More keys' }).click();
+  const sheet = page.getByRole('dialog', { name: 'More keys' });
+  // The button of the deleted projector is left out.
+  await expect(
+    sheet.getByRole('region', { name: 'On-screen buttons' }).getByRole('button'),
+  ).toHaveText(['TV input']);
+
+  await sheet
+    .getByRole('region', { name: 'Number pad' })
+    .getByRole('button', { name: '5' })
+    .click();
+  await expect
+    .poll(() => irSends(hub).at(-1))
+    .toEqual({
+      deviceId: '2001',
+      command: 'Number5',
+      live: true,
+    });
+
+  await sheet.getByRole('button', { name: 'All device commands' }).click();
+  await sheet.getByRole('searchbox', { name: 'Search commands' }).fill('hdmi');
+  await sheet.getByRole('button', { name: /InputHdmi1/ }).click();
+  await expect
+    .poll(() => irSends(hub).at(-1))
+    .toEqual({
+      deviceId: '2002',
+      command: 'InputHdmi1',
+      live: true,
+    });
+});
+
+test('shows More keys beside the keypad on a wide window, and previews the key under the mouse', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+
+  const panel = page.getByRole('complementary', { name: 'More keys' });
+  await expect(panel).toBeVisible();
+  await expect(keypad(page).getByRole('button', { name: 'More keys' })).toHaveCount(0);
+  const [keys, side] = await Promise.all([keypad(page).boundingBox(), panel.boundingBox()]);
+  expect(side!.x).toBeGreaterThan(keys!.x + keys!.width);
+
+  await keypad(page).getByRole('button', { name: 'Mute' }).hover();
+  await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
 });

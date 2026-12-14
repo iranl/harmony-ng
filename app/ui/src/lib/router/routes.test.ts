@@ -49,6 +49,10 @@ describe('route table', () => {
     ]);
   });
 
+  it('widens the Remote tab alone, for More keys beside the keypad', () => {
+    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual(['remote']);
+  });
+
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
     for (const route of routes.filter((candidate) => candidate.adminOnly)) {
       expect(route.subPage, route.name).toBe(true);

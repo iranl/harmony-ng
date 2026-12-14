@@ -84,6 +84,12 @@ export function commandIndex(
 const QUEUED_SEND_TIMEOUT_MS = 30000;
 
 /**
+ * A key's part in a send (docs/API.md 5.1): `tap` is one whole keystroke; a held key sends
+ * `press`, then `hold` while it stays down, then `release`, and the Hub repeats it natively.
+ */
+export type KeyAction = 'tap' | 'press' | 'hold' | 'release';
+
+/**
  * Sends one command of a device at once, outside any activity (docs/API.md 5.1). By default it
  * is a person's press (`live`): the Hub sends it like a remote key, without the gaps an
  * automation waits for. A combined device can hold one name on several transports (3.10): a
@@ -96,19 +102,25 @@ const QUEUED_SEND_TIMEOUT_MS = 30000;
  * command always gives what picks it. The Hub answers only after the gaps before it, each up to
  * 10 s (the send it waits behind can carry its own), so it gets a longer wait than the default
  * 12 s. For an HTTP or TCP device the answer means queued, not sent.
+ *
+ * A person's key sends its `action`, a tap by default.
  */
 export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   command: DeviceCommand,
-  { live = true }: { live?: boolean } = {},
+  { live = true, action = 'tap' }: { live?: boolean; action?: KeyAction } = {},
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
   const body = { deviceId, command: command.name, ...slot };
-  return live
-    ? http.post('/api/ir-send', { ...body, live: true })
-    : http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
+  if (!live) return http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
+  // A tap is the route's default: its body stays as it was.
+  const key = { ...body, ...(action !== 'tap' && { action }), live: true };
+  // A release outlives the page: a Bluetooth key stays down until it reaches the Hub.
+  return action === 'release'
+    ? http.post('/api/ir-send', key, { keepalive: true })
+    : http.post('/api/ir-send', key);
 }
 
 /** How a code sent as it is goes out (docs/API.md 5.1, "Request by Raw Pronto"). */
