@@ -91,7 +91,7 @@ The tool automatically:
    [!] Remote firmware is 4.15.260, but latest official firmware is 4.15.330.
    [?] Download and install latest official firmware (4.15.330) first? (y/N):
    ```
-   If confirmed, it downloads the bundle to `firmware/remote_<skin>_<version>.hfw2` (named after the skin the remote reports, for example `remote_111_4.15.330.hfw2`), flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. *(Pass `--skip-fw-check` to skip the prompt and the update; the tool still asks Logitech's update service for the latest version once at start, to show the remote's state.)*
+   If confirmed, it downloads the bundle to `firmware/remote_<skin>_<version>.hfw2` (named after the skin the remote reports, for example `remote_111_4.15.330.hfw2`), flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. A remote that already runs 4.15.330 (the newest firmware Logitech published) is not checked with Logitech at all. If Logitech's update service cannot be reached (no network, or its servers, which stopped answering in December 2026), the tool names the newest version and asks `Continue without the firmware check? (Y/n)`; `n` stops before any change to the remote. *(Pass `--skip-fw-check` to skip the check, the prompt and the update; the start banner still shows the remote's skin and firmware version.)*
 4. **Dynamic Execution**: If already in USB Ethernet mode with SSH active, it reports the remote as online and ends. With only the stock HTTP port open, it skips HID staging and runs step 2 (permanent SSH, backup, then `remote_ui`). Otherwise, it stages the self-extracting Dropbear payload to `/sys/dropbear`, arms `/tde/enable`, and reboots into multi-user mode.
 5. **Post-Step Status**: Prints verified connection state upon completion.
 6. **SSH config**: prints a `Host 192.168.2.1 harmony-remote` entry (user `root`, the tool's key) for your `~/.ssh/config` when that file does not name `192.168.2.1` yet. With `--ssh-config` it appends the entry itself, so `ssh harmony-remote` works. Without the entry, pass the key: `ssh -i ~/.ssh/harmony_owner_ed25519 root@192.168.2.1`.
@@ -258,10 +258,18 @@ The release bundle (`harmony-remote-v*.zip`) has the built system in `kernel6/`:
 Build (WSL or Linux):
 
 ```bash
-bash build/build_busybox.sh arm                  # remote/bin/busybox (static)
+bash build/build_busybox.sh arm                  # remote/bin/busybox (static, the rescue boot's)
+LINK=shared bash build/build_busybox.sh arm      # the root file system's BusyBox (shared C library)
+bash build/build_minimal_dropbear.sh arm         # the root file system's dropbear (shared C library)
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
 ```
+
+On a host without kmod, `HOST_DEPMOD=/path/to/depmod` names the `depmod` of the kernel build (default `/sbin/depmod`).
+
+The root file system's SSH server (dropbear) takes **Ed25519 keys only** (no RSA or ECDSA). Root's
+`authorized_keys` on the remote (`/home/root/.ssh/authorized_keys`) must hold an Ed25519 key before
+the install: `install_remote_kernel6.py` checks this and stops, with what to do, when there is none.
 
 Install or update, with the remote on USB (192.168.2.1):
 
@@ -287,6 +295,8 @@ python tools/rollback_remote_kernel6.py --kernel2
 ```
 
 Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
+
+If `remote_ui` needs to be held off on Linux 6.18 (for example, to keep USB and SSH up while debugging a UI or driver issue), create `/kernel6/no-ui` on the stock system before switching (or `/mnt/data/kernel6/no-ui` on 6.18) and remove it once done. Without `remote_ui`, holding the **Off** (power) button for 8 seconds restarts the 6.18 system (`harmony_msp430`).
 
 A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock kernel cannot run)
 first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and

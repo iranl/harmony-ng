@@ -31,6 +31,9 @@ static const char *const k_capabilities[] = {
     "update_state",
     "sleep_timer",
     "device_state",
+    "device_state_reports",
+    "plugin_reply",
+    "plugin_state",
     NULL
 };
 

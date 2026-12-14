@@ -4,10 +4,16 @@
 # the small modprobe, which loads by trial and retry and does not follow a symlinked directory.
 # This one uses modules.dep (dependencies, deepest first) and modules.alias (the kernel asks for
 # aliases such as tty-ldisc-15 or net-pf-31).
+# modules.dep also lists the modules of the kernel module packages (USB storage, USB Wi-Fi:
+# docs/KERNEL_PACKAGES.md): such a module loads from its package when that is installed for this
+# root file system's kernel build (/cache/kernel6/pkg/<build>/<package>/modules/<path>).
 #
 #   modprobe [-q] [-r] [--] <module or alias> [param=value ...]
 D=${MODPROBE_DIR:-/lib/modules/$(uname -r)}  # MODPROBE_DIR: tests
 P=${MODPROBE_LOADED:-/proc/modules}  # MODPROBE_LOADED: tests (the host has its own modules)
+K=${MODPROBE_KPKG:-/usr/lib/kernel6}  # MODPROBE_KPKG: tests (kpkg.build, kpkg.index)
+KP=${MODPROBE_PKGS:-/cache/kernel6/pkg}  # MODPROBE_PKGS: tests
+B=$(cat "$K/kpkg.build" 2>/dev/null)
 q=0
 r=0
 while [ $# -gt 0 ]; do
@@ -25,6 +31,15 @@ name=$1
 [ -n "$name" ] || exit 1
 shift
 say() { [ $q = 1 ] || echo "modprobe: $*" >&2; }
+
+# the file of a module modules.dep names: the root file system's, else its installed package's
+modfile() {
+    if [ -f "$D/$1" ]; then echo "$D/$1"; return 0; fi
+    [ -n "$B" ] || return 1
+    _p=$(awk -v m="$1" '$2 == m { print $1; exit }' "$K/kpkg.index" 2>/dev/null)
+    [ -n "$_p" ] && [ -f "$KP/$B/$_p/modules/$1" ] || return 1
+    echo "$KP/$B/$_p/modules/$1"
+}
 
 # module file for a name (dashes and underscores are the same). One awk pass: the loop with tr
 # and basename per line took 2.3 s for a name not there, and the kernel asks for those on
@@ -62,13 +77,27 @@ if [ $r = 1 ]; then
 fi
 # the module last, its needs first (modules.dep lists the deepest last)
 deps=$(echo ${line#*:} | tr ' ' '\n' | awk '{a[NR]=$0} END {for (i=NR; i>0; i--) print a[i]}')
+# every file first: a module of a package that is not installed loads nothing
 for m in $deps "${line%%:*}"; do
     n=$(basename "$m" .ko | tr - _)
     grep -q "^$n " "$P" && continue
-    if [ "$m" = "${line%%:*}" ]; then
-        insmod "$D/$m" "$@"
+    modfile "$m" > /dev/null && continue
+    _p=$(awk -v m="$m" '$2 == m { print $1; exit }' "$K/kpkg.index" 2>/dev/null)
+    if [ -n "$_p" ]; then
+        say "$name: in the $_p package, which is not installed (update.sh kpkg-install $_p)"
     else
-        insmod "$D/$m"
+        say "$m not found"
+    fi
+    exit 1
+done
+for m in $deps "${line%%:*}"; do
+    n=$(basename "$m" .ko | tr - _)
+    grep -q "^$n " "$P" && continue
+    f=$(modfile "$m")
+    if [ "$m" = "${line%%:*}" ]; then
+        insmod "$f" "$@"
+    else
+        insmod "$f"
     fi || { say "insmod $m failed"; exit 1; }
 done
 exit 0

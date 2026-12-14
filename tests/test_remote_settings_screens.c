@@ -122,13 +122,15 @@ int main(void) {
             draw_page(page);
             check_text(page, (remote_lang_t)lang);
         }
+        draw_page(SETTINGS_VIEW_THEME_SCHEDULE);
+        check_text(SETTINGS_VIEW_THEME_SCHEDULE, (remote_lang_t)lang);
     }
     if (!s_fail) printf("[+] Settings pages: every text fits beside its value or badge, in every language\n");
     g_language = (remote_lang_t)0;
 
     /* 2. Taps */
     int tap_fail = 0;
-    for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_SUSPEND; page++) {
+    for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
         draw_page(page);
         int n = page == SETTINGS_VIEW_CATEGORIES ? 6 : get_settings_sub_count();
         if (s_cards < n) {

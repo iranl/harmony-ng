@@ -7,7 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 int main(void) {
-    assert(RF_CAP_BUTTON_LABELS == 0x4000);
+    assert(RF_CAP_BUTTON_LABELS == 0x8000);
     int radio[2];
     assert(pipe(radio) == 0);
     g_rf_fd = radio[1];

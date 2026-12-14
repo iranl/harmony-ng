@@ -119,6 +119,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Tap button below to pair:", "Unten tippen zum Koppeln:", "Toucher ci-dessous pour pairer:", "Tik hieronder om te koppelen:", "Toque abajo para vincular:", "Tocca sotto per abbinare:", "גע בכפתור למטה לצימוד:" },
     /* STR_PAIR_TO_HUB */
     { "PAIR TO HUB", "MIT HUB KOPPELN", "PAIRER AU HUB", "KOPPELEN MET HUB", "VINCULAR AL HUB", "ABBINA ALL'HUB", "צמד לרכזת" },
+    /* STR_HOLD_KEYS_TO_PAIR */
+    { "or hold Exit + Menu for 3 s", "oder Exit + Menu 3 s halten", "ou Exit + Menu pendant 3 s", "of houd Exit + Menu 3 s vast", "o mantenga Exit + Menu 3 s", "o tieni Exit + Menu per 3 s", "או החזק Exit + Menu ל־3 שנ׳" },
 
     /* STR_CAT_CONFIG */
     { "CONFIG", "CONFIG", "CONFIG", "CONFIG", "CONFIG", "CONFIG", "כללי" },
@@ -452,7 +454,18 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ אתחול ]" },
     /* STR_DETAIL_FORMAT_REVERT */
     { "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ שחזור ]" },
-
+    /* STR_THEME_MANUAL */
+    { "Manual theme", "Manuelles Design", "Theme manuel", "Handmatig thema", "Tema manual", "Tema manuale", "ערכה ידנית" },
+    /* STR_THEME_AUTO */
+    { "Auto switch", "Automatisch", "Automatique", "Automatisch", "Automatico", "Automatico", "החלפה אוטומטית" },
+    /* STR_THEME_DAY */
+    { "Day theme", "Tagdesign", "Theme de jour", "Dagthema", "Tema de dia", "Tema giorno", "ערכת יום" },
+    /* STR_THEME_NIGHT */
+    { "Night theme", "Nachtdesign", "Theme de nuit", "Nachtthema", "Tema de noche", "Tema notte", "ערכת לילה" },
+    /* STR_THEME_ON */
+    { "ON", "EIN", "ACTIF", "AAN", "SI", "SI", "פעיל" },
+    /* STR_THEME_OFF */
+    { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

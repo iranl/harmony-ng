@@ -5,10 +5,10 @@
   import Menu from '../Menu.svelte';
   import SegmentedTabs from '../SegmentedTabs.svelte';
   import Sheet from '../Sheet.svelte';
-  import Snackbar from '../Snackbar.svelte';
-  import { SnackbarService } from '../snackbar.svelte.js';
+  import { appSnackbar } from '../snackbar.svelte.js';
 
-  const snackbarService = new SnackbarService();
+  // The app's queue: the shell's snackbar host shows these as it shows the screens' ones.
+  const snackbarService = appSnackbar();
 
   let sheetOpen = $state(false);
   let confirmOpen = $state(false);
@@ -118,7 +118,6 @@
     <h2>Snackbar</h2>
     <Button variant="tonal" onclick={showInfoSnackbar}>Show information</Button>
     <Button variant="tonal" onclick={showActionSnackbar}>Show error with action</Button>
-    <Snackbar service={snackbarService} dismissLabel="Dismiss" />
   </section>
 
   <section>

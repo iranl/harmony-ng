@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_rf.h"
@@ -465,6 +466,7 @@ static const char *screen_name(void) {
 
 void render_screen(void) {
     if (!g_fb_mem || !g_screen_on) return;
+    theme_schedule_tick(time(NULL));
     pthread_mutex_lock(&g_render_mutex);
 
     /* Cleared before drawing: the RF and power threads set the flag when they change what the

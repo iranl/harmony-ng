@@ -20,6 +20,8 @@ python3 "$SCRIPT_DIR/test_python_minimum.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_restart.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_ssh_guard.py"
 python3 "$SCRIPT_DIR/test_deploy_hub_space.py"
+python3 "$SCRIPT_DIR/test_deploy_hub_stock_import.py"
+python3 "$SCRIPT_DIR/test_deploy_hub_stage_remote_ota.py"
 # build/deploy_hub.py: the files of the removed recovery access point go from older Hubs
 python3 "$SCRIPT_DIR/test_deploy_hub_recovery_ap.py"
 # build/gzip_assets.py: the output does not change between builds of the same input
@@ -53,6 +55,8 @@ python3 "$SCRIPT_DIR/test_factory_reset_tool.py"
 python3 "$SCRIPT_DIR/test_restore_stock.py"
 # tools/root_hub_usb.py stock backup: the staged BusyBox must read a file, an archive needs entries
 python3 "$SCRIPT_DIR/test_root_hub_stock_backup.py"
+# tools/root_hub_usb.py LAN address: --hub-ip when USB gives none, the scan takes only a Hub
+python3 "$SCRIPT_DIR/test_root_hub_usb_lan_address.py"
 # tools/harmony_hid.py reports a cut file write (fake USB HID transport)
 python3 "$SCRIPT_DIR/test_hid_write_result.py"
 # tools/harmony_firmware.py flash flow (fake USB device)

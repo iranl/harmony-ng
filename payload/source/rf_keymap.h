@@ -15,6 +15,8 @@ extern const char *g_rf_key_sock_path;
 const char *map_button_code(uint8_t k0, uint8_t k1);
 void dispatch_remote_button(uint8_t slot, const char *button_name, const char *action_state, const char *dev_id);
 void enqueue_remote_button(uint8_t slot, const char *name, const char *action, const char *dev_id);
+void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, int is_fav, const char *action);
+void rf_keymap_tick_disambig(void);
 void enqueue_remote_device_cmd(const char *dev_id, const char *cmd);
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id);
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
@@ -22,6 +24,8 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
 void enqueue_remote_activity(const char *act_id);
 void *dispatch_worker(void *arg);
 void handle_companion_packet(const uint8_t *pkt, size_t len);
+const char *map_button_code(uint8_t k0, uint8_t k1);
+const char *map_smart_keyboard_code(uint8_t sub_id, uint8_t mod, uint16_t key_code);
 void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);

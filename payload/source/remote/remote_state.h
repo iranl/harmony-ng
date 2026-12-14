@@ -115,7 +115,8 @@ typedef enum {
     SETTINGS_VIEW_UPDATE,
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
-    SETTINGS_VIEW_SUSPEND
+    SETTINGS_VIEW_SUSPEND,
+    SETTINGS_VIEW_THEME_SCHEDULE
 } settings_subview_t;
 
 
@@ -172,6 +173,8 @@ typedef struct {
     uint8_t width;        /* RF_BTN_WIDTH_FULL / _HALF / _THIRD */
     uint8_t icon_only;    /* 1 = hide text label */
     uint8_t confirm;      /* 1 = require second tap/press to execute */
+    uint8_t has_long;     /* 1 = button has a longPress binding */
+    uint8_t has_double;   /* 1 = button has a doublePress binding */
     char icon_key[24];    /* optional icon key / function id / semantic name */
     uint16_t icon_id;     /* RF_MSG_BUTTON_ICON: a stock icon id, or a custom one (0x8000 set); 0 = none */
 } rf_button_t;
@@ -321,6 +324,8 @@ extern bool g_gyro_enabled;
 extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
 extern bool g_clean_wake;
+extern bool g_theme_auto;
+extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
 extern int g_night_start_hour;
 extern int g_night_end_hour;
 extern int g_timeout_seconds;
@@ -330,6 +335,7 @@ extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user'
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
 extern bool g_numpad_enabled;        /* global RF remote number pad enable */
+extern bool g_key_ack_enabled;       /* Task 2.13: ACK + 1 retry on RF_MSG_BUTTON_PRESS */
 extern int g_fav_sel;                /* selected cell in VIEW_FAVORITES */
 extern rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
 extern int g_confirm_key_count;
@@ -368,6 +374,7 @@ extern int g_btn_fd;
 extern int g_touch_fd;
 extern int g_gyro_fd;
 extern int g_rf_fd;
+extern int g_rf_open_errno; /* why the radio did not open at the start (rf_open_device); 0: it did */
 extern time_t g_last_activity_time;
 extern uint64_t s_last_blank_time_ms;
 extern uint64_t s_last_wake_ms;

@@ -249,6 +249,9 @@ void hw_get_hub_name(char *out, size_t len);
 typedef int (*hw_mqtt_button_handler_t)(const char *device_id, const char *dev_name, const char *command);
 void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 
+typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
+void hw_set_macro_handler(hw_macro_handler_t handler);
+
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
  */
@@ -266,6 +269,9 @@ int hw_device_bt_disconnect(const char *device_id);
  */
 int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char *dev_name,
                           const char *command, int action, int value, const cJSON *config);
+/* Copies the request id ("id") of the last plugin command sent by the calling thread into out
+ * (empty string if none was sent in the last hw_device_command_send* call). */
+void hw_plugin_last_req_id(char *out, size_t out_sz);
 
 #ifdef __cplusplus
 }

@@ -615,7 +615,9 @@ static void *config_push_once(void *arg) {
                     queue_button_label(&queue[t], target_slot, btn_count, entries[i].label);
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
                                                   (entries[i].icon_only ? RF_BTN_FLAG_ICON_ONLY : 0) |
-                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0));
+                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0) |
+                                                  (entries[i].has_long ? RF_BTN_FLAG_HAS_LONG : 0) |
+                                                  (entries[i].has_double ? RF_BTN_FLAG_HAS_DOUBLE : 0));
                     queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon, btn_flags,
                                       btn_custom[t], &btn_custom_count[t]);
                 }
@@ -1180,6 +1182,11 @@ static void *config_push_once(void *arg) {
                 int numpad_enabled = 1;
                 cJSON *jnp = cJSON_GetObjectItem(sroot, "numpadEnabled");
                 if (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) numpad_enabled = 0;
+                int key_ack = 0;
+                cJSON *jka = cJSON_GetObjectItem(sroot, "keyAckEnabled");
+                if (!jka) jka = cJSON_GetObjectItem(sroot, "key_ack_enabled");
+                if (jka && (cJSON_IsTrue(jka) || (cJSON_IsNumber(jka) && jka->valueint != 0))) key_ack = 1;
+                if (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES) g_slot_key_ack[target_slot - 1] = key_ack;
                 cJSON_Delete(sroot);
                 rf_build_settings_push_ex(&f, target_slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen, cap_buttons, power_debug, language, theme, layout, physical_nav, font_size, numpad_enabled);
                 push_queue_add(&queue[t], &f);

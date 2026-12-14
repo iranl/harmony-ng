@@ -16,7 +16,7 @@ const root = new URL('..', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
 
 const GESTURE_KEYS = ['SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap'];
-const LANGS = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+const LANGS = ['en', 'de', 'fr', 'nl', 'es', 'it', 'nb', 'nn'];
 
 await t.check('the five keys have the names hub_rf gives the remote\'s gesture keys', async () => {
   const keymap = read('payload/source/rf_keymap.c');
@@ -41,7 +41,7 @@ await t.check('each box names its gesture, not only an arrow (a box is a gesture
   }
 });
 
-await t.check('every text of the section is translated in the six languages', async () => {
+await t.check('every text of the section is translated in every language', async () => {
   const html = read('android-app/index.html');
   const panel = html.slice(html.indexOf('id="remoteGesturePanel"'), html.indexOf('id="remoteScreenViewBar"'));
   const ids = [...panel.matchAll(/data-i18n(?:-title)?="(\w+)"/g)].map(m => m[1]);

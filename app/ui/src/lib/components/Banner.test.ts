@@ -88,4 +88,16 @@ describe('Banner', () => {
 
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it('offers a close button named by its label when the condition may be put aside', async () => {
+    const onclick = vi.fn();
+    render(Banner, {
+      message: 'Version 4.1.0 is available.',
+      dismiss: { label: 'Hide until the next version', onclick },
+    });
+    await frames();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Hide until the next version' }));
+    expect(onclick).toHaveBeenCalledTimes(1);
+  });
 });

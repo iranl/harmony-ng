@@ -175,15 +175,21 @@ export interface RfLink {
   last_seen_s: number;
 }
 
+/**
+ * The RF firmware update (docs/API.md 7.5, `GET /api/rf/ota-status`). `status`: 0 idle, 3
+ * downloading and checking the image, 1 sending (`in_progress`), 2 sent and installing, -1 failed.
+ */
 export interface RfOtaState {
   in_progress: boolean;
   slot: number;
-  status: number;
+  status: -1 | 0 | 1 | 2 | 3;
   sent_bytes: number;
   total_bytes: number;
   sent_chunks: number;
   total_chunks: number;
   error: string;
+  /** `static` or `shared`, empty before one is chosen; left out by older Hubs. */
+  image?: string;
 }
 
 /** One CC2544 remote slot (docs/API.md 7.1). A slot without a remote has `active: false`. */
@@ -208,6 +214,8 @@ export interface RfSlot {
   link?: RfLink;
   ota_available?: boolean;
   ota_sent?: string | null;
+  /** Older than 2.4.0: updated once over USB, never offered an RF update. */
+  needs_usb?: boolean;
 }
 
 /** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
@@ -232,6 +240,22 @@ export interface RfStatus {
 export interface RfStatusEvent extends RfStatus, HubEventEnvelope {
   type: 'rf_status';
 }
+
+/** `GET /api/services` (docs/API.md 1.6): the RF and Bluetooth services, set and running. */
+export interface HubServices {
+  ok: boolean;
+  rf_enabled: boolean;
+  rf_running: boolean;
+  bt_enabled: boolean;
+  bt_running: boolean;
+}
+
+/**
+ * A touchscreen remote's stored settings (docs/API.md 7.4): every setting under its camelCase
+ * and snake_case names. The app reads and writes the ones `remote-config.ts` knows and sends
+ * the others back unchanged, since a `POST` replaces the whole file.
+ */
+export type RfRemoteConfig = Record<string, unknown>;
 
 /** docs/API.md 10.13a. */
 export interface MqttStatus {
@@ -276,7 +300,42 @@ export interface SleepTimerEvent extends SleepTimerState, HubEventEnvelope {
   type: 'sleep_timer';
 }
 
-/** The pushed messages this client routes (docs/API.md 10.8 to 10.13e). */
+/**
+ * One device's state (docs/API.md 13.5), listed only for a device whose `stateSource` is not
+ * `assumed`. The display fields are null or left out when the source cannot read them.
+ */
+export interface DeviceStateEntry {
+  device: string;
+  source: 'bt_link' | 'probe' | 'ha' | 'plugin' | (string & {});
+  /** False when the source cannot see the device: `power` is then `unknown`. */
+  available: boolean;
+  power: 'on' | 'off' | 'unknown';
+  input: string | null;
+  /** 0 to 1. */
+  volume?: number | null;
+  muted?: boolean | null;
+  playing?: 'playing' | 'paused' | 'idle' | null;
+  app?: string | null;
+  /** 0 to 1: brightness, position or speed. */
+  level?: number | null;
+  /** Hub clock, seconds; null while the clock is not set. */
+  since: number | null;
+  age: number | null;
+}
+
+/** docs/API.md 10.13f: a device that left the list of devices with a state. */
+export interface DeviceStateRemoved {
+  device: string;
+  removed: true;
+}
+
+/** docs/API.md 10.13f. `devices` holds only the entries that changed, each whole. */
+export interface DeviceStateEvent extends HubEventEnvelope {
+  type: 'device_state';
+  devices: Array<DeviceStateEntry | DeviceStateRemoved>;
+}
+
+/** The pushed messages this client routes (docs/API.md 10.8 to 10.13f). */
 export interface HubEventMap {
   activity_state: ActivityStateEvent;
   activity_progress: ActivityProgressEvent;
@@ -289,6 +348,7 @@ export interface HubEventMap {
   mqtt_status: MqttStatusEvent;
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
+  device_state: DeviceStateEvent;
 }
 
 export const HUB_EVENT_NAMES = [
@@ -303,6 +363,7 @@ export const HUB_EVENT_NAMES = [
   'mqtt_status',
   'ir_received',
   'ir_capture',
+  'device_state',
 ] as const;
 
 export type HubEventName = keyof HubEventMap;
@@ -358,6 +419,8 @@ export interface HubSnapshot extends HubEventEnvelope {
   mqtt_status: MqttStatusEvent | null;
   config: { files: Partial<Record<ConfigFileName, number>> };
   sleep_timer?: SleepTimerState | null;
+  /** Every device state entry; left out by a Hub without the `device_state` capability. */
+  device_state?: DeviceStateEntry[];
   seq: number;
   ts: number;
 }
@@ -395,14 +458,101 @@ export interface HubStatus {
   busy: boolean;
   sending?: boolean;
   auth_enabled: boolean;
-  role?: 'admin' | 'user';
+  role?: UserRole;
   user?: string;
   uptime_sec: number;
+  /** Size and free space of the `/data` flash partition, in KB. */
+  total_kb: number;
+  free_kb: number;
+  /** The same for `/cache`; both 0 when `/cache` is on the data file system. */
+  cache_total_kb: number;
+  cache_free_kb: number;
+}
+
+/** docs/API.md 1.9 (`GET` and `POST /api/settings`). */
+export interface HubSettings {
+  ok: boolean;
+  hub_name: string;
+  /** The running daemon's state, never stored: the Hub always starts with it off. */
+  dry_run: boolean;
+  ntp_server: string;
+  timezone: string;
+  led_mode: string;
+  mdns_enabled: boolean;
+  legacy_enabled: boolean;
+  update_repo: string;
+  update_repo_default: string;
 }
 
 export interface HttpHeader {
   name: string;
   value: string;
+}
+
+export type CommandClass = 'auto' | 'repeatable' | 'fire_once';
+
+export interface MacroStep {
+  type: 'command' | 'delay';
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  hold?: number;
+  delay?: number;
+}
+
+export interface RemoteBindingAction {
+  type?: string;
+  action?: string;
+  deviceId?: string;
+  targetDevice?: string;
+  command?: string;
+  commandId?: string;
+  transport?: string;
+  plugin?: string;
+  activityId?: string;
+  targetActivity?: string;
+  minutes?: number;
+  layer?: string;
+  on?: { deviceId?: string; command?: string };
+  off?: { deviceId?: string; command?: string };
+  script?: string;
+}
+
+export interface RemoteKeyBinding extends RemoteBindingAction {
+  confirm?: boolean;
+  label?: string;
+  longPress?: RemoteBindingAction;
+  doublePress?: RemoteBindingAction;
+  longPressMs?: number;
+  doublePressMs?: number;
+}
+
+export interface RemoteSlotMap {
+  remote?: unknown;
+  activities: Record<
+    string,
+    Record<string, unknown> & {
+      screen_buttons?: RemoteKeyBinding[];
+      favorites?: RemoteKeyBinding[];
+    }
+  >;
+  devices?: Record<string, Record<string, RemoteKeyBinding>>;
+  layers?: Record<string, Record<string, RemoteKeyBinding>>;
+  [key: string]: unknown;
+}
+
+export interface RemoteSlotConfig {
+  keyAckEnabled?: boolean;
+  key_ack?: number;
+  longPressMs?: number;
+  long_press_ms?: number;
+  doublePressMs?: number;
+  double_press_ms?: number;
+  no_screen?: number;
+  noScreen?: boolean;
+  model?: string;
+  [key: string]: unknown;
 }
 
 /**
@@ -418,6 +568,9 @@ export interface DeviceCommand {
   port?: number;
   repeats?: number;
   transport?: string;
+  plugin?: string;
+  commandClass?: CommandClass;
+  macroSteps?: MacroStep[];
   isMacro?: boolean;
   httpMethod?: string;
   httpPath?: string;
@@ -428,6 +581,11 @@ export interface DeviceCommand {
   tcpFormat?: string;
   irKeyCode?: string;
   irWhen?: string;
+  /**
+   * The command's class when it is not the one its name gives (docs/ACTIVITY_FSM_DESIGN.md
+   * section 6), such as `input` for a scene of a Home Assistant device.
+   */
+  class?: string;
   [key: string]: unknown;
 }
 
@@ -490,20 +648,34 @@ export interface Inventory {
 /**
  * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
  * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
+ * Fields this client does not know (those of docs/ACTIVITY_FSM_DESIGN.md section 4, once the Hub
+ * has them) are kept as they came.
  */
 export interface ActivityStep {
   id?: number;
   type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
   deviceId?: string;
   command?: string;
+  /** The command among several of the same name (a combined device), with its transport. */
+  commandId?: string;
+  transport?: string;
+  /** The plugin of a command two plugins of the device share. */
+  plugin?: string;
   /** Milliseconds after the step; 0 to 120000. */
   delay?: number;
   /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
   hold?: number;
   order?: number;
+  [key: string]: unknown;
 }
 
-/** docs/API.md 4.1 and 4.6. */
+/**
+ * A stored sequence. Old configurations hold it as text, one `Type|deviceId|command|delay|hold`
+ * line per step (docs/API.md 4.6); the Hub hands it back as it is stored.
+ */
+export type StoredSequence = ActivityStep[] | string;
+
+/** docs/API.md 4.1 and 4.6. Fields this client does not know are kept as they came. */
 export interface Activity {
   id: string;
   name: string;
@@ -512,8 +684,9 @@ export interface Activity {
   order: number;
   isDefault?: boolean;
   deviceIds: string[];
-  startSequence: ActivityStep[];
-  stopSequence: ActivityStep[];
+  startSequence: StoredSequence;
+  stopSequence: StoredSequence;
+  [key: string]: unknown;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */
@@ -568,4 +741,233 @@ export interface HubPong {
   msgId?: number;
   activity: string;
   state: ActivityStateCode;
+}
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`: one driver package of the running system. */
+export interface KernelPackage {
+  name: string;
+  installed: boolean;
+  /** The Hub uses it and it is missing. */
+  needed: boolean;
+  /** The Hub cannot do without it (the data on a stick, the adapter switch on): not removable. */
+  used?: boolean;
+  reason?: 'usb-data' | 'adapter';
+  /** With `reason: 'adapter'`: the adapter's driver. */
+  driver?: string;
+  /** Installed after the boot found the adapter: taken at the next restart. */
+  restart_needed?: boolean;
+}
+
+/** The update channel kinds of docs/API.md 2.2 and 2.4. */
+export type UpdateChannelKind = 'stable' | 'beta' | 'nightly' | 'pr' | 'branch';
+
+/** The channel fields of `GET /api/update-status` and of `POST /api/update-channel` (2.2). */
+export interface UpdateChannelState {
+  channel: UpdateChannelKind;
+  /** `stable`, `beta`, `nightly`, `pr:317` or `branch:fix-x`. */
+  channel_value: string;
+  channel_pr: number | null;
+  channel_branch: string | null;
+}
+
+/** docs/API.md 2.1 `build`: the build this firmware is, set when it was compiled. */
+export interface InstalledBuild {
+  kind: 'release' | 'nightly' | 'pr' | 'branch';
+  /** A development build: its version has a fourth field. */
+  dev: boolean;
+  pr: number | null;
+  branch: string | null;
+  commit: string;
+  version: string;
+}
+
+/**
+ * docs/API.md 2.1 `GET /api/update-status`. Every field is optional: a Hub from before a field
+ * leaves it out, and the update follow only needs the state.
+ */
+export interface HubUpdateStatus extends Partial<UpdateChannelState> {
+  update_state?: UpdateStateName;
+  /** With `failed`: the first error line, untranslated. */
+  update_error?: string;
+  /** While `running`: the last line of the update's output, untranslated. */
+  update_step?: string;
+  update_run?: string;
+  /** While `restarting`: the version installed. */
+  update_target?: string;
+  updating?: boolean;
+  current_version?: string;
+  /** The release the update source offers, with a leading `v`. */
+  remote_version?: string;
+  commit?: string;
+  build_time?: string;
+  /** The Logitech base firmware, or the Linux 6.18 kernel on that system. */
+  fw_version?: string;
+  /** The RF receiver chip and the Bluetooth stack, as the Hub names them. */
+  rf_version?: string;
+  bt_version?: string;
+  /** The Hub's answer to "is there an update", the way back from a development build included. */
+  update_available?: boolean;
+  /** The kernel partition holds no bootable kernel after a failed update. */
+  kernel_incomplete?: boolean;
+  /** False when `remote_version` installs with the release bundle only. */
+  ota_installable?: boolean;
+  release_url?: string;
+  /** The next major release, installed with the release bundle only; `""` when none. */
+  next_major_version?: string;
+  dev_channel_available?: boolean;
+  dev_channel_allowed?: boolean;
+  dev_channel_refusal?: string | null;
+  build?: InstalledBuild;
+}
+
+/** docs/API.md 2.2 `POST /api/update-check`. */
+export interface UpdateCheckResult {
+  ok: boolean;
+  current_version: string;
+  remote_version: string;
+  /** The Hub's own summary, untranslated. */
+  message: string;
+  update_available: boolean;
+}
+
+/** docs/API.md 2.4 `GET /api/update-dev-builds`: one published development build. */
+export interface DevBuild {
+  kind: 'nightly' | 'pr' | 'branch';
+  /** The channel value that follows it: `nightly`, `pr:317` or `branch:fix-x`. */
+  channel: string;
+  pr: number | null;
+  folder: string | null;
+  branch: string | null;
+  /** Text from anyone: shown as text only. */
+  title: string | null;
+  version: string;
+  sha: string | null;
+  built_at: string | null;
+  size: number | null;
+  installed: boolean;
+  selected: boolean;
+}
+
+export interface DevBuildList {
+  ok: boolean;
+  platform: string;
+  builds: DevBuild[];
+}
+
+/** docs/API.md 1.3 `GET /api/system-info`; only the fields the UI reads. */
+export interface SystemInfo {
+  ok: boolean;
+  /** Formatted by the Hub: `1d 4h 12m (101520s)`. */
+  uptime: string;
+  /** `/proc/loadavg` as it is. */
+  loadavg: string;
+  /** `/proc/version` as it is. */
+  kernel: string;
+  firmware: string;
+  version: string;
+  commit: string;
+  build_time: string;
+  mem_total_kb: number;
+  mem_free_kb: number;
+  mem_available_kb: number;
+  zram_available: boolean;
+  swap_total_kb: number;
+  swap_free_kb: number;
+  swap_used_kb: number;
+  log_level: LogLevel;
+}
+
+/** docs/API.md 1.4 `GET /api/disk-space`. */
+export interface DiskSpace {
+  ok: boolean;
+  total_kb: number;
+  free_kb: number;
+  used_kb: number;
+  cache_total_kb: number;
+  cache_free_kb: number;
+  cache_used_kb: number;
+  /** `/cache` is on the data file system: its space is in the data figures already. */
+  cache_shared?: boolean;
+}
+
+/** docs/API.md 1.6 `GET /api/services`. */
+export interface HubServices {
+  ok: boolean;
+  rf_enabled: boolean;
+  rf_running: boolean;
+  bt_enabled: boolean;
+  bt_running: boolean;
+}
+
+/** The log sources of docs/API.md 1.7. */
+export const LOG_SOURCES = ['daemon', 'btstack', 'rf', 'network', 'system'] as const;
+
+export type LogSource = (typeof LOG_SOURCES)[number];
+
+/** docs/API.md 1.7 `GET /api/logs`. */
+export interface HubLogs {
+  ok: boolean;
+  /** The log actually sent: an unknown source gives the daemon's. */
+  source: LogSource;
+  logs: string;
+}
+
+/** docs/API.md 1.7 log levels: errors only, default, developer, debug. */
+export type LogLevel = 0 | 1 | 2 | 3;
+
+/** docs/API.md 1.10, the answer of the `log_level` action. */
+export interface LogLevelState {
+  ok: boolean;
+  log_level: LogLevel;
+  /** False when hub_rf did not take the level (it reads it when it starts). */
+  rf_applied?: boolean;
+}
+
+/** docs/API.md 1.5 `GET /api/network-status`; only the fields a status line reads. */
+export interface NetworkStatus {
+  ok: boolean;
+  /** The interface the Hub is reached on. */
+  mode: 'wifi' | 'ethernet';
+  ip: string;
+}
+
+/** `GET /api/plugins` (docs/PLUGINS.md, admin only); only the list's length is read here. */
+export interface PluginList {
+  ok: boolean;
+  plugins: unknown[];
+}
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
+export interface KernelPackagesStatus {
+  ok: boolean;
+  build: string;
+  packages: KernelPackage[];
+  /** An install or remove runs. */
+  busy: boolean;
+  failed?: boolean;
+  /** The update source holds a newer system: an update installs the package with it. */
+  update_required?: boolean;
+  message: string;
+}
+
+/** An account's role (docs/API.md 11.5): `user` runs the remote, `admin` changes the setup. */
+export type UserRole = 'admin' | 'user';
+
+/** GET /api/auth/me (docs/API.md 11.6): who the caller is. */
+export interface AuthMe {
+  ok: boolean;
+  auth_enabled: boolean;
+  authenticated: boolean;
+  username?: string;
+  role?: UserRole;
+}
+
+/** POST /api/auth/token (docs/API.md 11.2): a session token, valid for `expires_in` seconds. */
+export interface AuthToken {
+  ok: boolean;
+  access_token: string;
+  token_type: 'Bearer';
+  expires_in: number;
+  username: string;
+  role: UserRole;
 }

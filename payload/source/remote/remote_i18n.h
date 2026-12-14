@@ -85,6 +85,7 @@ typedef enum {
     STR_CONTROL_ACTS_DEVS,
     STR_TAP_BUTTON_TO_PAIR,
     STR_PAIR_TO_HUB,
+    STR_HOLD_KEYS_TO_PAIR,
 
     /* Settings categories */
     STR_CAT_CONFIG,
@@ -274,6 +275,13 @@ typedef enum {
     STR_DETAIL_OPEN,
     STR_DETAIL_FORMAT_REBOOT,
     STR_DETAIL_FORMAT_REVERT,
+    STR_THEME_MANUAL,
+    STR_THEME_AUTO,
+    STR_THEME_DAY,
+    STR_THEME_NIGHT,
+    STR_THEME_ON,
+    STR_THEME_OFF,
+
     STR_COUNT
 } remote_str_id_t;
 
