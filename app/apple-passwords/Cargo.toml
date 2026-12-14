@@ -1,0 +1,14 @@
+[package]
+name = "hng-apple-passwords"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+futures-channel = "0.3"
+
+[build-dependencies]
+cc = "1"

@@ -1,0 +1,13 @@
+{
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "images": [
+    {
+      "filename": "art1.png",
+      "idiom": "tv",
+      "scale": "1x"
+    }
+  ]
+}

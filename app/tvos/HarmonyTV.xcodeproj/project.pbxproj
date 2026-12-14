@@ -1,0 +1,577 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AEADA7BC2AE1A427DA85DD5 /* Session.swift */; };
+		47ADA9BC88B76AE42612D176 /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */; };
+		482F1329DE59C43F3BDFBB38 /* HubAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 722ECC2C76FDCC7D0FFB5A6B /* HubAccess.swift */; };
+		4FE7AC41CF560DE67F22DB26 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1C25A3A7EC45B9C3315A30 /* App.swift */; };
+		59E49DD0CD34EAE68B48ED07 /* SetupPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC62AE61F2E809B947925F1 /* SetupPage.swift */; };
+		5FEE7CA29BBB22AEAFDE93E8 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD4BAAE8CEC0467515A40B6 /* SessionTests.swift */; };
+		6E03624DFA5B2FB7CC02B109 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */; };
+		74AC56756B54C02246170169 /* ConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */; };
+		A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */; };
+		E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */; };
+		F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6627B24F3685A8AD6969661 /* Handsets.swift */; };
+		FA2A66C20027AF3DDF9A3914 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		10512421295D6622161786DC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3523EB8D13D32F44B47487A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEDF2773F918A47D2C7F2D23;
+			remoteInfo = HarmonyTV;
+		};
+		15C320F9F234FA4DB30F7DA6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3523EB8D13D32F44B47487A9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CEDF2773F918A47D2C7F2D23;
+			remoteInfo = HarmonyTV;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
+		0AEADA7BC2AE1A427DA85DD5 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPane.swift; sourceTree = "<group>"; };
+		42093EAF340F72902B80B60D /* HarmonyTVUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HarmonyTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationTests.swift; sourceTree = "<group>"; };
+		722ECC2C76FDCC7D0FFB5A6B /* HubAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAccess.swift; sourceTree = "<group>"; };
+		7C1C25A3A7EC45B9C3315A30 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		7DD4BAAE8CEC0467515A40B6 /* SessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTests.swift; sourceTree = "<group>"; };
+		BAC62AE61F2E809B947925F1 /* SetupPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupPage.swift; sourceTree = "<group>"; };
+		BF9CFDE65FCBE3CEE974F039 /* HarmonyTVTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HarmonyTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C6627B24F3685A8AD6969661 /* Handsets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handsets.swift; sourceTree = "<group>"; };
+		C6CCA1AD6564A70ED05FB81E /* apple-shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-shared"; path = "../apple-shared"; sourceTree = SOURCE_ROOT; };
+		DF4A5E57029B5C87CEE4E2A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FE8A93B52FAF0AB5269BE8F0 /* HarmonyTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HarmonyTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		06649B3D758DA0AAB9A5D96D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				47ADA9BC88B76AE42612D176 /* AppleHubKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		052762AE60D6C8E970C02D85 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				C6CCA1AD6564A70ED05FB81E /* apple-shared */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		5D6CA6E86B30CAD75A738E28 /* TV */ = {
+			isa = PBXGroup;
+			children = (
+				7C1C25A3A7EC45B9C3315A30 /* App.swift */,
+				553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */,
+				05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */,
+				C6627B24F3685A8AD6969661 /* Handsets.swift */,
+				722ECC2C76FDCC7D0FFB5A6B /* HubAccess.swift */,
+				DF4A5E57029B5C87CEE4E2A7 /* Info.plist */,
+				38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */,
+				0AEADA7BC2AE1A427DA85DD5 /* Session.swift */,
+				3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */,
+				BAC62AE61F2E809B947925F1 /* SetupPage.swift */,
+			);
+			path = TV;
+			sourceTree = "<group>";
+		};
+		66BFA6F21DDAA12F766688EC /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				69A1405A826D9CF98FB44ADD /* ConfigurationTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		D3E5AC013246A4BACC73AC5E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FE8A93B52FAF0AB5269BE8F0 /* HarmonyTV.app */,
+				BF9CFDE65FCBE3CEE974F039 /* HarmonyTVTests.xctest */,
+				42093EAF340F72902B80B60D /* HarmonyTVUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FBE839BC46D2B9A6CC6D00CD /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				7DD4BAAE8CEC0467515A40B6 /* SessionTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		FD4B6D489366A3D4E3B830D8 = {
+			isa = PBXGroup;
+			children = (
+				052762AE60D6C8E970C02D85 /* Packages */,
+				FBE839BC46D2B9A6CC6D00CD /* Tests */,
+				5D6CA6E86B30CAD75A738E28 /* TV */,
+				66BFA6F21DDAA12F766688EC /* UITests */,
+				D3E5AC013246A4BACC73AC5E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		60F9448B88FF807A5DFDFAC6 /* HarmonyTVUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 56BD9FF04D0A5DF4BE60962D /* Build configuration list for PBXNativeTarget "HarmonyTVUITests" */;
+			buildPhases = (
+				B947E1A69266466FEE6335CA /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DEA4F276DD29C9D57A1FB9D1 /* PBXTargetDependency */,
+			);
+			name = HarmonyTVUITests;
+			packageProductDependencies = (
+			);
+			productName = HarmonyTVUITests;
+			productReference = 42093EAF340F72902B80B60D /* HarmonyTVUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		67C2CFF2B00306F84D9F63FF /* HarmonyTVTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 90F902C00AB1B577DB9CB94B /* Build configuration list for PBXNativeTarget "HarmonyTVTests" */;
+			buildPhases = (
+				F8DED379D10380ABDF23E60B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EFEBEB1FEF419BE9210A8C83 /* PBXTargetDependency */,
+			);
+			name = HarmonyTVTests;
+			packageProductDependencies = (
+			);
+			productName = HarmonyTVTests;
+			productReference = BF9CFDE65FCBE3CEE974F039 /* HarmonyTVTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		CEDF2773F918A47D2C7F2D23 /* HarmonyTV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B8C10FF4BD3F61827BE8945F /* Build configuration list for PBXNativeTarget "HarmonyTV" */;
+			buildPhases = (
+				CB30195986726EC98F0A4371 /* Sources */,
+				DBC743079AD4265FE441275E /* Resources */,
+				06649B3D758DA0AAB9A5D96D /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HarmonyTV;
+			packageProductDependencies = (
+				FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */,
+			);
+			productName = HarmonyTV;
+			productReference = FE8A93B52FAF0AB5269BE8F0 /* HarmonyTV.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3523EB8D13D32F44B47487A9 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					60F9448B88FF807A5DFDFAC6 = {
+						TestTargetID = CEDF2773F918A47D2C7F2D23;
+					};
+				};
+			};
+			buildConfigurationList = 90C18865A3A845115F4502DB /* Build configuration list for PBXProject "HarmonyTV" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = FD4B6D489366A3D4E3B830D8;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				09639ACF66DCF84D70BAE497 /* XCLocalSwiftPackageReference "../apple-shared" */,
+			);
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CEDF2773F918A47D2C7F2D23 /* HarmonyTV */,
+				67C2CFF2B00306F84D9F63FF /* HarmonyTVTests */,
+				60F9448B88FF807A5DFDFAC6 /* HarmonyTVUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DBC743079AD4265FE441275E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FA2A66C20027AF3DDF9A3914 /* Assets.xcassets in Resources */,
+				6E03624DFA5B2FB7CC02B109 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B947E1A69266466FEE6335CA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				74AC56756B54C02246170169 /* ConfigurationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CB30195986726EC98F0A4371 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4FE7AC41CF560DE67F22DB26 /* App.swift in Sources */,
+				A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */,
+				F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */,
+				482F1329DE59C43F3BDFBB38 /* HubAccess.swift in Sources */,
+				2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */,
+				E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */,
+				59E49DD0CD34EAE68B48ED07 /* SetupPage.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F8DED379D10380ABDF23E60B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5FEE7CA29BBB22AEAFDE93E8 /* SessionTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DEA4F276DD29C9D57A1FB9D1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CEDF2773F918A47D2C7F2D23 /* HarmonyTV */;
+			targetProxy = 10512421295D6622161786DC /* PBXContainerItemProxy */;
+		};
+		EFEBEB1FEF419BE9210A8C83 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CEDF2773F918A47D2C7F2D23 /* HarmonyTV */;
+			targetProxy = 15C320F9F234FA4DB30F7DA6 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0E292A86CAF466EB631C82B2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Brand;
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				CURRENT_PROJECT_VERSION = 5;
+				INFOPLIST_FILE = TV/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+			};
+			name = Release;
+		};
+		335644EE0DB2418CC58D577F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = appletvos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Release;
+		};
+		52C3D3DDD74F5C1AC3D05A6E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.tvtests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HarmonyTV.app/HarmonyTV";
+			};
+			name = Release;
+		};
+		52F87675057053EFD0CAD1DF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = appletvos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		82F02AD9CE918020A9B9A204 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.tvtests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HarmonyTV.app/HarmonyTV";
+			};
+			name = Debug;
+		};
+		C76019362DBA1D61E58D788E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Brand;
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				CURRENT_PROJECT_VERSION = 5;
+				INFOPLIST_FILE = TV/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+			};
+			name = Debug;
+		};
+		E35F3BF061426557CE44A08B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.tvuitests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = HarmonyTV;
+			};
+			name = Release;
+		};
+		FEF05BDE55AD11305F8CB3B0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.tvuitests;
+				SDKROOT = appletvos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TEST_TARGET_NAME = HarmonyTV;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		56BD9FF04D0A5DF4BE60962D /* Build configuration list for PBXNativeTarget "HarmonyTVUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FEF05BDE55AD11305F8CB3B0 /* Debug */,
+				E35F3BF061426557CE44A08B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		90C18865A3A845115F4502DB /* Build configuration list for PBXProject "HarmonyTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52F87675057053EFD0CAD1DF /* Debug */,
+				335644EE0DB2418CC58D577F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		90F902C00AB1B577DB9CB94B /* Build configuration list for PBXNativeTarget "HarmonyTVTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				82F02AD9CE918020A9B9A204 /* Debug */,
+				52C3D3DDD74F5C1AC3D05A6E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B8C10FF4BD3F61827BE8945F /* Build configuration list for PBXNativeTarget "HarmonyTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C76019362DBA1D61E58D788E /* Debug */,
+				0E292A86CAF466EB631C82B2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		09639ACF66DCF84D70BAE497 /* XCLocalSwiftPackageReference "../apple-shared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../apple-shared";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AppleHubKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 3523EB8D13D32F44B47487A9 /* Project object */;
+}

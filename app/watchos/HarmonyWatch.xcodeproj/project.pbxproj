@@ -1,0 +1,690 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		02E830AFAC04FC8D9E3C6C96 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A664C531E74BCC3BDE9709C3 /* PrivacyInfo.xcprivacy */; };
+		140247B20412AC1DB901FEF3 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 9925270068FB8591994DD648 /* LICENSE */; };
+		179B1CC460E352FA111D2E37 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE9CB7F4022B386FA61C753E /* SessionTests.swift */; };
+		24F0670AD291D25BA5F7A929 /* HubAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07953109EB0D52BB0AB275CB /* HubAccess.swift */; };
+		496F248E0FC12B8A1D8361E2 /* WatchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B4591F2FD11488BD1B9FA3A /* WatchSession.swift */; };
+		551A783462D791ADB8370D07 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845C6C2ADD993F4E6DA9D668 /* RemoteView.swift */; };
+		65060CD3B3F9ADF7A263346E /* RemoteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743D343B75B630CF16C17B31 /* RemoteTests.swift */; };
+		76BE3AF411FA906D76B5B8D0 /* HubPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57053CE0C7CCCB8DE9FBE02D /* HubPicker.swift */; };
+		88A7511220ACF0AA90CA8F0F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8D92BB8F4F67EF0EC70A31E3 /* Assets.xcassets */; };
+		986F34B901CABFDEEA48C1D0 /* HubAccessStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 612981D489A47B7EEFFAB5D6 /* HubAccessStore.swift */; };
+		A435F4EAF9895E93419CABF0 /* RemoteQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FC4D4FF73B2719E1C8672DD /* RemoteQueue.swift */; };
+		D76EB6314EFC0679D0EBABF8 /* HarmonyWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6CBD727F6E6DEDC4F2B0EDC /* HarmonyWatch.swift */; };
+		DDC98F70D8D6D656AD8AAD28 /* ActivitiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CC6F7850BE09B7EA34D94C /* ActivitiesView.swift */; };
+		F7900691DE3ABC0E73E9E991 /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4F812BA9BAC6B1949D08A079 /* AppleHubKit */; };
+		F975E60CEBADF97DC12030E0 /* HarmonyWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = FEEB4FFA2F0C50189E0E81B2 /* HarmonyWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FCE4154EFDCEB49E1EADE0ED /* SleepTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E831571E4F83863851C5298 /* SleepTimerView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1A1491B7DE13ADE7AA31F869 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 213F309720E6DA023C4E2779 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 348A3A8C1AC2161FF56F4BE8;
+			remoteInfo = HarmonyWatch;
+		};
+		E1E06E66C4CFF473684819F0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 213F309720E6DA023C4E2779 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 348A3A8C1AC2161FF56F4BE8;
+			remoteInfo = HarmonyWatch;
+		};
+		E9344FEB8CF742020DE71F69 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 213F309720E6DA023C4E2779 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 348A3A8C1AC2161FF56F4BE8;
+			remoteInfo = HarmonyWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E1B93030B1AE738A2DC7B1DE /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				F975E60CEBADF97DC12030E0 /* HarmonyWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		07953109EB0D52BB0AB275CB /* HubAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAccess.swift; sourceTree = "<group>"; };
+		10446E2E319E242F43721F74 /* HarmonyWatchContainer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HarmonyWatchContainer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B4591F2FD11488BD1B9FA3A /* WatchSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSession.swift; sourceTree = "<group>"; };
+		3FC4D4FF73B2719E1C8672DD /* RemoteQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteQueue.swift; sourceTree = "<group>"; };
+		57053CE0C7CCCB8DE9FBE02D /* HubPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPicker.swift; sourceTree = "<group>"; };
+		612981D489A47B7EEFFAB5D6 /* HubAccessStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAccessStore.swift; sourceTree = "<group>"; };
+		743D343B75B630CF16C17B31 /* RemoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTests.swift; sourceTree = "<group>"; };
+		845C6C2ADD993F4E6DA9D668 /* RemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteView.swift; sourceTree = "<group>"; };
+		8D92BB8F4F67EF0EC70A31E3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8E831571E4F83863851C5298 /* SleepTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimerView.swift; sourceTree = "<group>"; };
+		9925270068FB8591994DD648 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
+		A3CC6F7850BE09B7EA34D94C /* ActivitiesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitiesView.swift; sourceTree = "<group>"; };
+		A664C531E74BCC3BDE9709C3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C29B4F802B8F6F38C0A298F2 /* HarmonyWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HarmonyWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C6CBD727F6E6DEDC4F2B0EDC /* HarmonyWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarmonyWatch.swift; sourceTree = "<group>"; };
+		D3CCB22D313A420325738376 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D5E34F5600203E40957CA7BB /* apple-shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-shared"; path = "../apple-shared"; sourceTree = SOURCE_ROOT; };
+		DAAD2421122B5FC5E924E19E /* HarmonyWatchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HarmonyWatchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE9CB7F4022B386FA61C753E /* SessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTests.swift; sourceTree = "<group>"; };
+		FEEB4FFA2F0C50189E0E81B2 /* HarmonyWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HarmonyWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		630B6ADE9B41F40C9F1FD395 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F7900691DE3ABC0E73E9E991 /* AppleHubKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		60E4F4ACF78BA65E96ADB2E1 /* harmony-ng */ = {
+			isa = PBXGroup;
+			children = (
+				9925270068FB8591994DD648 /* LICENSE */,
+			);
+			name = "harmony-ng";
+			path = ../..;
+			sourceTree = "<group>";
+		};
+		829CCE909FB7328B3060C4EB /* TV */ = {
+			isa = PBXGroup;
+			children = (
+				07953109EB0D52BB0AB275CB /* HubAccess.swift */,
+			);
+			name = TV;
+			path = ../tvos/TV;
+			sourceTree = "<group>";
+		};
+		9B2ABB575570E06A4908B93F /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				D5E34F5600203E40957CA7BB /* apple-shared */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		C456D27144AA2946CCC4C02E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FEEB4FFA2F0C50189E0E81B2 /* HarmonyWatch.app */,
+				10446E2E319E242F43721F74 /* HarmonyWatchContainer.app */,
+				C29B4F802B8F6F38C0A298F2 /* HarmonyWatchTests.xctest */,
+				DAAD2421122B5FC5E924E19E /* HarmonyWatchUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D975F80606CE82B540E55726 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				EE9CB7F4022B386FA61C753E /* SessionTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		E517A8A9F095A9A82414A44D /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				A3CC6F7850BE09B7EA34D94C /* ActivitiesView.swift */,
+				8D92BB8F4F67EF0EC70A31E3 /* Assets.xcassets */,
+				C6CBD727F6E6DEDC4F2B0EDC /* HarmonyWatch.swift */,
+				612981D489A47B7EEFFAB5D6 /* HubAccessStore.swift */,
+				57053CE0C7CCCB8DE9FBE02D /* HubPicker.swift */,
+				D3CCB22D313A420325738376 /* Info.plist */,
+				A664C531E74BCC3BDE9709C3 /* PrivacyInfo.xcprivacy */,
+				3FC4D4FF73B2719E1C8672DD /* RemoteQueue.swift */,
+				845C6C2ADD993F4E6DA9D668 /* RemoteView.swift */,
+				8E831571E4F83863851C5298 /* SleepTimerView.swift */,
+				1B4591F2FD11488BD1B9FA3A /* WatchSession.swift */,
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
+		FA283903F33F360E50D315F4 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				743D343B75B630CF16C17B31 /* RemoteTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		FB18947BE22402CE5A5360DE = {
+			isa = PBXGroup;
+			children = (
+				60E4F4ACF78BA65E96ADB2E1 /* harmony-ng */,
+				9B2ABB575570E06A4908B93F /* Packages */,
+				D975F80606CE82B540E55726 /* Tests */,
+				829CCE909FB7328B3060C4EB /* TV */,
+				FA283903F33F360E50D315F4 /* UITests */,
+				E517A8A9F095A9A82414A44D /* Watch */,
+				C456D27144AA2946CCC4C02E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		348A3A8C1AC2161FF56F4BE8 /* HarmonyWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C6339E8FF778CAB89B61A06F /* Build configuration list for PBXNativeTarget "HarmonyWatch" */;
+			buildPhases = (
+				6F830524ED26F68065696972 /* Sources */,
+				5A8D9942060A5F817D62543F /* Resources */,
+				630B6ADE9B41F40C9F1FD395 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HarmonyWatch;
+			packageProductDependencies = (
+				4F812BA9BAC6B1949D08A079 /* AppleHubKit */,
+			);
+			productName = HarmonyWatch;
+			productReference = FEEB4FFA2F0C50189E0E81B2 /* HarmonyWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3FD1FF59DA67F80E317C8CB8 /* HarmonyWatchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0465DBD77D03D8D9B9B2F83F /* Build configuration list for PBXNativeTarget "HarmonyWatchTests" */;
+			buildPhases = (
+				45AE16C32B85AE183115935E /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3993DB488961069C80EB492F /* PBXTargetDependency */,
+			);
+			name = HarmonyWatchTests;
+			packageProductDependencies = (
+			);
+			productName = HarmonyWatchTests;
+			productReference = C29B4F802B8F6F38C0A298F2 /* HarmonyWatchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		5CE2FD5E8A0328BAA8AD34D1 /* HarmonyWatchContainer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DF220B7486F7910DD1E0A4E5 /* Build configuration list for PBXNativeTarget "HarmonyWatchContainer" */;
+			buildPhases = (
+				139E45D6C9F87D5BF449A9A5 /* Sources */,
+				E1B93030B1AE738A2DC7B1DE /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				51EDF002F541CFE65DE16791 /* PBXTargetDependency */,
+			);
+			name = HarmonyWatchContainer;
+			packageProductDependencies = (
+			);
+			productName = HarmonyWatchContainer;
+			productReference = 10446E2E319E242F43721F74 /* HarmonyWatchContainer.app */;
+			productType = "com.apple.product-type.application.watchapp2-container";
+		};
+		6DF1CC578B52148FCBFB24CF /* HarmonyWatchUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4971474CEE736BADEA16CF4 /* Build configuration list for PBXNativeTarget "HarmonyWatchUITests" */;
+			buildPhases = (
+				D05DC1F723B825B9A8B7ACA2 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A53C4710291DBB683EFAE025 /* PBXTargetDependency */,
+			);
+			name = HarmonyWatchUITests;
+			packageProductDependencies = (
+			);
+			productName = HarmonyWatchUITests;
+			productReference = DAAD2421122B5FC5E924E19E /* HarmonyWatchUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		213F309720E6DA023C4E2779 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					6DF1CC578B52148FCBFB24CF = {
+						TestTargetID = 348A3A8C1AC2161FF56F4BE8;
+					};
+				};
+			};
+			buildConfigurationList = E6ABEAB125A667D4BD3EB0EA /* Build configuration list for PBXProject "HarmonyWatch" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = FB18947BE22402CE5A5360DE;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0B0CB0E38F18985AC685A7DB /* XCLocalSwiftPackageReference "../apple-shared" */,
+			);
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				348A3A8C1AC2161FF56F4BE8 /* HarmonyWatch */,
+				5CE2FD5E8A0328BAA8AD34D1 /* HarmonyWatchContainer */,
+				3FD1FF59DA67F80E317C8CB8 /* HarmonyWatchTests */,
+				6DF1CC578B52148FCBFB24CF /* HarmonyWatchUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5A8D9942060A5F817D62543F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				88A7511220ACF0AA90CA8F0F /* Assets.xcassets in Resources */,
+				140247B20412AC1DB901FEF3 /* LICENSE in Resources */,
+				02E830AFAC04FC8D9E3C6C96 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		139E45D6C9F87D5BF449A9A5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		45AE16C32B85AE183115935E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				179B1CC460E352FA111D2E37 /* SessionTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6F830524ED26F68065696972 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DDC98F70D8D6D656AD8AAD28 /* ActivitiesView.swift in Sources */,
+				D76EB6314EFC0679D0EBABF8 /* HarmonyWatch.swift in Sources */,
+				24F0670AD291D25BA5F7A929 /* HubAccess.swift in Sources */,
+				986F34B901CABFDEEA48C1D0 /* HubAccessStore.swift in Sources */,
+				76BE3AF411FA906D76B5B8D0 /* HubPicker.swift in Sources */,
+				A435F4EAF9895E93419CABF0 /* RemoteQueue.swift in Sources */,
+				551A783462D791ADB8370D07 /* RemoteView.swift in Sources */,
+				FCE4154EFDCEB49E1EADE0ED /* SleepTimerView.swift in Sources */,
+				496F248E0FC12B8A1D8361E2 /* WatchSession.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D05DC1F723B825B9A8B7ACA2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				65060CD3B3F9ADF7A263346E /* RemoteTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3993DB488961069C80EB492F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 348A3A8C1AC2161FF56F4BE8 /* HarmonyWatch */;
+			targetProxy = 1A1491B7DE13ADE7AA31F869 /* PBXContainerItemProxy */;
+		};
+		51EDF002F541CFE65DE16791 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 348A3A8C1AC2161FF56F4BE8 /* HarmonyWatch */;
+			targetProxy = E1E06E66C4CFF473684819F0 /* PBXContainerItemProxy */;
+		};
+		A53C4710291DBB683EFAE025 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 348A3A8C1AC2161FF56F4BE8 /* HarmonyWatch */;
+			targetProxy = E9344FEB8CF742020DE71F69 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		08D27A9C17B96F0611BE79CD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				INFOPLIST_FILE = Watch/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+		267C820EA047C0712BDB3CC6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		39C237C1D667DA7DAB59C430 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				INFOPLIST_FILE = Watch/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		51213BF00BD980D277A6B111 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.uitests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = HarmonyWatch;
+			};
+			name = Release;
+		};
+		7B254CDE20AE26DB7C49BAEB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.uitests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = HarmonyWatch;
+			};
+			name = Debug;
+		};
+		BA3BABA1A012B6B746CC8BE5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_KEY_CFBundleDisplayName = "Harmony-NG";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C83DE2E4372229A025C717F4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_KEY_CFBundleDisplayName = "Harmony-NG";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F59DCFC6FFECD1A2081BBBFA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		F7966B0421A929E470C281B2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.tests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HarmonyWatch.app/HarmonyWatch";
+			};
+			name = Debug;
+		};
+		F91EFF2C1827F96CBE0F3121 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng.watch.tests;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HarmonyWatch.app/HarmonyWatch";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0465DBD77D03D8D9B9B2F83F /* Build configuration list for PBXNativeTarget "HarmonyWatchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F7966B0421A929E470C281B2 /* Debug */,
+				F91EFF2C1827F96CBE0F3121 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B4971474CEE736BADEA16CF4 /* Build configuration list for PBXNativeTarget "HarmonyWatchUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B254CDE20AE26DB7C49BAEB /* Debug */,
+				51213BF00BD980D277A6B111 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C6339E8FF778CAB89B61A06F /* Build configuration list for PBXNativeTarget "HarmonyWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				08D27A9C17B96F0611BE79CD /* Debug */,
+				39C237C1D667DA7DAB59C430 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DF220B7486F7910DD1E0A4E5 /* Build configuration list for PBXNativeTarget "HarmonyWatchContainer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BA3BABA1A012B6B746CC8BE5 /* Debug */,
+				C83DE2E4372229A025C717F4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E6ABEAB125A667D4BD3EB0EA /* Build configuration list for PBXProject "HarmonyWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				267C820EA047C0712BDB3CC6 /* Debug */,
+				F59DCFC6FFECD1A2081BBBFA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0B0CB0E38F18985AC685A7DB /* XCLocalSwiftPackageReference "../apple-shared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../apple-shared";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4F812BA9BAC6B1949D08A079 /* AppleHubKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AppleHubKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 213F309720E6DA023C4E2779 /* Project object */;
+}

@@ -1,0 +1,428 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05BE115CDB696CB76950ECB7 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FA7F63867C4EDDB90AEA4D5 /* Session.swift */; };
+		06114DDEB8997DEB6868CD5E /* Handsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CDE8470964435A0261BDA22 /* Handsets.swift */; };
+		0F6FC087C1A59B419CA5DE2A /* harmony-elite.png in Resources */ = {isa = PBXBuildFile; fileRef = 32C695B77ABB8417B8F54A62 /* harmony-elite.png */; };
+		115EB08DBDE9F1F4F80188BE /* harmony-ultimate.png in Resources */ = {isa = PBXBuildFile; fileRef = CC26F3F06A28A68A1D7C8899 /* harmony-ultimate.png */; };
+		2C27624657ACA00009F862F0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */; };
+		56D6E49BCAF6AB6F6E19A755 /* artwork.json in Resources */ = {isa = PBXBuildFile; fileRef = 0024A7C16E2A76B5E07B4371 /* artwork.json */; };
+		5C7D831B028659B2BB7E665C /* ps3-bd.png in Resources */ = {isa = PBXBuildFile; fileRef = 618F66B50879207E8BE69FD9 /* ps3-bd.png */; };
+		629744414C40CDF7BFCBFB93 /* harmony-hub.png in Resources */ = {isa = PBXBuildFile; fileRef = D3DFF0062F692F267AA1736F /* harmony-hub.png */; };
+		66DBBF2752E11B130DDD3A83 /* harmony-companion.png in Resources */ = {isa = PBXBuildFile; fileRef = DF1CCC5B32424389646F34A1 /* harmony-companion.png */; };
+		679ACDE3AE45F349846D0639 /* Picker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 061D822356E623C1864B37DB /* Picker.swift */; };
+		7944F06CCC083F3531260D36 /* harmony-smart-control.png in Resources */ = {isa = PBXBuildFile; fileRef = 231905DA0605C30A7DC26BFE /* harmony-smart-control.png */; };
+		7C6E40D495014A7F979D6AA9 /* harmony-950.png in Resources */ = {isa = PBXBuildFile; fileRef = 7171488212F5386CE195EE04 /* harmony-950.png */; };
+		C12AC325A23175D80DC001E3 /* harmony-ultimate-home.png in Resources */ = {isa = PBXBuildFile; fileRef = E13576DCE10318C36F6CC2A3 /* harmony-ultimate-home.png */; };
+		D8FA92A36A65E5FB55AE6860 /* harmony-touch.png in Resources */ = {isa = PBXBuildFile; fileRef = 06EA22E842F63C38A185C605 /* harmony-touch.png */; };
+		EB79C55D7FA07D0DDD0A7038 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3682948E08891DB13D2D5741 /* App.swift */; };
+		F6603A12A1F7631684DE61D0 /* RemotePad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6A5D41BAA9DA144D1BA1DF /* RemotePad.swift */; };
+		FEC8A1056F1B4B7A79994B0B /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = 77E299666C8B01D75B460769 /* AppleHubKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0024A7C16E2A76B5E07B4371 /* artwork.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = artwork.json; sourceTree = "<group>"; };
+		061D822356E623C1864B37DB /* Picker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Picker.swift; sourceTree = "<group>"; };
+		06EA22E842F63C38A185C605 /* harmony-touch.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-touch.png"; sourceTree = "<group>"; };
+		0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		231905DA0605C30A7DC26BFE /* harmony-smart-control.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-smart-control.png"; sourceTree = "<group>"; };
+		32C695B77ABB8417B8F54A62 /* harmony-elite.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-elite.png"; sourceTree = "<group>"; };
+		3682948E08891DB13D2D5741 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		48CBE6AC0555318C54D5B0AE /* apple-shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-shared"; path = "../apple-shared"; sourceTree = SOURCE_ROOT; };
+		4FA7F63867C4EDDB90AEA4D5 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		55BDE515328D22FB8D5DFA42 /* HarmonyVision.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HarmonyVision.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5CDE8470964435A0261BDA22 /* Handsets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handsets.swift; sourceTree = "<group>"; };
+		5E6A5D41BAA9DA144D1BA1DF /* RemotePad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePad.swift; sourceTree = "<group>"; };
+		618F66B50879207E8BE69FD9 /* ps3-bd.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ps3-bd.png"; sourceTree = "<group>"; };
+		7171488212F5386CE195EE04 /* harmony-950.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-950.png"; sourceTree = "<group>"; };
+		CC26F3F06A28A68A1D7C8899 /* harmony-ultimate.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-ultimate.png"; sourceTree = "<group>"; };
+		D3DFF0062F692F267AA1736F /* harmony-hub.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-hub.png"; sourceTree = "<group>"; };
+		DF1CCC5B32424389646F34A1 /* harmony-companion.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-companion.png"; sourceTree = "<group>"; };
+		E13576DCE10318C36F6CC2A3 /* harmony-ultimate-home.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "harmony-ultimate-home.png"; sourceTree = "<group>"; };
+		F3009F502830CCF02FF735FA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BA1FCEA723AA56782DFB8D54 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FEC8A1056F1B4B7A79994B0B /* AppleHubKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		02FCBC2E4DD52C1F2925A20F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				55BDE515328D22FB8D5DFA42 /* HarmonyVision.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		09E0D1642EC3B114D607EBF2 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				4FA7F63867C4EDDB90AEA4D5 /* Session.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		661AADE484D5629F6A74CE7A /* products */ = {
+			isa = PBXGroup;
+			children = (
+				7171488212F5386CE195EE04 /* harmony-950.png */,
+				DF1CCC5B32424389646F34A1 /* harmony-companion.png */,
+				32C695B77ABB8417B8F54A62 /* harmony-elite.png */,
+				D3DFF0062F692F267AA1736F /* harmony-hub.png */,
+				231905DA0605C30A7DC26BFE /* harmony-smart-control.png */,
+				06EA22E842F63C38A185C605 /* harmony-touch.png */,
+				E13576DCE10318C36F6CC2A3 /* harmony-ultimate-home.png */,
+				CC26F3F06A28A68A1D7C8899 /* harmony-ultimate.png */,
+				618F66B50879207E8BE69FD9 /* ps3-bd.png */,
+			);
+			name = products;
+			path = "../gpui-ios/assets/products";
+			sourceTree = "<group>";
+		};
+		68EA694F1AE7EF5E3F1BD8F7 /* ps3-bd-remote */ = {
+			isa = PBXGroup;
+			children = (
+				0024A7C16E2A76B5E07B4371 /* artwork.json */,
+			);
+			name = "ps3-bd-remote";
+			path = "../../plugins/ps3-bd-remote";
+			sourceTree = "<group>";
+		};
+		7E3181CF1B6CC7A3578F7AD3 = {
+			isa = PBXGroup;
+			children = (
+				82DE33B2C4AA60A5A263E809 /* Packages */,
+				661AADE484D5629F6A74CE7A /* products */,
+				68EA694F1AE7EF5E3F1BD8F7 /* ps3-bd-remote */,
+				802D91C5A9C5C9A9FC1F9165 /* Vision */,
+				02FCBC2E4DD52C1F2925A20F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		802D91C5A9C5C9A9FC1F9165 /* Vision */ = {
+			isa = PBXGroup;
+			children = (
+				3682948E08891DB13D2D5741 /* App.swift */,
+				0BB9DA24B0EEFEAD42D0D0C2 /* Assets.xcassets */,
+				5CDE8470964435A0261BDA22 /* Handsets.swift */,
+				F3009F502830CCF02FF735FA /* Info.plist */,
+				061D822356E623C1864B37DB /* Picker.swift */,
+				5E6A5D41BAA9DA144D1BA1DF /* RemotePad.swift */,
+				09E0D1642EC3B114D607EBF2 /* Core */,
+			);
+			path = Vision;
+			sourceTree = "<group>";
+		};
+		82DE33B2C4AA60A5A263E809 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				48CBE6AC0555318C54D5B0AE /* apple-shared */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B0F761442F57E55047428002 /* HarmonyVision */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6AE9CAA9D4BA70C920F5109F /* Build configuration list for PBXNativeTarget "HarmonyVision" */;
+			buildPhases = (
+				ED5638DB1AB041EA95369139 /* Sources */,
+				1B9EF81022CC1B2B1626B8E9 /* Resources */,
+				BA1FCEA723AA56782DFB8D54 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HarmonyVision;
+			packageProductDependencies = (
+				77E299666C8B01D75B460769 /* AppleHubKit */,
+			);
+			productName = HarmonyVision;
+			productReference = 55BDE515328D22FB8D5DFA42 /* HarmonyVision.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AE826460DDF99CC621C18478 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+			};
+			buildConfigurationList = C6CAED18D2453432FD0E0DE1 /* Build configuration list for PBXProject "HarmonyVision" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 7E3181CF1B6CC7A3578F7AD3;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B1931B9DA9B9512A70B8122B /* XCLocalSwiftPackageReference "../apple-shared" */,
+			);
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B0F761442F57E55047428002 /* HarmonyVision */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1B9EF81022CC1B2B1626B8E9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2C27624657ACA00009F862F0 /* Assets.xcassets in Resources */,
+				56D6E49BCAF6AB6F6E19A755 /* artwork.json in Resources */,
+				7C6E40D495014A7F979D6AA9 /* harmony-950.png in Resources */,
+				66DBBF2752E11B130DDD3A83 /* harmony-companion.png in Resources */,
+				0F6FC087C1A59B419CA5DE2A /* harmony-elite.png in Resources */,
+				629744414C40CDF7BFCBFB93 /* harmony-hub.png in Resources */,
+				7944F06CCC083F3531260D36 /* harmony-smart-control.png in Resources */,
+				D8FA92A36A65E5FB55AE6860 /* harmony-touch.png in Resources */,
+				C12AC325A23175D80DC001E3 /* harmony-ultimate-home.png in Resources */,
+				115EB08DBDE9F1F4F80188BE /* harmony-ultimate.png in Resources */,
+				5C7D831B028659B2BB7E665C /* ps3-bd.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		ED5638DB1AB041EA95369139 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EB79C55D7FA07D0DDD0A7038 /* App.swift in Sources */,
+				06114DDEB8997DEB6868CD5E /* Handsets.swift in Sources */,
+				679ACDE3AE45F349846D0639 /* Picker.swift in Sources */,
+				F6603A12A1F7631684DE61D0 /* RemotePad.swift in Sources */,
+				05BE115CDB696CB76950ECB7 /* Session.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A7B5E288FFCF1F52D4C706E6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				COMPRESS_PNG_FILES = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Vision/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
+				SDKROOT = xros;
+				STRIP_PNG_TEXT = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 7;
+			};
+			name = Release;
+		};
+		A962D0367A597F781CEA4ED6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = xros;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				XROS_DEPLOYMENT_TARGET = 2.0;
+			};
+			name = Release;
+		};
+		E02DC9F4DCDCA6E9238B1B91 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = xros;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				XROS_DEPLOYMENT_TARGET = 2.0;
+			};
+			name = Debug;
+		};
+		ECFAA4D098DB5BD1CC18C7EF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../AppleAutoFill.entitlements;
+				COMPRESS_PNG_FILES = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Vision/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.avias8.harmonyng;
+				SDKROOT = xros;
+				STRIP_PNG_TEXT = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 7;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6AE9CAA9D4BA70C920F5109F /* Build configuration list for PBXNativeTarget "HarmonyVision" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ECFAA4D098DB5BD1CC18C7EF /* Debug */,
+				A7B5E288FFCF1F52D4C706E6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C6CAED18D2453432FD0E0DE1 /* Build configuration list for PBXProject "HarmonyVision" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E02DC9F4DCDCA6E9238B1B91 /* Debug */,
+				A962D0367A597F781CEA4ED6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		B1931B9DA9B9512A70B8122B /* XCLocalSwiftPackageReference "../apple-shared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../apple-shared";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		77E299666C8B01D75B460769 /* AppleHubKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AppleHubKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AE826460DDF99CC621C18478 /* Project object */;
+}

@@ -1,0 +1,44 @@
+name: HarmonyVision
+options:
+  deploymentTarget:
+    visionOS: "2.0"
+packages:
+  AppleHubKit:
+    path: ../apple-shared
+targets:
+  HarmonyVision:
+    platform: visionOS
+    dependencies:
+      - package: AppleHubKit
+    type: application
+    sources:
+      - Vision
+      - path: ../../plugins/ps3-bd-remote/artwork.json
+        buildPhase: resources
+      - path: ../gpui-ios/assets/products
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
+        CODE_SIGN_ENTITLEMENTS: ../AppleAutoFill.entitlements
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        STRIP_PNG_TEXT: NO
+        COMPRESS_PNG_FILES: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Vision/Info.plist
+      properties:
+        CFBundleDisplayName: Harmony-NG
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSHumanReadableCopyright: "Harmony-NG © iranl and contributors"
+        NSLocalNetworkUsageDescription: Find and control Harmony-NG Hubs on your local network.
+        NSBonjourServices: ["_harmony-ng._tcp"]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}

@@ -1,0 +1,84 @@
+name: HarmonyWatch
+options:
+  deploymentTarget:
+    watchOS: "10.0"
+    iOS: "17.0"
+packages:
+  AppleHubKit:
+    path: ../apple-shared
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  HarmonyWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - ../tvos/TV/HubAccess.swift
+      - path: ../../LICENSE
+        buildPhase: resources
+    dependencies:
+      - package: AppleHubKit
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: ../AppleAutoFill.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.watch.watchkitapp
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Harmony-NG
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSHumanReadableCopyright: Harmony-NG by iranl and contributors
+        WKWatchOnly: true
+        NSLocalNetworkUsageDescription: Connect to your Harmony-NG Hub to show activities and send remote commands.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  HarmonyWatchContainer:
+    type: application.watchapp2-container
+    platform: iOS
+    dependencies:
+      - target: HarmonyWatch
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.watch
+        INFOPLIST_KEY_CFBundleDisplayName: Harmony-NG
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  HarmonyWatchTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources:
+      - path: Tests
+        includes: ["*.swift"]
+    dependencies:
+      - target: HarmonyWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.watch.tests
+  HarmonyWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [UITests]
+    dependencies:
+      - target: HarmonyWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.watch.uitests
+        TEST_TARGET_NAME: HarmonyWatch
+schemes:
+  HarmonyWatch:
+    build:
+      targets:
+        HarmonyWatch: all
+        HarmonyWatchContainer: [archive]
+    test:
+      targets: [HarmonyWatchTests, HarmonyWatchUITests]

@@ -1,0 +1,67 @@
+name: HarmonyTV
+options:
+  deploymentTarget:
+    tvOS: "17.0"
+packages:
+  AppleHubKit:
+    path: ../apple-shared
+targets:
+  HarmonyTV:
+    type: application
+    platform: tvOS
+    sources:
+      - TV
+    dependencies:
+      - package: AppleHubKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng
+        CODE_SIGN_ENTITLEMENTS: ../AppleAutoFill.entitlements
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 5
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: Brand
+        TARGETED_DEVICE_FAMILY: "3"
+    info:
+      path: TV/Info.plist
+      properties:
+        CFBundleDisplayName: Harmony-NG
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: Find and configure Harmony-NG Hubs on your home network.
+        NSBonjourServices: ["_harmony-ng._tcp"]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UILaunchScreen: {}
+        NSHumanReadableCopyright: Harmony-NG by iranl and contributors
+  HarmonyTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources: [Tests/SessionTests.swift]
+    dependencies:
+      - target: HarmonyTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.tvtests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+  HarmonyTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [UITests]
+    dependencies:
+      - target: HarmonyTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.avias8.harmonyng.tvuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: HarmonyTV
+        SWIFT_VERSION: "5.0"
+schemes:
+  HarmonyTV:
+    build:
+      targets:
+        HarmonyTV: all
+    test:
+      targets: [HarmonyTVTests, HarmonyTVUITests]
