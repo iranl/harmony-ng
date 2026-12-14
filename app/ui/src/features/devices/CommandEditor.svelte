@@ -20,6 +20,7 @@
   import { cleanCode } from './command-codes';
   import {
     codeProblem,
+    typedCodeProblem,
     COMMAND_PORTS,
     COMMAND_REPEATS,
     commandFields,
@@ -29,7 +30,13 @@
     type CodeTransport,
     type CommandForm,
   } from './command-form';
-  import { commandTransport, holdClassOptions, isLockedCommand, nameTaken } from './devices';
+  import {
+    commandTransport,
+    holdClassOptions,
+    isLockedCommand,
+    nameTaken,
+    sendsByCode,
+  } from './devices';
 
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
@@ -73,14 +80,18 @@
   let form = $state<CommandForm>(commandForm({ name: '' }));
   // The command as it opened: what the user did not change is saved as the Hub holds it.
   let opened = $state.raw<CommandForm>(commandForm({ name: '' }));
-  // Once a save or a test was refused, what is still wrong shows, and goes as it is put right.
-  let checked = $state(false);
+  // Once a save or a test was refused, what is still wrong shows, and goes as it is put right. A
+  // test sends the code as typed, so it checks it even unchanged; a save keeps a stored one.
+  let checking = $state<'save' | 'test' | null>(null);
   const nameProblem = $derived.by((): MessageKey | null => {
-    if (!checked || !command) return null;
+    if (checking !== 'save' || !command) return null;
     if (form.name.trim() === '') return 'commands.name_required';
     return nameTaken(device, command, form.name) ? 'commands.name_taken' : null;
   });
-  const codeIssue = $derived(checked ? codeProblem(transport, form, opened) : null);
+  const codeIssue = $derived.by(() => {
+    if (checking === 'test') return typedCodeProblem(transport, form);
+    return checking === 'save' ? codeProblem(transport, form, opened, sendsByCode(device)) : null;
+  });
   let error = $state('');
   let tested = $state('');
   let busy = $state(false);
@@ -97,7 +108,8 @@
         opened = commandForm(next);
       }
       error = tested = '';
-      busy = confirming = checked = false;
+      busy = confirming = false;
+      checking = null;
     });
   });
 
@@ -122,7 +134,7 @@
   }
 
   function save(saved: DeviceCommand): void {
-    checked = true;
+    checking = 'save';
     if (nameProblem || codeIssue) return;
     void run(async () => {
       await saveCommand(http, device.id, commandFields(transport, form, opened), saved);
@@ -144,7 +156,7 @@
       });
       return;
     }
-    checked = true;
+    checking = 'test';
     if (codeIssue) return;
     void run(async () => {
       await sendIrCode(http, cleanCode(form.code), testPress(device, form));

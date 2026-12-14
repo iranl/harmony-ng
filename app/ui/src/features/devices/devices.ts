@@ -53,12 +53,22 @@ const LOCKED_NAMES: readonly string[] = ['connect', 'disconnect'];
  * Bluetooth for a command the Hub sends that way by its code or name.
  */
 export function commandTransport(device: Device, command: DeviceCommand): DeviceTransport {
-  const primary = deviceTransports(device)[0];
   if (device.type === 'Combined') {
     const own = typeof command.transport === 'string' && combinedTransport(command.transport);
-    return own || primary;
+    return own || deviceTransports(device)[0];
   }
-  return primary === 'ir' && sentOverBluetooth(command) ? 'bluetooth' : primary;
+  return sendsByCode(device) && sentOverBluetooth(command)
+    ? 'bluetooth'
+    : deviceTransports(device)[0];
+}
+
+/**
+ * Whether the Hub picks the sender of the device's commands by their code (an infrared device
+ * that is not Combined): a command changes kind with its code. A combined device stores each
+ * command's transport instead.
+ */
+export function sendsByCode(device: Device): boolean {
+  return device.type !== 'Combined' && deviceTransports(device)[0] === 'ir';
 }
 
 /**
@@ -72,27 +82,50 @@ export function isLockedCommand(device: Device, command: DeviceCommand): boolean
   return LOCKED_NAMES.includes(command.name.toLowerCase()) && link === 'bluetooth';
 }
 
+/** The plugin a command goes to: its own, the one its code names, else the device's. */
+export function commandPlugin(device: Device, command: DeviceCommand): string {
+  if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
+  const named = /^PLUGIN:([^:]+):/i.exec(command.keyCode || command.raw || '');
+  if (named) return named[1];
+  // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
+  if (typeof device.plugin === 'string' && device.plugin)
+    return device.plugin.replace(/^plugin:/i, '');
+  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+}
+
 /**
- * Whether another command of the device already has this name: a send by name would find only
- * one of them. On a combined device names may repeat across transports and plugins, and case is
- * ignored within one, as the Hub's own check (config_sanitize.c, `command_names_same`).
+ * Whether two commands of a combined device sit in one slot, as the Hub tells them apart
+ * (config_sanitize.c, `command_same_slot`): by the transport each names, else the device's first,
+ * so http and tcp apart; for plugins, by the plugin each resolves to, when both resolve.
+ */
+function sameSlot(device: Device, a: DeviceCommand, b: DeviceCommand): boolean {
+  const known = (name: unknown): name is string =>
+    typeof name === 'string' && combinedTransport(name) !== undefined;
+  const first = (device.transports ?? []).find(known) ?? 'ir';
+  const slot = (command: DeviceCommand) =>
+    isMacro(command) ? 'macro' : known(command.transport) ? command.transport : first;
+  if (slot(a) !== slot(b)) return false;
+  if (slot(a) !== 'plugin') return true;
+  const [pa, pb] = [commandPlugin(device, a), commandPlugin(device, b)];
+  return !pa || !pb || pa === pb;
+}
+
+/**
+ * Whether a new name for a command is another command's already: the Hub finds a command by its
+ * name with case ignored, so a send by name, or a step or key without an id, would reach only
+ * one of them. A combined device keeps one name per slot. A name left as it opened is not
+ * checked, so a pair the Hub already holds can still be saved.
  */
 export function nameTaken(device: Device, command: DeviceCommand, name: string): boolean {
-  const wanted = name.trim();
-  const combined = device.type === 'Combined';
-  const transport = commandTransport(device, command);
-  // Without an id, a command is known by its stored name, as the Hub finds it.
-  const isSelf = (other: DeviceCommand) =>
-    command.id === undefined ? other.name === command.name : other.id === command.id;
-  return device.commands.map(commandOf).some((other) => {
-    if (isSelf(other)) return false;
-    if (!combined) return other.name.trim() === wanted;
-    return (
-      other.name.trim().toLowerCase() === wanted.toLowerCase() &&
-      commandTransport(device, other) === transport &&
-      (other.plugin ?? '') === (command.plugin ?? '')
-    );
-  });
+  const wanted = name.trim().toLowerCase();
+  if (name.trim() === command.name.trim()) return false;
+  return device.commands.map(commandOf).some(
+    (other) =>
+      other.name.trim().toLowerCase() === wanted &&
+      // Itself, by its id, else by the name it is stored under.
+      (command.id === undefined ? other.name !== command.name : other.id !== command.id) &&
+      (device.type !== 'Combined' || sameSlot(device, command, other)),
+  );
 }
 
 /** The Hub refuses to change a Home Assistant device's commands: they come from its catalog (12.3). */

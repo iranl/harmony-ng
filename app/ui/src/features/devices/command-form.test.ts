@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../../lib/services/types';
-import { codeProblem, commandFields, commandForm, testPress } from './command-form';
+import {
+  codeProblem,
+  commandFields,
+  commandForm,
+  testPress,
+  typedCodeProblem,
+} from './command-form';
 
 const PRONTO = '0000 006D 0000 0002 0010 0020';
 const tv: Device = { id: '1', name: 'TV', type: 'IR', commands: [] };
@@ -71,6 +77,31 @@ describe('codeProblem', () => {
       'commands.code_not_plugin',
     );
     expect(codeProblem('plugin', { ...opened, code: 'volume_up' }, opened)).toBeNull();
+  });
+});
+
+describe('codeProblem where the Hub sends a command by its code', () => {
+  it('takes a new code of the other kind: the command changes kind with it', () => {
+    const key = commandForm({ name: 'OK', raw: 'HID:07:0052' });
+    const mute = commandForm({ name: 'Mute', raw: PRONTO });
+    expect(codeProblem('bluetooth', { ...key, code: PRONTO }, key, true)).toBeNull();
+    expect(codeProblem('ir', { ...mute, code: 'PS3:16' }, mute, true)).toBeNull();
+    expect(codeProblem('ir', { ...mute, code: 'KEY_OK' }, mute, true)).toBe(
+      'commands.code_not_raw',
+    );
+    expect(codeProblem('bluetooth', { ...key, code: PRONTO }, key)).toBe(
+      'commands.code_not_bluetooth',
+    );
+  });
+});
+
+describe('typedCodeProblem', () => {
+  it('checks a code to send, stored or not', () => {
+    const stored = commandForm({ name: 'OK', raw: 'KEY_OK' });
+    expect(typedCodeProblem('ir', stored)).toBe('commands.code_not_raw');
+    expect(typedCodeProblem('ir', { ...stored, code: '' })).toBe('commands.code_required');
+    expect(typedCodeProblem('ir', { ...stored, code: PRONTO })).toBeNull();
+    expect(typedCodeProblem('network', stored)).toBeNull();
   });
 });
 

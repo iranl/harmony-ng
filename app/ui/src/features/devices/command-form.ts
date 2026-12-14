@@ -3,6 +3,7 @@ import type { CommandFields } from '../../lib/services/commands';
 import type { CodePress, DeviceTransport } from '../../lib/services/devices';
 import type { CommandClass, Device, DeviceCommand } from '../../lib/services/types';
 import {
+  bluetoothCode,
   cleanCode,
   codeTransport,
   commandCode,
@@ -58,16 +59,12 @@ const NOT_OF_TRANSPORT: Readonly<Partial<Record<DeviceTransport, MessageKey>>> =
 };
 
 /**
- * Why the code typed cannot be saved; null when it can. A stored code is kept as it is, whatever
- * it holds: only a new one must be of the command's kind, by the Hub's own rules.
+ * Why the code typed cannot go out as the command's; null when it can. It must be of the
+ * command's kind, by the Hub's own rules.
  */
-export function codeProblem(
-  transport: DeviceTransport,
-  form: CommandForm,
-  opened: CommandForm,
-): MessageKey | null {
+export function typedCodeProblem(transport: DeviceTransport, form: CommandForm): MessageKey | null {
   const code = cleanCode(form.code);
-  if (!editsCode(transport) || code === cleanCode(opened.code)) return null;
+  if (!editsCode(transport)) return null;
   if (code === '') return 'commands.code_required';
   if (transport === 'ir') {
     if (irProtocol(code) === form.protocol) return null;
@@ -75,6 +72,23 @@ export function codeProblem(
   }
   const plain = codeTransport(code);
   return plain && plain !== transport ? (NOT_OF_TRANSPORT[transport] ?? null) : null;
+}
+
+/**
+ * Why the code cannot be saved; null when it can. A stored code is kept as it is, whatever it
+ * holds: only a new one is checked. Where the Hub sends a command by its code (`sendsByCode`), a
+ * new code of the other kind, infrared or Bluetooth, is taken: the command changes kind with it.
+ */
+export function codeProblem(
+  transport: DeviceTransport,
+  form: CommandForm,
+  opened: CommandForm,
+  sendsByCode = false,
+): MessageKey | null {
+  const code = cleanCode(form.code);
+  if (code === cleanCode(opened.code)) return null;
+  if (sendsByCode && (transport === 'ir' ? bluetoothCode(code) : irProtocol(code))) return null;
+  return typedCodeProblem(transport, form);
 }
 
 /** What a save sends: the fields of the command's transport only, the code when it changed. */

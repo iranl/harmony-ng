@@ -49,15 +49,15 @@ export function codeTransport(code: string): DeviceTransport | undefined {
 const LINK_NAMES: readonly string[] = ['connect', 'disconnect', 'bt_connect', 'bt_disconnect'];
 
 /**
- * Whether a command of a device that is not Combined goes over Bluetooth whatever the device's
- * type: an IR TV linked to a host sends its keyboard keys, PS3 keys and broadcasts that way
- * (hw_action.c, `hw_execute_command`).
+ * Whether the Hub sends a code over Bluetooth on a device that is not Combined, whatever the
+ * device's type: an IR TV linked to a host sends its keyboard keys, PS3 keys and broadcasts that
+ * way (hw_action.c, `hw_execute_command`).
  */
+export function bluetoothCode(code: string): boolean {
+  return BLUETOOTH_CODE.test(code) || code.startsWith('BLEADV:');
+}
+
+/** Whether a command of a device that is not Combined goes over Bluetooth, by its code or name. */
 export function sentOverBluetooth(command: DeviceCommand): boolean {
-  const code = commandCode(command);
-  return (
-    BLUETOOTH_CODE.test(code) ||
-    code.startsWith('BLEADV:') ||
-    LINK_NAMES.includes(command.name.toLowerCase())
-  );
+  return bluetoothCode(commandCode(command)) || LINK_NAMES.includes(command.name.toLowerCase());
 }

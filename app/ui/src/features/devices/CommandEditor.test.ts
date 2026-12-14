@@ -158,13 +158,54 @@ describe('CommandEditor', () => {
     });
   });
 
+  it('saves a command whose name another one already has, when the name is left as it is', async () => {
+    const twin: DeviceCommand = { id: 'c_7', name: 'Mute', keyCode: PRONTO, raw: PRONTO };
+    const { post } = renderEditor(twin, { ...bedroomTv, commands: [mute, ok, twin] });
+    const sheet = within(dialog('Mute'));
+
+    await userEvent.click(sheet.getByRole('radio', { name: /Fire once/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ name: 'Mute', commandClass: 'fire_once', commandId: 'c_7' }),
+    );
+  });
+
+  it('checks a stored code before a test sends it', async () => {
+    const broken: DeviceCommand = { id: 'c_8', name: 'Input', raw: 'KEY_OK' };
+    const { post } = renderEditor(broken, { ...bedroomTv, commands: [broken] });
+    const sheet = within(dialog('Input'));
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
+
+    expect(sheet.getByLabelText('Infrared code')).toHaveAccessibleDescription(
+      'This is not a raw code: use Pronto hex or learned timings.',
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('makes an infrared device’s keyboard key infrared when given an infrared code', async () => {
+    const { post } = renderEditor(ok, bedroomTv);
+    const sheet = within(dialog('OK'));
+
+    await userEvent.clear(sheet.getByLabelText('Bluetooth HID code'));
+    await userEvent.type(sheet.getByLabelText('Bluetooth HID code'), PRONTO);
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: PRONTO }),
+    );
+  });
+
   it('refuses the name of another command of the device', async () => {
     const { post } = renderEditor(mute, bedroomTv);
     const sheet = within(dialog('Mute'));
     const name = sheet.getByLabelText('Command name');
 
     await userEvent.clear(name);
-    await userEvent.type(name, 'OK');
+    await userEvent.type(name, 'ok');
     await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
 
     expect(name).toHaveAccessibleDescription('Another command of this device has this name.');
