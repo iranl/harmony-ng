@@ -77,7 +77,7 @@ await test.check('a new app, before its first read, does not say there are none'
   const fresh = Object.assign(Object.create(HarmonyAppActivitiesView.prototype), new HarmonyAppCore(),
     { activeHub: { host: 'localhost' }, isHubOnline: true });
   await fresh.renderActivityRemote();
-  assert.ok(container.querySelector('h3'));
+  assert.equal(container.querySelector('h3').textContent, t('status_standby'));
   assert.ok(!noneLine(), container.textContent);
 });
 
@@ -112,6 +112,15 @@ await test.check('each read of the list sets whether the card may say there are 
   failure = null;
   await live.refreshActivityState();
   assert.ok(await shows(), 'after the list is read again');
+
+  // the last Hub profile is deleted (Android app): the next Hub's first redraw must not say none
+  Object.assign(live, { isNative: true, scanNetwork() {}, ensureAutoReconnect() {}, stopAutoReconnect() {} });
+  live.client.updateHub = () => {};
+  localStorage.clear();
+  await live.loadActiveHub();
+  assert.equal(live.activeHub, null);
+  Object.assign(live, { activeHub: { host: 'localhost' }, isHubOnline: true });
+  assert.ok(!(await shows()), 'a new Hub before its first read');
 });
 
 test.finish();
