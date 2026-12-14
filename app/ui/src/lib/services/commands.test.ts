@@ -58,6 +58,22 @@ describe('saveCommand', () => {
     });
   });
 
+  it('lets the fields win over the saved command’s slot', async () => {
+    const { post, http } = hub({ ok: true });
+
+    await saveCommand(
+      http,
+      '10',
+      { name: 'Up', raw: 'PLUGIN:alpha:up', plugin: 'alpha' },
+      { id: 'p_1', name: 'Up', transport: 'plugin', plugin: 'beta' },
+    );
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: 'PLUGIN:alpha:up', plugin: 'alpha', commandId: 'p_1' }),
+    );
+  });
+
   it('renames a saved command picked by its slot and keeps its id', async () => {
     const { post, http } = hub({ ok: true });
 

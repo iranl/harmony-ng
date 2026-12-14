@@ -16,9 +16,9 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
-  import { guardUnsavedChanges } from '../../lib/router/router.svelte';
+  import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
-  import { cleanCode } from './command-codes';
+  import { cleanCode, codePlugin } from './command-codes';
   import {
     codeProblem,
     testProblem,
@@ -37,6 +37,7 @@
     commandTransport,
     holdClassOptions,
     isLockedCommand,
+    nameKey,
     nameTaken,
     sendsByCode,
   } from './devices';
@@ -89,7 +90,8 @@
   let checking = $state<'save' | 'test' | null>(null);
   const nameProblem = $derived.by((): MessageKey | null => {
     if (!saveChecked || !command) return null;
-    if (form.name.trim() === '') return 'commands.name_required';
+    // A name of `<`, `>` or control characters only is none: the Hub would drop the command.
+    if (nameKey(form.name) === '') return 'commands.name_required';
     return nameTaken(device, command, form.name) ? 'commands.name_taken' : null;
   });
   const codeIssue = $derived.by(() => {
@@ -98,6 +100,7 @@
   });
   // Commands go to the remotes with a push: one held here would be left out of it. A save in
   // flight still counts, until the sheet closes.
+  const router = getRouter();
   guardUnsavedChanges(() => command !== null && formChanged(form, opened), { holdsPush: true });
   let error = $state('');
   let tested = $state('');
@@ -144,11 +147,17 @@
     checking = 'save';
     saveChecked = true;
     if (nameProblem || codeIssue) return;
-    // A plugin command known by its code alone keeps its plugin: the Hub would take the device's.
-    const plugin = transport === 'plugin' && !saved.plugin && commandPlugin(device, saved);
-    const fields = { ...commandFields(transport, form, opened), ...(plugin && { plugin }) };
+    // A plugin command goes to the plugin its new code names, else keeps the one it resolves to:
+    // the Hub takes a request's plugin first, else the stored field, else the device's.
+    const base = commandFields(transport, form, opened);
+    const plugin =
+      transport === 'plugin' &&
+      ((base.raw && codePlugin(base.raw)) || (!saved.plugin && commandPlugin(device, saved)));
+    const fields = { ...base, ...(plugin && { plugin }) };
     void run(async () => {
       await saveCommand(http, device.id, fields, saved);
+      // Leaving was asked for while the save ran: nothing is unsaved any more.
+      if (router.leavePending) router.confirmLeave();
       onclose();
       snackbar.show(t('commands.saved'));
       void inventory.load();

@@ -4,7 +4,9 @@ import {
   codeProblem,
   commandFields,
   commandForm,
+  formChanged,
   testPress,
+  testProblem,
   typedCodeProblem,
 } from './command-form';
 
@@ -92,6 +94,43 @@ describe('codeProblem where the Hub sends a command by its code', () => {
     expect(codeProblem('bluetooth', { ...key, code: PRONTO }, key)).toBe(
       'commands.code_not_bluetooth',
     );
+  });
+});
+
+describe('testProblem', () => {
+  it('says a Bluetooth code goes out once saved only where the Hub sends by the code', () => {
+    const mute = commandForm({ name: 'Mute', raw: PRONTO });
+    const key = { ...mute, code: 'HID:07:0052' };
+    expect(testProblem('ir', key, true)).toBe('commands.test_after_save');
+    expect(testProblem('ir', key)).toBe('commands.code_not_raw');
+  });
+});
+
+describe('formChanged', () => {
+  const opened = commandForm({ name: 'Mute', raw: PRONTO, repeats: 3, port: 2 });
+
+  it.each([
+    ['name', { name: 'Mute off' }],
+    ['code', { code: `${PRONTO} 0030` }],
+    ['repeats', { repeats: 4 }],
+    ['port', { port: 4 }],
+    ['hold behaviour', { commandClass: 'fire_once' as const }],
+  ])('sees a change of the %s', (_, change) => {
+    expect(formChanged({ ...opened, ...change }, opened)).toBe(true);
+  });
+
+  it('takes spaces around the name and inside the code, and the protocol, as no change', () => {
+    expect(
+      formChanged(
+        {
+          ...opened,
+          name: ' Mute ',
+          code: ` ${PRONTO.replaceAll(' ', '  ')}\n`,
+          protocol: 'keycode',
+        },
+        opened,
+      ),
+    ).toBe(false);
   });
 });
 

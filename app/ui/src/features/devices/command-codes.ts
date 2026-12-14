@@ -30,6 +30,14 @@ export function irProtocol(code: string): IrProtocol | undefined {
   return /^[0-9a-f]{4}(?: [0-9a-f]{4}){5,}$/i.test(code) ? 'raw' : undefined;
 }
 
+/**
+ * The plugin a code names: `PLUGIN:<id>:<action>`, or `PLUGIN:<id>` alone (net_device.h,
+ * `net_parse_plugin_keycode`).
+ */
+export function codePlugin(code: string): string | undefined {
+  return /^PLUGIN:([^:]+)/i.exec(code)?.[1];
+}
+
 /** A Bluetooth key, macro or PS3 remote key (http_api_commands.c, `code_transport`). */
 const BLUETOOTH_CODE = /^(?:HID:|G:HID|PS3:)/i;
 

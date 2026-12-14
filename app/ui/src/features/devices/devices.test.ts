@@ -199,6 +199,7 @@ describe('command rules', () => {
       const tv = { ...irTv, commands: [mute, power, { id: 'c_3', name: 'Écran' }] };
       expect(nameTaken(tv, mute, 'Power>')).toBe(true);
       expect(nameTaken(tv, mute, '<POWER>')).toBe(true);
+      expect(nameTaken(tv, mute, 'Pow\u0001er\u007f')).toBe(true);
       expect(nameTaken(tv, mute, 'écran')).toBe(false);
       expect(nameTaken(tv, mute, 'ÉCRAN')).toBe(true);
     });

@@ -229,6 +229,59 @@ describe('CommandEditor', () => {
     );
   });
 
+  it('sends the plugin a new code names', async () => {
+    const select: DeviceCommand = {
+      id: 'p7',
+      name: 'Ok',
+      transport: 'plugin',
+      raw: 'PLUGIN:beta:ok',
+    };
+    const hub: Device = {
+      id: '12',
+      name: 'Soundbar',
+      type: 'Combined',
+      transports: ['plugin'],
+      plugin: 'beta',
+      commands: [select],
+    };
+    const { post } = renderEditor(select, hub);
+    const code = within(dialog('Ok')).getByLabelText('Plugin keycode');
+
+    await userEvent.clear(code);
+    await userEvent.type(code, 'PLUGIN:alpha:ok');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: 'PLUGIN:alpha:ok', plugin: 'alpha' }),
+    );
+  });
+
+  it('refuses a name the Hub would leave empty', async () => {
+    const { post } = renderEditor(mute, bedroomTv);
+    const name = within(dialog('Mute')).getByLabelText('Command name');
+
+    await userEvent.clear(name);
+    await userEvent.type(name, '<>');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(name).toHaveAccessibleDescription('Enter a command name.');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('forgets a refused save when it opens another command', async () => {
+    const { view } = renderEditor(mute, bedroomTv);
+    await userEvent.clear(within(dialog('Mute')).getByLabelText('Command name'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await view.rerender({ command: ok });
+    const name = within(dialog('OK')).getByLabelText('Command name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'mute');
+
+    expect(name).not.toHaveAttribute('aria-invalid');
+  });
+
   it('says a Bluetooth code typed in an infrared command goes out once saved', async () => {
     const { post } = renderEditor(mute, bedroomTv);
     const sheet = within(dialog('Mute'));
@@ -375,6 +428,23 @@ describe('CommandEditor', () => {
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
     await view.rerender({ command: null });
     expect(router.pushHeld).toBe(false);
+  });
+
+  it('lets the user leave, without asking twice, once a save asked to leave during is done', async () => {
+    const { post, router, onclose } = renderEditor();
+    let answer: (reply: unknown) => void = () => {};
+    post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const leave = vi.spyOn(router, 'confirmLeave');
+    await userEvent.click(screen.getByRole('radio', { name: /Fire once/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await router.navigate('/devices');
+    expect(router.leavePending).toBe(true);
+    answer({ ok: true, commandId: 'c_1' });
+
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+    expect(leave).toHaveBeenCalled();
+    expect(router.leavePending).toBe(false);
   });
 
   it('is closed without a command', () => {

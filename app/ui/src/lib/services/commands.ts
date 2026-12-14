@@ -87,7 +87,13 @@ export function saveCommand(
 ): Promise<string> {
   return postCommand(
     http,
-    { deviceId, ...fields, ...(saved && { oldName: saved.name, ...commandSlot(saved) }) },
+    // The fields win over the saved command's slot: a new code may name another plugin.
+    {
+      deviceId,
+      ...(saved && commandSlot(saved)),
+      ...fields,
+      ...(saved && { oldName: saved.name }),
+    },
     saved?.id === undefined ? '' : String(saved.id),
   );
 }

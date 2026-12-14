@@ -8,7 +8,7 @@ import {
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
-import { sentOverBluetooth } from './command-codes';
+import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type {
   CommandClass,
@@ -106,9 +106,8 @@ export function isLockedCommand(device: Device, command: DeviceCommand): boolean
 /** The plugin a command goes to: its own, the one its code names, else the device's. */
 export function commandPlugin(device: Device, command: DeviceCommand): string {
   if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
-  // `PLUGIN:<id>:<action>`, or `PLUGIN:<id>` alone (net_device.h, `net_parse_plugin_keycode`).
-  const named = /^PLUGIN:([^:]+)/i.exec(command.keyCode || command.raw || '');
-  if (named) return named[1];
+  const named = codePlugin(command.keyCode || command.raw || '');
+  if (named) return named;
   // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
   if (typeof device.plugin === 'string' && device.plugin)
     return device.plugin.replace(/^plugin:/i, '');
@@ -146,7 +145,7 @@ function sameSlot(device: Device, a: DeviceCommand, b: DeviceCommand): boolean {
  * and control characters, which it drops when storing one, and with A to Z folded as `strcasecmp`
  * does, accented letters kept apart.
  */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   // eslint-disable-next-line no-control-regex -- the Hub drops control characters
   const cleaned = name.trim().replace(/[<>\u0000-\u001f\u007f]/g, '');
   return cleaned.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
