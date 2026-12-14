@@ -3975,7 +3975,7 @@ One frame per executed step of an activity switch (unchanged shape, now carrying
 A step whose command could not be sent (unknown device -5, unknown command -6, IR or Bluetooth
 send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
-required) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+required or out of range, as for an option a later catalog dropped) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json

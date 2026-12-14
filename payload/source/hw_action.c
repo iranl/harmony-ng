@@ -928,6 +928,9 @@ int hw_send_result_http(int rc, const char **text) {
     case HW_ERR_HA_MQTT_LOGIN: code = 403; t = HW_ERR_HA_MQTT_LOGIN_TEXT; break;
     case HW_ERR_HA_LEGACY: code = 403; t = HW_ERR_HA_LEGACY_TEXT; break;
     case HW_ERR_HA_VALUE_REQUIRED: code = 400; t = "value required"; break;
+    /* a Home Assistant slider or select value the command does not take, or a plugin command's
+     * value outside its range: both senders answered it before this table had it */
+    case HW_ERR_VALUE_RANGE: code = 400; t = "value out of range"; break;
     case HW_ERR_VALUE_NOT_INT: code = 400; t = "value must be an integer"; break;
     default: break;
     }

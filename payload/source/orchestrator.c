@@ -743,7 +743,8 @@ static int execute_step(const orch_step_t *step) {
                  step->device_id, step->command_name, rc);
         if (rc > 0) rc = -rc;
         /* a refused Home Assistant command carries the code its REST send answers (10.9):
-         * 503 no bridge, 409 not exported, 403 authentication off, 400 value required */
+         * 503 no bridge, 409 not exported, 403 authentication off, 400 value required or out
+         * of range (an option a later catalog dropped) */
         int http = hw_send_result_http(rc, NULL);
         if (http) rc = http;
     }

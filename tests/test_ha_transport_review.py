@@ -291,6 +291,29 @@ def main():
         cmdc.close()
         wsc.close()
 
+        # ---- 10. a step refused for its value carries 400 in activity_progress (as its REST send
+        # answers), not the internal code: a later catalog dropped the option the step uses
+        st, r = T.call("POST", "/api/activity-save", {
+            "id": "40", "name": "Review value", "deviceIds": [media],
+            "startSequence": [{"type": "Command", "deviceId": media, "command": "Source", "value": "HDMI 2"}],
+            "stopSequence": []}, session)
+        br.stop()
+        media_less = dict(T.MEDIA, commands=[T.cmd("source", "Source", "select", "input", options=["HDMI 1"])])
+        ack = br.catalog([T.LIGHTS, media_less])
+        br.start()
+        wsc = T.WsCaller(admin_tok)
+        wsc.collect(0.2)
+        m = br.mark()
+        T.call("POST", "/api/activity", {"activity": "40"}, session)
+        prog = wsc.collect(4.0, lambda x: x.get("type") == "activity_progress")
+        errs = [p.get("error") for p in prog if p.get("error")]
+        check(st == 200 and ack and ack.get("ok") is True and errs == [400] and br.since(m) == [],
+              "an activity step whose option left the catalog: error 400 in activity_progress, nothing sent",
+              "%s %s %s %s" % (st, str(ack)[:120], errs, br.since(m)))
+        T.call("POST", "/api/poweroff", {}, session)
+        time.sleep(0.5)
+        wsc.close()
+
         br.close()
 
     broker.close()
