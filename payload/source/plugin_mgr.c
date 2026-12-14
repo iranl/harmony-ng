@@ -1773,7 +1773,51 @@ static int proxy_source(const char *id, const char *version, const char *sha,
  * URL against a different catalog between choosing the release and installing. */
 struct plugin_release {
     char id[64], version[128], url[512], repo[512], sha[65];
+    /* set when several plugins list this one archive: the manifest inside picks
+     * the entry, from this same catalog */
+    const cJSON *catalog;
 };
+
+/* A pull is by repository and id, not by the first URL that happens to
+ * occur in the catalog. An explicit checksum also pins direct URL requests.
+ * NULL matches anything. SHARED: the matches are one archive (URL and SHA-256)
+ * under more than one plugin id or version; AMBIGUOUS: anything else that leaves
+ * more than one choice. */
+enum { CATALOG_SHARED = -3, CATALOG_AMBIGUOUS = -2 };
+static int catalog_lookup(const cJSON *cat, const char *url, const char *id, const char *version,
+                          const char *repo, const char *sha, struct plugin_release *out) {
+    int found = 0, plugins = 0, repos = 0;
+    const cJSON *p;
+    cJSON_ArrayForEach(p, cat) {
+        const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "download_url"));
+        const char *h = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "sha256"));
+        const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "id"));
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "version"));
+        const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "repository"));
+        if (!r) r = "";
+        if (!is_safe_url(u) || !is_safe_plugin_id(i) || !h || strlen(h) != 64 ||
+            !v || !*v || strlen(v) >= sizeof(out->version) || strlen(r) >= sizeof(out->repo) ||
+            (url && strcmp(u, url)) || (id && strcmp(i, id)) || (version && strcmp(v, version)) ||
+            (repo && strcmp(r, repo)) || (sha && *sha && strcasecmp(h, sha))) continue;
+        if (found) {
+            if (strcmp(out->url, u) || strcasecmp(out->sha, h)) return CATALOG_AMBIGUOUS;
+            if (strcmp(out->id, i) || strcmp(out->version, v)) plugins = 1;
+            else if (strcmp(out->repo, r)) repos = 1;
+            continue;
+        }
+        strcpy(out->id, i);
+        strcpy(out->version, v);
+        strcpy(out->url, u);
+        strcpy(out->sha, h);
+        strcpy(out->repo, r);
+        found = 1;
+    }
+    if (plugins) return CATALOG_SHARED;
+    if (repos) return CATALOG_AMBIGUOUS;
+    return found ? 0 : -1;
+}
+
+#define AMBIGUOUS_RELEASE "Multiple catalog entries match this release; choose one repository"
 
 static int install_archive_unlocked(const char *archive_path, const char *sha256_hex,
                                     const struct plugin_release *download, int dev,
@@ -1867,14 +1911,25 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         char proxy_url[512] = {0}, proxy_repo[512] = {0};
         if (!dev) {
             const char *version = cJSON_GetObjectItemCaseSensitive(manifest, "version")->valuestring;
-            if (download && download->id[0]) {
+            struct plugin_release listed = {0};
+            int match = 0;
+            if (download && download->catalog) {
+                match = catalog_lookup(download->catalog, download->url, plug_id, version,
+                                       NULL, download->sha, &listed);
+                if (match) rc = -1;
+                else {
+                    strcpy(proxy_repo, listed.repo);
+                    source_repo = proxy_repo;
+                }
+            } else if (download && download->id[0]) {
                 if (strcmp(download->id, plug_id) || strcmp(download->version, version)) rc = -1;
             } else if (!download && sha256_hex) {
                 rc = proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
                 source_url = proxy_url;
                 source_repo = proxy_repo;
             }
-            if (rc) rc = pm_fail(err_msg, err_msg_sz, "Plugin ID or version differs from the selected release");
+            if (rc) rc = pm_fail(err_msg, err_msg_sz, match == CATALOG_AMBIGUOUS ? AMBIGUOUS_RELEASE :
+                                 "Plugin ID or version differs from the selected release");
             else rc = check_repository(plug_id, source_repo, err_msg, err_msg_sz);
         }
         if (rc == 0)
@@ -1893,44 +1948,6 @@ int plugin_mgr_install_archive(const char *archive_path, const char *sha256_hex,
     int rc = install_archive_unlocked(archive_path, sha256_hex, NULL, sha256_hex && sha256_hex[0] ? 0 : 1,
                                       err_msg, err_msg_sz);
     pthread_mutex_unlock(&s_install_lock);
-    return rc;
-}
-
-/* A pull is by repository and id, not by the first URL that happens to
- * occur in the catalog. An explicit checksum also pins direct URL requests. */
-enum { CATALOG_AMBIGUOUS = -2 };
-static int catalog_lookup(const char *url, const char *id, const char *repo, const char *sha,
-                          struct plugin_release *out) {
-    int rc = -1;
-    cJSON *cat = plugin_mgr_get_marketplace_catalog(0);
-    const cJSON *p;
-    cJSON_ArrayForEach(p, cat) {
-        const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "download_url"));
-        const char *h = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "sha256"));
-        const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "id"));
-        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "version"));
-        const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "repository"));
-        if (!r) r = "";
-        if (!is_safe_url(u) || !is_safe_plugin_id(i) || !h || strlen(h) != 64 ||
-            !v || !*v || strlen(v) >= sizeof(out->version) || strlen(r) >= sizeof(out->repo) ||
-            (url && strcmp(u, url)) || (id && strcmp(i, id)) ||
-            (repo && strcmp(r, repo)) || (sha && *sha && strcasecmp(h, sha))) continue;
-        if (!rc) {
-            if (strcmp(out->id, i) || strcmp(out->version, v) || strcmp(out->url, u) ||
-                strcmp(out->repo, r) || strcasecmp(out->sha, h)) {
-                rc = CATALOG_AMBIGUOUS;
-                break;
-            }
-            continue;
-        }
-        strcpy(out->id, i);
-        strcpy(out->version, v);
-        strcpy(out->url, u);
-        strcpy(out->sha, h);
-        strcpy(out->repo, r);
-        rc = 0;
-    }
-    cJSON_Delete(cat);
     return rc;
 }
 
@@ -1957,18 +1974,28 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
         return PLUGIN_ERR_BUSY;
     }
     struct plugin_release selected = {0};
-    int rc, match;
+    cJSON *cat = NULL;
+    int rc, match = -1;
+    if (is_safe_url(url)) {
+        cat = plugin_mgr_get_marketplace_catalog(0);
+        match = catalog_lookup(cat, url, NULL, NULL, NULL, sha256_hex, &selected);
+    }
     if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
-    else if (!(match = catalog_lookup(url, NULL, NULL, sha256_hex, &selected)))
+    else if (!match || match == CATALOG_SHARED) {
+        if (match) {
+            selected.id[0] = selected.version[0] = selected.repo[0] = '\0';
+            selected.catalog = cat;
+        }
         rc = download_release(&selected, err_msg, err_msg_sz);
-    else if (match == CATALOG_AMBIGUOUS)
-        rc = pm_fail(err_msg, err_msg_sz, "Multiple catalog entries match this release; choose one repository");
+    } else if (match == CATALOG_AMBIGUOUS)
+        rc = pm_fail(err_msg, err_msg_sz, AMBIGUOUS_RELEASE);
     else if (sha256_hex && strlen(sha256_hex) == 64) {
         /* Direct checksum-pinned download. It has no catalog authority. */
         strcpy(selected.url, url);
         strcpy(selected.sha, sha256_hex);
         rc = download_release(&selected, err_msg, err_msg_sz);
     } else rc = pm_fail(err_msg, err_msg_sz, "No SHA-256 for this archive: pass sha256, or install it from a repository that lists one");
+    cJSON_Delete(cat);
     pthread_mutex_unlock(&s_install_lock);
     return rc;
 }
@@ -2151,20 +2178,23 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
     cJSON_Delete(src);
 
     int rc;
-    struct plugin_release selected;
+    struct plugin_release selected = {0};
+    cJSON *cat = NULL;
     if (dev && url[0]) {
         rc = install_dev_raw_unlocked(url, plugin_id, err_msg, err_msg_sz);
     } else {
-        if (!repo[0] && url[0] && !catalog_lookup(url, plugin_id, NULL, NULL, &selected))
+        cat = plugin_mgr_get_marketplace_catalog(0);
+        if (!repo[0] && url[0] && !catalog_lookup(cat, url, plugin_id, NULL, NULL, NULL, &selected))
             strcpy(repo, selected.repo);
         if (!repo[0]) {
             if (err_msg) snprintf(err_msg, err_msg_sz, "Where '%s' came from is not known (uploaded, or installed by an older version): install it again from the marketplace", plugin_id);
             rc = -1;
-        } else if (catalog_lookup(NULL, plugin_id, repo, NULL, &selected)) {
+        } else if (catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected)) {
             if (err_msg) snprintf(err_msg, err_msg_sz, "Its repository no longer lists '%s'", plugin_id);
             rc = -1;
         } else rc = download_release(&selected, err_msg, err_msg_sz);
     }
+    cJSON_Delete(cat);
     pthread_mutex_unlock(&s_install_lock);
     return rc;
 }

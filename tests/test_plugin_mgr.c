@@ -1087,6 +1087,45 @@ int main(void) {
         assert(strstr(err, "selected release") && installed_field("twin", "pid") == pid);
         assert(!plugin_mgr_pull("twin", err, sizeof(err)));
     }
+    /* Several plugins may list one archive: its manifest (twin 1.0.0) picks the entry. */
+    {
+        const char *url = "http://127.0.0.1:9990/b.tar.gz", *b = "http://127.0.0.1:9990/b.json";
+        const char *other_sha = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        const struct {
+            const char *id[3], *version[3], *repo[3], *sha[3], *error;
+        } shared[] = {
+            {{"other", "twin"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, NULL},
+            {{"twin", "twin"}, {"2.0.0", "1.0.0"}, {"a", "b"}, {proxy_sha, proxy_sha}, NULL},
+            {{"other", "another"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
+            {{"other", "twin"}, {"1.0.0", "9.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
+            {{"twin", "twin", "other"}, {"1.0.0", "1.0.0", "1.0.0"}, {"b", "a", "b"},
+             {proxy_sha, proxy_sha, proxy_sha}, "Multiple"},
+            {{"twin", "other"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, other_sha}, "Multiple"},
+        };
+        for (size_t c = 0; c < sizeof(shared) / sizeof(shared[0]); c++) {
+            char catalog[1600];
+            size_t n = 0;
+            for (int i = 0; i < 3 && shared[c].id[i]; i++)
+                n += snprintf(catalog + n, sizeof(catalog) - n,
+                              "%c{\"id\":\"%s\",\"version\":\"%s\",\"repository\":\"%s\","
+                              "\"download_url\":\"%s\",\"sha256\":\"%s\"}", i ? ',' : '[',
+                              shared[c].id[i], shared[c].version[i],
+                              !strcmp(shared[c].repo[i], "b") ? b : "http://127.0.0.1:9990/a.json",
+                              url, shared[c].sha[i]);
+            snprintf(catalog + n, sizeof(catalog) - n, "]");
+            write_file(RUN "/marketplace_cache.json", catalog, 0);
+            int pid = installed_field("twin", "pid");
+            int rc_shared = plugin_mgr_install_from_url(url, NULL, err, sizeof(err));
+            if (shared[c].error)
+                assert(rc_shared < 0 && strstr(err, shared[c].error) && installed_field("twin", "pid") == pid);
+            else {
+                /* installed, and bound to the repository of the entry it picked */
+                assert(!rc_shared && manifest_has("twin", "1.0.0"));
+                sh("grep -q '/b.json' " ROOT "/plugins/twin/.source.json");
+            }
+            assert(access(ROOT "/plugins/other", F_OK));
+        }
+    }
     /* A correct digest alone does not prove that the catalog describes the
      * downloaded package. Check pulls, the Update button and browser proxy. */
     for (int wrong_id = 0; wrong_id <= 1; ++wrong_id) {
