@@ -228,6 +228,40 @@ await t.check('Bluetooth remote auto-map keeps the value of a key it binds to th
   }
 });
 
+await t.check('web remote slot editor: a button saved again with the same command keeps its value', async () => {
+  // the editor's markup is not parsed by the stand-in DOM: its controls are made here and the
+  // modal hands them out, so the real save handler runs
+  const engine = Object.create(RemoteEngineViews.prototype);
+  const stored = { id: 'btn_3', label: 'HDMI 2', deviceId: '4', command: 'Input', value: 'HDMI 2' };
+  Object.assign(engine, {
+    editMode: true, currentScope: 'activity', currentTarget: { id: '7' },
+    availableDevices: [{ id: '4', name: 'TV' }], deviceCommandsMap: { 4: [{ name: 'Input' }, { name: 'Volume' }] },
+    activeLayout: { grid: [null, null, null, structuredClone(stored)] },
+    updateDOM: () => {}, isRepeatableCommand: () => false
+  });
+  const modal = byId('buttonEditorModal', el('div'));
+  const run = async (command, label) => {
+    const controls = {
+      '#editBtnDevice': select('', '4'), '#editBtnCommand': select('', command), '#editBtnLabel': el('input', '', label),
+      '#editBtnVariant': select('', ''), '#editBtnHoldRepeat': select('', 'auto'), '#btnModalSave': el('button'),
+      '#btnModalClose': el('button'), '#btnModalCancel': el('button'), '#btnModalDelete': el('button')
+    };
+    modal.querySelector = (sel) => controls[sel] || null;
+    engine.openSlotEditorModal(engine.activeLayout.grid[3], 3);
+    await controls['#btnModalSave'].click();
+    return engine.activeLayout.grid[3];
+  };
+  try {
+    assert.equal((await run('Input', 'HDMI 2')).value, 'HDMI 2', 'saved as it is: the value was dropped');
+    assert.equal((await run('Input', 'Second input')).value, 'HDMI 2', 'a new label: the value was dropped');
+    const other = await run('Volume', 'Volume');
+    assert.equal(other.command, 'Volume');
+    assert.equal('value' in other, false, 'another command kept the old command\'s value');
+  } finally {
+    modal.remove();
+  }
+});
+
 await t.check('web remote: a screen button sends its value with the command', async () => {
   const sent = [];
   const engine = Object.create(RemoteEngineViews.prototype);

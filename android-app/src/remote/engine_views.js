@@ -2,6 +2,7 @@ import { saveRemoteLayout } from '../storage.js';
 import { RemoteEngineBtInput } from './engine_bt_input.js';
 import { t, tf, tfHtml } from '../i18n.js';
 import { escapeHtml } from '../html_escape.js';
+import { keptValue } from '../app/binding_value.js';
 
 export class RemoteEngineViews extends RemoteEngineBtInput {
   renderRemoteGrid() {
@@ -540,7 +541,10 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
         command: chosenCmd,
         label: labelInput.value.trim() || chosenCmd,
         variant: modal.querySelector('#editBtnVariant').value,
-        ...(holdRepeat !== undefined ? { holdRepeat } : {})
+        ...(holdRepeat !== undefined ? { holdRepeat } : {}),
+        // the fixed value of a Home Assistant slider or select (docs/API.md 12.4): no field
+        // here sets one, the button keeps it while it names the same device and command
+        ...keptValue(btn, chosenDevId, chosenCmd)
       };
 
       await saveRemoteLayout(this.currentScope, this.currentTarget.id, this.activeLayout);
