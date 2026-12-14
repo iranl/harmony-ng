@@ -94,6 +94,26 @@ describe('BtCalibration', () => {
     expect(calibration.phase).toBe('idle');
   });
 
+  it('keeps no error of a wake command that fails after the measure was stopped', async () => {
+    let failed: () => void = () => undefined;
+    const { http } = hub((path) =>
+      path === '/api/ir-send'
+        ? new Promise((_, reject) => (failed = () => reject(new Error('No such command'))))
+        : Promise.resolve({ ok: true }),
+    );
+    const calibration = new BtCalibration(http);
+
+    const started = calibration.start({
+      addr: ADDR,
+      trigger: { deviceId: '2001', command: { name: 'X' } },
+    });
+    calibration.stop();
+    failed();
+    await started;
+
+    expect(calibration.error).toBe('');
+  });
+
   it('fails when the Hub refuses the reconnect', async () => {
     const { http } = hub(async () => {
       throw new Error('Bluetooth is off');

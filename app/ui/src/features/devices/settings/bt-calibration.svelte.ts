@@ -56,7 +56,7 @@ export class BtCalibration {
       try {
         await sendDeviceCommand(this.http, trigger.deviceId, trigger.command);
       } catch (error) {
-        this.error = errorMessage(error);
+        if (run === this.run) this.error = errorMessage(error);
       }
       // Stopped while the command was on its way: the reconnect is a real request to the Hub.
       if (run !== this.run) return;
