@@ -137,10 +137,12 @@ impl<'r, D> Runner<'r, D> {
 
     /// Starts a new run of `flow`. Refused, as interrupted, while the device
     /// has a run that did not finish: that one is continued or rolled back
-    /// first.
+    /// first. A flow that writes nothing, such as a status, still runs: it
+    /// cannot change what the open run left, and that is when the user most
+    /// needs it.
     pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
         self.lock_device()?;
-        if self.mode == Mode::Normal {
+        if self.mode == Mode::Normal && !flow.writes_nothing() {
             if let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? {
                 return Err(unfinished(&recorded));
             }
@@ -456,10 +458,12 @@ fn backup_gate<D>(
     }
 }
 
-/// Runs the backup step's check again. A backup that is gone is an unmet
-/// precondition of the step that needs it, named after the backup: making
-/// it again is no answer once a flash step was cut, since it would copy a
-/// half-written device.
+/// Runs the backup step's check again. A backup whose check fails is gone:
+/// an unmet precondition of the step that needs it, named after the backup.
+/// Making it again is no answer once a flash step was cut, since it would
+/// copy a half-written device; putting the file back lets the run go on or
+/// roll back. Any other error of the check, a cancel or a read that failed,
+/// says nothing about the backup and is returned as it is.
 fn backup_still_there<D>(
     flow: &Flow<D>,
     backup: &'static str,
@@ -468,10 +472,15 @@ fn backup_still_there<D>(
     let Some(step) = flow.step(backup) else {
         return Ok(());
     };
-    step.verify(cx).map_err(|error| Error::PreconditionFailed {
-        unmet: Message::new("steps.backup_gone")
-            .with("backup", backup)
-            .with("check", redact_messages(error, cx.redactor).to_string()),
+    step.verify(cx).map_err(|error| match error {
+        Error::VerificationFailed { .. } | Error::PreconditionFailed { .. } => {
+            Error::PreconditionFailed {
+                unmet: Message::new("steps.backup_gone")
+                    .with("backup", backup)
+                    .with("check", redact_messages(error, cx.redactor).to_string()),
+            }
+        }
+        error => error,
     })
 }
 
@@ -695,7 +704,8 @@ fn failed<D>(
 /// rollback (section 2.4): an interrupted run writes nothing, and a run that
 /// failed or was cancelled after a step that changed the device, not undone
 /// since, writes `run_stopped`. Both stay open, so the next start offers to
-/// continue or to roll back.
+/// continue or to roll back. A flow that writes nothing always closes: there
+/// is nothing to go on with or to undo.
 fn finish<D>(
     outcome: Result<RunResult, Error>,
     flow: &Flow<D>,
@@ -710,7 +720,7 @@ fn finish<D>(
     };
     let changed_device = cx.mode == Mode::Normal && changed_device(flow, journal);
     let closed = match result {
-        RunResult::Interrupted => Ok(()),
+        RunResult::Interrupted if !flow.writes_nothing() => Ok(()),
         RunResult::Failed | RunResult::Cancelled if changed_device => {
             journal.append(&Entry::RunStopped { result, exit_code }, cx.redactor)
         }

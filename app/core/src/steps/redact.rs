@@ -15,11 +15,12 @@ use super::message::Message;
 use crate::error::Error;
 use crate::secret::{Secret, REDACTED};
 
-/// The fields that the engine writes itself, from its own ids, names and
-/// numbers, at any depth: the journal's reader depends on them, and a secret
-/// that happens to equal part of a unit id or of `step_finished` must not
-/// change them. Every other string is checked, fields added later included.
-const ENGINE_FIELDS: [&str; 16] = [
+/// The fields of a journal entry or an event that the engine writes itself,
+/// at its top level, from its own ids, names and numbers: the journal's
+/// reader depends on them, the app translates them, and a secret that
+/// happens to equal part of a unit id or of `step_finished` must not change
+/// them. `id` is the id of a prompt; the ids of its options are free text.
+const ENGINE_FIELDS: [&str; 17] = [
     "run",
     "seq",
     "time",
@@ -29,17 +30,28 @@ const ENGINE_FIELDS: [&str; 16] = [
     "flow_version",
     "tool",
     "mode",
-    "device",
     "steps",
     "result",
     "exit_code",
-    "kind",
     "choice",
     "verified",
+    "id",
+    "kind",
+    "unit",
 ];
 
-/// The parameters of a message: free text, whatever their names.
+/// The engine's fields inside `device`: the rest of it, such as a model
+/// added later, is checked.
+const DEVICE_FIELDS: [&str; 1] = ["unit_id"];
+
+/// The fields of an error report that the engine writes itself: its
+/// `message` and the fields added later are checked.
+const ERROR_FIELDS: [&str; 3] = ["kind", "step", "exit_code"];
+
+/// A message is an object with `params`, free text whatever their names,
+/// and a `key`, a `&'static str` from the code that the app translates.
 const PARAMS: &str = "params";
+const KEY: &str = "key";
 
 /// The secrets of one run, and the replacement of their values.
 #[derive(Default)]
@@ -73,7 +85,7 @@ impl Redactor {
     /// Serializes a record and redacts its free text.
     pub(crate) fn to_value<T: Serialize>(&self, record: &T) -> Result<Value, Error> {
         let mut value = serde_json::to_value(record)?;
-        self.redact_free_text(&mut value);
+        self.redact_record(&mut value);
         Ok(value)
     }
 
@@ -91,13 +103,46 @@ impl Redactor {
         })
     }
 
-    fn redact_free_text(&self, value: &mut Value) {
+    /// Redacts a journal entry or an event: every string but the engine's
+    /// own fields, which are known by where they are, not by name alone. A
+    /// message flattened into the record, such as a `status`, keeps its key.
+    fn redact_record(&self, value: &mut Value) {
+        let Value::Object(fields) = value else {
+            return self.redact_free_text(value);
+        };
+        let message = fields.contains_key(PARAMS);
+        for (name, field) in fields.iter_mut() {
+            match name.as_str() {
+                "device" => self.redact_object(field, &DEVICE_FIELDS),
+                "error" => self.redact_object(field, &ERROR_FIELDS),
+                KEY if message => {}
+                name if ENGINE_FIELDS.contains(&name) => {}
+                _ => self.redact_free_text(field),
+            }
+        }
+    }
+
+    fn redact_object(&self, value: &mut Value, engine_fields: &[&str]) {
         match value {
             Value::Object(fields) => {
                 for (name, field) in fields.iter_mut() {
-                    if name == PARAMS {
-                        self.redact_all(field);
-                    } else if !ENGINE_FIELDS.contains(&name.as_str()) {
+                    if !engine_fields.contains(&name.as_str()) {
+                        self.redact_free_text(field);
+                    }
+                }
+            }
+            value => self.redact_free_text(value),
+        }
+    }
+
+    /// Redacts free text at any depth: every string but the key of a
+    /// message.
+    fn redact_free_text(&self, value: &mut Value) {
+        match value {
+            Value::Object(fields) => {
+                let message = fields.contains_key(PARAMS);
+                for (name, field) in fields.iter_mut() {
+                    if !(message && name == KEY) {
                         self.redact_free_text(field);
                     }
                 }
@@ -139,43 +184,70 @@ mod tests {
         let redactor = redactor(&["hunter22"]);
         let record = json!({
             "type": "step_failed",
-            "params": {"echo": "the device said hunter22", "list": ["x", "hunter22"]},
+            "params": {"step": "hunter22", "result": ["x", "hunter22"]},
             "changed": [{"key": "wifi.set", "params": {"password": "hunter22"}}],
-            "error": {"kind": "io", "message": "refused hunter22", "exit_code": 4},
+            "device": {"unit_id": "unit-1", "model": "hunter22"},
+            "error": {"kind": "io", "message": "refused hunter22", "check": "hunter22"},
             "options": [{"id": "hunter22", "key": "wifi.network"}],
+            "output": {"result": "hunter22", "device": {"unit_id": "hunter22"}},
             "added_later": "hunter22",
-            "size": 8,
         });
 
         assert_eq!(
             redactor.to_value(&record).expect("record serializes"),
             json!({
                 "type": "step_failed",
-                "params": {"echo": "the device said [redacted]", "list": ["x", "[redacted]"]},
+                "params": {"step": "[redacted]", "result": ["x", "[redacted]"]},
                 "changed": [{"key": "wifi.set", "params": {"password": "[redacted]"}}],
-                "error": {"kind": "io", "message": "refused [redacted]", "exit_code": 4},
+                "device": {"unit_id": "unit-1", "model": "[redacted]"},
+                "error": {"kind": "io", "message": "refused [redacted]", "check": "[redacted]"},
                 "options": [{"id": "[redacted]", "key": "wifi.network"}],
+                "output": {"result": "[redacted]", "device": {"unit_id": "[redacted]"}},
                 "added_later": "[redacted]",
-                "size": 8,
             })
         );
     }
 
     #[test]
     fn the_engine_s_own_fields_are_left_alone() {
-        // A Wi-Fi password that is a date, inside the unit id and the run id.
-        let redactor = redactor(&["20990101", "finished", "normal"]);
-        let record = json!({
-            "run": "20990101T000000Z-0001",
-            "type": "step_finished",
-            "mode": "normal",
-            "device": {"unit_id": "20990101000000-000123"},
-        });
+        // A Wi-Fi password that is a date, inside the unit id and the run
+        // id; one that is a word of the journal; one inside keys and ids.
+        let redactor = redactor(&[
+            "20990101",
+            "finished",
+            "normal",
+            "password",
+            "bytes",
+            "confirm",
+            "2099-01-01",
+        ]);
+        let records = [
+            json!({
+                "run": "20990101T000000Z-0001",
+                "time": "2099-01-01T00:00:00.000Z",
+                "type": "step_finished",
+                "mode": "normal",
+                "device": {"unit_id": "20990101000000-000123"},
+                "changed": [{"key": "wifi.password_set", "params": {}}],
+            }),
+            json!({
+                "type": "prompt",
+                "id": "wifi_password_keep",
+                "step": "wifi_password",
+                "kind": "confirm",
+                "key": "wifi.keep_password",
+                "params": {},
+            }),
+            json!({"type": "progress", "unit": "bytes"}),
+            json!({"type": "step_failed", "error": {"kind": "password", "step": "password"}}),
+        ];
 
-        assert_eq!(
-            redactor.to_value(&record).expect("record serializes"),
-            record
-        );
+        for record in records {
+            assert_eq!(
+                redactor.to_value(&record).expect("record serializes"),
+                record
+            );
+        }
     }
 
     #[test]

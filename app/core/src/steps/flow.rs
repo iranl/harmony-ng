@@ -118,6 +118,14 @@ impl<D> Flow<D> {
             .find(|step| step.id() == id)
     }
 
+    /// Whether no step of the flow writes anything: a reading such as
+    /// `hub_status`, which runs beside a run that did not finish.
+    pub(crate) fn writes_nothing(&self) -> bool {
+        self.steps
+            .iter()
+            .all(|step| step.writes() == Writes::Nothing)
+    }
+
     /// The step list of `run_started`.
     pub(crate) fn plan(&self) -> Vec<StepInfo> {
         self.steps

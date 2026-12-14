@@ -33,6 +33,11 @@ struct Device {
     log: Vec<String>,
     /// Asks the run to stop right after the first write of this step.
     cancel_after: Option<(&'static str, Cancel)>,
+    /// Asks the run to stop inside the check of this step, as a long hash
+    /// of a backup file would, at a safe point.
+    cancel_in_check: Option<(&'static str, Cancel)>,
+    /// Steps whose check cannot read what it checks.
+    unreadable: BTreeSet<&'static str>,
     /// When set, the first write of each step logs the last journal entry on
     /// disk in this folder at that moment.
     journal_probe: Option<PathBuf>,
@@ -105,7 +110,16 @@ impl Step<Device> for Fake {
     }
 
     fn verify(&self, cx: &mut Context<'_, Device>) -> Result<(), Error> {
+        if let Some((step, cancel)) = &cx.device().cancel_in_check {
+            if *step == self.id {
+                cancel.cancel();
+            }
+        }
+        cx.checkpoint()?;
         let device = cx.device();
+        if device.unreadable.contains(self.id) {
+            return Err(Error::Io(io::Error::other("permission denied")));
+        }
         if device.applied.contains(self.id) && !device.failing_check.contains(self.id) {
             return Ok(());
         }
@@ -852,6 +866,36 @@ fn a_flash_step_checks_its_backup_again_when_a_run_goes_on() {
 }
 
 #[test]
+fn only_a_failed_check_of_the_backup_says_that_it_is_gone() {
+    let mut bench = Bench::new("gate-other-errors");
+    let flow = flow(1, vec![backup(), on_flash("kernel")]);
+    bench.interrupt_in(&flow, "kernel");
+    // The cut write did not reach the device: the kernel step runs again.
+    bench.device.applied.remove("kernel");
+
+    bench.device.unreadable.insert("backup");
+    let error = bench
+        .resume(&flow, Resume::Continue)
+        .expect_err("the check cannot read");
+    assert_eq!(error.kind(), "io");
+    assert!(!error.to_string().contains("steps.backup_gone"));
+
+    bench.restart();
+    bench.device.unreadable.clear();
+    bench.device.cancel_in_check = Some(("backup", bench.cancel.clone()));
+    let error = bench
+        .resume(&flow, Resume::Continue)
+        .expect_err("the check is cancelled");
+    assert_eq!(error.kind(), "interrupted");
+    assert_eq!(error.exit_code(), 11);
+    assert_eq!(bench.last_event()["result"], "interrupted");
+    assert_eq!(
+        bench.journal().pop().expect("an entry")["type"],
+        "step_failed"
+    );
+}
+
+#[test]
 fn a_backup_found_done_by_a_later_session_lets_the_flash_step_run() {
     let mut bench = Bench::new("gate-skipped");
     let flow = flow(1, vec![backup(), on_flash("kernel")]);
@@ -1451,16 +1495,40 @@ fn every_journal_of_the_device_is_checked_for_an_open_run() {
 
 #[test]
 fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
+    // A Wi-Fi password that is a date, two that are words of the journal, one
+    // that is a step id and one that is a rollback result.
+    const SECRETS: [&str; 5] = ["20990101", "finished", "normal", "wifi", "undone"];
     let mut bench = Bench::new("redaction-fields");
     bench.unit = UnitId::new("20990101000000-000123").expect("a unit id");
-    let flow = flow(1, vec![backup(), on_device("a"), on_device("b")]);
-    bench.device.cancel_after = Some(("a", bench.cancel.clone()));
+    let flow = flow(
+        1,
+        vec![
+            backup(),
+            by_hand("manual"),
+            on_device("wifi"),
+            on_device("b"),
+        ],
+    );
+    bench.device.cancel_after = Some(("b", bench.cancel.clone()));
     let mut runner = bench.runner();
-    // A Wi-Fi password that is a date, and two that are words of the journal.
-    for secret in ["20990101", "finished", "normal"] {
+    for secret in SECRETS {
         runner.keep_secret(&Secret::new(secret));
     }
     runner.start(&flow).expect_err("the run stops");
+    drop(runner);
+    // The rollback undoes b and wifi, then stops at the manual way back.
+    bench.restart();
+    let mut runner = bench.runner();
+    for secret in SECRETS {
+        runner.keep_secret(&Secret::new(secret));
+    }
+    let open = runner
+        .open_run(&flow)
+        .expect("journal readable")
+        .expect("an open run");
+    runner
+        .resume(&flow, open, Resume::RollBack)
+        .expect_err("the rollback stops");
     drop(runner);
     bench.restart();
 
@@ -1468,7 +1536,31 @@ fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
         .open_run(&flow)
         .expect("journal readable")
         .expect("an open run");
-    assert_eq!(open.continue_at(), Some("b"));
+    assert_eq!(open.continue_at(), Some("wifi"));
+}
+
+#[test]
+fn a_flow_that_writes_nothing_runs_beside_an_open_run() {
+    let mut bench = Bench::new("read-only");
+    let install = flow(1, vec![backup(), on_device("a")]);
+    let status = flow(
+        1,
+        vec![step("status", Writes::Nothing, WayBack::NotNeeded, None)],
+    );
+    bench.interrupt_in(&install, "a");
+
+    bench.start(&status).expect("the status runs");
+    // A status that is cut closes its journal all the same.
+    bench.cancel.cancel();
+    bench.start(&status).expect_err("the status stops");
+    bench.restart();
+
+    let open = bench
+        .open_run(&install)
+        .expect("journals readable")
+        .expect("the install is still open");
+    assert_eq!(open.continue_at(), None);
+    assert_eq!(bench.journal_files().len(), 3);
 }
 
 // Flow versions.
