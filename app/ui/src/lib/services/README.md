@@ -70,8 +70,16 @@ store. Feature-specific logic stays in `src/features/`.
 - `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
   Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
   before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
+- `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
+  push and pull, a remote's stored settings and the RF firmware update. The status itself also
+  comes pushed as `rf_status` in `hub.svelte.ts`.
+- `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
+  update's phase and the locks it puts on the other actions, the update offer, a pending push.
+- `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
+  for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
-  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+  Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
+  has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).
 - `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
   the transition under way (target, steps, failed steps, the queued "Next" request), followed from
   the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell

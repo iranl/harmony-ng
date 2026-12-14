@@ -113,8 +113,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.2.02 | Transition card: name, step N of M, progress bar while an activity starts or stops | `#bannerTransitionCard` | 🟡 "Switching activity" with Cancel, no step count or bar | 7.2 | ☑ #509 |
 | 2.2.03 | Hub update overlay: blocks the UI while the Hub installs an update and restarts | `#hubUpdatingOverlay`, `showUpdatingOverlay` | ❌ | 9, 10.2 | ☑ #507 |
 | 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version | `#hubUpdateBanner`, `checkBanners` | ❌ | 9 | ☑ #507 |
-| 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☐ |
-| 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☐ |
+| 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #506 |
+| 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☑ #506 |
 | 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☐ |
 | 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☐ |
 | 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☐ |
@@ -192,23 +192,23 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 6.01 | Current Hub state card: running activity, status badge | `#actCurrentBanner` | ❌ | 7.4 | ☐ |
-| 6.02 | List of activities, Refresh, "+ New Activity" | `loadActivitiesView` | 🟡 no Refresh button (the list loads when the page opens) | 7.4 | ☐ |
-| 6.03 | Activity cards: icon, name, status (running, standby), number of turn-on and turn-off steps, participating devices | `loadActivitiesView` | 🟡 icon, name, device count | 7.4 | ☐ |
-| 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☐ |
-| 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☐ |
-| 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☐ |
-| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☐ |
-| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ |
-| 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☐ |
-| 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☐ |
-| 6.11 | Step types: command (tap or hold, hold seconds), delay (ms), Switched (marks the activity started early, the rest runs in the background) | `addSequenceStep` | 🟡 no Switched step | 7.4 | ☐ |
-| 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☐ |
+| 6.01 | Current Hub state card: running activity, status badge | `#actCurrentBanner` | ❌ | 7.4 | ☑ #510 |
+| 6.02 | List of activities, Refresh, "+ New Activity" | `loadActivitiesView` | 🟡 no Refresh button (the list loads when the page opens) | 7.4 | ☑ #510 |
+| 6.03 | Activity cards: icon, name, status (running, standby), number of turn-on and turn-off steps, participating devices | `loadActivitiesView` | 🟡 icon, name, device count | 7.4 | ☑ #510 |
+| 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☑ #510 |
+| 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☑ #510 |
+| 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☑ #510 |
+| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step and the control roles come with lot 07 (the Buttons editor) |
+| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ name, order, the 28 icons: #510 |
+| 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☑ #510 |
+| 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☑ #510 |
+| 6.11 | Step types: command (tap or hold, hold seconds), delay (ms), Switched (marks the activity started early, the rest runs in the background) | `addSequenceStep` | 🟡 no Switched step | 7.4 | ☑ #510 |
+| 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☑ #510 |
 | 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☐ |
-| 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☐ |
-| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☐ |
+| 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
+| 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
 | 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ |
-| 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ |
+| 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
 ## 7. Devices setup (Device Studio)
 
@@ -328,14 +328,14 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 11.1.01 | RF service off: warning with "Enable RF service" | `#rfDisabledBanner` | ❌ | 7.6 Remotes | ☐ |
-| 11.1.02 | Receiver: firmware, Hub RF address, pairing state | `refreshRfStatus` | 🟡 pairing state only | 7.6 Remotes | ☐ |
-| 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☐ |
-| 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☐ |
-| 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☐ |
-| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress | 7.6 Remotes | ☐ |
-| 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☐ |
-| 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☐ |
+| 11.1.01 | RF service off: warning with "Enable RF service" | `#rfDisabledBanner` | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.1.02 | Receiver: firmware, Hub RF address, pairing state | `refreshRfStatus` | 🟡 pairing state only | 7.6 Remotes | ☑ #506 |
+| 11.1.03 | One card per slot (six slots): product, firmware, config version, RF address, battery (percent, millivolts, charging), in sync or not | `renderRfSlotCard`, `syncRfSlotCards` | 🟡 no versions, battery, sync state | 7.6 Remotes | ☑ #506 |
+| 11.1.04 | Per slot: pair, unpair, remote settings, pull config, refresh | `#rfSlotCardTpl` | 🟡 pair and unpair only | 7.6 Remotes | ☑ #506 |
+| 11.1.05 | Cancel pairing, unpair all, refresh all | `#rfStopPairBtn`, `#rfUnpairBtn`, `#rfRefreshBtn` | 🟡 no unpair all | 7.6 Remotes | ☑ #506 |
+| 11.1.06 | Firmware update over RF per slot, with progress, abort, locks during OTA | `startRemoteOta` | 🟡 one button, no per-slot progress | 7.6 Remotes | ☑ #506 |
+| 11.1.07 | Pull config from a remote | `pullConfigFromRemote` (`/api/rf/pull-config`) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.1.08 | Push config to the remote | `pushConfigToRemote` | ✅ | 7.6 Remotes | ☑ #506 |
 
 ### 11.2 Remote settings (per slot)
 
@@ -343,18 +343,18 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 | ID | Function | `frontend/` | Target | New app |
 |---|---|---|---|---|
-| 11.2.01 | Remote language | ❌ | 7.6 Remotes | ☐ |
-| 11.2.02 | Confirm activity switch | ❌ | 7.6 Remotes | ☐ |
-| 11.2.03 | Headless mode (no screen), with two confirmations | ❌ | 7.6 Remotes | ☐ |
-| 11.2.04 | Display brightness (1 to 5) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.05 | Screen timeout (10 to 120 s) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.06 | Button backlight (always off, on when awake, night schedule only) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.07 | Night start and end hours | ❌ | 7.6 Remotes | ☐ |
-| 11.2.08 | Home layout (theme, list, grid, carousel) | ✅ | 7.6 Remotes | ☐ |
-| 11.2.09 | Touchscreen on or off, capacitive buttons, touch sensitivity (1 to 3) | ❌ | 7.6 Remotes | ☐ |
-| 11.2.10 | Physical button navigation | ✅ | 7.6 Remotes | ☐ |
-| 11.2.11 | Motion (gyro) wake | ❌ | 7.6 Remotes | ☐ |
-| 11.2.12 | Power debug log | ❌ | 7.6 Remotes | ☐ |
+| 11.2.01 | Remote language | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.02 | Confirm activity switch | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.03 | Headless mode (no screen), with two confirmations | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.04 | Display brightness (1 to 5) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.05 | Screen timeout (10 to 120 s) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.06 | Button backlight (always off, on when awake, night schedule only) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.07 | Night start and end hours | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.08 | Home layout (theme, list, grid, carousel) | ✅ | 7.6 Remotes | ☑ #506 |
+| 11.2.09 | Touchscreen on or off, capacitive buttons, touch sensitivity (1 to 3) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.10 | Physical button navigation | ✅ | 7.6 Remotes | ☑ #506 |
+| 11.2.11 | Motion (gyro) wake | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.12 | Power debug log | ❌ | 7.6 Remotes | ☑ #506 |
 
 ### 11.3 Button map
 
@@ -502,7 +502,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☐ |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☐ |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ activity editing: #510 |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☐ |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☐ |
 

@@ -31,12 +31,16 @@
   import ActivityBanner from './ActivityBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = ActivityHub &
-    Pick<HubStore, 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'>;
+    Pick<
+      HubStore,
+      'configChanged' | 'resyncCount' | 'rfStatus' | 'updateState' | 'start' | 'dispose' | 'retry'
+    >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
@@ -241,6 +245,7 @@
         onturnedoff={() =>
           shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
       />
+      <RfBanners {hub} canPush={session.role === 'admin'} />
       <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
       {#if !signInNeeded}
         <ActivityBanner

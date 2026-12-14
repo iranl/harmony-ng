@@ -86,6 +86,27 @@ const tabRoutes: readonly AppRoute[] = [
 
 const subPageRoutes: readonly AppRoute[] = [
   {
+    name: 'activity-new',
+    pattern: '/activities/new',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // A new activity with the devices and steps of another one.
+    name: 'activity-copy',
+    pattern: '/activities/new/:from',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
     name: 'activity-editor',
     pattern: '/activities/:id/edit',
     tab: 'activities',
@@ -154,6 +175,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/backup/BackupScreen.svelte'),
   },
   {
+    name: 'settings-remotes',
+    pattern: '/settings/remotes',
+    tab: 'settings',
+    titleKey: 'settings.remotes',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotesScreen.svelte'),
+  },
+  {
     name: 'settings-hub',
     pattern: '/settings/hub',
     tab: 'settings',
@@ -189,9 +220,19 @@ const subPageRoutes: readonly AppRoute[] = [
     tab: 'settings',
     titleKey: 'screen.remote_settings',
     subPage: true,
-    parent: '/settings',
+    parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
+  },
+  {
+    name: 'remote-buttons',
+    pattern: '/settings/remotes/:slot/buttons',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
 ];
 

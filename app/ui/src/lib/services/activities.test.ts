@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   cancelActivity,
+  deleteActivity,
   getActivities,
   isPowerOffEntry,
   powerOff,
   resendActivity,
+  saveActivity,
   setSleepTimer,
   sleepTimerMinutesLeft,
   startActivity,
@@ -56,5 +58,32 @@ describe('sleepTimerMinutesLeft', () => {
     expect(sleepTimerMinutesLeft(1800, 61_000)).toBe(29);
     expect(sleepTimerMinutesLeft(30, 0)).toBe(1);
     expect(sleepTimerMinutesLeft(30, 60_000)).toBe(1);
+  });
+});
+
+describe('activity saves', () => {
+  it('save and delete with the bodies of docs/API.md 4.6 and 4.7', async () => {
+    const http = fakeHttp();
+    http.post.mockResolvedValue({ ok: true });
+    const client = http as unknown as ActivitiesHttp;
+    const activity = { name: 'TV', deviceIds: ['3'], startSequence: [], stopSequence: [] };
+
+    await saveActivity(client, activity);
+    await deleteActivity(client, '7');
+
+    expect(http.post.mock.calls).toEqual([
+      ['/api/activity-save', activity],
+      ['/api/activity-delete', { id: '7' }],
+    ]);
+  });
+
+  it('takes the Hub’s 200 "ok": false for a failed delete', async () => {
+    const http = fakeHttp();
+    http.post.mockResolvedValue({ ok: false });
+
+    await expect(deleteActivity(http as unknown as ActivitiesHttp, '8')).rejects.toMatchObject({
+      name: 'HubError',
+      kind: 'http',
+    });
   });
 });

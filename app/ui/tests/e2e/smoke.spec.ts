@@ -23,6 +23,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
   );
+  // The Activities tab reads its list: a Hub without activities.
+  await page.route('**/api/activities', (route) =>
+    route.fulfill({ json: { activities: [], currentId: '-1', state: 0 } }),
+  );
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     const text = message.text();

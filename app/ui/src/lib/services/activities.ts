@@ -1,7 +1,8 @@
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type {
   ActivitiesResponse,
   Activity,
+  ActivityStep,
   ActivityTransitionResponse,
   SleepTimerState,
 } from './types';
@@ -95,4 +96,34 @@ export function isPowerOffEntry(activity: Pick<Activity, 'id' | 'name'>): boolea
     Number(activity.id) === Number(POWER_OFF_ID) ||
     activity.name.toLowerCase().replace(/[\s_-]/g, '') === 'poweroff'
   );
+}
+
+/** What `POST /api/activity-save` takes (docs/API.md 4.6): no `id` creates one, no `order` keeps it. */
+export type ActivitySaveRequest = Omit<
+  Activity,
+  'id' | 'order' | 'startSequence' | 'stopSequence'
+> & {
+  id?: string;
+  order?: number;
+  startSequence: ActivityStep[];
+  stopSequence: ActivityStep[];
+};
+
+/** docs/API.md 4.6. The answer has no id: read the list again to find a new activity. */
+export async function saveActivity(
+  http: ActivitiesHttp,
+  activity: ActivitySaveRequest,
+): Promise<void> {
+  await http.post('/api/activity-save', activity);
+}
+
+/**
+ * docs/API.md 4.7. The Hub answers `200 {"ok": false}` for an id it does not have, which is no
+ * success either.
+ */
+export async function deleteActivity(http: ActivitiesHttp, id: string): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/activity-delete', { id });
+  if (reply?.ok !== true) {
+    throw new HubError('http', 'The Hub has no such activity', { status: 200, data: reply });
+  }
 }

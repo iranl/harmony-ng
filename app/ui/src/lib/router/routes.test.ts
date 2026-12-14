@@ -28,11 +28,15 @@ describe('route table', () => {
     const adminOnly = routes.filter((route) => route.adminOnly).map((route) => route.name);
 
     expect(adminOnly.sort()).toEqual([
+      'activity-copy',
       'activity-editor',
+      'activity-new',
+      'remote-buttons',
       'remote-settings',
       'settings-backup',
       'settings-hub',
       'settings-plugins',
+      'settings-remotes',
       'settings-section',
       'settings-system',
     ]);
@@ -47,6 +51,8 @@ describe('route table', () => {
   it('resolves deep routes and their parameters', () => {
     const cases = [
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
+      ['/activities/new', 'activity-new', {}],
+      ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/settings/later', 'settings-section', { section: 'later' }],
@@ -54,9 +60,11 @@ describe('route table', () => {
       ['/settings/system', 'settings-system', {}],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
+      ['/settings/remotes', 'settings-remotes', {}],
       ['/settings/plugins', 'settings-plugins', {}],
       ['/settings/backup', 'settings-backup', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
     ] as const;
 
     for (const [path, name, params] of cases) {
