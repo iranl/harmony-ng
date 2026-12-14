@@ -48,6 +48,7 @@ OFFICIAL = {"OTA_V4_STABLE": "ota4", "OTA_V4_BETA": "ota-beta", "OTA_T64_STABLE"
 FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_adapter_on",
          "kpkg_wifi_24_fallback",
          "kpkg_want", "kpkg_unwant", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick", "kpkg_platform", "kpkg_required",
+         "kpkg_pre_reboot_required",
          "kpkg_hint", "kpkg_release_has_build", "kpkg_stored", "kpkg_fetch", "kpkg_unpack", "kpkg_plan", "kpkg_drop",
          "kpkg_get", "kpkg_get_failed", "kpkg_bring_optional", "kpkg_prune", "kpkg_sources", "kpkg_followed",
          "kpkg_find", "kpkg_room", "kpkg_mark_synced", "kpkg_lock",
@@ -348,30 +349,63 @@ verify_files() {{
 
     def test_usb_wifi_deferred_with_24ghz_fallback(self):
         (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
-        # No wpa_supplicant.conf -> usb-wifi stays required
+        self.installed("usb-wifi")
+        wpa_cli = self.root / "stub" / "wpa_cli"
+        wpa_cli.write_text("#!/bin/sh\ncat \"$(dirname \"$0\")/../scan_results\" 2>/dev/null\n")
+        wpa_cli.chmod(0o755)
+        (self.root / "scan_results").write_text("bssid / frequency / signal level / flags / ssid\n")
+
+        # kpkg_required stays 0 (in use) and kpkg_hint never suggests removing usb-wifi
         self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
-        # 5 GHz-only -> usb-wifi stays required
+        self.assertEqual(self.run_it("kpkg_hint").stdout, "")
+
+        # No wpa_supplicant.conf -> usb-wifi stays pre-reboot required
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
+        # Stored 2.4 GHz network, but NOT in scan_results (or only on 5 GHz) -> stays required
         (self.root / "etc/wpa_supplicant.conf").write_text(
-            'network={\n\tssid="Home5G"\n\tpsk="secret"\n\tid_str="hng-5g"\n}\n'
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n\tid_str="hng-2g"\n}\n'
         )
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:ff\t5180\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\n"
+            "aa:bb:cc:dd:ee:01\t2437\t-50\t[WPA2-PSK-CCMP][ESS]\tOtherNet\n"
+        )
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
+        # Disabled block or block without ssid does not count even if SSID is in 2.4 GHz scan
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tkey_mgmt=NONE\n}\n'
+            'network={\n\tssid="Home2G"\n\tdisabled=1\n}\n'
+        )
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:ff\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\n"
+        )
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
+        # Active stored SSID visible on 2.4 GHz in scan_results -> deferred (kpkg_pre_reboot_required != 0)
+        # while kpkg_required remains 0 and kpkg_hint stays empty
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n\tid_str="hng-5g"\n}\n'
+        )
+        self.assertNotEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
         self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
-        # Disabled 2.4 GHz block does not count
-        (self.root / "etc/wpa_supplicant.conf").write_text(
-            'network={\n\tssid="Home2G"\n\tdisabled=1\n\tid_str="hng-2g"\n}\n'
-            'network={\n\tssid="Home5G"\n\tid_str="hng-5g"\n}\n'
+        self.assertEqual(self.run_it("kpkg_hint").stdout, "")
+
+        # Also works via wpa_supplicant.ath0.conf when wpa_supplicant.conf is absent
+        (self.root / "etc/wpa_supplicant.conf").unlink()
+        (self.root / "etc/wpa_supplicant.ath0.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n}\n'
         )
-        self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
-        # Active 2.4 GHz fallback -> usb-wifi can be deferred until after reboot
-        (self.root / "etc/wpa_supplicant.conf").write_text(
-            'network={\n\tssid="Home5G"\n\tpriority=2\n\tid_str="hng-5g"\n}\n'
-            'network={\n\tssid="Home2G"\n\tpriority=1\n\tid_str="hng-2g"\n}\n'
-        )
-        self.assertNotEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
-        # Untagged network (pre-band-tag) also counts as 2.4 GHz fallback
-        (self.root / "etc/wpa_supplicant.conf").write_text(
-            'network={\n\tssid="Legacy2G"\n\tpsk="secret"\n}\n'
-        )
-        self.assertNotEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
+        self.assertNotEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
+        # do_kpkg_sync with low flash (100 KB) succeeds without usb-wifi and logs the built-in Wi-Fi message
+        (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
+        self.serve(NEW_BUILD)
+        res = self.run_it("do_kpkg_sync", CACHE_FREE="100")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs it", res.stdout)
 
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)

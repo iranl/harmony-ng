@@ -750,6 +750,26 @@ class KernelPackages(unittest.TestCase):
         self.assertIn(f"mv '/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new' '/cache/kernel6/pkg/{self.BUILD}/usb-storage'", unpack)
         self.assertTrue(any("rootfs.sqfs.kpkg" in c for c in hub.cmds), hub.cmds)
 
+    def test_kpkg_wanted_cmd_skips_unused_usb_storage(self):
+        import subprocess
+        box = self.root / "wanted_box"
+        (box / "usr/lib/kernel6").mkdir(parents=True)
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-storage").mkdir(parents=True)
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-wifi").mkdir(parents=True)
+        (box / "data/harmony").mkdir(parents=True)
+        (box / "usr/lib/kernel6/kpkg.build").write_text(self.BUILD + "\n")
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-storage/PACKAGE").write_text("name=usb-storage\n")
+        (box / "cache/kernel6/pkg" / self.BUILD / "usb-wifi/PACKAGE").write_text("name=usb-wifi\n")
+        cmd = (ik.KPKG_WANTED_CMD
+               .replace("/usr/lib/kernel6/", f"{box}/usr/lib/kernel6/")
+               .replace("/cache/kernel6/", f"{box}/cache/kernel6/")
+               .replace("/data/harmony/", f"{box}/data/harmony/"))
+        out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
+        self.assertEqual(sorted(set(out)), ["usb-wifi"])
+        (box / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
+        out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
+        self.assertEqual(sorted(set(out)), ["usb-storage", "usb-wifi"])
+
     def sandbox_hub(self, mv: str = ""):
         """A hub whose commands run in self.root/hub; mv: a shell function in place of mv"""
         import shutil
