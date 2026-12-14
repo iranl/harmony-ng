@@ -3014,7 +3014,7 @@ not one of them, as `"devices"` is not.
   are the activities' own), for any activity. It is turned on through `POST /api/rf/layer`. A `layer_toggle` key pressed while any layer is on turns it off and sends `off`.
 - **Off** (`PowerOffActivity`) stops the activity, once for a press however long it is held, unless the binding found
   for it (in the layer that is on, the running activity's entry, then the fallback entry, as for any key) has a press
-  of its own: then it is that binding, for the press and for its holds (bound to `{}`, Off does nothing). A binding
+  of its own: then it is that binding, for the press and for its holds (bound to `{}` or `null`, Off does nothing). A binding
   with only a `longPress` or `doublePress` keeps the press ending the activity and runs its long or double press.
   This is for the remotes that send Off as a key, the Companion, the Smart Control and the Smart Keyboard. A touchscreen remote (Elite, Ultimate) stops the activity itself when Off is
   pressed and does not send the key, so a layer's Off binding never runs there.
