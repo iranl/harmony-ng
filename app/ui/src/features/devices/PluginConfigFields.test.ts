@@ -3,11 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import PluginConfigFields from './PluginConfigFields.svelte';
 
+/** Kinds as plugins write them, in any case. */
 const fields = [
   { key: 'host', label: 'Host', placeholder: '192.168.1.20' },
-  { key: 'port', label: 'Port', type: 'number' },
-  { key: 'psk', label: 'Key', type: 'password' },
-  { key: 'use_ir', label: 'Use IR', type: 'boolean' },
+  { key: 'port', label: 'Port', type: 'Number' },
+  { key: 'psk', label: 'Key', type: 'Password' },
+  { key: 'use_ir', label: 'Use IR', type: 'Boolean' },
   { key: 'mac', type: 'string' },
 ];
 
