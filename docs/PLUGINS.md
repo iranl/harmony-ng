@@ -257,7 +257,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 | `action` | `string` | Action lifecycle verb: `"tap"`, `"press"`, `"repeat"`, or `"release"`. |
 | `value` | `number` | Numeric argument of the command, 0 when none was given. Set by `POST /api/ir-send` (`"value"`) and by an MQTT `command/<device>/<command>` payload that is a plain integer. A command with `"range": [min, max]` only receives values in that range: the Hub refuses others. |
 | `ts` | `number` | When `hub_daemon` queued the datagram: `CLOCK_MONOTONIC` in milliseconds (same clock in the plugin). A plugin may drop a `repeat` that waited too long. |
-| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands`. |
+| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands` and `inputs`. |
 
 #### Delivery
 `hub_daemon` sends with `MSG_DONTWAIT` and never waits for a plugin: when the plugin's socket queue is full (a plugin stuck on a slow or unreachable device), the datagram is dropped and logged as `Plugin '<id>' busy (queue full)`. A plugin must keep its receive loop short and must not block on network I/O for long.

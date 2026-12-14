@@ -20,6 +20,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     datagram alike; a name equal without case is stored as the list spells it
   - a Combined device with two commands of one name: an entry means the first; renaming the second
     (command-save by id, or a device-save commands list) leaves the entry where it was
+  - a plugin device without a config object: its command datagram carries neither commands nor
+    inputs (a long list made it outgrow the plugins' 4 KB buffer)
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -46,6 +48,7 @@ PORT_REPORT = 9445
 PORT_PLUGIN = 9446
 PLUG = "inputs-plug"
 PORT_COMBINED = 9447
+PORT_DGRAM = 9448
 BASE = "harmony/hub"
 failed = 0
 
@@ -443,6 +446,55 @@ def test_combined():
               "a device-save renaming the second HDMI1 leaves the entry on the first", "%s %s %s" % (st, r, d))
 
 
+def test_plugin_datagram_size():
+    print("[-] the command datagram of a plugin device without config leaves the input list out")
+    pid = "sizer"
+    big = [{"name": ("Input %02d " % i) + "n" * 54, "command": "InputTelevisionTunerAntennaCableSatellite"}
+           for i in range(32)]
+    dev = {"id": "5", "name": "Plugin TV", "type": "plugin:" + pid, "plugin": pid,
+           "commands": [{"id": "p1", "name": "InputTelevisionTunerAntennaCableSatellite", "keyCode": "PLUGIN:%s:tv" % pid},
+                        {"id": "p2", "name": "Home", "keyCode": "PLUGIN:%s:home" % pid}],
+           "inputs": big}
+    os.makedirs(PLUGIN_RUN_DIR, exist_ok=True)
+    path = os.path.join(PLUGIN_RUN_DIR, pid + ".sock")
+    with HubHarness(port=PORT_DGRAM, dry_run=False, extra_config_files={"devices.json": {"devices": [dev]}}) as hub:
+        d = os.path.join(hub.data_dir, "plugins", pid)
+        os.makedirs(os.path.join(d, "bin"), exist_ok=True)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            json.dump({"id": pid, "version": "1.0.0", "entrypoint": "bin/drv"}, f)
+        with open(os.path.join(d, "bin", "drv"), "w") as f:
+            f.write("#!/bin/sh\nexec sleep 300\n")
+        os.chmod(os.path.join(d, "bin", "drv"), 0o755)
+        check(len((device(hub, "5") or {}).get("inputs", [])) == 32, "the device has its 32 inputs")
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        s.bind(path)
+        s.settimeout(3)
+        try:
+            hub.http_post("/api/ir-send", {"deviceId": "5", "command": "Home"})
+            try:
+                raw = s.recv(65536)
+            except socket.timeout:
+                raw = b""
+        finally:
+            s.close()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        try:
+            cfg = json.loads(raw).get("config") or {}
+        except ValueError:
+            cfg = None
+        check(raw and len(raw) < 4096 and cfg is not None and "inputs" not in cfg and "commands" not in cfg
+              and cfg.get("plugin") == pid,
+              "one datagram under 4 KB, the device as config without commands and inputs",
+              "%d bytes, %s" % (len(raw), sorted(cfg) if isinstance(cfg, dict) else cfg))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -473,6 +525,7 @@ def main():
     test_report_input()
     test_plugin_report_input()
     test_combined()
+    test_plugin_datagram_size()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)
