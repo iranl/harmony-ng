@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use russh::client::{self, Handle, Msg};
 use russh::keys::{PublicKey, PublicKeyOrCertificate};
-use russh::{AlgorithmKind, Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
+use russh::{AlgorithmKind, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -64,9 +64,9 @@ pub struct Limits<'a> {
     pub timeout: Duration,
     /// Answers `true` once the call should stop. Checked every 100 ms on the
     /// calling thread; the step engine passes its cancellation flag. The call
-    /// then returns [`Error::Interrupted`], after up to 3 s of clean-up on the
-    /// device (ending the stopped command, removing an upload's temporary
-    /// file).
+    /// then returns [`Error::Interrupted`], after a clean-up on the device of
+    /// up to 3 s for each step: ending the stopped command, then removing an
+    /// upload's temporary file.
     pub cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -149,6 +149,10 @@ impl fmt::Debug for CommandOutput {
 }
 
 /// A logged-in SSH connection to one device.
+///
+/// It owns its tokio runtime, and tokio panics when a runtime is dropped
+/// inside an async context: drop a `Session` on the thread that runs the flow,
+/// never inside an async task.
 pub struct Session {
     runtime: Runtime,
     handle: Handle<Client>,
@@ -246,12 +250,25 @@ impl Session {
         talk: impl AsyncFnOnce(&mut ChannelReadHalf, &ChannelWriteHalf<Msg>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         outside_a_runtime()?;
-        let channel = self.runtime.block_on(within(budget, self.open(command)))?;
+        let broken = |error| connection_error(&self.address, &error);
+        // Kept as soon as it is open, so that a call stopped while the
+        // command starts closes it too. A call stopped before the device
+        // confirmed the channel cannot reach it: the end of the session
+        // frees it.
+        let channel = self.runtime.block_on(within(budget, async {
+            self.handle.channel_open_session().await.map_err(broken)
+        }))?;
+        let started = self.runtime.block_on(within(budget, async {
+            channel.exec(true, command).await.map_err(broken)
+        }));
         let (mut read, write) = channel.split();
 
-        let result = self
-            .runtime
-            .block_on(within(budget, talk(&mut read, &write)));
+        let result = match started {
+            Ok(()) => self
+                .runtime
+                .block_on(within(budget, talk(&mut read, &write))),
+            Err(error) => Err(error),
+        };
         if result.is_err() {
             let end = async {
                 // Best effort: the error that stopped the call is the one to
@@ -265,13 +282,6 @@ impl Session {
                 .block_on(async { tokio::time::timeout(CLEANUP_TIMEOUT, end).await });
         }
         result
-    }
-
-    async fn open(&self, command: &str) -> Result<Channel<Msg>, Error> {
-        let broken = |error| connection_error(&self.address, &error);
-        let channel = self.handle.channel_open_session().await.map_err(broken)?;
-        channel.exec(true, command).await.map_err(broken)?;
-        Ok(channel)
     }
 }
 
@@ -471,6 +481,33 @@ impl client::Handler for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_commands_of_a_call_share_one_deadline() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let limits = Limits {
+            timeout: Duration::from_secs(1),
+            cancelled: &|| false,
+        };
+        let budget = Budget::new("a call".to_owned(), &limits);
+        // Each step fits the limit alone; together they do not.
+        let step = || async {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            Ok::<_, Error>(())
+        };
+
+        runtime
+            .block_on(within(&budget, step()))
+            .expect("the first step fits");
+        let error = runtime
+            .block_on(within(&budget, step()))
+            .expect_err("the second step passes the deadline");
+
+        assert_eq!(error.kind(), "timeout");
+    }
 
     #[test]
     fn a_device_without_an_ed25519_host_key_gets_its_own_error() {

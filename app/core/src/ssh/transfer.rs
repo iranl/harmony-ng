@@ -77,8 +77,9 @@ impl Session {
     /// its permissions to `mode` (such as `0o755`) when given.
     ///
     /// `progress` is called as the bytes are sent, from `done` 0 up to the
-    /// file's size. A failed or stopped upload takes up to 3 s more to remove
-    /// its temporary file, even after a cancellation.
+    /// file's size. A failed or stopped upload then takes up to 3 s to end
+    /// the device's command and up to 3 s more to remove its temporary file,
+    /// even after a cancellation.
     pub fn upload(
         &self,
         local: &Path,

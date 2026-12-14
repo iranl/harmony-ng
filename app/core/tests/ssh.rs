@@ -39,6 +39,9 @@ mod quirk {
     pub const FREEZE: &str = "freeze the device";
     /// Stops reading the command's input, and with it everything else.
     pub const STOP_READING: &str = "stop reading";
+    /// Keeps the command's input open after its end, until the channel
+    /// closes.
+    pub const IGNORE_EOF: &str = "ignore eof";
 }
 
 /// Generous for CI, short enough for a test that waits on purpose.
@@ -93,6 +96,7 @@ impl FakeDevice {
                         authorized: authorized.clone(),
                         stdin: HashMap::new(),
                         not_reading: HashSet::new(),
+                        ignoring_eof: HashSet::new(),
                         running: Arc::clone(&counter),
                     };
                     let config = Arc::clone(&config);
@@ -134,6 +138,7 @@ struct Device {
     authorized: PublicKey,
     stdin: HashMap<ChannelId, ChildStdin>,
     not_reading: HashSet<ChannelId>,
+    ignoring_eof: HashSet<ChannelId>,
     running: Arc<AtomicUsize>,
 }
 
@@ -177,6 +182,9 @@ impl server::Handler for Device {
         }
         if command.contains(quirk::STOP_READING) {
             self.not_reading.insert(channel);
+        }
+        if command.contains(quirk::IGNORE_EOF) {
+            self.ignoring_eof.insert(channel);
         }
         let mut child = Command::new("sh")
             .arg("-c")
@@ -222,7 +230,9 @@ impl server::Handler for Device {
         channel: ChannelId,
         _session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        self.stdin.remove(&channel);
+        if !self.ignoring_eof.contains(&channel) {
+            self.stdin.remove(&channel);
+        }
         Ok(())
     }
 
@@ -731,7 +741,8 @@ fn a_stopped_upload_ends_the_device_command_and_leaves_no_file() {
     let session = fixture.connect(&device).expect("connected");
     let local = fixture.folder.path().join("big.bin");
     fs::write(&local, sample(32 * 1024 * 1024)).expect("the local file is written");
-    let remote = fixture.path("target");
+    // The device ends the command's input only when its channel closes.
+    let remote = fixture.path(quirk::IGNORE_EOF);
     // Cancels once the first megabyte is sent.
     let sent = Cell::new(0);
     let cancelled = || sent.get() > 1024 * 1024;
