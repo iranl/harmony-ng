@@ -7,6 +7,11 @@
 #include "remote/remote_i18n.h"
 
 int main(void) {
+    g_language = REMOTE_LANG_HE;
+    assert(remote_lang_is_rtl()); /* embedded-assets build */
+    g_language = REMOTE_LANG_EN;
+    assert(!remote_lang_is_rtl());
+
     printf("[*] Running remote i18n tests...\n");
 
     /* 1. Verify language code mapping */

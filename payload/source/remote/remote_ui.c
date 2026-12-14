@@ -49,7 +49,7 @@ void header_layout(header_layout_t *l) {
     if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
     const char *badge = link_badge(&l->link);
-    l->link_w = badge ? 6 + (g_language == REMOTE_LANG_HE ? fb_text_width_aa(badge, &g_font_main) : 8 * (int)strlen(badge)) : LINK_BARS_W;
+    l->link_w = badge ? 6 + (remote_lang_is_rtl() ? fb_text_width_aa(badge, &g_font_main) : 8 * (int)strlen(badge)) : LINK_BARS_W;
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
     l->sleep_x = -1;
@@ -133,7 +133,7 @@ void render_header(void) {
     if (badge) {
         fb_fill_rect(x, HDR_Y, l.link_w, 16, RGB_RED);
         fb_draw_rect(x, HDR_Y, l.link_w, 16, RGB_WHITE);
-        if (g_language == REMOTE_LANG_HE) fb_draw_text_aa(x + 3, HDR_Y, badge, RGB_WHITE, &g_font_main);
+        if (remote_lang_is_rtl()) fb_draw_text_aa(x + 3, HDR_Y, badge, RGB_WHITE, &g_font_main);
         else fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
     } else {
         /* Signal bars, like Wi-Fi: one bar is amber */

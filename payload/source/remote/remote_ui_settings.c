@@ -136,7 +136,7 @@ static void render_settings_categories(void) {
         fb_fill_rect(8, y, FB_WIDTH - 16, card_h, bg);
         fb_draw_rect(8, y, FB_WIDTH - 16, card_h, border);
 
-        bool rtl = g_language == REMOTE_LANG_HE;
+        bool rtl = remote_lang_is_rtl();
         bool has_icon = blit_png_file(rtl ? FB_WIDTH-34 : 14, y + 7, 20, 20, cat_icons[i]);
         int text_x = has_icon ? 40 : 14;
 
@@ -172,7 +172,7 @@ static void render_settings_categories(void) {
 }
 
 static void render_settings_items(const char *title, int count, const char **labels, const char values[][32], const uint16_t *val_colors, const char **icons, int sel_idx) {
-    fb_draw_text_aa(g_language == REMOTE_LANG_HE ? FB_WIDTH-14-fb_text_width_aa(title,&g_font_title) : 14, SETTINGS_HEADING_Y, title, RGB_CYAN, &g_font_title);
+    fb_draw_text_aa(remote_lang_is_rtl() ? FB_WIDTH-14-fb_text_width_aa(title,&g_font_title) : 14, SETTINGS_HEADING_Y, title, RGB_CYAN, &g_font_title);
 
     int start_y = SETTINGS_LIST_Y;
     int card_h, spacing;
@@ -190,13 +190,13 @@ static void render_settings_items(const char *title, int count, const char **lab
         bool has_icon = false;
         if (icons && icons[i]) {
             int isz = card_h <= 26 ? 18 : 20;
-            has_icon = blit_png_file(g_language == REMOTE_LANG_HE ? FB_WIDTH-14-isz : 14, y + (card_h - isz) / 2, isz, isz, icons[i]);
+            has_icon = blit_png_file(remote_lang_is_rtl() ? FB_WIDTH-14-isz : 14, y + (card_h - isz) / 2, isz, isz, icons[i]);
         }
         int text_x = has_icon ? 38 : 14;
         int text_y = y + (card_h - g_font_main.height) / 2;
         uint16_t text_col = is_sel ? RGB_WHITE : RGB_TEXT_MUTED;
 
-        if (g_language == REMOTE_LANG_HE) {
+        if (remote_lang_is_rtl()) {
             int label_right = has_icon ? FB_WIDTH-38 : FB_WIDTH-14;
             int label_left = 14;
             if (values && values[i][0]) {

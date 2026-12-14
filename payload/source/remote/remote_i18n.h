@@ -1,6 +1,8 @@
 #ifndef REMOTE_I18N_H
 #define REMOTE_I18N_H
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -277,6 +279,7 @@ typedef enum {
 
 extern remote_lang_t g_language;
 
+bool remote_lang_is_rtl(void);
 const char *tr(remote_str_id_t id);
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang);
 const char *remote_lang_code(remote_lang_t lang);

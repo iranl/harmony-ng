@@ -455,6 +455,16 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
 };
 
+/* Match the effective language: an English fallback must use English geometry too. */
+bool remote_lang_is_rtl(void) {
+    if (g_language != REMOTE_LANG_HE) return false;
+#ifdef HARMONY_EXTERNAL_TEXT
+    return fb_text_support_available();
+#else
+    return true;
+#endif
+}
+
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {
     if (id < 0 || id >= STR_COUNT) return "";
     if (lang < 0 || lang >= REMOTE_LANG_COUNT) lang = REMOTE_LANG_EN;
