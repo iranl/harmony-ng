@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.55 (2026-12-14). Status: proposal for review. It collects the
+Version 0.56 (2026-12-14). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -168,7 +168,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.11 | Migration helper: propose verified waits where a device has a state source | P2 | S | open |
 | 3.12 | Co-simulation devices that acknowledge and expose state, so the machine is tested end to end | P1 | M | open |
 | 3.13 | Power one device: a route such as `POST /api/device-power` (`device`, `power` on or off) that runs the Hub's own power steps for one device outside an activity (the power sequence or its fallback, the step's transport or plugin, the Bluetooth disconnect after power off, the waits), so clients such as the integration's power switch (4.7) need not replay them; shares the one-device step builder with 3.8 | P2 | M | in progress (`POST /api/device-power` with the WebSocket and MQTT action `device_power`, #556 open) |
-| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name refuses that device's entry); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | in progress (the list with its checks on every write, the read APIs, the stock migration, the legacy editor and the check of a reported `input`, #549 open; the new app's editor open) |
+| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name is dropped: the entry is taken with `input` null and the answer lists it in `inputs_dropped`, #549); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | in progress (the list with its checks on every write, the read APIs, the stock migration, the legacy editor and the check of a reported `input`, #549 open; the new app's editor open) |
 
 ## Phase 4. Home Assistant, both ways
 
@@ -352,3 +352,4 @@ state.
 | 0.53 | 2026-12-14 | Open pull request recorded: 1.1 the optional `kind` of plugin manifests and `unpacked_bytes` of repository entries, documented, with the size of a promoted `next` release (#570); 1.1 stays done |
 | 0.54 | 2026-12-14 | #540 merged (button map of Harmony RF remotes): 5.5 records the hard keys of the buttons editor (on-screen buttons and gestures open), 5.7 the button maps; both stay in progress. #550 merged: 5.17 records the ssh module and stays in progress (#547, #551 open). #543 merged: 6.15 records the kernel module packages carried over an update, not yet tested on hardware, and stays in progress |
 | 0.55 | 2026-12-14 | #541 merged: 6.15 records Wi-Fi channels 12 and 13 on Linux 6.18 (world regulatory domain) and the Wi-Fi country setting, and stays in progress |
+| 0.56 | 2026-12-14 | 3.14 records the agreed rule for a reported input outside the device's list (entry taken with `input` null, listed in `inputs_dropped`; #549) |
