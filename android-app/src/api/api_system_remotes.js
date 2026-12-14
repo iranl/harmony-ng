@@ -297,7 +297,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       wifi_mask: data.wifi_mask || '',
       wifi_mac: data.wifi_mac || '',
       wifi_ssid: data.wifi_ssid || '',
-      wifi_country: data.wifi_country || '',
+      wifi_country: data.wifi_country !== undefined ? data.wifi_country : undefined,
       netmask: data.netmask || '255.255.255.0',
       gateway: data.gateway || '',
       mac: data.mac || '',

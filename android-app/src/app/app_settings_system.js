@@ -483,26 +483,18 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
 
       const countrySel = document.getElementById('wifiCountrySelect');
       if (countrySel) {
-        const cc = (st.wifi_country || '').toUpperCase();
-        if (cc && !Array.from(countrySel.options).some((o) => o.value === cc)) {
-          const opt = document.createElement('option');
-          opt.value = cc;
-          opt.textContent = cc;
-          countrySel.appendChild(opt);
-        }
-        countrySel.value = cc;
-        if (!countrySel._hasChangeAttached) {
-          countrySel._hasChangeAttached = true;
-          countrySel.addEventListener('change', async () => {
-            const status = document.getElementById('wifiSaveStatus');
-            try {
-              if (status) status.innerHTML = `<span class="subtle">${t('wifi_country_saving')}</span>`;
-              await this.client.setWifiCountry(countrySel.value);
-              if (status) status.innerHTML = `<span style="color:var(--success); font-weight:600;">${t('wifi_country_saved')}</span>`;
-            } catch (err) {
-              if (status) status.innerHTML = `<span style="color:var(--danger); font-weight:600;">${escapeHtml(err.message)}</span>`;
-            }
-          });
+        if (st.wifi_country !== undefined) {
+          const cc = String(st.wifi_country || '').toUpperCase();
+          if (cc && !Array.from(countrySel.options).some((o) => o.value === cc)) {
+            const opt = document.createElement('option');
+            opt.value = cc;
+            opt.textContent = cc;
+            countrySel.appendChild(opt);
+          }
+          countrySel.value = cc;
+          countrySel.dataset.loaded = '1';
+        } else {
+          countrySel.dataset.loaded = '';
         }
       }
 
@@ -732,6 +724,27 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     }
   }
 
+  async applyWifiCountry() {
+    const countrySel = document.getElementById('wifiCountrySelect');
+    const status = document.getElementById('wifiSaveStatus');
+    const btn = document.getElementById('btnWifiCountryApply');
+    if (!countrySel) return;
+    if (btn) btn.disabled = true;
+    try {
+      if (status) status.innerHTML = `<span class="subtle">${t('wifi_country_saving')}</span>`;
+      const res = await this.client.setWifiCountry(countrySel.value);
+      if (res && res.ok === false) {
+        throw new Error(res.error || t('failed_save_wifi'));
+      }
+      countrySel.dataset.loaded = '1';
+      if (status) status.innerHTML = `<span style="color:var(--success); font-weight:600;">${t('wifi_country_saved')}</span>`;
+    } catch (err) {
+      if (status) status.innerHTML = `<span style="color:var(--danger); font-weight:600;">${escapeHtml(err.message)}</span>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async testWifiConfig() {
     const status = document.getElementById('wifiSaveStatus');
     const ssid = document.getElementById('wifiSsidInput')?.value.trim();
@@ -745,9 +758,12 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       password: document.getElementById('wifiPskInput')?.value,
       keep_password: document.getElementById('wifiKeepPass')?.checked ? 1 : 0,
       hidden: document.getElementById('wifiHidden')?.checked ? 1 : 0,
-      open: document.getElementById('wifiOpen')?.checked ? 1 : 0,
-      country: document.getElementById('wifiCountrySelect')?.value || ''
+      open: document.getElementById('wifiOpen')?.checked ? 1 : 0
     };
+    const countrySel = document.getElementById('wifiCountrySelect');
+    if (countrySel && countrySel.dataset.loaded === '1') {
+      data.country = countrySel.value;
+    }
     const passError = wifiPassphraseError(data.password, { open: data.open });
     if (passError) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${passError}</span>`;
@@ -787,9 +803,12 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       password: document.getElementById('wifiPskInput')?.value,
       keep_password: document.getElementById('wifiKeepPass')?.checked ? 1 : 0,
       hidden: document.getElementById('wifiHidden')?.checked ? 1 : 0,
-      open: document.getElementById('wifiOpen')?.checked ? 1 : 0,
-      country: document.getElementById('wifiCountrySelect')?.value || ''
+      open: document.getElementById('wifiOpen')?.checked ? 1 : 0
     };
+    const countrySel = document.getElementById('wifiCountrySelect');
+    if (countrySel && countrySel.dataset.loaded === '1') {
+      data.country = countrySel.value;
+    }
     const passError = wifiPassphraseError(data.password, { open: data.open });
     if (passError) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${passError}</span>`;

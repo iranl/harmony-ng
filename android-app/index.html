@@ -4529,7 +4529,8 @@ harmony_send_command:
 
           <div style="margin-top: 10px;">
             <label for="wifiCountrySelect" data-i18n="wifi_country_lbl">Wi-Fi Country / Region</label>
-            <select id="wifiCountrySelect" name="country" class="form-control">
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <select id="wifiCountrySelect" name="country" class="form-control" style="flex: 1;">
               <option value="" data-i18n="wifi_country_default">Default (World)</option>
               <option value="AU" translate="no">AU - Australia</option>
               <option value="AT" translate="no">AT - Austria</option>
@@ -4555,8 +4556,10 @@ harmony_send_command:
               <option value="PT" translate="no">PT - Portugal</option>
               <option value="SE" translate="no">SE - Sweden</option>
               <option value="US" translate="no">US - United States</option>
-            </select>
-            <div class="help" style="margin-top: 4px;" data-i18n="wifi_country_desc">Set your country to enable local Wi-Fi channels (such as 12 and 13 outside North America).</div>
+              </select>
+              <button type="button" id="btnWifiCountryApply" class="btn btn-sm btn-secondary" data-i18n="wifi_country_apply">Apply Country</button>
+            </div>
+            <div class="help" style="margin-top: 4px;" data-i18n="wifi_country_desc">Set your country to enable local Wi-Fi channels (such as 12 and 13 outside the US).</div>
           </div>
 
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
