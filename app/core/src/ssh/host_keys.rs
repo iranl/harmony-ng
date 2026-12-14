@@ -8,10 +8,11 @@
 //! device without a recorded key ([`Error::HostKeyUnknown`]), and every
 //! connection refuses a key other than the recorded one, with both
 //! fingerprints ([`Error::HostKeyChanged`]), before the login: a key is never
-//! accepted silently. After a device was rooted again or replaced, the user
-//! checks it and the caller forgets the recorded key
-//! ([`HostKeyStore::forget`], the Python tools' `--reset-host-key`), so that
-//! one of those steps records the new one.
+//! accepted silently. After a device was rooted again, reset or replaced, its
+//! factory reset or the fingerprint confirmation step (both fingerprints, one
+//! confirmation by the user) replaces the key: the caller forgets the
+//! recorded one ([`HostKeyStore::forget`], the Python tools'
+//! `--reset-host-key`), then connects recording the new one.
 //!
 //! Such a step records the key of whatever device takes the user's key at
 //! the address it was given, under the unit id the caller gave: another of

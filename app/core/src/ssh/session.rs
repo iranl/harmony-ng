@@ -153,7 +153,7 @@ impl fmt::Debug for CommandOutput {
 /// Recording one is the caller's explicit choice: only the device's first
 /// access, its factory reset (after which the device has a new key) and the
 /// fingerprint confirmation step, where the user checks the key of a device
-/// set up before the app or elsewhere, ask for it
+/// set up before the app or elsewhere, or a changed key, ask for it
 /// (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5). Any other step meets a device
 /// it should already know, so an unknown key there means the wrong machine,
 /// or records that were lost.
@@ -161,7 +161,9 @@ impl fmt::Debug for CommandOutput {
 pub enum NewHostKey {
     /// Stops with [`Error::HostKeyUnknown`] before the login.
     Refuse,
-    /// Records the key once the login with the user's key succeeded.
+    /// Records the key once the login with the user's key succeeded. A key
+    /// other than the recorded one is still refused: a step that replaces a
+    /// key forgets the recorded one first ([`HostKeyStore::forget`]).
     Record,
 }
 

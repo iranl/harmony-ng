@@ -107,14 +107,15 @@ pub enum Error {
     ///
     /// Never accepted silently: a device that was rooted again, reset or
     /// replaced has a new key, but so has another machine answering at its
-    /// address. The user decides, then forgets the recorded key and records
-    /// the new one with the fingerprint confirmation step.
+    /// address. The user decides: the fingerprint confirmation step shows
+    /// both fingerprints and, once the user confirms, replaces the recorded
+    /// key (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5).
     #[error(
         "the SSH host key of device {unit_id} is not the recorded one \
          (recorded {recorded}, offered {offered}); if the device was rooted \
-         again, reset or replaced, forget its recorded key, then confirm the new \
-         one with the fingerprint confirmation step (\"Confirm fingerprint\"); \
-         otherwise another machine may be answering at its address"
+         again, reset or replaced, confirm its new key with the fingerprint \
+         confirmation step (\"Confirm fingerprint\"), which replaces the \
+         recorded one; otherwise another machine may be answering at its address"
     )]
     HostKeyChanged {
         /// The device's unit id, the name the key is recorded under.

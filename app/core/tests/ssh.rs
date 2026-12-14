@@ -659,11 +659,12 @@ fn the_first_host_key_is_recorded_and_a_changed_one_is_refused() {
         let message = error.to_string();
         assert!(message.contains(UNIT_ID), "{message}");
         // The recorded and the offered key, for the user to compare, and
-        // the step that records the new one.
+        // the step that replaces the recorded one.
         for fingerprint in &fingerprints {
             assert!(message.contains(fingerprint.as_str()), "{message}");
         }
         assert!(message.contains("Confirm fingerprint"), "{message}");
+        assert!(message.contains("replaces the recorded one"), "{message}");
     }
 
     assert!(fixture.host_keys.forget(UNIT_ID).expect("forgotten"));
