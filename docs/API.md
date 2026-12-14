@@ -1335,7 +1335,8 @@ Adds or updates a single command for a device.
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
     Combined device, or `"macro"` for a device command sequence (`macroSteps`).
   - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
-    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden), `"repeatable"` (repeat while held),
+    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden; a Home Assistant command follows
+    its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps

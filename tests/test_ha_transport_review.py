@@ -81,7 +81,7 @@ def main():
                     args=["--key-socket", sock, "--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
                     extra_config_files={"users.json": T.USERS, "settings.json": T.settings_legacy()},
                     extra_data_files={"mqtt.json": mqtt_cfg},
-                    extra_root_files={"luaworks/provision/preferences": {"remoteId": T.REMOTE_ID, "accountId": 42}}):
+                    extra_root_files={"luaworks/provision/preferences": {"remoteId": T.REMOTE_ID, "accountId": 42}}) as hub:
         st, r = T.call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"})
         session = r.get("access_token") if isinstance(r, dict) else None
         st, r = T.call("POST", "/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, session)
@@ -103,9 +103,11 @@ def main():
         for body in ({"name": "LampOn", "transport": "ha", "ha": {"device": lights, "key": "on"}},
                      {"name": "LampMacro", "transport": "macro",
                       "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"}]},
-                     # fire once by its class: a press is sent as a tap (cmd_class.h)
-                     {"name": "SlowOnce", "transport": "ha", "commandClass": "fire_once",
-                      "ha": {"device": lights, "key": "slow1"}},
+                     # fire once by its class (set below): a press is sent as a tap (cmd_class.h)
+                     {"name": "SlowOnce", "transport": "ha", "ha": {"device": lights, "key": "slow1"}},
+                     # a step command (BrightUp, class step), and the same with an explicit class
+                     {"name": "LampUp", "transport": "ha", "ha": {"device": lights, "key": "up"}},
+                     {"name": "LampUpOnce", "transport": "ha", "ha": {"device": lights, "key": "up"}},
                      {"name": "LampTwice", "transport": "macro",
                       "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"},
                                      {"type": "delay", "delay": 1500},
@@ -113,6 +115,24 @@ def main():
             st, r = T.call("POST", "/api/command-save", dict(body, deviceId=combo), session)
             saved.append((st, r))
         check(combo and all(s == 200 for s, _ in saved), "Combined device with ha commands and a macro saved", str(saved))
+        # an explicit commandClass on an ha command: command-save keeps only the pointer (12.3),
+        # a stored config keeps the class (config_sanitize.c): written there, then reloaded
+        path = os.path.join(hub.data_dir, "config", "devices.json")
+        with open(path) as f:
+            devs = json.load(f)
+        for d in devs.get("devices", []):
+            for c in d.get("commands", []) if str(d.get("id")) == str(combo) else []:
+                if c.get("name") in ("SlowOnce", "LampUpOnce"):
+                    c["commandClass"] = "fire_once"
+        with open(path, "w") as f:
+            json.dump(devs, f)
+        st, r = T.call("POST", "/api/reload", {}, session)
+        st2, r2 = T.call("GET", "/api/devices", None, session)
+        dl = r2 if isinstance(r2, list) else (r2 or {}).get("devices") or []
+        classes = sorted(c.get("commandClass", "") for d in dl if str(d.get("id")) == str(combo)
+                         for c in d.get("commands", []) if c.get("name") in ("SlowOnce", "LampUpOnce"))
+        check(st == 200 and classes == ["fire_once", "fire_once"], "commandClass fire_once stored on two ha commands",
+              "%s %s %s" % (st, r, classes))
         time.sleep(0.3)
 
         # ---- 1. a macro's Home Assistant step keeps the caller's route, origin and slot
@@ -172,6 +192,26 @@ def main():
         cmdc.close()
         T.call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
         time.sleep(1.5)
+
+        # ---- 3. a held step command of a Combined device steps as on the HomeAssistant device
+        def held(dev, command, beats=4):
+            time.sleep(1.2)
+            m = br.mark()
+            key(1, "press", dev, command)
+            for _ in range(beats):
+                time.sleep(0.3)
+                key(1, "hold", dev, command)
+            time.sleep(0.1)
+            key(1, "release", dev, command)
+            time.sleep(0.4)
+            return [(x.get("commandKey"), x.get("origin")) for x in br.since(m)]
+        own = held(lights, "BrightUp")
+        combined = held(combo, "LampUp")
+        once = held(combo, "LampUpOnce")
+        check(len(own) >= 3 and len(combined) >= 3 and all(x == ("up", "remote") for x in own + combined),
+              "held step key: a Combined ha command ticks as the HomeAssistant device's own command",
+              "%s %s" % (own, combined))
+        check(once == [("up", "remote")], "held step key with commandClass fire_once: sent once", str(once))
 
         # ---- 4. a press is answered at once (5.1, 12.4), also for a command that fires once,
         # whose press is sent as a tap: only the caller's own tap waits for the result
