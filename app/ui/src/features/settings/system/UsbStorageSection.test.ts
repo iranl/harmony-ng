@@ -8,14 +8,16 @@ import UsbStorageSection from './UsbStorageSection.svelte';
 
 const flash: UsbStorageStatus = { ok: true, mode: 'flash', disks: [], busy: false, message: '' };
 
+const unreachable = () => new HubError('network', 'Hub unreachable');
+
 /** `GET /api/usb-storage` answers each status in turn, then keeps the last one. */
-function renderSection(...statuses: (UsbStorageStatus | Error)[]) {
+function renderSection(...statuses: (UsbStorageStatus | Error | Promise<UsbStorageStatus>)[]) {
   let read = 0;
   const http = mockHubHttp(
     async (): Promise<unknown> => {
       const status = statuses[Math.min(read++, statuses.length - 1)];
       if (status instanceof Error) throw status;
-      return status;
+      return await status;
     },
     async (): Promise<unknown> => ({ ok: true, status: 'running' }),
   );
@@ -50,6 +52,9 @@ describe('UsbStorageSection', () => {
     const { http } = renderSection(
       { ...flash, disks: [disk] },
       { ...flash, disks: [disk], busy: true },
+      // The set-up stops the Hub's services and reboots it: reads go unanswered for a while.
+      unreachable(),
+      unreachable(),
       { ...flash, mode: 'usb', device: '/dev/sda1', total_kb: 7800000, free_kb: 7700000 },
     );
 
@@ -71,6 +76,31 @@ describe('UsbStorageSection', () => {
     expect(
       await screen.findByText('On the USB stick /dev/sda1: 7,519.5 MB free of 7,617.2 MB'),
     ).toBeTruthy();
+    expect(http.get).toHaveBeenCalledTimes(5);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('drops a read answered after a newer one', async () => {
+    const usb: UsbStorageStatus = { ...flash, mode: 'usb', device: '/dev/sda1' };
+    let answerLate: () => void = () => undefined;
+    const late = new Promise<UsbStorageStatus>((resolve) => (answerLate = () => resolve(usb)));
+    const { http } = renderSection(usb, unreachable(), late, flash);
+    const goBack = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Use the flash' }));
+      await userEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Use the flash' }),
+      );
+    };
+
+    // The read after the first action goes unanswered; the one after it hangs.
+    await goBack();
+    await waitFor(() => expect(http.get).toHaveBeenCalledTimes(3));
+    await goBack();
+    expect(await screen.findByText("On the Hub's flash")).toBeTruthy();
+
+    answerLate();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByText("On the Hub's flash")).toBeTruthy();
   });
 
   it('goes back to the flash from a stick, and from a stick missing at start', async () => {
@@ -87,11 +117,13 @@ describe('UsbStorageSection', () => {
     expect(http.post).toHaveBeenCalledWith('/api/usb-storage', { action: 'disable' });
   });
 
-  it('waits while an action runs, then says how it ended', async () => {
-    renderSection(
-      { ...flash, busy: true },
-      { ...flash, failed: true, message: 'mke2fs failed', package: 'missing' },
-    );
+  it('waits while an action runs, through a Hub restart, then says how it ended', async () => {
+    renderSection({ ...flash, busy: true }, unreachable(), {
+      ...flash,
+      failed: true,
+      message: 'mke2fs failed',
+      package: 'missing',
+    });
 
     expect(await screen.findByText('An action is running on the Hub…')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled();
@@ -118,6 +150,23 @@ describe('UsbStorageSection', () => {
     );
 
     expect((await screen.findByRole('alert')).textContent).toBe('The Hub refused: action running');
+  });
+
+  it('says a read failed and keeps the section, unless the Hub has no such route', async () => {
+    renderSection(new HubError('http', 'Internal error', { status: 500 }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not read the USB storage: Internal error',
+    );
+    expect(screen.getByText('USB storage')).toBeTruthy();
+  });
+
+  it('gives up on an unanswered read when no action runs', async () => {
+    renderSection(unreachable());
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not read the USB storage: Hub unreachable',
+    );
   });
 
   it('shows nothing on a Hub without USB storage', async () => {

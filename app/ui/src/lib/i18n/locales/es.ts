@@ -1736,7 +1736,7 @@ const es: Catalog = {
     send_all_intro:
       'Envía cada comando del dispositivo en su orden, con una pausa, para encontrar los que responde. Sus secuencias se omiten. Cerrar esta hoja detiene el envío.',
     capture_intro:
-      'Enciende el receptor infrarrojo del Hub y lista cada pulsación que ve. Sostenga el mando a 5 a 8 cm sobre el Hub. Salir de esta pantalla apaga el receptor.',
+      'Enciende el receptor infrarrojo del Hub y lista cada pulsación que ve. Sostenga el mando a 5 a 8 cm sobre el Hub. Si esta pantalla lo encendió, salir de ella lo apaga.',
     capture_unsupported:
       'Este Hub no tiene modo de captura infrarroja: actualícelo para usar el monitor.',
     capture_mode: 'Modo de captura infrarroja',
@@ -1744,6 +1744,8 @@ const es: Catalog = {
     capture_off: 'Desactivado',
     capture_start: 'Iniciar',
     capture_stop: 'Detener',
+    capture_held_elsewhere:
+      'Otro cliente activó el modo de captura: Detener lo apaga para todos los clientes, Home Assistant incluido.',
     capture_failed: 'El Hub no pudo cambiar el modo de captura: {error}',
     receiver_error:
       'El receptor infrarrojo tiene un problema ({error}). El Hub lo vuelve a abrir cada 5 s; un reinicio lo resuelve.',

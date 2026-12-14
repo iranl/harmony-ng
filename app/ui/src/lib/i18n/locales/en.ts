@@ -1713,13 +1713,15 @@ const en = {
     send_all_intro:
       'Sends every command of the device in its order, with a gap, to find the ones it answers. Its sequences are left out. Closing this sheet stops the run.',
     capture_intro:
-      "Turns the Hub's infrared receiver on and lists each key press it sees. Hold the remote 5 to 8 cm above the Hub. Leaving this screen turns the receiver off.",
+      "Turns the Hub's infrared receiver on and lists each key press it sees. Hold the remote 5 to 8 cm above the Hub. If this screen turned it on, leaving the screen turns it off.",
     capture_unsupported: 'This Hub has no infrared capture mode: update it to use the monitor.',
     capture_mode: 'Infrared capture mode',
     capture_on: 'On',
     capture_off: 'Off',
     capture_start: 'Start',
     capture_stop: 'Stop',
+    capture_held_elsewhere:
+      'Another client turned the capture mode on: Stop turns it off for every client, Home Assistant included.',
     capture_failed: 'The Hub could not change the capture mode: {error}',
     receiver_error:
       'The infrared receiver has a problem ({error}). The Hub opens it again every 5 s; a restart clears it.',

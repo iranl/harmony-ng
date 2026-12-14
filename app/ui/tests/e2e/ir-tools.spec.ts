@@ -109,7 +109,7 @@ test('the IR lab sends the ticked commands of a device in order', async ({ page 
 
   await expect(page.getByText('Finished: all 2 commands')).toBeVisible();
   expect(sentCommands(hub)).toEqual(['PowerOn', 'Input HDMI 1']);
-  expect(hub.posts['ir-send']?.[0]).toEqual({ deviceId: '2001', command: 'PowerOn', live: true });
+  expect(hub.posts['ir-send']?.[0]).toEqual({ deviceId: '2001', command: 'PowerOn' });
 });
 
 test('Send all stops at once and shows how far it went', async ({ page }) => {

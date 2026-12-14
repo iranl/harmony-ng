@@ -1747,7 +1747,7 @@ const fr: Catalog = {
     send_all_intro:
       "Envoie chaque commande de l'appareil dans son ordre, avec une pause, pour trouver celles auxquelles il répond. Ses séquences sont laissées de côté. Fermer ce panneau arrête l'envoi.",
     capture_intro:
-      "Allume le récepteur infrarouge du Hub et liste chaque appui qu'il voit. Tenez la télécommande à 5 à 8 cm au-dessus du Hub. Quitter cet écran éteint le récepteur.",
+      "Allume le récepteur infrarouge du Hub et liste chaque appui qu'il voit. Tenez la télécommande à 5 à 8 cm au-dessus du Hub. Si cet écran l'a allumé, quitter l'écran l'éteint.",
     capture_unsupported:
       "Ce Hub n'a pas de mode de capture infrarouge : mettez-le à jour pour utiliser le moniteur.",
     capture_mode: 'Mode de capture infrarouge',
@@ -1755,6 +1755,8 @@ const fr: Catalog = {
     capture_off: 'Désactivé',
     capture_start: 'Démarrer',
     capture_stop: 'Arrêter',
+    capture_held_elsewhere:
+      "Un autre client a activé le mode capture : Arrêter l'éteint pour tous les clients, Home Assistant compris.",
     capture_failed: "Le Hub n'a pas pu changer le mode de capture : {error}",
     receiver_error:
       'Le récepteur infrarouge a un problème ({error}). Le Hub le rouvre toutes les 5 s ; un redémarrage le règle.',

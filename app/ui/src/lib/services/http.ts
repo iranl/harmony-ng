@@ -36,6 +36,11 @@ export class HubError extends Error {
   }
 }
 
+/** The request never got an answer: the Hub is out of reach, or restarting. */
+export function hubUnreachable(error: unknown): boolean {
+  return error instanceof HubError && (error.kind === 'network' || error.kind === 'timeout');
+}
+
 /** The part of `fetch` the client uses, so a test or a Tauri host can supply its own. */
 export type HubFetch = (input: string, init: RequestInit) => Promise<Response>;
 

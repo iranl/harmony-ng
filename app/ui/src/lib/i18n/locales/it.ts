@@ -1732,7 +1732,7 @@ const it: Catalog = {
     send_all_intro:
       'Invia ogni comando del dispositivo nel suo ordine, con una pausa, per trovare quelli a cui risponde. Le sue sequenze sono escluse. Chiudere questo pannello ferma l’invio.',
     capture_intro:
-      'Accende il ricevitore infrarossi dell’Hub ed elenca ogni pressione che vede. Tieni il telecomando a 5-8 cm sopra l’Hub. Uscire da questa schermata spegne il ricevitore.',
+      'Accende il ricevitore infrarossi dell’Hub ed elenca ogni pressione che vede. Tieni il telecomando a 5-8 cm sopra l’Hub. Se l’ha acceso questa schermata, uscirne lo spegne.',
     capture_unsupported:
       'Questo Hub non ha la modalità di cattura infrarossi: aggiornalo per usare il monitor.',
     capture_mode: 'Modalità di cattura infrarossi',
@@ -1740,6 +1740,8 @@ const it: Catalog = {
     capture_off: 'Spento',
     capture_start: 'Avvia',
     capture_stop: 'Ferma',
+    capture_held_elsewhere:
+      'Un altro client ha attivato la modalità di acquisizione: Ferma la spegne per tutti i client, Home Assistant compreso.',
     capture_failed: 'L’Hub non ha potuto cambiare la modalità di cattura: {error}',
     receiver_error:
       'Il ricevitore infrarossi ha un problema ({error}). L’Hub lo riapre ogni 5 s; un riavvio lo risolve.',

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import type { HubConnectionState } from '../../../lib/services/hub.svelte';
 import { HubError } from '../../../lib/services/http';
@@ -12,6 +13,7 @@ import {
 } from '../../../test/fixtures/ir';
 import { snapshotFixture } from '../../../test/fixtures/snapshot';
 import { mockHubHttp } from '../../../test/mock-hub-http';
+import { MAX_SIGNALS } from './capture';
 import CaptureMonitorScreen from './CaptureMonitorScreen.svelte';
 
 /** The parts of the Hub store the monitor reads; a test pushes events into them. */
@@ -23,6 +25,7 @@ class FakeHub {
 }
 
 const off: IrCaptureEvent = { ...irCaptureFixture, ir_capture: false };
+const heldElsewhere = /Another client turned the capture mode on/;
 
 function renderMonitor(hub = new FakeHub()) {
   const http = mockHubHttp(
@@ -47,6 +50,7 @@ describe('CaptureMonitorScreen', () => {
     expect(http.post).toHaveBeenCalledWith('/api/ir-capture', { enabled: true }, {});
     expect(await screen.findByText('On')).toBeTruthy();
     expect(screen.getByText('Press a key of a remote near the Hub.')).toBeTruthy();
+    expect(screen.queryByText(heldElsewhere)).toBeNull();
 
     hub.irReceived = irReceivedFixture;
     await screen.findByText('Signal 1');
@@ -69,6 +73,36 @@ describe('CaptureMonitorScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByRole('list', { name: /Received/ })).toBeNull();
     expect(screen.getByText('Received (0)')).toBeTruthy();
+  });
+
+  it('keeps the last presses only', async () => {
+    const { hub } = renderMonitor();
+
+    for (let press = 0; press <= MAX_SIGNALS; press += 1) {
+      hub.irReceived = { ...irReceivedFixture };
+      flushSync();
+    }
+
+    const items = (await screen.findByRole('list', { name: /Received/ })).children;
+    expect(items).toHaveLength(MAX_SIGNALS);
+    expect(items[0].querySelector('.title')?.textContent).toBe(`Signal ${MAX_SIGNALS + 1}`);
+    expect(items[MAX_SIGNALS - 1].querySelector('.title')?.textContent).toBe('Signal 2');
+  });
+
+  it('follows the answer of the Hub while the socket brings no event', async () => {
+    const { http, unmount } = renderMonitor();
+    http.post.mockResolvedValueOnce({ ok: true, ir_capture: true });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    expect(await screen.findByText('On')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    unmount();
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/api/ir-capture',
+      { enabled: false },
+      { keepalive: false },
+    );
   });
 
   it('leaves out the press the Hub reported before the screen opened', async () => {
@@ -113,6 +147,8 @@ describe('CaptureMonitorScreen', () => {
     hub.irCapture = irCaptureFixture;
     const { http, unmount } = renderMonitor(hub);
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    // Stop would end it for that client too.
+    expect(screen.getByText(heldElsewhere)).toBeTruthy();
 
     unmount();
 
@@ -161,6 +197,12 @@ describe('CaptureMonitorScreen', () => {
         'The Hub could not change the capture mode: No IR receiver',
       ),
     ).toBe(true);
+
+    // A receiver problem reported while the mode is off is not the monitor's.
+    hub.irCapture = { ...irCaptureErrorFixture, ir_capture: false };
+    // The banner writes its text two frames after it appears.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/The infrared receiver has a problem/)).toBeNull();
 
     hub.irCapture = irCaptureErrorFixture;
     expect(await screen.findByText(/The infrared receiver has a problem \(IR receiver busy\)/));

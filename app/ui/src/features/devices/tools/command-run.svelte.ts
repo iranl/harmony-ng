@@ -1,7 +1,7 @@
 import { appHubHttp } from '../../../lib/services/app-hub';
 import { isMacro } from '../../../lib/services/commands';
 import { commandOf, sendDeviceCommand } from '../../../lib/services/devices';
-import { HubError, type HubHttpClient } from '../../../lib/services/http';
+import { HubError, hubUnreachable, type HubHttpClient } from '../../../lib/services/http';
 import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
@@ -44,8 +44,10 @@ export interface RunFailure {
 /**
  * Sends a list of a device's commands one after another, with a gap between them, for the IR lab
  * and Send all (docs/UI_DESIGN.md 7.5, Tools). The Hub has no batch route, so the app walks the
- * list itself. A command that fails is noted and the run goes on: the point is to see which codes
- * the device answers. Stop ends the run at once, gap included.
+ * list itself, and sends without `live`: a person's press may be dropped by the Hub after it said
+ * yes, which would count codes the device never got as sent. A command that fails is noted and the
+ * run goes on: the point is to see which codes the device answers. Stop ends the run at once, gap
+ * included.
  */
 export class CommandRun {
   running = $state(false);
@@ -79,7 +81,7 @@ export class CommandRun {
       if (index > 0) await this.wait(gap);
       if (run !== this.generation) return;
       try {
-        await sendDeviceCommand(this.http, device.id, command);
+        await sendDeviceCommand(this.http, device.id, command, { live: false });
       } catch (error) {
         if (run !== this.generation) return;
         // A session that ended brings the sign-in card: every next send would be refused too.
@@ -88,6 +90,12 @@ export class CommandRun {
           return;
         }
         this.failures = [...this.failures, { command: command.name, error: errorMessage(error) }];
+        // Out of reach, each next command would wait the whole timeout before failing as well.
+        if (hubUnreachable(error)) {
+          this.done = index + 1;
+          this.end(true);
+          return;
+        }
       }
       if (run !== this.generation) return;
       this.done = index + 1;

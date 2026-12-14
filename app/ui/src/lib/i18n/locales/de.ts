@@ -1764,7 +1764,7 @@ const de: Catalog = {
     send_all_intro:
       'Sendet jeden Befehl des Geräts in seiner Reihenfolge mit einer Pause, um die zu finden, auf die es reagiert. Seine Sequenzen werden ausgelassen. Schließen dieses Fensters stoppt den Lauf.',
     capture_intro:
-      'Schaltet den Infrarotempfänger des Hubs ein und listet jeden Tastendruck, den er sieht. Halten Sie die Fernbedienung 5 bis 8 cm über den Hub. Verlassen dieses Bildschirms schaltet den Empfänger aus.',
+      'Schaltet den Infrarotempfänger des Hubs ein und listet jeden Tastendruck, den er sieht. Halten Sie die Fernbedienung 5 bis 8 cm über den Hub. Hat dieser Bildschirm ihn eingeschaltet, schaltet das Verlassen des Bildschirms ihn aus.',
     capture_unsupported:
       'Dieser Hub hat keinen Infrarot-Empfangsmodus: Aktualisieren Sie ihn, um den Monitor zu nutzen.',
     capture_mode: 'Infrarot-Empfangsmodus',
@@ -1772,6 +1772,8 @@ const de: Catalog = {
     capture_off: 'Aus',
     capture_start: 'Starten',
     capture_stop: 'Stoppen',
+    capture_held_elsewhere:
+      'Ein anderer Client hat den Erfassungsmodus eingeschaltet: Stoppen schaltet ihn für alle Clients aus, Home Assistant eingeschlossen.',
     capture_failed: 'Der Hub konnte den Empfangsmodus nicht ändern: {error}',
     receiver_error:
       'Der Infrarotempfänger hat ein Problem ({error}). Der Hub öffnet ihn alle 5 s neu; ein Neustart behebt es.',

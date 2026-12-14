@@ -6,7 +6,7 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { HubError, type HubHttpClient } from '../../../lib/services/http';
+  import { HubError, hubUnreachable, type HubHttpClient } from '../../../lib/services/http';
   import { getUsbStorage, usbStorageAction } from '../../../lib/services/system';
   import type { UsbDisk, UsbStorageStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
@@ -28,6 +28,12 @@
 
   let { http, update = appHubUpdate(), pollMs = 2000 }: Props = $props();
 
+  /**
+   * How long an unanswered read counts as the Hub busy with an action, not as a failure: a set-up
+   * copies the whole data partition, stops the Hub's services and reboots it.
+   */
+  const FOLLOW_MS = 10 * 60_000;
+
   type Asking = { action: 'scan' } | { action: 'disable' } | { action: 'setup'; disk: UsbDisk };
 
   let status = $state.raw<UsbStorageStatus | null>(null);
@@ -40,6 +46,8 @@
   let destroyed = false;
   /** Each read takes a number: an answer older than the last read is dropped. */
   let reads = 0;
+  /** Until when the Hub is following an action: a read it leaves unanswered is read again. */
+  let followUntil = 0;
 
   async function load(): Promise<void> {
     clearTimeout(timer);
@@ -49,13 +57,22 @@
       if (read !== reads) return;
       status = next;
       loadFailure = '';
+      followUntil = next.busy ? Date.now() + FOLLOW_MS : 0;
     } catch (error) {
       if (read !== reads) return;
+      if (hubUnreachable(error) && Date.now() < followUntil) {
+        readLater();
+        return;
+      }
       missing = error instanceof HubError && error.status === 404;
       loadFailure = missing ? '' : t('usb.load_failed', { error: errorMessage(error) });
       return;
     }
-    if (status.busy && !destroyed) timer = setTimeout(() => void load(), pollMs);
+    if (status.busy) readLater();
+  }
+
+  function readLater(): void {
+    if (!destroyed) timer = setTimeout(() => void load(), pollMs);
   }
 
   async function act(): Promise<void> {
@@ -71,6 +88,7 @@
           ? { action: 'setup', device: request.disk.device }
           : { action: request.action },
       );
+      followUntil = Date.now() + FOLLOW_MS;
     } catch (error) {
       actionFailure = t('usb.action_failed', { error: errorMessage(error) });
     }

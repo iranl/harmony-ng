@@ -6,7 +6,7 @@ import { mockHubHttp } from '../../../test/mock-hub-http';
 import { CommandRun, keyedCommands, runnableCommands } from './command-run.svelte';
 
 const tv: Device = inventoryFixture.devices[0];
-const commands = [{ name: 'PowerOn' }, { name: 'Input HDMI 1' }, { name: 'PowerOff' }];
+const commands = [{ name: 'PowerOn' }, { name: 'Input HDMI 1' }, { id: 'c_3', name: 'PowerOff' }];
 
 function setup() {
   const http = mockHubHttp(
@@ -41,10 +41,11 @@ describe('CommandRun', () => {
     await vi.advanceTimersByTimeAsync(500);
     await done;
     expect(sentNames(http)).toEqual(['PowerOn', 'Input HDMI 1', 'PowerOff']);
+    // Not a person's press, which the Hub may drop after saying yes; the id picks the command.
     expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
       deviceId: '2001',
       command: 'PowerOff',
-      live: true,
+      commandId: 'c_3',
     });
     expect(run).toMatchObject({ running: false, stopped: false, done: 3, failures: [] });
   });
@@ -83,6 +84,17 @@ describe('CommandRun', () => {
 
     expect(sentNames(http)).toEqual(['PowerOn']);
     expect(run).toMatchObject({ running: false, stopped: true, failures: [] });
+  });
+
+  it('stops when the Hub is out of reach, instead of waiting out each next command', async () => {
+    const { http, run } = setup();
+    http.post.mockRejectedValueOnce(new HubError('timeout', 'Hub unreachable'));
+
+    await run.start(tv, commands, 0);
+
+    expect(sentNames(http)).toEqual(['PowerOn']);
+    expect(run).toMatchObject({ running: false, stopped: true, done: 1 });
+    expect(run.failures).toEqual([{ command: 'PowerOn', error: 'Hub unreachable' }]);
   });
 
   it('keeps the gap within 0 to 10 s', async () => {

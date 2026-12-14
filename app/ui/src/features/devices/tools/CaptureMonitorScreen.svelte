@@ -20,6 +20,7 @@
    * The capture monitor (docs/UI_DESIGN.md 7.5, Tools): turns the Hub's IR capture mode on
    * (docs/API.md 5.5) and lists each press its receiver sees. The mode keeps the receiver busy
    * for every client, so the screen turns off what it turned on when it is left or the page closes.
+   * The Hub has one mode for all clients: Stop also ends one that another client started.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'post'>;
@@ -29,7 +30,14 @@
   let { http = appHubHttp, hub = getHub() }: Props = $props();
 
   const supported = $derived(hub.snapshot?.hub.capabilities.includes('ir_capture') ?? true);
-  const on = $derived(hub.irCapture?.ir_capture ?? false);
+  /**
+   * The Hub's answer to this screen's last change, until a newer `ir_capture` event: while the
+   * socket is down no event comes, and the button would still offer Start after a start that worked.
+   */
+  let answer = $state.raw<{ on: boolean; after: HubStore['irCapture'] } | null>(null);
+  const on = $derived(
+    answer?.after === hub.irCapture ? answer.on : (hub.irCapture?.ir_capture ?? false),
+  );
   const receiverError = $derived(on ? hub.irCapture?.ir_capture_error : undefined);
 
   let busy = $state(false);
@@ -37,7 +45,7 @@
   let signals = $state.raw<readonly CapturedSignal[]>([]);
   let received = 0;
   /** Whether this screen turned the mode on: only then does it turn it off. */
-  let startedHere = false;
+  let startedHere = $state(false);
   let left = false;
 
   // The press already in the store came before this screen: only the next ones are listed.
@@ -61,8 +69,9 @@
     busy = true;
     failure = '';
     try {
-      await setIrCapture(http, enabled);
-      startedHere = enabled;
+      const reply = await setIrCapture(http, enabled);
+      answer = { on: reply.ir_capture, after: hub.irCapture };
+      startedHere = reply.ir_capture;
       // Left while the Hub was turning it on: turn it off again.
       if (left && enabled) turnOff();
     } catch (error) {
@@ -130,6 +139,8 @@
         {/snippet}
       </ListRow>
     </ListGroup>
+    <!-- While this screen turns it on, the event may come before the answer. -->
+    {#if on && !startedHere && !busy}<p class="note">{t('ir_tools.capture_held_elsewhere')}</p>{/if}
     {#if failure}<p class="error" role="alert">{failure}</p>{/if}
     {#if receiverError}
       <Banner tone="warning" message={t('ir_tools.receiver_error', { error: receiverError })} />
@@ -183,6 +194,7 @@
   }
 
   .intro,
+  .note,
   .empty {
     margin: 0;
     color: var(--text-variant);

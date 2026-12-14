@@ -277,7 +277,6 @@ describe('DeviceScreen', () => {
       expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
         deviceId: '2001',
         command: 'PowerOn',
-        live: true,
       }),
     );
     await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));

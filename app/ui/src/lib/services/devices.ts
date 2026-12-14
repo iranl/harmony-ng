@@ -60,19 +60,31 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
 }
 
 /**
- * Sends one command of a device at once, outside any activity (docs/API.md 5.1). `live` marks a
- * person's press: the Hub sends it like a remote key, without the gaps an automation waits for.
- * A combined device can hold one name on several transports (3.10): a command that names its
- * transport also gives its stable id, its transport and its plugin, which pick the one tapped.
+ * Sends one command of a device at once, outside any activity (docs/API.md 5.1). By default it
+ * is a person's press (`live`): the Hub sends it like a remote key, without the gaps an
+ * automation waits for. A combined device can hold one name on several transports (3.10): a
+ * command that names its transport also gives its stable id, its transport and its plugin, which
+ * pick the one tapped.
+ *
+ * `live: false` is for a program sending a list (the IR lab): its commands wait the device's
+ * gaps, and the Hub never drops one that waited in the queue, as it drops a stale live key. The
+ * Hub then refuses a name several commands share (409) where a live key takes the first, so the
+ * command always gives what picks it.
  */
 export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   command: DeviceCommand,
+  { live = true }: { live?: boolean } = {},
 ): Promise<unknown> {
-  const slot =
-    typeof command.transport === 'string' && command.transport !== '' ? commandSlot(command) : {};
-  return http.post('/api/ir-send', { deviceId, command: command.name, ...slot, live: true });
+  const named = typeof command.transport === 'string' && command.transport !== '';
+  const slot = named || !live ? commandSlot(command) : {};
+  return http.post('/api/ir-send', {
+    deviceId,
+    command: command.name,
+    ...slot,
+    ...(live && { live: true }),
+  });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

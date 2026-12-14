@@ -1744,7 +1744,7 @@ const nl: Catalog = {
     send_all_intro:
       'Verstuurt elk commando van het apparaat in volgorde, met een pauze, om te vinden waarop het reageert. Zijn reeksen worden overgeslagen. Dit venster sluiten stopt het versturen.',
     capture_intro:
-      'Zet de infraroodontvanger van de Hub aan en toont elke toetsdruk die hij ziet. Houd de afstandsbediening 5 tot 8 cm boven de Hub. Dit scherm verlaten zet de ontvanger uit.',
+      'Zet de infraroodontvanger van de Hub aan en toont elke toetsdruk die hij ziet. Houd de afstandsbediening 5 tot 8 cm boven de Hub. Als dit scherm hem aanzette, zet het verlaten van het scherm hem uit.',
     capture_unsupported:
       'Deze Hub heeft geen infrarood-ontvangstmodus: werk hem bij om de monitor te gebruiken.',
     capture_mode: 'Infrarood-ontvangstmodus',
@@ -1752,6 +1752,8 @@ const nl: Catalog = {
     capture_off: 'Uit',
     capture_start: 'Starten',
     capture_stop: 'Stoppen',
+    capture_held_elsewhere:
+      'Een andere client zette de opnamemodus aan: Stoppen zet hem uit voor alle clients, Home Assistant inbegrepen.',
     capture_failed: 'De Hub kon de ontvangstmodus niet wijzigen: {error}',
     receiver_error:
       'De infraroodontvanger heeft een probleem ({error}). De Hub opent hem elke 5 s opnieuw; een herstart lost het op.',

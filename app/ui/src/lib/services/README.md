@@ -7,8 +7,8 @@ store. Feature-specific logic stays in `src/features/`.
   `docs/openapi.yaml`; the source section is cited on each non-obvious shape.
 - `http.ts` — `HubHttpClient`, a JSON `fetch` wrapper with a configurable Hub origin, bearer
   token, timeout, caller cancellation and the normalised `HubError`
-  (`network | timeout | http | unauthorized | parse`); `keepalive` lets a last request outlive
-  the page.
+  (`network | timeout | http | unauthorized | parse`), with `hubUnreachable()` for a request that
+  got no answer; `keepalive` lets a last request outlive the page.
 - `ws.ts` — `HubWsClient`: connection lifecycle, snapshot and sequenced events, reconnects,
   pause/resume on page visibility and the half-open probe on resume or `online`.
 - `wsTypes.ts`, `wsUrl.ts` — the socket contract types and the URL/token helpers.
@@ -80,7 +80,8 @@ store. Feature-specific logic stays in `src/features/`.
   held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
   (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
-  (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
+  (`POST /api/ir-send`, a person's press with `live` by default, naming a combined device
+  command's transport and plugin; `live: false` for a program's list, named by its id) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
   commands, and `commandSlot()`, the id, transport and plugin that pick one command.
