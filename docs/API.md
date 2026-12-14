@@ -1119,7 +1119,7 @@ the remote and the device editor still list it), `powerOnSequence`, `powerOffSeq
 `btReconnectDelaySec`, `btTriggerDeviceId` and `btTriggerCommandName`. The MQTT pulse length is
 `mqttPulseMs` (milliseconds, default 1000); only `POST /api/device-mqtt-test` also takes `mqttPulse`.
 Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/device-mqtt`,
-`/ir/device-power`.
+`/ir/device-power` (it stores the device; `POST /api/device-power`, 4.4b, powers it).
 
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
 number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
@@ -1646,7 +1646,8 @@ Returns active activity and orchestration status.
   - `busy`: an activity change holds the interlock. It ends when the activity counts as switched, which can be before its last commands are sent.
   - `sending`: commands of the last activity change or Help, including background steps, are still to be sent, or the steps of a device power request (4.4b).
   - `queued`: the activity start or power off waiting for the running transition, or for the
-    steps of a device power request (then `busy` is `false` and `sending` `true`).
+    commands of a device power request (then `busy` is `false` and `sending` `true`; it starts
+    when the request's warm-up begins, 4.4b).
 
 ### 4.3 Start Activity
 #### `POST /api/activity` or `POST /api/activity-start`
@@ -1757,6 +1758,10 @@ its activity, or with another activity queued, powers nothing off.
 Powers one device on or off with the Hub's own steps (roadmap 3.13), as an activity switch would
 for that device, so a client (the Home Assistant power switch, roadmap 4.7) does not need to
 replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
+
+Not to be confused with `POST /ir/device-power`: that older name is an alias of
+`POST /api/device-save` (3.2), which stores a device's power settings and sends nothing. Here the
+`/ir/` name does not belong to the `/api/` route of the same name.
 - **Request Body**:
   ```json
   {"device": "1", "power": "on", "dry_run": false}
@@ -1769,67 +1774,103 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
     and hold; without one, its `PowerOn` or `PowerOff` command; without that, its `PowerToggle` or
     `Power` command, followed by the device's `interDeviceDelay`;
   - on: the device's warm-up (`powerOnDelay`, 1500 ms when not set) as a last delay, as an
-    activity waits for it before its own steps; only when a command goes out, and not when a
-    power toggle was left out because the device is already on (below);
+    activity waits for it before its own steps; only when a command goes out and the device
+    state does not show the device on already (below);
   - off: the close of the device's Bluetooth link (`disconnect_host`, 6.4) when it has a
-    Bluetooth host, as an activity's power off closes it; also for a device without power
-    commands or with `isPowerAlwaysOn`, so such a power off can still have one step.
+    Bluetooth host, as an activity's power off closes it. It goes out also for a device without
+    power commands, with `isPowerAlwaysOn`, or whose power command was left out as
+    `already_off`: such a power off can have that one step, and then answers `started`.
   The activity rules that only make sense between two activities (devices both use, power steps
   in the activity's own sequences) do not apply.
 - **Response `200 OK`**:
   ```json
-  {"ok": true, "device": "1", "name": "TV", "power": "on", "state": "started", "reason": null,
-   "powerState": null, "durationMs": 1500,
+  {"ok": true, "device": "1", "name": "TV", "power": "on", "state": "started", "jobId": 7,
+   "reason": null, "powerState": null, "durationMs": 1500,
    "steps": [
      {"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
      {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}
    ]}
   ```
-  - `state`: `started` (the steps run now), `nothing_to_send` (no step: `reason` says why) or
-    `dry_run`. `steps` has the fields of a dry-run step (4.3); `durationMs` is the time the steps
-    take together (their delays and holds).
+  - `state`: `started` (the steps run now), `running` (the device already goes that way in the
+    job that runs: nothing is sent again, below), `nothing_to_send` (no step: `reason` says why)
+    or `dry_run`. `steps` has the fields of a dry-run step (4.3), and is empty for `running`.
+    `durationMs` is the time the steps take together (their delays and holds); for `running`,
+    the time the running job still takes.
+  - `jobId`: the job that runs the request, a number the Hub counts up from 1 at its start: the
+    new job for `started`, the running one for `running`; `null` for `nothing_to_send` and
+    `dry_run`.
   - `reason`: `null`, or why steps are left out: `power_always_on` (the device has
     `isPowerAlwaysOn`: no power command is sent; a power off still closes its Bluetooth link, so
     `state` can be `started` with that step only), `no_power_commands` (no power sequence and no
-    power command: no power step and no warm-up; a power off still closes a Bluetooth link), `already_on` or `already_off` (a power
-    toggle left out, below).
+    power command: no power step and no warm-up; a power off still closes a Bluetooth link),
+    `already_on` or `already_off` (the device state already shows the result: its power
+    commands are left out, below; a power off still closes a Bluetooth link).
   - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
     gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
     source.
-- **Power toggles.** A toggle (`PowerToggle` or `Power`) turns the device the other way, whatever
-  way it is: sent to a device that is already on, `"power": "on"` turns it off. So a toggle is
-  left out when the device state already shows the result: `on` and asked on, `off` and asked
-  off (`reason` `already_on` or `already_off`). With `unknown`, or without a state source, the
-  toggle is sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s: two
-  requests for `on` close together can both find it `off` and toggle twice. Discrete `PowerOn`
-  and `PowerOff` are always sent, also when the state shows the result: they cannot turn the
-  device the wrong way, and a state that lags would otherwise keep a needed command back (the
-  skip rule of `docs/ACTIVITY_FSM_DESIGN.md` 5.3 also leaves those out; this route does not, on
-  purpose). The state is read when the request comes; the Hub does not set it (only its sources
-  do, 13). The activity keeps its own picture of which devices are on: an activity switch after
-  this request still powers a device on or off by its own lists (4.3), whatever this request did.
+- **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
+  When the device state already shows the result, `on` and asked on or `off` and asked off, the
+  device's own power commands are left out (`reason` `already_on` or `already_off`): a toggle
+  (`PowerToggle` or `Power`), which would turn the device the other way, and a discrete
+  `PowerOn` or `PowerOff`, which is not needed. The `Delay` steps right after a left-out command
+  in the power sequence go with it (the wait for the device to come up or go down); the next
+  command keeps its place, and a power on that keeps other steps (an input) has no warm-up. Only
+  a measured state counts: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off`
+  (13). With `unknown`, or a device without a state source (`assumed`), every power command is
+  sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s: two requests
+  close together, in two jobs, can both find the old state; within one job they cannot (below).
+- **The device state is read, never set.** The state is read when the request comes; the Hub does
+  not set it (only its sources do, 13). The activity keeps its own picture of which devices are
+  on: an activity switch after the job has ended still powers a device on or off by its own lists
+  (4.3), whatever this request did (for a switch during the job's warm-up, see below).
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
   `activity_progress` frame (10.9) is sent for them (they would name an activity that is not
-  switching); the Hub's log has them.
+  switching); the Hub's log has them. One exception: asking for the activity the Hub is already
+  in, during a job, runs the empty transition of 4.3 (`starting` or `stopping` with `busy` true,
+  then `running` or `idle`, and a `Transition completed` frame) while `sending` stays `true` for
+  the job.
 - **One at a time.** The steps go through the queue of the activity steps, so they never mix
-  with an activity's:
+  with an activity's. A job sends its commands, then waits the warm-up of the device it powered
+  on, if any (only a `Warmup delay` after a power on is a warm-up; a power off whose sequence ends
+  with a `Delay` is still sending until that delay is over):
   - while an activity switch or Help runs, or the commands of one are still being sent
     (`busy` or `sending` in 4.2), the request is refused with `409`;
-  - while another device's commands go out, it is refused with `409` too (the latest request does
-    not replace the job, as it does for activities: a power off left half done would leave a
-    device in no known state). Once that job has only its warm-up left, a request for another
-    device is taken: its commands go out at once and its warm-up lasts at least until the first
-    device's would have ended (the response's last `Warmup delay` step and `durationMs` include
-    it), as an activity sends every device's power commands and then waits for the longest
-    warm-up. The Hub's log ends the first job there;
-  - an activity start or power off (4.3, 4.4) asked while the steps run waits behind them and
-    starts when they are done, as one asked during a transition (`queued` in 4.2, in the reply
-    and in the `activity_state` event); asking for the activity the Hub is already in drops that
-    queued request (the latest request wins, 4.3); Help (4.11) and an update (`/api/update-apply`)
-    are refused (`409`); a cancel (4.5) drops the steps not sent yet and sends its
-    `Sequence cancelled` frame (10.9) as for an activity;
+  - the job's own device asked the same way again (on during its power on, off during its power
+    off), at any time of the job: `200` with `state` `running` and the running job's `jobId`;
+    nothing is sent again, so a repeated request (an automation that asks twice, a retry) does
+    not send a second toggle. A device the running job (or a job it took over, below) powered on
+    and which is still warming up, asked on, gets the same answer;
+  - while the job's commands go out (the commands and their gaps), any other request for a
+    device, the job's own device asked the other way included, is refused with `409` (the
+    latest request does not replace the job, as it does for activities: a power off left half
+    done would leave a device in no known state);
+  - during the job's warm-up a request for a device is taken over: its commands go out at once
+    and the new job lasts at least as long as the warm-up still has to run. A device with a
+    warm-up of its own gets that warm-up lengthened to it (the response's last `Warmup delay`
+    step and `durationMs` include it); a device without one gets a last step `Wait for the
+    warm-up of the devices powered on before: <n>ms`. The job's own device asked off during its
+    warm-up takes over too, and its power off waits for no warm-up. This is what an activity
+    does: it sends every device's power commands and then waits for the longest warm-up. The
+    Hub's log ends the first job there (`... takes over its warm-up`);
+  - an activity start or power off (4.3, 4.4) asked while the job's commands go out waits
+    behind them (`queued` in 4.2, in the reply and in the `activity_state` event) and starts as
+    soon as the job's warm-up begins, or when the job ends if it has none; one asked during the
+    warm-up starts at once. Either way the switch takes the job over (design 0.8: a new
+    transition takes over at the next step boundary): the devices the job powered on and that
+    are still warming up count as on. Their power on is not sent again (neither the switch's own
+    power steps for them nor the power steps of the activity's start sequence), and when the
+    activity uses such a device the switch waits the rest of its warm-up (a `Warmup delay` step)
+    before the start sequence; a device the activity does not use is left as it is. A dry run of
+    the switch during the warm-up lists these steps. While a switch waits behind a job, no other
+    device's request is taken over: it gets `409`. Asking for the activity the Hub is already in
+    drops a waiting request (the latest request wins, 4.3);
+  - Help (4.11) and an update (`/api/update-apply`) are refused (`409`) for the whole job, its
+    warm-up included. The update's answer says `"status": "activity_switch"` and "An activity
+    switch is running": during a device-power job that means the job's commands or warm-up;
+  - a cancel (4.5) drops the steps not sent yet and sends its `Sequence cancelled` frame (10.9) as
+    for an activity;
   - a remote key or another command (5.1) is not part of the queue: it can go out between two
     steps of the job, as it can between two steps of an activity switch;
   - a dry run, and a request that sends nothing (`nothing_to_send`), answer at any time.
@@ -1848,6 +1889,17 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
   a host that is not connected is dropped. The answer is still `200` with `state` `started`: it
   comes before the key goes out, and the job's steps do not wait for `hub_btstack`'s reply (6.9),
   so the dropped key shows only in the log. In an activity it works as the activity's keys do.
+- **Limit: a power command that is a macro** (a command with `"transport": "macro"`, 3.2). The
+  step hands the macro to the macro runner, which sends its steps on its own, and the job goes on
+  at once, as an activity's power step does today:
+  - the rule above looks at the step's own name, not at the commands inside the macro: a macro
+    named `PowerOn` is left out when the state shows the device on, but a macro under another
+    name in a power sequence is sent whatever the state says, a toggle inside it included;
+  - `durationMs`, `sending` and the `409` rules cover the step and its gap only, not the macro's
+    commands and waits: they can go out after the job has ended, and between the steps of a later
+    job or activity switch;
+  - a cancel stops the macro only from the `cancel_activity` and `cancel_commands` actions
+    (WebSocket 10.6, MQTT 8.1), not from `POST /api/activity-cancel` (4.5).
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -3931,9 +3983,12 @@ and `dry_run`. Open to a `user` token.
 **Response**: an `ack` with the fields of the REST reply; a `409` also carries `busy` and `busyId`:
 ```json
 {"type": "ack", "action": "device_power", "ok": true, "msgId": 71, "device": "1", "name": "TV",
- "power": "on", "state": "started", "reason": null, "powerState": null, "durationMs": 1500,
+ "power": "on", "state": "started", "jobId": 7, "reason": null, "powerState": null, "durationMs": 1500,
  "steps": [{"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
            {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}]}
+{"type": "ack", "action": "device_power", "ok": true, "msgId": 73, "device": "1", "name": "TV",
+ "power": "on", "state": "running", "jobId": 7, "reason": null, "powerState": null, "durationMs": 640,
+ "steps": []}
 {"type": "ack", "action": "device_power", "ok": false, "msgId": 72, "code": 409,
  "error": "Busy: device 1 is being powered", "busy": "device_power", "busyId": "1"}
 ```
