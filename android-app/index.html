@@ -4,27 +4,43 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#0c0f14">
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#10151f">
   <title data-i18n="app_title">Harmony-NG</title>
-  <link rel="icon" type="image/png" href="./favicon.png">
-  <link rel="apple-touch-icon" href="./favicon.png">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="stylesheet" href="./src/style.css">
 </head>
 
 <body>
 
+  <!-- Hub Updating Blocking Overlay (Blocks all usage while software update and reboot is underway) -->
+  <div id="hubUpdatingOverlay" class="hub-updating-overlay" style="display: none;">
+    <div class="hub-updating-card">
+      <div class="updating-spinner-ring"></div>
+      <h3 id="hubUpdatingTitle" style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;"
+        data-i18n="hub_updating_title">Hub Software Update</h3>
+      <p id="hubUpdatingDesc" style="margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.75); line-height: 1.4;"
+        data-i18n="hub_updating_desc">The Hub installs the update and restarts its services. Please wait...</p>
+      <div class="updating-progress-badge">
+        <span class="updating-pulse-dot"></span>
+        <span id="hubUpdatingStatusText" data-i18n="hub_updating_status">Applying update...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="console-top">
   <!-- Top App Header -->
   <header class="app-header">
     <div class="top-bar">
       <div class="brand-group">
         <button type="button" class="btn btn-sm btn-ghost" id="btnOpenDrawer" aria-label="Open Navigation" data-i18n-aria-label="aria_open_navigation"
           style="padding: 4px 8px; font-size: 16px;">☰</button>
-        <div class="brand-icon">H</div>
+        <svg class="brand-icon" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M7 14v8M14 7v22M21 12v12M28 9v18"/>
+        </svg>
         <div>
-          <div class="brand-title" data-i18n="brand_title">Harmony Hub</div>
-          <div style="font-size: 11px; color: var(--text-muted); line-height: 1;" data-i18n="local_console">Local
-            console</div>
+          <div class="brand-title" data-i18n="app_title">Harmony-NG</div>
         </div>
       </div>
 
@@ -41,7 +57,7 @@
         </select>
         <div class="hub-status-pill" id="hubStatusPill" title="Hub Status" data-i18n-title="hub_status_title">
           <span id="activeHubStatusDot" class="hub-status-dot online"></span>
-          <span id="activeHubLabel" data-i18n="brand_title">Harmony Hub</span>
+          <span id="activeHubLabel">Harmony Hub</span>
         </div>
         <button type="button" class="btn btn-xs btn-ghost" id="btnAuthSession" title="Account / Authentication"
           style="display: none; padding: 4px 8px; border: 1px solid var(--border); border-radius: 12px; font-size: 11px;" data-i18n-title="account_auth">
@@ -79,7 +95,7 @@
     </nav>
 
     <!-- Active Activity Banner -->
-    <div class="activity-banner" id="activityBanner">
+    <div class="activity-banner standby on-launcher" id="activityBanner">
       <div class="banner-activities-scroll" id="bannerActivitiesList"></div>
       <select id="bannerSleepTimer" class="form-control banner-sleep-select" style="display: none;"
         data-i18n-aria-label="map_action_sleep_timer" data-i18n-title="map_action_sleep_timer"></select>
@@ -108,21 +124,6 @@
       </div>
     </div>
   </header>
-
-  <!-- Hub Updating Blocking Overlay (Blocks all usage while software update and reboot is underway) -->
-  <div id="hubUpdatingOverlay" class="hub-updating-overlay" style="display: none;">
-    <div class="hub-updating-card">
-      <div class="updating-spinner-ring"></div>
-      <h3 id="hubUpdatingTitle" style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;"
-        data-i18n="hub_updating_title">Hub Software Update</h3>
-      <p id="hubUpdatingDesc" style="margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.75); line-height: 1.4;"
-        data-i18n="hub_updating_desc">The Hub installs the update and restarts its services. Please wait...</p>
-      <div class="updating-progress-badge">
-        <span class="updating-pulse-dot"></span>
-        <span id="hubUpdatingStatusText" data-i18n="hub_updating_status">Applying update...</span>
-      </div>
-    </div>
-  </div>
 
   <!-- Hub Software Update Available Banner (Global across all views) -->
   <div id="hubUpdateBanner" class="hub-update-banner" style="display: none;">
@@ -243,6 +244,8 @@
         <span id="btnRetryConnLabel" data-i18n="retry_connection">Retry Connection</span>
       </button>
     </div>
+  </div>
+
   </div>
 
   <!-- Side Navigation Drawer (Full Options) -->
@@ -374,6 +377,7 @@
         <div class="stat-card">
           <div class="stat-label" data-i18n="firmware">Firmware</div>
           <div class="stat-value" id="dashFirmwareVal">-</div>
+          <div class="muted mini" id="dashRamVal"></div>
         </div>
         <div class="stat-card">
           <div class="stat-label" data-i18n="uptime">Uptime</div>
@@ -398,7 +402,7 @@
           <div class="stat-label" style="display: flex; justify-content: space-between; align-items: center;">
             <span data-i18n="flash_storage">Flash Storage</span>
             <button type="button" id="btnRefreshDisk" class="btn btn-xs btn-ghost" title="Refresh Disk Space"
-              data-i18n-title="refresh_disk" data-i18n-title="refresh_disk"
+              data-i18n-title="refresh_disk"
               style="padding: 1px 5px; font-size: 11px;">⟳</button>
           </div>
           <div class="stat-value" id="dashFlashVal">-</div>
@@ -419,9 +423,9 @@
         <div class="section-lead" style="margin-bottom: 12px;" data-i18n="hub_config_lead">Full access to Home Assistant
           MQTT, Wi-Fi, Ethernet, hardware remotes, backup, and system maintenance.</div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+        <div class="settings-links">
           <!-- 1. Activities Setup Shortcut -->
-          <div class="card settings-nav-card" data-view-target="activities"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="activities"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -441,7 +445,7 @@
           </div>
 
           <!-- 2. IR & Devices Setup Shortcut -->
-          <div class="card settings-nav-card" data-view-target="ir"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="ir"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -460,7 +464,7 @@
           </div>
 
           <!-- 3. Harmony Remote Shortcut -->
-          <div class="card settings-nav-card" data-view-target="rf-remote"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="rf-remote"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -480,7 +484,7 @@
           </div>
 
           <!-- 4. Physical Bluetooth Remote Shortcut -->
-          <div class="card settings-nav-card" data-view-target="remotes"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="remotes"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -500,7 +504,7 @@
           </div>
 
           <!-- 5. Bluetooth Settings & Hosts Shortcut -->
-          <div class="card settings-nav-card" data-view-target="bluetooth"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="bluetooth"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -520,7 +524,7 @@
           </div>
 
           <!-- 5b. Bluetooth Keyboard & Macros Shortcut -->
-          <div class="card settings-nav-card" data-view-target="bt-keyboard"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="bt-keyboard"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -540,7 +544,7 @@
           </div>
 
           <!-- 6. MQTT Bridge Shortcut -->
-          <div class="card settings-nav-card" data-view-target="mqtt"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="mqtt"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -559,7 +563,7 @@
           </div>
 
           <!-- 7. Network & Wi-Fi Shortcut -->
-          <div class="card settings-nav-card" data-view-target="network"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="network"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -578,7 +582,7 @@
           </div>
 
           <!-- 8. System Management & Services Shortcut -->
-          <div class="card settings-nav-card" data-view-target="system"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="system"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -598,7 +602,7 @@
           </div>
 
           <!-- Plugins & Marketplace Shortcut -->
-          <div class="card settings-nav-card" data-view-target="plugins"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="plugins"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -615,7 +619,7 @@
           </div>
 
           <!-- 9. Backup & Restore Shortcut -->
-          <div class="card settings-nav-card" data-view-target="backup"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="backup"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -635,7 +639,7 @@
           </div>
 
           <!-- 10. Multi-Hub Management Shortcut -->
-          <div class="card settings-nav-card" data-view-target="hubs" data-native-only="true"
+          <div class="card settings-nav-card" role="button" tabindex="0" data-view-target="hubs" data-native-only="true"
             style="cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
@@ -918,6 +922,7 @@
             <div class="section-lead" data-i18n="device_studio_lead">Manage devices, learn remote signals, search community databases, and test
               commands live.</div>
           </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
           <button type="button" id="btnStudioAddDevice" class="btn btn-sm btn-primary"
             style="display: inline-flex; align-items: center; gap: 6px;">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -926,6 +931,8 @@
             </svg>
             <span data-i18n="add_device_btn">+ Add Device</span>
           </button>
+          <button type="button" id="btnStudioNetPair" class="btn btn-sm btn-outline" data-i18n="np_title">Add network device</button>
+          </div>
         </div>
       </div>
 
@@ -3547,27 +3554,31 @@
                   title="Movie Activity" data-i18n-title="movie_activity_title">🎬</button>
 
                 <!-- 3. Smart home control buttons (2x3) directly below on Companion -->
-                <!-- Row 1: Light 1, Dimmer +, Socket 1 -->
+                <!-- Row 1: Light 1, Dimmer +, Plug 1 -->
                 <button type="button" class="remote-hotspot comp-ha-row"
                   style="left:14.0%;top:9.6%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha1"
-                  title="Light 1 (•)" data-i18n-title="btn_light_1">💡 1</button>
+                  title="Light 1 · HA1" data-i18n-title="companion_ha1"
+                  data-i18n-aria-label="companion_ha1" aria-label="Light 1 · HA1">💡 1</button>
                 <button type="button" class="remote-hotspot rect comp-ha-row"
                   style="left:41.0%;top:9.6%;width:18.0%;height:3.0%;font-size:11px;font-weight:700;"
                   data-btn="RockerUp" title="Dimmer +" data-i18n-title="btn_dimmer_plus">+</button>
                 <button type="button" class="remote-hotspot comp-ha-row"
-                  style="left:64.0%;top:9.6%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha2"
-                  title="Socket 1 (••)" data-i18n-title="btn_socket_1">🔌 1</button>
+                  style="left:64.0%;top:9.6%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha3"
+                  title="Plug 1 · HA3" data-i18n-title="companion_ha3"
+                  data-i18n-aria-label="companion_ha3" aria-label="Plug 1 · HA3">🔌 1</button>
 
-                <!-- Row 2: Light 2, Dimmer -, Socket 2 -->
+                <!-- Row 2: Light 2, Dimmer -, Plug 2 -->
                 <button type="button" class="remote-hotspot comp-ha-row"
-                  style="left:14.0%;top:13.2%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha3"
-                  title="Light 2 (∴)" data-i18n-title="btn_light_2">💡 2</button>
+                  style="left:14.0%;top:13.2%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha2"
+                  title="Light 2 · HA2" data-i18n-title="companion_ha2"
+                  data-i18n-aria-label="companion_ha2" aria-label="Light 2 · HA2">💡 2</button>
                 <button type="button" class="remote-hotspot rect comp-ha-row"
                   style="left:41.0%;top:13.2%;width:18.0%;height:3.0%;font-size:11px;font-weight:700;"
                   data-btn="RockerDown" title="Dimmer −" data-i18n-title="btn_dimmer_minus">−</button>
                 <button type="button" class="remote-hotspot comp-ha-row"
                   style="left:64.0%;top:13.2%;width:22.0%;height:3.0%;font-size:10px;" data-btn="Ha4"
-                  title="Socket 2 (::)" data-i18n-title="btn_socket_2">🔌 2</button>
+                  title="Plug 2 · HA4" data-i18n-title="companion_ha4"
+                  data-i18n-aria-label="companion_ha4" aria-label="Plug 2 · HA4">🔌 2</button>
 
                 <!-- On Smart Control remote: playback buttons here (Rewind, Play, Fast Forward / Record, Pause, Stop) -->
                 <!-- Smart Control Row 1: Rewind, Play, FastForward -->
@@ -3966,6 +3977,7 @@
               <select id="remoteActionType" class="form-control">
                 <option value="none" data-i18n="none_unmapped_opt">-- None (Unmapped) --</option>
                 <option value="command" selected data-i18n="send_device_command_title">Send Device Command</option>
+                <option value="matter" data-i18n="mapper_matter_button">Matter button</option>
                 <option value="activity_start" data-i18n="start_change_activity">Start / Change Activity</option>
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
@@ -3987,6 +3999,12 @@
                   <select id="remoteTargetCommand" class="form-control"></select>
                 </div>
               </div>
+            </div>
+
+            <div id="remoteMatterFields" style="display: none;">
+              <label for="remoteMatterButton" data-i18n="mapper_matter_button">Matter button</label>
+              <select id="remoteMatterButton" class="form-control"></select>
+              <p id="remoteMatterHelp" class="muted" role="status"></p>
             </div>
 
             <!-- Activity Fields -->
@@ -4677,7 +4695,7 @@ harmony_send_command:
     </section>
 
     <!-- Plugins & Marketplace View -->
-    <section id="view-plugins" class="view-panel">
+    <section id="view-plugins" class="view-panel pl-library">
       <button type="button" class="btn btn-sm btn-ghost btn-back-settings"
         style="display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -4685,58 +4703,32 @@ harmony_send_command:
         </svg>
         <span data-i18n="back_to_settings">Back to Settings</span>
       </button>
-      <div class="section-head" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
-        <div>
-          <h2 data-i18n="plg_nav_title">Plugins & Marketplace</h2>
-          <div class="section-lead" data-i18n="plugins_lead">Community drivers and device integrations.</div>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" style="display: none;">
-          <button type="button" class="btn btn-sm btn-outline" id="btnDevDownloadPlugin" data-i18n="plg_dev_download_short">📥 Dev Download</button>
-          <button type="button" class="btn btn-sm btn-outline" id="btnUploadPluginArchive" data-i18n="plg_upload_archive">Upload Archive (.tar.gz)</button>
-          <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshPlugins" data-i18n="plg_refresh">↻ Refresh</button>
-        </div>
+      <div class="pl-heading">
+        <h2 data-i18n="plg_lib_title">Plugin library</h2>
+        <button type="button" class="pl-button" id="btnRefreshPlugins" data-i18n="plg_refresh">Refresh</button>
+        <details class="pl-tools">
+          <summary class="pl-button" data-i18n="plg_lib_tools">More options</summary>
+          <div>
+            <input type="file" id="pluginArchiveFileInput" accept=".tar.gz,.tgz" hidden>
+            <button type="button" class="pl-button" id="btnUploadPluginArchive" data-i18n="plg_upload_archive">Upload archive</button>
+            <button type="button" class="pl-button" id="btnDevDownloadPlugin" data-i18n="plg_dev_download_short">Dev download</button>
+          </div>
+        </details>
       </div>
-
-      <!-- Segmented Navigation for Plugins View -->
-      <div class="segmented-nav" style="margin-bottom: 16px;">
-        <button type="button" class="segmented-btn active" data-plugin-tab="installed">
-          <span data-i18n="plg_tab_installed_short">Installed</span>
-        </button>
-        <button type="button" class="segmented-btn" data-plugin-tab="marketplace">
-          <span data-i18n="plg_tab_marketplace_short">Marketplace</span>
-        </button>
-        <button type="button" class="segmented-btn" data-plugin-tab="repos">
-          <span data-i18n="plg_tab_repositories_short">Repositories</span>
-        </button>
+      <div class="pl-capacity" id="pluginStorageBanner" hidden></div>
+      <div class="pl-tabs">
+        <button type="button" aria-pressed="true" data-plugin-tab="installed" data-i18n="plg_tab_installed_short">Installed</button>
+        <button type="button" aria-pressed="false" data-plugin-tab="marketplace" data-i18n="plg_tab_marketplace_short">Marketplace</button>
+        <button type="button" aria-pressed="false" data-plugin-tab="repos" data-i18n="plg_tab_repositories_short">Repositories</button>
       </div>
-
-      <!-- Tab 1: Installed Plugins -->
+      <div id="pluginLibraryFilter" hidden></div>
       <div id="pluginPanelInstalled">
-        <div id="pluginStorageBanner" class="card" style="display: none; margin-bottom: 12px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
-            <span>💾 <strong data-i18n="plg_hub_storage_lbl">Hub Storage (/data):</strong> <span id="pluginStorageFreeText">--</span> <span data-i18n="plg_of">of</span> <span id="pluginStorageTotalText">--</span></span>
-            <span id="pluginStoragePctText" class="muted mini">--%</span>
-          </div>
-          <div style="width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;">
-            <div id="pluginStorageProgressBar" style="width: 0%; height: 100%; background: var(--primary);"></div>
-          </div>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="font-size: 14px; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);" data-i18n="plg_installed_daemons">Installed Daemons</h3>
-          <span id="pluginsStatusBadge" class="badge" data-i18n="loading">Loading...</span>
-        </div>
-        <div id="installedPluginsList"></div>
+        <div id="pluginsStatusBadge" class="pl-count" role="status"></div>
+        <div id="installedPluginsList" class="pl-grid"></div>
       </div>
-
-      <!-- Tab 2: Marketplace Catalog -->
       <div id="pluginPanelMarketplace" style="display: none;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-          <h3 style="font-size: 14px; margin: 0; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);" data-i18n="plg_available_plugins">Available Community Plugins</h3>
-        </div>
-        <div id="marketplaceCatalogList"></div>
+        <div id="marketplaceCatalogList" class="pl-grid"></div>
       </div>
-
       <!-- Tab 3: Repositories -->
       <div id="pluginPanelRepos" style="display: none;">
         <div class="card" style="margin-bottom: 14px; padding: 14px;">
@@ -5042,7 +5034,7 @@ harmony_send_command:
             <div class="row">
               <div>
                 <label for="authUsername" class="mini muted" data-i18n="admin_username">Admin Username</label>
-                <input id="authUsername" maxlength="31" class="form-control form-control-sm" value="admin">
+                <input id="authUsername" maxlength="63" class="form-control form-control-sm" value="admin">
               </div>
               <div>
                 <label for="authPassword" class="mini muted" data-i18n="admin_password">Admin Password</label>
@@ -5075,7 +5067,7 @@ harmony_send_command:
               <div class="row" style="gap: 8px;">
                 <div>
                   <label for="newUserName" class="mini muted" data-i18n="username">Username</label>
-                  <input id="newUserName" maxlength="31" class="form-control form-control-sm" placeholder="e.g. family or guest"
+                  <input id="newUserName" maxlength="63" class="form-control form-control-sm" placeholder="e.g. family or guest"
                     data-i18n-placeholder="placeholder_user_example">
                 </div>
                 <div>
@@ -5569,23 +5561,24 @@ harmony_send_command:
     </div>
   </div>
   <!-- Modern Login Modal Dialog -->
-  <div class="modal-overlay" id="loginModalOverlay"
-    style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 99999; align-items: center; justify-content: center;">
+  <dialog id="loginModalOverlay" aria-labelledby="loginTitle" aria-describedby="loginHost"
+    style="margin:auto; color:inherit; background:transparent; border:0; width:min(90%,360px);">
     <div class="modal-card"
-      style="max-width: 360px; width: 90%; background: var(--bg-card, #131722); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden;">
+      style="max-width: 360px; width: 100%; background: var(--bg-card, #131722); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: auto;">
       <div
         style="padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 8px;">
           <div class="brand-icon" style="width: 28px; height: 28px; font-size: 14px;">H</div>
-          <span style="font-weight: 700; font-size: 15px;" data-i18n="sign_in_title">Sign In to Harmony Hub</span>
+          <span style="font-weight: 700; font-size: 15px;" id="loginTitle" data-i18n="sign_in_title">Sign In to Harmony Hub</span>
         </div>
-        <button type="button" id="btnLoginClose" class="btn btn-xs btn-ghost" style="font-size: 16px;">✕</button>
+        <button type="button" id="btnLoginClose" data-i18n-aria-label="close" aria-label="Close" class="btn btn-xs btn-ghost" style="font-size: 16px;">✕</button>
       </div>
       <form id="loginForm" style="padding: 20px;">
+        <p id="loginHost" class="muted" style="overflow-wrap:anywhere;margin-bottom:14px;"></p>
         <div style="margin-bottom: 14px;">
           <label for="loginUsername"
             style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;" data-i18n="username">Username</label>
-          <input type="text" id="loginUsername" maxlength="31" class="form-control" placeholder="admin" required
+          <input type="text" id="loginUsername" maxlength="63" class="form-control" placeholder="admin" required
             autocomplete="username" style="width: 100%;">
         </div>
         <div style="margin-bottom: 16px;">
@@ -5594,14 +5587,14 @@ harmony_send_command:
           <input type="password" id="loginPassword" class="form-control" placeholder="••••••••" required
             autocomplete="current-password" style="width: 100%;">
         </div>
-        <div id="loginErrorMsg"
+        <div id="loginErrorMsg" role="alert" aria-atomic="true"
           style="display: none; color: var(--danger, #ef4444); font-size: 12px; margin-bottom: 12px; padding: 6px 10px; background: rgba(239, 68, 68, 0.1); border-radius: 6px;">
         </div>
         <button type="submit" id="btnLoginSubmit" class="btn btn-primary"
           style="width: 100%; font-weight: 600; justify-content: center; padding: 10px;" data-i18n="login_btn">Sign In</button>
       </form>
     </div>
-  </div>
+  </dialog>
 
   <script type="module" src="./src/app.js"></script>
 </body>

@@ -1,61 +1,6 @@
-/* Dashboard Cards Grid (responsive: 2 on mobile, 3 on tablet, 6 on desktop) */
-.dashboard-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-@media (min-width: 640px) {
-  .dashboard-cards-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (min-width: 1024px) {
-  .dashboard-cards-grid {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 16px;
-  }
-}
-
-/* Stat Cards */
-.stat-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 84px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s ease, border-color 0.15s ease;
-}
-
-.stat-card:hover {
-  border-color: rgba(56, 189, 248, 0.4);
-  transform: translateY(-1px);
-}
-
-.stat-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-dim);
-}
-
-.stat-value {
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--text-main);
-  margin-top: 4px;
-}
-
 /* Settings Nav Cards */
 .settings-nav-card {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  transition: border-color .15s !important;
   border: 1px solid var(--border) !important;
   border-radius: var(--radius-md) !important;
   padding: 16px !important;
@@ -63,10 +8,10 @@
 }
 
 .settings-nav-card:hover {
-  transform: translateY(-2px);
+
   border-color: var(--accent) !important;
   background: var(--bg-card-hover) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
 }
 
 /* Activities Grid */
@@ -139,7 +84,7 @@
 
 .view-panel.active {
   display: block;
-  animation: fadeIn 0.2s ease;
+
 }
 
 @keyframes fadeIn {
@@ -156,7 +101,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+
 }
 
 .remote-toolbar {
@@ -361,10 +306,10 @@
 }
 
 .btn-primary {
-  background: #0284c7;
+  background: #086ca5;
   border-color: #38bdf8;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.4);
+
 }
 
 .btn-primary:hover {
@@ -388,14 +333,12 @@
   border-color: #38bdf8;
   color: #0b0f19;
   font-weight: 700;
-  box-shadow: 0 2px 8px var(--accent-glow);
 }
 
 .btn-danger {
-  background: #e11d48;
+  background: #b91e42;
   border-color: #f43f5e;
   color: #ffffff;
-  box-shadow: 0 2px 8px var(--danger-glow);
 }
 
 .btn-warning {
@@ -420,7 +363,7 @@
 
 /* Tactile Remote Buttons */
 .remote-btn {
-  background: linear-gradient(180deg, #242c3d, #191f2b);
+  background: var(--bg-btn);
   border: 1px solid rgba(255, 255, 255, 0.09);
   color: var(--text-main);
   border-radius: var(--radius-md);
@@ -434,8 +377,8 @@
   gap: 4px;
   cursor: pointer;
   position: relative;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.15);
-  transition: all 0.12s cubic-bezier(0.4, 0, 0.2, 1);
+
+  transition: transform .1s;
   min-height: 48px;
   touch-action: manipulation;
   user-select: none;
@@ -454,23 +397,23 @@
 }
 
 .remote-btn.btn-primary {
-  background: linear-gradient(180deg, #00b4d8, #0077b6);
-  color: #fff;
+  background: var(--accent);
+  color: #0b1019;
 }
 
 .remote-btn.btn-accent {
-  background: linear-gradient(180deg, #00e5c0, #00a896);
-  color: #051614;
+  background: #153f40;
+  color: #86f6dd;
 }
 
 .remote-btn.btn-danger {
-  background: linear-gradient(180deg, #ef476f, #d90429);
-  color: #fff;
+  background: #482535;
+  color: #ff9cac;
 }
 
 .remote-btn.btn-warning {
-  background: linear-gradient(180deg, #ffd166, #e0a926);
-  color: #2b2000;
+  background: #413526;
+  color: #ffcf84;
 }
 
 /* Edit Mode styling on buttons */

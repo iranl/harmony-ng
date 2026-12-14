@@ -1,16 +1,16 @@
 :root {
-  --bg-main: #0a0e17;
-  --bg-card: #161f2e;
-  --bg-card-hover: #1f2c42;
-  --bg-btn: #26344d;
+  --bg-main: #0b1019;
+  --bg-card: #151e2c;
+  --bg-card-hover: #1c2b40;
+  --bg-btn: #243247;
   --bg-btn-hover: #334464;
-  --bg-btn-active: #38bdf8;
-  --border: rgba(255, 255, 255, 0.16);
-  --border-focus: #38bdf8;
+  --bg-btn-active: #5acbff;
+  --border: rgba(185, 211, 245, 0.13);
+  --border-focus: #5acbff;
   --text-main: #ffffff;
-  --text-muted: #d1d5db;
-  --text-dim: #9ca3af;
-  --accent: #38bdf8;
+  --text-muted: #b1bece;
+  --text-dim: #9aabbe;
+  --accent: #5acbff;
   --accent-glow: rgba(56, 189, 248, 0.4);
   --primary: #0284c7;
   --primary-glow: rgba(2, 132, 199, 0.4);
@@ -48,97 +48,102 @@ body {
   line-height: 1.5;
 }
 
-/* App Header & Top Bar */
-.app-header {
+/* One row on wide screens. Keep navigation reachable with a long Hub name. */
+.console-top {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(12, 15, 20, 0.85);
-  backdrop-filter: blur(16px);
+}
+.app-header {
+  background: #10151f;
   border-bottom: 1px solid var(--border);
-  padding: 10px 16px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 0 max(24px, (100% - 1120px) / 2);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
 }
 
-/* Top App Navigation Tabs */
+.top-bar { display: contents; }
+.brand-group, .top-bar > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  min-width: 0;
+}
+.top-bar > div:last-child { grid-column: 3; justify-content: end; flex-wrap: wrap; }
+#btnOpenDrawer {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  min-height: 40px;
+  width: 40px;
+  margin-left: -10px;
+}
+#btnOpenDrawer:hover { background: var(--bg-card-hover); }
+.brand-group .brand-icon { width: 34px; height: 34px; color: var(--accent); }
+.brand-title { font-size: 19px; font-weight: 650; letter-spacing: -0.04em; }
+#activeHubLabel, #headerUserBadge, #authUserDisplay {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 15ch;
+}
+#hubStatusPill { min-width: 0; }
+.hub-status-dot { flex-shrink: 0; }
 .app-nav-tabs {
   display: flex;
-  gap: 8px;
-  align-items: center;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 4px 0 2px;
-}
-
-.app-nav-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.nav-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: var(--radius-round);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s ease;
-  user-select: none;
-}
-
-.nav-tab-btn:hover {
-  background: var(--bg-card-hover);
-  color: var(--text-main);
-  border-color: var(--accent);
-}
-
-.nav-tab-btn.active {
-  background: linear-gradient(135deg, var(--accent), var(--primary));
-  color: #000000;
-  border-color: var(--accent);
-  box-shadow: 0 0 12px var(--accent-glow);
-  font-weight: 700;
-}
-
-.top-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  grid-area: 1 / 2;
+  align-self: stretch;
+  justify-content: center;
   gap: 12px;
 }
-
-.brand-group {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand-icon {
-  width: 32px;
-  height: 32px;
-  background: linear-gradient(135deg, var(--accent), var(--primary));
-  border-radius: var(--radius-sm);
+.nav-tab-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  font-size: 16px;
-  color: #000;
-  box-shadow: 0 0 16px var(--accent-glow);
+  gap: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 14px var(--font-main);
+  cursor: pointer;
+  min-height: 46px;
 }
-
-.brand-title {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.nav-tab-btn:hover { color: var(--text-main); }
+.nav-tab-btn.active { color: var(--accent); border-color: currentColor; }
+.activity-banner { grid-column: 1 / -1; margin-bottom: 12px; }
+.activity-banner.standby.on-launcher { display: none; }
+.activity-banner.switching #bannerActivitiesList,
+.activity-banner.switching #bannerSleepTimer { display: none !important; }
+@media (max-width: 1050px) {
+  .app-header { grid-template-columns: auto 1fr; padding: 0 16px; }
+  .top-bar > div:last-child { grid-column: 2; }
+  .brand-group, .top-bar > div:last-child { min-height: 56px; }
+  .app-nav-tabs { grid-area: 2 / 1 / 3 / -1; }
+  .activity-banner { margin: 8px 0; }
+}
+@media (max-width: 660px) {
+  .app-header { padding: 0 12px; }
+  .app-nav-tabs { gap: 0; }
+  .nav-tab-btn { padding: 0 4px; gap: 5px; flex: 1; font-size: 13px; }
+  .brand-title { font-size: 16px; }
+  .brand-group { gap: 2px; }
+  #langSelect, #headerUserBadge { display: none; } /* Also in the drawer */
+  #activeHubLabel { max-width: 11ch; }
+  .activity-banner { flex-wrap: wrap; }
+  .banner-activities-scroll { flex-basis: 100% !important; }
+  #bannerSleepTimer { min-width: 0; flex: 1; }
+  .activity-banner.switching #btnBannerPowerOff { display: none !important; }
+}
+@media (max-width: 415px) {
+  .nav-tab-btn svg { display: none; }
+}
+@media (max-width: 370px) {
+  .brand-group .brand-icon { display: none; }
+  .nav-tab-btn { font-size: 12px; }
 }
 
 .hub-status-pill, .hub-selector-btn {
@@ -153,7 +158,7 @@ body {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color .15s;
 }
 
 .hub-selector-btn:hover {
@@ -161,6 +166,17 @@ body {
   background: var(--bg-card-hover);
 }
 
+.brand-icon:not(svg) { color: var(--accent); font-weight: 700; }
+#btnAuthSession { min-height: 32px; max-width: 100%; }
+#hubStatusPill { max-width: 100%; }
+@media (max-width: 660px) {
+  .top-bar > div:last-child { padding: 6px 0; gap: 4px !important; }
+  #authUserDisplay { max-width: 8ch; }
+}
+@media (min-width: 1051px) and (max-width: 1280px) {
+  #headerUserBadge { display: none; }
+  #authUserDisplay { max-width: 9ch; }
+}
 /* Native Android App Only elements */
 body:not(.is-native) [data-native-only="true"],
 body.is-webui [data-native-only="true"],
@@ -193,7 +209,7 @@ body.is-webui .hub-status-pill:hover {
   font-weight: 600;
   cursor: pointer;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color .15s;
 }
 
 .lang-select:hover, .lang-select:focus {
@@ -210,7 +226,7 @@ body.is-webui .hub-status-pill:hover {
 
 .hub-status-dot.online {
   background: var(--success);
-  box-shadow: 0 0 8px var(--success);
+
 }
 
 .hub-status-dot.offline {
@@ -227,8 +243,7 @@ body.is-webui .hub-status-pill:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  position: sticky;
-  top: 98px;
+  position: relative;
   z-index: 96;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   animation: slideDown 0.25s ease;
@@ -314,8 +329,7 @@ body.is-webui .hub-status-pill:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  position: sticky;
-  top: 98px;
+  position: relative;
   z-index: 95;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
   animation: slideDown 0.25s ease;
@@ -412,15 +426,14 @@ body.is-webui .hub-status-pill:hover {
 /* Hub Update Available Banner (Sticky across all views) */
 .hub-update-banner {
   background: linear-gradient(135deg, #0f2b48, #0284c7);
-  border-bottom: 2px solid #38bdf8;
+  border-bottom: 2px solid #5acbff;
   color: #ffffff;
   padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  position: sticky;
-  top: 98px;
+  position: relative;
   z-index: 94;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   animation: slideDown 0.25s ease;
@@ -439,7 +452,7 @@ body.is-webui .hub-status-pill:hover {
   height: 32px;
   border-radius: 50%;
   background: rgba(56, 189, 248, 0.25);
-  border: 1px solid #38bdf8;
+  border: 1px solid #5acbff;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -480,8 +493,7 @@ body.is-webui .hub-status-pill:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  position: sticky;
-  top: 98px;
+  position: relative;
   z-index: 93;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   animation: slideDown 0.25s ease;
@@ -540,8 +552,7 @@ body.is-webui .hub-status-pill:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  position: sticky;
-  top: 98px;
+  position: relative;
   z-index: 94;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   animation: slideDown 0.25s ease;
@@ -564,7 +575,7 @@ body.is-webui .hub-status-pill:hover {
 
 .rf-ota-progress-fill {
   height: 100%;
-  background: #38bdf8;
+  background: #5acbff;
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -622,19 +633,36 @@ body.is-webui .hub-status-pill:hover {
   color: var(--accent);
 }
 
-.banner-activity-btn {
+.activity-banner .banner-activity-btn, #btnBannerPowerOff {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 6px 12px;
   white-space: nowrap;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 5px 12px;
-  border-radius: var(--radius-round);
+  border-radius: 9px;
   flex-shrink: 0;
 }
 
-.banner-activity-btn.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 10px var(--accent-glow);
+.activity-banner .banner-activity-btn:not(.active):not(.btn-switching) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
 }
+.activity-banner .banner-activity-btn:not(.active):hover { background: var(--bg-btn); }
+.activity-banner .banner-activity-btn.active {
+  background: #193a51;
+  color: #88ddff;
+  border-color: #296087;
+}
+#btnBannerPowerOff {
+  color: #ffadb8;
+  background: #422231;
+  border-color: #713147;
+}
+#btnBannerPowerOff:hover { background: #662c40; }
+#bannerSleepTimer { font-size: 13px; min-height: 36px; }
+
 
 .banner-activity-btn.btn-switching {
   border-color: var(--warning);
@@ -706,7 +734,7 @@ body.is-webui .hub-status-pill:hover {
 .banner-progress-bar {
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--primary));
-  box-shadow: 0 0 10px var(--accent-glow);
+
   border-radius: 999px;
   transition: width 0.35s ease;
   position: relative;
@@ -761,7 +789,7 @@ body.is-webui .hub-status-pill:hover {
   padding: 6px 10px;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color .15s;
 }
 
 .nav-item.active {
@@ -782,7 +810,7 @@ body.is-webui .hub-status-pill:hover {
 .app-content {
   flex: 1;
   padding: 14px 10px 80px;
-  max-width: 1360px;
+  max-width: 1184px;
   margin: 0 auto;
   width: 100%;
   box-sizing: border-box;

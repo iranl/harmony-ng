@@ -1,3 +1,5 @@
+import { renderLauncher } from './launcher.js';
+import { hubRam } from '../../../web-shared/hub_ram.mjs';
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -98,23 +100,7 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
         return idStr !== '-1' && idStr !== '-1.0' && a.id !== -1 && nameStr !== 'poweroff';
       });
 
-      cont.innerHTML = `
-        <div class="card" style="text-align: center; padding: 32px 16px;">
-          <h3 style="font-size: 16px; margin-bottom: 8px;">${t('hub_poweroff_state', 'Hub is in PowerOff State')}</h3>
-          <p class="muted" style="font-size: 13px; margin-bottom: 16px;">${t('hub_poweroff_hint')}</p>
-          <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-            ${realActs.map(a => `
-              <button type="button" class="btn btn-sm btn-primary btn-start-act-idle" data-act-id="${escapeHtml(a.id)}" style="display:inline-flex; align-items:center; gap:6px;">${getActivityIconSvg(a.icon, a.type, 16)}<span>${escapeHtml(tf('start_activity_name', { name: a.name || a.label }))}</span></button>
-            `).join('')}
-          </div>
-        </div>
-      `;
-      cont.querySelectorAll('.btn-start-act-idle').forEach(b => {
-        b.addEventListener('click', async () => {
-          const actId = b.getAttribute('data-act-id');
-          await this.startActivity(actId);
-        });
-      });
+      renderLauncher(cont, this, realActs);
       return;
     }
 
@@ -143,8 +129,12 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
     const actName = document.getElementById('dashActiveActName');
     const actDet = document.getElementById('dashActiveActDetail');
 
-    if (actName) actName.textContent = this.activitiesData.currentName || 'PowerOff';
-    if (actDet) actDet.textContent = tf('id_value', { id: this.activitiesData.currentId || '-1' });
+    const idle = ['-1', '0', ''].includes(String(this.activitiesData.currentId || ''));
+    if (actName) {
+      actName.textContent = idle ? t('status_standby') : this.activitiesData.currentName;
+      actName.className = idle ? 'badge subtle' : 'badge ok';
+    }
+    if (actDet) actDet.textContent = idle ? '' : tf('id_value', { id: this.activitiesData.currentId });
 
     const devs = this.inventory.devices || [];
     let totalCmds = 0;
@@ -191,6 +181,8 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
     try {
       const status = await this.client.request('/api/status').catch(() => null);
       if (fwEl) fwEl.textContent = (status && status.firmware) || '-';
+      const ram = document.getElementById('dashRamVal');
+      if (ram) ram.textContent = hubRam(status);
       if (status && status.uptime_sec !== undefined) {
         const sec = Number(status.uptime_sec) || 0;
         const days = Math.floor(sec / 86400);

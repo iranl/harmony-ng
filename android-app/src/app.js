@@ -2,9 +2,9 @@
  * Harmony Hub Web & Android App - Modular Index
  */
 export * from './app/app_icons_ui.js';
-import { HarmonyAppPlugins } from './app/app_plugins.js';
+import { HarmonyAppNetPair } from './app/app_netpair.js';
 
-export class HarmonyApp extends HarmonyAppPlugins {}
+export class HarmonyApp extends HarmonyAppNetPair {}
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = new HarmonyApp();

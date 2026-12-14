@@ -129,9 +129,10 @@ export class HarmonyAppCore {
   updateHubStatusTitles() {
     const online = this.isHubOnline;
     const dot = document.getElementById('activeHubStatusDot');
-    if (dot) dot.title = online ? t('hub_is_online') : t('hub_is_offline');
+    const unselected = this.isNative && !this.activeHub?.host;
+    if (dot) dot.title = unselected ? t('no_hub_selected') : online ? t('hub_is_online') : t('hub_is_offline');
     const name = this.activeHub ? this.activeHub.name : 'Hub';
-    const statusText = tf('hub_name_status', { name: name, status: online ? t('online') : t('offline') });
+    const statusText = unselected ? t('no_hub_selected') : tf('hub_name_status', { name: name, status: online ? t('online') : t('offline') });
     const title = this.isNative ? tf('tap_to_manage_hubs', { status: statusText }) : statusText;
     const hubBtn = document.getElementById('hubSelectorBtn');
     if (hubBtn) hubBtn.title = title;
@@ -153,25 +154,28 @@ export class HarmonyAppCore {
     const desc = document.getElementById('offlineBannerDesc');
     const content = document.querySelector('.app-content');
 
-    if (dot) dot.className = online ? 'hub-status-dot online' : 'hub-status-dot offline';
+    // On first launch there is no selected endpoint to retry.
+    const unselected = this.isNative && !this.activeHub?.host;
+    const disconnected = !online && !unselected;
+    if (dot) dot.className = unselected ? 'hub-status-dot' : online ? 'hub-status-dot online' : 'hub-status-dot offline';
     this.updateHubStatusTitles();
     if (banner) {
-      banner.style.display = online ? 'none' : 'flex';
+      banner.style.display = disconnected ? 'flex' : 'none';
       if (!online && this.activeHub && desc) {
         desc.textContent = tf('cannot_reach_hub_at', { host: this.activeHub.host || t('specified_address') });
       }
     }
     if (content) {
-      content.classList.toggle('hub-offline-disabled', !online);
+      content.classList.toggle('hub-offline-disabled', disconnected);
     }
 
-    if (!online) {
+    if (disconnected) {
       this.ensureAutoReconnect();
     } else {
       this.stopAutoReconnect();
     }
 
-    if (wasOnline !== this.isHubOnline) {
+    if (wasOnline !== this.isHubOnline && !this.loadingHub) {
       this.updateActivityBanner();
       if (this.currentTab === 'activity-remote') this.renderActivityRemote();
       else if (this.currentTab === 'overview') this.loadDashboard();
@@ -186,7 +190,7 @@ export class HarmonyAppCore {
     }, 15000);
   }
 
-  async pollHubHealth(force = false) {
+  async pollHubHealth(force = false, reconnect = true) {
     if (this.isScanningNetwork || this.isReconnecting) return;
     if (!this.activeHub || !this.activeHub.host) {
       if (this.isHubOnline) this.setHubStatus(false);
@@ -209,12 +213,12 @@ export class HarmonyAppCore {
 
         if (wasOffline) {
           this.setHubStatus(true);
-          if (!this.inventory?.devices?.length) {
+          if (!this.loadingHub && !this.inventory?.devices?.length) {
             await this.refreshData();
           }
         }
 
-        this.client.connectWebSocket();
+        if (reconnect) this.client.connectWebSocket();
       } else {
         throw new Error('Health check returned non-ok');
       }
@@ -297,6 +301,17 @@ export class HarmonyAppCore {
   setupWebSocket() {
     this.client.onWsMessage = (data) => {
       if (!data) return;
+      // A new socket receives the current state, not events missed while disconnected.
+      const snapshot = data.type === 'snapshot';
+      if (snapshot) {
+        if (data.sleep_timer) this.setSleepTimerState(data.sleep_timer);
+        const row = data.activity_state;
+        if (!row || ![0, 1, 2, 3].includes(row.state)) return;
+        const id = row.activity;
+        if (!Number.isSafeInteger(id) &&
+            !(typeof id === 'string' && id && !/[\x00-\x1f\x7f]/.test(id))) return;
+        data = { ...row, type: 'activity_state' };
+      }
       if (data.type === 'activity_progress') {
         const isFinished = (data.state === 2 || data.state === 0 || data.state === 'running' || data.state === 'idle' || data.stateCode === 2 || data.stateCode === 0);
         const actId = String(data.activityId || data.activity || '');
@@ -360,14 +375,14 @@ export class HarmonyAppCore {
         }
         if (changed && this.currentTab === 'overview') this.loadDashboard();
         if (changed && this.currentTab === 'activities') this.loadActivitiesView();
-        this.refreshActivityState();
+        if (!snapshot) this.refreshActivityState();
       } else if (data.type === 'sleep_timer') {
         this.setSleepTimerState(data);
-      } else if (data.type === 'snapshot') {
-        if (data.sleep_timer) this.setSleepTimerState(data.sleep_timer);
       } else if (data.type === 'bt_status' || data.type === 'rf_status' || data.type === 'config_changed' ||
                  data.type === 'mqtt_status') {
         this.onLiveState(data);
+      } else if (data.type === 'pair_session') {
+        this.onPairSession?.(data); /* app_netpair.js */
       }
     };
     this.client.onWsStatus = (online) => {
@@ -376,11 +391,13 @@ export class HarmonyAppCore {
         this.setHubStatus(true);
         /* a sleep_timer event sent while the WebSocket was down is not replayed */
         if (!this.sleepTimerUnsupported) this.loadSleepTimer();
-        if (!this.inventory?.devices?.length) {
+        if (!this.loadingHub && !this.inventory?.devices?.length) {
           this.refreshData();
         }
       } else {
-        this.pollHubHealth(true);
+        // HTTP may be healthy while the WebSocket needs sign-in. Let its retry timer
+        // reconnect instead of starting a new socket on every rejected handshake.
+        this.pollHubHealth(true, false);
       }
     };
   }
@@ -437,7 +454,8 @@ export class HarmonyAppCore {
   }
 
   async init() {
-    setLanguage(getInitialLanguage());
+    this.loadingHub = true;
+    await setLanguage(getInitialLanguage());
     this.startHealthMonitoring();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {

@@ -1605,7 +1605,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       try {
         const res = await this.client.getPluginMarketplace();
         const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
-        catalog = list.filter(p => p && p.id && p.device_definition && !installed.some(i => i.id === p.id));
+        catalog = list.filter(p => p && p.id && p.compatible !== false && p.device_definition && !installed.some(i => i.id === p.id));
       } catch (_) {}
     }
     const selSet = new Set(selectedIds || []);
@@ -1682,7 +1682,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       try {
         const res = await this.client.getPluginMarketplace();
         const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
-        catalog = list.filter(p => p && p.id && p.device_definition && !installed.some(i => i.id === p.id));
+        catalog = list.filter(p => p && p.id && p.compatible !== false && p.device_definition && !installed.some(i => i.id === p.id));
       } catch (_) { /* offline: the installed ones only */ }
     }
     const keep = current || sel.value;
