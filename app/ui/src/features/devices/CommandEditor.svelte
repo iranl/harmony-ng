@@ -94,9 +94,7 @@
 
   const codeHint = $derived.by(() => {
     if (transport === 'ir') return t(`commands.code_hint_${form.protocol}`);
-    if (transport === 'plugin')
-      return t('commands.code_hint_plugin', { plugin: device.plugin ?? '' });
-    return t('commands.code_hint_bluetooth');
+    return t(transport === 'plugin' ? 'commands.code_hint_plugin' : 'commands.code_hint_bluetooth');
   });
 
   /** Runs one request for this opening; what it leaves on screen is dropped if the sheet moved on. */
