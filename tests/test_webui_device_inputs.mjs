@@ -123,6 +123,16 @@ await t.check('the device mapper keeps the list and marks Home Assistant devices
   assert.deepEqual(inv.devices[2].inputs, []);
 });
 
+await t.check('the save sends the table only when changed, for the device it was drawn for', () => {
+  const base = { readOnly: false, dirty: true, tableDeviceId: '3', savedDeviceId: '3' };
+  assert.equal(di.inputsTableToSend(base), true);
+  assert.equal(di.inputsTableToSend({ ...base, savedDeviceId: 3 }), true, 'ids compared as text');
+  assert.equal(di.inputsTableToSend({ ...base, dirty: false }), false, 'not changed: the Hub keeps its list');
+  assert.equal(di.inputsTableToSend({ ...base, savedDeviceId: '4' }), false, 'a table drawn for another device');
+  assert.equal(di.inputsTableToSend({ ...base, tableDeviceId: null }), false, 'no table drawn');
+  assert.equal(di.inputsTableToSend({ ...base, readOnly: true }), false, 'a Home Assistant device');
+});
+
 await t.check('the editor has the table, drawn on open and sent on save', () => {
   const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
   for (const id of ['devEditInputsBox', 'devInputsList', 'btnAddDevInput', 'devInputsHint'])
@@ -132,6 +142,9 @@ await t.check('the editor has the table, drawn on open and sent on save', () => 
   const nav = readFileSync(new URL('../android-app/src/app/app_events_nav.js', import.meta.url), 'utf8');
   assert.match(nav, /inputs: inputRows \? inputsPayload\(inputRows\) : undefined/, 'the save does not send the list');
   assert.match(nav, /checkInputRows\(inputRows\)/, 'the save does not check the rows first');
+  assert.match(nav, /inputsTableToSend\(\{ readOnly: this\.devInputsReadOnly, dirty: this\.devInputsDirty,\s*tableDeviceId: this\.devInputsDeviceId, savedDeviceId: devId \}\)/,
+    'the save does not ask whether the table is to be sent');
+  assert.match(nav, /const inputRows = sendInputs \? readInputRows\(/, 'the save reads the table whatever the answer');
   assert.match(nav, /this\.devInputsDirty = false;\s*\n\s*if \(typeof this\.renderDeviceInputs === 'function'\) this\.renderDeviceInputs\(dev\);/,
     'opening the editor does not drop edits left unsaved');
 });

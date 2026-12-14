@@ -54,7 +54,7 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { deviceDelayError } from './form_limits.js';
-import { readInputRows, checkInputRows, inputsPayload, renderInputRows } from './device_inputs.js';
+import { readInputRows, checkInputRows, inputsPayload, renderInputRows, inputsTableToSend } from './device_inputs.js';
 import { HarmonyAppIconPicker } from './app_icons_picker.js';
 import { showAlert } from './app_icons_ui.js';
 import { deviceUsersOf, deviceUsersText } from './decision_dialogs.js';
@@ -670,8 +670,11 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       }
 
       const stat = document.getElementById('devEditStatus');
-      /* the inputs table: checked as the Hub checks it; not sent for a Home Assistant device */
-      const inputRows = this.devInputsReadOnly ? null : readInputRows(document.getElementById('devInputsList'));
+      /* the inputs table: sent only when changed, for the device it was drawn for, and never for
+       * a Home Assistant device; checked as the Hub checks it */
+      const sendInputs = inputsTableToSend({ readOnly: this.devInputsReadOnly, dirty: this.devInputsDirty,
+        tableDeviceId: this.devInputsDeviceId, savedDeviceId: devId });
+      const inputRows = sendInputs ? readInputRows(document.getElementById('devInputsList')) : null;
       const inputsProblem = inputRows ? checkInputRows(inputRows) : null;
       if (inputsProblem) {
         if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(inputsProblem)}</span>`;

@@ -71,6 +71,13 @@ export function checkInputRows(rows) {
   return null;
 }
 
+// Whether a device-details save sends the inputs table: only when the user changed it, and only
+// for the device the table was drawn for. Left out, the Hub keeps its list (which follows command
+// renames), so a save of another detail never overwrites a list changed meanwhile elsewhere.
+export function inputsTableToSend({ readOnly, dirty, tableDeviceId, savedDeviceId }) {
+  return !readOnly && !!dirty && tableDeviceId != null && String(tableDeviceId) === String(savedDeviceId);
+}
+
 // What the save sends: the filled rows ([] removes the list)
 export function inputsPayload(rows) {
   return rows.filter(r => r.name || r.command).map(r => ({ name: r.name, command: r.command }));
