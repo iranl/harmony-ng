@@ -711,6 +711,7 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
     # only when the update then fits (drop_icons: free plus the archive against the estimate
@@ -720,6 +721,7 @@ install_room_check() {
       _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
       _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
       case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
+      case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
       [ "$_rc_free" -ge "$_rc_need" ] && continue
     fi
     _rc_big=$(room_hint "$_rc_part")
@@ -1815,6 +1817,8 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
+      # Free the compressed archive from tmpfs before install_room_check and install_bundle
+      rm -f "$TMPDIR/hub_ota.tar.gz" 2>/dev/null
       # The package must fit on each partition (also beside a staged system image,
       # kernel6_fetch): otherwise the install would stop half way on every try (v3.1.0 to v3.1.1:
       # /cache/bin/busybox.new on a /cache full of the icon archive). Nothing installed yet;
