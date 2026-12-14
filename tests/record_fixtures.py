@@ -15,7 +15,8 @@ host build with the sample configuration, so they can be refreshed after a chang
   on MQTT)
   device state reports (docs/API.md 13.4): device_state_report.json (a report on POST
   /api/device-state, its answer and the entry after it; one on the WebSocket action, its ack and
-  the 409 of the same seq again), ws_device_state.ndjson (the event of the REST report)
+  the 409 of the same seq again; one whose input is not one of the device's inputs, its rejected
+  entry and the device then unknown), ws_device_state.ndjson (the event of the REST report)
 
 Usage: python3 tests/record_fixtures.py [--out DIR]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
@@ -311,9 +312,17 @@ def main():
             ws.send_json(dict(ws_req, msgId=45))
             ws_409, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 45)
             ws.close()
+            # an input outside the device's list (13.4, capability device_inputs): that entry is
+            # rejected and the device goes to unknown, power included
+            in_req = dict(report, seq=19, states=[dict(report["states"][0], input="HDMI 9")])
+            st, in_resp = hub.http_post("/api/device-state", in_req)
+            assert st == 200 and in_resp.get("rejected"), (st, in_resp)
+            st, in_after = hub.http_get("/api/device-state?device=%s" % ha_id)
             write_json(args.out, "device_state_report.json", {
                 "request": report, "response": resp, "device_state_after": after,
-                "ws_request": ws_req, "ws_response": ws_ack, "ws_refused": ws_409})
+                "ws_request": ws_req, "ws_response": ws_ack, "ws_refused": ws_409,
+                "input_refused_request": in_req, "input_refused_response": in_resp,
+                "input_refused_after": in_after})
             write_ndjson(args.out, "ws_device_state.ndjson", [ev])
 
         shutil.rmtree(upd_dir, ignore_errors=True)
