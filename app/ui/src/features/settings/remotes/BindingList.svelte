@@ -4,20 +4,18 @@
   import ListRow from '../../../lib/components/ListRow.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import type { Activity, RemoteKeyBinding } from '../../../lib/services/types';
-  import { summarizeBinding } from './button-map';
+  import type { RemoteKeyBinding } from '../../../lib/services/types';
+  import { summarizeBinding, type Names } from './button-map';
 
-  /** One group of bindings (the keys, the screen buttons, the favourites), each opening its editor. */
+  /** A group of bindings (an activity's screen buttons, its favourites), each opening its editor. */
   interface Props {
     label: string;
     rows: { title: string; binding: RemoteKeyBinding | undefined }[];
-    activities: Activity[];
-    /** Marks a binding with a long or double press. */
-    markMultiPress?: boolean;
+    names: Names;
     onedit: (index: number) => void;
   }
 
-  let { label, rows, activities, markMultiPress = false, onedit }: Props = $props();
+  let { label, rows, names, onedit }: Props = $props();
 </script>
 
 <section class="bindings">
@@ -26,12 +24,12 @@
     {#each rows as row, index (index)}
       <ListRow
         title={row.title}
-        subtitle={summarizeBinding(row.binding, activities)}
+        subtitle={summarizeBinding(row.binding, names)}
         chevron
         onclick={() => onedit(index)}
       >
         {#snippet trailing()}
-          {#if markMultiPress && (row.binding?.longPress || row.binding?.doublePress)}
+          {#if row.binding?.longPress || row.binding?.doublePress}
             <Badge label={t('remotes.multi_badge')} />
           {/if}
         {/snippet}
