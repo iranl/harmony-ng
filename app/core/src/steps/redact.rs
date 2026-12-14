@@ -186,7 +186,12 @@ mod tests {
             "device": {"unit_id": "unit-1", "model": "hunter22"},
             "error": {"kind": "io", "message": "refused hunter22", "check": "hunter22"},
             "options": [{"id": "hunter22", "key": "wifi.network"}],
-            "output": {"result": "hunter22", "device": {"unit_id": "hunter22"}},
+            "output": {
+                "result": "hunter22",
+                "device": {"unit_id": "hunter22"},
+                "key": "hunter22",
+                "params": {},
+            },
             "added_later": "hunter22",
         });
 
@@ -202,7 +207,12 @@ mod tests {
                 "device": {"unit_id": "unit-1", "model": "[redacted]"},
                 "error": {"kind": "io", "message": "refused [redacted]", "check": "[redacted]"},
                 "options": [{"id": "[redacted]", "key": "wifi.network"}],
-                "output": {"result": "[redacted]", "device": {"unit_id": "[redacted]"}},
+                "output": {
+                    "result": "[redacted]",
+                    "device": {"unit_id": "[redacted]"},
+                    "key": "[redacted]",
+                    "params": {},
+                },
                 "added_later": "[redacted]",
             })
         );
