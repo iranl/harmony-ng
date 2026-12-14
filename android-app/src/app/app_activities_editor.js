@@ -290,10 +290,15 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
 
     const row = document.createElement('div');
     row.className = 'queue-row';
-    // A fixed value (12.4) the editor does not show: kept while the step names the same command
+    // A fixed value (12.4) the editor does not show: kept while the step names the same command.
+    // A device's own power step goes to that device whatever deviceId it stored ("0", or none):
+    // its value is compared with the owner the row shows (stepDeviceChoice), taken now, as the
+    // dialog clears powerSeqOwnerId when it closes
     if (initialData && initialData.value !== undefined && initialData.value !== null) {
       row.dataset.stepValue = JSON.stringify(initialData.value);
-      row.dataset.valueDev = String(initialData.deviceId ?? '');
+      row.dataset.valueDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
+        ? String(this.powerSeqOwnerId)
+        : String(initialData.deviceId ?? '');
       row.dataset.valueCmd = String(initialData.command ?? '');
     }
     const initCmd = initialData?.command || '';

@@ -83,6 +83,37 @@ await t.check('activity editor: a step read with a value keeps it when the row i
   cont.remove();
 });
 
+await t.check('power sequence editor: a step stored as device "0" or without one keeps its value', () => {
+  // a device's own power steps go to that device whatever deviceId they stored (the migration
+  // stores "0"): the row shows the owner, and the value is the owner's command's
+  for (const stored of [{ deviceId: '0' }, {}]) {
+    const app = Object.create(HarmonyAppActivitiesEditor.prototype);
+    app.inventory = { devices: [{ id: '4', name: 'TV' }, { id: '9', name: 'Amp' }] };
+    app.deviceCommandsMap = { 4: [{ name: 'Input' }], 9: [{ name: 'Input' }] };
+    app.powerSeqOwnerId = '4';
+    const cont = byId('powerOnStepsList', el('div'));
+    const made = [];
+    const create = document.createElement;
+    document.createElement = (tag) => { const n = create(tag); made.push(n); return n; };
+    try {
+      app.addSequenceStep('powerOnStepsList', 'Command', { type: 'Command', command: 'Input', value: 'HDMI 2', ...stored });
+    } catch (_) { /* the stand-in DOM does not parse the row's markup */ }
+    document.createElement = create;
+    const row = made.find(n => n.className === 'queue-row');
+    assert.ok(row, 'no row was made');
+    // the row as the browser shows it: the owner, locked, and the same command
+    row.appendChild(select('step-type-select', 'Command'));
+    row.appendChild(select('step-dev-select', '4'));
+    row.appendChild(select('step-cmd-select', 'Input'));
+    row.appendChild(select('step-press-select', 'tap'));
+    cont.appendChild(row);
+    app.powerSeqOwnerId = null; // the dialog clears it when it closes; the row keeps its owner
+    const steps = app.serializeSequence('powerOnStepsList');
+    assert.equal(steps[0].value, 'HDMI 2', `the value of a step stored with ${JSON.stringify(stored)} was dropped`);
+    cont.remove();
+  }
+});
+
 await t.check('key editor: a binding saved again with the same command keeps its value', () => {
   const app = Object.create(HarmonyAppRemotesScreen.prototype);
   app.client = new HarmonyClient();
