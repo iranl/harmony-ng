@@ -59,6 +59,27 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
   };
 }
 
+/**
+ * Which of a device's commands a binding names: by its stable id, else by its name and transport,
+ * else by its name (the first of that name); -1 when none matches.
+ */
+export function commandIndex(
+  commands: readonly DeviceCommand[],
+  { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
+): number {
+  const tries = [
+    (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
+    (each: DeviceCommand) =>
+      Boolean(transport) && each.name === command && each.transport === transport,
+    (each: DeviceCommand) => each.name === command,
+  ];
+  for (const matches of tries) {
+    const index = commands.findIndex(matches);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
 /** The wait for a send without `live`: the gaps before its answer can add up past 12 s. */
 const QUEUED_SEND_TIMEOUT_MS = 30000;
 

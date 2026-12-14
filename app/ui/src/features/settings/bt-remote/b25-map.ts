@@ -1,4 +1,4 @@
-import { commandOf, commandSlot } from '../../../lib/services/devices';
+import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type { BtKeyBinding, BtRemoteMap, Device, DeviceCommand } from '../../../lib/services/types';
 
 /** The map's entry for no activity running: every activity falls back to it (bt_remote.c). */
@@ -54,14 +54,9 @@ export function deviceBinding(deviceId: string, command: DeviceCommand): BtKeyBi
   };
 }
 
-/** The command of the device a binding names: by its id when it has one, else by name. */
-export function boundCommand(device: Device, binding: BtKeyBinding): number {
-  const commands = device.commands.map(commandOf);
-  const byId = binding.commandId
-    ? commands.findIndex((command) => String(command.id) === binding.commandId)
-    : -1;
-  return byId >= 0 ? byId : commands.findIndex((command) => command.name === binding.command);
-}
+/** The command of the device a binding names (commandIndex). */
+export const boundCommand = (device: Device, binding: BtKeyBinding): number =>
+  commandIndex(device.commands.map(commandOf), binding);
 
 /** The map with that key bound, or unbound for `null`; the map given is not changed. */
 export function withBinding(
