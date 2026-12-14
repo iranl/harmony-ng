@@ -133,11 +133,14 @@
     }
     snackbar.show(t('device_settings.saved'));
     // The Hub is the source of truth: the form shows what it stored. A failed read leaves the
-    // list as it was before the save, so the form keeps what was saved.
+    // list as it was before the save: the form keeps what was saved, now the device's own, so the
+    // next read takes the stored device in silently.
+    const sent = changes;
     await inventory.load();
     saving = false;
     const stored = inventory.device(id);
     if (stored && !inventory.error) show(stored);
+    else if (base) base = { ...base, ...sent } as Device;
   }
 
   async function convert(): Promise<void> {

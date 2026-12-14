@@ -3,8 +3,11 @@ import type { InstalledPlugin, PluginConfigField } from '../../lib/services/type
 /** A plugin setting as typed: text, or on and off for a boolean field. */
 export type ConfigValue = string | boolean;
 
+/** A field's kind, read without regard to case as plugins write it ("boolean", "Number"). */
+export const fieldType = (field: PluginConfigField) => field.type?.toLowerCase() ?? '';
+
 /** Whether the field is an on and off switch. */
-export const isBooleanField = (field: PluginConfigField) => field.type?.toLowerCase() === 'boolean';
+export const isBooleanField = (field: PluginConfigField) => fieldType(field) === 'boolean';
 
 /** A stored value that turns a boolean field on, as the Hub reads it: true, non-zero, "true", "1". */
 function flagOn(value: unknown): boolean {
@@ -37,8 +40,9 @@ export function defaultConfig(plugin: InstalledPlugin): Record<string, ConfigVal
 }
 
 /**
- * The settings saved: on and off for a boolean field, a number for a number field, the default
- * for a field left empty (android-app/src/app/app_devices_studio.js, `submitNewDeviceProfile`).
+ * The settings saved: on and off for a boolean field, a number for a number field, text trimmed
+ * but a password, the default for a field left empty (android-app/src/app/app_devices_studio.js,
+ * `submitNewDeviceProfile`).
  */
 export function configValues(
   plugin: InstalledPlugin,
@@ -49,8 +53,10 @@ export function configValues(
       const value = typed[field.key];
       if (isBooleanField(field))
         return [field.key, value === undefined ? flagOn(field.default) : value === true];
-      const text = typeof value === 'string' ? value.trim() : '';
-      if (field.type === 'number') return [field.key, Number(text || field.default || 0)];
+      // A password keeps its spaces, as a template's setup does (`setupValues`).
+      const text =
+        typeof value !== 'string' ? '' : fieldType(field) === 'password' ? value : value.trim();
+      if (fieldType(field) === 'number') return [field.key, Number(text || field.default || 0)];
       return [field.key, text !== '' ? text : (field.default ?? '')];
     }),
   );

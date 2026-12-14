@@ -139,14 +139,13 @@ export function powerModeSteps(
 
 /**
  * A power sequence as the page edits it. The Hub sends a power step to the device itself whatever
- * device the step names (`parse_steps()`, config_store.c), and stores one saved without a device
- * as "0", as migrated devices have them: such a step names the device here, as on the legacy page.
+ * device the step names (`parse_steps()`, config_store.c): "0" for one saved without a device, as
+ * migrated devices have them, or another device's id, as older legacy saves left. Every step names
+ * the device here, as on the legacy page.
  */
 function powerSequence(device: Device, stored: StoredSequence | undefined): ActivityStep[] {
   return readSequence(stored).map((step) =>
-    stepKind(step) === 'command' && (!step.deviceId || step.deviceId === '0')
-      ? { ...step, deviceId: device.id }
-      : step,
+    stepKind(step) === 'command' ? { ...step, deviceId: device.id } : step,
   );
 }
 
@@ -159,31 +158,19 @@ function stepsText(steps: readonly ActivityStep[]): string {
   );
 }
 
-/** A sequence that is exactly one plain step sending `command` to this device. */
-function isOnly(steps: readonly ActivityStep[], device: Device, command: string): boolean {
-  if (steps.length !== 1) return false;
-  const [step] = steps;
-  return (
-    stepKind(step) === 'command' &&
-    step.type === 'Command' &&
-    step.deviceId === device.id &&
-    same(step.command, command) &&
-    !step.hold &&
-    !step.delay
-  );
-}
-
+/**
+ * The mode the steps are. Only the very steps a mode stores are that mode: a step that carries
+ * more (a transport, a command id, a hold) is custom, so a save keeps it as it is.
+ */
 export function powerMode(device: Device, on: ActivityStep[], off: ActivityStep[]): PowerMode {
   if (on.length === 0 && off.length === 0) return 'auto';
-  for (const mode of ['discrete', 'toggle'] as const) {
-    const steps = powerModeSteps(device, mode);
-    const [onStep] = steps?.on ?? [];
-    const [offStep] = steps?.off ?? [];
-    if (onStep && isOnly(on, device, onStep.command!) && isOnly(off, device, offStep.command!)) {
-      return mode;
-    }
-  }
-  return 'custom';
+  const stored = stepsText(on) + stepsText(off);
+  const modes = ['discrete', 'toggle'] as const;
+  const mode = modes.find((each) => {
+    const steps = powerModeSteps(device, each);
+    return steps && stepsText(steps.on) + stepsText(steps.off) === stored;
+  });
+  return mode ?? 'custom';
 }
 
 /** What `auto` sends: the discrete commands, else the toggle, else nothing (orchestrator_queue.c). */

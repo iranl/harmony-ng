@@ -109,7 +109,7 @@ describe('DeviceSettingsScreen', () => {
   });
 
   it('keeps what was saved when the list cannot be read again', async () => {
-    const { inventoryHttp } = setup('2001');
+    const { inventory, inventoryHttp } = setup('2001');
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Living TV');
@@ -118,6 +118,11 @@ describe('DeviceSettingsScreen', () => {
     await userEvent.click(save());
 
     await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
+    expect(save()).toBeDisabled();
+    // The next read finds the saved device: nothing changed elsewhere.
+    await inventory.load();
+    expect(screen.queryByText(/changed on the Hub meanwhile/)).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
   });
 
@@ -383,6 +388,8 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
   it.each([
     [{ btTriggerCommandName: 'PowerOn' }, 'PowerOn on any device'],
     [{ btTriggerDeviceId: '9999', btTriggerCommandName: 'PowerOn' }, 'Deleted device · PowerOn'],
+    // The older one-field form may name the device: the Hub matches it by name too.
+    [{ btTriggerCommandName: 'TV:PowerOn' }, 'TV · PowerOn'],
   ])('shows a stored trigger the list does not offer', async (stored, shown) => {
     setup('2002', undefined, (device) => ({ ...device, ...stored }));
 
@@ -395,8 +402,10 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     const { http } = setup('2002');
     const trigger = await screen.findByRole('combobox', { name: 'Reconnect after' });
     await userEvent.selectOptions(trigger, '2001:PowerOn');
-    // A closed select shows the option alone: it names the device.
+    // A closed select shows the option alone: it names the device. An offered one is listed once.
     expect(trigger).toHaveDisplayValue('TV · PowerOn');
+    const options = within(trigger).getAllByRole<HTMLOptionElement>('option');
+    expect(options.filter((option) => option.value === '2001:PowerOn')).toHaveLength(1);
     await setNumber('Wait before reconnecting (s)', 5);
     await userEvent.click(save());
 

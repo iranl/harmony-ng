@@ -47,11 +47,14 @@ describe('deviceForm', () => {
     expect(deviceForm({ ...player, btReconnectDelaySec: 0 }).btReconnectDelaySec).toBe(0);
   });
 
-  it('reads a power step stored without its device as a step of the device', () => {
+  it.each([
+    ['without a device', '0', undefined],
+    ["with another device's id", '2002', '2002'],
+  ])('reads a power step stored %s as a step of the device', (_, onId, offId) => {
     const migrated: Device = {
       ...tv,
-      powerOnSequence: [{ type: 'Command', command: 'PowerOn', deviceId: '0' }],
-      powerOffSequence: [{ type: 'Command', command: 'PowerOff' }],
+      powerOnSequence: [{ type: 'Command', command: 'PowerOn', deviceId: onId }],
+      powerOffSequence: [{ type: 'Command', command: 'PowerOff', deviceId: offId }],
     };
     const form = deviceForm(migrated);
 
@@ -355,9 +358,20 @@ describe('power modes', () => {
     ];
     expect(powerMode(tv, [], [])).toBe('auto');
     expect(powerMode(tv, on('PowerOn'), on('PowerOff'))).toBe('discrete');
-    // A step held, or one naming another device, is a custom step.
+    // A step that carries more than the mode stores, or names the command in another case, is
+    // a custom step: a save keeps it as it is.
     expect(powerMode(tv, on('PowerOn', { hold: 500 }), on('PowerOff'))).toBe('custom');
-    expect(powerMode(tv, on('PowerOn', { deviceId: '2002' }), on('PowerOff'))).toBe('custom');
+    expect(powerMode(tv, on('PowerOn', { transport: 'ir' }), on('PowerOff'))).toBe('custom');
+    expect(powerMode(tv, on('poweron'), on('PowerOff'))).toBe('custom');
+  });
+
+  it('keeps a stored step with a transport as it is', () => {
+    const routed: Device = {
+      ...tv,
+      powerOnSequence: [{ type: 'Command', command: 'PowerOn', transport: 'ir', deviceId: '2001' }],
+      powerOffSequence: [{ type: 'Command', command: 'PowerOff', deviceId: '2001' }],
+    };
+    expect(edited(routed, (form) => (form.name = 'Den TV'))).toEqual({ name: 'Den TV' });
   });
 
   it('offers a mode only with the commands it sends', () => {
