@@ -7762,7 +7762,19 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ],
   "nn": [
     "plg_upload_too_large",
@@ -10084,6 +10096,18 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ]
 }
