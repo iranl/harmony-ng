@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 
 use hng_core::error::Error;
 use hng_core::ssh::{
-    Checksum, ChecksumAlgorithm, Exit, HostKeyStore, KeyPair, Limits, Progress, Session, Target,
+    Checksum, ChecksumAlgorithm, Exit, HostKeyStore, KeyPair, Limits, NewHostKey, Progress,
+    Session, Target,
 };
 use md5::Md5;
 use russh::keys::ssh_key::private::Ed25519Keypair;
@@ -301,8 +302,19 @@ impl Fixture {
         FakeDevice::start(host_seed, &self.key)
     }
 
+    /// Connects as the device's first access does, recording its host key.
     fn connect(&self, device: &FakeDevice) -> Result<Session, Error> {
-        Session::connect(&device.target(), &self.key, &self.host_keys, &limits())
+        self.connect_as(device, NewHostKey::Record)
+    }
+
+    fn connect_as(&self, device: &FakeDevice, new_host_key: NewHostKey) -> Result<Session, Error> {
+        Session::connect(
+            &device.target(),
+            &self.key,
+            &self.host_keys,
+            new_host_key,
+            &limits(),
+        )
     }
 
     /// A path in the test folder, which the fake device shares.
@@ -617,24 +629,56 @@ fn the_first_host_key_is_recorded_and_a_changed_one_is_refused() {
     let first = fixture.device(1);
     fixture
         .connect(&first)
-        .expect("first contact")
+        .expect("first access")
         .close()
         .expect("closed");
     fixture
-        .connect(&first)
+        .connect_as(&first, NewHostKey::Refuse)
         .expect("the same key")
         .close()
         .expect("closed");
 
-    // Another machine answering for the same unit id.
+    // Another machine answering for the same unit id: refused even when
+    // the caller records new keys.
     let other = fixture.device(2);
-    let error = fixture.connect(&other).err().expect("the key changed");
-
-    assert_eq!(error.kind(), "host_key_changed");
-    assert!(error.to_string().contains(UNIT_ID), "{error}");
+    for new_host_key in [NewHostKey::Refuse, NewHostKey::Record] {
+        let error = fixture
+            .connect_as(&other, new_host_key)
+            .err()
+            .expect("the key changed");
+        assert_eq!(error.kind(), "host_key_changed");
+        assert!(error.to_string().contains(UNIT_ID), "{error}");
+    }
 
     assert!(fixture.host_keys.forget(UNIT_ID).expect("forgotten"));
     fixture.connect(&other).expect("the new key is recorded");
+}
+
+#[test]
+fn an_unknown_host_key_is_refused_unless_the_caller_records_it() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let records = fixture.folder.path().join("ssh").join("known_hosts");
+
+    let error = fixture
+        .connect_as(&device, NewHostKey::Refuse)
+        .err()
+        .expect("an unknown key is refused");
+
+    assert_eq!(error.kind(), "host_key_unknown");
+    assert!(error.to_string().contains(UNIT_ID), "{error}");
+    assert!(!records.exists(), "nothing is recorded");
+
+    fixture
+        .connect_as(&device, NewHostKey::Record)
+        .expect("the first access records the key")
+        .close()
+        .expect("closed");
+    fixture
+        .connect_as(&device, NewHostKey::Refuse)
+        .expect("the key is now known")
+        .close()
+        .expect("closed");
 }
 
 #[test]
@@ -643,9 +687,15 @@ fn a_refused_key_is_an_authentication_error() {
     let device = fixture.device(1);
     let stranger = KeyPair::generate("stranger").expect("a key is made");
 
-    let error = Session::connect(&device.target(), &stranger, &fixture.host_keys, &limits())
-        .err()
-        .expect("the key is refused");
+    let error = Session::connect(
+        &device.target(),
+        &stranger,
+        &fixture.host_keys,
+        NewHostKey::Record,
+        &limits(),
+    )
+    .err()
+    .expect("the key is refused");
 
     assert_eq!(error.kind(), "ssh_authentication");
     assert!(
@@ -670,9 +720,15 @@ fn a_device_that_never_answers_times_out() {
         cancelled: &|| false,
     };
 
-    let error = Session::connect(&target, &fixture.key, &fixture.host_keys, &limits)
-        .err()
-        .expect("no answer");
+    let error = Session::connect(
+        &target,
+        &fixture.key,
+        &fixture.host_keys,
+        NewHostKey::Record,
+        &limits,
+    )
+    .err()
+    .expect("no answer");
 
     assert_eq!(error.kind(), "timeout");
 }

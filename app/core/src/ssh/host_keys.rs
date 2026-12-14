@@ -1,15 +1,17 @@
 //! Host keys pinned per device, ported from `tools/ssh_hostkeys.py`.
 //!
-//! The first key a device shows is recorded once a login with it succeeded;
-//! a later connection that shows another key is refused with both
-//! fingerprints ([`Error::HostKeyChanged`]) before the login, never accepted
-//! silently. After a device was rooted again, reset or replaced, the user
-//! checks it and the caller forgets the recorded key
-//! ([`HostKeyStore::forget`], the Python tools' `--reset-host-key`), so the
-//! next connection records the new one.
+//! A device's key is recorded at its first access or after its factory reset,
+//! the only steps that ask for it ([`NewHostKey::Record`](super::NewHostKey::Record)), once a login with
+//! it succeeded. Any other connection refuses a device without a recorded key
+//! ([`Error::HostKeyUnknown`]), and every connection refuses a key other than
+//! the recorded one, with both fingerprints ([`Error::HostKeyChanged`]),
+//! before the login: a key is never accepted silently. After a device was
+//! rooted again or replaced, the user checks it and the caller forgets the
+//! recorded key ([`HostKeyStore::forget`], the Python tools'
+//! `--reset-host-key`), so that its next first access records the new one.
 //!
-//! The first contact records the key of whatever device takes the user's key
-//! at the address it was given, under the unit id the caller gave: another of
+//! A first access records the key of whatever device takes the user's key at
+//! the address it was given, under the unit id the caller gave: another of
 //! the owner's devices at a stale address gets recorded as this one. Telling
 //! them apart waits for where the unit id comes from
 //! (`docs/APP_TOOLS_CONTRACTS.md`, 7.7.3).

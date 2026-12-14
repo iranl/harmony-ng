@@ -9,7 +9,7 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyChanged`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
+//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
@@ -120,6 +120,21 @@ pub enum Error {
         offered: String,
     },
 
+    /// The device has no recorded host key, and the step does not record new
+    /// ones: only a device's first access and its factory reset do, since
+    /// any other step should meet a device it knows.
+    #[error(
+        "device {unit_id} has no recorded SSH host key (offered {offered}); \
+         only its first access or a factory reset records one: check that \
+         the address is this device's"
+    )]
+    HostKeyUnknown {
+        /// The device's unit id, the name the key would be recorded under.
+        unit_id: String,
+        /// The SHA-256 fingerprint of the key the device showed.
+        offered: String,
+    },
+
     /// The device shows no host key this tool can check: the devices'
     /// servers have an Ed25519 key once their first access is done, and the
     /// tool takes no other kind.
@@ -183,6 +198,7 @@ impl Error {
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
             | Self::HostKeyChanged { .. }
+            | Self::HostKeyUnknown { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => 4,
@@ -202,6 +218,7 @@ impl Error {
             Self::SshConnection { .. } => "ssh_connection",
             Self::SshAuthentication { .. } => "ssh_authentication",
             Self::HostKeyChanged { .. } => "host_key_changed",
+            Self::HostKeyUnknown { .. } => "host_key_unknown",
             Self::HostKeyUnsupported { .. } => "host_key_unsupported",
             Self::Transfer { .. } => "transfer_failed",
             Self::Timeout { .. } => "timeout",
@@ -232,6 +249,7 @@ impl Error {
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
             | Self::HostKeyChanged { .. }
+            | Self::HostKeyUnknown { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => self.to_string(),
@@ -340,6 +358,14 @@ mod tests {
                     offered: text(),
                 },
                 "host_key_changed",
+                4,
+            ),
+            (
+                Error::HostKeyUnknown {
+                    unit_id: text(),
+                    offered: text(),
+                },
+                "host_key_unknown",
                 4,
             ),
             (

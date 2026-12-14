@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 use super::checksum::DeviceChecksum;
 use super::host_keys::HostKeyStore;
-use super::key::KeyPair;
+use super::key::{fingerprint, KeyPair};
 use crate::error::Error;
 
 /// Seconds between the keepalive messages sent to the device, and how many
@@ -148,6 +148,20 @@ impl fmt::Debug for CommandOutput {
     }
 }
 
+/// What a connection does with a device whose host key is not recorded yet.
+///
+/// Recording one is the caller's explicit choice: only the device's first
+/// access and its factory reset, after which the device has a new key, ask
+/// for it. Any other step meets a device it should already know, so an
+/// unknown key there means the wrong machine, or records that were lost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewHostKey {
+    /// Stops with [`Error::HostKeyUnknown`] before the login.
+    Refuse,
+    /// Records the key once the login with the user's key succeeded.
+    Record,
+}
+
 /// A logged-in SSH connection to one device.
 ///
 /// It owns its tokio runtime, and tokio panics when a runtime is dropped
@@ -164,14 +178,17 @@ impl Session {
     /// Connects to `target`, checks its host key against `host_keys` and logs
     /// in with `key`.
     ///
-    /// A device whose host key is not recorded yet gets it recorded once the
-    /// login succeeded, so a machine that answers at a wrong address and
-    /// refuses the key leaves no record. A device that shows another key than
-    /// the recorded one stops with [`Error::HostKeyChanged`] before the login.
+    /// A device whose host key is not recorded yet is handled as
+    /// `new_host_key` says. When it is recorded, that happens once the login
+    /// succeeded, so a machine that answers at a wrong address and refuses
+    /// the user's key leaves no record. A device that shows another key than
+    /// the recorded one stops with [`Error::HostKeyChanged`] before the login,
+    /// whatever `new_host_key` says.
     pub fn connect(
         target: &Target,
         key: &KeyPair,
         host_keys: &HostKeyStore,
+        new_host_key: NewHostKey,
         limits: &Limits,
     ) -> Result<Self, Error> {
         outside_a_runtime()?;
@@ -182,7 +199,10 @@ impl Session {
         let address = format!("{}:{}", target.host, target.port);
         let budget = Budget::new(format!("connecting to {address}"), limits);
 
-        let handle = runtime.block_on(within(&budget, log_in(target, key, host_keys, &address)))?;
+        let handle = runtime.block_on(within(
+            &budget,
+            log_in(target, key, host_keys, new_host_key, &address),
+        ))?;
         Ok(Self {
             runtime,
             handle,
@@ -371,6 +391,7 @@ async fn log_in(
     target: &Target,
     key: &KeyPair,
     host_keys: &HostKeyStore,
+    new_host_key: NewHostKey,
     address: &str,
 ) -> Result<Handle<Client>, Error> {
     let config = Arc::new(client::Config {
@@ -383,6 +404,7 @@ async fn log_in(
     let client = Client {
         unit_id: target.unit_id.clone(),
         host_keys: host_keys.clone(),
+        new_host_key,
         first_contact: Some(first_contact),
     };
 
@@ -434,6 +456,7 @@ pub(super) fn connection_error(address: &str, error: &russh::Error) -> Error {
 struct Client {
     unit_id: String,
     host_keys: HostKeyStore,
+    new_host_key: NewHostKey,
     /// Hands a key seen for the first time to [`log_in`], which records it
     /// once the login succeeded.
     first_contact: Option<oneshot::Sender<PublicKey>>,
@@ -468,13 +491,22 @@ impl client::Handler for Client {
             .host_keys
             .is_recorded(&self.unit_id, key)
             .map_err(ClientError::HostKey)?;
-        if !recorded {
-            if let Some(first_contact) = self.first_contact.take() {
-                // The receiver only goes away with a connection that failed.
-                let _ = first_contact.send(key.clone());
+        if recorded {
+            return Ok(true);
+        }
+        match self.new_host_key {
+            NewHostKey::Refuse => Err(ClientError::HostKey(Error::HostKeyUnknown {
+                unit_id: self.unit_id.clone(),
+                offered: fingerprint(key),
+            })),
+            NewHostKey::Record => {
+                if let Some(first_contact) = self.first_contact.take() {
+                    // The receiver only goes away with a connection that failed.
+                    let _ = first_contact.send(key.clone());
+                }
+                Ok(true)
             }
         }
-        Ok(true)
     }
 }
 

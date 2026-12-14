@@ -27,6 +27,6 @@ mod transfer;
 pub use checksum::{Checksum, ChecksumAlgorithm};
 pub use host_keys::HostKeyStore;
 pub use key::KeyPair;
-pub use session::{CommandOutput, Exit, Limits, Session, Target};
+pub use session::{CommandOutput, Exit, Limits, NewHostKey, Session, Target};
 pub use shell::quote;
 pub use transfer::{Progress, Transferred};
