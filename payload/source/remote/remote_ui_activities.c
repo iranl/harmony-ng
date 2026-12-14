@@ -388,7 +388,7 @@ void render_switching_view(void) {
             break;
         }
     }
-    resolve_activity_icon(act_icon_id, act_icon_key, g_switching_target_name, switch_icon, sizeof(switch_icon));
+    resolve_activity_icon_for_id(g_switching_target_id, act_icon_id, act_icon_key, g_switching_target_name, switch_icon, sizeof(switch_icon));
     if (switch_icon[0]) {
         blit_png_file(FB_WIDTH - 8 - 44, card_y + 14, 44, 44, switch_icon);
     }

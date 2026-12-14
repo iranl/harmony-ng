@@ -32,6 +32,8 @@ int net_test_wifi_connection(const char *ssid, const char *psk, int is_open, int
 int net_source_is_local(const struct sockaddr_in *from);
 /* 1 when from is local (above) or a private IPv4 address: 10/8, 172.16/12, 192.168/16, 169.254/16 */
 int net_source_is_private(const struct sockaddr_in *from);
+/* Sanitize hub_name into an RFC 1123 hostname (max 63 chars, default "HarmonyHub"). */
+void net_sanitize_hostname(const char *hub_name, char *out, size_t out_len);
 
 #ifdef __cplusplus
 }

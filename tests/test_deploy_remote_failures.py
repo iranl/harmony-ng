@@ -97,6 +97,21 @@ class DeployRemoteFailures(unittest.TestCase):
         self.mod.THEMES_DIR = base / "no_themes"
         self.mod.ready_to_go = lambda *a, **k: True
 
+    def test_usb_text_failure_stops_before_runtime(self):
+        for name in ("remote_bidi_v1", "remote_fonts_v1.bin"):
+            with self.subTest(asset=name):
+                src = pathlib.Path(self.tmp.name) / name
+                src.write_bytes(b"text support asset")
+                original = self.mod.DEPLOY_FILES[:]
+                self.mod.DEPLOY_FILES.insert(0, src)
+                remote = FakeRemote(scp_fails=(name,))
+                code, output = self.deploy(remote)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("/data/remote_ui", remote.files)
+                self.assertFalse(remote.restarted)
+                self.assertIn("stopping before remote_ui", output)
+                self.mod.DEPLOY_FILES = original
+
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -122,6 +137,37 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertNotIn("Deployment complete", out)
         self.assertFalse(remote.restarted, "the runtime must not be restarted after failed uploads")
 
+    def test_failed_deploy_preserves_migration_hold(self):
+        remote = FakeRemote(scp_fails={"remote_ui"})
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/ui-upgrade-pending" in c for c in remote.commands))
+
+    def test_failed_finalization_preserves_hold_and_does_not_restart(self):
+        remote = FakeRemote()
+        original = remote.run_cmd
+        def fail_finalize(cmd):
+            if "chmod 755 /data/remote_*" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
+            return original(cmd)
+        remote.run_cmd = fail_finalize
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(remote.restarted)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/ui-upgrade-pending" in c for c in remote.commands))
+
+    def test_failed_hold_release_does_not_start_ui(self):
+        remote = FakeRemote()
+        original = remote.run_cmd
+        def fail_release(cmd):
+            if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "read-only file system")
+            return original(cmd)
+        remote.run_cmd = fail_release
+        code, out = self.deploy(remote)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(remote.restarted)
+
     def test_install_step_fails(self):
         remote = FakeRemote(mv_fails={"remote_ui"})
         code, out = self.deploy(remote)
@@ -135,6 +181,10 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Deployment complete", out)
         self.assertTrue(remote.restarted)
+        release = next(i for i, c in enumerate(remote.commands) if "rm -f /mnt/data/kernel6/ui-upgrade-pending" in c)
+        restart = next(i for i, c in enumerate(remote.commands) if "init.sh stop" in c)
+        self.assertLess(release, restart)
+        self.assertFalse(any("rm -f /mnt/data/kernel6/no-ui" in c for c in remote.commands))
         self.assertEqual(remote.files["/data/remote_ui"], b"content of remote_ui\n")
 
 
@@ -398,6 +448,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
 
         with mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
              mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(d, "build_web", return_value=True), \
              mock.patch.object(d, "deploy_webui_files", return_value=True), \
              contextlib.redirect_stdout(io.StringIO()), \
              contextlib.redirect_stderr(io.StringIO()):

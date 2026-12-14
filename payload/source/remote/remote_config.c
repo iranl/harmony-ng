@@ -82,6 +82,27 @@ static const char *added_keyword_stock_icon(uint8_t type) {
     return type > 17 && type <= RF_ACTIVITY_ICON_COUNT ? get_stock_icon_path(lookup_stock_icon_id(added[type - 18])) : NULL;
 }
 
+/* Per-activity files distributed by the Hub take precedence in every activity view. */
+void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
+                                  const char *name, char *out, size_t len) {
+    if (!out || !len) return;
+    if (activity_id && activity_id[0] && !strchr(activity_id, '/') &&
+        !strchr(activity_id, '\\') && strcmp(activity_id, ".") && strcmp(activity_id, "..")) {
+        char path[128];
+        int n = snprintf(path, sizeof(path), "/data/assets/custom/activity_%s.png", activity_id);
+        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
+            snprintf(out, len, "%s", path);
+            return;
+        }
+        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", activity_id);
+        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
+            snprintf(out, len, "%s", path);
+            return;
+        }
+    }
+    resolve_activity_icon(icon_id, image_key, name, out, len);
+}
+
 void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *clean_name, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return;
     out_path[0] = '\0';
@@ -795,8 +816,7 @@ void load_rf_config(void) {
             if (jctx && jlbl && cJSON_IsString(jctx) && cJSON_IsString(jlbl)) {
                 strncpy(g_rf_buttons[g_rf_button_count].context_id, jctx->valuestring, 12);
                 g_rf_buttons[g_rf_button_count].context_id[12] = '\0';
-                strncpy(g_rf_buttons[g_rf_button_count].label, jlbl->valuestring, 15);
-                g_rf_buttons[g_rf_button_count].label[15] = '\0';
+                rf_label_copy(g_rf_buttons[g_rf_button_count].label, sizeof(g_rf_buttons[0].label), jlbl->valuestring);
                 g_rf_buttons[g_rf_button_count].context_type = jctype ? (uint8_t)jctype->valueint : 0;
                 g_rf_buttons[g_rf_button_count].action_type = jatype ? (uint8_t)jatype->valueint : 1;
                 cJSON *jbidx = cJSON_GetObjectItem(b, "bidx");
@@ -916,7 +936,7 @@ void build_activity_list(void) {
         if (fs_readable(cpath)) {
             copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
         } else {
-            resolve_activity_icon(g_rf_activities[i].icon_id,
+            resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
                                   g_rf_activities[i].icon,
                                   g_rf_activities[i].name,
                                   g_activities[g_activity_count].icon_path,
@@ -1024,7 +1044,7 @@ void record_activity_start(const char *id) {
     pthread_mutex_unlock(&g_render_mutex);
 }
 
-void apply_theme(const char *name) {
+static void apply_theme_visual(const char *name) {
     if (name && strcmp(name, g_theme.name) == 0) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     theme_load(name);
@@ -1036,14 +1056,50 @@ void apply_theme(const char *name) {
     g_screen_dirty = true;
 }
 
+/* Automatic changes are visual only: never rewrite NAND or overwrite the manual choice. */
+void apply_theme(const char *name) {
+    if (!name) return;
+    char copy[32];
+    snprintf(copy, sizeof(copy), "%s", name);
+    apply_theme_visual(copy);
+    snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
+}
+
+bool theme_schedule_is_night(int hour, int start, int end) {
+    if (hour < 0 || hour > 23 || start < 0 || start > 23 || end < 0 || end > 23) return false;
+    /* Same hours mean no night window, as with the existing key backlight. */
+    return start > end ? (hour >= start || hour < end) : (hour >= start && hour < end);
+}
+
+void theme_schedule_tick(time_t now) {
+    if (!g_screen_on || !g_theme_auto) return;
+    struct tm local;
+    if (!localtime_r(&now, &local)) return;
+    const char *target = theme_schedule_is_night(local.tm_hour, g_night_start_hour, g_night_end_hour)
+        ? g_theme_night : g_theme_day;
+    static char unavailable[32] = "";
+    if (!strcmp(target, g_theme.name) || !strcmp(target, unavailable)) return;
+    /* A removed package must not cause a reload/fallback on every frame. */
+    if (theme_available(target)) {
+        unavailable[0] = '\0';
+        apply_theme_visual(target);
+    } else {
+        snprintf(unavailable, sizeof(unavailable), "%s", target);
+    }
+}
+
 /* Theme of a remote whose settings name none (first start, older settings file) */
 #define DEFAULT_THEME "colourful"
 
 void load_settings_conf(void) {
     bool theme_set = false;
+    g_theme_auto = false;
+    snprintf(g_theme_day, sizeof(g_theme_day), "light");
+    snprintf(g_theme_night, sizeof(g_theme_night), "dark");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
     if (!f) {
         theme_load(DEFAULT_THEME);
+        snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
         return;
     }
     char line[128];
@@ -1077,6 +1133,13 @@ void load_settings_conf(void) {
             else if (strcmp(key, "language") == 0 || strcmp(key, "lang") == 0) {
                 g_language = remote_lang_from_code(sval);
             }
+            else if (strcmp(key, "theme_auto") == 0) g_theme_auto = (val == 1);
+            else if (strcmp(key, "theme_day") == 0 && strlen(sval) < sizeof(g_theme_day) && !strchr(sval, '/')) {
+                snprintf(g_theme_day, sizeof(g_theme_day), "%s", sval);
+            }
+            else if (strcmp(key, "theme_night") == 0 && strlen(sval) < sizeof(g_theme_night) && !strchr(sval, '/')) {
+                snprintf(g_theme_night, sizeof(g_theme_night), "%s", sval);
+            }
             else if (strcmp(key, "theme") == 0) {
                 theme_load(sval);
                 theme_set = true;
@@ -1097,6 +1160,9 @@ void load_settings_conf(void) {
             else if (strcmp(key, "numpad_enabled") == 0) {
                 g_numpad_enabled = (val != 0);
             }
+            else if (strcmp(key, "key_ack_enabled") == 0) {
+                g_key_ack_enabled = (val != 0);
+            }
             else if (strcmp(key, "debug_logging") == 0 || strcmp(key, "power_debug") == 0) {
                 g_debug_logging = (val != 0);
             }
@@ -1110,6 +1176,7 @@ void load_settings_conf(void) {
     }
     fclose(f);
     if (!theme_set) theme_load(DEFAULT_THEME);
+    snprintf(g_theme_manual, sizeof(g_theme_manual), "%s", g_theme.name);
     theme_apply_font_size(g_font_size);
     /* 0 kept the screen on, and the remote awake, until the battery was empty */
     g_timeout_seconds = rf_clamp_screen_timeout(g_timeout_seconds);
@@ -1150,10 +1217,14 @@ void save_settings_conf(void) {
         "slot=%d\n"
         "language=%s\n"
         "theme=%s\n"
+        "theme_auto=%d\n"
+        "theme_day=%s\n"
+        "theme_night=%s\n"
         "layout=%s\n"
         "order=%s\n"
         "font_size=%d\n"
         "numpad_enabled=%d\n"
+        "key_ack_enabled=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
@@ -1176,12 +1247,16 @@ void save_settings_conf(void) {
         g_confirm_activity ? 1 : 0,
         g_remote_slot,
         remote_lang_code(g_language),
-        g_theme.name,
+        g_theme_manual,
+        g_theme_auto ? 1 : 0,
+        g_theme_day,
+        g_theme_night,
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_font_size,
         g_numpad_enabled ? 1 : 0,
+        g_key_ack_enabled ? 1 : 0,
         g_timezone_str);
 
     if (n > 0 && n < (int)sizeof(buf)) {

@@ -11,6 +11,7 @@
   import RadioGroup from '../RadioGroup.svelte';
   import ScreenTitle from '../ScreenTitle.svelte';
   import SectionLabel from '../SectionLabel.svelte';
+  import SelectField from '../SelectField.svelte';
   import StatusDot from '../StatusDot.svelte';
   import Stepper from '../Stepper.svelte';
   import SwitchRow from '../SwitchRow.svelte';
@@ -23,6 +24,12 @@
   let delay = $state(30);
   let name = $state('Living room');
   let password = $state('');
+  let press = $state('tap');
+
+  const presses = [
+    { value: 'tap', label: 'Tap' },
+    { value: 'hold', label: 'Hold' },
+  ];
 
   const rooms = [
     { value: 'living', label: 'Living room', description: 'TV, soundbar and lights' },
@@ -141,6 +148,7 @@
         step={5}
         hint="Seconds, in steps of five."
       />
+      <SelectField label="Press" options={presses} bind:value={press} />
     </div>
   </section>
 

@@ -2,6 +2,9 @@
 build's platform files, and every doubt stops the publish (a v4-time64 build named v4 would
 reach every 32-bit Hub)."""
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import pathlib
@@ -50,6 +53,109 @@ class BuildPlatform(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 publish_ota.build_platform()
             self.assertIn(why, str(cm.exception.code))
+
+
+class KernelPackages(unittest.TestCase):
+    """package_ota(): a release with the Linux 6.18 system has its kernel build id and every package
+    of kpkg/index (docs/KERNEL_PACKAGES.md), or is not made: a Hub takes a release without a
+    package as one whose root file system has those drivers."""
+    BUILD = "5d939b7ffad8d448"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = pathlib.Path(self.tmp.name)
+        self.k6 = self.repo / "build/output/kernel6"
+        (self.k6 / "kpkg").mkdir(parents=True)
+        (self.k6 / "harmony-hub-flash.uImage").write_bytes(b"K")
+        (self.k6 / "harmony-hub-rootfs.sqfs").write_bytes(b"R")
+        (self.k6 / "kbuild-id").write_text(self.BUILD + "\n")
+        (self.k6 / "kpkg/index").write_text("usb-storage kernel/a.ko\nusb-storage kernel/b.ko\nusb-wifi kernel/c.ko\n")
+        for name in ("usb-storage", "usb-wifi"):
+            self.package(name, self.BUILD)
+
+    def package(self, name: str, build: str):
+        with tarfile.open(self.k6 / "kpkg" / f"{name}.tar.gz", "w:gz") as tar:
+            data = f"name={name}\nbuild={build}\n".encode()
+            info = tarfile.TarInfo("PACKAGE")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    def publish(self) -> dict:
+        out = self.repo / "out"
+        with mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(io.StringIO()), \
+             mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+            publish_ota.package_ota(out, "4.1.0")
+        files = json.loads((out / "manifest.json").read_text())["files"]
+        for name, f in files.items():
+            if name.startswith("kernel6/"):
+                self.assertEqual(hashlib.sha256((out / name).read_bytes()).hexdigest(), f["sha256"], name)
+        return files
+
+    def test_packages_and_build_id_are_published(self):
+        files = self.publish()
+        self.assertEqual(sorted(n for n in files if n.startswith("kernel6/")),
+                         ["kernel6/harmony-hub-flash.uImage", "kernel6/harmony-hub-rootfs.sqfs", "kernel6/kbuild-id",
+                          "kernel6/pkg/usb-storage.tar.gz", "kernel6/pkg/usb-wifi.tar.gz"])
+        # what update.sh kpkg_release_has_build writes and compares
+        self.assertEqual(files["kernel6/kbuild-id"]["sha256"], hashlib.sha256((self.BUILD + "\n").encode()).hexdigest())
+
+    def test_a_missing_or_foreign_package_stops_the_publish(self):
+        self.package("usb-wifi", "0123456789abcdef")
+        with self.assertRaises(SystemExit):
+            self.publish()
+        (self.k6 / "kpkg/usb-wifi.tar.gz").unlink()
+        with self.assertRaises(SystemExit) as cm:
+            self.publish()
+        self.assertIn("usb-wifi.tar.gz is missing", str(cm.exception.code))
+        self.package("usb-wifi", self.BUILD)
+        for f in ("kbuild-id", "kpkg/index"):
+            text = (self.k6 / f).read_text()
+            (self.k6 / f).unlink()
+            with self.assertRaises(SystemExit):
+                self.publish()
+            (self.k6 / f).write_text(text)
+        self.publish()
+
+
+class SharedLibc(BuildPlatform):
+    """The shared-library remote image is published only when it links the C library version of
+    the Hub binaries: the Hub sends it to the remotes that report the Hub's own."""
+
+    def libc(self, hub, remote):
+        (self.remote / "shared").mkdir(exist_ok=True)
+        for f, value in ((self.hub / "libc", hub), (self.remote / "shared" / "libc", remote)):
+            f.unlink(missing_ok=True)
+            if value is not None:
+                f.write_text(value + "\n")
+
+    def test_same_version(self):
+        self.libc("1.0.59", "1.0.59")
+        publish_ota.check_shared_libc()
+
+    def test_refused(self):
+        for hub, remote, why in (("1.0.59", "1.0.60", "links 1.0.60"), (None, "1.0.59", "Hub binaries"),
+                                 ("1.0.59", None, "remote_ui"), ("", "", "Hub binaries")):
+            self.libc(hub, remote)
+            with self.assertRaises(SystemExit) as cm:
+                publish_ota.check_shared_libc()
+            self.assertIn(why, str(cm.exception.code))
+
+
+class SharedRemotePackage(unittest.TestCase):
+    """A signed v4-time64 release without the shared-library remote image stops (with the
+    reason); a v4 one, or an unsigned build, goes on with the static image."""
+
+    def test_signed_time64_stops(self):
+        with self.assertRaises(SystemExit) as cm:
+            publish_ota.shared_package_missing(True, lambda: "v4-time64")
+        self.assertIn("a signed release needs remote_ui-shared.ota.gz", str(cm.exception.code))
+
+    def test_v4_and_unsigned_go_on(self):
+        asked = []
+        publish_ota.shared_package_missing(True, lambda: asked.append(1) or "v4")
+        publish_ota.shared_package_missing(False, lambda: asked.append(2) or "v4-time64")
+        self.assertEqual(asked, [1], "the platform is read for a signed release only")
 
 
 class Time64Branches(unittest.TestCase):

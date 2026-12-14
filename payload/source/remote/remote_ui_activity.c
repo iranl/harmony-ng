@@ -63,7 +63,7 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
     int y = UI_CONTENT_Y + (space_bottom - UI_CONTENT_Y - block_h) / 2;
 
     char icon[128] = {0}, large[160];
-    resolve_activity_icon(act->icon_id, act->icon, act->name, icon, sizeof(icon));
+    resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, icon, sizeof(icon));
     large_icon_path(icon, large, sizeof(large));
     blit_png_file(x + (FB_WIDTH - HERO_ICON) / 2, y, HERO_ICON, HERO_ICON, large);
 

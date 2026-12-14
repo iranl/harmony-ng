@@ -1,0 +1,154 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Badge from '../../../lib/components/Badge.svelte';
+  import Button from '../../../lib/components/Button.svelte';
+  import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import {
+    getMarketplace,
+    installFromMarketplace,
+    marketplaceOffer,
+  } from '../../../lib/services/plugins';
+  import type { InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+  import PluginFrame from './PluginFrame.svelte';
+  import { errorMessage } from '../../../lib/util/errors';
+
+  /**
+   * The marketplace (docs/UI_INVENTORY.md 15.04, 15.05). The Hub downloads the catalog from the
+   * internet, so it is read only once this panel is opened (docs/UI_DESIGN.md 16).
+   */
+  interface Props {
+    http: HubHttpClient;
+    installed: readonly InstalledPlugin[];
+    canInstall: boolean;
+    oninstalled: () => Promise<void>;
+  }
+
+  let { http, installed, canInstall, oninstalled }: Props = $props();
+
+  let entries = $state.raw<MarketplacePlugin[] | null>(null);
+  let loading = $state(false);
+  let loadError = $state('');
+  let installing = $state<string | null>(null);
+
+  async function load(refresh: boolean): Promise<void> {
+    loading = true;
+    try {
+      entries = await getMarketplace(http, refresh);
+      loadError = '';
+    } catch (error) {
+      loadError = errorMessage(error);
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(() => void load(false));
+
+  async function install(entry: MarketplacePlugin): Promise<void> {
+    const name = entry.name ?? entry.id;
+    installing = entry.id;
+    try {
+      const route = await installFromMarketplace(http, entry);
+      appSnackbar().show(
+        t(route === 'browser' ? 'plugins.installed_browser' : 'plugins.installed_done', { name }),
+      );
+      await oninstalled();
+    } catch (error) {
+      appSnackbar().show(t('plugins.install_failed', { error: errorMessage(error) }));
+    } finally {
+      installing = null;
+    }
+  }
+</script>
+
+<div class="bar">
+  <p class="note">{t('plugins.market_note')}</p>
+  <Button size="small" variant="tonal" {loading} onclick={() => void load(true)}>
+    {t('plugins.refresh')}
+  </Button>
+</div>
+
+{#if loadError}
+  <p class="note" role="alert">{t('plugins.market_failed', { error: loadError })}</p>
+{:else if entries === null}
+  <p class="note" role="status">{t('plugins.market_loading')}</p>
+{:else if entries.length === 0}
+  <p class="note">{t('plugins.market_empty')}</p>
+{:else}
+  <div class="cards">
+    {#each entries as entry (`${entry.repository}/${entry.id}`)}
+      {@const offer = marketplaceOffer(
+        entry,
+        installed.find((plugin) => plugin.id === entry.id),
+      )}
+      {@const name = entry.name ?? entry.id}
+      <PluginFrame
+        {name}
+        meta={[
+          entry.version ? t('plugins.version', { version: entry.version }) : '',
+          entry.author ? t('plugins.by', { author: entry.author }) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {#if entry.description}<p class="text">{entry.description}</p>{/if}
+        {#if entry.device_definition}
+          <p class="text">
+            {t('plugins.supports', {
+              type: entry.device_definition.display_name ?? entry.device_definition.device_type,
+            })}
+          </p>
+        {/if}
+        {#if entry.verified === false}<p class="meta">{t('plugins.unverified')}</p>{/if}
+        {#snippet actions()}
+          {#if offer.kind === 'installed'}
+            <Badge label={t('plugins.installed_badge')} />
+          {:else if offer.kind === 'incompatible'}
+            <Badge label={t('plugins.needs_version', { version: offer.version })} />
+            {#if offer.reason}<span class="meta">{offer.reason}</span>{/if}
+          {:else if entry.download_url}
+            <Button
+              size="small"
+              loading={installing === entry.id}
+              disabled={!canInstall || (installing !== null && installing !== entry.id)}
+              onclick={() => void install(entry)}
+            >
+              {offer.kind === 'update'
+                ? t('plugins.update_to', { version: offer.version })
+                : t('plugins.install')}
+            </Button>
+          {/if}
+          {#if entry.homepage}
+            <a class="link" href={entry.homepage} target="_blank" rel="noopener noreferrer">
+              {t('plugins.docs')}
+            </a>
+          {/if}
+        {/snippet}
+      </PluginFrame>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .cards {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  }
+
+  .note {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
+  }
+</style>

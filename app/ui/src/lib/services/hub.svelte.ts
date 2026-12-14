@@ -9,7 +9,13 @@ import { HubError, HubHttpClient } from './http';
 import { HubWsClient } from './ws';
 import { webSocketUrlFromBase } from './wsUrl';
 import type { HubWebSocket, HubWsState, ReconnectOptions, VisibilitySource } from './wsTypes';
-import { changedConfigFiles, type ResyncInfo } from './wsProtocol';
+import {
+  applyDeviceStates,
+  changedConfigFiles,
+  deviceStatesFromSnapshot,
+  type DeviceStates,
+  type ResyncInfo,
+} from './wsProtocol';
 import {
   CONFIG_FILE_NAMES,
   type ActivityCurrentState,
@@ -19,12 +25,14 @@ import {
   type ButtonEvent,
   type ConfigChangedEvent,
   type ConfigFileName,
+  type HubAck,
   type HubEvent,
   type HubSnapshot,
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
   type RfStatusEvent,
+  type SendCommandRequest,
   type SleepTimerEvent,
   type UpdateStateEvent,
 } from './types';
@@ -68,6 +76,12 @@ export class HubStore {
   activityState = $state<ActivityStateEvent | null>(null);
   activityProgress = $state<ActivityProgressEvent | null>(null);
   configChanged = $state<ConfigChangedEvent | null>(null);
+  /**
+   * How many `config_changed` events named each file. A reader that kept the count of its last
+   * read knows the file changed since, even when events about other files came after. It only
+   * grows, across Hub switches too, so a count from before a switch never matches by chance.
+   */
+  configRevisions = $state.raw<Readonly<Partial<Record<ConfigFileName, number>>>>({});
   lastButton = $state<ButtonEvent | null>(null);
   updateState = $state<UpdateStateEvent | null>(null);
   sleepTimer = $state<SleepTimerEvent | null>(null);
@@ -76,6 +90,8 @@ export class HubStore {
   mqttStatus = $state<MqttStatusEvent | null>(null);
   irReceived = $state<IrReceivedEvent | null>(null);
   irCapture = $state<IrCaptureEvent | null>(null);
+  /** Device states (docs/API.md 13) by device id; empty for a Hub that publishes none. */
+  deviceStates = $state.raw<DeviceStates>({});
   lastSeq = $state<number | null>(null);
   /** Number of snapshots that did not follow the last processed sequence (docs/API.md 10.14). */
   resyncCount = $state(0);
@@ -153,6 +169,7 @@ export class HubStore {
     ws.on('mqtt_status', (event) => this.applyEvent(event));
     ws.on('ir_received', (event) => this.applyEvent(event));
     ws.on('ir_capture', (event) => this.applyEvent(event));
+    ws.on('device_state', (event) => this.applyEvent(event));
     return ws;
   }
 
@@ -229,11 +246,21 @@ export class HubStore {
     this.mqttStatus = null;
     this.irReceived = null;
     this.irCapture = null;
+    this.deviceStates = {};
     this.lastSeq = null;
     this.resyncCount = 0;
     this.staleFiles = [...CONFIG_FILE_NAMES];
     this.resyncPending = false;
     this.rejectedFor = null;
+  }
+
+  /**
+   * Sends device commands over the socket (docs/API.md 10.3): the one route that takes a list,
+   * repeats, a delay and a hold, as the MQTT `send_command` topic does. Resolves with the Hub's
+   * ack, `ok` false when it refused; rejects when the socket is not open or the ack is late.
+   */
+  sendCommand(request: SendCommandRequest): Promise<HubAck> {
+    return this.ws.request<HubAck>('send_command', { ...request });
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -366,6 +393,7 @@ export class HubStore {
     this.btStatus = snapshot.bt_status;
     this.rfStatus = snapshot.rf_status;
     this.mqttStatus = snapshot.mqtt_status;
+    this.deviceStates = deviceStatesFromSnapshot(snapshot);
     if (snapshot.activity_state?.state !== 1 && snapshot.activity_state?.state !== 3) {
       this.activityProgress = null;
     }
@@ -423,6 +451,12 @@ export class HubStore {
         break;
       case 'config_changed':
         this.configChanged = event;
+        this.configRevisions = {
+          ...this.configRevisions,
+          ...Object.fromEntries(
+            event.files.map((file) => [file, (this.configRevisions[file] ?? 0) + 1]),
+          ),
+        };
         break;
       case 'button':
         this.lastButton = event;
@@ -447,6 +481,9 @@ export class HubStore {
         break;
       case 'ir_capture':
         this.irCapture = event;
+        break;
+      case 'device_state':
+        this.deviceStates = applyDeviceStates(this.deviceStates, event);
         break;
     }
   }

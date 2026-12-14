@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} hat den eingegebenen Code nicht angenommen. Der Kopplungsmodus ist noch aktiv: Die Kopplung am Gerät neu starten und den angezeigten Code eingeben.",
     "bt_pair_select_device": "Gerät, mit dem der Host verknüpft wird",
     "btkey_cat_ps3": "PlayStation 3 (BD-Fernbedienung)",
+    "rkey_media": "Medien",
+    "music_activity_title": "Musik-Aktivität",
+    "rkey_prev_track": "Vorheriger Titel",
+    "rkey_play_pause": "Wiedergabe / Pause",
+    "rkey_next_track": "Nächster Titel",
+    "rkey_page_up": "Bild hoch",
+    "rkey_page_down": "Bild runter",
+    "smart_keyboard_keys": "Harmony Smart Keyboard-Tasten",
 };

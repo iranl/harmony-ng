@@ -4,7 +4,7 @@
   interface Props {
     icon?: Snippet;
     message: string;
-    action: Snippet;
+    action?: Snippet;
   }
 
   let { icon, message, action }: Props = $props();
@@ -17,7 +17,9 @@
 
   <p class="message">{message}</p>
 
-  <div class="action">{@render action()}</div>
+  {#if action}
+    <div class="action">{@render action()}</div>
+  {/if}
 </div>
 
 <style>

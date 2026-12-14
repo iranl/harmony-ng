@@ -14,7 +14,10 @@ own mock root (port 9100, clients bound to 127.0.0.2).
  6  a changed web UI file is served in its new version without a restart
  7  a changed index.html drops the cached files of the web UI before it (a deploy of a new UI
     without a restart: the old hashed bundles are never asked for again and would keep their
-    cache slots)
+    cache slots); app/index.html, the new app's page, too
+ 8  the new app is served at /app/: /app and an address with a folder below /app/ are sent there
+    (its files are relative), an address under /app/ with no file name opens its page, / keeps the
+    legacy web UI, and a Hub without the app does not answer /app/ with the legacy page
 """
 
 import json
@@ -188,23 +191,22 @@ def test_static_cache():
         check(b"version 2" in b2, "changed file served after the check interval", repr(b2[:40]))
 
 
-def test_index_change_drops_the_cache():
-    print("[-] 7  a changed index.html drops every cached web UI file")
+def test_index_change_drops_the_cache(page):
+    print("[-] 7  a changed %s drops every cached web UI file" % page)
     name = "hng_cache_bundle_%d.js" % os.getpid()
     with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
         www = os.path.join(hub.data_dir, "www")
-        os.makedirs(www, exist_ok=True)
-        for gz in ("index.html.gz",):
-            if os.path.exists(os.path.join(www, gz)):
-                os.unlink(os.path.join(www, gz))
-        index = os.path.join(www, "index.html")
+        index = os.path.join(www, page)
+        os.makedirs(os.path.dirname(index), exist_ok=True)
+        if os.path.exists(index + ".gz"):
+            os.unlink(index + ".gz")
         bundle = os.path.join(www, name)
         with open(index, "w") as f:
             f.write("<html>index v1</html>")
         with open(bundle, "w") as f:
             f.write("console.log('AAAA');")
         st = os.stat(bundle)
-        _, _, i1 = request("GET", "/index.html")
+        _, _, i1 = request("GET", "/" + page)
         _, _, b1 = request("GET", "/" + name)
         # the bundle changes without changing its size or time: only a drop of its cache entry
         # serves the new content
@@ -217,12 +219,45 @@ def test_index_change_drops_the_cache():
         with open(index, "w") as f:
             f.write("<html>index v2!</html>")
         time.sleep(2.2)
-        _, _, i2 = request("GET", "/index.html")
+        _, _, i2 = request("GET", "/" + page)
         _, _, b3 = request("GET", "/" + name)
         check(b"index v1" in i1 and b"AAAA" in b1, "first requests served the files", repr((i1[:30], b1[:30])))
         check(b"AAAA" in b2, "precondition: an unchanged size and time keep the cached copy", repr(b2[:30]))
-        check(b"index v2" in i2, "changed index.html served", repr(i2[:30]))
-        check(b"BBBB" in b3, "the cached bundle was dropped with the changed index.html", repr(b3[:30]))
+        check(b"index v2" in i2, "changed %s served" % page, repr(i2[:30]))
+        check(b"BBBB" in b3, "the cached bundle was dropped with the changed %s" % page, repr(b3[:30]))
+
+
+def test_app_route():
+    print("[-] 8  the new app is served at /app/, the legacy web UI at /")
+    with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
+        www = os.path.join(hub.data_dir, "www")
+        os.makedirs(os.path.join(www, "app", "assets"), exist_ok=True)
+        for gz in ("index.html.gz", "app/index.html.gz"):
+            if os.path.exists(os.path.join(www, gz)):
+                os.unlink(os.path.join(www, gz))
+        with open(os.path.join(www, "index.html"), "w") as f:
+            f.write("<html>legacy</html>")
+        with open(os.path.join(www, "app", "assets", "index-app.js"), "w") as f:
+            f.write("console.log('app bundle');")
+        for path in ("/app", "/app/a/b/", "/app//"):
+            status, hdrs, _ = request("GET", path)
+            check(status.startswith("HTTP/1.1 301") and hdrs.get("location") == "/app/",
+                  "%s is sent to /app/" % path, repr((status, hdrs.get("location"))))
+        status, _, body = request("GET", "/app/")
+        check(b"legacy" not in body, "a Hub without the app does not answer /app/ with the legacy page",
+              repr((status, body[:40])))
+        with open(os.path.join(www, "app", "index.html"), "w") as f:
+            f.write("<html>new app</html>")
+        for path in ("/app/", "/app/settings"):
+            status, _, body = request("GET", path)
+            check(status.startswith("HTTP/1.1 200") and b"new app" in body, "%s opens the app's page" % path,
+                  repr((status, body[:40])))
+        _, hdrs, body = request("GET", "/app/assets/index-app.js")
+        check(b"app bundle" in body and "immutable" in hdrs.get("cache-control", ""),
+              "the app's bundle is served, kept by the browser", repr((hdrs.get("cache-control"), body[:40])))
+        for path in ("/", "/settings"):
+            _, _, body = request("GET", path)
+            check(b"legacy" in body, "%s keeps the legacy page" % path, repr(body[:40]))
 
 
 def main():
@@ -231,7 +266,9 @@ def main():
     test_leading_slash()
     test_reason_and_403()
     test_static_cache()
-    test_index_change_drops_the_cache()
+    test_index_change_drops_the_cache("index.html")
+    test_index_change_drops_the_cache("app/index.html")
+    test_app_route()
     if failed:
         print("[-] %d check(s) failed" % failed)
         sys.exit(1)

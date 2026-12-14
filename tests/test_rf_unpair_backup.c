@@ -76,6 +76,36 @@ int main(void) {
     }
     CHECK(access("/data/harmony/rf_sync_pending.flag", F_OK) != 0, "the push pending for the unpaired slot 2 stayed");
 
+    /* Slot 1 goes while another slot still holds a remote: its address goes too, the paired state
+     * stays; a push pending for another slot stays */
+    g_paired_remotes[0].active = true;
+    g_paired_remotes[3].active = true;
+    g_has_paired_device = true;
+    memset(g_paired_addr, 0xAB, sizeof(g_paired_addr));
+    pf = fopen("/data/harmony/rf_sync_pending.flag", "w");
+    if (pf) { fputs("1\n", pf); fclose(pf); }
+    pf = fopen("/data/harmony/rf_sync_pending_details.json", "w");
+    if (pf) { fputs("{\"slot\":4,\"diff\":\"x\"}\n", pf); fclose(pf); }
+    rf_slot_release(1);
+    CHECK(g_paired_addr[0] == 0 && g_has_paired_device, "slot 1 released: address gone, slot 4 still paired");
+    CHECK(access("/data/harmony/rf_sync_pending.flag", F_OK) == 0, "the push pending for slot 4 went with slot 1");
+    rf_slot_release(4);
+    CHECK(!g_has_paired_device && access("/data/harmony/rf_sync_pending.flag", F_OK) != 0,
+          "the last remote released: nothing paired, nothing pending");
+
+    /* An empty slot (active == false) gets no unpair notice, only the hardware unpair command */
+    g_paired_remotes[4].active = false;
+    g_paired_remotes[4].model = REMOTE_MODEL_UNKNOWN;
+    unpair_device(5);
+    {
+        uint8_t o5[64];
+        ssize_t n = recv(sv[1], o5, sizeof(o5), MSG_DONTWAIT);
+        CHECK(n == 7 && o5[0] == 0x10 && o5[2] == 0x80 && o5[3] == 0xB2 && o5[5] == 0x05,
+              "Empty slot unpair: first write was not hardware unpair (%zd bytes)", n);
+        n = recv(sv[1], o5, sizeof(o5), MSG_DONTWAIT);
+        CHECK(n < 0, "Empty slot unpair wrote %zd extra bytes", n);
+    }
+
     /* hub_rf reads a screenless slot's key map again when hub_daemon saved a new one */
     g_paired_remotes[2].model = REMOTE_MODEL_COMPANION;
     FILE *mf = fopen("/data/harmony/remote_slot3_map.json", "w");

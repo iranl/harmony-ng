@@ -43,6 +43,7 @@ if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
 from tools.harmony_hid import HarmonyHid, HUB_PID, usb_open_failure_message
+from tools import root_hub_usb
 from tools.root_hub_usb import (
     build_payload,
     check_tcp_port,
@@ -50,6 +51,11 @@ from tools.root_hub_usb import (
     HUB_BUSYBOX_LOOKUP,
     stage_stock_busybox,
     find_hub_lan_ip,
+    lan_address_source,
+    hub_lan_address,
+    read_usb_wifi,
+    usb_wifi_address,
+    verify_hub_address,
     private_key_path,
     resolve_ssh_key,
     wait_for_ssh,
@@ -168,7 +174,7 @@ def gain_root_over_usb(
     try:
         # Check Wi-Fi Status
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
-        wifi_status = hid.get_wifi_status()
+        wifi_status = read_usb_wifi(hid)
         if not wifi_status:
             raise RuntimeError(
                 "Hub did not answer the Wi-Fi status request over USB HID. "
@@ -181,10 +187,12 @@ def gain_root_over_usb(
                 "(or tools/rollback_kernel6.py for Linux 6.18)."
             )
         conn_status = wifi_status.get("connect_status", "").lower()
-        hub_ip = wifi_status.get("ip_address", "").strip()
+        hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
         ssid = wifi_status.get("ssid", "").strip()
+        if hub_ip and not ip_from_hub:
+            print(f"[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
 
-        is_connected = conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0"
+        is_connected = conn_status == "connected" and bool(hub_ip)
 
         if not is_connected or args.wifi_ssid:
             if not is_connected:
@@ -204,42 +212,50 @@ def gain_root_over_usb(
                 raise RuntimeError("Failed to send Wi-Fi credentials over USB HID.")
 
             print("[+] Wi-Fi credentials accepted by Hub.")
-            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to 40s)...")
-            t_deadline = time.time() + 40
+            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to {root_hub_usb.WIFI_CONNECT_WAIT_S}s)...")
+            t_deadline = time.time() + root_hub_usb.WIFI_CONNECT_WAIT_S
             is_connected = False
             while time.time() < t_deadline:
                 time.sleep(2)
                 wifi_status = hid.get_wifi_status()
                 conn_status = wifi_status.get("connect_status", "").lower()
-                hub_ip = wifi_status.get("ip_address", "").strip()
+                hub_ip, ip_from_hub = usb_wifi_address(wifi_status), True
                 ssid = wifi_status.get("ssid", "").strip()
-                if conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0":
+                if conn_status == "connected" and hub_ip:
                     is_connected = True
                     print(f"\n[+] Wi-Fi connected! SSID='{ssid}', IP={hub_ip}")
                     break
                 print(".", end="", flush=True)
 
             if not is_connected:
-                raise RuntimeError(f"Hub failed to connect to Wi-Fi within 40s (status: '{conn_status}').")
-        else:
+                hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
+                if hub_ip:
+                    is_connected = True
+                    print(f"\n[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
+
+            if not is_connected:
+                raise RuntimeError(f"Hub failed to connect to Wi-Fi within {root_hub_usb.WIFI_CONNECT_WAIT_S}s (status: '{conn_status}').")
+        elif ip_from_hub:
             print(f"[+] Wi-Fi already connected: SSID='{ssid}', IP={hub_ip}")
+        else:
+            print(f"[+] Wi-Fi already connected: SSID='{ssid}', no address over USB")
 
         # Verify LAN Reachability
-        print(f"[*] Verifying LAN reachability on {hub_ip}...")
+        print(f"[*] Verifying LAN reachability on {lan_address_source(hub_ip, ip_from_hub)}...")
         lan_ip = None
-        if check_tcp_port(hub_ip, 8088, timeout_s=2.0) or check_tcp_port(hub_ip, 22, timeout_s=2.0):
+        if verify_hub_address(hub_ip, ip_from_hub):
             lan_ip = hub_ip
         else:
-            print(f"[*] Direct probe to {hub_ip} did not respond. Scanning local network...")
-            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=8088)
-            if not discovered:
-                discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=22)
+            print(f"[*] No Hub answers at {lan_address_source(hub_ip, ip_from_hub)}. Scanning local network...")
+            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip)
             if discovered:
                 lan_ip = discovered
             else:
                 raise RuntimeError(
-                    f"Hub reports IP {hub_ip}, but is not reachable on local LAN from this PC.\n"
-                    "Ensure PC and Hub are on the same subnet and AP isolation is OFF."
+                    (f"Hub reports IP {hub_ip}, but is not reachable on local LAN from this PC.\n"
+                     if ip_from_hub else
+                     f"Hub gives no address over USB, and no Hub on the local network could be taken for it (--hub-ip {hub_ip}).\n")
+                    + "Ensure PC and Hub are on the same subnet and AP isolation is OFF."
                 )
 
         print(f"[+] Verified Hub reachability on LAN at {lan_ip}")

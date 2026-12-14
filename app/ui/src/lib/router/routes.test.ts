@@ -24,13 +24,55 @@ describe('route table', () => {
     }
   });
 
+  it('keeps to admins the pages whose calls the Hub refuses to the user role', () => {
+    const adminOnly = routes.filter((route) => route.adminOnly).map((route) => route.name);
+
+    expect(adminOnly.sort()).toEqual([
+      'activity-copy',
+      'activity-editor',
+      'activity-new',
+      'bt-remote',
+      'remote-buttons',
+      'remote-settings',
+      'settings-backup',
+      'settings-bluetooth',
+      'settings-hub',
+      'settings-integrations',
+      'settings-network',
+      'settings-plugins',
+      'settings-remotes',
+      'settings-section',
+      'settings-system',
+    ]);
+  });
+
+  it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
+    for (const route of routes.filter((candidate) => candidate.adminOnly)) {
+      expect(route.subPage, route.name).toBe(true);
+    }
+  });
+
   it('resolves deep routes and their parameters', () => {
     const cases = [
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
+      ['/activities/new', 'activity-new', {}],
+      ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
-      ['/settings/network', 'settings-section', { section: 'network' }],
+      ['/settings/later', 'settings-section', { section: 'later' }],
+      ['/settings/network', 'settings-network', {}],
+      ['/settings/integrations', 'settings-integrations', {}],
+      ['/settings/hub', 'settings-hub', {}],
+      ['/settings/system', 'settings-system', {}],
+      ['/settings/users', 'settings-users', {}],
+      ['/settings/app', 'settings-app', {}],
+      ['/settings/remotes', 'settings-remotes', {}],
+      ['/settings/plugins', 'settings-plugins', {}],
+      ['/settings/backup', 'settings-backup', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/bluetooth', 'settings-bluetooth', {}],
+      ['/settings/remotes/b25', 'bt-remote', {}],
+      ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
     ] as const;
 
     for (const [path, name, params] of cases) {
@@ -84,7 +126,7 @@ describe('legacy android-app views', () => {
     ['network', '/settings/network'],
     ['overview', '/settings/system'],
     ['plugins', '/settings/plugins'],
-    ['remotes', '/settings/remotes'],
+    ['remotes', '/settings/remotes/b25'],
     ['rf-remote', '/settings/remotes'],
     ['system', '/settings/system'],
   ] as const;
@@ -127,7 +169,7 @@ describe('legacy redirects', () => {
     ['/setup/harmony-search', '/devices'],
     ['/setup/ir-lab', '/devices'],
     ['/setup/rf-remote', '/settings/remotes'],
-    ['/setup/b25-remote', '/settings/remotes'],
+    ['/setup/b25-remote', '/settings/remotes/b25'],
     ['/setup/bt-hosts', '/settings/bluetooth'],
     ['/setup/network', '/settings/network'],
     ['/setup/backup', '/settings/backup'],
@@ -173,6 +215,15 @@ describe('lazy loading', () => {
 
     const module = await route.load();
     expect(module.default).toBeTruthy();
+  });
+
+  it('opens a device on either of its tabs with one screen, Back going to the list', async () => {
+    const [device, commands] = await Promise.all(
+      ['device', 'device-commands'].map(async (name) => (await routeNamed(name).load()).default),
+    );
+
+    expect(commands).toBe(device);
+    expect(routeNamed('device-commands').parent).toBe('/devices');
   });
 
   it('gives each tab its own component', async () => {

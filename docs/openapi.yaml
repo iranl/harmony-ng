@@ -1438,8 +1438,23 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
-                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
+                commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                macroSteps:
+                  type: array
+                  maxItems: 32
+                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros)"
+                  items:
+                    type: object
+                    properties:
+                      type: {type: string, enum: [command, delay]}
+                      command: {type: string}
+                      commandId: {type: string}
+                      transport: {type: string}
+                      plugin: {type: string}
+                      delay: {type: integer, minimum: 0, maximum: 120000}
+                      hold: {type: integer, minimum: 0, maximum: 10000}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1523,7 +1538,8 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
-                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Optional hold behavior override"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -2192,12 +2208,17 @@ paths:
                     commands, and for an HTTP or TCP device dropped when it waited too long in the send
                     queue instead of sent late (API.md 3.9). Leave it out for automations.
                 wait:
-                  type: boolean
+                  oneOf:
+                    - type: boolean
+                    - type: integer
+                      minimum: 1
                   default: false
                   description: >-
-                    Bluetooth commands only: wait up to 2 s for hub_btstack's reply (API.md 5.1, 6.9) and give it
-                    in a bt object (200 acked, 503 nacked, 202 pending or unknown, 200 untracked). Ignored for
-                    other commands and with live true. A Hub that has it announces the capability bt_ack.
+                    true, or a positive millisecond count capped at 2000: wait that long for the reply of the
+                    command. A plugin command gives its plugin's reply in a reply object (API.md 5.1, capability
+                    plugin_reply); a Bluetooth command gives hub_btstack's reply in a bt object (API.md 5.1, 6.9:
+                    200 acked, 503 nacked, 202 pending or unknown, 200 untracked; capability bt_ack). Ignored for
+                    other commands and with live true.
                 pronto: {type: string, description: "Pronto hex, or a Harmony code (also accepted as code or raw), sent as one press as a tap of a saved command (API.md 5.1, Frames of a press); a learned code once"}
                 port: {type: integer, default: 7}
                 repeats: {type: integer, minimum: 0, maximum: 20, default: 3, description: "N of the press of a pronto code: frames after the first (higher is 20; 0 the start part alone); left out, 3 as for a device without pressMinRepeats"}
@@ -3032,6 +3053,7 @@ paths:
                   sent_chunks: 0
                   total_chunks: 0
                   error: ""
+                  image: ""
                 slots:
                   - slot: 1
                     name: "Harmony Companion (Slot 1)"
@@ -3693,6 +3715,9 @@ paths:
                 powerDebug: false
                 language: en
                 language_id: 0
+                keyAckEnabled: false
+                longPressMs: 500
+                doublePressMs: 280
     post:
       tags:
         - RF & Remote
@@ -3734,7 +3759,7 @@ paths:
                 physicalNavEnabled: {type: boolean, default: false, description: "Navigation with the keys; sets layout to list"}
                 noScreen: {type: boolean, default: false}
                 debugLogging: {type: boolean, default: false, description: "Also accepted as powerDebug"}
-                language: {type: string, default: en, description: "en, de, fr, nl, es or it (or 0..5)"}
+                language: {type: string, default: en, description: "en, de, fr, nl, es, it or he (or 0..6)"}
                 theme: {type: string, description: "classic, dark, light or colourful; left out keeps the remote's own choice"}
                 layout: {type: string, description: "theme, list, grid or carousel; left out keeps the remote's own choice"}
                 fontSize: {type: string, enum: [normal, large, xlarge], default: normal, description: "Also font_size, or 0..2; used by remotes that report RF_CAP_ACT_UI_OPTS"}
@@ -3902,6 +3927,7 @@ paths:
                 sent_chunks: 0
                 total_chunks: 0
                 error: ""
+                image: ""
 
   /api/rf/ota-start:
     post:
@@ -4424,6 +4450,63 @@ paths:
         '500':
           description: The settings could not be saved
 
+  /api/kernel-packages:
+    get:
+      tags:
+        - System & Status
+      summary: Kernel module packages (drivers downloaded on demand)
+      description: |
+        Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
+        downloaded from the update source and checked against the signed release manifest:
+        usb-storage (USB sticks, with mke2fs) and usb-wifi (USB Wi-Fi 5 adapters, with firmware).
+        build is the system's kernel build (empty, and no packages, when the root file system
+        has every driver). needed: the Hub uses the package and it is missing, reason usb-data
+        (the data are on a USB stick) or adapter (a USB Wi-Fi adapter at boot, driver its driver);
+        used: the Hub cannot do without it (the data on a stick, the adapter switch on), so it
+        cannot be removed; restart_needed: installed after the boot found the adapter.
+        update_required: the last install found only a newer system on the update source, whose
+        update installs the package.
+        The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
+        setup); an update brings every used package, and the others when there is room.
+      responses:
+        '200':
+          description: Packages and the last install or remove
+          content:
+            application/json:
+              example: {ok: true, build: 5d939b7ffad8d448, packages: [{name: usb-storage, installed: true, needed: false, used: false}, {name: usb-wifi, installed: true, needed: false, used: true, restart_needed: true}], busy: false, message: ""}
+    post:
+      tags:
+        - System & Status
+      summary: Install or remove a kernel module package
+      description: |
+        install downloads the package of the running system (update.sh kpkg-install), checks it
+        against the signed manifest and unpacks it to /cache/kernel6/pkg (refused without room in
+        RAM or on flash; a newer release on the source: update_required). remove is refused for
+        usb-storage while the data are on a stick, usb-wifi while the adapter switch is on, and a
+        package whose driver is loaded.
+        Runs in the background; GET shows busy until it ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, name]
+              properties:
+                action: {type: string, enum: [install, remove]}
+                name: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "a package from GET packages"}
+            example: {action: install, name: usb-wifi}
+      responses:
+        '202':
+          description: Action started
+          content:
+            application/json:
+              example: {ok: true, status: running, action: install, name: usb-wifi}
+        '400':
+          description: Unknown action, or a name that is not a package of this system
+        '409':
+          description: An install or remove is running
+
   /api/usb-storage:
     get:
       tags:
@@ -4434,7 +4517,9 @@ paths:
         cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
         (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
         at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
-        only, see scan).
+        only, see scan). package: the USB storage drivers installed (kernel module package),
+        missing (scan and setup install it first) or builtin; update_required: a software update
+        installs it.
       responses:
         '200':
           description: USB storage state
@@ -4508,6 +4593,12 @@ paths:
           description: Ethernet configuration saved
           content:
             application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  message: {type: string}
+                  package_install: {type: boolean, description: "true when turning usb_wifi_adapter on started the install of the usb-wifi driver package (GET /api/kernel-packages shows it); left out otherwise"}
               example:
                 ok: true
                 message: Ethernet configuration saved

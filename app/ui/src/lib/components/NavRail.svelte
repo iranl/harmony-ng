@@ -1,15 +1,8 @@
-<script module lang="ts">
-  import type { Snippet } from 'svelte';
-
-  export interface NavigationItem {
-    readonly id: string;
-    readonly label: string;
-    readonly href: string;
-    readonly icon: Snippet;
-  }
-</script>
-
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { NavigationItem } from './BottomBar.svelte';
+  import Icon from './Icon.svelte';
+
   let {
     items,
     selectedId,
@@ -34,7 +27,9 @@
         href={item.href}
         aria-current={item.id === selectedId ? 'page' : undefined}
       >
-        <span class="nav-rail__icon" aria-hidden="true">{@render item.icon()}</span>
+        <span class="nav-rail__icon" aria-hidden="true">
+          <Icon paths={item.id === selectedId ? item.icon.fill : item.icon.regular} />
+        </span>
         <span class="nav-rail__label">{item.label}</span>
       </a>
     {/each}

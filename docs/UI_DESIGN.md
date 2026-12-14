@@ -302,7 +302,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Snackbar | inverse surface at the bottom; 4 s for information, 8 s with an action for errors |
 | Banner | full-width strip under the top bar for a standing condition: dry run on, Hub unreachable, update ready |
 | Progress | thin indeterminate bar under the top bar for saves; a stepped meter for runs with known length (update, Send all, RF update) |
-| Empty state | icon, one sentence, one button |
+| Empty state | icon, one sentence, one button (none on a sub-page when Back in the top bar is the way out) |
 | Remote keys | key, icon key, captioned key, D-pad ring and OK, rocker, colour key, number key |
 | Step list | rows with device, command and a state glyph, used by start, stop, repair and the dry run |
 | Command picker | sheet with device chips on top, a search field, the command list with a check on the current one; closes on pick |
@@ -412,9 +412,10 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 14. Icons
 
-One outline icon set with a matching filled variant for the selected tab, under a licence that
-allows bundling (the set is chosen with upstream; Material Symbols is the default candidate),
-inlined as SVG paths. 24 px in rows and bars, 20 px in buttons. No emoji as icons: they differ
+Phosphor (MIT), at the version the remote themes pin (`@phosphor-icons/core` 2.1.1, discussion
+#433): regular in rows, bars and buttons, fill for the selected tab, inlined as SVG paths
+(`app/ui/src/lib/icons`). An icon Phosphor lacks, such as the remote control, is drawn for the
+app on the same grid (256 units, 16-unit stroke). 24 px in rows and bars, 20 px in buttons. No emoji as icons: they differ
 per platform and cannot be themed. Activity and device icons come from the existing icon
 picker, drawn in the same tile.
 
@@ -440,8 +441,10 @@ need USB or SSH and exist only in the desktop app.
 
 ## 16. Budget
 
-- Everything the web app needs is in the Hub's image: one page, one script, one stylesheet,
-  icons inline. Target: under 250 KB compressed for the whole app, measured at each release.
+- Everything the web app needs is in the Hub's image: one page, its scripts and stylesheets,
+  icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
+  load (the page, what it loads and one translation), under 500 KiB for the whole app with
+  every translation.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
@@ -483,7 +486,6 @@ The legacy web UI stays the default until the new app has every function it has,
 
 ## 19. Open questions
 
-- Icon set and its licence, to settle with upstream before step 1.
 - Whether the light theme is wanted in the first release or after step 6.
 - Signing: Windows (SignPath Foundation offers free signing to open-source projects), macOS and
   iOS (Apple developer account). Until then macOS builds are unsigned and documented.

@@ -166,5 +166,59 @@ class TestUsbState(unittest.TestCase):
             self.assertIn("USB Serial", state.error_details)
 
 
+class TestMacosNetworkDetection(unittest.TestCase):
+    @patch("tools.usb_state.probe_tcp", return_value=False)
+    def test_macos_detects_harmony_remote_and_formats_remediation(self, _mock_probe):
+        from subprocess import CompletedProcess
+        from tools import usb_state
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[:2] == ["networksetup", "-listallnetworkservices"]:
+                return CompletedProcess(cmd, 0, "Wi-Fi\nHarmony Remote\n", "")
+            if cmd[:2] == ["networksetup", "-getinfo"]:
+                return CompletedProcess(cmd, 0, "DHCP Configuration\nIP address: 169.254.1.10\n", "")
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        with patch("sys.platform", "darwin"), patch.object(usb_state.subprocess, "run", side_effect=fake_run):
+            state = detect_remote_usb_state(check_firmware=False)
+            self.assertEqual(state.mode, UsbMode.USB_ETHERNET)
+            self.assertEqual(state.adapter_name, "Harmony Remote")
+            self.assertFalse(state.ip_valid)
+            self.assertIn('"Harmony Remote"', state.remediation_cmd)
+
+    def test_macos_detects_stock_rndis_gadget_with_valid_ip(self):
+        from subprocess import CompletedProcess
+        from tools import usb_state
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[:2] == ["networksetup", "-listallnetworkservices"]:
+                return CompletedProcess(cmd, 0, "Wi-Fi\nRNDIS/Ethernet Gadget\n", "")
+            if cmd[:2] == ["networksetup", "-getinfo"]:
+                return CompletedProcess(cmd, 0, "Manual Configuration\nIP address: 192.168.2.2\n", "")
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        with patch.object(usb_state.subprocess, "run", side_effect=fake_run):
+            name, ip, ok = usb_state._query_macos_network()
+            self.assertEqual((name, ip, ok), ("RNDIS/Ethernet Gadget", "192.168.2.2", True))
+
+    def test_macos_prefers_active_service_over_remembered_stale_service(self):
+        from subprocess import CompletedProcess
+        from tools import usb_state
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[:2] == ["networksetup", "-listallnetworkservices"]:
+                return CompletedProcess(cmd, 0, "Wi-Fi\nRNDIS/Ethernet Gadget\nHarmony Remote\n", "")
+            if cmd[:2] == ["networksetup", "-getinfo"]:
+                if cmd[2] == "RNDIS/Ethernet Gadget":
+                    return CompletedProcess(cmd, 0, "DHCP Configuration\n", "")
+                if cmd[2] == "Harmony Remote":
+                    return CompletedProcess(cmd, 0, "DHCP Configuration\nIP address: 192.168.2.2\n", "")
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        with patch.object(usb_state.subprocess, "run", side_effect=fake_run):
+            name, ip, ok = usb_state._query_macos_network()
+            self.assertEqual((name, ip, ok), ("Harmony Remote", "192.168.2.2", True))
+
+
 if __name__ == "__main__":
     unittest.main()

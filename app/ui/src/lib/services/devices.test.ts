@@ -1,0 +1,175 @@
+import { describe, expect, it, vi } from 'vitest';
+import { inventoryFixture } from '../../test/fixtures/inventory';
+import type { HubHttpClient } from './http';
+import {
+  commandOf,
+  deviceTransports,
+  firstOfEachId,
+  getInventory,
+  powerCommands,
+  sendDeviceCommand,
+} from './devices';
+import type { Device } from './types';
+
+const device = (fields: Partial<Device>): Device => ({
+  id: '1',
+  name: 'Device',
+  type: 'Television',
+  commands: [],
+  ...fields,
+});
+
+describe('getInventory', () => {
+  it('reads the devices from the Hub', async () => {
+    const http = { get: vi.fn(async () => inventoryFixture) };
+    const client = http as unknown as HubHttpClient;
+
+    await expect(getInventory(client)).resolves.toEqual(inventoryFixture);
+    expect(http.get).toHaveBeenCalledWith('/api/inventory');
+  });
+});
+
+describe('sendDeviceCommand', () => {
+  it('sends the command to that device as a person press', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '2001', { name: 'PowerOn', keyCode: '0000', port: 7 });
+
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '2001',
+      command: 'PowerOn',
+      live: true,
+    });
+  });
+
+  it('names the id, transport and plugin of a combined device command', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '12', {
+      id: 'c_0000000a',
+      name: 'Play',
+      transport: 'plugin',
+      plugin: 'kodi',
+    });
+
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      commandId: 'c_0000000a',
+      transport: 'plugin',
+      plugin: 'kodi',
+      live: true,
+    });
+  });
+
+  it('keeps to the name for the command of a single-transport device', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '1', { id: '7', name: 'Mute', keyCode: '0000' });
+
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '1',
+      command: 'Mute',
+      live: true,
+    });
+  });
+});
+
+describe('firstOfEachId', () => {
+  it('keeps the first device of an id, the one the Hub sends to', () => {
+    const first = device({ id: '1', name: 'First' });
+    const other = device({ id: '2' });
+
+    expect(firstOfEachId([first, other, device({ id: '1', name: 'Imported' })])).toEqual([
+      first,
+      other,
+    ]);
+  });
+});
+
+describe('sendDeviceCommand without a transport', () => {
+  it('sends no empty transport or plugin', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '12', { id: 'c_1', name: 'Play', transport: '', plugin: '' });
+    await sendDeviceCommand(client, '12', { name: 'Play', transport: 'ir', plugin: '' });
+
+    expect(http.post).toHaveBeenNthCalledWith(1, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      live: true,
+    });
+    expect(http.post).toHaveBeenNthCalledWith(2, '/api/ir-send', {
+      deviceId: '12',
+      command: 'Play',
+      transport: 'ir',
+      live: true,
+    });
+  });
+});
+
+describe('commandOf', () => {
+  it('reads a bare command name as a command', () => {
+    expect(commandOf('Mute')).toEqual({ name: 'Mute' });
+    expect(commandOf({ name: 'Mute', keyCode: 'x' })).toEqual({ name: 'Mute', keyCode: 'x' });
+  });
+});
+
+describe('deviceTransports', () => {
+  it.each<[string, Partial<Device>, string[]]>([
+    ['an infrared TV', { type: 'Television', controlPort: 7 }, ['ir']],
+    ['an infrared TV linked to a Bluetooth host', { type: 'Television', bdaddr: 'AA' }, ['ir']],
+    ['a Bluetooth device', { type: 'BT' }, ['bluetooth']],
+    ['a Bluetooth HID device', { type: 'BTHID' }, ['bluetooth']],
+    ['a Bluetooth keyboard', { type: 'Bluetooth Keyboard' }, ['bluetooth']],
+    ['an MQTT device', { type: 'MQTT' }, ['mqtt']],
+    ['a device switched to MQTT', { type: 'Light', mqttEnabled: true }, ['mqtt']],
+    ['an HTTP device', { type: 'HTTP' }, ['network']],
+    ['a TCP device', { type: 'TCP' }, ['network']],
+    ['a plugin device', { type: 'plugin:kodi', plugin: 'kodi' }, ['plugin']],
+    ['a plugin device by type only', { type: 'plugin:kodi' }, ['plugin']],
+    ['a Home Assistant device', { type: 'HomeAssistant' }, ['ha']],
+    [
+      'a combined device, primary first, each badge once',
+      { type: 'Combined', transports: ['tcp', 'http', 'ir', 'bt'] },
+      ['network', 'ir', 'bluetooth'],
+    ],
+    ['a combined device without a list', { type: 'Combined' }, ['ir']],
+  ])('gives %s its badge', (_name, fields, expected) => {
+    expect(deviceTransports(device(fields))).toEqual(expected);
+  });
+});
+
+describe('powerCommands', () => {
+  const byId = (id: string): Device => inventoryFixture.devices.find((d) => d.id === id)!;
+  const [tv, player, projector, lamp] = ['2001', '2002', '2003', '2005'].map(byId);
+
+  it('finds discrete power commands', () => {
+    expect(powerCommands(tv)).toEqual({
+      on: tv.commands[0],
+      off: tv.commands[1],
+    });
+  });
+
+  it('finds a toggle, also stored as a bare name', () => {
+    expect(powerCommands(player)).toEqual({ toggle: player.commands[1] });
+    expect(powerCommands(projector)).toEqual({ toggle: { name: 'PowerToggle' } });
+  });
+
+  it('reads the names the Hub treats as power, case ignored, and no others', () => {
+    const device = { ...lamp, commands: ['Power On', 'poweron', 'POWEROFF', 'Power'] };
+    expect(powerCommands(device)).toEqual({
+      on: { name: 'poweron' },
+      off: { name: 'POWEROFF' },
+      toggle: { name: 'Power' },
+    });
+  });
+
+  it('has none for a device without power commands', () => {
+    expect(powerCommands(lamp)).toEqual({});
+  });
+});

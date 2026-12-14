@@ -207,29 +207,32 @@ export class RemoteEngineBase {
     ];
   }
 
-  getRelevantScopeDevices() {
-    if (this.currentScope === 'device') {
-      return this.currentTarget ? [this.currentTarget] : [];
+  getScopeDevices(scope = this.currentScope, target = this.currentTarget, availableDevices = this.availableDevices) {
+    if (scope === 'device') {
+      return target ? [target] : [];
     }
-    if (this.currentTarget && this.currentScope === 'activity') {
-      const act = this.currentTarget;
+    if (target && scope === 'activity') {
       const set = new Set();
-      if (Array.isArray(act.deviceIds)) {
-        act.deviceIds.forEach(id => set.add(String(id)));
+      if (Array.isArray(target.deviceIds)) {
+        target.deviceIds.forEach(id => set.add(String(id)));
       }
       const seq = [
-        ...(act.startSequence || []),
-        ...(act.stopSequence || [])
+        ...(target.startSequence || []),
+        ...(target.stopSequence || [])
       ];
       seq.forEach(s => {
         const did = s.deviceId;
         if (did && String(did) !== '0') set.add(String(did));
       });
       if (set.size > 0) {
-        return (this.availableDevices || []).filter(d => set.has(String(d.id)));
+        return (availableDevices || []).filter(d => set.has(String(d.id)));
       }
     }
-    return this.availableDevices || [];
+    return availableDevices || [];
+  }
+
+  getRelevantScopeDevices() {
+    return this.getScopeDevices();
   }
 
   isDeviceBluetooth(dev) {
@@ -399,8 +402,9 @@ export class RemoteEngineBase {
   generateDefaultLayout(scope, target, availableDevices, commandsMap) {
     // 5 columns x 8 rows = 40 slots (indices 0..39)
     const grid = new Array(40).fill(null);
+    const scopedDevices = this.getScopeDevices(scope, target, availableDevices);
 
-    if (!availableDevices || availableDevices.length === 0) {
+    if (!scopedDevices || scopedDevices.length === 0) {
       return {
         scope,
         targetId: target?.id,
@@ -445,14 +449,14 @@ export class RemoteEngineBase {
       uniqueAudio = [target];
       uniqueDisplay = [target];
     } else {
-      const { displayDevs, audioDevs, mediaDevs } = this.classifyDevices(availableDevices);
-      const navOrder = [...mediaDevs, ...displayDevs, ...audioDevs, ...availableDevices];
+      const { displayDevs, audioDevs, mediaDevs } = this.classifyDevices(scopedDevices);
+      const navOrder = [...mediaDevs, ...displayDevs, ...audioDevs, ...scopedDevices];
       uniqueNav = navOrder.filter((d, i, arr) => arr.findIndex(x => String(x.id) === String(d.id)) === i);
 
-      const audioOrder = [...audioDevs, ...displayDevs, ...availableDevices];
+      const audioOrder = [...audioDevs, ...displayDevs, ...scopedDevices];
       uniqueAudio = audioOrder.filter((d, i, arr) => arr.findIndex(x => String(x.id) === String(d.id)) === i);
 
-      const displayOrder = [...displayDevs, ...audioDevs, ...mediaDevs, ...availableDevices];
+      const displayOrder = [...displayDevs, ...audioDevs, ...mediaDevs, ...scopedDevices];
       uniqueDisplay = displayOrder.filter((d, i, arr) => arr.findIndex(x => String(x.id) === String(d.id)) === i);
     }
 
@@ -587,6 +591,17 @@ export class RemoteEngineBase {
     };
   }
 
+  /* A default layout for an activity used to take the commands of every device, and it was saved
+   * on the first visit. A saved layout that is still that default, button for button, was never
+   * edited: it is made again for the activity's own devices. Any other one is the user's. */
+  isOldActivityDefault(scope, target, grid, availableDevices, commandsMap) {
+    if (scope !== 'activity') return false;
+    // a target without devices: the default of every device
+    const old = this.generateDefaultLayout(scope, { id: target.id }, availableDevices, commandsMap).grid;
+    const key = (b) => (b && b.command ? [b.deviceId, b.command, b.label, b.variant || ''].join('\n') : '');
+    return grid.length === old.length && grid.every((b, i) => key(b) === key(old[i]));
+  }
+
   async loadLayout(scope, target, availableDevices, commandsMap) {
     // 1. Check local storage override first
     let saved = await getRemoteLayout(scope, target.id);
@@ -606,7 +621,8 @@ export class RemoteEngineBase {
       }
     }
 
-    if (!saved || !Array.isArray(saved.grid) || saved.grid.length !== 40 || !saved.grid.some(b => b && b.command)) {
+    if (!saved || !Array.isArray(saved.grid) || saved.grid.length !== 40 || !saved.grid.some(b => b && b.command) ||
+        this.isOldActivityDefault(scope, target, saved.grid, availableDevices, commandsMap)) {
       saved = this.generateDefaultLayout(scope, target, availableDevices, commandsMap);
       await saveRemoteLayout(scope, target.id, saved);
     } else {

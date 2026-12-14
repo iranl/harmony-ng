@@ -17,6 +17,9 @@ import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "hub_user.sh"
+# hub_rf's retained remote images (both, rf_ota.h), their manifest and channel records
+RETAINED_REMOTE = ("remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig", "remote_ui.ota.channel",
+                   "remote_ui-shared.ota.gz", "remote_ui-shared.ota.channel")
 
 HA1_ADMIN = "a" * 64
 HA1_GUEST = "b" * 64
@@ -84,15 +87,14 @@ class HubUserScript(unittest.TestCase):
                            ("latest_version", "4.0.0.58\n"), ("update_available.flag", ""),
                            ("update_state.conf", "source=x\n")):
             (d / name).write_text(text)
-        for name in ("remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig", "remote_ui.ota.channel"):
+        for name in RETAINED_REMOTE:
             (self.root / "tmp" / name).write_text("x")
 
     def _dev_left(self) -> list[str]:
         d = self.root / "data" / "harmony"
         names = [n for n in ("update_channel", "update_channel_switch", "latest_version", "update_available.flag",
                              "update_state.conf") if (d / n).exists()]
-        return names + [n for n in ("remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
-                                    "remote_ui.ota.channel") if (self.root / "tmp" / n).exists()]
+        return names + [n for n in RETAINED_REMOTE if (self.root / "tmp" / n).exists()]
 
     def test_disable_auth_drops_a_development_channel(self):
         """With authentication off every LAN client is an admin: a development update channel goes
@@ -123,7 +125,7 @@ class HubUserScript(unittest.TestCase):
         self._dev_channel("nightly")
         self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
         self.assertEqual(self.run_cmd("add-user", "guest", "pw").returncode, 0)
-        self.assertEqual(len(self._dev_left()), 9)
+        self.assertEqual(len(self._dev_left()), 5 + len(RETAINED_REMOTE))
 
     def test_deleting_the_last_account_drops_a_development_channel(self):
         (self.root / "data" / "harmony").mkdir(parents=True, exist_ok=True)

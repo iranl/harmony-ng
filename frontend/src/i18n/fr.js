@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} n'a pas accepté le code saisi. Le mode d'appairage est toujours actif : relancez l'appairage sur l'appareil et saisissez le code affiché.",
     "bt_pair_select_device": "Appareil à lier à l'hôte",
     "btkey_cat_ps3": "PlayStation 3 (télécommande BD)",
+    "rkey_media": "Média",
+    "music_activity_title": "Activité Musique",
+    "rkey_prev_track": "Piste précédente",
+    "rkey_play_pause": "Lecture / Pause",
+    "rkey_next_track": "Piste suivante",
+    "rkey_page_up": "Page précédente",
+    "rkey_page_down": "Page suivante",
+    "smart_keyboard_keys": "Touches du Harmony Smart Keyboard",
 };

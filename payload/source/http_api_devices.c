@@ -8,12 +8,14 @@
 #include "config_store.h"
 #include "resource_cache.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "config_sanitize.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "plugin_mgr.h"
+#include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
 #include "net_action.h"
@@ -1085,7 +1087,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
-        int wait_bt = 0; /* "wait": true, the answer waits for hub_btstack's reply (6.9) */
+        int wait_ms = 0; /* "wait": true or ms (at most 2000): wait for the reply of a plugin
+                          * (roadmap 1.4) or of hub_btstack (6.9) */
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1125,7 +1128,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
 
             live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "live"));
-            wait_bt = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "wait"));
+
+            cJSON *jwait = cJSON_GetObjectItemCaseSensitive(req_j, "wait");
+            if (cJSON_IsTrue(jwait)) wait_ms = 2000;
+            else if (jwait && cJSON_IsNumber(jwait) && jwait->valueint > 0) {
+                wait_ms = jwait->valueint > 2000 ? 2000 : jwait->valueint;
+            }
 
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
@@ -1183,9 +1191,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
-            /* "wait": the Bluetooth line of this command is kept for its reply (bt_ack.h). Not for
-             * a live press: a person's key is sent like a remote's and never waits. */
-            if (wait_bt && !live) bt_ack_track_begin();
+            /* "wait": the plugin datagram and the Bluetooth line of this command are kept for
+             * their reply (plugin_ipc.h, bt_ack.h). Not for a live press: a person's key is sent
+             * like a remote's and never waits. */
+            if (wait_ms > 0 && !live) {
+                plugin_ipc_track_begin();
+                bt_ack_track_begin();
+            }
             rc = live
                 ? hw_device_command_send_ref(dev_id, 0,
                                              cmd_id[0] ? cmd_id : NULL,
@@ -1199,11 +1211,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                  cmd_tr[0] ? cmd_tr : NULL,
                                                  cmd_plug[0] ? cmd_plug : NULL,
                                                  btn_action, has_value ? value : HW_VALUE_NONE);
+            plugin_ipc_track_end();
             g_live_remote_key = 0;
             uint32_t bt_req = bt_ack_track_end();
-            if (wait_bt && !live && rc == 0) {
+            if (wait_ms > 0 && !live && rc == 0) {
                 if (bt_req) {
-                    bt_ack_state_t st = bt_ack_wait(bt_req, bt_rest_wait_ms(), &bt_res);
+                    int bt_ms = bt_rest_wait_ms();
+                    if (wait_ms < bt_ms) bt_ms = wait_ms;
+                    bt_ack_state_t st = bt_ack_wait(bt_req, bt_ms, &bt_res);
                     bt_ack_release(bt_req);
                     bt_result = st == BT_ACK_ACKED ? "acked" : st == BT_ACK_NACKED ? "nacked" : st == BT_ACK_PENDING ? "pending" : "unknown";
                 } else if (hw_device_command_is_bt_ref(dev_id, 0, cmd_id, cmd_name)) {
@@ -1225,8 +1240,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
 
         int bt_nacked = bt_result && strcmp(bt_result, "nacked") == 0;
+        int bt_pending = bt_result && (strcmp(bt_result, "pending") == 0 || strcmp(bt_result, "unknown") == 0);
+        int http_code = bt_nacked ? 503 : bt_pending ? 202 : 200;
+        int resp_ok = (rc == 0) && !bt_nacked;
         cJSON *resp = cJSON_CreateObject();
-        cJSON_AddBoolToObject(resp, "ok", rc == 0 && !bt_nacked);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (bt_result) {
             /* 6.9: the reply of hub_btstack, when "wait" asked for it */
@@ -1244,19 +1261,45 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
         if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
-                                                          rc == -6 ? "The device has no command of that name" :
-                                                          rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
-                                                          rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
-                                                          rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
-                                                          rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
-                                                          rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
-                                                          "IR transmit failed");
-        int bt_pending = bt_result && (strcmp(bt_result, "pending") == 0 || strcmp(bt_result, "unknown") == 0);
-        send_cjson_resp(client_fd, bt_nacked ? 503 : bt_pending ? 202 :
-                        rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
+
+        if (rc == 0 && wait_ms > 0 && !live) {
+            char req_id[PLUGIN_IPC_REQ_ID_MAX] = {0};
+            hw_plugin_last_req_id(req_id, sizeof(req_id));
+            if (req_id[0]) {
+                int plug_ok = 0;
+                char plug_reason[PLUGIN_IPC_REASON_MAX] = {0};
+                int wrc = plugin_ipc_wait_reply(req_id, wait_ms, &plug_ok, plug_reason, sizeof(plug_reason));
+                cJSON *jrep = cJSON_CreateObject();
+                cJSON_AddStringToObject(jrep, "id", req_id);
+                if (wrc == 0) {
+                    cJSON_AddBoolToObject(jrep, "ok", plug_ok);
+                    if (plug_reason[0]) cJSON_AddStringToObject(jrep, "reason", plug_reason);
+                    if (!plug_ok) {
+                        resp_ok = 0;
+                        http_code = 503;
+                        cJSON_AddStringToObject(resp, "error", plug_reason[0] ? plug_reason : "plugin refused command");
+                    }
+                } else {
+                    cJSON_AddBoolToObject(jrep, "pending", 1);
+                    http_code = 202;
+                }
+                cJSON_AddItemToObject(resp, "reply", jrep);
+            }
+        } else if (rc != 0) {
+            http_code = rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
                         (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
-                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500, resp);
+                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500;
+            cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+                                                              rc == -6 ? "The device has no command of that name" :
+                                                              rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
+                                                              rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
+                                                              rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
+                                                              rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
+                                                              rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
+                                                              "IR transmit failed");
+        }
+        cJSON_AddBoolToObject(resp, "ok", resp_ok);
+        send_cjson_resp(client_fd, http_code, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -2399,7 +2442,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
                 config_store_unlock();
                 /* its own page in the remote maps: a new device given the same id would inherit it */
-                if (success) remote_maps_drop_section("devices", dev_id);
+                if (success) {
+                    hw_macro_cancel_device(dev_id);
+                    remote_maps_drop_section("devices", dev_id);
+                }
                 /* a Home Assistant device or command only this device (or its map page) named goes
                  * with it (12.3); while a catalog is applied, that catalog removes it */
                 if (success && config_store_lock_for_write() == 0) {
