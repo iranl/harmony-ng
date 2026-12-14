@@ -70,7 +70,7 @@ def check_min_version_and_next(hub, repo_dir):
     bad_sha = plugin_archive(os.path.join(repo_dir, "bad-1.0.0.tar.gz"), "bad", "1.0.0", 4)
     v4 = {"version": "1.3.0", "min_harmony_version": "99.0.0", "download_url": f"{base}/nx-1.3.0.tar.gz", "sha256": v4_sha}
     met = {"version": "1.4.0", "min_harmony_version": "0.0.1", "download_url": f"{base}/met-1.4.0.tar.gz", "sha256": met_sha,
-           "unpacked_bytes": 2222}
+           "platform": "v4", "unpacked_bytes": 2222}
     repo = {"repo_name": "t", "plugins": [
         {"id": "nx", "name": "nx", "version": "1.2.0", "download_url": f"{base}/nx-1.2.0.tar.gz", "sha256": v3_sha,
          "unpacked_bytes": 1111, "next": v4},
@@ -109,8 +109,9 @@ def check_min_version_and_next(hub, repo_dir):
               "a next release this Hub cannot run: the top level stays, with its unpacked size", str(nx))
         m = cat.get("met", {})
         check(m.get("version") == "1.4.0" and m.get("sha256") == met_sha and m.get("compatible") is True
-              and m.get("min_harmony_version") == "0.0.1" and m.get("unpacked_bytes") == 2222 and "next" not in m,
-              "the newest next release this Hub meets stands in, with its own unpacked size", str(m))
+              and m.get("min_harmony_version") == "0.0.1" and m.get("platform") == "v4"
+              and m.get("unpacked_bytes") == 2222 and "next" not in m,
+              "the newest next release this Hub meets stands in, with its own platform and unpacked size", str(m))
         check(cat.get("only4", {}).get("compatible") is False, "only a release this Hub cannot run: incompatible",
               str(cat.get("only4")))
         check(cat.get("bad", {}).get("compatible") is False, "a minimum that is not a version: incompatible", str(cat.get("bad")))

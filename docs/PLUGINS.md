@@ -533,10 +533,12 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 
 Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
 
-**Unpacked size** *(optional)*: `unpacked_bytes` (an integer, in bytes) is the total size of the
-files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf` before an
-install. The official repository does not write it yet. The Hub does not use the value for its own
-checks; its marketplace rows carry it, for a client that wants to warn before a download.
+**Unpacked size** *(optional)*: `unpacked_bytes` (a non-negative integer, in bytes) is the total
+size of the files in the archive at `download_url`, the figure the Hub adds up from `tar -tvzf`
+before an install. The official repository does not write it yet. The Hub does not use the value
+for its own checks; its marketplace rows carry it, for a client that wants to warn before a
+download. The Hub passes the repository's value through without checking its type; a client
+treats a value that is not a non-negative integer as unknown.
 
 To install, the Hub needs the unpacked size plus 256 KiB free on the plugin partition, and plus
 2 MiB free in `/tmp`, where the downloaded archive is at the same time. The `storage` object of
@@ -546,9 +548,11 @@ that a plugin does not fit on the partition, but not that an install will succee
 
 The value describes one exact archive: give each release block in `next` its own, never one copied
 from another release. A `next` release that stands in brings its own value to the row, or none
-when its block has none. Older firmware (v3.1.2 and v4.0.0 beta-3 among them) keeps the top
-level's value next to the stand-in's `version` and `download_url`: there, read the release blocks
-of `repository.json` or treat the row's value as unknown.
+when its block has none. Older firmware (`v3.1.2` and `v4.0.0` beta-3 among them) keeps the top
+level's value next to the stand-in's `version` and `download_url`, and no field in `/api/status`
+tells those builds apart from a newer build. Without a capability for this, a client whose row has
+a different `version` than the entry's top level reads the size from the matching release block of
+`repository.json` or treats the row's value as unknown, on every Hub.
 
 **Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes
