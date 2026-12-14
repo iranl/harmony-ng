@@ -2,11 +2,22 @@
 #include "remote_fb.h"
 #include "remote_config.h"
 #include "remote_rf.h"
+#include "remote_input.h"
 #include "remote_ui_scroll.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static bool label_is_rtl(const char *text) {
+    const unsigned char *p = (const unsigned char *)text;
+    for (; *p; ++p) {
+        if ((*p == 0xd7 && p[1] >= 0x90 && p[1] <= 0xbf) ||
+            (*p == 0xd6 && p[1] >= 0x90 && p[1] <= 0xbf)) return true;
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) return false;
+    }
+    return false;
+}
 
 typedef struct {
     int x, y, w, h;
@@ -79,7 +90,7 @@ int screen_btns_hit(int x, int y, int scroll) {
 }
 
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx) {
-    char label[32] = {0};
+    char label[RF_BUTTON_LABEL_SIZE] = {0};
     uint8_t btn_idx = 0, atype = 1, confirm = 0;
     if (get_active_btn_item(ctype, filtered_idx, label, sizeof(label), &btn_idx, &atype,
                             NULL, 0, NULL, NULL, NULL, &confirm) != 0) {
@@ -109,12 +120,101 @@ bool execute_confirmable_btn(uint8_t ctype, int filtered_idx) {
         trigger_activity_switch("-1", "PowerOff");
     } else if (atype == RF_ATYPE_SLEEP_MENU) {
         ui_sleep_open();
-    } else if (ctype == RF_CTYPE_FAVORITE) {
-        rf_send_favorite_button_press(g_active_activity_id, btn_idx, label);
     } else {
-        rf_send_screen_button_press(g_active_activity_id, btn_idx, label);
+        uint8_t has_ld = 0;
+        for (int i = 0; i < g_rf_button_count; i++) {
+            if (g_rf_buttons[i].context_type == ctype &&
+                g_rf_buttons[i].btn_index == btn_idx &&
+                strcmp(g_rf_buttons[i].context_id, g_active_activity_id) == 0) {
+                has_ld = (g_rf_buttons[i].has_long || g_rf_buttons[i].has_double) ? 1 : 0;
+                break;
+            }
+        }
+        if (has_ld) {
+            rf_send_screen_button_action(g_active_activity_id, btn_idx, label, ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+            rf_send_screen_button_action(g_active_activity_id, btn_idx, label, ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        } else if (ctype == RF_CTYPE_FAVORITE) {
+            rf_send_favorite_button_press(g_active_activity_id, btn_idx, label);
+        } else {
+            rf_send_screen_button_press(g_active_activity_id, btn_idx, label);
+        }
     }
     return true;
+}
+
+static struct {
+    bool pending;
+    bool hold_sent;
+    uint8_t ctype;
+    uint8_t btn_idx;
+    char label[RF_BUTTON_LABEL_SIZE];
+    int down_x;
+    int down_y;
+    uint64_t down_ms;
+    uint64_t last_repeat_ms;
+} s_touch_btn;
+
+void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
+    s_touch_btn.pending = false;
+    s_touch_btn.hold_sent = false;
+    if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
+        g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (g_current_view != VIEW_DEVICES && g_current_view != VIEW_FAVORITES) return;
+    int idx = list_item_at(x, y);
+    if (idx < 0) return;
+    uint8_t ctype = (g_current_view == VIEW_FAVORITES) ? RF_CTYPE_FAVORITE : RF_CTYPE_SCREEN_BTN;
+    char label[RF_BUTTON_LABEL_SIZE] = {0};
+    uint8_t btn_idx = 0, atype = 1, confirm = 0;
+    if (get_active_btn_item(ctype, idx, label, sizeof(label), &btn_idx, &atype,
+                            NULL, 0, NULL, NULL, NULL, &confirm) != 0) return;
+    if (atype != 1 || confirm) return;
+    s_touch_btn.pending = true;
+    s_touch_btn.hold_sent = false;
+    s_touch_btn.ctype = ctype;
+    s_touch_btn.btn_idx = btn_idx;
+    rf_label_copy(s_touch_btn.label, sizeof(s_touch_btn.label), label);
+    s_touch_btn.down_x = x;
+    s_touch_btn.down_y = y;
+    s_touch_btn.down_ms = now_ms;
+    s_touch_btn.last_repeat_ms = now_ms;
+}
+
+void screen_btn_touch_move(int x, int y) {
+    if (!s_touch_btn.pending || s_touch_btn.hold_sent) return;
+    int slop = (g_touch_sensitivity == 1) ? 16 : ((g_touch_sensitivity == 3) ? 25 : 20);
+    if (abs(x - s_touch_btn.down_x) > slop || abs(y - s_touch_btn.down_y) > slop) {
+        s_touch_btn.pending = false;
+    }
+}
+
+void screen_btn_touch_tick(uint64_t now_ms) {
+    if (!s_touch_btn.pending) return;
+    if (!s_touch_btn.hold_sent) {
+        if (now_ms >= s_touch_btn.down_ms + 150) {
+            s_touch_btn.hold_sent = true;
+            s_touch_btn.last_repeat_ms = now_ms;
+            remote_haptic_tap();
+            rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                         s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_PRESS);
+        }
+    } else if (now_ms >= s_touch_btn.last_repeat_ms + KEY_HOLD_INTERVAL_MS) {
+        s_touch_btn.last_repeat_ms = now_ms;
+        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_HOLD);
+    }
+}
+
+bool screen_btn_touch_up(void) {
+    if (!s_touch_btn.pending) return false;
+    bool was_held = s_touch_btn.hold_sent;
+    s_touch_btn.pending = false;
+    s_touch_btn.hold_sent = false;
+    if (was_held) {
+        rf_send_screen_button_action(g_active_activity_id, s_touch_btn.btn_idx, s_touch_btn.label,
+                                     s_touch_btn.ctype == RF_CTYPE_FAVORITE, RF_CMD_FLAG_RELEASE);
+        return true;
+    }
+    return false;
 }
 
 void execute_active_dev_cmd(int filtered_idx) {
@@ -161,7 +261,7 @@ void render_devices_screen(void) {
         uint16_t bg = confirming ? g_theme.pal.warning_bg : (is_sel ? RGB_CARD_SEL : RGB_CARD);
         uint16_t border = confirming ? RGB_YELLOW : (is_sel ? RGB_TEAL : g_theme.pal.outline);
 
-        char label[32] = {0};
+        char label[RF_BUTTON_LABEL_SIZE] = {0};
         char icon_key[24] = {0};
         uint8_t bidx = 0, atype = 1, w_enum = 0, icon_only = 0, confirm = 0;
         uint16_t icon_id = 0;
@@ -177,6 +277,7 @@ void render_devices_screen(void) {
                             resolve_button_icon(icon_key, label, btn_icon_path, sizeof(btn_icon_path));
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
+        bool rtl = label_is_rtl(disp);
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : (is_sel ? RGB_WHITE : RGB_CYAN);
 
@@ -189,7 +290,7 @@ void render_devices_screen(void) {
         }
 
         if (w_enum == RF_BTN_WIDTH_THIRD) {
-            char fit[32];
+            char fit[RF_BUTTON_LABEL_SIZE];
             fb_fit_text_aa(fit, sizeof(fit), disp, f, w - 6);
             int tw = fb_text_width_aa(fit, f);
             if (!confirming && has_btn_icon) {
@@ -204,22 +305,26 @@ void render_devices_screen(void) {
         } else {
             bool icon_drawn = false;
             if (!confirming && has_btn_icon) {
-                icon_drawn = blit_png_file(x + 8, y + (h - 22) / 2, 22, 22, btn_icon_path);
+                icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
             }
             int tx = icon_drawn ? (x + 36) : (x + 10);
             int max_tw = (x + w - 8) - tx;
+            if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
-            char fit[32];
+            char fit[RF_BUTTON_LABEL_SIZE];
             fb_fit_text_aa(fit, sizeof(fit), disp, f, max_tw > 12 ? max_tw : 12);
             int ty = y + (h - f->height) / 2;
-            if (w_enum == RF_BTN_WIDTH_HALF && !icon_drawn) {
+            if (rtl) {
+                int right = icon_drawn ? x+w-36 : x+w-10;
+                fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
+            } else if (w_enum == RF_BTN_WIDTH_HALF && !icon_drawn) {
                 int tw = fb_text_width_aa(fit, f);
                 fb_draw_text_aa(x + (w - tw) / 2, ty, fit, text_col, f);
             } else {
                 fb_draw_text_aa(tx, ty, fit, text_col, f);
             }
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel && !confirming) {
-                fb_draw_text_aa(x + w - 16, y + (h - g_font_title.height) / 2, ">", RGB_CYAN, &g_font_title);
+                fb_draw_text_aa(rtl ? x+8 : x+w-16, y + (h - g_font_title.height) / 2, rtl ? "<" : ">", RGB_CYAN, &g_font_title);
             }
         }
     }

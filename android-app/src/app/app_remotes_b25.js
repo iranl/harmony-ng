@@ -185,31 +185,124 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const actId = actSel?.value || '-1';
     const mapping = this.b25MapData?.activities?.[actId]?.[btnId];
 
-    const typeSel = document.getElementById('b25ActionType');
-    if (typeSel) {
-      if (!mapping) typeSel.value = 'unmapped';
-      else if (mapping.action) typeSel.value = mapping.action;
-      else if (mapping.type) typeSel.value = mapping.type;
-      else if (mapping.command) typeSel.value = 'device_cmd';
-      this.toggleB25ActionFields();
-    }
-
-    const devId = mapping?.deviceId || mapping?.targetDevice;
-    if (devId) {
-      const devSel = document.getElementById('b25TargetDevice');
-      if (devSel) devSel.value = devId;
-    }
-    const actTargetId = mapping?.activityId || mapping?.targetActivity;
-    if (actTargetId) {
-      const actTargetSel = document.getElementById('b25TargetActivity');
-      if (actTargetSel) actTargetSel.value = actTargetId;
-    }
-    this.updateB25CommandDropdown(mapping?.command, mapping?.commandId || '');
+    this._b25Draft = mapping ? JSON.parse(JSON.stringify(mapping)) : {};
+    this._b25Stage = 'short';
+    this._renderB25StageForm(this._b25Draft);
 
     if (openModal) {
       const m = document.getElementById('b25BtnModal');
       if (m) m.style.display = 'flex';
     }
+  }
+
+  _b25StageTarget(draft, stage) {
+    if (!draft || typeof draft !== 'object') return null;
+    if (stage === 'longPress') return draft.longPress || null;
+    if (stage === 'doublePress') return draft.doublePress || null;
+    if (!draft.action && !draft.type && !draft.command && !draft.activityId && !draft.targetActivity) return null;
+    return draft;
+  }
+
+  _stashB25StageForm() {
+    if (!this._b25Draft) this._b25Draft = {};
+    const stage = this._b25Stage || 'short';
+    const type = document.getElementById('b25ActionType')?.value || 'unmapped';
+    let obj = null;
+    if (type === 'device_cmd') {
+      const devId = document.getElementById('b25TargetDevice')?.value;
+      const cmdSel = document.getElementById('b25TargetCommand');
+      const cmd = cmdSel?.value;
+      const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel?.selectedIndex];
+      const cmdId = selOpt?.dataset?.cmdId || '';
+      const tr = selOpt?.dataset?.tr || '';
+      const plug = selOpt?.dataset?.plug || '';
+      obj = {
+        action: 'device_cmd',
+        type: 'device_cmd',
+        deviceId: devId,
+        targetDevice: devId,
+        command: cmd,
+        ...(cmdId ? { commandId: cmdId } : {}),
+        ...(tr ? { transport: tr } : {}),
+        ...(plug ? { plugin: plug } : {})
+      };
+    } else if (type === 'activity_start') {
+      const actTarget = document.getElementById('b25TargetActivity')?.value;
+      obj = {
+        action: 'activity_start',
+        type: 'activity_start',
+        activityId: actTarget,
+        targetActivity: actTarget
+      };
+    } else if (type === 'activity_stop') {
+      obj = { action: 'activity_stop', type: 'activity_stop' };
+    }
+
+    if (stage === 'short') {
+      const lp = this._b25Draft.longPress;
+      const dp = this._b25Draft.doublePress;
+      const lpMs = this._b25Draft.longPressMs;
+      const dpMs = this._b25Draft.doublePressMs;
+      this._b25Draft = obj ? { ...obj } : {};
+      if (lp) this._b25Draft.longPress = lp;
+      if (dp) this._b25Draft.doublePress = dp;
+      if (lpMs) this._b25Draft.longPressMs = lpMs;
+      if (dpMs) this._b25Draft.doublePressMs = dpMs;
+    } else if (stage === 'longPress') {
+      if (obj) this._b25Draft.longPress = obj;
+      else delete this._b25Draft.longPress;
+    } else if (stage === 'doublePress') {
+      if (obj) this._b25Draft.doublePress = obj;
+      else delete this._b25Draft.doublePress;
+    }
+    const lpIn = Number(document.getElementById('b25BtnLongMs')?.value || 0);
+    const dpIn = Number(document.getElementById('b25BtnDoubleMs')?.value || 0);
+    if (lpIn >= 200 && lpIn <= 2000) this._b25Draft.longPressMs = lpIn;
+    else delete this._b25Draft.longPressMs;
+    if (dpIn >= 150 && dpIn <= 800) this._b25Draft.doublePressMs = dpIn;
+    else delete this._b25Draft.doublePressMs;
+  }
+
+  switchB25Stage(nextStage) {
+    this._stashB25StageForm();
+    this._b25Stage = nextStage;
+    this._renderB25StageForm(this._b25Draft);
+  }
+
+  _renderB25StageForm(draft) {
+    const stage = this._b25Stage || 'short';
+    document.querySelectorAll('.b25-stage-tab').forEach(btn => {
+      const st = btn.getAttribute('data-stage');
+      btn.classList.toggle('active', st === stage);
+    });
+    const timingRow = document.getElementById('b25BtnTimingRow');
+    if (timingRow) timingRow.style.display = stage === 'short' ? 'none' : 'grid';
+    const lpEl = document.getElementById('b25BtnLongMs');
+    const dpEl = document.getElementById('b25BtnDoubleMs');
+    if (lpEl) lpEl.value = draft?.longPressMs ? String(draft.longPressMs) : '';
+    if (dpEl) dpEl.value = draft?.doublePressMs ? String(draft.doublePressMs) : '';
+
+    const stageObj = this._b25StageTarget(draft, stage);
+    const typeSel = document.getElementById('b25ActionType');
+    if (typeSel) {
+      if (!stageObj) typeSel.value = 'unmapped';
+      else if (stageObj.action) typeSel.value = stageObj.action;
+      else if (stageObj.type) typeSel.value = stageObj.type;
+      else if (stageObj.command) typeSel.value = 'device_cmd';
+      else typeSel.value = 'unmapped';
+      this.toggleB25ActionFields();
+    }
+    const devId = stageObj?.deviceId || stageObj?.targetDevice;
+    if (devId) {
+      const devSel = document.getElementById('b25TargetDevice');
+      if (devSel) devSel.value = devId;
+    }
+    const actTargetId = stageObj?.activityId || stageObj?.targetActivity;
+    if (actTargetId) {
+      const actTargetSel = document.getElementById('b25TargetActivity');
+      if (actTargetSel) actTargetSel.value = actTargetId;
+    }
+    this.updateB25CommandDropdown(stageObj?.command, stageObj?.commandId || '');
   }
 
   updateB25CommandDropdown(curVal, curCmdId = '') {
@@ -244,44 +337,18 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
   }
 
   applyB25Mapping() {
+    this._stashB25StageForm();
     const actId = document.getElementById('b25ActivitySelect')?.value || '-1';
-    const type = document.getElementById('b25ActionType')?.value;
     if (!this.b25MapData.activities) this.b25MapData.activities = {};
     if (!this.b25MapData.activities[actId]) this.b25MapData.activities[actId] = {};
 
-    if (type === 'unmapped') {
+    const d = this._b25Draft || {};
+    const hasShort = Boolean(d.action || d.type || d.command || d.activityId || d.targetActivity);
+    const hasExtra = Boolean(d.longPress || d.doublePress);
+    if (!hasShort && !hasExtra) {
       delete this.b25MapData.activities[actId][this.b25SelectedBtn];
-    } else if (type === 'device_cmd') {
-      const devId = document.getElementById('b25TargetDevice')?.value;
-      const cmdSel = document.getElementById('b25TargetCommand');
-      const cmd = cmdSel?.value;
-      const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
-      const cmdId = selOpt?.dataset?.cmdId || '';
-      const tr = selOpt?.dataset?.tr || '';
-      const plug = selOpt?.dataset?.plug || '';
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'device_cmd',
-        type: 'device_cmd',
-        deviceId: devId,
-        targetDevice: devId,
-        command: cmd,
-        ...(cmdId ? { commandId: cmdId } : {}),
-        ...(tr ? { transport: tr } : {}),
-        ...(plug ? { plugin: plug } : {})
-      };
-    } else if (type === 'activity_start') {
-      const actTarget = document.getElementById('b25TargetActivity')?.value;
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'activity_start',
-        type: 'activity_start',
-        activityId: actTarget,
-        targetActivity: actTarget
-      };
-    } else if (type === 'activity_stop') {
-      this.b25MapData.activities[actId][this.b25SelectedBtn] = {
-        action: 'activity_stop',
-        type: 'activity_stop'
-      };
+    } else {
+      this.b25MapData.activities[actId][this.b25SelectedBtn] = d;
     }
     this.updateB25ButtonStates();
     const modal = document.getElementById('b25BtnModal');
@@ -304,7 +371,10 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const actMap = this.b25MapData?.activities?.[actId] || {};
     document.querySelectorAll('.b25-hotspot').forEach(b => {
       const id = b.getAttribute('data-btn');
-      b.classList.toggle('mapped', Boolean(actMap[id]));
+      const entry = actMap[id];
+      const mapped = Boolean(entry && (entry.action || entry.type || entry.command || entry.activityId || entry.targetActivity || entry.longPress || entry.doublePress));
+      b.classList.toggle('mapped', mapped);
+      b.classList.toggle('has-multi', Boolean(entry && (entry.longPress || entry.doublePress)));
     });
   }
 

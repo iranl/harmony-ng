@@ -131,6 +131,8 @@
       "sleep_timer",
       "device_state",
       "device_state_reports",
+      "plugin_reply",
+      "plugin_state",
       "device_power"
     ],
     "legacy_enabled": false,
@@ -235,7 +237,8 @@
       "total_bytes": 0,
       "sent_chunks": 0,
       "total_chunks": 0,
-      "error": ""
+      "error": "",
+      "image": ""
     },
     "slots": [
       {

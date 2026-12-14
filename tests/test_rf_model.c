@@ -73,12 +73,15 @@ int main(void) {
     CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_SPRITE_B, 0x64), "companion", "0x4027");
     CHECK_STR(rf_model_name_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_SPRITE_A, 0), "Harmony Companion", "Companion name");
     CHECK_STR(rf_model_name_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_SMART_CONTROL, 0), "Harmony Smart Control", "Smart Control name");
-    /* families the Hub does not drive */
-    CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_4024, 0x64), "unknown", "0x4024");
-    CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_USB_DONGLE, 0), "unknown", "0x880E");
+    /* Smart Keyboard and USB Dongle */
+    CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_SMART_KEYBOARD, 0x64), "smart_keyboard", "0x4024");
+    CHECK_STR(rf_model_name_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_SMART_KEYBOARD, 0x64), "Harmony Smart Keyboard", "Smart Keyboard name");
+    CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_USB_DONGLE, 0), "usb_dongle", "0x880E");
+    CHECK_STR(rf_model_name_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_USB_DONGLE, 0), "Harmony USB Dongle", "USB Dongle name");
     CHECK_NULL(rf_model_name_for(REMOTE_MODEL_UNKNOWN, 0, 0), "unknown name");
     CHECK_NULL(rf_model_name_for(REMOTE_MODEL_JUNIPER, RF_EQUAD_JUNIPER, 0), "Juniper without skin: no name");
-    CHECK_NULL(rf_model_name_for(REMOTE_MODEL_UNKNOWN, RF_EQUAD_4024, 0x64), "0x4024: no name");
+    CHECK_STR(rf_model_id_for(REMOTE_MODEL_UNKNOWN, 0x9999, 0), "unknown", "unrecognized equad_id");
+    CHECK_NULL(rf_model_name_for(REMOTE_MODEL_UNKNOWN, 0x9999, 0), "unrecognized equad_id: no name");
 
     /* 2. a Juniper slot: unknown until the skin arrives, then the product, kept across frames */
     reset();
@@ -179,6 +182,41 @@ int main(void) {
     unit_id_payload(p, "", 0x6F);
     CHECK(rf_slot_apply_unit_id(1, p) == 1, "skin without a unit id is stored");
     CHECK_STR(rf_slot_model_id(1), "elite", "Elite from the skin");
+
+    /* 5. Smart Keyboard (0x4024 and k400 name fallback) and USB dongle (0x880E) */
+    reset();
+    g_paired_remotes[2].active = true;
+    g_paired_remotes[2].equad_id = RF_EQUAD_SMART_KEYBOARD;
+    snprintf(g_paired_remotes[2].name, sizeof(g_paired_remotes[2].name), "k400");
+    CHECK(is_companion_slot(3), "Smart Keyboard is treated as a screenless companion slot");
+    s = slot_json(3);
+    if (s) {
+        CHECK_STR(cJSON_GetObjectItem(s, "model")->valuestring, "smart_keyboard", "status model smart_keyboard");
+        CHECK_STR(cJSON_GetObjectItem(s, "model_name")->valuestring, "Harmony Smart Keyboard", "status model_name");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s, "has_screen")), "Smart Keyboard has no screen");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s, "supports_ota")), "Smart Keyboard does not support OTA");
+        cJSON_Delete(s);
+    }
+
+    reset();
+    g_paired_remotes[2].active = true;
+    snprintf(g_paired_remotes[2].name, sizeof(g_paired_remotes[2].name), "k400");
+    CHECK(is_companion_slot(3), "k400 name fallback identifies Smart Keyboard");
+    CHECK_STR(rf_slot_model_id(3), "smart_keyboard", "k400 name -> smart_keyboard");
+
+    reset();
+    g_paired_remotes[3].active = true;
+    g_paired_remotes[3].equad_id = RF_EQUAD_USB_DONGLE;
+    snprintf(g_paired_remotes[3].name, sizeof(g_paired_remotes[3].name), "GlenLivet");
+    CHECK(!is_companion_slot(4), "USB dongle is not a companion remote");
+    s = slot_json(4);
+    if (s) {
+        CHECK_STR(cJSON_GetObjectItem(s, "model")->valuestring, "usb_dongle", "status model usb_dongle");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s, "has_screen")), "USB dongle has no screen");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(s, "supports_ota")), "USB dongle does not support OTA");
+        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(s, "in_sync")), "USB dongle does not trigger sync");
+        cJSON_Delete(s);
+    }
 
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);

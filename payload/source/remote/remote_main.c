@@ -255,6 +255,10 @@ static int touch_scale(int v, int max, int out) {
  * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
+    if (screen_btn_touch_up()) {
+        reset_idle_timer();
+        return;
+    }
     if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
         reset_idle_timer();
         return;
@@ -373,6 +377,10 @@ static void mount_stock_assets_if_needed(void) {
 }
 
 int main(int argc, char **argv) {
+    /* The RF installer's start test (remote_rf_ota.c ota_check_new_binary): getting here means the
+     * loader found every library and, built with -z now, resolved every symbol. Nothing else
+     * runs: no lock, no file, no device. */
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) return 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
@@ -430,12 +438,17 @@ int main(int argc, char **argv) {
     load_settings_conf();
     load_activity_usage();
 
-    g_usb_connected = is_usb_hardware_connected();
-    log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
-    if (!g_usb_connected) {
-        stop_usbeth_and_dropbear();
+    bool usb_known = read_usb_hardware_connected(&g_usb_connected);
+    if (!usb_known) {
+        g_usb_connected = true;
+        log_power_debug("[*] remote_ui INIT: powersource unreadable, keeping USB network up\n");
     } else {
-        start_usbeth_and_dropbear();
+        log_power_debug("[*] remote_ui INIT: usb_cable_connected=%d\n", g_usb_connected);
+        if (!g_usb_connected) {
+            stop_usbeth_and_dropbear();
+        } else {
+            start_usbeth_and_dropbear();
+        }
     }
 
     sync_time_from_rtc();
@@ -527,7 +540,7 @@ int main(int argc, char **argv) {
      * thread. remote_ui must be the sole process accessing RFSPI_DEV; supervisor
      * scripts must killall -9 any previous instances prior to starting this process.
      */
-    g_rf_fd = open(RFSPI_DEV, O_RDWR | O_CLOEXEC);
+    g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
@@ -538,13 +551,6 @@ int main(int argc, char **argv) {
          * test menu, and each one steps the CC2544 to its next test mode (reply byte = mode:
          * RX sweep, unmodulated carriers, modulated carriers, ...). Sent at every start, it left
          * the remote at "No Hub" from the fifth start since boot until a reboot. */
-        uint8_t pkt_pipe[7] = {0x10, 0xFF, 0x83, 0xB5, 0x03, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_pipe, sizeof(pkt_pipe)) < 0) {}
-        usleep(20000);
-        uint8_t pkt_hub[7] = {0x10, 0xFF, 0x83, 0xB5, 0x20, 0x00, 0x00};
-        if (write(g_rf_fd, pkt_hub, sizeof(pkt_hub)) < 0) {}
-        usleep(20000);
-
         uint8_t pkt_power[7] = {0x20, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00};
         if (write(g_rf_fd, pkt_power, sizeof(pkt_power)) < 0) {}
         usleep(30000);
@@ -552,6 +558,10 @@ int main(int argc, char **argv) {
         pthread_t th_rf_rx;
         start_thread(&th_rf_rx, rf_rx_worker, "RF receive"); /* without it: "No Hub" */
         usleep(30000);
+
+        /* Query own RF address (pipe 0x03) and paired Hub (pipe 0x20) after rf_rx_worker is
+         * running so the CC2544 replies are never missed before the reader starts. */
+        rf_query_device_info();
 
         if (do_pairing) {
             rf_start_pairing();
@@ -680,6 +690,9 @@ int main(int argc, char **argv) {
         }
 
 
+        if (g_current_view == VIEW_PAIRING) rf_retry_device_info(now_ms);
+        pair_combo_check(now_ms);
+
         if (g_act_key_down_ms > 0 && !g_act_key_long_fired && now_ms - g_act_key_down_ms >= ACT_KEY_LONG_MS) {
             g_act_key_long_fired = true;
             printf("[*] Activities key held: opening the menu\n");
@@ -728,8 +741,8 @@ int main(int argc, char **argv) {
         uint32_t usb_check_interval = g_usb_connected ? 1000 : 2500;
         if (now_ms - last_usb_check_ms >= usb_check_interval) {
             last_usb_check_ms = now_ms;
-            bool usb_now = is_usb_hardware_connected();
-            if (usb_now != g_usb_connected) {
+            bool usb_now = g_usb_connected;
+            if (read_usb_hardware_connected(&usb_now) && usb_now != g_usb_connected) {
                 g_usb_connected = usb_now;
                 if (g_usb_connected) {
                     log_power_debug("[+] USB cable plugged: starting USB Ethernet and Dropbear...\n");
@@ -767,6 +780,7 @@ int main(int argc, char **argv) {
         ui_help_tick(now_ms);
         ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
+        if (g_touch_is_down) screen_btn_touch_tick(now_ms);
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
@@ -881,6 +895,7 @@ int main(int argc, char **argv) {
 
         if (home_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
         if (list_scroll_tick(get_monotonic_ms())) g_screen_dirty = true;
+        theme_schedule_tick(time(NULL));
         if (g_screen_dirty && g_screen_on) {
             render_screen();
         }
@@ -938,6 +953,7 @@ int main(int argc, char **argv) {
                      * change or a blank screen would drop it below, and the hold repeats would
                      * go on until the next key */
                     if (ev.value == 0) remote_key_held_reset();
+                    pair_combo_key_event(ev.code, ev.value);
                     if (ev.value == 0 && remote_release_held_rf_key(ev.code)) continue;
                     if (ev.value == 0 && ev.code == s_nav_hold_code) s_nav_hold_code = 0;
 
@@ -1093,12 +1109,14 @@ int main(int argc, char **argv) {
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
                             home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                             list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            screen_btn_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
                         }
                     } else if (g_touch_is_down && gestures_touch_active()) {
                         /* a swipe goes to the Hub while the finger moves, not when it lifts */
                         gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
+                        screen_btn_touch_move(g_touch_cur_x, g_touch_cur_y);
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                         if (list_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;
                     }

@@ -9,6 +9,7 @@
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "net_device.h"
+#include "ble_adv_payload.h"
 #include "ir_encoder.h"
 
 #include <stdio.h>
@@ -96,6 +97,121 @@ void command_id_generate(const cJSON *cmds, char *out, size_t out_sz) {
         }
         if (!dup) return;
     }
+}
+
+static const cJSON *find_macro_target_cmd(const cJSON *cmds, const char *cid, const char *cname,
+                                          const char *tr, const char *plug) {
+    if (!cJSON_IsArray(cmds)) return NULL;
+    if (cid && cid[0]) {
+        const cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cmds) {
+            const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+            if (id && strcmp(id, cid) == 0) return c;
+        }
+    }
+    if (!cname || !cname[0]) return NULL;
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cmds) {
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+        if (!n || !command_names_same(n, cname)) continue;
+        if (tr && tr[0]) {
+            const char *ct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
+            if (!ct || strcasecmp(ct, tr) != 0) continue;
+        }
+        if (plug && plug[0]) {
+            const char *cp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "plugin"));
+            if (!cp || strcmp(cp, plug) != 0) continue;
+        }
+        return c;
+    }
+    return NULL;
+}
+
+int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_steps,
+                         const char *self_id, char *err, size_t err_sz) {
+    if (err && err_sz) err[0] = '\0';
+    if (!cJSON_IsArray(raw_steps)) {
+        if (err && err_sz) snprintf(err, err_sz, "macroSteps must be an array");
+        return -1;
+    }
+    int count = 0;
+    const cJSON *s = NULL;
+    cJSON_ArrayForEach(s, raw_steps) {
+        if (!cJSON_IsObject(s)) {
+            if (err && err_sz) { snprintf(err, err_sz, "macro step must be an object"); return -1; }
+            continue;
+        }
+        if (count >= MACRO_STEPS_MAX) {
+            if (err && err_sz) { snprintf(err, err_sz, "macroSteps exceeds maximum of %d steps", MACRO_STEPS_MAX); return -1; }
+            break;
+        }
+        const char *tstr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "type"));
+        const cJSON *j_delay = cJSON_GetObjectItemCaseSensitive(s, "delay");
+        int delay_val = 0;
+        if (cJSON_IsNumber(j_delay)) delay_val = json_number_int(j_delay, 0, STEP_DELAY_MAX_MS, 0);
+        else if (cJSON_IsString(j_delay) && j_delay->valuestring) delay_val = atoi(j_delay->valuestring);
+        if (delay_val < 0) delay_val = 0;
+        if (delay_val > STEP_DELAY_MAX_MS) delay_val = STEP_DELAY_MAX_MS;
+
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "commandId"));
+        const char *cname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "command"));
+        if ((tstr && strcasecmp(tstr, "delay") == 0) || ((!cid || !cid[0]) && (!cname || !cname[0]) && delay_val > 0)) {
+            if (delay_val <= 0) delay_val = 500;
+            if (out_steps) {
+                cJSON *cs = cJSON_CreateObject();
+                cJSON_AddStringToObject(cs, "type", "delay");
+                cJSON_AddNumberToObject(cs, "delay", delay_val);
+                cJSON_AddItemToArray(out_steps, cs);
+            }
+            count++;
+            continue;
+        }
+        const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "transport"));
+        const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "plugin"));
+        const cJSON *tgt = find_macro_target_cmd(cmds, cid, cname, tr, plug);
+        if (!tgt) {
+            if (err && err_sz) {
+                snprintf(err, err_sz, "macro step references unknown command '%s'",
+                         (cname && cname[0]) ? cname : (cid ? cid : ""));
+                return -1;
+            }
+            continue;
+        }
+        const char *tid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "id"));
+        const char *tname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "name"));
+        if ((self_id && self_id[0] && tid && strcmp(self_id, tid) == 0) || device_command_is_macro(tgt)) {
+            if (err && err_sz) {
+                snprintf(err, err_sz, "macro step cannot call another macro ('%s')", tname ? tname : "");
+                return -1;
+            }
+            continue;
+        }
+        const cJSON *j_hold = cJSON_GetObjectItemCaseSensitive(s, "hold");
+        int hold_val = 0;
+        if (cJSON_IsNumber(j_hold)) hold_val = json_number_int(j_hold, 0, HW_HOLD_MAX_MS, 0);
+        else if (cJSON_IsString(j_hold) && j_hold->valuestring) hold_val = atoi(j_hold->valuestring);
+        if (hold_val < 0) hold_val = 0;
+        if (hold_val > HW_HOLD_MAX_MS) hold_val = HW_HOLD_MAX_MS;
+
+        if (out_steps) {
+            cJSON *cs = cJSON_CreateObject();
+            cJSON_AddStringToObject(cs, "type", "command");
+            if (tid && tid[0]) cJSON_AddStringToObject(cs, "commandId", tid);
+            if (tname && tname[0]) cJSON_AddStringToObject(cs, "command", tname);
+            const char *ttr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "transport"));
+            if (ttr && ttr[0]) cJSON_AddStringToObject(cs, "transport", ttr);
+            const char *tplug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "plugin"));
+            if (tplug && tplug[0]) cJSON_AddStringToObject(cs, "plugin", tplug);
+            if (hold_val > 0) cJSON_AddNumberToObject(cs, "hold", hold_val);
+            cJSON_AddItemToArray(out_steps, cs);
+        }
+        count++;
+    }
+    if (count == 0 && err && err_sz) {
+        snprintf(err, err_sz, "macroSteps must contain at least one valid step");
+        return -1;
+    }
+    return count;
 }
 
 /* Return 1 when two commands on dev occupy the same (name, transport, plugin) slot. */
@@ -530,7 +646,7 @@ int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t 
         const cJSON *jp = cJSON_GetObjectItemCaseSensitive(probe, "port");
         if (!cJSON_IsString(jh) || !jh->valuestring || !jh->valuestring[0])
             return probe_set_err(err, err_sz, "stateProbe: host is missing (or give url)");
-        /* no ':': the probe resolves IPv4 only (no IPv6 in the Hub kernel), and a port goes in port */
+        /* no ':': the probe resolves IPv4 only (IPv6 is off unless a plugin needs it), and a port goes in port */
         if (strchr(jh->valuestring, ':') || !net_host_valid(jh->valuestring) || strlen(jh->valuestring) > STATE_PROBE_HOST_MAX)
             return probe_set_err(err, err_sz, "stateProbe: host cannot be used (the Hub itself, an IPv6 address, a port in the host, or a character a host name cannot have)");
         if (!cJSON_IsNumber(jp) || !probe_port_ok(jp->valuedouble))
@@ -1050,11 +1166,31 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
                 }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
 
+                if (device_command_is_macro(c)) {
+                    cJSON_AddStringToObject(ccmd, "keyCode", "");
+                    cJSON_AddStringToObject(ccmd, "raw", "");
+                    cJSON_AddStringToObject(ccmd, "transport", "macro");
+                    const char *cc_str = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "commandClass"));
+                    int cc_val = command_class_from_name(cc_str);
+                    if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
+                        cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
+                    }
+                    const cJSON *ms = cJSON_GetObjectItemCaseSensitive(c, "macroSteps");
+                    if (cJSON_IsArray(ms)) cJSON_AddItemToObject(ccmd, "macroSteps", cJSON_Duplicate(ms, 1));
+                    cJSON_AddItemToArray(clean_cmds, ccmd);
+                    continue;
+                }
+
                 if (combined) {
                     /* an "ha" command points at a Home Assistant device's command, nothing else */
                     const char *hct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
                     if (hct && device_transport_bit(hct) == DEV_TR_HA) {
                         sanitize_ha_command(c, ccmd);
+                        const char *cc_str = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "commandClass"));
+                        int cc_val = command_class_from_name(cc_str);
+                        if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
+                            cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
+                        }
                         cJSON_AddItemToArray(clean_cmds, ccmd);
                         continue;
                     }
@@ -1118,10 +1254,30 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
 
                 cJSON *cmacro = cJSON_GetObjectItemCaseSensitive(c, "isMacro");
                 if (cmacro && cJSON_IsTrue(cmacro)) cJSON_AddBoolToObject(ccmd, "isMacro", 1);
+                {
+                    const char *cc_str = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "commandClass"));
+                    int cc_val = command_class_from_name(cc_str);
+                    if (cc_val == HW_CMD_CLASS_REPEATABLE || cc_val == HW_CMD_CLASS_FIRE_ONCE) {
+                        cJSON_AddStringToObject(ccmd, "commandClass", command_class_name(cc_val));
+                    }
+                }
                 cmd_range_copy(ccmd, c);
                 if (cmd_net && !(cmacro && cJSON_IsTrue(cmacro))) sanitize_net_command(c, ccmd, cmd_net, cmd_name);
 
                 cJSON_AddItemToArray(clean_cmds, ccmd);
+            }
+            /* Validate macroSteps after all commands on the device have their canonical ids */
+            cJSON *mc = NULL;
+            cJSON_ArrayForEach(mc, clean_cmds) {
+                if (!device_command_is_macro(mc)) continue;
+                const char *mc_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(mc, "id"));
+                cJSON *raw_ms = cJSON_GetObjectItemCaseSensitive(mc, "macroSteps");
+                cJSON *clean_ms = cJSON_CreateArray();
+                if (cJSON_IsArray(raw_ms)) {
+                    sanitize_macro_steps(clean_cmds, raw_ms, clean_ms, mc_id, NULL, 0);
+                }
+                cJSON_DeleteItemFromObjectCaseSensitive(mc, "macroSteps");
+                cJSON_AddItemToObject(mc, "macroSteps", clean_ms);
             }
         }
 

@@ -17,7 +17,8 @@
 ### 1.1 Health Check
 #### `GET /health` or `GET /`
 Returns service status. `/health` needs no credentials. `GET /` gives this answer only on a Hub
-without a web UI: when one is installed, `/` is its `index.html`.
+without a web UI: when one is installed, `/` is its `index.html`. The new app (`app/ui`) is
+served at `/app/` (`/app` is redirected there).
 - **Response `200 OK`**:
   ```json
   {
@@ -42,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_power"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "device_power"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -117,6 +118,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
+    `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
@@ -249,6 +252,11 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
   ```
   - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
     (set up, but the stick was not there at boot: rescue mode).
+  - `package`: the USB storage drivers, `installed` (the `usb-storage` kernel module package, see
+    `GET /api/kernel-packages`), `missing` (`scan` and `setup` install it first) or `builtin`
+    (the root file system has them). An older Hub does not report it. `update_required` (only
+    when `true`): the last action could not install it because the update source holds a newer
+    system: a software update installs it.
   - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
     mode only (`scan`).
   - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
@@ -267,6 +275,55 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
 - **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "setup"}`; follow
   `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
   or without `confirm: true`. **`409`**: an action is running.
+
+#### `GET /api/kernel-packages`
+Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
+root file system leaves out, which the Hub downloads from its update source when they are needed,
+checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
+cache on a USB stick) and `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware). A package fits
+only the system build it came from: the update source or an official branch must hold the release
+the Hub runs (else update first), and an update replaces the installed packages with its own.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "build": "5d939b7ffad8d448",
+   "packages": [{"name": "usb-storage", "installed": true, "needed": false, "used": false},
+                {"name": "usb-wifi", "installed": false, "needed": true, "used": true,
+                 "reason": "adapter", "driver": "rtw88_8822bu"}],
+   "busy": false, "message": ""}
+  ```
+  - `build`: the system's kernel build; empty (and no `packages`) on a system whose root file
+    system has every driver.
+  - `needed`: the Hub uses the package and it is missing; `reason` `usb-data` (the data are on a
+    USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
+    was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
+    installed and the Hub restarted).
+  - `used`: the Hub cannot do without it (the data are on a stick, the adapter switch is on): an
+    update always brings it, and `remove` is refused.
+  - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
+    adapter; a restart takes the adapter.
+  - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
+    output line) describe the last one. `update_required` (only when `true`): the install found only a
+    newer system on the update source; the next software update (`POST /api/update-apply`)
+    installs the package with that system.
+  - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
+    (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
+    adapter without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`. An update
+    brings every package that is `used`, or does not update the system; the other installed ones
+    when there is room.
+
+#### `POST /api/kernel-packages`
+- **Body**: `{"action": "install" | "remove", "name": "usb-wifi"}` (`name`: one of `packages`).
+  - `install` downloads the package of the running system from the update source or the official
+    branch that holds its release
+    (`update.sh kpkg-install`), checks it against the signed release manifest and unpacks it to
+    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; only a newer release
+    on the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
+    drivers work at once.
+  - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
+    adapter switch is on, and for a package whose driver is loaded.
+- **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "install", "name": "usb-wifi"}`;
+  follow `busy` in `GET /api/kernel-packages`. **`400`**: unknown action, or a name that is not a
+  package of this system. **`409`**: an install or remove is running.
 
 ### 1.6 Background Services
 #### `GET /api/services`
@@ -453,6 +510,7 @@ Updates global hub settings.
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
+  *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
 - **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept).
 - **Response `500`**: the settings could not be stored (flash full).
 
@@ -495,6 +553,10 @@ Executes system maintenance operations.
   ```json
   {"action": "reboot"}
   ```
+  The `200` says that the restart was asked for. `safe_reboot.sh` does not restart a Hub on an
+  installed update whose new system lacks a driver package the Hub needs (its data on a USB stick, a
+  USB Wi-Fi adapter in use) and that cannot be fetched now: the old system runs on, and the reason is
+  the update's error (`update_state` `failed` with `update_error` in `GET /api/update-status`). The next restart tries again.
 - **Factory Reset** (runs `factory_reset.sh` on the Hub, the same script `tools/factory_reset.py` uses): on stock-kernel Hubs, reverts to the stock Logitech firmware (stock `rcS.local` and `/etc/network/interfaces` back) and deletes `/data/harmony` (devices, activities, button maps, accounts and tokens, MQTT settings, Bluetooth keys), the Wi-Fi configuration and SSH access, then reboots. The stock firmware's own data stays. On Linux 6.18 Hubs, this action is blocked (`409`; use `tools/rollback_kernel6.py` over SSH). Save a backup first:
   ```json
   {"action": "factory_reset", "confirm": "RESET"}
@@ -1270,7 +1332,17 @@ Adds or updates a single command for a device.
     multiple same-named commands, specify `commandId` or `transport` (and `plugin` if two
     plugins share the name), else `409 Conflict` is returned.
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
-    Combined device.
+    Combined device, or `"macro"` for a device command sequence (`macroSteps`).
+  - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
+    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden), `"repeatable"` (repeat while held),
+    or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
+    removes any explicit override.
+  - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
+    referencing commands of the same device (including across any transport on a Combined device)
+    or delays:
+    - Command step: `{"type": "command", "command": "...", "commandId": "...", "transport": "...", "plugin": "...", "hold": 1500}` (`hold` optional, `0..10000` ms).
+    - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
+    - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`.
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
@@ -1975,6 +2047,14 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   the range the device's command of that name had, `null` or `[]` removes it (a removed range
   stays removed), and a command the device did not have gets the one of the plugin manifest's
   `default_commands` or `optional_commands` entry of the same name.
+  *Note on `wait` (plugin commands, capability `plugin_reply` 1.2):* `"wait": true` (or a positive
+  millisecond count, capped at `2000`) makes `POST /api/ir-send` wait up to 2 s for the plugin's
+  reply datagram on `HARMONY_HUB_SOCKET`, returning a `"reply"` object:
+  - `200` with `"ok": true`, `"reply": {"id": "<req_id>", "ok": true}` (and optional `"reason"`);
+  - `503` with `"ok": false`, `"error": "<reason>"`, `"reply": {"id": "<req_id>", "ok": false, "reason": "..."}` when the plugin refused the command;
+  - `202` with `"ok": true`, `"reply": {"id": "<req_id>", "pending": true}` when no reply arrived within the wait window (the command was already sent).
+  A `"live": true` press ignores `"wait"` and returns immediately with no `"reply"` object.
+
 - **Lists, repeats, delays and holds are not taken by this route.** `num_repeats`, `delay_secs`
   and `hold_secs` are ignored here. They work with the `send_command` action of the WebSocket
   (10.3) and MQTT (8.1), which takes this form:
@@ -2540,7 +2620,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
     "sync_pending_diff": "Hub configuration changed. Push settings to sync.",
     "hub_config_version": 34,
     "ota": { "in_progress": false, "slot": 0, "status": 0, "sent_bytes": 0, "total_bytes": 0,
-             "sent_chunks": 0, "total_chunks": 0, "error": "" },
+             "sent_chunks": 0, "total_chunks": 0, "error": "", "image": "" },
     "slots": [
       {
         "slot": 1,
@@ -2752,13 +2832,16 @@ every setting each time.
     `btnBacklight` 2 (0 to 2), `nightStart` 22 and `nightEnd` 7 (hours, 0 to 23), `navToggleKey`
     139, `navToggleMode` 1, `confirmActivity` false, `touchSensitivity` 2 (1 to 3), `usbEth` false.
   - More settings: `noScreen`, `debugLogging` (older name `powerDebug`), `language` (`en`, `de`,
-    `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
+    `fr`, `nl`, `es`, `it`, `he`, or the number 0 to 6), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
-  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
-    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
-    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
-    back with its settings backup, and the Hub keeps them here.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`),
+    `numpadEnabled` (the number pad of every activity), `keyAckEnabled` (`key_ack`, opt-in RF key
+    frame ACK + 1 retry for remotes reporting `RF_CAP_KEY_ACK`), `longPressMs` (`long_press_ms`,
+    default `500` ms, `200..2000`), and `doublePressMs` (`double_press_ms`, default `280` ms,
+    `150..800`): `normal`, true, false, `500`, `280` when left out. Only a remote whose software
+    reports `RF_CAP_ACT_UI_OPTS` / `RF_CAP_KEY_ACK` uses the corresponding over-the-air flags;
+    the remote sends its own settings back with its backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2807,7 +2890,8 @@ Returns remote firmware chunk update progress.
     "total_bytes": 0,
     "sent_chunks": 0,
     "total_chunks": 0,
-    "error": ""
+    "error": "",
+    "image": ""
   }
   ```
 
@@ -2816,6 +2900,7 @@ Starts background remote firmware update (touchscreen remotes only).
 - **Storage & Download Policy**:
   The Hub does not store remote OTA images on flash storage. If `/tmp/remote_ui.ota.gz` is not already present in RAM, the Hub downloads `manifest.json`, `manifest.json.sig` and the remote OTA image on-demand from the update repository into `/tmp`, and sends the image only when the manifest carries a valid release signature and the image matches its SHA-256 (see `POST /api/update-apply`). An image staged by hand without a manifest is sent as is.
   Developers or offline hubs can stage a local image using `python build/deploy_hub.py <IP> --stage-remote-ota`, which uploads the local binary to `/tmp/remote_ui.ota.gz` in RAM without internet access or flash writes.
+  **Two images**: a release has `bin/arm/remote_ui.ota.gz` (static) and, for `v4-time64`, `bin/arm/remote_ui-shared.ota.gz` (linked to the shared C library of the remote's Linux 6.18 root file system, about 90 KB smaller). A remote whose root file system reports the C library the Hub's release was built with (`VERSION_REPORT` `payload[6]`, docs/HARMONY_RF_PROTOCOL.md) gets the shared one, kept in `/tmp/remote_ui-shared.ota.gz` with its own channel record (`/tmp/remote_ui-shared.ota.channel`). An image in `/tmp` is sent before anything is downloaded: the staged shared one (to such a remote), then the staged static one, then the download of the shared one (only when the release's manifest lists it), then of the static one. `--stage-remote-ota` stages both when both are built (about 1.5 MB of RAM with themes), and removes a staged shared image when only the static one is. It also leaves out (and removes) the shared one, with a warning, when that image and the Hub binaries of the checkout were not built with the same C library version, or when either version is unknown. `ota.image` of `GET /api/rf/status` and `GET /api/rf/ota-status` names the image being sent: `static`, `shared` (empty before one is chosen). When a remote answers that it could not install the shared one, the next update sends it the static one (until an update has ended, or `hub_rf` restarts).
   *Note*: Authentication tokens are not forwarded during background OTA fetches; private repositories requiring tokens should stage the remote firmware image using `--stage-remote-ota`.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 - **Responses**:
@@ -2871,8 +2956,13 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
   width; favourites are always a third),
   `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
-  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
-  setting covers only taps on its activity list: a key asks only with its own `confirm`.
+  press within 4 s); a key, gesture, screen button or favourite binding may also carry
+  `longPress` (second action triggered at `longPressMs`, default `500` ms), `doublePress` (third
+  action triggered when pressed twice within `doublePressMs`, default `280` ms), and per-key
+  `longPressMs` / `doublePressMs` overrides. Keys without `longPress` or `doublePress` dispatch with
+  zero latency on initial press; full input behavior is specified in `docs/INPUT_MODEL.md`. The
+  remote's Confirm Switch setting covers only taps on its activity list: a key asks only with its
+  own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
@@ -4073,6 +4163,9 @@ admin (8.1), and port 8088 (1.12) is never authenticated.
   and its Users page can open the last list of the session again; the new web UI (whose only way to
   turn authentication on is a restore) keeps it for the browser session, shows the names with a
   hint to log in on the Users page while nobody is logged in, and the full list once an admin is.
+  The new app (`app/ui`) signs in again with the admin password typed with the switch and shows
+  the list on Users and access once an admin is signed in, where a banner opens it again while the
+  app runs.
   Nothing is stored on the Hub, kept or blocked: accounts and tokens that are not deleted keep
   working as before.
 
@@ -4850,8 +4943,8 @@ and the key map format (the fixed `value` of a step or binding).
 **Status: implemented.** Two capabilities (`GET /api/status`, the snapshot's
 `hub.capabilities`) say how much of it a Hub has: `device_state` when the state can be read
 (13.5) and the measured sources work (13.2, 13.3), `device_state_reports` when reports of the
-`ha` source are accepted as well (13.4). One part still waits: reports of the `plugin` source wait
-for the plugin protocol's state datagram (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
+`ha` source are accepted as well (13.4), and `plugin_state` when plugins report over
+`HARMONY_HUB_SOCKET` (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
 holds the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
@@ -5020,8 +5113,7 @@ Ways in, all with the same object:
 - MQTT `<base>/device_state/report` (the broker is trusted as admin, 8.1; no reply). A report
   that comes with the retain flag is ignored, here and as the `device_state` action on `<base>/cmd`: the broker replays it at every subscribe, and after a
   Hub restart it would show an old state as fresh (rules 3 and 5);
-- for `plugin`, the plugin's state datagram once the plugin protocol has one (roadmap 1.5); until
-  then a `plugin` source stays `unknown`.
+- for `plugin`, the plugin's state datagram sent to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`, roadmap 1.5).
 
 A report must fit the way it travels: a WebSocket frame of at most 4095 bytes (a longer one
 closes the connection, section 10), or 65535 bytes on a connection that upgraded with an admin
@@ -5039,7 +5131,8 @@ a stored instance any admin client may report as `ha`.
 
 A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
 `ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
-plugin protocol"`). `ha` is reserved: no plugin can have it as its id.
+plugin protocol"`). `ha` is reserved: no plugin can have it as its id (nor `hub`, the name of the
+Hub's own socket).
 
 `"states": []` is a valid report: every device that reporter reported before goes to `unknown`,
 and the report counts for `seq` and the 90 s rule like any other.

@@ -29,7 +29,9 @@ chmod 700 /home/root/.ssh /root/.ssh
 if [ ! -s /etc/dropbear/dropbear_ed25519_host_key ]; then
     /usr/sbin/dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key
 fi
-/usr/sbin/dropbear -s -g -K 300 -r /etc/dropbear/dropbear_ed25519_host_key
+# IPv4 only, as every other Dropbear start: its default also listens on [::], and recovery sees
+# /data's IPv6 marker, so wherever ipv6.ko can load SSH would be on the Hub's global address
+/usr/sbin/dropbear -p 0.0.0.0:22 -s -g -K 300 -r /etc/dropbear/dropbear_ed25519_host_key
 
 modprobe phy-ath79-usb
 modprobe ci_hdrc_usb2

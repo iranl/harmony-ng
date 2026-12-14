@@ -1,0 +1,334 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { marketplaceFixture, pluginsFixture, runningPlugin } from '../../../test/fixtures/plugins';
+import { mockHubHttp } from '../../../test/mock-hub-http';
+import { HubError } from '../../../lib/services/http';
+import type { SessionStatus } from '../../../lib/services/session.svelte';
+import PluginsScreen from './PluginsScreen.svelte';
+
+type Post = (path: string, body: Record<string, unknown>) => Promise<unknown>;
+
+function renderScreen({
+  status = 'signed-in',
+  post,
+}: { status?: SessionStatus; post?: Post } = {}) {
+  const http = mockHubHttp(
+    async (path: string) => {
+      if (path === '/api/plugins') return pluginsFixture;
+      if (path.startsWith('/api/plugins/marketplace'))
+        return { ok: true, marketplace: marketplaceFixture };
+      if (path === '/api/plugins/repositories') {
+        return { ok: true, repositories: ['https://example.com/plugins/repository.json'] };
+      }
+      throw new Error(`unexpected GET ${path}`);
+    },
+    post ??
+      (async () => ({
+        ok: true,
+        repositories: ['https://example.com/plugins/repository.json'],
+      })),
+  );
+  render(PluginsScreen, { http, hub: { resyncCount: 0 }, session: { status } });
+  return http;
+}
+
+const gets = (http: ReturnType<typeof renderScreen>) => http.get.mock.calls.map((call) => call[0]);
+const posts = (http: ReturnType<typeof renderScreen>) =>
+  http.post.mock.calls.map((call) => [call[0], call[1]]);
+
+describe('PluginsScreen, installed', () => {
+  it('shows the storage and each plugin with its state, without reading the marketplace', async () => {
+    const http = renderScreen();
+
+    expect(await screen.findByRole('article', { name: 'Demo TV' })).toHaveTextContent(
+      'Running · PID 4242',
+    );
+    expect(screen.getByRole('article', { name: 'Demo Wake' })).toHaveTextContent('Stopped');
+    expect(screen.getByRole('article', { name: 'Demo Old' })).toHaveTextContent('Needs an update');
+    expect(screen.getByRole('progressbar', { name: '5.7 MB used of 9.5 MB' })).toBeInTheDocument();
+    expect(gets(http)).toEqual(['/api/plugins']);
+  });
+
+  it('runs the lifecycle actions and reads the list again', async () => {
+    const http = renderScreen();
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(within(tv).getByRole('button', { name: 'Stop' }));
+    const wake = screen.getByRole('article', { name: 'Demo Wake' });
+    await userEvent.click(within(wake).getByRole('button', { name: 'Start' }));
+    await userEvent.click(within(wake).getByRole('switch', { name: 'Enabled' }));
+    await userEvent.click(within(tv).getByRole('button', { name: 'Pull files' }));
+
+    await waitFor(() =>
+      expect(posts(http)).toEqual([
+        ['/api/plugins/action', { id: 'demo-tv', action: 'stop' }],
+        ['/api/plugins/action', { id: 'demo-wol', action: 'start' }],
+        ['/api/plugins/action', { id: 'demo-wol', action: 'disable' }],
+        ['/api/plugins/pull', { id: 'demo-tv' }],
+      ]),
+    );
+    expect(gets(http).filter((path) => path === '/api/plugins')).toHaveLength(5);
+  });
+
+  it('uninstalls only once confirmed', async () => {
+    const http = renderScreen();
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(within(tv).getByRole('button', { name: 'Uninstall' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Uninstall Demo TV?' });
+    expect(http.post).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Uninstall' }));
+    await waitFor(() =>
+      expect(posts(http)).toEqual([['/api/plugins/uninstall', { id: 'demo-tv' }]]),
+    );
+  });
+
+  it('offers no Add device until the device wizard exists', async () => {
+    renderScreen();
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    expect(within(tv).queryByRole('link', { name: 'Add device' })).toBeNull();
+  });
+
+  it('pulls nothing and installs nothing while sign-in is off', async () => {
+    renderScreen({ status: 'open' });
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    expect(within(tv).getByRole('button', { name: 'Pull files' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Upload an archive/ })).toBeDisabled();
+  });
+
+  it('uploads a .tar.gz as a dev install and refuses other files', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    const input = screen.getByLabelText<HTMLInputElement>('Upload an archive', {
+      selector: 'input',
+    });
+
+    await userEvent.upload(input, new File(['x'], 'demo.zip'), { applyAccept: false });
+    expect(http.post).not.toHaveBeenCalled();
+
+    await userEvent.upload(input, new File([new Uint8Array([1, 2, 3])], 'demo.tar.gz'));
+    await waitFor(() =>
+      expect(posts(http)).toEqual([
+        ['/api/plugins/install', { archive_base64: 'AQID', dev: true }],
+      ]),
+    );
+  });
+
+  it('installs a development plugin from a URL', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(screen.getByRole('button', { name: /Development plugin from a URL/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Development plugin from a URL' });
+    const field = within(sheet).getByLabelText('Plugin address');
+
+    await userEvent.type(field, 'not a url');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Install' }));
+    expect(within(sheet).getByText(/Enter an http/)).toBeInTheDocument();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'https://example.com/raw/demo');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Install' }));
+    await waitFor(() =>
+      expect(posts(http)).toEqual([
+        ['/api/plugins/install', { url: 'https://example.com/raw/demo', dev: true }],
+      ]),
+    );
+  });
+});
+
+describe('PluginsScreen, marketplace', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function openMarketplace(options?: Parameters<typeof renderScreen>[0]) {
+    const http = renderScreen(options);
+    await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
+    await screen.findByRole('article', { name: 'Demo Receiver' });
+    return http;
+  }
+
+  it('reads the catalog once opened and offers what each entry allows', async () => {
+    const http = await openMarketplace();
+
+    expect(gets(http)).toContain('/api/plugins/marketplace');
+    const tv = screen.getByRole('article', { name: 'Demo TV' });
+    expect(within(tv).getByRole('button', { name: 'Update to v1.3.0' })).toBeEnabled();
+    expect(within(tv).getByRole('link', { name: 'Documentation' })).toHaveAttribute(
+      'href',
+      'https://example.com/plugins/demo-tv',
+    );
+    expect(
+      within(screen.getByRole('article', { name: 'Demo Receiver' })).getByRole('button', {
+        name: 'Install',
+      }),
+    ).toBeEnabled();
+    expect(screen.getByRole('article', { name: 'Demo Future' })).toHaveTextContent(
+      'Needs Harmony-NG 9.0.0',
+    );
+    expect(screen.getByRole('article', { name: 'Demo Wake' })).toHaveTextContent('Installed');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(gets(http)).toContain('/api/plugins/marketplace?refresh=1');
+  });
+
+  it('installs, falls back to the browser download, and goes back to the installed list', async () => {
+    const http = await openMarketplace({
+      post: async (_path, body) => {
+        if ('url' in body) throw new HubError('http', 'no route', { status: 502 });
+        return { ok: true };
+      },
+    });
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1, 2, 3])));
+    const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
+    await userEvent.click(within(receiver).getByRole('button', { name: 'Install' }));
+
+    await waitFor(() =>
+      expect(posts(http)).toEqual([
+        [
+          '/api/plugins/install',
+          { url: marketplaceFixture[1].download_url, sha256: marketplaceFixture[1].sha256 },
+        ],
+        ['/api/plugins/install', { archive_base64: 'AQID', sha256: marketplaceFixture[1].sha256 }],
+      ]),
+    );
+    expect(
+      await screen.findByRole('tab', { name: 'Installed', selected: true }),
+    ).toBeInTheDocument();
+  });
+
+  it('says why installs are off while sign-in is off', async () => {
+    await openMarketplace({ status: 'open' });
+    expect(await screen.findByText(/Turn sign-in on to install plugins/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'Demo Receiver' })).getByRole('button', {
+        name: 'Install',
+      }),
+    ).toBeDisabled();
+  });
+});
+
+describe('PluginsScreen, repositories', () => {
+  it('adds a repository by URL and removes one once confirmed', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(screen.getByRole('tab', { name: 'Repositories' }));
+    const field = await screen.findByLabelText('Repository address');
+
+    await userEvent.type(field, 'example.com/repository.json');
+    await userEvent.click(screen.getByRole('button', { name: 'Add repository' }));
+    expect(http.post).not.toHaveBeenCalled();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'https://example.com/other/repository.json');
+    await userEvent.click(screen.getByRole('button', { name: 'Add repository' }));
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Remove https://example.com/plugins/repository.json',
+      }),
+    );
+    expect(posts(http)).toHaveLength(1);
+    await userEvent.click(
+      within(screen.getByRole('alertdialog', { name: 'Remove this repository?' })).getByRole(
+        'button',
+        { name: 'Delete' },
+      ),
+    );
+
+    await waitFor(() =>
+      expect(posts(http)).toEqual([
+        [
+          '/api/plugins/repositories',
+          { action: 'add', url: 'https://example.com/other/repository.json' },
+        ],
+        [
+          '/api/plugins/repositories',
+          { action: 'remove', url: 'https://example.com/plugins/repository.json' },
+        ],
+      ]),
+    );
+  });
+});
+
+describe('PluginsScreen, slow reads', () => {
+  it('keeps the list a repository change gave when the first read answers last', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    const answer = http.get.getMockImplementation()!;
+    let first: (value: unknown) => void = () => {};
+    http.get.mockImplementation(async (path: string, ...rest: unknown[]) =>
+      path === '/api/plugins/repositories'
+        ? new Promise<never>((resolve) => (first = resolve as (value: unknown) => void))
+        : answer(path, ...(rest as [])),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Repositories' }));
+    await userEvent.type(
+      await screen.findByLabelText('Repository address'),
+      'https://example.com/other/repository.json',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add repository' }));
+    await screen.findByRole('button', {
+      name: 'Remove https://example.com/plugins/repository.json',
+    });
+
+    first({ ok: true, repositories: [] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      screen.getByRole('button', { name: 'Remove https://example.com/plugins/repository.json' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('PluginsScreen, pairing', () => {
+  it('pairs with the code the device shows', async () => {
+    const http = renderScreen({
+      post: async (_path, body) =>
+        body.action === 'start'
+          ? { ok: true, stage: 'pin_required' }
+          : { ok: true, stage: 'done', message: 'Paired with the TV' },
+    });
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(
+      within(tv).getByRole('button', { name: runningPlugin.manifest.pairing.button_label }),
+    );
+    const sheet = screen.getByRole('dialog', { name: 'Pair Demo TV' });
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Pair with TV' }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Enter the address of the device.');
+    await userEvent.type(within(sheet).getByLabelText('Device address'), '192.0.2.10');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Pair with TV' }));
+
+    const code = await within(sheet).findByLabelText('Code');
+    await userEvent.type(code, '12');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Verify code' }));
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('The code has 4 characters.');
+    await userEvent.type(code, 'ab');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Verify code' }));
+
+    expect(await within(sheet).findByText('Paired with the TV')).toBeInTheDocument();
+    expect(posts(http)).toEqual([
+      ['/api/plugins/pair', { id: 'demo-tv', action: 'start', host: '192.0.2.10' }],
+      ['/api/plugins/pair', { id: 'demo-tv', action: 'pin', host: '192.0.2.10', pin: '12AB' }],
+    ]);
+  });
+
+  it('shows the plugin message when it refuses the code', async () => {
+    renderScreen({
+      post: async (_path, body) => {
+        if (body.action === 'start') return { ok: true, stage: 'pin_required' };
+        throw new HubError('http', 'Wrong PIN', {
+          status: 400,
+          data: { ok: false, stage: 'error', message: 'Wrong PIN' },
+        });
+      },
+    });
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.click(within(tv).getByRole('button', { name: 'Pair with TV' }));
+    const sheet = screen.getByRole('dialog', { name: 'Pair Demo TV' });
+    await userEvent.type(within(sheet).getByLabelText('Device address'), '192.0.2.10');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Pair with TV' }));
+    await userEvent.type(await within(sheet).findByLabelText('Code'), '1234');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Verify code' }));
+
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Pairing failed: Wrong PIN');
+  });
+});

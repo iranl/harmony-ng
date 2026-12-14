@@ -20,4 +20,9 @@
     font-weight: 500;
     line-height: 1.3;
   }
+
+  /* A page of several sections: each label starts a new one. */
+  .section-label:not(:first-child) {
+    margin-top: var(--space-6);
+  }
 </style>

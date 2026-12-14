@@ -55,6 +55,17 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
 from install_kernel6 import Hub, find_key, md5_file  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is: backups/ of the checkout or release bundle as before
+RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set,
+    the folder tools/backup_location.py picks"""
+    return backup_location.resolve(HERE.parent / "backups", in_place=RUNS_IN_PLACE)
+
 
 DEFAULT_HOST = "192.168.2.1"
 STOCK, CURRENT = "stock", "current"
@@ -66,6 +77,24 @@ SUPPORT = {"init": "init", "usb_gadget.sh": "usb_gadget.sh", "busybox": "busybox
 
 class Remote(Hub):
     name = "remote"
+
+
+# The 6.18 root file system's dropbear (build/build_minimal_dropbear.sh arm) takes Ed25519 user
+# keys only: root's authorized_keys (/home/root, on the data volume in both systems) must hold
+# one, or the remote is not reachable over SSH on the new image (and /kernel6/init goes back from
+# it, unconfirmed, at the next restart). The same patterns as build/deploy_hub.py
+# ED25519_KEY_SKIP and ED25519_KEY_LINE (the Hub's dropbear; tests/test_install_remote_kernel6.py
+# checks they are equal).
+ED25519_KEY_SKIP = r"^[[:blank:]]*\(ssh-\|ecdsa-\|sk-\)[^[:blank:]]*[[:blank:]]ssh-ed25519 "
+ED25519_KEY_LINE = (r'^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}'
+                    r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\{43\}\( \|$\)")
+AUTHORIZED_KEYS = "/home/root/.ssh/authorized_keys"
+ED25519_USER_KEY_CHECK = (
+    f"f={AUTHORIZED_KEYS}; [ -f \"$f\" ] && grep -v '^[[:blank:]]*#' \"$f\" | grep -v '" + ED25519_KEY_SKIP + "' | "
+    "grep -q '" + ED25519_KEY_LINE + "' && echo yes || echo no"
+)
+# /data/remote_ui is a shared-library build (the loader named in its first 1024 bytes, PT_INTERP)
+SHARED_REMOTE_UI_CHECK = "dd if=/data/remote_ui bs=1024 count=1 2>/dev/null | grep -c ld-uClibc; true"
 
 
 def detect_mode(uname_r: str) -> str:
@@ -174,6 +203,35 @@ class Installer:
                              "no SSH here. Check the build (to try it again anyway, remove that file on the remote). "
                              "Nothing was changed.")
 
+    def check_user_key(self) -> None:
+        """Root's authorized_keys holds an Ed25519 key, the only kind the new image's dropbear
+        takes. Without one the install would end with "did not come back" and a revert."""
+        if self.r.run(ED25519_USER_KEY_CHECK, check=False).strip() == "yes":
+            return
+        raise SystemExit(f"Error: {AUTHORIZED_KEYS} on the remote holds no Ed25519 key. The Linux 6.18 root file "
+                         "system's SSH server takes Ed25519 keys only (no RSA or ECDSA), so the remote would not be "
+                         "reachable over SSH after the restart. Add one first, for example:\n"
+                         "  ssh-keygen -t ed25519 -f ~/.ssh/harmony_owner_ed25519\n"
+                         f"  ssh root@{getattr(self.r, 'host', '192.168.2.1')} 'cat >> {AUTHORIZED_KEYS}' < ~/.ssh/harmony_owner_ed25519.pub\n"
+                         "then run this tool again with --key ~/.ssh/harmony_owner_ed25519. Nothing was changed.")
+
+    def keep_static_fallback(self) -> None:
+        """A shared-library remote_ui (sent over RF to a remote whose root file system has the C
+        library) does not start on an image without that library, such as an older one this tool
+        installs. init.sh then starts /data/remote_ui.static, which the RF update keeps; when it
+        is not there (a remote updated before that), the bundle's static remote_ui goes there."""
+        if self.mode != CURRENT or self.r.run(SHARED_REMOTE_UI_CHECK, check=False).strip() in ("", "0"):
+            return
+        if self.r.run("[ -x /data/remote_ui.static ] && echo yes; true", check=False).strip() == "yes":
+            return
+        static = self.support["busybox"].parent / "remote_ui"
+        if not static.is_file():
+            print(f"  [!] /data/remote_ui is a shared-library build and {static} is missing: no static fallback "
+                  "for a root file system without its C library")
+            return
+        print("=== Keeping a static remote_ui as /data/remote_ui.static (the remote's is a shared-library build) ===")
+        self.push_atomic(static, "/data/remote_ui.static", "755")
+
     def keep_stock_kernel(self, img: bytes) -> None:
         """The running stock kernel (a copy of the "kernel" volume) to kernel6/stock.uImage, after
         checking it is the running one: a kernel of another release would boot without modules
@@ -196,7 +254,7 @@ class Installer:
             found = sorted(bk.glob("ubi0_*-kernel.img"))
             if len(found) == 1:
                 return found[0].read_bytes()
-        self.backups.mkdir(parents=True, exist_ok=True)
+        backup_location.mkdir(self.backups)
         local = self.backups / "stock-kernel.tmp"
         try:
             self.r.pull(self.vols["kernel"][0], local)
@@ -294,6 +352,7 @@ class Installer:
         kernel is the stock kernel kept on the remote instead of a read of that volume."""
         bk = self.backups / f"remote-{datetime.datetime.now():%Y%m%d-%H%M%S}"
         print(f"=== Backing up the UBI volumes to {bk} (about 120 MB) ===")
+        backup_location.mkdir(self.backups)
         bk.mkdir(parents=True)
         mounted = self.r.run("cat /proc/mounts")
         for name, (dev, _) in sorted(self.vols.items(), key=lambda v: v[1][0]):
@@ -336,6 +395,12 @@ class Installer:
         have = self.r.run(f"{self.bb}md5sum '{k6}/rootfs.sqfs' 2>/dev/null; true").split()[:1]
         current = have == [md5_file(self.rootfs)]
         if self.mode == STOCK:
+            # The retained 3.x UI still uses stock-only sysfs paths. Starting it on
+            # 6.18 can misread USB as unplugged and stop the gadget and SSH before
+            # wait_back() can confirm this boot. deploy_remote.py releases this
+            # separate hold only after installing the compatible runtime.
+            self.push_bytes(b"Deploy the 6.18 remote runtime before starting the UI.\n",
+                            f"{k6}/ui-upgrade-pending")
             # a switch starts clean, also after a revert or a rollback that left the image there: no
             # .old, and the image always staged as .new, so init promotes it, sets the unconfirmed
             # mark, and an unconfirmed first boot goes back to the stock kernel
@@ -420,7 +485,11 @@ def main() -> None:
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
     ssh_hostkeys.add_reset_option(ap, "the remote")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
+    if a.stock_from:
+        a.stock_from = backup_location.find(a.stock_from, backup_folder(), HERE.parent / "backups")
     ssh_hostkeys.require_known_hosts()
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)
@@ -431,11 +500,12 @@ def main() -> None:
     else:
         files, src, bins = repo / "build" / "output" / "kernel6_remote", repo / "build" / "kernel6_remote", repo / "remote" / "bin"
         scripts = repo / "remote"
-    inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, repo / "backups", scripts)
+    inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, backup_folder(), scripts)
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
     inst.probe()
+    inst.check_user_key()
     print(f"=== {a.host}: " + ("stock kernel: switch to the Linux 6.18 system" if inst.mode == STOCK
                                else "6.18 system: update") + " ===")
     bk = None
@@ -468,6 +538,7 @@ def main() -> None:
         elif not inst.has_stock_kernel():
             print("  [!] No copy of the stock kernel on the remote (installed by an older version of this tool): "
                   "the factory reset and the automatic way back need it. Add --stock-from BACKUP_DIR.")
+        inst.keep_static_fallback()
         inst.stage()
         inst.write_kernel()
     finally:

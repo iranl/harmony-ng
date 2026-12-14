@@ -18,6 +18,7 @@ refused; links in the artifact are refused.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -244,6 +245,7 @@ class Publish(unittest.TestCase):
         (a / "scripts").mkdir()
         (a / "scripts" / "publish_dev_ota.py").write_text("raise SystemExit('artifact code ran')\n")
         for k, v in (extra or {}).items():
+            (a / k).parent.mkdir(parents=True, exist_ok=True)
             (a / k).write_bytes(v)
         return a
 
@@ -303,6 +305,17 @@ class Publish(unittest.TestCase):
         self.assertEqual([b["channel"] for b in idx["builds"]], ["pr:317"])
         self.assertEqual(idx["builds"][0]["title"], "t")
 
+    def test_kernel_module_packages(self):
+        # docs/KERNEL_PACKAGES.md: the two packages of the 6.18 system, in the signed manifest
+        art = self.artifact("4.0.0.58", extra={"kernel6/pkg/usb-wifi.tar.gz": b"W" * 500,
+                                               "kernel6/pkg/usb-storage.tar.gz": b"S" * 700,
+                                               "kernel6/kbuild-id": b"5d939b7ffad8d448\n"})
+        self.publish(art=art)
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["files"]["kernel6/pkg/usb-wifi.tar.gz"]["size"], 500)
+        self.assertEqual(m["files"]["kernel6/pkg/usb-storage.tar.gz"]["size"], 700)
+        self.assertEqual(m["files"]["kernel6/kbuild-id"]["size"], 17)
+
     def test_platform_from_the_build(self):
         # a uClibc-ng 1.0.59 build names v4-time64: every 32-bit time Hub refuses its manifest
         self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n"}))
@@ -347,6 +360,23 @@ class Publish(unittest.TestCase):
                 # the refusal quotes the start of the file and its length, never all of it
                 self.assertLess(len(r.stdout) + len(r.stderr), 2000)
                 self.assertIn(f"({len(raw.decode('ascii', 'replace').strip())} characters)", r.stdout)
+
+    def test_shared_remote_image(self):
+        """the shared-library remote image of a v4-time64 build is published with its hashes, and
+        checked for the version like the static one"""
+        def shared(v):
+            return tgz({"remote_ui": b"ARM\x00" + v.encode() + b"\x00", "init.sh": b"#!/bin/sh\n"})
+        self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n",
+                                                          "bin/arm/remote_ui-shared.ota.gz": shared("4.0.0.58")}))
+        f = self.d / "out" / "pr" / "317"
+        m = json.loads((f / "manifest.json").read_text())
+        img = f / "bin" / "arm" / "remote_ui-shared.ota.gz"
+        self.assertTrue(img.is_file())
+        self.assertEqual(m["files"]["bin/arm/remote_ui-shared.ota.gz"]["sha256"], hashlib.sha256(img.read_bytes()).hexdigest())
+        r = self.publish(art=self.artifact("4.0.0.58", name="art2", extra={"platform": b"v4-time64\n",
+                         "bin/arm/remote_ui-shared.ota.gz": shared("4.0.0")}), out=self.d / "out2", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("remote_ui-shared.ota.gz does not carry", r.stdout)
 
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)

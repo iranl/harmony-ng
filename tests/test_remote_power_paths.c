@@ -217,6 +217,20 @@ int main(void) {
     CHECK(time(NULL) - g_last_activity_time <= g_timeout_seconds,
           "the idle timer is not expired by the clock step");
 
+    /* 6. Unreadable powersource preserves USB state */
+    bool usb_conn = false;
+    put_file("powersource", "usb");
+    CHECK(read_usb_hardware_connected(&usb_conn) && usb_conn, "powersource=usb reads true");
+    put_file("powersource", "battery");
+    CHECK(read_usb_hardware_connected(&usb_conn) && !usb_conn, "powersource=battery reads false");
+    put_file("powersource", "");
+    g_usb_connected = true;
+    usb_conn = true;
+    CHECK(!read_usb_hardware_connected(&usb_conn) && usb_conn, "unreadable powersource leaves output unchanged");
+    CHECK(is_usb_hardware_connected(), "unreadable powersource preserves g_usb_connected=true");
+    g_usb_connected = false;
+    CHECK(!is_usb_hardware_connected(), "unreadable powersource preserves g_usb_connected=false");
+
     CHECK(s_system_calls >= 0, "no helper reached the host (system() wrapped)");
     if (s_fail) {
         printf("[-] test_remote_power_paths: FAILED\n");

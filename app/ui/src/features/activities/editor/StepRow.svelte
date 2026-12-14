@@ -1,0 +1,242 @@
+<script lang="ts">
+  import downIcon from '@phosphor-icons/core/assets/regular/arrow-down.svg?raw';
+  import upIcon from '@phosphor-icons/core/assets/regular/arrow-up.svg?raw';
+  import trashIcon from '@phosphor-icons/core/assets/regular/trash.svg?raw';
+  import Icon from '../../../lib/components/Icon.svelte';
+  import IconButton from '../../../lib/components/IconButton.svelte';
+  import SelectField, { type SelectOption } from '../../../lib/components/SelectField.svelte';
+  import Stepper from '../../../lib/components/Stepper.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../../lib/icons/phosphor';
+  import { commandOf } from '../../../lib/services/devices';
+  import type { ActivityStep, Device } from '../../../lib/services/types';
+  import {
+    commandStep,
+    DEFAULT_DELAY_MS,
+    DEFAULT_HOLD_MS,
+    delayStep,
+    MAX_DELAY_MS,
+    MAX_HOLD_MS,
+    stepKind,
+    switchedStep,
+    withCommand,
+    type StepKind,
+  } from '../sequence';
+
+  /**
+   * One step of a sequence (docs/UI_INVENTORY.md 6.10): a device command tapped or held, with the
+   * wait after it; a delay; or the Switched point. Every change goes out through `onchange` as a
+   * new step that keeps the fields this row does not show.
+   */
+  interface Props {
+    step: ActivityStep;
+    /** 1-based, for the names of the row's buttons. */
+    position: number;
+    count: number;
+    /** The devices a command step can use, the activity's first. */
+    devices: Device[];
+    onchange: (step: ActivityStep) => void;
+    onmove: (delta: -1 | 1) => void;
+    ondelete: () => void;
+  }
+
+  let { step, position, count, devices, onchange, onmove, ondelete }: Props = $props();
+
+  const paths = {
+    up: phosphorPaths(upIcon),
+    down: phosphorPaths(downIcon),
+    trash: phosphorPaths(trashIcon),
+  };
+
+  const kind = $derived(stepKind(step));
+  const device = $derived(devices.find((candidate) => candidate.id === step.deviceId));
+  // A raw Bluetooth code (`HID:...`) is always tapped (docs/API.md 4.6).
+  const canHold = $derived(kind === 'command' && step.type !== 'BTCommand');
+  const held = $derived((step.hold ?? 0) > 0);
+
+  const kindOptions = $derived<SelectOption[]>([
+    { value: 'command', label: t('activity_editor.step_command') },
+    { value: 'delay', label: t('activity_editor.step_delay') },
+    { value: 'switched', label: t('activity_editor.step_switched') },
+  ]);
+  // A step with no device, or one the Hub no longer has, shows that rather than the first device.
+  const deviceOptions = $derived<SelectOption[]>([
+    ...(!step.deviceId
+      ? [{ value: '', label: t('activity_editor.pick_device') }]
+      : device
+        ? []
+        : [{ value: step.deviceId, label: t('activity_editor.deleted_device') }]),
+    ...devices.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+  ]);
+  const commandOptions = $derived.by<SelectOption[]>(() => {
+    const names = device?.commands.map((command) => commandOf(command).name) ?? [];
+    const current = step.command ?? '';
+    // A command the device no longer has (or a raw code) stays as it is until another is picked.
+    const kept = current !== '' && !names.includes(current) ? [current] : [];
+    const empty = current === '' ? [{ value: '', label: t('activity_editor.pick_command') }] : [];
+    return [...empty, ...[...kept, ...names].map((name) => ({ value: name, label: name }))];
+  });
+
+  function setKind(next: string): void {
+    if (next === kind) return;
+    const first = devices[0];
+    const fresh: Record<StepKind, () => ActivityStep> = {
+      command: () => commandStep(first?.id ?? '', ''),
+      delay: () => delayStep(),
+      switched: () => switchedStep(),
+    };
+    onchange(fresh[next as StepKind]());
+  }
+
+  function setDevice(id: string): void {
+    onchange(withCommand(step, id, ''));
+  }
+
+  function setPress(press: string): void {
+    const tap = { ...step };
+    delete tap.hold;
+    onchange(press === 'hold' ? { ...step, hold: DEFAULT_HOLD_MS } : tap);
+  }
+
+  const seconds = (ms: number): number => Math.round(ms / 100) / 10;
+</script>
+
+<li class="step">
+  <div class="fields">
+    <SelectField
+      label={t('activity_editor.step_kind', { position })}
+      options={kindOptions}
+      value={kind}
+      onchange={setKind}
+    />
+    {#if kind === 'command'}
+      <div class="wide">
+        <SelectField
+          label={t('terms.device')}
+          options={deviceOptions}
+          value={step.deviceId ?? ''}
+          onchange={setDevice}
+        />
+      </div>
+      <div class="wide">
+        <SelectField
+          label={t('terms.command')}
+          options={commandOptions}
+          value={step.command ?? ''}
+          onchange={(command) => onchange(withCommand(step, step.deviceId ?? '', command))}
+        />
+      </div>
+      {#if canHold}
+        <SelectField
+          label={t('activity_editor.press')}
+          options={[
+            { value: 'tap', label: t('activity_editor.press_tap') },
+            { value: 'hold', label: t('activity_editor.press_hold') },
+          ]}
+          value={held ? 'hold' : 'tap'}
+          onchange={setPress}
+        />
+      {/if}
+      {#if canHold && held}
+        <Stepper
+          label={t('activity_editor.hold_seconds')}
+          decrementLabel={t('activity_editor.less')}
+          incrementLabel={t('activity_editor.more')}
+          value={seconds(step.hold ?? DEFAULT_HOLD_MS)}
+          min={0.1}
+          max={MAX_HOLD_MS / 1000}
+          step={0.1}
+          onchange={(value) => onchange({ ...step, hold: Math.round(value * 1000) })}
+        />
+      {/if}
+      <Stepper
+        label={t('activity_editor.wait_after')}
+        decrementLabel={t('activity_editor.less')}
+        incrementLabel={t('activity_editor.more')}
+        value={step.delay ?? 0}
+        min={0}
+        max={MAX_DELAY_MS}
+        step={50}
+        onchange={(delay) => onchange({ ...step, delay })}
+      />
+    {:else if kind === 'delay'}
+      <Stepper
+        label={t('activity_editor.delay_ms')}
+        decrementLabel={t('activity_editor.less')}
+        incrementLabel={t('activity_editor.more')}
+        value={step.delay ?? DEFAULT_DELAY_MS}
+        min={50}
+        max={MAX_DELAY_MS}
+        step={50}
+        onchange={(delay) => onchange({ ...step, delay })}
+      />
+    {:else}
+      <p class="note">{t('activity_editor.switched_note')}</p>
+    {/if}
+  </div>
+  <div class="actions">
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_up', { position })}
+      disabled={position === 1}
+      onclick={() => onmove(-1)}
+    >
+      {#snippet icon()}<Icon paths={paths.up} size={20} />{/snippet}
+    </IconButton>
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_down', { position })}
+      disabled={position === count}
+      onclick={() => onmove(1)}
+    >
+      {#snippet icon()}<Icon paths={paths.down} size={20} />{/snippet}
+    </IconButton>
+    <IconButton
+      variant="ghost"
+      aria-label={t('activity_editor.step_delete', { position })}
+      onclick={ondelete}
+    >
+      {#snippet icon()}<Icon paths={paths.trash} size={20} />{/snippet}
+    </IconButton>
+  </div>
+</li>
+
+<style>
+  .step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--card);
+    list-style: none;
+  }
+
+  /* Two columns on a phone: the device and the command take a whole line, the short fields half. */
+  .fields {
+    display: grid;
+    flex: 1 1 320px;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    align-items: end;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .wide {
+    grid-column: span 2;
+    min-width: 0;
+  }
+
+  .note {
+    grid-column: span 2;
+    margin: 0;
+    font-size: var(--size-subtitle);
+    color: var(--text-variant);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-1);
+  }
+</style>

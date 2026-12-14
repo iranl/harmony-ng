@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} non ha accettato il codice inserito. La modalità di associazione è ancora attiva: riavvia l'associazione sul dispositivo e inserisci il codice mostrato.",
     "bt_pair_select_device": "Dispositivo da collegare all'host",
     "btkey_cat_ps3": "PlayStation 3 (telecomando BD)",
+    "rkey_media": "Media",
+    "music_activity_title": "Attività Musica",
+    "rkey_prev_track": "Traccia precedente",
+    "rkey_play_pause": "Riproduci / Pausa",
+    "rkey_next_track": "Traccia successiva",
+    "rkey_page_up": "Pagina su",
+    "rkey_page_down": "Pagina giù",
+    "smart_keyboard_keys": "Tasti Harmony Smart Keyboard",
 };

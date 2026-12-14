@@ -8,7 +8,8 @@ binaries are stand-ins that write the arguments they got (and whether SIGHUP is 
 file, and the commands with side effects are stubs first in PATH. The boot script runs with a
 PATH that holds only applets of the stock Hub BusyBox (no readlink, no cmp).
 
-- payload/scripts/hub_sshd finds the binary in the documented order and passes -s -g -K 300 -R
+- payload/scripts/hub_sshd finds the binary in the documented order and passes -s -g -K 300 -R, and
+  -p 0.0.0.0:22 unless its caller names a -p (IPv4 only: Dropbear's default listens on [::] too)
   before the caller's own arguments; --binary only prints the binary; a script at
   /usr/sbin/dropbearmulti (the USB root tool's boot script) is never started; an empty host key
   file is removed before the server starts (it would exit on it)
@@ -144,12 +145,12 @@ class Wrapper(unittest.TestCase):
         self.s.fake_server("data/dropbearmulti")
         self.s.fake_server("data/harmony/bin/dropbear")
         self.s.run(self.wrapper)
-        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
 
     def test_update_package_binary_comes_next(self):
         self.s.fake_server("data/harmony/bin/dropbearmulti")
         self.s.run(self.wrapper)
-        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
 
     def test_update_package_binary_preferred_over_usb_root_binary(self):
         self.s.fake_server("data/dropbearmulti")
@@ -157,7 +158,7 @@ class Wrapper(unittest.TestCase):
         res = self.s.run(self.wrapper, "--binary")
         self.assertEqual(res.stdout.strip(), f"{self.s.root}/data/harmony/bin/dropbearmulti")
         self.s.run(self.wrapper)
-        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.s.started(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
 
     def test_serial_guide_binary_but_never_the_root_tools_boot_script(self):
         multi = self.s.root / "usr" / "sbin" / "dropbearmulti"
@@ -202,7 +203,7 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertFalse(empty.exists())
         self.assertFalse(rsa_empty.exists())
-        self.assertEqual(self.s.started(), [f"{self.s.root}/data/dropbearmulti dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.s.started(), [f"{self.s.root}/data/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
         self.s.write(empty, "good key\n", 0o600)
         self.s.run(self.wrapper, stock_path=True)
         self.assertEqual(empty.read_text(), "good key\n")
@@ -288,8 +289,12 @@ class BootScripts(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         return self.s.started()
 
-    def keys_only(self) -> list[str]:
-        return [f"{self.s.root}/data/dropbearmulti dropbear -s -g -K 300 -R"]
+    def keys_only(self, passed: bool = False) -> list[str]:
+        """IPv4 only: hub_sshd adds -p 0.0.0.0:22 (Dropbear's default listens on [::] too), or
+        passes on the one its caller (rcS.local, init.sh) names, after its own flags"""
+        if passed:
+            return [f"{self.s.root}/data/dropbearmulti dropbear -s -g -K 300 -R -p 0.0.0.0:22"]
+        return [f"{self.s.root}/data/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"]
 
     def rooted_hub(self) -> None:
         """As the USB root tool left a Hub before this change: /usr/sbin/dropbear -> the binary"""
@@ -343,7 +348,7 @@ class BootScripts(unittest.TestCase):
         (self.s.root / "data" / "harmony" / "reboot_counter").write_text("5\n")
         self.boot()
         self.assertTrue((self.s.root / "tmp" / "emergency_recovery.log").exists())
-        self.assertEqual(self.s.started(), self.keys_only())
+        self.assertEqual(self.s.started(), self.keys_only(passed=True))
 
     def test_emergency_boot_without_usable_dropbear_file(self):
         self.s.fake_server("data/dropbearmulti")
@@ -351,7 +356,7 @@ class BootScripts(unittest.TestCase):
         (self.s.root / "data" / "harmony" / "reboot_counter").write_text("5\n")
         self.boot()
         self.assertTrue((self.s.root / "tmp" / "emergency_recovery.log").exists())
-        self.assertEqual(self.s.started(), self.keys_only())
+        self.assertEqual(self.s.started(), self.keys_only(passed=True))
 
     def init_block(self) -> pathlib.Path:
         text = (SCRIPTS / "init.sh").read_text()
@@ -366,7 +371,7 @@ class BootScripts(unittest.TestCase):
         self.s.install_wrapper()
         self.s.run(self.init_block(), ps_out="  1 root init", prefix="trap '' HUP")
         self.assertFalse(self.usr.is_symlink())
-        self.assertEqual(self.s.started(), self.keys_only())
+        self.assertEqual(self.s.started(), self.keys_only(passed=True))
         self.assertFalse(self.s.hup_ignored(), "SSH sessions must not inherit init.sh's ignored SIGHUP")
 
     def test_init_starts_the_wrapper_when_dropbear_cannot_be_written(self):
@@ -379,7 +384,7 @@ class BootScripts(unittest.TestCase):
         finally:
             sbin.chmod(0o755)
         self.assertFalse(self.usr.exists())
-        self.assertEqual(self.s.started(), self.keys_only())
+        self.assertEqual(self.s.started(), self.keys_only(passed=True))
 
     def test_init_does_not_start_a_second_server(self):
         self.rooted_hub()
@@ -393,14 +398,14 @@ class BootScripts(unittest.TestCase):
         self.boot()
         self.assertTrue(self.usr.exists())
         self.assertIn("/data/harmony/bin/dropbearmulti", self.usr.read_text())
-        self.assertEqual(self.stock_start(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.stock_start(), [f"{self.s.root}/data/harmony/bin/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
 
     def test_rcs_local_fallback_uses_data_dropbearmulti_when_harmony_bin_absent(self):
         self.s.fake_server("data/dropbearmulti")
         self.boot()
         self.assertTrue(self.usr.exists())
         self.assertIn("/data/dropbearmulti", self.usr.read_text())
-        self.assertEqual(self.stock_start(), [f"{self.s.root}/data/dropbearmulti dropbear -s -g -K 300 -R"])
+        self.assertEqual(self.stock_start(), [f"{self.s.root}/data/dropbearmulti dropbear -p 0.0.0.0:22 -s -g -K 300 -R"])
 
 
 class RootToolBootScript(unittest.TestCase):
@@ -430,6 +435,44 @@ class RootToolBootScript(unittest.TestCase):
         self.s.clear()
         self.s.run(usr_dropbear)
         self.assertEqual(self.s.started(), [f"{self.s.root}/data/dropbearmulti dropbear -s -g"])
+
+
+class EveryStartSiteIsIPv4Only(unittest.TestCase):
+    """Dropbear's default listen address takes every getaddrinfo() result, [::] included, so once
+    IPv6 is loaded (a plugin "needs" it) a start without -p would put SSH, and the password login
+    of a Hub without a key, on the Hub's global IPv6 address. Every line of the boot scripts that
+    starts the server names -p 0.0.0.0:22; the sites the tests above run (hub_sshd, the
+    rcS.local wrapper, init.sh) are also checked by what they start. This catches the ones no
+    other test runs: rc.sh's two starts, rcS.local's two fallbacks and the recovery image."""
+
+    # a server start: "dropbear" as the command or the multi-call name, or the hub_sshd wrapper,
+    # followed by its flags (not "[ -x /usr/sbin/dropbear ]", a path in mkdir/cp/mv,
+    # hub_sshd --binary, or a comment)
+    START = re.compile(r"\b(?:dropbear|hub_sshd)[ \t]+-(?!-)")
+    SITES = {
+        REPO_DIR / "build" / "kernel6" / "rc.sh": 2,
+        SCRIPTS / "rcS.local": 3,
+        SCRIPTS / "init.sh": 2,
+        REPO_DIR / "build" / "kernel6" / "recovery_init": 1,
+    }
+
+    def starts(self, path: pathlib.Path) -> list[tuple[int, str]]:
+        out = []
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            s = line.strip()
+            # the rcS.local wrapper writes its starts with printf (run by the tests above)
+            if s.startswith("#") or s.startswith("printf") or not self.START.search(s):
+                continue
+            out.append((n, s))
+        return out
+
+    def test_every_start_names_the_ipv4_address(self):
+        for path, count in self.SITES.items():
+            found = self.starts(path)
+            # the count keeps the pattern honest: a start it stopped seeing would pass unchecked
+            self.assertEqual(len(found), count, f"{path.name}: {found}")
+            for n, s in found:
+                self.assertIn("-p 0.0.0.0:22", s, f"{path.name}:{n} starts Dropbear without -p 0.0.0.0:22")
 
 
 class DropbearkeyWrapper(unittest.TestCase):

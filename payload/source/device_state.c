@@ -99,17 +99,24 @@ typedef struct {
     int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
     /* ha and plugin: input and the display fields of the last accepted report (13.4) */
+    char plugin[64];          /* plugin id when source == STATE_SRC_PLUGIN */
     ds_fields_t rep;
 } ds_entry_t;
 
-/* What the Hub keeps of a reporter (13.4). Only "ha" reports today: plugins report through the
- * plugin protocol once it has a state datagram (roadmap 1.5), so one record is enough. RAM only. */
+/* What the Hub keeps of a reporter (13.4): "ha" plus one record per reporting plugin (roadmap 1.5).
+ * RAM only. */
+#define DS_MAX_PLUGIN_REPORTERS 32
 typedef struct {
     int known;                /* a session is stored (forgotten after 90 s without a report) */
     long long session, seq;   /* of the last accepted report: 64-bit, never a 32-bit long */
     int accepted;             /* a report was accepted since the Hub started */
     long long last_ms;        /* monotonic time of that report: the 429 gap and the 90 s */
 } ds_reporter_t;
+
+typedef struct {
+    char id[64];
+    ds_reporter_t rep;
+} ds_plugin_rep_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static ds_entry_t g_ent[DS_MAX];
@@ -127,6 +134,7 @@ static unsigned g_config_count;            /* __atomic */
 static unsigned g_built_count;             /* under g_lock */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
 static ds_reporter_t g_rep_ha;
+static ds_plugin_rep_t g_rep_plugins[DS_MAX_PLUGIN_REPORTERS];
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
 static long long g_report_stale_ms = DS_REPORT_STALE_MS;
 
@@ -316,9 +324,13 @@ static void ds_reload_locked(const cJSON *root, long long now) {
             snprintf(e->bdaddr, sizeof(e->bdaddr), "%s", cJSON_GetStringValue(ja) ? cJSON_GetStringValue(ja) : "");
         } else if (src == STATE_SRC_PROBE) {
             e->probe = target;
+        } else if (src == STATE_SRC_PLUGIN) {
+            const char *pl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "plugin"));
+            snprintf(e->plugin, sizeof(e->plugin), "%s", pl ? pl : "");
         }
         const ds_entry_t *old = find_entry(id);
         int same = old && old->source == src && strcasecmp(old->bdaddr, e->bdaddr) == 0 &&
+                   (src != STATE_SRC_PLUGIN || strcmp(old->plugin, e->plugin) == 0) &&
                    (src != STATE_SRC_PROBE || (old->probe.http == target.http && old->probe.port == target.port &&
                     strcmp(old->probe.host, target.host) == 0 && strcmp(old->probe.path, target.path) == 0));
         if (same) {
@@ -451,16 +463,44 @@ static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fi
     e->rep = *f;
 }
 
+static ds_reporter_t *find_or_alloc_plugin_rep_locked(const char *id, int alloc) {
+    if (!id || !id[0]) return NULL;
+    int free_idx = -1;
+    for (int i = 0; i < DS_MAX_PLUGIN_REPORTERS; i++) {
+        if (strcmp(g_rep_plugins[i].id, id) == 0) return &g_rep_plugins[i].rep;
+        if (free_idx < 0 && (!g_rep_plugins[i].id[0] || (!g_rep_plugins[i].rep.known && !g_rep_plugins[i].rep.accepted))) {
+            free_idx = i;
+        }
+    }
+    if (!alloc || free_idx < 0) return NULL;
+    memset(&g_rep_plugins[free_idx], 0, sizeof(g_rep_plugins[free_idx]));
+    snprintf(g_rep_plugins[free_idx].id, sizeof(g_rep_plugins[free_idx].id), "%s", id);
+    return &g_rep_plugins[free_idx].rep;
+}
+
 /* Rule 3: nothing accepted from the reporter for 90 s on the Hub's monotonic clock: every device
  * of it goes to unknown and its session is forgotten (a lower session is taken again) */
 static void ds_report_expire_locked(long long now) {
-    if (!g_rep_ha.known || now - g_rep_ha.last_ms < g_report_stale_ms) return;
-    g_rep_ha.known = 0;
-    for (int i = 0; i < g_n; i++) {
-        if (g_ent[i].source == STATE_SRC_HA) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+    if (g_rep_ha.known && now - g_rep_ha.last_ms >= g_report_stale_ms) {
+        g_rep_ha.known = 0;
+        for (int i = 0; i < g_n; i++) {
+            if (g_ent[i].source == STATE_SRC_HA) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+        }
+        log_later("reporter ha sent nothing for %lld s: its devices are unknown, its session is forgotten",
+                  g_report_stale_ms / 1000);
     }
-    log_later("reporter ha sent nothing for %lld s: its devices are unknown, its session is forgotten",
-              g_report_stale_ms / 1000);
+    for (int p = 0; p < DS_MAX_PLUGIN_REPORTERS; p++) {
+        ds_reporter_t *pr = &g_rep_plugins[p].rep;
+        if (!g_rep_plugins[p].id[0] || !pr->known || now - pr->last_ms < g_report_stale_ms) continue;
+        pr->known = 0;
+        for (int i = 0; i < g_n; i++) {
+            if (g_ent[i].source == STATE_SRC_PLUGIN && strcmp(g_ent[i].plugin, g_rep_plugins[p].id) == 0) {
+                ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+            }
+        }
+        log_later("reporter %s sent nothing for %lld s: its devices are unknown, its session is forgotten",
+                  g_rep_plugins[p].id, g_report_stale_ms / 1000);
+    }
 }
 
 /* One entry of a report as read: the device and its values, or the reason it is rejected */
@@ -472,6 +512,7 @@ typedef struct {
 } ds_rep_entry_t;
 
 typedef struct {
+    char reporter[64];
     long long session, seq;
     int n;
     ds_rep_entry_t ent[DS_MAX];
@@ -589,20 +630,26 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
 }
 
 /* The whole-report checks that need nothing but the object (13.4): 0, or 400 with the reason */
-static int ds_parse_report(const cJSON *obj, ds_report_t *r, char *err, size_t err_sz) {
+static int ds_parse_report(const cJSON *obj, int sender, ds_report_t *r, char *err, size_t err_sz) {
     if (!cJSON_IsObject(obj)) {
         snprintf(err, err_sz, "the report is not valid JSON (an object)");
         return 400;
     }
     const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
-    if (!reporter) {
+    if (!reporter || !reporter[0] || strlen(reporter) >= sizeof(r->reporter)) {
         snprintf(err, err_sz, "reporter required");
         return 400;
     }
-    if (strcmp(reporter, "ha") != 0) {
+    if (sender == DEVICE_STATE_SENDER_PLUGIN) {
+        if (strcmp(reporter, "ha") == 0) {
+            snprintf(err, err_sz, "reporter cannot be ha on the plugin protocol");
+            return 400;
+        }
+    } else if (strcmp(reporter, "ha") != 0) {
         snprintf(err, err_sz, "plugins report through the plugin protocol");
         return 400;
     }
+    snprintf(r->reporter, sizeof(r->reporter), "%s", reporter);
     if (!json_u53(cJSON_GetObjectItemCaseSensitive(obj, "session"), &r->session)) {
         snprintf(err, err_sz, "session must be an integer from 0 to 2^53 - 1");
         return 400;
@@ -660,11 +707,15 @@ static void add_u53(cJSON *o, const char *key, long long v) {
 
 /* The order, rate and apply rules of a report whose whole-report 400 and 403 checks passed and
  * whose devices were looked up (13.4). Returns the HTTP code; *out the answer. */
-static int ds_report_locked(ds_report_t *r, long long now, cJSON **out) {
-    ds_reporter_t *rep = &g_rep_ha;
+static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON **out) {
     /* the 90 s rule first: a report after 90 s of silence finds the session forgotten even when
      * no tick ran since (a busy main loop), not a 409 for a session the Hub should not know */
     ds_report_expire_locked(now);
+    ds_reporter_t *rep = is_plugin ? find_or_alloc_plugin_rep_locked(r->reporter, 1) : &g_rep_ha;
+    if (!rep) {
+        *out = answer_error("too many plugin reporters");
+        return 429;
+    }
     if (rep->accepted && now - rep->last_ms < g_report_gap_ms) {
         /* only accepted reports count: a reporter told 409 goes on at once (13.4) */
         *out = answer_error("too many reports");
@@ -698,9 +749,14 @@ static int ds_report_locked(ds_report_t *r, long long now, cJSON **out) {
         ds_entry_t *e = err ? NULL : find_entry(re->device);
         if (!err && !e) {
             err = "state source is assumed"; /* none set, or it runs as assumed (13.1) */
-        } else if (!err && e->source != STATE_SRC_HA) {
+        } else if (!err && !is_plugin && e->source != STATE_SRC_HA) {
             snprintf(why, sizeof(why), "state source is %s", state_source_name(e->source));
             err = why;
+        } else if (!err && is_plugin && e->source != STATE_SRC_PLUGIN) {
+            snprintf(why, sizeof(why), "state source is %s", state_source_name(e->source));
+            err = why;
+        } else if (!err && is_plugin && strcmp(e->plugin, r->reporter) != 0) {
+            err = "state source belongs to another plugin";
         }
         if (err) {
             cJSON *o = cJSON_CreateObject();
@@ -719,7 +775,12 @@ static int ds_report_locked(ds_report_t *r, long long now, cJSON **out) {
     /* rule 1: one report replaces everything the reporter said; a device it leaves out, or whose
      * entry was rejected, goes to unknown */
     for (int i = 0; i < g_n; i++) {
-        if (g_ent[i].source == STATE_SRC_HA && !seen[i]) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+        if (!is_plugin && g_ent[i].source == STATE_SRC_HA && !seen[i]) {
+            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+        } else if (is_plugin && g_ent[i].source == STATE_SRC_PLUGIN &&
+                   strcmp(g_ent[i].plugin, r->reporter) == 0 && !seen[i]) {
+            ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+        }
     }
     rep->known = 1;
     rep->session = r->session;
@@ -988,14 +1049,15 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
         *answer = answer_error("out of memory");
         return 500;
     }
+    int is_plugin = (sender == DEVICE_STATE_SENDER_PLUGIN);
     char err[96];
-    int code = ds_parse_report(obj, r, err, sizeof(err));
+    int code = ds_parse_report(obj, sender, r, err, sizeof(err));
     if (code) {
         *answer = answer_error(err);
         free(r);
         return code;
     }
-    if (!ha_bridge_report_sender_ok(sender)) {
+    if (!is_plugin && !ha_bridge_report_sender_ok(sender)) {
         *answer = answer_error("reporter ha is the Home Assistant bridge");
         free(r);
         return 403;
@@ -1023,7 +1085,7 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
     }
     config_store_release(&snap);
     pthread_mutex_lock(&g_lock);
-    code = ds_report_locked(r, now > 0 ? now : mono_ms(), answer);
+    code = ds_report_locked(r, is_plugin, now > 0 ? now : mono_ms(), answer);
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
     free(r);
@@ -1141,7 +1203,7 @@ static int lookup(const char *host, int port, uint32_t *addr) {
 #endif
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET; /* no IPv6 in the Hub kernel */
+    hints.ai_family = AF_INET; /* IPv4 only: IPv6 is off unless a plugin needs it */
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) return -1;
     int rc = -1;

@@ -70,7 +70,7 @@ run_monitor() {
               migrate_to_ethernet "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
             else
               # Pure DHCP mode
-              udhcpc -i "$cur_eth" -p /var/run/udhcpc.$cur_eth.pid -b -t 5 -T 3 >> "$LOG" 2>&1
+              start_udhcpc_eth "$cur_eth"
               for i in 1 2 3 4 5; do
                 e_ip=$(ifconfig "$cur_eth" 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
                 [ -n "$e_ip" ] && break

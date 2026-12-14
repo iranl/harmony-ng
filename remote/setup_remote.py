@@ -21,6 +21,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -47,10 +48,12 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
             sys.path.append(str(_hk_dir))
         break
 import ssh_hostkeys  # noqa: E402
+from tools import backup_location  # noqa: E402
 
 from tools.usb_state import (
     detect_remote_usb_state,
     print_usb_state_banner,
+    probe_tcp_route,
     require_firmware_or_exit,
     UsbMode,
     UsbState,
@@ -87,9 +90,18 @@ DROPBEAR_PATH = find_candidate([
 ])
 DEFAULT_KEY_PATH = None
 
-# Backup of the rooted remote, before the Harmony-NG runtime is installed
-BACKUP_DIR = REPO_DIR / "backups" / "remote"
+# Backup of the rooted remote, before the Harmony-NG runtime is installed: backups/remote of the
+# checkout or release bundle (decided by where this file is)
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
 BACKUP_PATHS = ["data", "opt/luadraws", "etc"]
+
+
+def backup_folder() -> pathlib.Path:
+    """remote/ in backups/ of the checkout or release bundle; installed elsewhere, or with
+    HNG_BACKUP_DIR set, in the folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE) / "remote"
+
+
 # BusyBox binaries on the remote that may have a tar applet (stock /bin/busybox has none)
 REMOTE_BUSYBOX_CANDIDATES = ["/data/busybox", "/tmp/busybox", "/bin/busybox"]
 
@@ -179,15 +191,8 @@ def printf_commands(data: bytes, dest: str, max_len: int = 3000) -> list[str]:
 
 
 def probe_remote(ip: str = REMOTE_IP, port: int = REMOTE_PORT, timeout: float = 1.0) -> bool:
-    """Check if remote HTTP port is reachable."""
-    s = socket.socket()
-    s.settimeout(timeout)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    """Check if remote HTTP port is reachable over the USB network."""
+    return probe_tcp(ip, port, timeout_s=timeout)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -268,22 +273,33 @@ def build_payload(pubkey_str: str) -> bytes:
     return script + arm_binary
 
 
+def _is_usb_network_ip(ip: str) -> bool:
+    return ip.startswith("192.168.2.")
+
+
 def probe_tcp(ip: str, port: int, timeout_s: float = 1.0) -> bool:
-    s = socket.socket()
-    s.settimeout(timeout_s)
-    try:
-        s.connect((ip, port))
-        s.close()
-        return True
-    except Exception:
-        return False
+    ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=timeout_s)
+    if wrong_local_ip:
+        print(
+            f"[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+            f"(not the USB network 192.168.2.0/24); ignoring."
+        )
+    return ok
 
 
 def wait_for_ssh(ip: str = REMOTE_IP, port: int = 22, timeout_s: int = 60) -> bool:
     t_end = time.time() + timeout_s
+    warned_wrong_route = False
     while time.time() < t_end:
-        if probe_tcp(ip, port, timeout_s=1.0):
+        ok, wrong_local_ip = probe_tcp_route(ip, port, timeout_s=1.0)
+        if ok:
             return True
+        if wrong_local_ip and not warned_wrong_route:
+            print(
+                f"\n[!] TCP connection to {ip}:{port} used local address {wrong_local_ip} "
+                f"(not the USB network 192.168.2.0/24); ignoring."
+            )
+            warned_wrong_route = True
         time.sleep(1.0)
         print(".", end="", flush=True)
     return False
@@ -403,8 +419,10 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         else:
             print(f"[*] Using {bb} on the remote.")
 
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        out = BACKUP_DIR / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
+        backup_dir = backup_folder()
+        backup_location.mkdir(backup_dir.parent)
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        out = backup_dir / f"remote_backup_{time.strftime('%Y%m%d_%H%M%S')}.tar"
         tar_cmd = (
             f"cd / && p=''; for d in {' '.join(BACKUP_PATHS)}; do [ -e \"$d\" ] && p=\"$p $d\"; done; "
             f"{bb} tar -cf - $p 2>/dev/null"
@@ -426,7 +444,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
         size_mb = out.stat().st_size / (1024 * 1024)
         note = "" if res.returncode == 0 else f", tar exit code {res.returncode}: some files could not be read"
         print(f"[+] Backup saved: {out} ({size_mb:.1f} MB, {entries} entries, {time.time() - t0:.0f} s{note})")
-        golden = BACKUP_DIR / "golden_remote_backup.tar"
+        golden = backup_dir / "golden_remote_backup.tar"
         if not golden.exists():
             shutil.copyfile(out, golden)
             print(f"[+] First backup also kept as {golden.name}")
@@ -488,27 +506,37 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
             skin_name = SKIN_NAMES.get(target_skin, f"Harmony Remote (Skin {target_skin})")
             print(f"[*] Detected Remote Hardware: {skin_name}")
             print(f"[*] Current Firmware Version: {current_fw}")
-            print("[*] Checking official Logitech SUS update servers...")
             from tools.harmony_firmware import (
                 DEFAULT_ELITE_SKIN,
+                confirm_continue_without_check,
+                is_unreachable_error,
+                known_latest_firmware,
                 query_latest_firmware,
                 download_file,
                 parse_hfw2_bundle,
                 flash_firmware,
                 report_query_error,
             )
-            query_errors: list = []
-            res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+            res = None
             fallback_skin = None
-            if (not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN:
-                # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
-                # the remote bundle published for skin 111 lists them as intended devices
-                print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
-                      f"(same remote firmware bundle)")
-                res = query_latest_firmware(DEFAULT_ELITE_SKIN)
-                fallback_skin = DEFAULT_ELITE_SKIN
+            query_errors: list = []
+            known = known_latest_firmware(target_skin, current_fw)
+            if known:
+                # The newest firmware Logitech published: no need to wait for its update service
+                print(f"[+] Remote is running the latest official firmware ({known}).")
+            else:
+                print("[*] Checking official Logitech SUS update servers...")
+                res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+                if ((not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN
+                        and not (query_errors and is_unreachable_error(query_errors[-1]))):
+                    # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
+                    # the remote bundle published for skin 111 lists them as intended devices
+                    print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
+                          f"(same remote firmware bundle)")
+                    res = query_latest_firmware(DEFAULT_ELITE_SKIN, record_error=query_errors)
+                    fallback_skin = DEFAULT_ELITE_SKIN
+            unreachable = bool(query_errors) and is_unreachable_error(query_errors[-1])
             if res and res.get("Id"):
-
                 latest_fw = res["Id"]
                 if current_fw != latest_fw:
                     print(f"\n[!] Remote firmware is {current_fw}, but latest official firmware is {latest_fw}.")
@@ -540,6 +568,13 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                                     sys.exit(1)
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
+            elif unreachable:
+                # Only the fallback query of this step prints its error
+                if not confirm_continue_without_check(query_errors[-1], "remote", current=current_fw,
+                                                      skin_id=target_skin,
+                                                      error_shown=fallback_skin is not None):
+                    print("[-] Stopped before any change to the remote.")
+                    sys.exit(1)
             elif query_errors and fallback_skin is None:
                 # The query above is silent (the fallback query prints its own error)
                 report_query_error(query_errors[-1])
@@ -711,6 +746,32 @@ def ensure_ssh_key(key_path: pathlib.Path | None = None) -> pathlib.Path:
 
 
 
+def _repair_unquoted_ssh_paths(config_text: str) -> str:
+    """Quote an unquoted IdentityFile path with spaces in the REMOTE_IP Host block, as older
+    versions of this tool wrote it (#482).
+
+    IdentityFile takes one path, so ssh refuses such a line and with it the whole file. Lines ssh
+    can read stay as they are: a quoted path, escaped spaces, a comment after the path, and
+    UserKnownHostsFile, which takes a list of files."""
+    lines = config_text.splitlines(keepends=True)
+    out: list[str] = []
+    in_remote_block = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.lower().startswith("host ") or stripped.lower().startswith("match "):
+            tokens = stripped.split()[1:]
+            in_remote_block = REMOTE_IP in tokens
+        elif in_remote_block:
+            m = re.match(r'^(\s*)(IdentityFile)(\s+)(.+?)(\r?\n?)$', line, re.IGNORECASE)
+            if m:
+                val = m.group(4).rstrip()
+                readable = '"' in val or "\\ " in val or val.startswith("=") or re.search(r"\s#", val)
+                if not readable and any(c.isspace() for c in val):
+                    line = f'{m.group(1)}{m.group(2)}{m.group(3)}"{val}"{m.group(5)}'
+        out.append(line)
+    return "".join(out)
+
+
 def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     """Offer a Host entry for ~/.ssh/config; write it only when asked (--ssh-config).
 
@@ -720,13 +781,12 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     installs SSH, and the tools' --reset-host-key does it by hand."""
     config_path = pathlib.Path.home() / ".ssh" / "config"
     kh_val = ssh_hostkeys.known_hosts_value()
-    if " " in kh_val:
-        kh_val = f'"{kh_val}"'
+    id_val = ssh_hostkeys.format_ssh_path(key_path)
     config_entry = (
         f"\nHost {REMOTE_IP} harmony-remote\n"
         f"    HostName {REMOTE_IP}\n"
         f"    User root\n"
-        f"    IdentityFile {key_path}\n"
+        f"    IdentityFile {id_val}\n"
         f"    StrictHostKeyChecking accept-new\n"
         f"    UserKnownHostsFile {kh_val}\n"
         f"    HostKeyAlias {ssh_hostkeys.entry_name(REMOTE_IP)}\n"
@@ -735,6 +795,18 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
     try:
         existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
         if REMOTE_IP in existing:
+            repaired = _repair_unquoted_ssh_paths(existing)
+            if repaired != existing:
+                if write:
+                    config_path.write_text(repaired, encoding="utf-8")
+                    print(f"[+] Quoted whitespace in '{REMOTE_IP}' entry in {config_path}")
+                else:
+                    print(f"[!] {config_path} has an unquoted path with spaces for '{REMOTE_IP}'. "
+                          f"Run with --ssh-config to fix it, or quote the path:")
+                    old_lines = set(existing.splitlines())
+                    for line in repaired.splitlines():
+                        if line not in old_lines:
+                            print(f"    {line.strip()}")
             return
         if not write:
             print(f"[*] To log in with 'ssh harmony-remote', add this to {config_path} (or run with --ssh-config):"
@@ -1032,6 +1104,86 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
 # Main Orchestrator
 # ==============================================================================
 
+def verify_ssh_login(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> bool:
+    """Verify that SSH login to the remote succeeds with the owner key."""
+    ssh = remote_ssh_cmd(priv_path, ip)
+    try:
+        res = subprocess.run(ssh + ["true"], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[-] SSH login verification failed: {e}")
+        return False
+    if res.returncode != 0:
+        if not ssh_hostkeys.report_failure(res.stderr, ip):
+            print(f"[-] Cannot log in to the remote over SSH: {(res.stderr or '').strip()}")
+            print(f"    (Another device on your network may use {ip}.)")
+        return False
+    return True
+
+
+def _print_driver_error() -> None:
+    print("[-] Windows RNDIS driver error detected (remote bound as COM/serial or missing driver).")
+    print("    Install the RNDIS driver before continuing:")
+    print("        powershell -ExecutionPolicy Bypass -File tools/setup_remote_driver.ps1")
+
+
+def _print_driver_error_and_exit() -> None:
+    _print_driver_error()
+    sys.exit(1)
+
+
+def _poll_driver_settle(initial: UsbState, timeout_s: float = 25.0) -> UsbState:
+    """Poll USB state while Windows finishes setting up the RNDIS adapter."""
+    st = initial
+    deadline = time.time() + timeout_s
+    while st.mode == UsbMode.DRIVER_ERROR and time.time() < deadline:
+        time.sleep(2)
+        st = detect_remote_usb_state(check_firmware=False)
+    return st
+
+
+def wait_for_usb_transition() -> bool:
+    """Wait for the remote to reboot into USB Ethernet; offer Windows driver install if needed.
+
+    Returns False if the device ends in DRIVER_ERROR (caller should stop before SSH wait/backup).
+    """
+    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
+    t_end = time.time() + 60
+    trans_state = None
+    while time.time() < t_end:
+        st = detect_remote_usb_state(check_firmware=False)
+        if st.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
+            if st.mode == UsbMode.DRIVER_ERROR:
+                st = _poll_driver_settle(st, timeout_s=25.0)
+            trans_state = st
+            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
+            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
+                if check_and_fix_windows_driver():
+                    trans_state = _poll_driver_settle(detect_remote_usb_state(check_firmware=False), timeout_s=25.0)
+            break
+        time.sleep(2)
+        print(".", end="", flush=True)
+
+    if trans_state is not None and trans_state.mode == UsbMode.DRIVER_ERROR:
+        print()
+        _print_driver_error()
+        return False
+    return True
+
+
+def _finish_ssh_setup(priv_path: pathlib.Path, no_backup: bool, no_screen: bool) -> bool:
+    if not verify_ssh_login(priv_path):
+        print("[-] SSH login to the remote failed; setup is NOT complete.")
+        return False
+    if not no_backup:
+        backup_remote(priv_path)
+    if no_screen:
+        write_no_screen(priv_path)
+    post_state = detect_remote_usb_state(check_firmware=False)
+    print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
+    print_success(priv_path)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Logitech Harmony remote all-in-one setup tool.")
     parser.add_argument("--step", type=int, choices=[1, 2], help="Run step 1 or 2 individually.")
@@ -1045,10 +1197,12 @@ def main():
     parser.add_argument("--ssh-config", action="store_true",
                         help="Add a 'harmony-remote' entry to ~/.ssh/config (otherwise it is only printed).")
     ssh_hostkeys.add_reset_option(parser, f"the remote ({REMOTE_IP})")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
 
     # Pre-execution USB & Network State Detection
-    pre_state = detect_remote_usb_state(check_firmware=True)
+    pre_state = detect_remote_usb_state(check_firmware=True, query_service=not args.skip_fw_check)
     print_usb_state_banner(pre_state, label="CURRENT USB DEVICE & NETWORK STATE")
 
     if args.check_usb:
@@ -1111,6 +1265,8 @@ def main():
     pub_str = pub_path.read_text(encoding="utf-8").strip()
 
     if args.backup:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_tcp(REMOTE_IP, 22, timeout_s=2.0):
             print(f"[-] No SSH on {REMOTE_IP}:22. Root the remote first (setup_remote.py), then retry.")
             sys.exit(1)
@@ -1121,22 +1277,22 @@ def main():
             print(f"[!] Note: Device currently in {pre_state.mode} mode, Step 1 will attempt USB HID staging.")
         if not step1_enable_usb_debug(pub_str, skip_fw_check=args.skip_fw_check):
             sys.exit(1)
+        if not wait_for_usb_transition():
+            sys.exit(1)
         print(f"[*] Waiting for Dropbear SSH on {REMOTE_IP}:22...")
         if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
             print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-            if not args.no_backup:
-                backup_remote(priv_path)
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+                sys.exit(1)
         else:
             print(f"\n[-] Timed out waiting for Dropbear SSH on {REMOTE_IP}:22.")
             print_step1_instructions()
+            sys.exit(1)
         return
 
     if args.step == 2:
+        if pre_state.mode == UsbMode.DRIVER_ERROR:
+            _print_driver_error_and_exit()
         if not probe_remote():
             print(f"[-] Cannot reach {REMOTE_IP}:{REMOTE_PORT}. Ensure USB Ethernet is enabled.")
             if pre_state.remediation_cmd:
@@ -1158,9 +1314,7 @@ def main():
         sys.exit(1)
 
     if pre_state.mode == UsbMode.DRIVER_ERROR:
-        print("[-] Windows RNDIS driver error detected.")
-        print("    Please follow driver installation instructions above before continuing.")
-        sys.exit(1)
+        _print_driver_error_and_exit()
 
     if pre_state.mode == UsbMode.USB_ETHERNET:
         if not pre_state.ip_valid and pre_state.remediation_cmd:
@@ -1169,11 +1323,8 @@ def main():
 
         if probe_tcp(REMOTE_IP, 22, timeout_s=0.5):
             print(f"[+] Remote is ALREADY online with SSH active at {REMOTE_IP}:22!")
-            if args.no_screen:
-                write_no_screen(priv_path)
-            post_state = detect_remote_usb_state(check_firmware=False)
-            print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-            print_success(priv_path)
+            if not _finish_ssh_setup(priv_path, no_backup=True, no_screen=args.no_screen):
+                sys.exit(1)
             return
 
         if probe_remote():
@@ -1191,28 +1342,14 @@ def main():
         print("[-] USB HID staging failed. Aborting.")
         sys.exit(1)
 
-    print("[*] Monitoring device reboot and USB Ethernet enumeration...")
-    t_end = time.time() + 60
-    while time.time() < t_end:
-        trans_state = detect_remote_usb_state(check_firmware=False)
-        if trans_state.mode in (UsbMode.USB_ETHERNET, UsbMode.DRIVER_ERROR):
-            print_usb_state_banner(trans_state, label="DEVICE TRANSITION DETECTED")
-            if sys.platform == "win32" and (trans_state.mode == UsbMode.DRIVER_ERROR or not trans_state.ip_valid):
-                check_and_fix_windows_driver()
-            break
-        time.sleep(2)
-        print(".", end="", flush=True)
+    if not wait_for_usb_transition():
+        sys.exit(1)
 
     print(f"\n[*] Waiting for Dropbear SSH on {REMOTE_IP}:22 (up to 60s)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
 
     print(f"\n[-] Timed out waiting for SSH. Network adapter may need static IP.")
@@ -1220,13 +1357,8 @@ def main():
     print("[*] Re-checking for SSH connection (press Ctrl+C to cancel)...")
     if wait_for_ssh(REMOTE_IP, 22, timeout_s=60):
         print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {REMOTE_IP}:22!")
-        if not args.no_backup:
-            backup_remote(priv_path)
-        if args.no_screen:
-            write_no_screen(priv_path)
-        post_state = detect_remote_usb_state(check_firmware=False)
-        print_usb_state_banner(post_state, label="POST-INSTALL USB & NETWORK STATE")
-        print_success(priv_path)
+        if not _finish_ssh_setup(priv_path, no_backup=args.no_backup, no_screen=args.no_screen):
+            sys.exit(1)
         return
     sys.exit(1)
 
@@ -1241,7 +1373,8 @@ def print_success(priv_path: pathlib.Path):
     print("  + USB Ethernet & Dropbear auto-start on boot (/etc/init.d/rcS.local)")
     print()
     print(" Connect to your remote anytime over USB:")
-    print(f"    ssh -i {priv_path} root@{REMOTE_IP}")
+    priv_q = ssh_hostkeys.format_ssh_path(priv_path)
+    print(f"    ssh -i {priv_q} root@{REMOTE_IP}")
     print(" or simply:")
     print(f"    ssh root@{REMOTE_IP}")
     print()
@@ -1249,10 +1382,10 @@ def print_success(priv_path: pathlib.Path):
         print(" The stock UI starts at the next boot (restart the remote if it shows no UI).")
         print(" Next Step: switch the remote to the Linux 6.18 system, then install the UI:")
         print("    python tools/install_remote_kernel6.py")
-        print(f"    python remote/deploy_remote.py --key {priv_path}")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
     else:
         print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
-        print(f"    python remote/deploy_remote.py --key {priv_path}")
+        print(f"    python remote/deploy_remote.py --key {priv_q}")
     print("=" * 70 + "\n")
 
 
