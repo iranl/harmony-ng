@@ -74,7 +74,8 @@
   let reached = $state(0);
   let tried = $state(false);
   let saving = $state(false);
-  let saveError = $state<string | null>(null);
+  /** Why the Hub refused the save or the delete, and how the error banner says it. */
+  let saveError = $state<{ reason: string; say: (reason: string) => string } | null>(null);
   let confirmingDelete = $state(false);
   /** The sequence editor, opened from Review: not one of the wizard's steps. */
   let advanced = $state(false);
@@ -197,22 +198,28 @@
    */
   async function write(
     request: () => Promise<ActivityDraft>,
-    done: (stored: ActivityDraft) => string,
-    failure: (reason: string) => string,
+    told: {
+      /** The snackbar once the Hub has it. */
+      done: (stored: ActivityDraft) => string;
+      /** The banner of a refusal on the editor the user is on. */
+      refused: (reason: string) => string;
+      /** The snackbar of a refusal once the user is elsewhere. */
+      failure: (reason: string) => string;
+    },
   ): Promise<void> {
     const address = opening;
     saving = true;
     saveError = null;
     try {
       const stored = await request();
-      snackbar.show(done(stored));
+      snackbar.show(told.done(stored));
       if (address !== opening) return;
       edit(stored);
       if (router.leavePending) router.confirmLeave();
       else router.back('/activities');
     } catch (error) {
-      if (address === opening) saveError = reason(error);
-      else showFailure(snackbar, failure(reason(error)));
+      if (address === opening) saveError = { reason: reason(error), say: told.refused };
+      else showFailure(snackbar, told.failure(reason(error)));
     } finally {
       if (address === opening) saving = false;
     }
@@ -222,11 +229,11 @@
     if (!draft || blocked || saving) return;
     const changes = draft;
     // What the Hub stored is the new starting point, with the id it gave a new activity.
-    await write(
-      async () => draftFromActivity(await saveDraft(http, changes)),
-      (stored) => t('activity_editor.saved', { name: stored.name }),
-      (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
-    );
+    await write(async () => draftFromActivity(await saveDraft(http, changes)), {
+      done: (stored) => t('activity_editor.saved', { name: stored.name }),
+      refused: (why) => t('activity_editor.save_failed', { reason: why }),
+      failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
+    });
   }
 
   async function remove(): Promise<void> {
@@ -234,13 +241,18 @@
     const id = draft?.id;
     if (!id) return;
     const deleted = $state.snapshot(draft) as ActivityDraft;
+    const failure = (why: string) =>
+      t('activities.delete_failed', { name: deleted.name, reason: why });
     await write(
       async () => {
         await deleteActivity(http, id);
         return deleted;
       },
-      (stored) => t('activities.deleted', { name: stored.name }),
-      (why) => t('activities.delete_failed', { name: deleted.name, reason: why }),
+      {
+        done: (stored) => t('activities.deleted', { name: stored.name }),
+        refused: failure,
+        failure,
+      },
     );
   }
 
@@ -332,7 +344,7 @@
     {/if}
 
     {#if saveError}
-      <Banner tone="error" message={t('activity_editor.save_failed', { reason: saveError })} />
+      <Banner tone="error" message={saveError.say(saveError.reason)} />
     {/if}
 
     <div class="bar" {@attach keepSnackbarAbove()}>

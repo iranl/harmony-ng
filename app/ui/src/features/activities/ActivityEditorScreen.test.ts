@@ -425,6 +425,21 @@ describe('ActivityEditorScreen, an existing activity', () => {
     };
   }
 
+  it('says the delete failed when the Hub refuses it, on the editor the user is on', async () => {
+    const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    expect(
+      await screen.findByText('Could not delete Music: Activity file too large'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/did not save/)).toBeNull();
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
     const { router, back, answer } = await held();
 
