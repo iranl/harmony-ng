@@ -1789,28 +1789,6 @@ const es: Catalog = {
     load_failed: 'No se pudo leer el almacenamiento USB: {error}',
     action_failed: 'El Hub lo rechazó: {error}',
   },
-  icon_cache: {
-    title: 'Paquete de iconos',
-    on_device: 'Iconos en este dispositivo',
-    none: 'Ninguno guardado: los iconos vienen del Hub',
-    kept: {
-      one: '{count} icono guardado: se muestra sin el Hub',
-      other: '{count} iconos guardados: se muestran sin el Hub',
-    },
-    downloading: 'Descargando los iconos del Hub…',
-    storing: 'Guardando los iconos',
-    storing_count: 'Guardando iconos: {done} de {total}',
-    synced: {
-      one: '{count} icono guardado en este dispositivo',
-      other: '{count} iconos guardados en este dispositivo',
-    },
-    no_archive: 'El Hub no tiene un archivo de iconos que compartir.',
-    sync_failed: 'No se pudieron obtener los iconos: {error}',
-    unavailable: 'Este dispositivo no puede guardar iconos: {error}',
-    cleared: 'Iconos eliminados de este dispositivo',
-    clear: 'Vaciar',
-    sync: 'Sincronizar desde el Hub',
-  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',

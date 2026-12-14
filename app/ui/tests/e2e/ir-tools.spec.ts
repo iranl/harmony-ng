@@ -1,6 +1,4 @@
-import { gzipSync } from 'node:zlib';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import { pngBytes, tarFile } from '../../src/test/fixtures/icon-archive.ts';
 
 /** `GET /api/inventory` (docs/API.md 3.1), placeholder names only. */
 const devices = [
@@ -179,51 +177,4 @@ test('USB storage scans for a stick and sets it up after the warning', async ({ 
   await expect
     .poll(() => hub.posts['usb-storage'])
     .toEqual([{ action: 'scan' }, { action: 'setup', device: '/dev/sda', confirm: true }]);
-});
-
-test.describe('a wrapped app', () => {
-  test('keeps the icon pack on the device, and clears it', async ({ page }) => {
-    const origin = 'http://192.168.1.20:8089';
-    await page.addInitScript((url) => {
-      // What Tauri puts on its webview's window (services/platform.ts), and a Hub chosen before.
-      Object.assign(window, { __TAURI_INTERNALS__: {} });
-      localStorage.setItem(
-        'harmony-ng.hubs.saved',
-        JSON.stringify([{ id: 'hub-1', name: 'Test Hub', url }]),
-      );
-      localStorage.setItem('harmony-ng.hubs.active', 'hub-1');
-    }, origin);
-    await page.route(`${origin}/**`, (route) =>
-      route.fulfill({
-        status: 404,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        json: { ok: false },
-      }),
-    );
-    await page.route(`${origin}/api/auth/me`, (route) =>
-      route.fulfill({
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        json: { ok: true, auth_enabled: false, authenticated: false },
-      }),
-    );
-    const icons = ['tv.png', 'receiver.png', 'gamepad.png'];
-    const archive = gzipSync(tarFile(icons.map((name) => ({ name, data: pngBytes(name) }))));
-    await page.route(`${origin}/api/icons/archive`, (route) =>
-      route.fulfill({
-        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/gzip' },
-        body: archive,
-      }),
-    );
-    await page.goto('/#/settings/app');
-
-    await expect(page.getByText('None kept: the icons come from the Hub')).toBeVisible();
-    await page.getByRole('button', { name: 'Sync from the Hub' }).click();
-    await expect(page.getByText('3 icons kept: they show without the Hub')).toBeVisible();
-
-    // Kept on the device: still there after a restart of the app.
-    await page.reload();
-    await expect(page.getByText('3 icons kept: they show without the Hub')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear' }).click();
-    await expect(page.getByText('None kept: the icons come from the Hub')).toBeVisible();
-  });
 });

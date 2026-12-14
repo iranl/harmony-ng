@@ -1800,28 +1800,6 @@ const fr: Catalog = {
     load_failed: 'Impossible de lire le stockage USB : {error}',
     action_failed: 'Le Hub a refusé : {error}',
   },
-  icon_cache: {
-    title: "Pack d'icônes",
-    on_device: 'Icônes sur cet appareil',
-    none: 'Aucune gardée : les icônes viennent du Hub',
-    kept: {
-      one: '{count} icône gardée : elle s’affiche sans le Hub',
-      other: '{count} icônes gardées : elles s’affichent sans le Hub',
-    },
-    downloading: 'Téléchargement des icônes du Hub…',
-    storing: 'Enregistrement des icônes',
-    storing_count: 'Enregistrement des icônes : {done} sur {total}',
-    synced: {
-      one: '{count} icône gardée sur cet appareil',
-      other: '{count} icônes gardées sur cet appareil',
-    },
-    no_archive: "Le Hub n'a pas d'archive d'icônes à partager.",
-    sync_failed: 'Impossible de récupérer les icônes : {error}',
-    unavailable: 'Cet appareil ne peut pas garder les icônes : {error}',
-    cleared: 'Icônes retirées de cet appareil',
-    clear: 'Vider',
-    sync: 'Synchroniser depuis le Hub',
-  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',
