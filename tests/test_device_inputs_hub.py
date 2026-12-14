@@ -527,19 +527,56 @@ def test_mqtt():
     broker = MockBroker()
     mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
                 "clientId": "harmony-test", "haDiscovery": False}
-    cfg = {"devices": [tv(inputs=[{"name": "TV", "command": "InputTv"}]), ha_device()]}
+    long_list = [{"name": ("Input %02d " % i) + "n" * 54, "command": "InputTelevisionTunerAntennaCableSatellite"}
+                 for i in range(32)]
+    few = {"id": "8", "name": "Few", "type": "IR", "controlPort": 7, "inputs": long_list, "commands": [
+        {"id": "f%d" % i, "name": n, "keyCode": "x", "raw": "x"}
+        for i, n in enumerate(["InputTelevisionTunerAntennaCableSatellite", "PowerOn", "PowerOff", "Home"])]}
+    many_cmds = [{"id": "m%d" % i, "name": "CommandWithALongName%04d" % i, "keyCode": "x", "raw": "x"}
+                 for i in range(200)]
+    many = {"id": "9", "name": "Many", "type": "IR", "controlPort": 7, "commands": many_cmds[:3],
+            "inputs": [{"name": "TV", "command": "CommandWithALongName0000"}]}
+    cfg = {"devices": [tv(inputs=[{"name": "TV", "command": "InputTv"}]), ha_device(), few, many]}
+
+    def wait_for(pred, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline and not pred():
+            time.sleep(0.1)
+        return pred()
+
+    def topic_json(t):
+        try:
+            return json.loads(broker.retained.get(t) or "null")
+        except ValueError:
+            return None
+
     try:
         with HubHarness(port=PORT_MQTT, env={"HARMONY_MQTT_LIVE": "1"}, extra_data_files={"mqtt.json": mqtt_cfg},
-                        extra_config_files={"devices.json": cfg}):
-            deadline = time.time() + 10
-            topics = (BASE + "/inventory/3", BASE + "/inventory/21")
-            while time.time() < deadline and not all(t in broker.retained for t in topics):
-                time.sleep(0.1)
-            d3 = json.loads(broker.retained.get(topics[0]) or "{}")
-            d21 = json.loads(broker.retained.get(topics[1]) or "{}")
+                        extra_config_files={"devices.json": cfg}) as hub:
+            topics = (BASE + "/inventory/3", BASE + "/inventory/21", BASE + "/inventory/8", BASE + "/inventory/9")
+            wait_for(lambda: all(t in broker.retained for t in topics))
+            d3, d21, d8, d9 = (topic_json(t) or {} for t in topics)
             check(d3.get("inputs") == [{"name": "TV", "command": "InputTv"}], "a plain device's list", str(d3))
             check(d21.get("inputs") == [{"name": "HDMI 1", "command": "Source"}, {"name": "Netflix", "command": "Source"}],
                   "a HomeAssistant device's select options", str(d21))
+            check(len(d8.get("inputs", [])) == 32 and "part" not in d8 and BASE + "/inventory/8/1" not in broker.retained,
+                  "few commands and a long input list: one topic with the whole list (the split counts commands)",
+                  "%s keys, parts %s" % (sorted(d8), [t for t in broker.retained if t.startswith(BASE + "/inventory/8/")]))
+            check(d9.get("inputs") == [{"name": "TV", "command": "CommandWithALongName0000"}] and "part" not in d9,
+                  "a small device is one topic", str(d9))
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds})
+            parts = (BASE + "/inventory/9/1", BASE + "/inventory/9/2")
+            wait_for(lambda: all(t in broker.retained for t in parts) and BASE + "/inventory/9" not in broker.retained)
+            p1, p2 = (topic_json(t) or {} for t in parts)
+            check(st == 200 and p1.get("parts") == 2 and p1.get("inputs") == d9.get("inputs") and "inputs" not in p2,
+                  "split by its 200 commands: the list in part 1 only", "%s %s %s" % (st, sorted(p1), sorted(p2)))
+            check(BASE + "/inventory/9" not in broker.retained,
+                  "the whole topic of a device now in parts is cleared (a client reading it saw no list)",
+                  str(sorted(t for t in broker.retained if "/inventory/9" in t)))
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds[:3]})
+            wait_for(lambda: BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts))
+            check(st == 200 and BASE + "/inventory/9" in broker.retained and not any(t in broker.retained for t in parts),
+                  "back to whole: the parts are cleared", str(sorted(t for t in broker.retained if "/inventory/9" in t)))
     finally:
         broker.close()
 

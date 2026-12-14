@@ -3099,7 +3099,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
-| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet (each part carries `inputs`) |
+| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when its command names do not fit one packet (`inputs` does not count: it goes whole in part 1 only) |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
 | `<base>/cmd` | in | 1 | command request (below) |
 | `<base>/cmd/response` | no | 1 | command reply (below) |
@@ -3108,9 +3108,10 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 
 `inventory_version` is the first 8 hex digits of the SHA-256 over the device and activity files. A
 device chunk is republished only when its own content changed, a removed device gets an empty
-retained payload on `inventory/<deviceId>` (the `inventory/<deviceId>/<n>` parts of a device that
-was split are not cleared, nor surplus parts when a device shrinks), and the index is published
-last. At most 64 devices are published; a device that is split has 120 command names per part.
+retained payload on `inventory/<deviceId>` and on the parts the Hub published for it, a device
+that changes between one topic and parts has the topics of its old form cleared, and so have the
+surplus parts of a device that shrinks (the Hub knows the parts it published since it started: the
+parts of a run before a restart are not cleared), and the index is published last. At most 64 devices are published; a device that is split has 120 command names per part.
 Retained topics are republished on every
 (re)connect from the bus's last payloads. While the broker is down events are dropped (nothing is
 queued) and the retained state is resent on reconnect. The client uses a keepalive of 30 s and a
