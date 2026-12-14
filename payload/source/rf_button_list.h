@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "cJSON.h"
+#include "rf_label.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,13 +17,15 @@ extern "C" {
 typedef struct {
     char ctx[12];        /* activity of an on-screen button ("-1" = idle), a trigger's target, or
                             the activity a Help key belongs to */
-    char label[16];
+    char label[RF_BUTTON_LABEL_SIZE];
     uint8_t ctype;       /* 0x01 on-screen button, 0x00 hard key, 0x02 favorite grid button */
     uint8_t atype;       /* 0x01 device command, 0x02 activity start, 0x03 activity stop, 0x04 Help */
     uint8_t idx;         /* position in the activity's on-screen/favorite list or hard-key map */
     uint8_t width;       /* RF_BTN_WIDTH_FULL / _HALF / _THIRD (screen_buttons only) */
     uint8_t icon_only;   /* 1 = hide label when icon present */
     uint8_t confirm;     /* 1 = require second press within 4s */
+    uint8_t has_long;    /* 1 = button has a longPress binding */
+    uint8_t has_double;  /* 1 = button has a doublePress binding */
     char icon[64];       /* an on-screen / favorite button's icon name ("bulb.png"), "" for none */
 } rf_button_entry_t;
 

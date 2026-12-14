@@ -34,6 +34,7 @@ python3 "$SCRIPT_DIR/test_webui_packaging.py"
 webui_node_test test_webui_i18n.mjs
 # The Wi-Fi setup over USB switch keeps the Ethernet settings in both UIs
 webui_node_test test_webui_usb_wifi_toggle.mjs
+webui_node_test test_webui_kernel_packages.mjs
 # Legacy UI follows a Hub update to its real end: failure, restart, version
 webui_node_test test_webui_hub_update_state.mjs
 # The update banner button starts the Hub update
@@ -46,3 +47,6 @@ webui_node_test test_webui_bt_pair_poll.mjs
 webui_node_test test_webui_remote_drag.mjs
 # Visual & functional RF remote improvements: font size, numpad/favorites settings, copy slot, widths, confirm
 webui_node_test test_webui_rf_visual_improvements.mjs
+# Legacy UI: an activity's remote uses the activity's devices, also where the old default was saved (#473)
+webui_node_test test_webui_activity_scope.mjs
+webui_node_test test_webui_phase2_editors.mjs

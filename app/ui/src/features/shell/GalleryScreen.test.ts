@@ -9,7 +9,11 @@ describe('GalleryScreen', () => {
   it('mounts the gallery files it finds', async () => {
     render(GalleryScreen);
 
-    expect(await screen.findByRole('heading', { name: 'navigation' })).toBeTruthy();
+    // Each gallery file is a chunk of its own: under a full parallel run, compiling them takes
+    // longer than the default second.
+    expect(
+      await screen.findByRole('heading', { name: 'navigation' }, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Bottom bar, Remote selected' })).toBeTruthy();
   });
 

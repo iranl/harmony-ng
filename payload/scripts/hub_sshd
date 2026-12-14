@@ -8,6 +8,8 @@
 # authorized_keys; falls back to Hub unitid password via hub_util mfg set-root-pw when no key is
 # configured. -K 300 sends a keepalive every 5 minutes. -R creates a missing host key at the first
 # login (the current dropbearmulti loads only an Ed25519 one; a Hub can have only the stock RSA key).
+# IPv4 only (-p 0.0.0.0:22) unless the caller names a -p: Dropbear's default also listens on [::],
+# and with IPv6 loaded (a plugin needs it) the password login would be on the Hub's global address.
 #
 # The server binary is the first of: a separate dropbear in /data/harmony/bin (older installs),
 # the multi-call binary of an update package, the multi-call binary of the USB root tool, the
@@ -50,9 +52,13 @@ for _b in /data/harmony/bin/dropbear /data/harmony/bin/dropbearmulti /data/dropb
         fi
         break
     done
+    _listen="-p 0.0.0.0:22"
+    for _a in "$@"; do
+        case "$_a" in -p*) _listen="" ;; esac
+    done
     case "$_b" in
-        *dropbearmulti) exec "$_b" dropbear $_auth_flags -K 300 -R "$@" ;;
-        *) exec "$_b" $_auth_flags -K 300 -R "$@" ;;
+        *dropbearmulti) exec "$_b" dropbear $_listen $_auth_flags -K 300 -R "$@" ;;
+        *) exec "$_b" $_listen $_auth_flags -K 300 -R "$@" ;;
     esac
 done
 echo "dropbear: no SSH server binary found" >&2

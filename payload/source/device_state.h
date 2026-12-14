@@ -10,8 +10,9 @@
  *   - probe (13.3): one worker thread opens a TCP connection, or makes one HTTP GET, to each
  *     probe target every 10 s, all at once with a 2 s limit.
  * The "ha" source takes reports (13.4) from three ways in (WebSocket action device_state,
- * POST /api/device-state, MQTT <base>/device_state/report), all through device_state_report().
- * A "plugin" source stays unknown until the plugin protocol has a state datagram (roadmap 1.5).
+ * POST /api/device-state, MQTT <base>/device_state/report), and the "plugin" source takes
+ * reports from the plugin datagram socket (HARMONY_HUB_SOCKET, roadmap 1.5), all through
+ * device_state_report().
  * Readers: GET /api/device-state, the device_state event, the snapshot, MQTT <base>/device_state.
  */
 
@@ -46,8 +47,9 @@ cJSON *device_state_entries(const char *device);
 void device_state_config_changed(void);
 
 /* Who sent a report: a WebSocket client's socket (0 or more), or one of these */
-#define DEVICE_STATE_SENDER_MQTT (-1) /* the broker, trusted as admin (8.1); = HUB_CMD_ORIGIN_MQTT */
-#define DEVICE_STATE_SENDER_REST (-3) /* POST /api/device-state */
+#define DEVICE_STATE_SENDER_MQTT   (-1) /* the broker, trusted as admin (8.1); = HUB_CMD_ORIGIN_MQTT */
+#define DEVICE_STATE_SENDER_REST   (-3) /* POST /api/device-state */
+#define DEVICE_STATE_SENDER_PLUGIN (-4) /* plugin datagram on HARMONY_HUB_SOCKET (roadmap 1.5) */
 
 /* A report (docs/API.md 13.4) from any of the three ways in, all checked and applied here. The
  * caller checked the admin role. Returns the HTTP code (200, 400, 403, 409, 429, 500) and sets

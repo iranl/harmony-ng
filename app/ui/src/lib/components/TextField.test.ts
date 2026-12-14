@@ -66,6 +66,30 @@ describe('TextField', () => {
     expect(input).toHaveAttribute('type', 'password');
   });
 
+  it('draws the password toggle as an icon that follows the state', async () => {
+    const user = userEvent.setup();
+    render(TextField, {
+      props: {
+        label: 'Password',
+        type: 'password',
+        showPasswordLabel: 'Show password',
+        hidePasswordLabel: 'Hide password',
+      },
+    });
+    const shown = screen.getByRole('button', { name: 'Show password' });
+    const eye = shown.querySelector('path')?.getAttribute('d');
+
+    expect(shown).toHaveAttribute('title', 'Show password');
+    expect(shown.textContent?.trim()).toBe('');
+    expect(eye).toBeTruthy();
+
+    await user.click(shown);
+
+    const hidden = screen.getByRole('button', { name: 'Hide password' });
+    expect(hidden).toHaveAttribute('title', 'Hide password');
+    expect(hidden.querySelector('path')?.getAttribute('d')).not.toBe(eye);
+  });
+
   it('disables the input and its password toggle', () => {
     render(TextField, {
       props: {
