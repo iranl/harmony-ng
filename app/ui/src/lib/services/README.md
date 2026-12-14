@@ -70,6 +70,15 @@ store. Feature-specific logic stays in `src/features/`.
 - `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
   Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
   before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
+- `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
+  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+- `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
+  the transition under way (target, steps, failed steps, the queued "Next" request), followed from
+  the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell
+  creates one and hands it down by context (`getActivityControl()`), so a start from any screen
+  shows in the activity banner over every view. A refused request lands in `error` until the
+  activity banner reports it.
+- `platform.ts` — `servedByHub()`: false in the wrapped apps, which have no Hub until one is added.
 - `storage.ts` — small key-value interface, the `localStorage` implementation under the
   `harmony-ng.` prefix (`appStorage()`), and a Tauri implementation later.
 
