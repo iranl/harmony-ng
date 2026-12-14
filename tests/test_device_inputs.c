@@ -8,8 +8,8 @@
  *  - the import form keeps the list as sent, config_devices_check_inputs() refuses or stores it;
  *  - device_inputs_follow_renames(): an entry follows its command to its new name, by id;
  *  - a HomeAssistant device: no stored list, its input select's options as the view, and
- *    device_inputs_find() / device_inputs_has_name() on both kinds (the check of a reported
- *    input, docs/API.md 13.4, uses them);
+ *    device_inputs_find() on both kinds (the check of a reported input, docs/API.md 13.4, uses
+ *    it);
  *  - utf8_text_ok(), the rule names share with a reported input;
  *  - hw_command_is_repeatable(): a command named in the list fires once while held (class auto).
  */
@@ -338,8 +338,8 @@ int main(void) {
             free(b);
         }
         cJSON_Delete(copy);
-        CHECK(device_inputs_has_name(d, "netflix") && !device_inputs_has_name(d, "HDMI 2"),
-              "device_inputs_has_name() on its options (case ignored)");
+        CHECK(device_inputs_find(d, "netflix") != NULL && device_inputs_find(d, "HDMI 2") == NULL,
+              "device_inputs_find() on its options (case ignored)");
         {
             /* options that differ only in case: the exact one is found first */
             cJSON *s2 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "commands"), 1);
@@ -356,7 +356,7 @@ int main(void) {
         /* the select leaves the export: no list */
         cJSON *sel = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "commands"), 1);
         cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(sel, "ha"), "exported", cJSON_CreateFalse());
-        CHECK(device_inputs_view(d) == NULL && config_devices_have_input_views(root) == 0 && !device_inputs_has_name(d, "Netflix"),
+        CHECK(device_inputs_view(d) == NULL && config_devices_have_input_views(root) == 0 && device_inputs_find(d, "Netflix") == NULL,
               "a select that is not exported gives no list");
         /* without a class, stateField input still marks it */
         cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(sel, "ha"), "exported", cJSON_CreateTrue());
@@ -375,9 +375,9 @@ int main(void) {
         cJSON_AddItemToObject(d, "inputs", cJSON_Parse("[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"}]"));
         const char *f = device_inputs_find(d, "hdmi 1");
         CHECK(f && strcmp(f, "HDMI 1") == 0, "a name is found without case, as stored");
-        CHECK(!device_inputs_has_name(d, "HDMI 2") && !device_inputs_has_name(d, "") && !device_inputs_has_name(d, NULL),
+        CHECK(device_inputs_find(d, "HDMI 2") == NULL && device_inputs_find(d, "") == NULL && device_inputs_find(d, NULL) == NULL,
               "another name, an empty name: not found");
-        CHECK(!device_inputs_has_name(dev, "HDMI 1"), "a device without a list has no names");
+        CHECK(device_inputs_find(dev, "HDMI 1") == NULL, "a device without a list has no names");
         cJSON_Delete(d);
     }
 

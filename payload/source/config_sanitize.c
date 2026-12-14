@@ -533,10 +533,6 @@ int device_inputs_present(const cJSON *dev) {
     return cJSON_IsArray(in) && cJSON_GetArraySize(in) > 0;
 }
 
-int device_inputs_has_name(const cJSON *dev, const char *name) {
-    return device_inputs_find(dev, name) != NULL;
-}
-
 int device_inputs_follow_renames(cJSON *dev, const cJSON *cmds_before) {
     int changed = 0;
     cJSON *e = NULL;
