@@ -94,8 +94,9 @@
   }
 
   // The Hub's list is read again when it changes (another client, a host link made here). A form
-  // without changes shows the new values; one with changes keeps them, and says so only when a
-  // value it edits changed meanwhile, since a save sends only what was changed here.
+  // without changes shows the new values. One with changes keeps them, and says so when any
+  // setting the page shows changed meanwhile; a change to nothing it shows (a command learnt) is
+  // taken in silently. A save still sends only what was changed here.
   $effect(() => {
     const next = device;
     untrack(() => {

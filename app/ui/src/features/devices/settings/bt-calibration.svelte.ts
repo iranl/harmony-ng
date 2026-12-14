@@ -56,9 +56,10 @@ export class BtCalibration {
       try {
         await sendDeviceCommand(this.http, trigger.deviceId, trigger.command);
       } catch (error) {
-        if (run !== this.run) return;
         this.error = errorMessage(error);
       }
+      // Stopped while the command was on its way: the reconnect is a real request to the Hub.
+      if (run !== this.run) return;
     }
     // The Hub waits the stored delay from the trigger on: the measure starts there too.
     const started = Date.now();

@@ -13,7 +13,9 @@ export function hasAddress(addr: string | null | undefined): addr is string {
   return Boolean(addr) && addr !== '00:00:00:00:00:00';
 }
 
-const sameAddress = (a: string | undefined, b: string) => a?.toUpperCase() === b.toUpperCase();
+/** Whether two Bluetooth addresses are the same, case ignored; an absent one is no address. */
+export const sameAddress = (a: string | undefined, b: string) =>
+  a?.toUpperCase() === b.toUpperCase();
 
 /** The devices whose keys go to the host: linked by `bdaddr`, or `btHost` in older files. */
 export function linkedDevices(addr: string, devices: readonly Device[]): Device[] {

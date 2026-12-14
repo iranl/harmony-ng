@@ -26,7 +26,12 @@
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import type { BtPairingRequest, BtStatus, Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import { hasAddress, hostConnected, hostState } from '../../settings/bluetooth/bt-model';
+  import {
+    hasAddress,
+    hostConnected,
+    hostState,
+    sameAddress,
+  } from '../../settings/bluetooth/bt-model';
   import BtPairingForm from '../../settings/bluetooth/BtPairingForm.svelte';
   import BtPinPrompt from '../../settings/bluetooth/BtPinPrompt.svelte';
   import BtCalibrationSheet from './BtCalibrationSheet.svelte';
@@ -61,13 +66,9 @@
   const status = $derived(hub.btStatus ?? read);
   const addr = $derived(device.bdaddr ?? device.btHost ?? '');
   const linked = $derived(hasAddress(addr));
-  const host = $derived(
-    status?.hosts.find((each) => each.addr.toUpperCase() === addr.toUpperCase()),
-  );
+  const host = $derived(status?.hosts.find((each) => sameAddress(each.addr, addr)));
   const connected = $derived(hostConnected(status, addr));
-  const others = $derived(
-    (status?.hosts ?? []).filter((each) => each.addr.toUpperCase() !== addr.toUpperCase()),
-  );
+  const others = $derived((status?.hosts ?? []).filter((each) => !sameAddress(each.addr, addr)));
   const hostLine = $derived(
     linked
       ? [addr, t(`bt.state_${host ? hostState(host) : 'no_key'}`)].join(' · ')

@@ -73,6 +73,27 @@ describe('BtCalibration', () => {
     expect(calibration.error).toBe('No such command');
   });
 
+  it('asks for no reconnect when it is stopped while the wake command is on its way', async () => {
+    let sent: () => void = () => undefined;
+    const { http } = hub((path) =>
+      path === '/api/ir-send'
+        ? new Promise((resolve) => (sent = () => resolve({ ok: true })))
+        : Promise.resolve({ ok: true }),
+    );
+    const calibration = new BtCalibration(http);
+
+    const started = calibration.start({
+      addr: ADDR,
+      trigger: { deviceId: '2001', command: { name: 'PowerOn' } },
+    });
+    calibration.stop();
+    sent();
+    await started;
+
+    expect(http.post.mock.calls.map(([path]) => path)).toEqual(['/api/ir-send']);
+    expect(calibration.phase).toBe('idle');
+  });
+
   it('fails when the Hub refuses the reconnect', async () => {
     const { http } = hub(async () => {
       throw new Error('Bluetooth is off');
