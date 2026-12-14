@@ -56,13 +56,22 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             /* Bluetooth, per command (hw_device_command_is_bt): a BT device, an infrared TV that
              * names a Bluetooth host, a combined device with an infrared and a Bluetooth command */
             "{\"id\":\"bt_box\",\"name\":\"BtBox\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\",\"commands\":["
-            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"}]},"
+            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"},"
+            "{\"id\":\"bt_movie\",\"name\":\"Movie\",\"transport\":\"macro\",\"macroSteps\":[{\"type\":\"command\",\"command\":\"Home\"}]}]},"
             "{\"id\":\"tv_linked\",\"name\":\"LinkedTv\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\",\"commands\":["
             "{\"name\":\"VolumeUp\",\"raw\":\"0000 006d 0022 0003\"}]},"
             "{\"id\":\"combo\",\"name\":\"ComboBox\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:03\",\"commands\":["
             "{\"name\":\"Power\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"},"
             "{\"name\":\"Select\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:ENTER\"},"
-            "{\"name\":\"Back\",\"transport\":\"bt\"}]}]}");
+            "{\"name\":\"Back\",\"transport\":\"bt\"}]},"
+            /* one name on two transports, in both orders (the "wait" answer of POST /api/ir-send
+             * follows the command the request names, not the first of that name) */
+            "{\"id\":\"combo_btfirst\",\"name\":\"ComboBtFirst\",\"type\":\"Combined\",\"transports\":[\"bt\",\"ir\"],\"bdaddr\":\"AA:BB:CC:DD:EE:04\",\"commands\":["
+            "{\"id\":\"c4bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:0C:0223\"},"
+            "{\"id\":\"c4ir\",\"name\":\"Home\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"}]},"
+            "{\"id\":\"combo_irfirst\",\"name\":\"ComboIrFirst\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:05\",\"commands\":["
+            "{\"id\":\"c5ir\",\"name\":\"Home\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"},"
+            "{\"id\":\"c5bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:0C:0223\"}]}]}");
     }
     *snap = (struct cfg_snap *)&s_list_handle;
     s_list_held++;
@@ -464,9 +473,27 @@ int main(void) {
         assert(hw_device_command_is_bt("combo", 0, "OK") == 1);       /* by the other name, as the sender */
         assert(hw_device_command_is_bt("ComboBox", 0, "Back") == 1);  /* transport bt, no HID: code, by name */
         assert(hw_device_command_is_bt("bt_box", 0, "Missing") == 0); /* refused by the sender: no key */
+        assert(hw_device_command_is_bt("bt_box", 0, "Movie") == 0);   /* a macro: its steps go out later */
+        assert(hw_device_command_is_bt_ref("bt_box", 0, "bt_movie", NULL, NULL, NULL) == 0);
         assert(hw_device_command_is_bt("mock_dev", 0, "PowerToggle") == 0);
         assert(hw_device_command_is_bt("plug_dev", 0, "Home") == 0);
         assert(hw_device_command_is_bt("nobody", 0, "Home") == 0);
+        /* one name on two transports: the command the request names (its id, or its name with a
+         * transport), as the sender picks it, not the first command of that name */
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, "c4ir", NULL, NULL, NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, NULL, "Home", "ir", NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5bt", NULL, NULL, NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "bt", NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, "c4bt", NULL, NULL, NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_btfirst", 0, NULL, "Home", "bt", NULL) == 1);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5ir", NULL, NULL, NULL) == 0);
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "ir", NULL) == 0);
+        /* the id first, as the sender: an id with another name's transport still names its command */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, "c5bt", "Home", NULL, NULL) == 1);
+        /* a plugin filter on a combined device keeps plugin commands only: not Bluetooth */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", NULL, "roku-ecp") == 0);
+        /* a transport the device's commands do not have: nothing goes out */
+        assert(hw_device_command_is_bt_ref("combo_irfirst", 0, NULL, "Home", "plugin", NULL) == 0);
     }
     printf("[+] Bluetooth decided per command, by id or name.\n");
 

@@ -16,6 +16,7 @@
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #endif
 #include "../payload/source/hub_btstack/bt_cmd.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
 /* the GATT client part of bt_remote.c, which this test does not run: just enough to build it */
 #define HCI_EVENT_PACKET 0x04
