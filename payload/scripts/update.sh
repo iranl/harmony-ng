@@ -691,6 +691,7 @@ install_room_kb() {
 # its own archive then needs all of it) fits, so an update that does not fit anyway removes nothing.
 room_need_kb() {
   _rn=$(install_room_kb "$1" "$2" "$3")
+  case "$_rn" in ''|*[!0-9]*) return 1 ;; esac
   [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
   [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
   echo "$_rn"
@@ -711,7 +712,7 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
-    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
+    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
     # only when the update then fits (drop_icons: free plus the archive against the estimate
@@ -721,7 +722,7 @@ install_room_check() {
       _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
       _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
       case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
-      case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed."; return 1 ;; esac
+      case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again."; return 1 ;; esac
       [ "$_rc_free" -ge "$_rc_need" ] && continue
     fi
     _rc_big=$(room_hint "$_rc_part")
