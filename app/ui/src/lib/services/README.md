@@ -45,7 +45,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
 - `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
-  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
+  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts, and
+  `reconnectBtHost()`, the reconnect a device's delay measure times (docs/API.md 1.9).
 - `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
   and the map of its keys, saved as a whole.
 - `network.ts` — the network state, the Ethernet and IP settings, the Wi-Fi scan, test, save and
@@ -80,7 +81,10 @@ store. Feature-specific logic stays in `src/features/`.
   (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
+  commands, and `commandSlot()`, the id, transport and plugin that pick one command;
+  `saveDevice()` (docs/API.md 3.2: the settings that changed, a field left out keeps its value),
+  `deleteDevice()` and `deviceUsersOf()`, what still uses a device the Hub refused to delete
+  (3.3).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;

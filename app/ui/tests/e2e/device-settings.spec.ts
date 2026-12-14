@@ -65,7 +65,7 @@ const snapshot = {
   ts: 1762387200,
 };
 
-/** An activity that starts the TV: the Hub refuses to delete the TV while it does (3.6). */
+/** An activity that starts the TV: the Hub refuses to delete the TV while it does (3.3). */
 const tvUsers = [
   { type: 'activity', id: '1001', name: 'Watch TV', fields: ['deviceIds', 'startSequence'] },
   { type: 'bt_remote_map', count: 2 },
@@ -80,7 +80,7 @@ interface FakeHub {
 
 /**
  * A Hub with sign-in off, so the app is an administrator, that stores the device saves and
- * deletes it is sent (docs/API.md 3.2, 3.6) and links Bluetooth hosts (6.4).
+ * deletes it is sent (docs/API.md 3.2, 3.3) and links Bluetooth hosts (6.5).
  */
 async function fakeHub(page: Page): Promise<FakeHub> {
   let devices = inventory.map((device) => ({ ...device }));
