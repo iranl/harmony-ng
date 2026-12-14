@@ -82,7 +82,8 @@ store. Feature-specific logic stays in `src/features/`.
   (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
   (`POST /api/ir-send`, a person's press with `live` by default, naming a combined device
-  command's transport and plugin; `live: false` for a program's list, named by its id) and
+  command's transport and plugin, and the `press`, `hold` and `release` of a held key;
+  `live: false` for a program's list, named by its id) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
   commands; `commandSlot()`, the id, transport and plugin that pick one command;
@@ -100,6 +101,9 @@ store. Feature-specific logic stays in `src/features/`.
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
+- `remote-layouts.ts` — `getRemoteLayouts()` (`GET /api/ui-remote-layout`, docs/API.md 7): the
+  remote layouts the legacy web and Android remotes saved, by `layoutKey('activity', id)`; the
+  Remote tab shows an activity's saved buttons in More keys.
 - `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
   the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
   installs with the browser download fallback, pairing, and the rules the screens show
