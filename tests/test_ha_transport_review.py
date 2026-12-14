@@ -103,6 +103,9 @@ def main():
         for body in ({"name": "LampOn", "transport": "ha", "ha": {"device": lights, "key": "on"}},
                      {"name": "LampMacro", "transport": "macro",
                       "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"}]},
+                     # fire once by its class: a press is sent as a tap (cmd_class.h)
+                     {"name": "SlowOnce", "transport": "ha", "commandClass": "fire_once",
+                      "ha": {"device": lights, "key": "slow1"}},
                      {"name": "LampTwice", "transport": "macro",
                       "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"},
                                      {"type": "delay", "delay": 1500},
@@ -169,6 +172,34 @@ def main():
         cmdc.close()
         T.call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
         time.sleep(1.5)
+
+        # ---- 4. a press is answered at once (5.1, 12.4), also for a command that fires once,
+        # whose press is sent as a tap: only the caller's own tap waits for the result
+        time.sleep(0.3)
+        m = br.mark()
+        t0 = time.time()
+        st, r = T.send(combo, "SlowOnce", session, action="press")
+        el = time.time() - t0
+        got = br.wait_cmds(m, 1)
+        check(st == 200 and el < 0.5 and len(got) == 1,
+              "REST press of a fire-once command: sent, answered at once", "%s %s %.2f %s" % (st, r, el, got))
+        T.send(combo, "SlowOnce", session, action="release")
+        time.sleep(1.2)  # its entry's time limit
+        wsc = T.WsCaller(admin_tok)
+        m = br.mark()
+        a, el = wsc.ask({"action": "send_command", "deviceId": combo, "command": "SlowOnce", "cmdAction": "press"})
+        got = br.wait_cmds(m, 1)
+        check(a and a.get("ok") is True and el < 0.5 and len(got) == 1,
+              "WebSocket press of a fire-once command: sent, acked at once", "%s %.2f %s" % (a, el, got))
+        wsc.ask({"action": "send_command", "deviceId": combo, "command": "SlowOnce", "cmdAction": "release"})
+        time.sleep(1.2)
+        m = br.mark()
+        t0 = time.time()
+        st, r = T.send(combo, "SlowOnce", session)
+        el = time.time() - t0
+        check(st == 504 and el >= T.TIMEOUT_MS / 1000.0 - 0.1,
+              "REST tap of the same command still waits for its result (504)", "%s %s %.2f" % (st, r, el))
+        wsc.close()
 
         br.close()
 

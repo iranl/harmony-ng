@@ -569,9 +569,11 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
             /* a single tap waits for the integration's result (12.4), delivered later by the main
              * loop as update_check's reply is; a press, a live tap or a caller that waits inline
-             * (HUB_CMD_ORIGIN_NONE) is answered when the command is handed over */
+             * (HUB_CMD_ORIGIN_NONE) is answered when the command is handed over. The caller's own
+             * action counts: a press of a command that fires once is sent as a tap (cmd_class.h)
+             * and is still answered at once (5.1) */
             deferred_t *d = NULL;
-            if (!is_live && (origin >= 0 || origin == HUB_CMD_ORIGIN_MQTT) &&
+            if (!is_live && btn_action == HW_BTN_ACTION_TAP && (origin >= 0 || origin == HUB_CMD_ORIGIN_MQTT) &&
                 hw_device_command_ha_class_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL, req_tr,
                                                req_plug, NULL, 0)) {
                 /* only a Home Assistant command answers later: the reply's copy is for it */

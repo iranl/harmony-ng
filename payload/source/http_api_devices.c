@@ -1224,8 +1224,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             /* a single tap waits for the integration's result (12.4); everything else, a live
              * press, and a remote's key that hub_rf or hub_btstack posts (origin remote or
              * bt_remote: remote keys never wait) is answered as soon as it is handed over.
-             * The plugin "wait" field (roadmap 1.4) does not change it. */
-            hctx.wait = (live || origin != HA_ORIGIN_API) ? HA_WAIT_NONE : HA_WAIT_REST;
+             * The caller's own action counts: a press of a command that fires once is sent as a
+             * tap (cmd_class.h), and is still answered at once (5.1). The plugin "wait" field
+             * (roadmap 1.4) does not change it. */
+            hctx.wait = (live || origin != HA_ORIGIN_API || btn_action != HW_BTN_ACTION_TAP) ? HA_WAIT_NONE
+                                                                                            : HA_WAIT_REST;
             ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
             g_live_remote_key = live;
             /* "wait": the plugin datagram and the Bluetooth line of this command are kept for
