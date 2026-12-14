@@ -46,7 +46,9 @@
   const now = $derived.by((): string => {
     if (tap) return summarizeBinding(resolved.binding, names, tap);
     // Its own "nothing" in an activity: the fallback entry's binding is not used.
-    if (resolved.source === 'here' && !isBound(resolved.binding) && scope === 'activity') {
+    const { binding } = resolved;
+    const holds = Boolean(binding?.longPress || binding?.doublePress);
+    if (resolved.source === 'here' && !isBound(binding) && !holds && scope === 'activity') {
       return t('remote_map.nothing_here');
     }
     return summarizeBinding(resolved.binding, names);

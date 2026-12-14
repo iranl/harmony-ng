@@ -249,7 +249,15 @@ describe('binding-source', () => {
     for (const nothing of [{}, null, { action: 'none' }]) {
       expect(offIn(amp, nothing)()).toBe('nothing');
     }
-    // In a layer, or on a remote that does not send Off, Off is any key.
+    // A layer's Off that does nothing keeps doing nothing; a layer without Off stays without.
+    const keys = map({}, { layers: { amp: { PowerOffActivity: {} } } });
+    const inLayer: MapContext = { ...inActivity('10'), scope: 'layer', layer: 'amp' };
+    const layerOff = resolveBinding(keys, inLayer, 'PowerOffActivity', devices, offIsKey);
+    expect(noneAction('PowerOffActivity', layerOff, null, true)).toBe('nothing');
+    const noLayerOff = { ...inLayer, layer: 'tv' };
+    const unnamed = resolveBinding(keys, noLayerOff, 'PowerOffActivity', devices, offIsKey);
+    expect(noneAction('PowerOffActivity', unnamed, null, true)).toBeNull();
+    // On a remote that does not send Off, Off is any key.
     expect(offIn(amp)(false)).toBe('nothing');
     expect(offIn({ longPress: tv })(false)).toBeNull();
   });

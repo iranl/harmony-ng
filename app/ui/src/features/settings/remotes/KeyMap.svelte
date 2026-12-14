@@ -301,7 +301,7 @@
     ? null
     : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
   {@const offInActivity = offIsKey && scope === 'activity'}
-  {@const none = own ? noneAction(editing.key, own, inherited, offInActivity) : null}
+  {@const none = own ? noneAction(editing.key, own, inherited, offIsKey) : null}
   <BindingEditor
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}

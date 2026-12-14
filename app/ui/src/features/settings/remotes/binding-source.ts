@@ -288,18 +288,20 @@ export type NoneAction = 'nothing' | 'stop' | null;
 /**
  * What None on the key's press stores, from what the key does now (`current`) and without the
  * context's binding (`inherited`). A key that would inherit a press gets "nothing" over it. Off,
- * on a remote that sends it in an activity (`offInActivity`), ends the activity with None: no
- * press when it would without its binding, else a stop; an Off that does nothing now keeps doing
- * nothing, since a long or double press alone would make its press end the activity.
+ * on a remote that sends it (`offIsKey`), ends the activity with None: no press when it would
+ * without its binding, else a stop. An Off the context names that does nothing now (also in a
+ * key layer) keeps doing nothing, since a long or double press alone would make its press end
+ * the activity.
  */
 export function noneAction(
   key: string,
   current: ResolvedBinding,
   inherited: ResolvedBinding | null,
-  offInActivity: boolean,
+  offIsKey: boolean,
 ): NoneAction {
-  if (key === OFF_KEY && offInActivity) {
-    if (current.source !== 'fixed' && !isBound(current.binding)) return 'nothing';
+  if (key === OFF_KEY && offIsKey) {
+    const named = current.source === 'here' || current.source === 'default';
+    if (named && !isBound(current.binding)) return 'nothing';
     return inherited && inherited.source !== 'fixed' ? 'stop' : null;
   }
   return inherited && hasOwnPress(inherited.binding) ? 'nothing' : null;

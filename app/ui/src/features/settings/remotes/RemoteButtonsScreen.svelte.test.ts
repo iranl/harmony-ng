@@ -465,11 +465,32 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(key('Off')).toHaveAccessibleName('Off: Long press: Activity help (Set here)');
+    expect(screen.getByText('Long press: Activity help')).toBeTruthy();
+    expect(screen.queryByText(/the inherited binding is not used/)).toBeNull();
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({
       activities: {
         '100': { PowerOffActivity: { type: 'none', action: 'none', longPress: help } },
       },
+    });
+  });
+
+  it("keeps a key layer's Off that does nothing doing nothing when only its long press is set", async () => {
+    const help = { type: 'help', action: 'help' };
+    const { posts } = setup({
+      slot: '2',
+      map: { activities: {}, layers: { kodi: { PowerOffActivity: {} } } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    await userEvent.click(key('Off'));
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      layers: { kodi: { PowerOffActivity: { type: 'none', action: 'none', longPress: help } } },
     });
   });
 
