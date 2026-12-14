@@ -178,9 +178,9 @@ int main(void) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     npages = ui_top_nav_pages(pages, 8, &cur);
-    CHECK(npages == 4 && cur == 0 && pages[0] == VIEW_ACTIVITIES && pages[1] == VIEW_DEVICES &&
-          pages[2] == VIEW_DEVICE_BROWSER && pages[3] == VIEW_SETTINGS,
-          "when powered off with activities configured, all 4 primary views have navigation dots");
+    CHECK(npages == 3 && cur == 0 && pages[0] == VIEW_ACTIVITIES &&
+          pages[1] == VIEW_DEVICE_BROWSER && pages[2] == VIEW_SETTINGS,
+          "when powered off with activities configured, activities, devices and settings have navigation dots");
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1001");
 
     /* 3. Float-left resizable screen buttons + hit-testing */

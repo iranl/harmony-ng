@@ -393,13 +393,35 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    /* Left to right goes back; right to left advances from commands -> number pad -> favorites */
+    /* Left to right goes back; right to left advances along the primary pages
+     * (activities -> commands -> number pad -> favorites -> device browser -> settings) */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();
-        else if (dx < 0 && g_current_view == VIEW_DEVICES) {
-            if (numpad_open() || favorites_open()) render_screen();
-        } else if (dx < 0 && g_current_view == VIEW_NUMPAD && favorites_open()) {
-            render_screen();
+        else if (dx < 0) {
+            bool changed = false;
+            if (g_current_view == VIEW_ACTIVITIES) {
+                if (!ui_open_running_activity()) {
+                    ui_clear_activity_confirm();
+                    open_device_browser();
+                }
+                changed = true;
+            } else if (g_current_view == VIEW_DEVICES) {
+                if (!numpad_open() && !favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_NUMPAD) {
+                if (!favorites_open()) open_device_browser();
+                changed = true;
+            } else if (g_current_view == VIEW_FAVORITES) {
+                open_device_browser();
+                changed = true;
+            } else if ((g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev < 0) ||
+                       g_current_view == VIEW_NOT_PAIRED) {
+                g_current_view = VIEW_SETTINGS;
+                g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                g_selected_sub_item = 0;
+                changed = true;
+            }
+            if (changed) render_screen();
         }
         return;
     }
