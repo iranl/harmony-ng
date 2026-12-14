@@ -53,8 +53,8 @@ pub trait Step {
 
 ### 2.2 Rules the engine enforces
 
-1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
-2. **Write ahead.** Before a step changes anything, the journal records what it is about to change; after, what it changed. Both entries are on disk (flushed) before the engine goes on.
+1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run, and the backup's `verify` passes again just before it, so a run continued days later does not trust a backup removed since. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
+2. **Write ahead.** Before a step changes anything, the journal records what it is about to change; as soon as it ran, before its check, what it changed; then that its check passed. Each entry is on disk (flushed) before the engine goes on, so the journal says what changed on the device even when the check fails or is cut.
 3. **No blind replay.** A step is never run again because the journal says it did not finish: the engine asks `observe` first (2.4).
 4. **One device per run, one run per device.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used. A lock file in the device's journal folder, held with the operating system's file lock from the check for an unfinished run to the end of the run, keeps a second run on the same device out, from the app or the CLI: it stops with `device_busy`, exit code 8.
 5. **Dry run.** In a dry run, preconditions and reads run as usual and every write is replaced by a `would` entry in the events and the report. A dry run journal is kept for the report but never resumed.
@@ -64,18 +64,19 @@ pub trait Step {
 
 - **Where:** the app's data folder (the same place for the app and the CLI), `journal/<unit-id>/<run-id>.jsonl`. `run-id` is the start time in UTC plus a random suffix.
 - **Format:** JSON Lines, one entry per line, append only. Every entry has `run`, `seq`, `time` and `type`.
-- **Entries:** `run_started` (flow, flow version, tool version, device, mode, the step list), `step_started` (step, `intends`: what it is about to change), `step_finished` (step, `changed`, verified or not), `step_failed` (step, the error report), `consent` (step, accepted: the answer before a step whose manual way back needs the user's consent, 2.1), `rollback_started`, `rollback_step`, `rollback_finished`, `run_finished` (result, exit code), `run_stopped` (result, exit code).
+- **Entries:** `run_started` (flow, flow version, tool version, device, mode, the step list), `step_started` (step, `intends`: what it is about to change), `run_resumed` (the user's choice, flow version, tool version: a run that goes on in the same journal, 2.4), `step_finished` (step, `changed`, written before the check; `verified` is true only for a step skipped because `observe` found it done, whose check ran first), `step_verified` (step: its check passed), `step_failed` (step, the error report), `consent` (step, accepted: the answer before a step whose manual way back needs the user's consent, 2.1), `rollback_started`, `rollback_step`, `rollback_finished`, `run_finished` (result, exit code), `run_stopped` (result, exit code).
 - **Last entry:** `run_finished` closes the run. A run that failed or was cancelled after a step that changed the device (`device` or `flash`), not undone since, ends with `run_stopped` instead, and an interrupted run has no last entry: both stay open, so the device can still be rolled back (2.4). A run that failed before changing the device closes with `run_finished`.
 - **Content:** redacted at the source (section 5). It names files, partitions and sizes, never their secret content.
 - **Kept:** until the user deletes it; the report button (5.3) bundles it.
 
 ### 2.4 Resume and rollback
 
-When a run starts for a device whose last run did not end with `run_finished` (it was cut, interrupted, or stopped after changing the device, 2.3):
+When a run starts for a device that has a run without `run_finished` (it was cut, interrupted, or stopped after changing the device, 2.3):
 
-1. The engine reads that journal and calls `observe` on each step from the first not marked finished.
-2. It offers **Continue** (from the first step that is not `done`) and **Roll back** (undo the finished steps that wrote, newest first, through their way back). The CLI asks, or takes `--resume` / `--rollback`; without either and without a terminal it stops with exit code 11.
+1. The engine reads every journal of the device, not only the newest by name (run ids sort by a clock that can go back), and takes the one without `run_finished`; two such journals mean the folder was changed by hand, and it stops without picking one. It calls `observe` on each step from the first not marked verified.
+2. It offers **Continue** (from the first step that is not `done`) and **Roll back** (undo every step that writes to the device and was started, not undone since, newest first, through its way back: the finished ones and the one cut halfway, whose way back restores what the run saved before it). The CLI asks, or takes `--resume` / `--rollback`; without either and without a terminal it stops with exit code 11.
 3. A step left `unknown` is never continued or rolled back on a guess: the engine stops and shows what it could not tell, with the step's manual way back.
+4. The choice goes on under the device lock (2.2 rule 4), and the engine reads the journal again before acting on it: a journal that changed since it was read, continued or rolled back by another run in between, is refused (11) rather than cut back.
 
 ### 2.5 Flows
 
@@ -115,7 +116,7 @@ The engine sends events while a flow runs. The app gets them as Tauri events; th
 | `step_finished` | `step`, `result` (`done`, `skipped`, `dry_run`), `changed` | `skipped`: `observe` found it already done. |
 | `step_failed` | `step`, `error` (the `ErrorReport` of `error.rs`) | |
 | `rollback_started`, `rollback_step`, `rollback_finished` | `steps`, `step`, `result` | |
-| `run_finished` | `result` (`success`, `failed`, `cancelled`, `interrupted`), `exit_code` | Always the last event. |
+| `run_finished` | `result` (`success`, `failed`, `cancelled`, `interrupted`, `rolled_back` after a Roll back that undid every step, 2.4), `exit_code` | Always the last event. |
 
 ### 3.1 Text in events
 
@@ -123,13 +124,13 @@ Events carry message keys and parameters, not sentences (`"key":"backup.copying_
 
 ## 4. Errors and exit codes
 
-The step engine returns codes 9 to 11 of `error.rs`; the device steps return 6 to 8 and 12 to 17 (7.4). One table for both:
+The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a declined consent, 2.1) of `error.rs`; the device steps return 6 to 8 and 12 to 17 (7.4). One table for both:
 
 | Code | Kind | Returned when | From |
 |---:|---|---|---|
 | 6 | `device_not_found` | no Harmony device of the asked kind on USB (7.5 state A) | device steps |
 | 7 | `usb_access_denied` | the device is on USB, but this user may not open it | device steps |
-| 8 | `device_busy` | another program or a virtual machine holds the device, or the Hub runs an update or a restart | device steps |
+| 8 | `device_busy` | another program or a virtual machine holds the device, or the Hub runs an update or a restart; or another run of the engine holds the device's lock (2.2 rule 4) | device steps and engine |
 | 9 | `precondition_failed` | a step's precondition is not met (the event says which one) | engine |
 | 10 | `verification_failed` | a step's `verify` fails | engine |
 | 11 | `interrupted` | the run was cancelled or cut, and the journal allows a resume | engine |
@@ -150,11 +151,11 @@ Goal 5 of the design: no Wi-Fi password, private key or token in a log line, a j
 
 - Secrets travel in one wrapper type, `Secret<T>`. Its `Debug` and `Display` print `[redacted]`, it has no `Serialize`, and reading the value takes an explicit call (`expose()`), which only the code that sends it to the device makes.
 - Wi-Fi passwords, private keys, the answers of `secret` prompts and the tokens of the Hub's API are `Secret` from the moment they are read.
-- The journal and the event sink accept message keys, parameters and typed fields, not preformatted strings, so a secret cannot slip in through a `format!`.
+- The journal and the event sink accept message keys, parameters and typed fields, not preformatted strings, so a secret cannot slip in through a `format!`. The one exception is the `message` of an error report, the error's text, which the second check covers.
 
 ### 5.2 A second check
 
-Before a journal entry, an event or a report line is written, the engine replaces any value that a `Secret` of the run holds with `[redacted]`. This catches a secret that reached a parameter some other way (an error message from the device that repeats the password, for example).
+Before a journal entry, an event or a report line is written, the engine replaces any value that a `Secret` of the run holds with `[redacted]`, as it is and as JSON escapes it (a message's text writes its parameters as JSON, so a `"` or a `\` in a Wi-Fi password is escaped there). This catches a secret that reached a parameter some other way (an error message from the device that repeats the password, for example). It looks at the free text only, message parameters and the error's `message`; the fields the engine writes itself (`run`, `type`, `step`, `mode`, the unit id) are left alone, since the journal's reader depends on them and a secret may happen to equal part of one.
 
 ### 5.3 The report
 
