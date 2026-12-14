@@ -249,6 +249,35 @@ describe('PluginsScreen, repositories', () => {
   });
 });
 
+describe('PluginsScreen, slow reads', () => {
+  it('keeps the list a repository change gave when the first read answers last', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    const answer = http.get.getMockImplementation()!;
+    let first: (value: unknown) => void = () => {};
+    http.get.mockImplementation(async (path: string, ...rest: unknown[]) =>
+      path === '/api/plugins/repositories'
+        ? new Promise<never>((resolve) => (first = resolve as (value: unknown) => void))
+        : answer(path, ...(rest as [])),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Repositories' }));
+    await userEvent.type(
+      await screen.findByLabelText('Repository address'),
+      'https://example.com/other/repository.json',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add repository' }));
+    await screen.findByRole('button', {
+      name: 'Remove https://example.com/plugins/repository.json',
+    });
+
+    first({ ok: true, repositories: [] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      screen.getByRole('button', { name: 'Remove https://example.com/plugins/repository.json' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('PluginsScreen, pairing', () => {
   it('pairs with the code the device shows', async () => {
     const http = renderScreen({

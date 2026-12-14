@@ -78,7 +78,8 @@
     } catch (error) {
       appSnackbar().show(t(failed, { error: errorMessage(error) }));
     }
-    await onchanged();
+    // The screen says itself when it cannot read the list again: the card is usable again anyway.
+    await onchanged().catch(() => undefined);
     busy = false;
   }
 

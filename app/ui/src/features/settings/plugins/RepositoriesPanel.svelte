@@ -34,8 +34,9 @@
 
   onMount(() => {
     getRepositories(http).then(
-      (list) => (repositories = list),
-      () => (loadFailed = true),
+      // A change answered first gives the newer list: the first read does not replace it.
+      (list) => (repositories ??= list),
+      () => (loadFailed = repositories === null),
     );
   });
 
