@@ -1,0 +1,582 @@
+//! Runs a flow: a fresh start, or the continuation or the rollback of a run
+//! that did not finish (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 to 2.4).
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::context::{Cancel, Context, Mode, UnitId};
+use super::event::{
+    DeviceRef, Event, EventSink, RollbackResult, RollbackStepResult, RunResult, StepResult,
+};
+use super::flow::Flow;
+use super::journal::{self, Entry, Journal, Recorded, RunId};
+use super::message::Message;
+use super::prompt::Prompter;
+use super::redact::Redactor;
+use super::step::{Observed, Recovery, Step, WayBack, Writes};
+use crate::error::{Error, EXIT_SUCCESS};
+use crate::secret::Secret;
+use crate::version::VersionInfo;
+
+/// The user's answer to the offer of section 2.4, for a run that did not
+/// finish: the CLI's `--resume` and `--rollback`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resume {
+    /// Go on from the first step that is not done.
+    Continue,
+    /// Undo the steps that changed the device, newest first, through their
+    /// way back.
+    RollBack,
+}
+
+/// A run of this device that did not finish, as [`Runner::open_run`] found
+/// it: its journal is readable, belongs to this device and to the flow, and
+/// `observe` could tell the state of every step it looked at.
+#[derive(Debug)]
+pub struct OpenRun {
+    recorded: Recorded,
+    continue_at: Option<&'static str>,
+}
+
+impl OpenRun {
+    /// The run's id.
+    pub fn run(&self) -> &RunId {
+        &self.recorded.run
+    }
+
+    /// The step a continuation starts from, the first that `observe` found
+    /// not done; `None` when every step is done.
+    pub fn continue_at(&self) -> Option<&'static str> {
+        self.continue_at
+    }
+}
+
+/// Runs flows on one device.
+///
+/// A caller first asks [`Runner::open_run`] whether the device has a run that
+/// did not finish. If it has, the user chooses to continue it or to roll it
+/// back ([`Runner::resume`]); if not, [`Runner::start`] starts a new run.
+pub struct Runner<'r, D> {
+    data_dir: &'r Path,
+    unit_id: UnitId,
+    mode: Mode,
+    device: &'r mut D,
+    sink: &'r mut dyn EventSink,
+    prompter: &'r mut dyn Prompter,
+    cancel: Cancel,
+    redactor: Redactor,
+    seq: u64,
+}
+
+impl<'r, D> Runner<'r, D> {
+    /// A runner for the device `unit_id`, reached through `device`. Journals
+    /// go under `data_dir`, the app's data folder.
+    pub fn new(
+        data_dir: &'r Path,
+        unit_id: UnitId,
+        mode: Mode,
+        device: &'r mut D,
+        sink: &'r mut dyn EventSink,
+        prompter: &'r mut dyn Prompter,
+        cancel: Cancel,
+    ) -> Self {
+        Self {
+            data_dir,
+            unit_id,
+            mode,
+            device,
+            sink,
+            prompter,
+            cancel,
+            redactor: Redactor::default(),
+            seq: 1,
+        }
+    }
+
+    /// Makes a secret known before the run, such as a Wi-Fi password from a
+    /// flag, a secret of the run: the redaction replaces it wherever it shows
+    /// up.
+    pub fn keep_secret<T: AsRef<str>>(&mut self, secret: &Secret<T>) {
+        self.redactor.keep(secret);
+    }
+
+    /// Returns the device's last run when it did not finish, after `observe`
+    /// has read the state of its steps, from the first that the journal does
+    /// not mark finished up to the first that is not done.
+    ///
+    /// A step whose state `observe` cannot tell stops here: an
+    /// [`Error::Interrupted`] that says what it could not tell, with the
+    /// step's manual way back. A dry run never resumes, so it gets `None`.
+    pub fn open_run(&mut self, flow: &Flow<D>) -> Result<Option<OpenRun>, Error> {
+        if self.mode == Mode::DryRun {
+            return Ok(None);
+        }
+        let Some(recorded) = journal::last_open(self.data_dir, &self.unit_id)? else {
+            return Ok(None);
+        };
+        let from = resume_point(flow, &recorded)?;
+        let mut cx = self.context(recorded.run.clone());
+        let continue_at = observe_from(flow, from, &mut cx)?;
+        Ok(Some(OpenRun {
+            recorded,
+            continue_at,
+        }))
+    }
+
+    /// Starts a new run of `flow`. Refused, as interrupted, while the device
+    /// has a run that did not finish: that one is continued or rolled back
+    /// first.
+    pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
+        if self.mode == Mode::Normal {
+            if let Some(recorded) = journal::last_open(self.data_dir, &self.unit_id)? {
+                return Err(unfinished(&recorded));
+            }
+        }
+        let run = RunId::new();
+        let mut journal = Journal::create(self.data_dir, &self.unit_id, &run)?;
+        let mut cx = self.context(run.clone());
+        journal.append(
+            &Entry::RunStarted {
+                flow: flow.name(),
+                flow_version: flow.version(),
+                tool: VersionInfo::current(),
+                device: DeviceRef {
+                    unit_id: cx.unit_id,
+                },
+                mode: cx.mode,
+                steps: flow.plan(),
+            },
+            cx.redactor,
+        )?;
+        let outcome = cx
+            .emit(&run_started(flow, cx.unit_id, cx.mode))
+            .and_then(|()| walk(flow, 0, &mut cx, &mut journal))
+            .map(|()| RunResult::Success);
+        finish(outcome, &mut cx, &mut journal)?;
+        Ok(run)
+    }
+
+    /// Continues or rolls back a run that [`Runner::open_run`] found, in its
+    /// own journal.
+    pub fn resume(
+        &mut self,
+        flow: &Flow<D>,
+        open: OpenRun,
+        choice: Resume,
+    ) -> Result<RunId, Error> {
+        let recorded = open.recorded;
+        if self.mode == Mode::DryRun {
+            return Err(Error::InvalidArguments {
+                message: "a dry run never resumes a run".to_owned(),
+            });
+        }
+        if recorded.unit_id != self.unit_id.as_str() {
+            return Err(Error::InvalidArguments {
+                message: format!(
+                    "run {} belongs to device {}, not to {}",
+                    recorded.run,
+                    recorded.unit_id,
+                    self.unit_id.as_str()
+                ),
+            });
+        }
+        let from = resume_point(flow, &recorded)?;
+        let mut journal = Journal::reopen(&recorded)?;
+        let mut cx = self.context(recorded.run.clone());
+        journal.append(
+            &Entry::RunResumed {
+                choice,
+                flow_version: flow.version(),
+                tool: VersionInfo::current(),
+            },
+            cx.redactor,
+        )?;
+        let outcome = cx
+            .emit(&run_started(flow, cx.unit_id, cx.mode))
+            .and_then(|()| go_on(flow, from, choice, &mut cx, &mut journal));
+        finish(outcome, &mut cx, &mut journal)?;
+        Ok(recorded.run)
+    }
+
+    fn context(&mut self, run: RunId) -> Context<'_, D> {
+        Context {
+            device: &mut *self.device,
+            unit_id: &self.unit_id,
+            mode: self.mode,
+            cancel: &self.cancel,
+            prompter: &mut *self.prompter,
+            sink: &mut *self.sink,
+            redactor: &mut self.redactor,
+            run,
+            seq: &mut self.seq,
+            step: "",
+            would: Vec::new(),
+        }
+    }
+}
+
+fn run_started<'a, D>(flow: &'a Flow<D>, unit_id: &'a UnitId, mode: Mode) -> Event<'a> {
+    Event::RunStarted {
+        flow: flow.name(),
+        device: DeviceRef { unit_id },
+        mode,
+        steps: flow.plan(),
+    }
+}
+
+/// Continues a run from the step at `from`, or rolls it back.
+fn go_on<D>(
+    flow: &Flow<D>,
+    from: usize,
+    choice: Resume,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<RunResult, Error> {
+    match choice {
+        Resume::Continue => walk(flow, from, cx, journal).map(|()| RunResult::Success),
+        Resume::RollBack => roll_back(flow, cx, journal).map(|()| RunResult::RolledBack),
+    }
+}
+
+/// The error for a device whose last run did not finish.
+fn unfinished(recorded: &Recorded) -> Error {
+    Error::Interrupted {
+        reason: format!(
+            "run {} of flow {} did not finish on this device: continue it or roll it back first",
+            recorded.run, recorded.flow
+        ),
+    }
+}
+
+/// Checks that `flow` can go on with a recorded run (section 2.5) and returns
+/// the index of the first step the journal does not mark finished.
+fn resume_point<D>(flow: &Flow<D>, recorded: &Recorded) -> Result<usize, Error> {
+    if recorded.flow != flow.name() {
+        return Err(unfinished(recorded));
+    }
+    let missing: Vec<&str> = recorded
+        .steps
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !flow.contains(id))
+        .collect();
+    if !missing.is_empty() {
+        return Err(Error::Interrupted {
+            reason: format!(
+                "run {} was started by version {} of flow {}, and version {} has no step {}: \
+                 finish it with the version that started it, or recover by hand",
+                recorded.run,
+                recorded.flow_version,
+                flow.name(),
+                flow.version(),
+                missing.join(", ")
+            ),
+        });
+    }
+    Ok(flow
+        .steps()
+        .iter()
+        .position(|step| !recorded.state.is_finished(step.id()))
+        .unwrap_or(flow.steps().len()))
+}
+
+/// Observes the steps from `from` until the first that is not done, and
+/// returns that one. The steps after it are not observed: their state may
+/// depend on it, such as an SSH step after the root.
+fn observe_from<D>(
+    flow: &Flow<D>,
+    from: usize,
+    cx: &mut Context<'_, D>,
+) -> Result<Option<&'static str>, Error> {
+    for step in flow.steps().iter().skip(from) {
+        let step = step.as_ref();
+        cx.enter(step.id());
+        let observed = step
+            .observe(cx)
+            .map_err(|error| step_error(step.id(), error, cx.redactor))?;
+        match observed {
+            Observed::Done => {}
+            Observed::NotDone => return Ok(Some(step.id())),
+            Observed::Unknown(what) => {
+                return Err(step_error(
+                    step.id(),
+                    unknown_state(step, &what),
+                    cx.redactor,
+                ));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Runs the steps of `flow` from the index `from`, with a safe point before
+/// each.
+fn walk<D>(
+    flow: &Flow<D>,
+    from: usize,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    for step in flow.steps().iter().skip(from) {
+        cx.checkpoint()?;
+        let step = step.as_ref();
+        run_step(flow, step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
+    }
+    Ok(())
+}
+
+/// One step: `observe` first, so a step already done is checked and skipped,
+/// never run again blindly (section 2.2, rule 3); then the preconditions, the
+/// backup gate, the journal entry, the run and the check.
+fn run_step<D>(
+    flow: &Flow<D>,
+    step: &dyn Step<D>,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    let id = step.id();
+    cx.enter(id);
+    cx.emit(&Event::StepStarted { step: id })?;
+    match step.observe(cx)? {
+        Observed::Unknown(what) => return Err(unknown_state(step, &what)),
+        Observed::Done => {
+            step.verify(cx)?;
+            return finished(id, StepResult::Skipped, &[], true, cx, journal);
+        }
+        Observed::NotDone => {}
+    }
+
+    step.preconditions(cx)?;
+    if step.writes() == Writes::Flash {
+        backup_gate(flow, cx.mode, journal)?;
+    }
+    journal.append(
+        &Entry::StepStarted {
+            step: id,
+            intends: &step.intends(),
+        },
+        cx.redactor,
+    )?;
+    let changed = step.run(cx)?;
+    if cx.mode == Mode::DryRun {
+        let would = cx.take_would();
+        return finished(id, StepResult::DryRun, &would, false, cx, journal);
+    }
+    step.verify(cx)?;
+    finished(id, StepResult::Done, &changed, true, cx, journal)
+}
+
+/// A step that writes to flash runs only after the flow's backup step has
+/// finished and verified in the same run, as the journal records it
+/// (section 2.2, rule 1). In a dry run, the backup's own dry run is enough.
+fn backup_gate<D>(flow: &Flow<D>, mode: Mode, journal: &Journal) -> Result<(), Error> {
+    let backup = flow.backup().unwrap_or_default();
+    let state = journal.state();
+    let backed_up = match mode {
+        Mode::Normal => state.is_verified(backup),
+        Mode::DryRun => state.is_finished(backup),
+    };
+    if backed_up {
+        return Ok(());
+    }
+    Err(Error::PreconditionFailed {
+        unmet: Message::new("steps.backup_not_verified").with("backup", backup),
+    })
+}
+
+/// Records that a step finished, in the journal and then in the events.
+fn finished<D>(
+    step: &'static str,
+    result: StepResult,
+    changed: &[Message],
+    verified: bool,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    journal.append(
+        &Entry::StepFinished {
+            step,
+            result,
+            changed,
+            verified,
+        },
+        cx.redactor,
+    )?;
+    cx.emit(&Event::StepFinished {
+        step,
+        result,
+        changed,
+    })
+}
+
+/// Undoes the steps of the run that changed the device and are not undone
+/// yet, newest first. Files on this computer, such as the backup, are kept.
+fn roll_back<D>(
+    flow: &Flow<D>,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    let state = journal.state();
+    let steps: Vec<&dyn Step<D>> = flow
+        .steps()
+        .iter()
+        .rev()
+        .map(|step| step.as_ref())
+        .filter(|step| {
+            step.writes().changes_device()
+                && state.was_started(step.id())
+                && !state.is_undone(step.id())
+        })
+        .collect();
+    let ids: Vec<&str> = steps.iter().map(|step| step.id()).collect();
+    journal.append(&Entry::RollbackStarted { steps: &ids }, cx.redactor)?;
+    cx.emit(&Event::RollbackStarted { steps: &ids })?;
+
+    let outcome = undo_all(&steps, cx, journal);
+    let result = match outcome {
+        Ok(()) => RollbackResult::Done,
+        Err(_) => RollbackResult::Stopped,
+    };
+    let recorded = journal.append(&Entry::RollbackFinished { result }, cx.redactor);
+    let announced = cx.emit(&Event::RollbackFinished { result });
+    outcome.and(recorded).and(announced)
+}
+
+fn undo_all<D>(
+    steps: &[&dyn Step<D>],
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    for step in steps {
+        cx.checkpoint()?;
+        undo_step(*step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
+    }
+    Ok(())
+}
+
+/// Undoes one step through its way back. A step whose state `observe` cannot
+/// tell is not touched (section 2.4, point 3).
+fn undo_step<D>(
+    step: &dyn Step<D>,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    let id = step.id();
+    cx.enter(id);
+    let observed = step.observe(cx)?;
+    if let Observed::Unknown(what) = &observed {
+        return Err(unknown_state(step, what));
+    }
+    let result = match step.way_back() {
+        // Undone even when `observe` finds it not done: a write cut halfway
+        // can leave the device in neither state, and restoring what the run
+        // saved before is right in both.
+        WayBack::Automatic => {
+            step.undo(cx)?;
+            match step.observe(cx)? {
+                Observed::NotDone => RollbackStepResult::Undone,
+                Observed::Done => {
+                    return Err(Error::VerificationFailed {
+                        mismatch: Message::new("steps.still_done_after_undo"),
+                    });
+                }
+                Observed::Unknown(what) => return Err(unknown_state(step, &what)),
+            }
+        }
+        WayBack::Manual(recovery) if observed == Observed::Done => {
+            return Err(manual_way_back(&recovery));
+        }
+        WayBack::Manual(_) | WayBack::NotNeeded => RollbackStepResult::NotNeeded,
+    };
+    journal.append(&Entry::RollbackStep { step: id, result }, cx.redactor)?;
+    cx.emit(&Event::RollbackStep { step: id, result })
+}
+
+/// The error for a step whose state `observe` cannot tell: the engine stops
+/// and says what it could not tell, with the step's manual way back.
+fn unknown_state<D>(step: &dyn Step<D>, what: &Message) -> Error {
+    let reason = match step.way_back() {
+        WayBack::Manual(recovery) => format!(
+            "cannot tell whether the step is done ({what}); to recover by hand: {} (see {})",
+            recovery.text, recovery.guide
+        ),
+        WayBack::Automatic | WayBack::NotNeeded => {
+            format!("cannot tell whether the step is done ({what})")
+        }
+    };
+    Error::Interrupted { reason }
+}
+
+/// The error for a step a rollback cannot undo itself: the user undoes it by
+/// hand, then rolls back again.
+fn manual_way_back(recovery: &Recovery) -> Error {
+    Error::Interrupted {
+        reason: format!(
+            "the step is done and its way back is manual: {} (see {}); \
+             roll back again once it is undone",
+            recovery.text, recovery.guide
+        ),
+    }
+}
+
+/// Wraps an error raised inside a step, redacted, with the step's id.
+fn step_error(step: &'static str, error: Error, redactor: &Redactor) -> Error {
+    let mut report = error.report();
+    report.message = redactor.text(&report.message);
+    report.step = Some(step.to_owned());
+    Error::StepFailed {
+        text: redactor.text(&format!("step {step}: {error}")),
+        report,
+    }
+}
+
+/// Records a step's error in the journal and the events, and returns it.
+///
+/// The step's error is the one the caller needs, so it is returned even when
+/// the journal or the sink cannot take this record; a journal that cannot
+/// take it cannot take `run_finished` either, and reads as unfinished at the
+/// next start.
+fn failed<D>(
+    step: &'static str,
+    error: Error,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Error {
+    let error = step_error(step, error, cx.redactor);
+    let report = error.report();
+    let _ = journal.append(
+        &Entry::StepFailed {
+            step,
+            error: &report,
+        },
+        cx.redactor,
+    );
+    let _ = cx.emit(&Event::StepFailed {
+        step,
+        error: &report,
+    });
+    error
+}
+
+/// Ends a run: `run_finished` in the journal, except for an interrupted run,
+/// whose journal stays open so the next start offers to continue or to roll
+/// back (section 2.4); then `run_finished` in the events, always the last.
+fn finish<D>(
+    outcome: Result<RunResult, Error>,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    let (result, exit_code) = match &outcome {
+        Ok(result) => (*result, EXIT_SUCCESS),
+        Err(error) if error.kind() == "interrupted" => (RunResult::Interrupted, error.exit_code()),
+        Err(error) => (RunResult::Failed, error.exit_code()),
+    };
+    let closed = match result {
+        RunResult::Interrupted => Ok(()),
+        _ => journal.append(&Entry::RunFinished { result, exit_code }, cx.redactor),
+    };
+    let announced = cx.emit(&Event::RunFinished { result, exit_code });
+    outcome.and(closed).and(announced)
+}

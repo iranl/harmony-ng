@@ -1,0 +1,466 @@
+//! The journal: what a run was about to change and what it changed, on disk
+//! before the engine goes on (`docs/APP_TOOLS_CONTRACTS.md`, section 2.3).
+//!
+//! One JSON Lines file per run, append only, at
+//! `<data folder>/journal/<unit id>/<run id>.jsonl`. Every line has `run`,
+//! `seq`, `time` and `type`. The entry names and their fields below are the
+//! contract; a reader ignores fields and entries it does not know.
+
+use std::collections::hash_map::RandomState;
+use std::collections::BTreeSet;
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::context::{Mode, UnitId};
+use super::event::{
+    DeviceRef, RollbackResult, RollbackStepResult, RunResult, Stamped, StepInfo, StepResult,
+};
+use super::message::Message;
+use super::redact::Redactor;
+use super::runner::Resume;
+use super::utc::Utc;
+use crate::error::{Error, ErrorReport};
+use crate::version::VersionInfo;
+
+/// The id of a run: its start time in UTC and a random suffix, such as
+/// `20261214T120000Z-3f2a`. Run ids of one device sort in start order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct RunId(String);
+
+impl RunId {
+    pub(crate) fn new() -> Self {
+        // The suffix only tells apart two runs started in the same second.
+        // `RandomState` is seeded from the system's random source and changes
+        // at every call, which is enough here without a random crate.
+        let suffix = RandomState::new().build_hasher().finish() & 0xffff;
+        Self(format!("{}-{suffix:04x}", Utc::now().compact()))
+    }
+}
+
+impl fmt::Display for RunId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// A journal entry, before the run id, the sequence number, the time and the
+/// redaction.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum Entry<'a> {
+    RunStarted {
+        flow: &'a str,
+        flow_version: u32,
+        tool: VersionInfo,
+        device: DeviceRef<'a>,
+        mode: Mode,
+        steps: Vec<StepInfo>,
+    },
+    /// A run that did not finish goes on in the same journal after the
+    /// user's choice, possibly with a later version of the flow or the tool.
+    RunResumed {
+        choice: Resume,
+        flow_version: u32,
+        tool: VersionInfo,
+    },
+    /// Written before the step runs: what it is about to change.
+    StepStarted {
+        step: &'a str,
+        intends: &'a [Message],
+    },
+    /// What the step changed; in a dry run, what it would have changed.
+    StepFinished {
+        step: &'a str,
+        result: StepResult,
+        changed: &'a [Message],
+        verified: bool,
+    },
+    StepFailed {
+        step: &'a str,
+        error: &'a ErrorReport,
+    },
+    RollbackStarted {
+        steps: &'a [&'a str],
+    },
+    RollbackStep {
+        step: &'a str,
+        result: RollbackStepResult,
+    },
+    RollbackFinished {
+        result: RollbackResult,
+    },
+    /// Not written for an interrupted run: a journal without it is offered
+    /// for a resume at the next start.
+    RunFinished {
+        result: RunResult,
+        exit_code: u8,
+    },
+}
+
+/// What the entries of a run say about its steps.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct JournalState {
+    started: BTreeSet<String>,
+    finished: BTreeSet<String>,
+    verified: BTreeSet<String>,
+    undone: BTreeSet<String>,
+}
+
+impl JournalState {
+    /// Whether the step ran in this run: it may have changed the device.
+    pub(crate) fn was_started(&self, step: &str) -> bool {
+        self.started.contains(step)
+    }
+
+    /// Whether the step finished in this run and was not undone since.
+    pub(crate) fn is_finished(&self, step: &str) -> bool {
+        self.finished.contains(step)
+    }
+
+    /// Whether the step finished and its check passed in this run.
+    pub(crate) fn is_verified(&self, step: &str) -> bool {
+        self.verified.contains(step)
+    }
+
+    /// Whether a rollback of this run already undid the step.
+    pub(crate) fn is_undone(&self, step: &str) -> bool {
+        self.undone.contains(step)
+    }
+
+    fn start(&mut self, step: &str) {
+        self.started.insert(step.to_owned());
+    }
+
+    fn finish(&mut self, step: &str, verified: bool) {
+        self.finished.insert(step.to_owned());
+        if verified {
+            self.verified.insert(step.to_owned());
+        }
+        self.undone.remove(step);
+    }
+
+    fn undo(&mut self, step: &str) {
+        self.undone.insert(step.to_owned());
+        self.finished.remove(step);
+        self.verified.remove(step);
+    }
+}
+
+/// The journal of the current run, open for appending.
+pub(crate) struct Journal {
+    file: File,
+    run: RunId,
+    next_seq: u64,
+    state: JournalState,
+}
+
+impl Journal {
+    /// Creates the journal of a new run.
+    pub(crate) fn create(data_dir: &Path, unit_id: &UnitId, run: &RunId) -> Result<Self, Error> {
+        let folder = folder(data_dir, unit_id);
+        fs::create_dir_all(&folder).map_err(Error::Io)?;
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(format!("{run}.jsonl")))
+            .map_err(Error::Io)?;
+        sync_folder(&folder)?;
+        Ok(Self {
+            file,
+            run: run.clone(),
+            next_seq: 1,
+            state: JournalState::default(),
+        })
+    }
+
+    /// Opens the journal of a run that did not finish, to go on with it. An
+    /// entry whose write was cut is cut off first, so the next one starts on
+    /// a line of its own.
+    pub(crate) fn reopen(recorded: &Recorded) -> Result<Self, Error> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(&recorded.path)
+            .map_err(Error::Io)?;
+        file.set_len(recorded.valid_len).map_err(Error::Io)?;
+        file.seek(SeekFrom::End(0)).map_err(Error::Io)?;
+        Ok(Self {
+            file,
+            run: recorded.run.clone(),
+            next_seq: recorded.next_seq,
+            state: recorded.state.clone(),
+        })
+    }
+
+    pub(crate) fn state(&self) -> &JournalState {
+        &self.state
+    }
+
+    /// Appends an entry, redacted, and waits until it is on disk: the engine
+    /// goes on only then (section 2.2, rule 2).
+    pub(crate) fn append(&mut self, entry: &Entry<'_>, redactor: &Redactor) -> Result<(), Error> {
+        let line = Stamped {
+            run: &self.run,
+            seq: self.next_seq,
+            time: Some(Utc::now().rfc3339()),
+            body: entry,
+        };
+        let mut bytes = serde_json::to_vec(&redactor.to_value(&line)?)?;
+        bytes.push(b'\n');
+        self.file.write_all(&bytes).map_err(Error::Io)?;
+        self.file.sync_data().map_err(Error::Io)?;
+        self.next_seq += 1;
+
+        match entry {
+            Entry::StepStarted { step, .. } => self.state.start(step),
+            Entry::StepFinished { step, verified, .. } => self.state.finish(step, *verified),
+            Entry::RollbackStep {
+                step,
+                result: RollbackStepResult::Undone,
+            } => self.state.undo(step),
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// A run as its journal on disk tells it.
+#[derive(Debug)]
+pub(crate) struct Recorded {
+    pub(crate) run: RunId,
+    pub(crate) flow: String,
+    pub(crate) flow_version: u32,
+    pub(crate) unit_id: String,
+    pub(crate) steps: Vec<String>,
+    pub(crate) state: JournalState,
+    mode: Mode,
+    closed: bool,
+    path: PathBuf,
+    next_seq: u64,
+    valid_len: u64,
+}
+
+impl Recorded {
+    fn note(&mut self, entry: ReadEntry) {
+        match entry {
+            ReadEntry::StepStarted { step } => self.state.start(&step),
+            ReadEntry::StepFinished { step, verified } => self.state.finish(&step, verified),
+            ReadEntry::RollbackStep {
+                step,
+                result: RollbackStepResult::Undone,
+            } => self.state.undo(&step),
+            ReadEntry::RunFinished => self.closed = true,
+            ReadEntry::RunStarted { .. } | ReadEntry::RollbackStep { .. } | ReadEntry::Other => {}
+        }
+    }
+}
+
+/// Returns the device's last run when it did not finish: the newest journal
+/// of the device that is not a dry run, when it has no `run_finished`.
+pub(crate) fn last_open(data_dir: &Path, unit_id: &UnitId) -> Result<Option<Recorded>, Error> {
+    let folder = folder(data_dir, unit_id);
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(Error::Io(error)),
+    };
+    let mut paths = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(Error::Io)?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "jsonl")
+        {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+
+    for path in paths.iter().rev() {
+        let Some(recorded) = read(path)? else {
+            continue;
+        };
+        // A journal for another device is never used (section 2.2, rule 4),
+        // even in this device's folder, and a dry run is never resumed.
+        if recorded.unit_id != unit_id.as_str() || recorded.mode == Mode::DryRun {
+            continue;
+        }
+        return Ok((!recorded.closed).then_some(recorded));
+    }
+    Ok(None)
+}
+
+/// One line of a journal, as far as resuming needs it.
+#[derive(Deserialize)]
+struct Line {
+    run: String,
+    seq: u64,
+    #[serde(flatten)]
+    entry: ReadEntry,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ReadEntry {
+    RunStarted {
+        flow: String,
+        flow_version: u32,
+        device: ReadDevice,
+        mode: Mode,
+        steps: Vec<ReadStep>,
+    },
+    StepStarted {
+        step: String,
+    },
+    StepFinished {
+        step: String,
+        verified: bool,
+    },
+    RollbackStep {
+        step: String,
+        result: RollbackStepResult,
+    },
+    RunFinished,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct ReadDevice {
+    unit_id: String,
+}
+
+#[derive(Deserialize)]
+struct ReadStep {
+    id: String,
+}
+
+/// Reads a journal. `None` for a journal with no entry, whose run never
+/// started.
+fn read(path: &Path) -> Result<Option<Recorded>, Error> {
+    let bytes = fs::read(path).map_err(Error::Io)?;
+    let mut recorded: Option<Recorded> = None;
+    let mut valid_len = 0;
+
+    for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
+        // A line without its newline is an entry whose write was cut, by a
+        // power cut for example. The engine acts on an entry only once it is
+        // on disk, so that entry was never acted on: it is left out.
+        if !line.ends_with(b"\n") {
+            break;
+        }
+        let number = index + 1;
+        let Line { run, seq, entry } =
+            serde_json::from_slice(line).map_err(|error| corrupt(path, number, error))?;
+        valid_len += line.len() as u64;
+
+        match entry {
+            ReadEntry::RunStarted {
+                flow,
+                flow_version,
+                device,
+                mode,
+                steps,
+            } => {
+                if recorded.is_some() {
+                    return Err(corrupt(path, number, "a second run_started"));
+                }
+                recorded = Some(Recorded {
+                    run: RunId(run),
+                    flow,
+                    flow_version,
+                    unit_id: device.unit_id,
+                    steps: steps.into_iter().map(|step| step.id).collect(),
+                    state: JournalState::default(),
+                    mode,
+                    closed: false,
+                    path: path.to_owned(),
+                    next_seq: 0,
+                    valid_len: 0,
+                });
+            }
+            entry => match recorded.as_mut() {
+                Some(record) => record.note(entry),
+                None => return Err(corrupt(path, number, "the first entry is not run_started")),
+            },
+        }
+        if let Some(record) = recorded.as_mut() {
+            record.next_seq = seq + 1;
+            record.valid_len = valid_len;
+        }
+    }
+    Ok(recorded)
+}
+
+fn corrupt(path: &Path, line: usize, detail: impl fmt::Display) -> Error {
+    Error::Io(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("journal {}, line {line}: {detail}", path.display()),
+    ))
+}
+
+/// The journal folder of a device.
+fn folder(data_dir: &Path, unit_id: &UnitId) -> PathBuf {
+    data_dir.join("journal").join(folder_name(unit_id.as_str()))
+}
+
+/// Keeps the letters, digits, `-` and `_` of a unit id and writes every other
+/// byte as `%XX`, so whatever id a device reports maps to one folder name
+/// that cannot climb out of the journal folder (`..`, `/`, `C:`). Two ids
+/// that differ only in case share a folder on a case-insensitive disk; the
+/// device check of [`last_open`] keeps them apart.
+fn folder_name(unit_id: &str) -> String {
+    unit_id
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+/// Makes the new journal's name durable as well as its content: on Unix, a
+/// file's entry in its folder reaches the disk with the folder, not with the
+/// file. Windows records it with the file.
+#[cfg(unix)]
+fn sync_folder(folder: &Path) -> Result<(), Error> {
+    File::open(folder)
+        .and_then(|folder| folder.sync_all())
+        .map_err(Error::Io)
+}
+
+#[cfg(not(unix))]
+fn sync_folder(_folder: &Path) -> Result<(), Error> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_names_keep_safe_ids_and_encode_the_rest() {
+        assert_eq!(folder_name("HUB-0a1b_2"), "HUB-0a1b_2");
+        assert_eq!(folder_name("../x"), "%2E%2E%2Fx");
+        assert_eq!(folder_name("C:\\é"), "C%3A%5C%C3%A9");
+    }
+
+    #[test]
+    fn run_ids_start_with_the_utc_time() {
+        let run = RunId::new().to_string();
+        let (time, suffix) = run.split_once('-').expect("a suffix");
+
+        assert_eq!(time.len(), "20261214T120000Z".len());
+        assert!(time.ends_with('Z') && time.as_bytes()[8] == b'T');
+        assert_eq!(suffix.len(), 4);
+        assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+}

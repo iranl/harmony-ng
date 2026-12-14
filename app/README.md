@@ -10,7 +10,7 @@ device modules are empty stubs until their port from the Python tools.
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)). Stub modules for `usb`, `ssh`, `release`, `hub`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
@@ -104,16 +104,17 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 6 | No Hub found (reserved for M1) |
 | 7 | No permission on the USB device (reserved for M1) |
 | 8 | Device busy (reserved for M1) |
-| 9 | Precondition failed (reserved for M2 and M3) |
-| 10 | Verification failed (reserved for M2 and M3) |
-| 11 | Interrupted, can resume (reserved for M3) |
+| 9 | Precondition failed (step engine) |
+| 10 | Verification failed (step engine) |
+| 11 | Interrupted, can resume (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
-Codes 6 to 11 are reserved for the device flows of M1 to M3 and documented in
-`core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
+Codes 6 to 8 are reserved for the USB transport of M1; codes 9 to 11 come from
+the step engine of `hng-core`. Both are documented in `core/src/error.rs`;
+`hng` returns them once its device commands land. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.
 

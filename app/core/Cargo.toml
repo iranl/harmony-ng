@@ -13,5 +13,8 @@ path = "src/lib.rs"
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+# `preserve_order` keeps the fields of an event and of a journal line in the
+# order of the contract (`run`, `seq`, `type` first) through the redaction,
+# which works on `serde_json::Value`.
+serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
