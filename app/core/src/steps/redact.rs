@@ -216,6 +216,13 @@ mod tests {
                 "added_later": "[redacted]",
             })
         );
+        // A record that is not a message keeps no `key`.
+        assert_eq!(
+            redactor
+                .to_value(&json!({"type": "added_later", "key": "hunter22"}))
+                .expect("record serializes"),
+            json!({"type": "added_later", "key": "[redacted]"})
+        );
     }
 
     #[test]
