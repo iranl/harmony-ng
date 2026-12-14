@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
 
   msrv:
-    name: App Rust MSRV (1.85)
+    name: App Rust MSRV (1.89)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -73,8 +73,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Rust 1.85
-        uses: dtolnay/rust-toolchain@1.85
+      - name: Set up Rust 1.89
+        uses: dtolnay/rust-toolchain@1.89
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:

@@ -255,7 +255,7 @@
           onturnedoff={() =>
             shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
-        <RfBanners {hub} canPush={session.role === 'admin'} />
+        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
         <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
         {#if !signInNeeded}
           <ActivityBanner
@@ -289,10 +289,12 @@
   oncancel={() => router.cancelLeave()}
 />
 
+<!-- A bar at the end of a page rests on the content's bottom padding (.shell__content). -->
 <Snackbar
   dismissLabel={t('actions.close')}
   --snackbar-inset-left="{shellWidth - mainWidth}px"
   --snackbar-inset-bottom="{shellHeight - mainHeight}px"
+  --snackbar-bar-rest="var(--space-5)"
 />
 
 {#snippet screen()}

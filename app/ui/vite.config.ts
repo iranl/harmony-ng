@@ -1,15 +1,34 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
 // The release the app is built from (the repository's VERSION), shown with the Hub's versions.
 const appVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
 
+// The remote screen renderer (tools/remote_render) is the one the Hub serves for its web UI, in
+// the web root's assets/, which build/build_webui.py fills before it builds this app. The Hub
+// serves assets/ as immutable: the app imports the renderer with a hash of those files, so each
+// new renderer is fetched again. A build without them (CI, npm run dev) hashes nothing.
+const servedAssets = new URL('../../payload/www/assets/', import.meta.url);
+const rendererHash = createHash('sha256');
+if (existsSync(servedAssets)) {
+  const files = readdirSync(servedAssets, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /^(remote_(preview|render)\.|themes[\\/])/.test(file))
+    .sort();
+  for (const file of files) {
+    rendererHash.update(file).update(readFileSync(new URL(file, servedAssets)));
+  }
+}
+
 // The Hub serves the build from an arbitrary path, so every asset URL is relative.
 export default defineConfig({
   base: './',
   plugins: [svelte()],
-  define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __REMOTE_RENDERER_VERSION__: JSON.stringify(rendererHash.digest('hex').slice(0, 12)),
+  },
   // Vite 8's baseline-widely-available default, pinned so a Vite major cannot move it.
   // It keeps the build usable on the "phone from 2018" of docs/UI_DESIGN.md section 16.
   build: {
