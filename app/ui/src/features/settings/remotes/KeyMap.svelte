@@ -17,7 +17,7 @@
     holdsOnly,
     inheritedBinding,
     isBound,
-    noneOverrides,
+    noneAction,
     OFF_ID,
     OFF_KEY,
     resolveBinding,
@@ -277,6 +277,7 @@
       {scope}
       reserved={reserved(selected)}
       editable={editable(selected)}
+      tap={fixedTap(selected)}
       {names}
       onedit={() => (editing = { key: selected })}
     />
@@ -299,11 +300,13 @@
   {@const inherited = editing.item
     ? null
     : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
+  {@const offInActivity = offIsKey && scope === 'activity'}
+  {@const none = own ? noneAction(editing.key, own, inherited, offInActivity) : null}
   <BindingEditor
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
-    pressDefault={!editing.item && editing.key === OFF_KEY && scope === 'activity'
+    pressDefault={editing.key === OFF_KEY && offInActivity && none !== 'nothing'
       ? t('remote_map.turns_off')
       : null}
     {scope}
@@ -313,7 +316,7 @@
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
     inherited={inherited?.binding ?? null}
-    noneOverrides={noneOverrides(editing.key, inherited)}
+    {none}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
     onapply={apply}
     onclose={() => (editing = null)}

@@ -228,8 +228,11 @@ export function resolveBinding(
 ): ResolvedBinding {
   if (key === OFF_KEY && !offIsKey) return { source: 'fixed', binding: null };
   if (at.scope === 'layer') {
-    const own = at.layer ? map.layers?.[at.layer]?.[key] : undefined;
-    return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
+    // A key the layer names, null included, is the layer's: hub_rf then reads no activity.
+    const layer = at.layer ? map.layers?.[at.layer] : undefined;
+    if (!layer || !Object.hasOwn(layer, key)) return { source: 'none', binding: null };
+    const own = layer[key];
+    return { source: 'here', binding: isEntry(own) ? own : null };
   }
   if (key === OFF_KEY) {
     return at.scope === 'activity' ? resolveOff(map, at) : { source: 'fixed', binding: null };
@@ -279,11 +282,25 @@ export function inheritedBinding(
   return resolveBinding(without, at, key, devices, options);
 }
 
+/** What None on a key's press stores: "nothing", Off's end of the activity, or no press. */
+export type NoneAction = 'nothing' | 'stop' | null;
+
 /**
- * Whether None on the key's press must store an override of what it inherits: a press for any
- * key; for Off, anything but its end of the activity (a binding that does nothing included).
+ * What None on the key's press stores, from what the key does now (`current`) and without the
+ * context's binding (`inherited`). A key that would inherit a press gets "nothing" over it. Off,
+ * on a remote that sends it in an activity (`offInActivity`), ends the activity with None: no
+ * press when it would without its binding, else a stop; an Off that does nothing now keeps doing
+ * nothing, since a long or double press alone would make its press end the activity.
  */
-export function noneOverrides(key: string, inherited: ResolvedBinding | null): boolean {
-  if (!inherited) return false;
-  return key === OFF_KEY ? inherited.source !== 'fixed' : hasOwnPress(inherited.binding);
+export function noneAction(
+  key: string,
+  current: ResolvedBinding,
+  inherited: ResolvedBinding | null,
+  offInActivity: boolean,
+): NoneAction {
+  if (key === OFF_KEY && offInActivity) {
+    if (current.source !== 'fixed' && !isBound(current.binding)) return 'nothing';
+    return inherited && inherited.source !== 'fixed' ? 'stop' : null;
+  }
+  return inherited && hasOwnPress(inherited.binding) ? 'nothing' : null;
 }

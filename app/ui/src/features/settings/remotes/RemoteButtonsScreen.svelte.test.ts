@@ -445,6 +445,34 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it('keeps an Off that does nothing doing nothing when only its long press is set', async () => {
+    const help = { type: 'help', action: 'help' };
+    const { posts } = setup({
+      slot: '2',
+      map: { activities: { '100': { PowerOffActivity: {} } } },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+    expect(key('Off')).toHaveAccessibleName('Off: Unmapped (Set here)');
+
+    await userEvent.click(key('Off'));
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    const action = within(editor).getByLabelText('Action type');
+    expect(within(action).getByRole('option', { selected: true })).toHaveTextContent(
+      'Unmapped (do nothing)',
+    );
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Off')).toHaveAccessibleName('Off: Long press: Activity help (Set here)');
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: {
+        '100': { PowerOffActivity: { type: 'none', action: 'none', longPress: help } },
+      },
+    });
+  });
+
   it("reads Off in a key layer as hub_rf does, and leaves a touch remote's alone", async () => {
     const help = { type: 'help', action: 'help' };
     setup({
@@ -456,8 +484,10 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Off')).toHaveAccessibleName(
       'Off: Ends the activity · Long press: Activity help (Set here)',
     );
-    // None in a layer gives Off back to the activity's binding.
     await userEvent.click(key('Off'));
+    expect(screen.getByText('Ends the activity · Long press: Activity help')).toBeTruthy();
+    expect(screen.getByText(/A press always ends the activity/)).toBeTruthy();
+    // None in a layer gives Off back to the activity's binding.
     const editor = await screen.findByRole('dialog', { name: /Off/ });
     const action = within(editor).getByLabelText('Action type');
     expect(within(action).getByRole('option', { name: 'Unmapped (do nothing)' })).toBeTruthy();
@@ -489,6 +519,9 @@ describe('RemoteButtonsScreen', () => {
     await ready();
     await pickActivity('Watch TV');
 
+    // Only Off's press ends the activity.
+    expect(key('Guide')).toHaveAccessibleName('Guide: Long press: Activity help (Inherited)');
+
     // Opened and saved as it is, a key stays inherited, whatever it stores.
     for (const name of ['Mute', 'Guide', 'Info']) {
       await userEvent.click(key(name));
@@ -496,6 +529,17 @@ describe('RemoteButtonsScreen', () => {
       await userEvent.click(within(opened).getByRole('button', { name: 'Save' }));
       expect(save()).toBeDisabled();
     }
+
+    // An edit undone on another tab leaves it inherited too.
+    await userEvent.click(key('Mute'));
+    const undone = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.click(within(undone).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(undone).getByLabelText('Action type'), 'activity_stop');
+    await userEvent.click(within(undone).getByRole('tab', { name: 'Double press' }));
+    await userEvent.click(within(undone).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(undone).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(undone).getByRole('button', { name: 'Save' }));
+    expect(save()).toBeDisabled();
 
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
@@ -514,6 +558,25 @@ describe('RemoteButtonsScreen', () => {
           },
         },
       },
+    });
+  });
+
+  it("saves a change of a key's timing alone", async () => {
+    const help = { type: 'help', action: 'help' };
+    const { posts } = setup({
+      map: { activities: { '-1': { VolumeMute: { ...ampMute, longPress: help } } } },
+    });
+    await ready();
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    const threshold = within(editor).getByLabelText('Long press threshold (ms)');
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '900');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: { '-1': { VolumeMute: { ...ampMute, longPress: help, longPressMs: 900 } } },
     });
   });
 

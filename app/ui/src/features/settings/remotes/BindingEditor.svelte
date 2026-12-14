@@ -26,6 +26,7 @@
     type MappingScope,
     type StageKey,
   } from './button-map';
+  import { hasOwnPress, type NoneAction } from './binding-source';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
@@ -37,10 +38,7 @@
     title: string;
     binding: RemoteKeyBinding;
     screenItem: boolean;
-    /**
-     * What the key's press does with none bound (Off ends the activity): the press's None says
-     * so, and stores that action when it overrides what the key inherits.
-     */
+    /** What None on the press does when that is not "nothing" (Off ends the activity). */
     pressDefault?: string | null;
     scope: MappingScope;
     screenless: boolean;
@@ -51,8 +49,8 @@
     fixedDevice: string | null;
     /** What the key takes from the fallback entry without a binding of its own. */
     inherited: RemoteKeyBinding | null;
-    /** None on the press overrides `inherited`: it stores "nothing" (or `pressDefault`'s action). */
-    noneOverrides: boolean;
+    /** What None on the press stores ({@link noneAction}). */
+    none: NoneAction;
     /** The button that removes the key's own binding, named for the scope; null for none. */
     clearLabel: string | null;
     onapply: (binding: RemoteKeyBinding) => void;
@@ -71,7 +69,7 @@
     layerNames,
     fixedDevice,
     inherited,
-    noneOverrides,
+    none,
     clearLabel,
     onapply,
     onclose,
@@ -96,12 +94,12 @@
   const deviceOptions = $derived<SelectOption[]>(
     devices.map((device) => ({ value: String(device.id), label: device.name })),
   );
-  const overrides = $derived(stage === 'short' && noneOverrides);
+  const overrides = $derived(stage === 'short' && none !== null);
   /** Whether a stage's form was changed: an untouched key is not saved. */
   let changed = false;
   const noneLabel = $derived.by(() => {
     if (stage === 'short' && pressDefault) return pressDefault;
-    if (!overrides) return t('remotes.action_none');
+    if (!overrides || !hasOwnPress(inherited)) return t('remotes.action_none');
     const binding = summarizeBinding(inherited, { activities, devices });
     return t('remote_map.action_nothing_override', { binding });
   });
@@ -143,14 +141,15 @@
             devices,
             existing,
             ignoreDefault: overrides,
-            nothing: pressDefault ? STOP_ACTIVITY : NOTHING,
+            nothing: none === 'stop' ? STOP_ACTIVITY : NOTHING,
           });
     return withStage(draft, stage, built, form, screenless);
   }
 
+  /** Saves the key, unless nothing was changed or an edit was undone. */
   function save(): void {
     const next = stashed();
-    if (changed) onapply(next);
+    if (changed && JSON.stringify(next) !== JSON.stringify(binding)) onapply(next);
     else onclose();
   }
 

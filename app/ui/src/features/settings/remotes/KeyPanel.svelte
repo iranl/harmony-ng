@@ -28,11 +28,13 @@
     reserved: boolean;
     /** The page can edit the key: not a reserved one, nor Off on a touch remote. */
     editable: boolean;
+    /** What the key's press does whatever the map gives it (Off ending the activity); else null. */
+    tap: string | null;
     names: Names;
     onedit: () => void;
   }
 
-  let { keyId, resolved, scope, reserved, editable, names, onedit }: Props = $props();
+  let { keyId, resolved, scope, reserved, editable, tap, names, onedit }: Props = $props();
 
   const titleId = $props.id();
 
@@ -42,9 +44,7 @@
     fixed: 'remote_map.hint_fixed',
   };
   const now = $derived.by((): string => {
-    if (resolved.source === 'fixed') {
-      return summarizeBinding(resolved.binding, names, t('remote_map.turns_off'));
-    }
+    if (tap) return summarizeBinding(resolved.binding, names, tap);
     // Its own "nothing" in an activity: the fallback entry's binding is not used.
     if (resolved.source === 'here' && !isBound(resolved.binding) && scope === 'activity') {
       return t('remote_map.nothing_here');
@@ -54,7 +54,7 @@
   const hint = $derived.by((): string | null => {
     if (reserved) return t('remote_map.hint_reserved');
     if (resolved.source === 'none' && scope === 'layer') return t('remote_map.hint_layer');
-    if (resolved.source === 'fixed' && editable) return t('remote_map.hint_fixed_presses');
+    if (tap && editable) return t('remote_map.hint_fixed_presses');
     const key = HINTS[resolved.source];
     return key ? t(key) : null;
   });

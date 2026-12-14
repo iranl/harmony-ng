@@ -6,7 +6,7 @@ import {
   holdsOnly,
   inheritedBinding,
   isBound,
-  noneOverrides,
+  noneAction,
   resolveBinding,
   sameNameCommand,
   withActivityKey,
@@ -106,6 +106,12 @@ describe('binding-source', () => {
     expect(resolveBinding(keys, inLayer, 'PowerOffActivity', devices, { offIsKey: true })).toEqual({
       source: 'here',
       binding: { longPress: amp },
+    });
+    // A hand-made map: the types have no null in a layer.
+    const nulled = map({}, { layers: JSON.parse('{"amp":{"Back":null}}') });
+    expect(resolveBinding(nulled, inLayer, 'Back', devices)).toEqual({
+      source: 'here',
+      binding: null,
     });
     expect(holdsOnly({ longPress: amp })).toBe(true);
     expect(holdsOnly({ doublePress: amp })).toBe(true);
@@ -212,36 +218,40 @@ describe('binding-source', () => {
     expect(layered.layers).toEqual({ amp: {} });
   });
 
-  it('tells what an activity inherits without its own binding, and what None then overrides', () => {
+  it('tells what an activity inherits without its own binding, and what None then stores', () => {
     const keys = map({ '-1': { Back: tv, Menu: { longPress: tv } }, '10': { Back: NOTHING } });
     const back = inheritedBinding(keys, inActivity('10'), 'Back', devices);
     expect(back).toEqual({ source: 'default', binding: tv });
-    expect(noneOverrides('Back', back)).toBe(true);
+    const current = resolveBinding(keys, inActivity('10'), 'Back', devices);
+    expect(noneAction('Back', current, back, true)).toBe('nothing');
     // A long press alone is no press to override.
-    expect(noneOverrides('Menu', inheritedBinding(keys, inActivity('10'), 'Menu', devices))).toBe(
-      false,
-    );
+    const menu = inheritedBinding(keys, inActivity('10'), 'Menu', devices);
+    expect(noneAction('Menu', current, menu, true)).toBeNull();
     expect(inheritedBinding(keys, inActivity('10'), 'Guide', devices)?.binding).toBeNull();
     expect(inheritedBinding(keys, inActivity('-1'), 'Back', devices)).toBeNull();
-    expect(noneOverrides('Back', null)).toBe(false);
+    expect(noneAction('Back', current, null, true)).toBeNull();
   });
 
-  it("overrides Off's inherited binding with None unless Off then ends the activity", () => {
+  it("ends the activity with Off's None, and keeps an Off that does nothing doing nothing", () => {
     const offIsKey = { offIsKey: true };
-    const offFrom = (binding: unknown) =>
-      inheritedBinding(
-        map({ '-1': { PowerOffActivity: binding }, '10': { PowerOffActivity: amp } }),
-        inActivity('10'),
-        'PowerOffActivity',
-        devices,
-        offIsKey,
-      );
-    expect(noneOverrides('PowerOffActivity', offFrom(amp))).toBe(true);
-    expect(noneOverrides('PowerOffActivity', offFrom({}))).toBe(true);
-    expect(noneOverrides('PowerOffActivity', offFrom(null))).toBe(true);
-    expect(noneOverrides('PowerOffActivity', offFrom({ longPress: tv }))).toBe(false);
-    const none = inheritedBinding(map({}), inActivity('10'), 'PowerOffActivity', devices, offIsKey);
-    expect(noneOverrides('PowerOffActivity', none)).toBe(false);
+    const offIn = (fallback: unknown, own: unknown = amp) => {
+      const keys = map({ '-1': { PowerOffActivity: fallback }, '10': { PowerOffActivity: own } });
+      const at = inActivity('10');
+      const current = resolveBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
+      const inherited = inheritedBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
+      return (offInActivity = true) =>
+        noneAction('PowerOffActivity', current, inherited, offInActivity);
+    };
+    expect(offIn(amp)()).toBe('stop');
+    expect(offIn({})()).toBe('stop');
+    expect(offIn(null)()).toBe('stop');
+    expect(offIn({ longPress: tv })()).toBeNull();
+    for (const nothing of [{}, null, { action: 'none' }]) {
+      expect(offIn(amp, nothing)()).toBe('nothing');
+    }
+    // In a layer, or on a remote that does not send Off, Off is any key.
+    expect(offIn(amp)(false)).toBe('nothing');
+    expect(offIn({ longPress: tv })(false)).toBeNull();
   });
 
   it('finds a press of its own as hub_rf does', () => {
