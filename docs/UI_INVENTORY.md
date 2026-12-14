@@ -100,8 +100,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☐ |
 | 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☐ |
 | 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 dot next to title | ☐ |
-| 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☐ |
-| 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ |
+| 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☑ #491 |
+| 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
 | 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☐ |
 | 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☐ |
 
@@ -281,13 +281,13 @@ Legacy: `#view-bluetooth`, `app/app_bluetooth.js`, `app/bt_pin_dialog.js`, `app/
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 8.01 | BTstack service state, PID, backend; Refresh | `loadBtView` | 🟡 stack state and Refresh; no PID or backend | 7.6 Bluetooth | ☐ |
-| 8.02 | Connected host name and address, HID link state, physical BLE remote state | `#btStatus*` | 🟡 active link; no BLE remote state | 7.6 Bluetooth | ☐ |
-| 8.03 | Pairing mode: Hub name it shows, target device, profile (keyboard, PS3); start, stop; disconnect all | `toggleBtPairing` | 🟡 no Hub name field, no disconnect all | 7.6 Bluetooth | ☐ |
-| 8.04 | PIN entry when the host asks for one | `#btPinBox`, `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☐ |
-| 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☐ |
-| 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☐ |
-| 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☐ |
+| 8.01 | BTstack service state, PID, backend; Refresh | `loadBtView` | 🟡 stack state and Refresh; no PID or backend | 7.6 Bluetooth | ☑ #513 |
+| 8.02 | Connected host name and address, HID link state, physical BLE remote state | `#btStatus*` | 🟡 active link; no BLE remote state | 7.6 Bluetooth | ☑ #513 |
+| 8.03 | Pairing mode: Hub name it shows, target device, profile (keyboard, PS3); start, stop; disconnect all | `toggleBtPairing` | 🟡 no Hub name field, no disconnect all | 7.6 Bluetooth | ☑ #513 |
+| 8.04 | PIN entry when the host asks for one | `#btPinBox`, `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
+| 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☑ #513 |
+| 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☑ #513 |
+| 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☑ #513 |
 
 ## 9. Bluetooth keyboard and macros
 
@@ -311,13 +311,13 @@ Legacy: `#view-remotes`, `app/app_remotes_b25.js`. `frontend/`: `views/setup/b25
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 10.01 | Status: paired name, address, state, badge | `updateB25StatusUI` | ❌ | 7.6 Remotes | ☐ |
-| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log | `scanB25Remote`, `pairB25Remote` | 🟡 scan only, no pair, no stop | 7.6 Remotes | ☐ |
-| 10.03 | Activity context picker | `#b25ActivitySelect` | ✅ | 7.6 Remotes | ☐ |
-| 10.04 | Picture of the remote with 38 hotspots (power, input, numbers, colours, assistant keys, D-pad, volume, channel, app keys) | `index.html` `#b25ColVisual` | 🟡 list of keys | 7.6 Remotes | ☐ |
-| 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☐ |
-| 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☐ |
-| 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☐ |
+| 10.01 | Status: paired name, address, state, badge | `updateB25StatusUI` | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log | `scanB25Remote`, `pairB25Remote` | 🟡 scan only, no pair, no stop | 7.6 Remotes | ☑ #513 |
+| 10.03 | Activity context picker | `#b25ActivitySelect` | ✅ | 7.6 Remotes | ☑ #513 |
+| 10.04 | Picture of the remote with 38 hotspots (power, input, numbers, colours, assistant keys, D-pad, volume, channel, app keys) | `index.html` `#b25ColVisual` | 🟡 list of keys | 7.6 Remotes | ☑ #513 |
+| 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☑ #513 |
+| 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☑ #513 |
 
 ## 11. Harmony RF remote
 
@@ -448,10 +448,10 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.07 | Logs: source (daemon, btstack, rf, network, system), refresh, auto-refresh every 3 s | `refreshLogs` | 🟡 no auto-refresh | 7.6 System | ☑ #507 |
 | 16.08 | System info: kernel, firmware, uptime, load, memory, ZRAM state and use | `refreshSystemInfo` | 🟡 firmware, uptime, flash free, installed build; no kernel, load, memory or ZRAM | 7.6 System | ☑ #507 |
 | 16.09 | Verbose debug logging | `#systemDebugForm` | ❌ | ? 7.6 System | ☑ #507 |
-| 16.10 | Sign-in on or off; admin user and password | `#systemAuthForm`, `saveWebUiAuth` | 🟡 no on or off switch, no admin edit | 7.6 Users and access | ☐ |
-| 16.11 | Users (non-admin): list, add, delete | `loadUserAccounts`, `addNonAdminUser` | ✅ with role | 7.6 Users and access | ☐ |
-| 16.12 | Personal access tokens: list, create (name, role), copy once, revoke | `loadPersonalAccessTokens`, `createPersonalAccessToken` | ✅ | 7.6 Users and access | ☐ |
-| 16.13 | Log out asks for confirmation, then opens the sign-in dialog | `initAuthUI` | 🟡 no confirmation; the page reloads | 7.7 | ☐ |
+| 16.10 | Sign-in on or off; admin user and password | `#systemAuthForm`, `saveWebUiAuth` | 🟡 no on or off switch, no admin edit | 7.6 Users and access | ☑ #514 |
+| 16.11 | Users (non-admin): list, add, delete | `loadUserAccounts`, `addNonAdminUser` | ✅ with role | 7.6 Users and access | ☑ #514 |
+| 16.12 | Personal access tokens: list, create (name, role), copy once, revoke | `loadPersonalAccessTokens`, `createPersonalAccessToken` | ✅ | 7.6 Users and access | ☑ #514 |
+| 16.13 | Log out asks for confirmation, then opens the sign-in dialog | `initAuthUI` | 🟡 no confirmation; the page reloads | 7.7 | ☑ #491 |
 | 16.14 | Update mirror URL and GitHub token | `#updateRepo`, `#updateToken` | 🟡 mirror only | 7.6 Hub | ☑ #507 |
 | 16.15 | Update channel (stable, beta, nightly, dev) with warnings | `changeUpdateChannel` (`/api/update-channel`) | ❌ | ? 7.6 Hub | ☑ #507 |
 | 16.16 | Development builds: list, choose, refresh, installed build notice | `loadDevBuilds`, `chooseDevBuild` | 🟡 shows the installed build | ? 7.6 Hub | ☑ #507 |
@@ -472,11 +472,11 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☐ |
-| 17.02 | 📱 Scan the local subnet on port 8089, progress, cancel, add found Hubs | `scanNetwork`, `stopNetworkScan`, `detectLocalIp` | ❌ | 7.6 Hubs, 7.7 | ☐ |
-| 17.03 | 📱 Add or edit: name, host, port, user and password (optional); test | `openEditHubModal` | 🟡 no user and password | 7.6 Hubs | ☐ |
-| 17.04 | 📱 App token per Hub: signs in once, keeps a token, not the password; revokes it when the Hub is removed | `app_token.js` | ❌ | 7.7 | ☐ |
-| 17.05 | 📱 First run: with no saved Hub the app starts the network scan by itself | `loadActiveHub` | ❌ | 7.7 | ☐ |
+| 17.01 | 📱 Saved Hubs: active mark, connect, edit, delete | `renderHubsList` | 🟡 no edit | 7.6 Hubs | ☑ #514 |
+| 17.02 | 📱 Scan the local subnet on port 8089, progress, cancel, add found Hubs | `scanNetwork`, `stopNetworkScan`, `detectLocalIp` | ❌ | 7.6 Hubs, 7.7 | ☑ #514 |
+| 17.03 | 📱 Add or edit: name, host, port, user and password (optional); test | `openEditHubModal` | 🟡 no user and password | 7.6 Hubs | ☑ #514 |
+| 17.04 | 📱 App token per Hub: signs in once, keeps a token, not the password; revokes it when the Hub is removed | `app_token.js` | ❌ | 7.7 | ☑ #514 |
+| 17.05 | 📱 First run: with no saved Hub the app starts the network scan by itself | `loadActiveHub` | ❌ | 7.7 | ☑ #514 |
 
 ## 18. Shared dialogs
 
@@ -486,10 +486,10 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.02 | Sign-in dialog (user, password, error) | `#loginModalOverlay` | ✅ `components/login-modal.js` | 7.7 | ☐ |
 | 18.03 | Icon picker: search 600+ icons, categories (all, custom, activities, devices, home, commands, settings), loads in batches | `#iconPickerModal`, `renderIconPickerGrid` | 🟡 search, uploaded and stock | 8 | ☐ |
 | 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☐ |
-| 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☐ |
+| 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☑ #514 |
 | 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☐ |
-| 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☐ |
-| 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☐ |
+| 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
+| 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☐ |
 
 ## 19. Background behaviour
@@ -502,7 +502,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☐ |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☐ |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ activity editing: #510 |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup and "Save to Hub" come with their screens |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☐ |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☐ |
 

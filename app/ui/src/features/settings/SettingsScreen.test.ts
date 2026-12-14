@@ -59,7 +59,7 @@ describe('SettingsScreen', () => {
   it('shows the user role only the pages it may open, without badges', () => {
     const list = renderScreen('signed-in', 'guest', 'user');
 
-    expect(hrefs(list)).toEqual(['#/settings/users', '#/settings/app']);
+    expect(hrefs(list)).toEqual(['#/settings/users', '#/settings/hubs', '#/settings/app']);
     expect(list.queryByText('Admin')).toBeNull();
   });
 

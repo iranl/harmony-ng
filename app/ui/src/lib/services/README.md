@@ -32,8 +32,9 @@ store. Feature-specific logic stays in `src/features/`.
   typed into the Hub's origin (`normalizeHubUrl()`, a bare host gets port 8089). The web app served by a Hub only talks to that
   Hub, which refuses requests from another site's page (docs/API.md, "Requests from web pages"):
   choosing another Hub is for the wrapped apps and development on `localhost`. In `app-hub.ts`,
-  `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()` and
-  `removeAppHub()` switch Hubs in the order below.
+  `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()`,
+  `reloadAppHub()` and `removeAppHub()` switch Hubs in the order below; `hubClient()` makes a
+  client for another Hub (the scan, the Hub form) so the app's client keeps its Hub and token.
 - `hubSettings.ts` — `GET` and `POST /api/settings` (docs/API.md 1.11); a save sends only the
   fields that changed and returns what the Hub stored.
 - `update.ts` — the software update requests (docs/API.md 2.1 to 2.5) and what the app makes of
@@ -43,6 +44,10 @@ store. Feature-specific logic stays in `src/features/`.
   only when one is typed, and never a source: the Hub uses the one it stores.
 - `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
+  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
+- `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
+  and the map of its keys, saved as a whole.
 - `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
   (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
@@ -51,6 +56,18 @@ store. Feature-specific logic stays in `src/features/`.
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
+- `access.ts` — accounts (`/api/users`), the sign-in switch and the administrator account
+  (`POST /api/system-action` `auth`) and personal access tokens (`/api/auth/tokens`), docs/API.md 11. `access-check.svelte.ts` keeps the accounts and tokens to check that a switch to sign-in on
+  answers with (`to_check`) until an admin deals with them (`appAccessCheck()`).
+- `app-token.ts` — the login of a saved Hub: `createAppLogin()` signs in once and keeps an access
+  token of the account's role, never the password; `endLogin()` deletes it (or logs a session out)
+  on sign-out and when the Hub is removed (`removeAppHub()`). A saved Hub's `SessionStore` signs in
+  this way (`SessionHub.tokenIdKey`); the page's Hub keeps a 24 h session.
+- `hub-scan.svelte.ts` — `HubScan`: asks `/health` on port 8089 at every address of the local
+  /24 subnets, a few at a time, with progress and cancel; it only lists what it finds.
+- `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen
+  until a Hub is chosen. `canChooseHub()` in `hubs.svelte.ts` says whether another Hub than the
+  page's can be reached at all.
 - `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommandClass()` (how a
   held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
   (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
