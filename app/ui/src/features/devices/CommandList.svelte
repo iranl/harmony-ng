@@ -6,9 +6,11 @@
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
+  import type { BadgeProps } from '../../lib/components/Badge.svelte';
   import type { CommandSender } from './command-sender.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import type { DeviceCommand } from '../../lib/services/types';
+  import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { isLockedCommand } from './command-form';
   import { commandBadge, commandDetails, commandKey, type CommandMatch } from './devices';
 
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
@@ -34,6 +36,11 @@
     onedit,
   }: Props = $props();
 
+  /** The pills after the transport's: a command the Hub keeps for a Bluetooth link. */
+  function extraBadges(device: Device, command: DeviceCommand): BadgeProps[] {
+    return isLockedCommand(device, command) ? [{ label: t('commands.locked_badge') }] : [];
+  }
+
   const sendPaths = phosphorPaths(sendIcon);
   const editPaths = phosphorPaths(editIcon);
 </script>
@@ -46,6 +53,7 @@
       subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(command)].join(' · ') ||
         undefined}
       badge={commandBadge(device, command)}
+      badges={extraBadges(device, command)}
       {disabled}
       onclick={() => void sender.send(device, command)}
       trailing={onedit ? editButton : undefined}

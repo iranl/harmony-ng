@@ -1,0 +1,250 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import Dialog from '../../lib/components/Dialog.svelte';
+  import FormSheet from '../../lib/components/FormSheet.svelte';
+  import RadioGroup from '../../lib/components/RadioGroup.svelte';
+  import SelectField from '../../lib/components/SelectField.svelte';
+  import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
+  import Stepper from '../../lib/components/Stepper.svelte';
+  import TextField from '../../lib/components/TextField.svelte';
+  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { appHubHttp, appInventory } from '../../lib/services/app-hub';
+  import { deleteCommand, saveCommand } from '../../lib/services/commands';
+  import { sendDeviceCommand, sendIrCode } from '../../lib/services/devices';
+  import type { HubHttpClient } from '../../lib/services/http';
+  import type { InventoryStore } from '../../lib/services/inventory.svelte';
+  import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
+  import {
+    cleanCode,
+    COMMAND_PORTS,
+    COMMAND_REPEATS,
+    commandFields,
+    commandForm,
+    commandProblem,
+    commandTransport,
+    editsCode,
+    isLockedCommand,
+    testPress,
+    type CodeTransport,
+    type CommandForm,
+  } from './command-form';
+  import { holdClassOptions } from './devices';
+
+  /**
+   * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
+   * infrared, its repeats and port, how a held key repeats it; a test, a save and a delete. The
+   * sheet is open while `command` is set. Sequences have their own editor.
+   */
+  interface Props {
+    device: Device;
+    command: DeviceCommand | null;
+    onclose: () => void;
+    http?: Pick<HubHttpClient, 'post'>;
+    inventory?: Pick<InventoryStore, 'load'>;
+    snackbar?: Pick<SnackbarService, 'show'>;
+  }
+
+  let {
+    device,
+    command,
+    onclose,
+    http = appHubHttp,
+    inventory = appInventory(),
+    snackbar = appSnackbar(),
+  }: Props = $props();
+
+  const CODE_LABELS: Readonly<Record<CodeTransport, MessageKey>> = {
+    ir: 'commands.code_ir',
+    bluetooth: 'commands.code_bluetooth',
+    plugin: 'commands.code_plugin',
+  };
+
+  const transport = $derived(command ? commandTransport(device, command) : 'ir');
+  const locked = $derived(command !== null && isLockedCommand(device, command));
+  const portOptions = $derived(
+    COMMAND_PORTS.map((port) => ({ value: String(port), label: t(`commands.port_${port}`) })),
+  );
+  const protocolOptions = $derived([
+    { value: 'raw', label: t('commands.protocol_raw') },
+    { value: 'keycode', label: t('commands.protocol_keycode') },
+  ]);
+
+  let form = $state<CommandForm>(commandForm({ name: '' }));
+  // Once a save or a test was refused, what is still wrong shows, and goes as it is put right.
+  let checked = $state(false);
+  const problem = $derived(checked ? commandProblem(transport, form) : null);
+  let error = $state('');
+  let tested = $state('');
+  let busy = $state(false);
+  let confirming = $state(false);
+  // Each opening counts: an answer to an earlier one (a save of the previous command) is dropped.
+  let opening = 0;
+
+  $effect.pre(() => {
+    const opened = command;
+    untrack(() => {
+      opening += 1;
+      if (opened) form = commandForm(opened);
+      error = tested = '';
+      busy = confirming = checked = false;
+    });
+  });
+
+  const codeHint = $derived.by(() => {
+    if (transport === 'ir') return t(`commands.code_hint_${form.protocol}`);
+    if (transport === 'plugin')
+      return t('commands.code_hint_plugin', { plugin: device.plugin ?? '' });
+    return t('commands.code_hint_bluetooth');
+  });
+
+  /** Runs one request for this opening; what it leaves on screen is dropped if the sheet moved on. */
+  async function run(work: () => Promise<string | void>): Promise<void> {
+    const mine = opening;
+    busy = true;
+    error = tested = '';
+    try {
+      const done = await work();
+      if (mine === opening && done) tested = done;
+    } catch (failure) {
+      if (mine === opening) error = errorMessage(failure);
+    } finally {
+      if (mine === opening) busy = false;
+    }
+  }
+
+  function save(saved: DeviceCommand): void {
+    checked = true;
+    if (problem) return;
+    void run(async () => {
+      await saveCommand(http, device.id, commandFields(transport, form), saved);
+      onclose();
+      snackbar.show(t('commands.saved'));
+      void inventory.load();
+    });
+  }
+
+  /**
+   * An infrared code goes out as typed, before it is saved; another kind of command has no route
+   * for a code alone, so its saved version goes out.
+   */
+  function test(saved: DeviceCommand): void {
+    if (transport !== 'ir') {
+      void run(async () => {
+        await sendDeviceCommand(http, device.id, saved);
+        return t('devices.sent', { command: saved.name, device: device.name });
+      });
+      return;
+    }
+    checked = true;
+    if (problem) return;
+    void run(async () => {
+      await sendIrCode(http, cleanCode(form.code), testPress(device, form));
+      return t('commands.code_sent');
+    });
+  }
+
+  function remove(saved: DeviceCommand): void {
+    confirming = false;
+    void run(async () => {
+      await deleteCommand(http, device.id, saved);
+      onclose();
+      snackbar.show(t('commands.deleted'));
+      void inventory.load();
+    });
+  }
+</script>
+
+<FormSheet
+  open={command !== null}
+  title={t('devices.edit_command', { command: command?.name ?? '' })}
+  closeLabel={t('actions.close')}
+  submitLabel={t('actions.save')}
+  {busy}
+  error={problem ? t(problem) : error}
+  onsubmit={() => command && save(command)}
+  {onclose}
+>
+  <TextField label={t('commands.name_label')} bind:value={form.name} autocomplete="off" />
+  {#if transport === 'ir'}
+    <RadioGroup
+      label={t('commands.protocol_label')}
+      options={protocolOptions}
+      bind:value={form.protocol}
+    />
+  {/if}
+  {#if editsCode(transport)}
+    <TextField
+      label={t(CODE_LABELS[transport])}
+      hint={codeHint}
+      rows={transport === 'ir' ? 4 : 2}
+      code
+      bind:value={form.code}
+    />
+  {/if}
+  {#if transport === 'ir'}
+    <Stepper
+      label={t('commands.repeats_label')}
+      decrementLabel={t('commands.repeats_less')}
+      incrementLabel={t('commands.repeats_more')}
+      hint={t('commands.repeats_hint')}
+      min={COMMAND_REPEATS.min}
+      max={COMMAND_REPEATS.max}
+      bind:value={form.repeats}
+    />
+    <SelectField
+      label={t('commands.port_label')}
+      options={portOptions}
+      value={String(form.port)}
+      onchange={(value) => (form.port = Number(value))}
+    />
+  {/if}
+  {#if transport !== 'ha'}
+    <RadioGroup
+      label={t('commands.hold_class_label')}
+      options={holdClassOptions()}
+      bind:value={form.commandClass}
+    />
+  {/if}
+  {#if locked}
+    <p class="note">{t('commands.locked_hint')}</p>
+  {:else if transport !== 'ir'}
+    <p class="note">{t('commands.test_saved_hint')}</p>
+  {/if}
+  {#if tested}<p class="note" role="status">{tested}</p>{/if}
+
+  {#snippet actions()}
+    {#if command}
+      {@const saved = command}
+      {#if !locked}
+        <Button variant="text" disabled={busy} onclick={() => (confirming = true)}>
+          {t('actions.delete')}
+        </Button>
+      {/if}
+      <Button variant="outlined" disabled={busy} onclick={() => test(saved)}>
+        {t('commands.test')}
+      </Button>
+    {/if}
+  {/snippet}
+</FormSheet>
+
+<!-- Beside the sheet, not inside it: the dialog traps the focus over the sheet's own trap. -->
+<Dialog
+  open={confirming}
+  destructive
+  title={t('commands.delete_title', { command: command?.name ?? '' })}
+  message={t('commands.delete_message')}
+  confirmLabel={t('actions.delete')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => command && remove(command)}
+  oncancel={() => (confirming = false)}
+/>
+
+<style>
+  .note {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+</style>

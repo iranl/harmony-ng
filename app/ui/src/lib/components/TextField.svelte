@@ -18,6 +18,10 @@
     hint?: string;
     error?: string;
     class?: string;
+    /** Lines of a multi-line field, such as a code to paste: a text area instead of an input. */
+    rows?: number;
+    /** Monospaced text without spell checking, for a code. */
+    code?: boolean;
   }
 
   /** A password field always has its show/hide toggle, so both of its labels are required. */
@@ -42,6 +46,8 @@
     showPasswordLabel,
     hidePasswordLabel,
     class: className = '',
+    rows,
+    code = false,
     'aria-describedby': describedByProp,
     ...rest
   }: Props = $props();
@@ -70,16 +76,32 @@
   <label class="label" for={inputId}>{label}</label>
 
   <div class="input-shell" class:invalid={Boolean(error)} class:disabled>
-    <input
-      {...rest}
-      id={inputId}
-      class="input"
-      type={inputType}
-      bind:value
-      {disabled}
-      aria-invalid={error ? 'true' : undefined}
-      aria-describedby={describedBy}
-    />
+    {#if rows}
+      <textarea
+        id={inputId}
+        class="input multiline"
+        class:code
+        {rows}
+        bind:value
+        placeholder={rest.placeholder}
+        spellcheck={code ? false : undefined}
+        {disabled}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={describedBy}></textarea>
+    {:else}
+      <input
+        {...rest}
+        id={inputId}
+        class="input"
+        class:code
+        type={inputType}
+        bind:value
+        spellcheck={code ? false : rest.spellcheck}
+        {disabled}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={describedBy}
+      />
+    {/if}
 
     {#if hasPasswordToggle}
       <button
@@ -153,6 +175,16 @@
     background: transparent;
     color: var(--text);
     font-size: var(--size-row);
+  }
+
+  .multiline {
+    padding: var(--space-3);
+    resize: vertical;
+  }
+
+  .code {
+    font-family: var(--font-mono);
+    font-size: var(--size-caption);
   }
 
   .input::placeholder {

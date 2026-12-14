@@ -143,4 +143,18 @@ describe('TextField', () => {
     );
     outside.remove();
   });
+
+  it('takes a code over several lines, monospaced and not spell-checked', async () => {
+    render(TextField, {
+      props: { label: 'Infrared code', rows: 4, code: true, hint: 'Pronto hex' },
+    });
+
+    const field = screen.getByLabelText('Infrared code');
+    expect(field.tagName).toBe('TEXTAREA');
+    expect(field).toHaveAttribute('rows', '4');
+    expect(field).toHaveAttribute('spellcheck', 'false');
+    expect(field).toHaveAccessibleDescription('Pronto hex');
+    await userEvent.type(field, '0000{enter}006D');
+    expect(field).toHaveValue('0000\n006D');
+  });
 });
