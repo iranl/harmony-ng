@@ -4,6 +4,7 @@
   import Dialog from '../../lib/components/Dialog.svelte';
   import FormSheet from '../../lib/components/FormSheet.svelte';
   import RadioGroup from '../../lib/components/RadioGroup.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SelectField from '../../lib/components/SelectField.svelte';
   import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
   import Stepper from '../../lib/components/Stepper.svelte';
@@ -158,22 +159,31 @@
   closeLabel={t('actions.close')}
   submitLabel={t('actions.save')}
   {busy}
-  error={problem ? t(problem) : error}
+  {error}
   onsubmit={() => command && save(command)}
   {onclose}
 >
-  <TextField label={t('commands.name_label')} bind:value={form.name} autocomplete="off" />
+  <TextField
+    label={t('commands.name_label')}
+    error={problem === 'commands.name_required' ? t(problem) : undefined}
+    bind:value={form.name}
+    autocomplete="off"
+  />
   {#if transport === 'ir'}
-    <RadioGroup
-      label={t('commands.protocol_label')}
-      options={protocolOptions}
-      bind:value={form.protocol}
-    />
+    <div>
+      <SectionLabel label={t('commands.protocol_label')} level={3} />
+      <RadioGroup
+        label={t('commands.protocol_label')}
+        options={protocolOptions}
+        bind:value={form.protocol}
+      />
+    </div>
   {/if}
   {#if editsCode(transport)}
     <TextField
       label={t(CODE_LABELS[transport])}
       hint={codeHint}
+      error={problem && problem !== 'commands.name_required' ? t(problem) : undefined}
       rows={transport === 'ir' ? 4 : 2}
       code
       bind:value={form.code}
@@ -197,11 +207,14 @@
     />
   {/if}
   {#if transport !== 'ha'}
-    <RadioGroup
-      label={t('commands.hold_class_label')}
-      options={holdClassOptions()}
-      bind:value={form.commandClass}
-    />
+    <div>
+      <SectionLabel label={t('commands.hold_class_label')} level={3} />
+      <RadioGroup
+        label={t('commands.hold_class_label')}
+        options={holdClassOptions()}
+        bind:value={form.commandClass}
+      />
+    </div>
   {/if}
   {#if locked}
     <p class="note">{t('commands.locked_hint')}</p>

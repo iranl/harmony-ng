@@ -87,14 +87,14 @@ describe('CommandEditor', () => {
     await userEvent.click(sheet.getByRole('radio', { name: 'Keycode' }));
     await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
 
-    expect(sheet.getByRole('alert')).toHaveTextContent(
-      'A keycode starts with G: and its protocol.',
-    );
+    const code = sheet.getByLabelText('Infrared code');
+    expect(code).toHaveAttribute('aria-invalid', 'true');
+    expect(code).toHaveAccessibleDescription('A keycode starts with G: and its protocol.');
     expect(post).not.toHaveBeenCalled();
 
-    await userEvent.clear(sheet.getByLabelText('Infrared code'));
-    await userEvent.type(sheet.getByLabelText('Infrared code'), 'G:NEC1:(1)()():3');
-    expect(sheet.queryByRole('alert')).toBeNull();
+    await userEvent.clear(code);
+    await userEvent.type(code, 'G:NEC1:(1)()():3');
+    expect(code).not.toHaveAttribute('aria-invalid');
   });
 
   it('tests the code as typed, on the device port and with its press repeats', async () => {
