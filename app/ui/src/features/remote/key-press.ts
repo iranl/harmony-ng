@@ -28,13 +28,16 @@ export class KeyPress {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /**
    * Press and release go out in order and are never dropped, but for {@link leave}: its release
-   * may overtake a press still on its way, and a Bluetooth key then stays down to the Hub's limit.
+   * may overtake a press still on its way, and a Bluetooth key then stays down to the Hub's limit;
+   * and the press and holds of the hold it ends, still waiting here, are dropped.
    */
   private chain: Promise<void> = Promise.resolve();
   /** A hold waits for no other: one still on its way makes the next beat skip. */
   private holdPending = false;
-  /** Counts the {@link leave}s: a press or hold queued before one never goes out after it. */
-  private left = 0;
+  /** Counts the presses, each owning what it queues. */
+  private presses = 0;
+  /** The press {@link leave} ended: its queued press and holds never go out after its release. */
+  private abandoned = 0;
 
   constructor(
     private readonly send: KeySend,
@@ -45,6 +48,7 @@ export class KeyPress {
   press(): void {
     if (this.down) return;
     this.down = true;
+    this.presses += 1;
     if (!this.repeats) return;
     this.timer = setTimeout(() => {
       this.held = true;
@@ -72,7 +76,7 @@ export class KeyPress {
   leave(): void {
     if (!this.down) return;
     if (!this.end()) return;
-    this.left += 1;
+    this.abandoned = this.presses;
     void this.send('release');
   }
 
@@ -95,8 +99,8 @@ export class KeyPress {
   }
 
   private queue(action: KeyAction): Promise<void> {
-    const left = this.left;
-    const stale = () => left !== this.left && (action === 'press' || action === 'hold');
+    const owner = this.presses;
+    const stale = () => owner === this.abandoned && (action === 'press' || action === 'hold');
     this.chain = this.chain.then(() => (stale() ? undefined : this.send(action)));
     return this.chain;
   }

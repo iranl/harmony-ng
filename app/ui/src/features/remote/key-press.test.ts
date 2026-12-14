@@ -125,6 +125,72 @@ describe('KeyPress', () => {
     expect(sent).toEqual(['tap', 'release']);
   });
 
+  describe('once the page let a held key go', () => {
+    /** A key whose sends wait to be answered; `drain()` answers them one by one. */
+    function slow() {
+      const answers: (() => void)[] = [];
+      const sent: KeyAction[] = [];
+      const press = new KeyPress((action) => {
+        sent.push(action);
+        return new Promise<void>((resolve) => answers.push(resolve));
+      }, true);
+      const drain = async () => {
+        while (answers.length > 0) {
+          answers.shift()!();
+          await vi.advanceTimersByTimeAsync(0);
+        }
+      };
+      return { sent, press, drain };
+    }
+
+    it('still sends the release of an earlier hold, let go as usual', async () => {
+      const { sent, press, drain } = slow();
+
+      press.press();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      press.release();
+      press.press();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      press.leave();
+      await drain();
+
+      // The first press, the release of the page, then the first hold's own release.
+      expect(sent).toEqual(['press', 'release', 'release']);
+    });
+
+    it('still sends a tap that waited', async () => {
+      const { sent, press, drain } = slow();
+
+      press.press();
+      press.release();
+      press.press();
+      press.release();
+      press.press();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      press.leave();
+      await drain();
+
+      expect(sent).toEqual(['tap', 'release', 'tap']);
+    });
+
+    it('drops only the press and holds of the hold it ended', async () => {
+      const { sent, press, drain } = slow();
+
+      press.press();
+      press.release();
+      press.press();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      press.release();
+      press.press();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      press.leave();
+      await drain();
+
+      // The hold let go as usual goes whole; the one the page ended sends its release alone.
+      expect(sent).toEqual(['tap', 'release', 'press', 'hold', 'release']);
+    });
+  });
+
   it('keeps press and release in order and skips beats while a hold is on its way', async () => {
     const answers: (() => void)[] = [];
     const sent: KeyAction[] = [];

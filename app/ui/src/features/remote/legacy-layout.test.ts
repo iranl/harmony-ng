@@ -39,18 +39,32 @@ const RECORDED: readonly (readonly [number, string, string, string, string?])[] 
 ];
 
 /**
- * Another inventory, with the words and keys the fixture has not: a Bose soundbar (known by its brand alone) with two
- * spellings of Volume up (`Volume+` stored after `VolumeUp`), an OLED display with both `Off` and
- * `PowerOff`, a "Streaming" type, a DVR command, and keys more than one kind of device has
- * (Exit, the previous channel), which the ranking decides. Recorded the same way, with each device's
- * commands sorted by name as the legacy UI hands them to the engine.
+ * Another inventory, with the words and keys the fixture has not:
+ * - a Bose soundbar known by its brand alone, with three spellings of Volume up (`Volume_Up`
+ *   wins only with the locale order on lower case) and `Mute` stored before `mute` (equal in
+ *   lower case, so the first stays first);
+ * - an OLED display with both `Off` and `PowerOff`;
+ * - a "Streaming" type and a DVR command;
+ * - keys more than one kind of device has (Exit, the previous channel), which the ranking decides.
+ * Recorded the same way, with each device's commands sorted by name as the legacy UI hands them
+ * to the engine.
  */
 const BEDROOM: Device[] = [
   {
     id: '4001',
     name: 'Bose 700',
     type: 'IR',
-    commands: ['VolumeUp', 'Volume+', 'VolumeDown', 'Mute', 'PowerToggle', 'Audio', 'Last'],
+    commands: [
+      'VolumeUp',
+      'Volume+',
+      'Volume_Up',
+      'VolumeDown',
+      'Mute',
+      'mute',
+      'PowerToggle',
+      'Audio',
+      'Last',
+    ],
   },
   {
     id: '4002',
@@ -109,7 +123,7 @@ const RECORDED_BEDROOM: readonly (readonly [number, string, string, string, stri
   [6, '4003', 'Back', 'BACK'],
   [7, '4003', 'DirectionUp', '▲'],
   [8, '4002', 'Exit', 'EXIT'],
-  [10, '4001', 'Volume+', 'VOL +'],
+  [10, '4001', 'Volume_Up', 'VOL +'],
   [11, '4003', 'DirectionLeft', '◀'],
   [12, '4003', 'Select', 'OK', 'primary'],
   [13, '4003', 'DirectionRight', '▶'],
