@@ -673,6 +673,8 @@ fn an_unknown_host_key_is_refused_unless_the_caller_records_it() {
     // The user compares it with the device's own.
     let offered = host_key(1).public_key().fingerprint(HashAlg::Sha256);
     assert!(error.to_string().contains(&offered.to_string()), "{error}");
+    assert!(error.to_string().contains("Confirm fingerprint"), "{error}");
+    assert_eq!(error.exit_code(), 16);
     assert!(!records.exists(), "nothing is recorded");
 
     fixture

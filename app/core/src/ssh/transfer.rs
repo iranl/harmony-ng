@@ -12,8 +12,9 @@
 //! Every transfer is atomic. An upload is written under a temporary name next
 //! to its target, checked, then moved over it with `mv -f` (a rename on one
 //! file system), so the device never runs a half-written file; a failed or
-//! stopped upload ends the device's `cat` and removes the temporary file. A download is written to a temporary
-//! file next to its target on this computer, checked, then renamed.
+//! stopped upload ends the device's `cat` and removes the temporary file. A
+//! download is written to a temporary file next to its target on this
+//! computer, checked, then renamed.
 //!
 //! On the device, a transfer runs `cat`, `ls`, `chmod`, `mv`, `rm` and the
 //! checksum command only: no `wc`, `head`, `tail` or `grep -E`, which a

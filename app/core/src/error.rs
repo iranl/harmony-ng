@@ -9,7 +9,7 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
+//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
@@ -17,6 +17,7 @@
 //! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
 //! | 10 | Verification failed (reserved for M2 and M3) | none yet |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
+//! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
@@ -28,8 +29,10 @@
 //! (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 and 4); the SSH calls return
 //! it when the user cancels them.
 //!
-//! The other SSH errors share code 4 with [`Error::Io`]: each one stops
-//! talking to the device, and a script tells them apart by `kind`.
+//! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4
+//! and 7.4): the user has to look at the device before anything goes on. The
+//! other SSH errors share code 4 with [`Error::Io`] until they move to the
+//! contract's codes 13 to 15; a script tells them apart by `kind`.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
@@ -104,13 +107,14 @@ pub enum Error {
     ///
     /// Never accepted silently: a device that was rooted again, reset or
     /// replaced has a new key, but so has another machine answering at its
-    /// address. The user decides, then forgets the recorded key and runs the
-    /// device's first access again, which records the new one.
+    /// address. The user decides, then forgets the recorded key and records
+    /// the new one with the fingerprint confirmation step.
     #[error(
         "the SSH host key of device {unit_id} is not the recorded one \
          (recorded {recorded}, offered {offered}); if the device was rooted \
-         again, reset or replaced, forget its recorded key, then run its first \
-         access again; otherwise another machine may be answering at its address"
+         again, reset or replaced, forget its recorded key, then confirm the new \
+         one with the fingerprint confirmation step (\"Confirm fingerprint\"); \
+         otherwise another machine may be answering at its address"
     )]
     HostKeyChanged {
         /// The device's unit id, the name the key is recorded under.
@@ -122,12 +126,14 @@ pub enum Error {
     },
 
     /// The device has no recorded host key, and the step does not record new
-    /// ones: only a device's first access and its factory reset do, since
-    /// any other step should meet a device it knows.
+    /// ones: only a device's first access, its factory reset and the
+    /// fingerprint confirmation step do (`docs/APP_TOOLS_CONTRACTS.md`, 6.4
+    /// item 5), since any other step should meet a device it knows.
     #[error(
         "device {unit_id} has no recorded SSH host key (offered {offered}); \
-         only its first access or a factory reset records one: check that \
-         the address is this device's"
+         check that the address is this device's, then record its key with \
+         the fingerprint confirmation step (\"Confirm fingerprint\"), or run \
+         its first access if it was never set up"
     )]
     HostKeyUnknown {
         /// The device's unit id, the name the key would be recorded under.
@@ -198,13 +204,12 @@ impl Error {
             Self::Io(_)
             | Self::SshConnection { .. }
             | Self::SshAuthentication { .. }
-            | Self::HostKeyChanged { .. }
-            | Self::HostKeyUnknown { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => 4,
             Self::Json(_) => 5,
             Self::Interrupted { .. } => 11,
+            Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
         }
     }
 
@@ -359,7 +364,7 @@ mod tests {
                     offered: text(),
                 },
                 "host_key_changed",
-                4,
+                16,
             ),
             (
                 Error::HostKeyUnknown {
@@ -367,7 +372,7 @@ mod tests {
                     offered: text(),
                 },
                 "host_key_unknown",
-                4,
+                16,
             ),
             (
                 Error::HostKeyUnsupported {

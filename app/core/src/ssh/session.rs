@@ -151,9 +151,12 @@ impl fmt::Debug for CommandOutput {
 /// What a connection does with a device whose host key is not recorded yet.
 ///
 /// Recording one is the caller's explicit choice: only the device's first
-/// access and its factory reset, after which the device has a new key, ask
-/// for it. Any other step meets a device it should already know, so an
-/// unknown key there means the wrong machine, or records that were lost.
+/// access, its factory reset (after which the device has a new key) and the
+/// fingerprint confirmation step, where the user checks the key of a device
+/// set up before the app or elsewhere, ask for it
+/// (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5). Any other step meets a device
+/// it should already know, so an unknown key there means the wrong machine,
+/// or records that were lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewHostKey {
     /// Stops with [`Error::HostKeyUnknown`] before the login.

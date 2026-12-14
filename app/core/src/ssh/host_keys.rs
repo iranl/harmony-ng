@@ -1,16 +1,19 @@
 //! Host keys pinned per device, ported from `tools/ssh_hostkeys.py`.
 //!
-//! A device's key is recorded at its first access or after its factory reset,
-//! the only steps that ask for it ([`NewHostKey::Record`](super::NewHostKey::Record)), once a login with
-//! it succeeded. Any other connection refuses a device without a recorded key
-//! ([`Error::HostKeyUnknown`]), and every connection refuses a key other than
-//! the recorded one, with both fingerprints ([`Error::HostKeyChanged`]),
-//! before the login: a key is never accepted silently. After a device was
-//! rooted again or replaced, the user checks it and the caller forgets the
-//! recorded key ([`HostKeyStore::forget`], the Python tools'
-//! `--reset-host-key`), so that its next first access records the new one.
+//! A device's key is recorded, once a login with it succeeded, by the only
+//! steps that ask for it ([`NewHostKey::Record`](super::NewHostKey::Record)):
+//! its first access, its factory reset, and the fingerprint confirmation step
+//! for a device set up before the app or on another computer
+//! (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5). Any other connection refuses a
+//! device without a recorded key ([`Error::HostKeyUnknown`]), and every
+//! connection refuses a key other than the recorded one, with both
+//! fingerprints ([`Error::HostKeyChanged`]), before the login: a key is never
+//! accepted silently. After a device was rooted again or replaced, the user
+//! checks it and the caller forgets the recorded key
+//! ([`HostKeyStore::forget`], the Python tools' `--reset-host-key`), so that
+//! one of those steps records the new one.
 //!
-//! A first access records the key of whatever device takes the user's key at
+//! Such a step records the key of whatever device takes the user's key at
 //! the address it was given, under the unit id the caller gave: another of
 //! the owner's devices at a stale address gets recorded as this one. Telling
 //! them apart waits for where the unit id comes from
@@ -104,8 +107,8 @@ impl HostKeyStore {
     }
 
     /// Removes the recorded host key of device `unit_id`, so that the
-    /// device's next first access (or its factory reset) records the key it
-    /// shows; any other step refuses it until then. Returns whether a key was
+    /// device's next first access, factory reset or fingerprint confirmation
+    /// records the key it shows; any other step refuses it until then. Returns whether a key was
     /// recorded.
     ///
     /// The file is rewritten under a temporary name in its folder and then
