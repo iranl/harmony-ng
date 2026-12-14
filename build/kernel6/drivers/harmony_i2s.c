@@ -242,12 +242,15 @@ static ssize_t hi2s_write(struct file *f, const char __user *ubuf, size_t len, l
 	struct hi2s *s = to_hi2s(f);
 	struct ring *r = &s->tx;
 	size_t done = 0;
+	unsigned long flags;
 	long ret;
 
 	/* TX DMA starts only on I2S_START, after the write: a stream must fit the ring */
 	if (len > (size_t)TX_DESCS * BUF_SIZE)
 		return -E2BIG;
+	spin_lock_irqsave(&s->irq_lock, flags);
 	writel(readl(s->mbox + MBOX_INT_ENABLE) | INT_TX, s->mbox + MBOX_INT_ENABLE);
+	spin_unlock_irqrestore(&s->irq_lock, flags);
 	while (done < len) {
 		struct mbox_desc *d = &r->desc[r->head];
 		size_t n = min_t(size_t, len - done, BUF_SIZE);
@@ -273,6 +276,7 @@ static ssize_t hi2s_read(struct file *f, char __user *ubuf, size_t len, loff_t *
 	struct hi2s *s = to_hi2s(f);
 	struct ring *r = &s->rx;
 	struct mbox_desc *d;
+	unsigned long flags;
 	int ret;
 
 	if (len < BUF_SIZE)
@@ -282,7 +286,9 @@ static ssize_t hi2s_read(struct file *f, char __user *ubuf, size_t len, loff_t *
 		writel(DMA_START, s->mbox + MBOX_RX_CTRL);
 		r->started = true;
 	}
+	spin_lock_irqsave(&s->irq_lock, flags);
 	writel(readl(s->mbox + MBOX_INT_ENABLE) | INT_RX, s->mbox + MBOX_INT_ENABLE);
+	spin_unlock_irqrestore(&s->irq_lock, flags);
 	d = &r->desc[r->head];
 	ret = wait_event_interruptible(s->rx_wait, !(READ_ONCE(d->ctrl) & DESC_OWN));
 	if (ret)
@@ -381,10 +387,14 @@ static long hi2s_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		}
 		mutex_unlock(&s->lock);
 		return 0;
-	case I2S_DRAIN:
+	case I2S_DRAIN: {
+		long ret;
+
 		if (!s->tx.open)
 			return 0;
-		return wait_event_interruptible_timeout(s->tx_wait, tx_idle(s), 10 * HZ) > 0 ? 0 : -ETIMEDOUT;
+		ret = wait_event_interruptible_timeout(s->tx_wait, tx_idle(s), 10 * HZ);
+		return ret > 0 ? 0 : (ret == 0 ? -ETIMEDOUT : ret);
+	}
 	}
 	return -ENOTTY;
 }
