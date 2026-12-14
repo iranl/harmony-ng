@@ -19,7 +19,7 @@
     type TemplateCatalog,
     type TemplateEntry,
   } from '../../../lib/services/device-templates';
-  import { createDevice, type NewDevice } from '../../../lib/services/devices';
+  import { createDevice, storedName, type NewDevice } from '../../../lib/services/devices';
   import { getHaBridge, type HaBridgeStatus } from '../../../lib/services/ha-bridge';
   import { HubError, type HubHttpClient } from '../../../lib/services/http';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
@@ -33,6 +33,7 @@
     deviceRequest,
     draftChanged,
     draftErrors,
+    dropRemovedPlugins,
     missingPlugin,
     newDeviceDraft,
     togglePlugin,
@@ -64,6 +65,13 @@
     session?: Pick<SessionStore, 'status'>;
     snackbar?: SnackbarService;
     templates?: TemplateCatalog;
+  }
+
+  /** A save whose answer was lost: what was sent, the ids listed before it, and why. */
+  interface LostSave {
+    name: string;
+    before: readonly string[];
+    reason: string;
   }
 
   let {
@@ -105,6 +113,8 @@
    * leaving asks nothing.
    */
   let stored = $state.raw<{ id: string; name: string } | null>(null);
+  /** The save whose answer was lost, until the list shows whether it was stored. */
+  let lost: LostSave | null = null;
   /** Counts the templates opened, so a slow download of an earlier one is dropped. */
   let openingRun = 0;
   /** Counts the addresses opened, so the plugin list read for an earlier one is dropped. */
@@ -139,7 +149,7 @@
       current = reached = 0;
       tried = false;
       failure = null;
-      stored = null;
+      stored = lost = null;
       void plugins.load().then(() => {
         if (run !== address || pluginId === undefined) return;
         const plugin = plugins.find(pluginId);
@@ -248,32 +258,52 @@
     error instanceof HubError && (error.kind === 'http' || error.kind === 'unauthorized');
 
   /**
-   * Creates the device, then opens it once the Hub lists it. When the answer is lost, the device
-   * the Hub lists since under its name is the one sent: sending it again would make a second.
+   * Creates the device, then opens it once the Hub lists it. After a lost answer the device may
+   * exist: nothing is sent again until the list shows it is not there, as a second would be made.
    */
   async function create(device: NewDevice): Promise<void> {
     failure = null;
+    if (lost && !(await absent(lost))) return;
+    // The ids listed before the save tell the device sent from one made elsewhere meanwhile.
+    if (!inventory.devices) await inventory.load();
     const before = inventory.devices?.map((listed) => listed.id);
+    if (!before) {
+      failure = t('device_new.create_failed', { reason: errorMessage(inventory.error) });
+      return;
+    }
     try {
       stored = { id: await createDevice(http, device), name: device.name };
     } catch (error) {
-      const saved = refused(error) ? undefined : await listedSince(device.name, before);
-      if (!saved) {
-        failure = t(refused(error) ? 'device_new.create_failed' : 'device_new.create_unsure', {
-          reason: refusal(error),
-        });
+      if (refused(error)) {
+        failure = t('device_new.create_failed', { reason: refusal(error) });
         return;
       }
-      stored = { id: saved.id, name: device.name };
+      lost = { name: device.name, before, reason: errorMessage(error) };
+      if (await absent(lost)) failure = t('device_new.create_unsure', { reason: lost.reason });
+      return;
     }
     await openStored();
   }
 
-  /** The device the Hub lists under the name and not among `before`, the ids listed until then. */
-  async function listedSince(name: string, before: readonly string[] | undefined) {
-    if (!before) return undefined;
+  /**
+   * Whether the list shows the device of a lost answer is not on the Hub: one under its name, as
+   * the Hub stores it, and not listed before. When it is there it is opened; when the list cannot
+   * be read it may be there.
+   */
+  async function absent(save: LostSave): Promise<boolean> {
     await inventory.load();
-    return inventory.devices?.find((listed) => listed.name === name && !before.includes(listed.id));
+    if (inventory.error) {
+      failure = t('device_new.create_unsure', { reason: save.reason });
+      return false;
+    }
+    const name = storedName(save.name);
+    const saved = inventory.devices?.find(
+      (listed) => listed.name === name && !save.before.includes(listed.id),
+    );
+    if (!saved) return true;
+    stored = { id: saved.id, name: saved.name };
+    await openStored();
+    return false;
   }
 
   /** Reads the list again, the Hub being the only source of truth, and opens the new device. */
@@ -316,9 +346,11 @@
         const missing = missingPlugin(draft, installed);
         // A field emptied after its step was left: back to it.
         if (Object.keys(draftErrors(draft)).length > 0) open(steps.indexOf('details'));
-        // A plugin removed since it was chosen, from another window.
-        else if (missing) failure = t('device_new.plugin_gone', { id: missing });
-        else await create(deviceRequest(draft, installed));
+        else if (missing) {
+          // Removed since it was chosen, from another window.
+          failure = t('device_new.plugin_gone', { id: missing });
+          dropRemovedPlugins(draft, installed);
+        } else await create(deviceRequest(draft, installed));
         return;
       }
       if (!template || hasSetupErrors(setupErrors(template, setup))) return;

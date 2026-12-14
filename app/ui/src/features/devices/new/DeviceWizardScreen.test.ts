@@ -82,10 +82,10 @@ interface HubOptions {
   refuse?: unknown;
   /** Answers a save without storing the device. */
   forget?: boolean;
-  /** Fails reading the device list once a device was saved, until `listing.fails` is cleared. */
-  listFails?: boolean;
-  /** Stores the first device sent, then its answer is lost: `true`, or a save that stores nothing. */
-  loseReply?: 'stored' | 'not stored';
+  /** Fails reading the device list, always or once a device was saved, until `listing.fails` is cleared. */
+  listFails?: 'always' | 'after a save';
+  /** Loses the answer to the first save, having stored the device, nothing, or another device. */
+  loseReply?: 'stored' | 'not stored' | 'another';
   /** Installing a plugin removes the demo TV plugin, as from another window. */
   dropTvOnInstall?: boolean;
 }
@@ -95,11 +95,13 @@ function fakeHub(options: HubOptions = {}) {
   let devices: Device[] = [{ id: '1', name: 'Demo AVR', type: 'IR', commands: [] }];
   let installed: InstalledPlugin[] = [tvPlugin];
   const saves: NewDevice[] = [];
-  const listing = { fails: options.listFails ?? false };
+  const listing: { fails: HubOptions['listFails'] | false } = { fails: options.listFails ?? false };
   const http = mockHubHttp(
     async (path: string) => {
       if (path === '/api/inventory') {
-        if (listing.fails && saves.length > 0) throw new Error('Network error');
+        if (listing.fails === 'always' || (listing.fails && saves.length > 0)) {
+          throw new Error('Network error');
+        }
         return { devices };
       }
       if (path === '/api/plugins') return { ok: true, plugins: installed };
@@ -119,9 +121,11 @@ function fakeHub(options: HubOptions = {}) {
       saves.push(body);
       if (options.refuse) throw options.refuse;
       const id = String(6 + saves.length);
-      const lost = options.loseReply && saves.length === 1;
-      if (!options.forget && !(lost && options.loseReply === 'not stored')) {
-        devices = [...devices, { ...body, id, commands: body.commands ?? [] }];
+      const lost = saves.length === 1 ? options.loseReply : undefined;
+      // The Hub keeps "<" and ">" out of names.
+      const name = lost === 'another' ? 'Kitchen' : body.name.replace(/[<>]/g, '');
+      if (!options.forget && lost !== 'not stored') {
+        devices = [...devices, { ...body, name, id, commands: body.commands ?? [] }];
       }
       if (lost) throw new HubError('timeout', 'The Hub did not answer within 12000 ms');
       return { ok: true, deviceId: id, id };
@@ -151,6 +155,18 @@ function open(params: RouteParams = {}, hub = fakeHub()) {
 
 const click = (name: RegExp | string) => userEvent.click(screen.getByRole('button', { name }));
 const field = (name: string) => screen.getByRole('textbox', { name });
+const unsure =
+  'The Hub did not confirm the device (The Hub did not answer within 12000 ms). It may have been created: check the device list before trying again.';
+
+/** Fills an infrared device in and asks to create it. */
+async function createInfrared(name: string): Promise<void> {
+  await click(/^Infrared/);
+  await userEvent.type(field('Name'), name);
+  await userEvent.type(field('Manufacturer'), 'LG');
+  await userEvent.type(field('Model'), 'C2');
+  await click('Next: Icon');
+  await click('Create device');
+}
 
 describe('DeviceWizardScreen', () => {
   it('creates an infrared device, keeping what was typed while a field is missing', async () => {
@@ -218,7 +234,7 @@ describe('DeviceWizardScreen', () => {
   });
 
   it('never sends a created device again when the list cannot be read after it', async () => {
-    const hub = open({}, fakeHub({ listFails: true }));
+    const hub = open({}, fakeHub({ listFails: 'after a save' }));
     await click(/^Infrared/);
     await userEvent.type(field('Name'), 'TV');
     await userEvent.type(field('Manufacturer'), 'LG');
@@ -243,35 +259,71 @@ describe('DeviceWizardScreen', () => {
     expect(hub.saves).toHaveLength(1);
   });
 
-  it('opens the device the Hub stored when its answer was lost', async () => {
+  it('opens the device the Hub stored when its answer was lost, by its stored name', async () => {
     const hub = open({}, fakeHub({ loseReply: 'stored' }));
-    await click(/^Infrared/);
-    await userEvent.type(field('Name'), 'Demo AVR');
-    await userEvent.type(field('Manufacturer'), 'LG');
-    await userEvent.type(field('Model'), 'C2');
-    await click('Next: Icon');
-    await click('Create device');
+    // Stored as "Demo AVR", the name of device 1: device 7 is the one sent.
+    await createInfrared('Demo <AVR>');
 
-    // Device 1 had that name already: device 7 is the one sent.
     await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
     expect(hub.saves).toHaveLength(1);
   });
 
-  it('says the device may exist when its answer was lost and the Hub does not list it', async () => {
+  it('says the device may exist when its answer was lost, and sends it again once it is not listed', async () => {
     const hub = open({}, fakeHub({ loseReply: 'not stored' }));
-    await click(/^Infrared/);
-    await userEvent.type(field('Name'), 'TV');
-    await userEvent.type(field('Manufacturer'), 'LG');
-    await userEvent.type(field('Model'), 'C2');
-    await click('Next: Icon');
+    await createInfrared('TV');
+
+    expect(await screen.findByText(unsure)).toBeInTheDocument();
+    expect(hub.navigate).not.toHaveBeenCalled();
+
     await click('Create device');
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/8', { replace: true }));
+    expect(hub.saves).toHaveLength(2);
+  });
+
+  it('does not take a device made elsewhere meanwhile for the one whose answer was lost', async () => {
+    const hub = open({}, fakeHub({ loseReply: 'another' }));
+    await createInfrared('TV');
+
+    expect(await screen.findByText(unsure)).toBeInTheDocument();
+    expect(hub.navigate).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing again after a lost answer until the list can be read', async () => {
+    const hub = open({}, fakeHub({ loseReply: 'stored', listFails: 'after a save' }));
+    await createInfrared('TV');
+    expect(await screen.findByText(unsure)).toBeInTheDocument();
+
+    await click('Create device');
+    expect(await screen.findByText(unsure)).toBeInTheDocument();
+    expect(hub.saves).toHaveLength(1);
+
+    hub.listing.fails = false;
+    await click('Create device');
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    expect(hub.saves).toHaveLength(1);
+  });
+
+  it('sends nothing while the device list cannot be read', async () => {
+    const hub = open({}, fakeHub({ listFails: 'always' }));
+    await createInfrared('TV');
 
     expect(
-      await screen.findByText(
-        'The Hub did not confirm the device (The Hub did not answer within 12000 ms). It may have been created: check the device list before trying again.',
-      ),
+      await screen.findByText('The device was not created: Network error'),
     ).toBeInTheDocument();
-    expect(hub.navigate).not.toHaveBeenCalled();
+    expect(hub.saves).toEqual([]);
+
+    hub.listing.fails = false;
+    await click('Create device');
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+  });
+
+  it('says the device was not created when the session ended', async () => {
+    open({}, fakeHub({ refuse: new HubError('unauthorized', 'Sign in again', { status: 401 }) }));
+    await createInfrared('TV');
+
+    expect(
+      await screen.findByText('The device was not created: Sign in again'),
+    ).toBeInTheDocument();
   });
 
   it('asks before leaving once something was chosen', async () => {
@@ -396,6 +448,11 @@ describe('DeviceWizardScreen', () => {
       ),
     ).toBeInTheDocument();
     expect(hub.saves).toEqual([]);
+
+    // Its chip is gone: the device goes on with the plugin left.
+    await click('Create device');
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0]).toMatchObject({ plugin: 'demo-receiver', transports: ['plugin'] });
   });
 
   it('installs a plugin for a Combined device’s plugin transport, and ticks it', async () => {

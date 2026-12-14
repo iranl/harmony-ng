@@ -109,6 +109,15 @@ export function missingPlugin(
 }
 
 /**
+ * Unticks the plugins of a Combined device that are no longer installed: their chips are gone, so
+ * the device goes on with those left. A plugin device keeps its plugin, its type.
+ */
+export function dropRemovedPlugins(draft: DeviceDraft, plugins: readonly InstalledPlugin[]): void {
+  if (draft.kind !== 'Combined') return;
+  draft.plugins = draft.plugins.filter((id) => plugins.some((plugin) => plugin.id === id));
+}
+
+/**
  * The commands a new Bluetooth device starts with, as HID usages (android-app, the legacy
  * wizard): the keys every Bluetooth TV box and console answers.
  */

@@ -6,6 +6,7 @@ import {
   choosePlugin,
   deviceRequest,
   draftErrors,
+  dropRemovedPlugins,
   missingPlugin,
   MQTT_COMMANDS,
   newDeviceDraft,
@@ -120,6 +121,16 @@ describe('missingPlugin', () => {
     expect(missingPlugin(combined, [wakePlugin])).toBe('demo-tv');
     // Without its plugin transport, a Combined device is sent without its plugins.
     expect(missingPlugin({ ...combined, transports: ['ir'] }, [wakePlugin])).toBeUndefined();
+  });
+
+  it('are unticked from a Combined device, not taken from a plugin device', () => {
+    const combined = typed({ kind: 'Combined', plugins: ['demo-tv', 'demo-wol'] });
+    dropRemovedPlugins(combined, [wakePlugin]);
+    expect(combined.plugins).toEqual(['demo-wol']);
+
+    const device = typed({ kind: 'plugin', plugins: ['demo-tv'] });
+    dropRemovedPlugins(device, [wakePlugin]);
+    expect(device.plugins).toEqual(['demo-tv']);
   });
 });
 

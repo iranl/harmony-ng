@@ -8,6 +8,7 @@ import {
   firstOfEachId,
   getInventory,
   mqttButtonTopic,
+  storedName,
   powerCommands,
   sendDeviceCommand,
 } from './devices';
@@ -194,5 +195,16 @@ describe('mqttButtonTopic', () => {
     ['!!!', 'device'],
   ])('makes one topic level of %s', (name, level) => {
     expect(mqttButtonTopic(name)).toBe(`{base_topic}/button/${level}/{command}`);
+  });
+});
+
+describe('storedName', () => {
+  it.each([
+    ['TV <Living>', 'TV Living'],
+    ['Den\tAVR\u007f', 'DenAVR'],
+    ['<>', 'Device'],
+    ['é'.repeat(130), 'é'.repeat(127)],
+  ])('keeps of %j what the Hub stores', (name, stored) => {
+    expect(storedName(name)).toBe(stored);
   });
 });

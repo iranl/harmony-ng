@@ -150,6 +150,23 @@ export async function createDevice(
 }
 
 /**
+ * A device name as the Hub stores it (payload/source/config_sanitize.c, `clean_display_name`):
+ * without "<", ">" and control characters, cut at 255 bytes, "Device" when nothing is left.
+ */
+export function storedName(name: string): string {
+  const encoder = new TextEncoder();
+  let kept = '';
+  let bytes = 0;
+  for (const char of name) {
+    if (char === '<' || char === '>' || char < ' ' || char === '\u007f') continue;
+    bytes += encoder.encode(char).length;
+    if (bytes > 255) break;
+    kept += char;
+  }
+  return kept || 'Device';
+}
+
+/**
  * The MQTT topic of a new device's commands (docs/API.md 8.1): one topic level from its name,
  * letters and digits of any script kept and "_" for the rest ("Den / AVR" is den_avr), "device"
  * when nothing is left.
