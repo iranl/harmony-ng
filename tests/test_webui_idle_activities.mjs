@@ -19,11 +19,21 @@ app.activeHub = { host: 'localhost' };
 app.isHubOnline = true;
 app.inventory = { devices: [] };
 app.activitiesData = { currentId: '-1', activities: [off, tv, radio] };
+app.activitiesRead = true;
 app.startActivity = id => starts.push(id);
 
 await test.check('keeps Hub order, labels and string IDs when starting activities', async () => {
   await app.renderActivityRemote();
+  const card = container.firstChild;
+  assert.ok(card._classes().has('card') && card._classes().has('idle-activities'), `card class: ${card.className}`);
+  assert.equal(card.querySelector('h3').textContent, t('status_standby'));
+  assert.equal(container.querySelectorAll('.idle-activity-grid').length, 1);
   const buttons = container.querySelectorAll('.btn-start-act-idle');
+  for (const b of buttons) {
+    assert.equal(b.children.length, 2, 'icon and label');
+    assert.equal(b.children[0].getAttribute('aria-hidden'), 'true');
+    assert.ok(b.children[0].innerHTML.trim(), 'the icon has markup');
+  }
   assert.deepEqual(buttons.map(b => b.textContent), [tv.name, radio.label]);
   assert.equal(buttons[0].getAttribute('aria-label'), tf('start_activity_name', { name: tv.name }));
   assert.equal(buttons[0].type, 'button');
@@ -38,6 +48,16 @@ await test.check('a refresh with only PowerOff clears the old choices', async ()
   await app.renderActivityRemote();
   assert.equal(container.querySelectorAll('button').length, 0);
   assert.ok(container.textContent.includes(t('no_activities_found')));
+});
+
+await test.check('an unread list does not say there are no activities', async () => {
+  app.activitiesData = { activities: [], currentId: '-1', currentName: t('sign_in_required'), isOffline: false };
+  app.activitiesRead = false;
+  await app.renderActivityRemote();
+  assert.equal(container.querySelector('h3').textContent, t('status_standby'));
+  assert.ok(!container.textContent.includes(t('no_activities_found')), container.textContent);
+  assert.equal(container.querySelectorAll('button').length, 0);
+  app.activitiesRead = true;
 });
 
 await test.check('a running activity still opens its remote', async () => {

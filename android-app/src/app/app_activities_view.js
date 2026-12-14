@@ -105,10 +105,14 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
       card.appendChild(heading);
 
       if (!realActs.length) {
-        const empty = document.createElement('p');
-        empty.className = 'muted';
-        empty.textContent = t('no_activities_found');
-        card.appendChild(empty);
+        // Say there are none only when the list was read; after a failed load (sign-in, offline)
+        // the banner and the sign-in dialog already say what is wrong.
+        if (this.activitiesRead) {
+          const empty = document.createElement('p');
+          empty.className = 'muted';
+          empty.textContent = t('no_activities_found');
+          card.appendChild(empty);
+        }
       } else {
         const grid = document.createElement('div');
         grid.className = 'idle-activity-grid';

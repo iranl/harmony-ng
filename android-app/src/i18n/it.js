@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + Blaster di precisione 1",
     "hub_plus_blaster_2": "Hub + Blaster di precisione 2",
     "hub_port": "Porta HTTP",
-    "hub_poweroff_hint": "Seleziona un'attività dal banner in alto per accendere i dispositivi e usare il telecomando.",
-    "hub_poweroff_state": "L'Hub è in stato PowerOff",
     "hub_status_title": "Stato Hub",
     "hub_updated_rebooted": "Hub aggiornato e riavvio completato!",
     "hub_updating_desc": "L'Hub installa l'aggiornamento e riavvia i suoi servizi. Attendere prego...",
