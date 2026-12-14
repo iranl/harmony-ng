@@ -94,7 +94,18 @@ await t.check('the rows are read back from the table', () => {
   };
   row('  HDMI 1 ', 'InputHdmi1');
   row('TV', 'InputTv');
-  assert.deepEqual(di.readInputRows(list), [{ name: 'HDMI 1', command: 'InputHdmi1' }, { name: 'TV', command: 'InputTv' }]);
+  assert.deepEqual(di.readInputRows(list), [{ name: '  HDMI 1 ', command: 'InputHdmi1' }, { name: 'TV', command: 'InputTv' }],
+    'read as typed: a redraw while the user types keeps a space at the end');
+});
+
+await t.check('the names are trimmed by the checks and the save, not when read', () => {
+  assert.deepEqual(di.inputsPayload([{ name: '  HDMI 1 ', command: 'InputHdmi1' }, { name: '   ', command: '' }]),
+    [{ name: 'HDMI 1', command: 'InputHdmi1' }], 'trimmed; a row of spaces is an empty row');
+  assert.equal(di.checkInputRows([{ name: 'TV ', command: 'A' }, { name: 'tv', command: 'B' }]) !== null, true,
+    'names equal once trimmed');
+  assert.ok(di.checkInputRows([{ name: '  ', command: 'A' }]), 'a command with a name of spaces');
+  assert.equal(di.checkInputRows([{ name: ' ', command: '' }]), null, 'a row of spaces is an empty row');
+  assert.equal(di.checkInputRows([{ name: ' ' + 'x'.repeat(63) + ' ', command: 'A' }]), null, '63 bytes once trimmed');
 });
 
 await t.check('the form post carries the list as JSON text', async () => {

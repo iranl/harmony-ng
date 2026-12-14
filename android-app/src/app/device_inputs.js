@@ -43,19 +43,26 @@ export function renderInputRows(rows, commandNames, readOnly = false) {
   }).join('');
 }
 
-// The rows as the table holds them now
+// The rows as the table holds them now, as typed: a redraw while the user types (a row added, a
+// live refresh) keeps a space at the end of a name. Trimmed only by checkInputRows/inputsPayload.
 export function readInputRows(container) {
   if (!container) return [];
   return [...container.querySelectorAll('.dev-input-row')].map(row => ({
-    name: (row.querySelector('.dev-input-name')?.value ?? '').trim(),
+    name: row.querySelector('.dev-input-name')?.value ?? '',
     command: row.querySelector('.dev-input-cmd')?.value ?? ''
   }));
+}
+
+// The rows a save sends: names trimmed, then the empty rows (neither a name nor a command) left out
+function filledRows(rows) {
+  return rows.map(r => ({ name: String(r.name ?? '').trim(), command: r.command }))
+    .filter(r => r.name || r.command);
 }
 
 // The checks the Hub makes, before the save: an error text, or null. A row with neither a name
 // nor a command is an empty row the user added and did not fill: it is left out.
 export function checkInputRows(rows) {
-  const used = rows.filter(r => r.name || r.command);
+  const used = filledRows(rows);
   if (used.length > INPUTS_MAX) return tf('dev_inputs_err_max', { max: INPUTS_MAX });
   const seen = new Set();
   for (let i = 0; i < used.length; i++) {
@@ -80,5 +87,5 @@ export function inputsTableToSend({ readOnly, dirty, tableDeviceId, savedDeviceI
 
 // What the save sends: the filled rows ([] removes the list)
 export function inputsPayload(rows) {
-  return rows.filter(r => r.name || r.command).map(r => ({ name: r.name, command: r.command }));
+  return filledRows(rows);
 }
