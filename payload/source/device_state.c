@@ -553,8 +553,9 @@ static void ds_report_expire_locked(long long now) {
 typedef struct {
     char device[DS_ID_LEN];
     const char *error;        /* a value out of range or a device that does not exist; NULL: none */
-    const char *input_error;  /* input not one of the device's names (13.4): given only when the
-                               * state source takes the entry, so that reason comes first */
+    const char *input_dropped; /* input not one of the device's names (13.4): the entry is applied
+                                * with input null and named in inputs_dropped; only when the state
+                                * source takes the entry, so a rejection says the more basic reason */
     int available, power;
     ds_fields_t f;
 } ds_rep_entry_t;
@@ -748,7 +749,9 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     }
     cJSON *ans = cJSON_CreateObject();
     cJSON *rej = ans ? cJSON_CreateArray() : NULL;
-    if (!rej) {
+    cJSON *dropped = rej ? cJSON_CreateArray() : NULL;
+    if (!dropped) {
+        cJSON_Delete(rej);
         cJSON_Delete(ans);
         *out = NULL;
         return 500; /* nothing applied: the reporter sends it again */
@@ -772,7 +775,6 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
         } else if (!err && is_plugin && strcmp(e->plugin, r->reporter) != 0) {
             err = "state source belongs to another plugin";
         }
-        if (!err) err = re->input_error; /* after the source rule: the more basic reason first */
         if (err) {
             cJSON *o = cJSON_CreateObject();
             if (o) {
@@ -781,6 +783,16 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
                 cJSON_AddItemToArray(rej, o);
             }
             continue;
+        }
+        if (re->input_dropped) {
+            /* the entry is taken with input null (re->f has no input); the reporter is told which
+             * device's input was dropped and why */
+            cJSON *o = cJSON_CreateObject();
+            if (o) {
+                cJSON_AddStringToObject(o, "device", re->device);
+                cJSON_AddStringToObject(o, "error", re->input_dropped);
+                cJSON_AddItemToArray(dropped, o);
+            }
         }
         ds_set_reported(e, re->available, re->power, &re->f, now);
         e->value_ms = now;
@@ -805,6 +817,8 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     cJSON_AddBoolToObject(ans, "ok", 1);
     cJSON_AddNumberToObject(ans, "accepted", accepted);
     cJSON_AddItemToObject(ans, "rejected", rej);
+    if (cJSON_GetArraySize(dropped) > 0) cJSON_AddItemToObject(ans, "inputs_dropped", dropped);
+    else cJSON_Delete(dropped); /* left out when no input was dropped */
     *out = ans;
     return 200;
 }
@@ -1123,12 +1137,18 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
             continue;
         }
         /* a device with an input list takes only one of its names (13.4, design 5.1), stored as
-         * the list spells it; a device without a list keeps the text rule alone */
+         * the list spells it; another name is dropped (the entry is applied with input null, the
+         * answer names it in inputs_dropped); a device without a list keeps the text rule alone */
         ds_fields_t *f = &r->ent[k].f;
         if ((f->set & DS_F_INPUT) && device_inputs_present(dev)) {
             const char *name = device_inputs_find(dev, f->input);
-            if (!name) r->ent[k].input_error = "input is not one of the device's inputs";
-            else snprintf(f->input, sizeof(f->input), "%s", name);
+            if (name) {
+                snprintf(f->input, sizeof(f->input), "%s", name);
+            } else {
+                f->set &= ~(unsigned)DS_F_INPUT;
+                f->input[0] = '\0';
+                r->ent[k].input_dropped = "input is not one of the device's inputs";
+            }
         }
     }
     config_store_release(&snap);

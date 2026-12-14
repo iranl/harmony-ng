@@ -1224,6 +1224,36 @@ static void test_input_follow_list(void) {
     reset_reporter();
 }
 
+/* A reported input not in the device's list (13.4, option B of #549): the entry is applied with
+ * input null, its power and display fields kept, and the answer names the device in
+ * inputs_dropped (left out when nothing was dropped); an input null after a name moves since */
+static void test_input_dropped(void) {
+    printf("[-] 13.4 a reported input not in the list is dropped, the entry applied\n");
+    reset_reporter();
+    long long now = 96000000;
+    load(FOLLOW_DEV("HDMI 1", "TV"), now);
+    take(now, WALL);
+    CHECK(rep(300, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", now) == 200 &&
+          strstr(s_ans, "inputs_dropped") == NULL, "a name of the list: taken, no inputs_dropped (%s)", s_ans);
+    take(now, WALL);
+    now += 2000;
+    CHECK(rep(300, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 9\", \"volume\": 0.5}]", now) == 200,
+          "a name not in the list: 200 (%s)", s_ans);
+    cJSON *a = cJSON_Parse(s_ans);
+    const cJSON *d = cJSON_GetObjectItem(a, "inputs_dropped");
+    const cJSON *d0 = cJSON_GetArrayItem(d, 0);
+    CHECK(cJSON_GetObjectItem(a, "accepted")->valueint == 1 && cJSON_GetArraySize(cJSON_GetObjectItem(a, "rejected")) == 0 &&
+          cJSON_GetArraySize(d) == 1 && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d0, "device")), "1") == 0 &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d0, "error")), "input is not one of the device's inputs") == 0,
+          "accepted, not rejected, named in inputs_dropped (%s)", s_ans);
+    cJSON_Delete(a);
+    ds_entry_t *e = ent("1");
+    CHECK(e->available && e->power == DS_P_ON && !(e->rep.set & DS_F_INPUT) && e->rep.input[0] == '\0' &&
+          (e->rep.set & DS_F_VOLUME) && e->rep.volume == 0.5, "applied with input null, power and volume kept");
+    CHECK(e->since_ms == now && e->dirty, "the input went from HDMI 1 to null: since moves, in the next event");
+    reset_reporter();
+}
+
 static void test_plugin_reports(void) {
     printf("[-] 13.4 / 1.5 plugin state reports\n");
     long long now = 90000000;
@@ -1307,6 +1337,7 @@ int main(void) {
     test_report_order_and_bounds();
     test_plugin_reports();
     test_input_follow_list();
+    test_input_dropped();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

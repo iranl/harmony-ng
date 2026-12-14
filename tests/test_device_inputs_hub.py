@@ -17,7 +17,9 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
   - POST /import refuses a file with a list a save would refuse, naming the device and the entry,
     and changes nothing; a valid one is restored
   - a reported input (13.4) must be one of the device's inputs, from ha and from a plugin's state
-    datagram alike; a name equal without case is stored as the list spells it
+    datagram alike; a name equal without case is stored as the list spells it; another name is
+    dropped: the entry is applied with input null and the answer names the device in
+    inputs_dropped (REST, the WebSocket ack), the plugin path logs it
   - a Combined device with two commands of one name: an entry means the first; renaming the second
     (command-save by id, or a device-save commands list) leaves the entry where it was
   - a plugin device without a config object: its command datagram carries neither commands nor
@@ -36,6 +38,7 @@ Everything is local: no LAN, no device.
 
 import json
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -351,8 +354,9 @@ def test_report_input():
     with HubHarness(port=PORT_REPORT, env={"HARMONY_TEST_REPORT_GAP_MS": "50"},
                     extra_config_files={"devices.json": {"devices": [tv_dev, box, ha, plain]}}) as hub:
         st, r = send([state("3", "HDMI 1"), state("4", "Anything at all"), state("21", "Netflix")])
-        check(st == 200 and r.get("accepted") == 3 and r.get("rejected") == [],
-              "names from the lists, and any text for a device without a list: all taken", "%s %s" % (st, r))
+        check(st == 200 and r.get("accepted") == 3 and r.get("rejected") == [] and "inputs_dropped" not in r,
+              "names from the lists, and any text for a device without a list: all taken, no inputs_dropped",
+              "%s %s" % (st, r))
         check(entry("3").get("input") == "HDMI 1" and entry("4").get("input") == "Anything at all"
               and entry("21").get("input") == "Netflix", "stored as reported", str([entry("3"), entry("4"), entry("21")]))
         time.sleep(0.1)
@@ -361,24 +365,51 @@ def test_report_input():
               and entry("21").get("input") == "Netflix",
               "a name equal without case is taken and stored as the list spells it", "%s %s %s" % (st, r, entry("3")))
         time.sleep(0.1)
-        st, r = send([state("3", "HDMI 9"), state("4", "HDMI 9"), state("21", "HDMI 2")])
+        st, r = send([dict(state("3", "HDMI 9"), volume=0.4, app="Netflix"), state("4", "HDMI 9"),
+                      state("21", "HDMI 2")])
+        drop = {e.get("device"): e.get("error") for e in (r or {}).get("inputs_dropped", [])}
+        check(st == 200 and r.get("accepted") == 3 and r.get("rejected") == []
+              and drop == {"3": "input is not one of the device's inputs",
+                           "21": "input is not one of the device's inputs"},
+              "a name not in the list is dropped: the entry is taken (200, accepted) and named in "
+              "inputs_dropped; no list: taken as it is", "%s %s" % (st, r))
+        e3, e21, e4 = entry("3"), entry("21"), entry("4")
+        check(e3.get("available") is True and e3.get("power") == "on" and e3.get("input") is None
+              and e3.get("volume") == 0.4 and e3.get("app") == "Netflix",
+              "the dropped device keeps its power and every other field, with input null", str(e3))
+        check(e21.get("power") == "on" and e21.get("input") is None and e4.get("input") == "HDMI 9",
+              "the HomeAssistant device too; the device without a list keeps its text", str([e21, e4]))
+        time.sleep(0.1)
+        ws = hub.ws()
+        try:
+            seq[0] += 1
+            ws.send_json({"action": "device_state", "msgId": 77, "reporter": "ha", "session": 1, "seq": seq[0],
+                          "states": [state("3", "HDMI 9")]})
+            ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 77)
+        finally:
+            ws.close()
+        check(ack is not None and ack.get("ok") is True and ack.get("accepted") == 1
+              and ack.get("inputs_dropped") == [{"device": "3", "error": "input is not one of the device's inputs"}],
+              "the WebSocket ack carries inputs_dropped", str(ack))
+        time.sleep(0.1)
+        st, r = send([{"device": "3", "available": True, "power": "on", "input": ""},
+                      {"device": "21", "available": True, "power": "on", "input": 5}])
         rej = {e.get("device"): e.get("error") for e in (r or {}).get("rejected", [])}
-        check(st == 200 and r.get("accepted") == 1
-              and rej.get("3") == "input is not one of the device's inputs"
-              and rej.get("21") == "input is not one of the device's inputs" and "4" not in rej,
-              "a name not in the list refuses that device's entry (200, in rejected); no list: taken",
-              "%s %s" % (st, r))
+        check(st == 200 and r.get("accepted") == 0 and "inputs_dropped" not in r
+              and rej.get("3") == "input must be a name of 1 to 63 bytes, or null"
+              and rej.get("21") == "input must be a name of 1 to 63 bytes, or null",
+              "an input that breaks the text rule (empty, not a string) still rejects the entry", "%s %s" % (st, r))
         e3 = entry("3")
-        check(e3.get("available") is False and e3.get("power") == "unknown" and e3.get("input") is None,
-              "the refused device goes to unknown, as one left out of the report (rule 1)", str(e3))
+        check(e3.get("available") is False and e3.get("power") == "unknown",
+              "a rejected entry goes to unknown, as one left out of the report (rule 1)", str(e3))
         time.sleep(0.1)
         st, r = send([{"device": "3", "available": True, "power": "on", "input": None}])
         check(st == 200 and r.get("accepted") == 1, "an input of null is not checked", "%s %s" % (st, r))
         time.sleep(0.1)
         st, r = send([state("6", "HDMI 9")])
         rej = {e.get("device"): e.get("error") for e in (r or {}).get("rejected", [])}
-        check(st == 200 and rej.get("6") == "state source is assumed",
-              "a device the reporter does not own gives its state source reason, not the input one",
+        check(st == 200 and rej.get("6") == "state source is assumed" and "inputs_dropped" not in r,
+              "a device the reporter does not own gives its state source reason, and no input is dropped",
               "%s %s" % (st, r))
         time.sleep(0.1)
         st, r = send([state("3", "HDMI 1")])
@@ -429,8 +460,10 @@ def test_plugin_report_input():
         return entry(hub)
 
     last = [None]
+    log_dir = tempfile.mkdtemp(prefix="inputs_plug_log_")
+    log_path = os.path.join(log_dir, "hub.log")
     try:
-        with HubHarness(port=PORT_PLUGIN, env={"HARMONY_TEST_REPORT_GAP_MS": "50"},
+        with HubHarness(port=PORT_PLUGIN, env={"HARMONY_TEST_REPORT_GAP_MS": "50"}, log_path=log_path,
                         extra_config_files={"devices.json": {"devices": [dev]}}) as hub:
             deadline = time.time() + 5
             while time.time() < deadline and not os.path.exists(hub_sock):
@@ -441,10 +474,20 @@ def test_plugin_report_input():
                   "a name equal without case is taken and stored as the list spells it", str(e))
             time.sleep(0.1)
             e = report(hub, "HDMI 9")
-            check(e.get("available") is False and e.get("power") == "unknown" and e.get("input") is None,
-                  "a name not in the list refuses the entry: the device goes to unknown", str(e))
+            check(e.get("available") is True and e.get("power") == "on" and e.get("input") is None,
+                  "a name not in the list is dropped: the entry is taken with input null", str(e))
+            deadline = time.time() + 3
+            text = ""
+            while time.time() < deadline and "input of 1 device(s) dropped" not in text:
+                time.sleep(0.05)
+                with open(log_path, "r", errors="replace") as fh:
+                    text = fh.read()
+            check("Plugin '%s' state report: input of 1 device(s) dropped, input null (first 5: "
+                  "input is not one of the device's inputs)" % PLUG in text,
+                  "the plugin path logs the dropped input (a plugin has no answer to read)")
     finally:
         out.close()
+        shutil.rmtree(log_dir, ignore_errors=True)
 
 
 def combo():
