@@ -66,7 +66,6 @@ fn malformed_or_ambiguous_inventory_is_rejected_as_a_whole() {
         json!({"id":""}),
         json!({"id":"two words"}),
         json!({"id":"x".repeat(64)}),
-        json!({"id":"x","manifest":{"id":"y"}}),
     ] {
         let mut raw = list();
         raw["plugins"][1] = row;
@@ -233,4 +232,74 @@ fn malformed_metrics_do_not_hide_other_plugin_information() {
     let plan = selected(&"a".repeat(64)).estimate(&[row]);
     assert_eq!(plan.memory_fits(hub.memory), None);
     assert_eq!(plan.storage_fits(hub.storage), Some(true));
+}
+
+#[test]
+fn a_manifest_with_another_id_marks_only_that_row() {
+    let mut raw = list();
+    raw["plugins"][1]["manifest"]["id"] = json!("other");
+    let hub = Inventory::read(&raw, None).unwrap();
+    assert_eq!(hub.installed.len(), 3);
+    let marks: Vec<_> = hub
+        .installed
+        .iter()
+        .map(|p| p.manifest_id_differs)
+        .collect();
+    assert_eq!(marks, [false, true, false]);
+    assert_eq!(hub.installed[1].id, "keys-2");
+}
+
+#[test]
+fn a_capacity_with_all_of_it_free_is_known() {
+    let mut raw = list();
+    raw["storage"] = json!({"total_bytes":4096,"free_bytes":4096});
+    let system = json!({"ok":true,"mem_total_kb":64,"mem_available_kb":64});
+    let hub = Inventory::read(&raw, Some(&system)).unwrap();
+    assert_eq!(
+        hub.storage.map(|s| (s.total, s.available)),
+        Some((4096, 4096))
+    );
+    assert_eq!(
+        hub.memory.map(|m| (m.total, m.available)),
+        Some((65536, 65536))
+    );
+}
+
+#[test]
+fn an_rss_equal_to_the_total_memory_is_kept() {
+    let mut raw = list();
+    raw["plugins"][0]["rss_kb"] = json!(64);
+    let system = json!({"ok":true,"mem_total_kb":64,"mem_available_kb":4});
+    let hub = Inventory::read(&raw, Some(&system)).unwrap();
+    assert_eq!(hub.installed[0].rss_bytes, Some(64 * 1024));
+}
+
+#[test]
+fn a_blank_name_or_version_is_not_kept() {
+    let mut raw = list();
+    raw["plugins"][0]["name"] = json!("   ");
+    raw["plugins"][0]["version"] = json!(" ");
+    let hub = Inventory::read(&raw, None).unwrap();
+    assert_eq!(hub.installed[0].name, "player");
+    assert_eq!(hub.installed[0].version, None);
+}
+
+#[test]
+fn a_release_the_hub_would_refuse_gets_no_estimate() {
+    let hash = "a".repeat(64);
+    for (id, version) in [("two words", "2.0"), ("player", ""), ("player", " 2.0")] {
+        let mut row = measurement();
+        row["id"] = json!(id);
+        row["version"] = json!(version);
+        let release = Release {
+            id,
+            version,
+            sha256: &hash,
+        };
+        assert_eq!(
+            release.estimate(&[row]),
+            Estimate::default(),
+            "{id:?} {version:?}"
+        );
+    }
 }

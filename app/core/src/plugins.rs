@@ -8,6 +8,8 @@ use std::collections::HashSet;
 
 /// Default PLUGIN_FLASH_RESERVE in payload/source/plugin_mgr.c. The old
 /// installation is still on disk when the Hub checks the entire new package.
+/// This follows main's default: a firmware build can set another value
+/// (`-DPLUGIN_FLASH_RESERVE`), and no API reports the value a Hub uses.
 pub const FLASH_RESERVE: u64 = 256 * 1024;
 
 /// Bytes on the plugin filesystem or in physical memory. Zero available is valid.
@@ -53,13 +55,16 @@ pub struct Installed<'a> {
     pub size_bytes: Option<u64>,
     /// Optional resident memory in bytes. Never infer this from disk usage.
     pub rss_bytes: Option<u64>,
+    /// The manifest names another ID than the plugin's folder. The Hub lists
+    /// such a plugin under the folder name; installs never create one.
+    pub manifest_id_differs: bool,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum InventoryError {
     #[error("the Hub did not return a plugin list")]
     Unavailable,
-    #[error("invalid or conflicting installed plugin ID")]
+    #[error("invalid installed plugin ID")]
     InvalidId,
     #[error("duplicate installed plugin ID")]
     DuplicateId,
@@ -102,12 +107,11 @@ impl<'a> Inventory<'a> {
                 .filter(|id| valid_id(id))
                 .ok_or(InvalidId)?;
             let manifest = &row["manifest"];
-            if manifest
+            // One plugin with a mismatched manifest is marked, not fatal, so
+            // the user still sees the others and which one is wrong.
+            let manifest_id_differs = manifest
                 .get("id")
-                .is_some_and(|other| other.as_str() != Some(id))
-            {
-                return Err(InvalidId);
-            }
+                .is_some_and(|other| other.as_str() != Some(id));
             if !seen.insert(id) {
                 return Err(DuplicateId);
             }
@@ -133,6 +137,7 @@ impl<'a> Inventory<'a> {
                 rss_bytes: kib(&row["rss_kb"]).filter(|&n| {
                     running == Some(true) && n > 0 && memory.is_none_or(|m| n <= m.total)
                 }),
+                manifest_id_differs,
             });
         }
         Ok(Self {
@@ -190,6 +195,10 @@ impl Release<'_> {
 impl Estimate {
     /// Compare the complete unpacked size plus reserve with available bytes.
     /// Subtract only after the reserve check, so large sizes cannot wrap.
+    ///
+    /// This plans the Hub's flash check only. Before it the Hub also needs the
+    /// unpacked size plus 2 MiB free in `/tmp`, which no API reports, so
+    /// `Some(true)` does not mean the Hub will accept the install.
     pub fn storage_fits(self, storage: Option<Capacity>) -> Option<bool> {
         let needed = self.unpacked_bytes?;
         Some(
@@ -201,6 +210,7 @@ impl Estimate {
     }
 
     /// Advisory only. Memory fluctuates and has no bearing on plugin compatibility.
+    /// It is not the Hub's `/tmp` check either (see [`Estimate::storage_fits`]).
     pub fn memory_fits(self, memory: Option<Capacity>) -> Option<bool> {
         Some(self.ram_bytes? <= memory?.available)
     }

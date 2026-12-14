@@ -20,8 +20,9 @@ The plugin planner reads an authorized plugin list and optional system
 information from the same Hub. Supply estimates separately, keyed by plugin
 ID, version and SHA-256. The Hub may select a different release while leaving
 optional fields on a marketplace row unchanged. Missing measurements stay
-unknown. The planner does no I/O. The Hub decides whether an installation
-can proceed.
+unknown. The planner does no I/O. Only the Hub's flash check is planned: the
+Hub also checks free space in `/tmp`, which no API reports, so the Hub alone
+decides whether an installation can proceed.
 
 ## Requirements
 
