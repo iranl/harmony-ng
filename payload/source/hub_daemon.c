@@ -25,6 +25,7 @@
 #include "http_api_remotes.h"
 #include "http_api_ota.h"
 #include "hub_key_channel.h"
+#include "bt_ack.h"
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
@@ -195,8 +196,10 @@ int main(int argc, char **argv) {
     int ssdp_port = SSDP_PORT;   /* test harness: --ssdp-port N */
 #ifdef TEST_HARNESS
     const char *key_sock = NULL; /* test harness: off unless --key-socket PATH */
+    const char *bt_reply_sock = NULL; /* test harness: off unless --bt-reply-socket PATH */
 #else
     const char *key_sock = HUB_KEY_SOCK;
+    const char *bt_reply_sock = HUB_BT_REPLY_SOCK;
 #endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--dry-run") == 0) {
@@ -213,6 +216,8 @@ int main(int argc, char **argv) {
             ssdp_port = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--key-socket") == 0 && i + 1 < argc) {
             key_sock = argv[++i];
+        } else if (strcmp(argv[i], "--bt-reply-socket") == 0 && i + 1 < argc) {
+            bt_reply_sock = argv[++i];
         } else if (isdigit((unsigned char)argv[i][0])) {
             port = atoi(argv[i]);
         }
@@ -291,6 +296,12 @@ int main(int argc, char **argv) {
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
         fprintf(stderr, "[-] Could not start the device state probe thread\n");
+    }
+    /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
+     * bt_link device state from here on; without it the state watcher reads its status file */
+    bt_ack_set_links_listener(device_state_feed_bt_links);
+    if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
+        fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }
     if (state_watch_start() != 0) {
         fprintf(stderr, "[-] Could not start the state watcher: web UIs will not update live\n");

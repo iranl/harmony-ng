@@ -22,6 +22,7 @@ import {
   updateOffer,
   type ChannelRequest,
 } from '../../lib/services/update';
+import { errorMessage } from '../../lib/util/errors';
 import { isRecord } from '../../lib/util/guards';
 
 /** The update offer the user hid, per version: a newer one shows again. */
@@ -55,7 +56,7 @@ function installError(error: unknown): string {
     if (error.data.status === 'activity_switch') return t('update.error_switch');
     if (error.data.status === 'auth_required') return t('update.error_auth');
   }
-  return t('update.install_failed', { error: error instanceof Error ? error.message : '' });
+  return t('update.install_failed', { error: errorMessage(error) });
 }
 
 function isBusy(error: unknown): boolean {

@@ -457,6 +457,8 @@ void handle_screen_touch_tap(int x, int y) {
         }
         if ((x < FB_WIDTH / 2 || g_home_key_activities) && has_configured_activities()) {
             printf("[*] Capacitive tap: Activities (x=%d, y=%d)\n", x, y);
+            ui_menu_close();
+            home_select_running();
             g_current_view = VIEW_ACTIVITIES;
         } else {
             printf("[*] Capacitive tap: Devices (x=%d, y=%d)\n", x, y);

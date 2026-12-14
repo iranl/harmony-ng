@@ -5,8 +5,9 @@
  * Device state (docs/API.md section 13, roadmap 3.4 and 3.5; capabilities "device_state" and
  * "device_state_reports"): for each device whose stateSource is not "assumed", whether it is on
  * and whether its source can see it. Kept in RAM only. Two sources are measured here:
- *   - bt_link (13.2): from the link events hub_btstack writes in its status file (link_end,
- *     link_ms per host), fed by the state watcher thread (state_watch.c);
+ *   - bt_link (13.2): from the link events hub_btstack pushes on hub_daemon's Bluetooth reply
+ *     socket (bt_ack.c); from its status file (link_end, link_ms per host, read by the state
+ *     watcher thread, state_watch.c) while it sends none (an older hub_btstack);
  *   - probe (13.3): one worker thread opens a TCP connection, or makes one HTTP GET, to each
  *     probe target every 10 s, all at once with a 2 s limit.
  * The "ha" source takes reports (13.4) from three ways in (WebSocket action device_state,
@@ -35,8 +36,14 @@ int device_state_init(void);
 void device_state_tick(void);
 
 /* hub_btstack's status file as parsed (before bt_status_normalize takes link_end and link_ms
- * out); NULL when there is no file (hub_btstack not running). Any thread. */
+ * out); NULL when there is no file (hub_btstack not running). Any thread. Used while hub_btstack
+ * sends no link events (an older one, or none running): see device_state_feed_bt_links. */
 void device_state_feed_bt_status(const cJSON *bt);
+
+/* The same from hub_btstack's link events (bt_ack.c, roadmap 3.3): every host's link; alive 0
+ * when hub_btstack is gone. Same rules as the status file. Any thread. */
+struct bt_ack_link;
+void device_state_feed_bt_links(const struct bt_ack_link *links, int n, int alive);
 
 /* Every entry as GET /api/device-state lists it (a new array; device: only that device's entry,
  * none when it has no state source). Any thread. */

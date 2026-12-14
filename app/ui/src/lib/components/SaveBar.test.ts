@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SaveBar from './SaveBar.svelte';
 
@@ -25,5 +26,34 @@ describe('SaveBar', () => {
   it('says nothing of a problem in a form not changed yet', () => {
     render(SaveBar, { label: 'Save', dirty: false, problem: 'Enter a name.', onsave: vi.fn() });
     expect(screen.queryByText('Enter a name.')).toBeNull();
+  });
+
+  it('puts the other buttons before Save, off whenever Save is', () => {
+    const secondary = createRawSnippet((off: () => boolean) => ({
+      render: () => `<button type="button"${off() ? ' disabled' : ''}>Save and restart</button>`,
+    }));
+    const { unmount } = render(SaveBar, {
+      label: 'Save',
+      dirty: false,
+      secondary,
+      onsave: vi.fn(),
+    });
+    const restart = screen.getByRole('button', { name: 'Save and restart' });
+    expect(restart).toBeDisabled();
+    expect(restart.compareDocumentPosition(screen.getByRole('button', { name: 'Save' }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    unmount();
+    render(SaveBar, { label: 'Save', dirty: true, secondary, onsave: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Save and restart' })).toBeEnabled();
+  });
+
+  it('turns every button off while another action of the form runs', () => {
+    const secondary = createRawSnippet((off: () => boolean) => ({
+      render: () => `<button type="button"${off() ? ' disabled' : ''}>Save and restart</button>`,
+    }));
+    render(SaveBar, { label: 'Save', dirty: true, locked: true, secondary, onsave: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save and restart' })).toBeDisabled();
   });
 });

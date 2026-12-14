@@ -195,6 +195,21 @@ class Stage(Base):
         self.assertNotIn("/kernel6/rootfs.sqfs", r.files)
         self.assertNotIn("/kernel6/rootfs.sqfs.old", r.files)
 
+    def test_first_switch_holds_old_ui_without_changing_owner_no_ui(self):
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        for owner_mark in (None, b"owner debug setting\n"):
+            with self.subTest(owner_mark=owner_mark):
+                files = {} if owner_mark is None else {"/kernel6/no-ui": owner_mark}
+                r = self.inst.r = FakeRemote(files)
+                self.inst.stage()
+                self.assertIn("/kernel6/ui-upgrade-pending", r.files)
+                self.assertEqual(r.files.get("/kernel6/no-ui"), owner_mark)
+
+    def test_current_system_update_does_not_hold_working_ui(self):
+        r = self.inst.r = FakeRemote()
+        self.inst.stage()
+        self.assertNotIn("/mnt/data/kernel6/ui-upgrade-pending", r.files)
+
     def test_switch_with_another_image_drops_the_old_one(self):
         self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
         r = self.inst.r = FakeRemote({"/kernel6/rootfs.sqfs": b"older"})
@@ -863,6 +878,36 @@ ubiupdatevol() {{
                 out = subprocess.run([SH, "-c", script], capture_output=True, text=True, check=True).stdout
                 self.assertEqual("PIVOT" in out, pivots, out)
                 self.assertEqual(f"({hidden})" in out, not pivots, out)
+
+
+@unittest.skipUnless(SH, "no sh")
+class RuntimeBootGate(unittest.TestCase):
+    """Run the actual rcS UI gate against a temporary data volume and a fake UI."""
+    def test_migration_and_owner_holds_prevent_old_ui_start(self):
+        rcs = INIT.with_name("rcS").read_text()
+        gate = rcs[rcs.index('if [ ! -f $D/kernel6/no-ui ]'):]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "kernel6").mkdir()
+            script = root / "init.sh"
+            script.write_text("#!/bin/sh\necho UI_STARTED\n")
+            script.chmod(0o755)
+            gate = gate.replace("/data/init.sh", script.as_posix())
+            power = root / "powersource"
+            power.write_text("usb\n")
+            gate = gate.replace("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", power.as_posix())
+            for owner, migration, starts in ((False, False, True), (False, True, False),
+                                              (True, False, False), (True, True, False)):
+                with self.subTest(owner=owner, migration=migration):
+                    for name, present in (("no-ui", owner), ("ui-upgrade-pending", migration)):
+                        mark = root / "kernel6" / name
+                        if present:
+                            mark.touch()
+                        else:
+                            mark.unlink(missing_ok=True)
+                    run = subprocess.run([SH, "-c", f'D="{tmp}"; logo_at=; up() {{ :; }};\n' + gate],
+                                         text=True, capture_output=True, check=True)
+                    self.assertEqual("UI_STARTED" in run.stdout, starts)
 
 
 class NodeCleanup(unittest.TestCase):
