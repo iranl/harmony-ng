@@ -164,6 +164,22 @@ describe('DeviceSettingsScreen', () => {
     expect(router.leavePending).toBe(true);
   });
 
+  it('holds a push to the remotes until the Hub has saved the changes', async () => {
+    const { http, router } = setup('2001');
+    await userEvent.click(await screen.findByRole('switch', { name: /Keep powered on/ }));
+    const store = http.post.getMockImplementation()!;
+    let answer: () => void = () => undefined;
+    http.post.mockImplementationOnce(
+      (...args) => new Promise((resolve) => (answer = () => resolve(store(...args)))),
+    );
+
+    await userEvent.click(save());
+    expect(router.pushHeld).toBe(true);
+    answer();
+
+    await waitFor(() => expect(router.pushHeld).toBe(false));
+  });
+
   it('stores the power steps of the mode chosen, and the custom steps edited', async () => {
     const { http } = setup('2001');
     await userEvent.click(await screen.findByRole('radio', { name: /Discrete/ }));
