@@ -12,7 +12,7 @@ Two parts, written by the people who build them:
 ## 1. Module boundaries: `steps`, `ssh`, `release`
 
 - **`steps`** runs a flow: an ordered list of steps on one device. It owns the journal, resume, rollback, the dry run, cancellation and the events. It knows nothing about USB, SSH or a Hub: a step brings its own device code.
-- **`ssh`** is the SSH client (`russh`, Ed25519) with command execution, file transfer over `exec` channels (`cat > file`, `sha256sum`, as the Python tools do with BusyBox; Dropbear has no SFTP) and host keys pinned per device. It is used by the `hub` and `remote` steps; it runs no step itself.
+- **`ssh`** is the SSH client (`russh`, Ed25519) with command execution, file transfer over `exec` channels (`cat > file`, as the Python tools do with BusyBox; Dropbear has no SFTP) and host keys pinned per device. A transfer is checked on the device with `md5sum` by default, which every system has, or `sha256sum` when the caller asks for it: the check says that a copy arrived, and integrity comes from the release signature (`release`, 6.4 item 9). It offers what 6.4 lists (streams, the exit status apart from a lost connection, time limits and keepalive, a call expected to lose the connection, a fresh connection on request) behind a blocking API, so a step calls it like any function, with a time limit and the cancel flag. It is used by the `hub` and `remote` steps; it runs no step itself.
 - **`release`** downloads release assets (GitHub or the mirror of the update source setting), opens offline bundles, and checks the SHA-256 list and the Ed25519 signature of the release manifest with the project's release key. It hands verified files to the steps; nothing unverified leaves it.
 
 No module writes to a device outside a step: the journal must see every change.
@@ -32,7 +32,7 @@ A step is one thing done to one device, small enough to check and to undo. It de
 | `run` | The action, with progress events. A write goes through the context (2.2), never around it, so the dry run and the journal see it. |
 | `verify` | Checks that it worked (read back, compare, the device answers as expected). A failed check: error `verification_failed`, exit code 10. |
 | `way_back` | For a step that writes: `automatic` (restore what the run saved before, such as the stock backup) or `manual` (a short recovery text, and the guide it comes from). A step that writes to `flash` has an automatic way back, or a manual one that it declares as needing the user's consent, for a step that cannot have a backup before it (6.3 item 1): before that step runs, the engine asks a `confirm` that names the risk and the recovery, records the answer in the journal, and a no ends the run `cancelled`, exit code 17. |
-| `backup` | The backup the step needs before it runs (2.2 rule 1): a backup step of the same flow, earlier in it. A step that writes to `flash` with an automatic way back names one. A backup file of an earlier run (6.3 item 2) comes with the typed files of 6.2 item 5. |
+| `backup` | The backup the step needs before it runs (2.2 rule 1): a backup step of the same flow, earlier in it, or a backup file of an earlier run of the same unit (6.3 item 2). Every step that writes to `flash` with an automatic way back names its own. |
 
 Sketch of the Rust shape (names may change in the code, the parts above do not):
 
@@ -49,23 +49,24 @@ pub trait Step {
 }
 ```
 
-`Context` carries the device handle, the journal, the event sink, the prompter (2.6), the cancellation flag and the mode (normal or dry run).
+`Context` carries the device handle, the journal, the event sink, the prompter (2.6), the cancellation flag and the mode (normal or dry run), and the helpers of 2.7.
 
 ### 2.2 Rules the engine enforces
 
-1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run, and the backup's `verify` passes again just before it, so a run continued days later does not trust a backup removed since. A backup that is gone stops the step with code 9 (`steps.backup_gone`, naming the backup), rather than making it again over a device a cut flash step may have half-written; a Roll back checks it the same way before undoing a step whose way back restores it. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
+1. **Backup before flash.** Each step that writes to `flash` names the backup it needs, so a flow that flashes several times (`hub_install` flashes twice before any backup and once after `partition_backup`) gates each write on its own backup. A step that names a backup step runs only after that backup step has finished and verified in the same run, and the backup's `verify` passes again just before it, so a run continued days later does not trust a backup removed since. A backup that is gone stops the step with code 9 (`steps.backup_gone`, naming the backup), rather than making it again over a device a cut flash step may have half-written; a Roll back checks it the same way before undoing a step whose way back restores it. A step that names a backup file of an earlier run runs only when that run was on the same unit id, its journal names the file with its SHA-256 (a typed file, 2.3), and the file on this computer checks against it again just before the step. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
 2. **Write ahead.** Before a step changes anything, the journal records what it is about to change; as soon as it ran, before its check, what it changed; then that its check passed. Each entry is on disk (flushed) before the engine goes on, so the journal says what changed on the device even when the check fails or is cut.
 3. **No blind replay.** A step is never run again because the journal says it did not finish: the engine asks `observe` first (2.4).
-4. **One device per run, one run per device.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used. A lock file in the device's journal folder, held with the operating system's file lock from the check for an unfinished run to the end of the run, keeps a second run on the same device out, from the app or the CLI: it stops with `device_busy`, exit code 8.
+4. **One device per run, one run per device.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used. A lock file in the device's journal folder, held with the operating system's file lock from the check for an unfinished run to the end of the run, keeps a second run on the same device out, from the app or the CLI: it stops with `device_busy`, exit code 8. A step may reach a second device only as a peer through its API, never as a device of the run: `remote_pair` runs bound to the remote, records the Hub's unit id and the slot in `changed`, and its way back frees the slot through the Hub's API (6.3 item 3).
 5. **Dry run.** In a dry run, preconditions and reads run as usual and every write is replaced by a `would` entry in the events and the report. A dry run journal is kept for the report but never resumed.
 6. **Cancel at safe points.** Cancelling (Ctrl-C, closing the app) stops at the next safe point, where the step calls `cx.checkpoint()` between two writes, never in the middle of a flash write; the run ends as `interrupted`, exit code 11.
 
 ### 2.3 The journal
 
-- **Where:** the app's data folder (the same place for the app and the CLI), `journal/<unit-id>/<run-id>.jsonl`. `run-id` is the start time in UTC plus a random suffix.
+- **Where:** the app's data folder (the same place for the app and the CLI), `journal/<unit-id>/<run-id>.jsonl`. `run-id` is the start time in UTC plus a random suffix. A device whose unit id cannot be read yet (a stock Hub or remote before the first access) starts its journal under a provisional key, its USB location; when the first SSH session reads the unit id, the engine moves the journal into the unit id's folder, under the device lock (2.2 rule 4). A provisional journal is never resumed against another unit id once the id is known.
 - **Format:** JSON Lines, one entry per line, append only. Every entry has `run`, `seq`, `time` and `type`.
 - **Entries:** `run_started` (flow, flow version, tool version, device, mode, the step list), `step_started` (step, `intends`: what it is about to change), `run_resumed` (the user's choice, flow version, tool version: a run that goes on in the same journal, 2.4), `step_finished` (step, `changed`, written before the check; `verified` is true only for a step skipped because `observe` found it done, whose check ran first), `step_verified` (step: its check passed), `step_failed` (step, the error report), `consent` (step, accepted: the answer before a step whose manual way back needs the user's consent, 2.1), `rollback_started`, `rollback_step`, `rollback_finished`, `run_finished` (result, exit code), `run_stopped` (result, exit code).
 - **Last entry:** `run_finished` closes the run. A run that failed or was cancelled after a step that changed the device (`device` or `flash`), not undone since, ends with `run_stopped` instead, and an interrupted run has no last entry: both stay open, so the device can still be rolled back (2.4). A run that failed before changing the device closes with `run_finished`.
+- **Files on this computer:** an entry of `changed` can be a file, with its path, SHA-256 and role (`stock_backup`, `partition_backup`, `public_key`, `import_report`), so 2.2 rule 1 and later runs can find it and check it again. The first stock backup of a unit is kept as its golden backup and never replaced.
 - **Content:** redacted at the source (section 5). It names files, partitions and sizes, never their secret content.
 - **Kept:** until the user deletes it; the report button (5.3) bundles it.
 
@@ -95,7 +96,16 @@ A step that needs the user asks through the prompter, never by reading the termi
 | `secret` | the Wi-Fi password | text, kept only in memory (section 5) |
 | `action` | "Plug the Hub into this computer" | done, or cancel |
 
+An `action` can also end on its own: the step gives a check and a time limit (the device appears on USB, the slot shows the remote), the `prompt` event says so, and the prompt ends with `prompt_answered` when the check passes; the step fails with `device_not_answering`, exit code 13, when the limit passes, and a cancel ends the run `cancelled`, exit code 17.
+
 The app shows a prompt as a screen of the wizard; the CLI asks on the terminal, or takes the answer from a flag (`--ssid`, `--yes`). Without a terminal and without the flag, the CLI stops with exit code 2 and says which flag is missing.
+
+### 2.7 What the context offers a step
+
+- **Elevated actions:** a step says what to run with the administrator's rights (the Linux udev rule, the Windows RNDIS driver). The engine asks a `confirm` marked as needing the administrator, journals the action, replaces it with a `would` in a dry run, runs it through the platform's own way (`pkexec`, the UAC prompt, the macOS authorization dialog) and returns its result as typed data. The commands come with the first step that needs one (`usb_open`).
+- **A cancel that waits:** when the cancel flag is set during an action without a checkpoint (2.2 rule 6), the engine sends a `status` saying the run stops after the current action, so the app does not look stuck.
+- **A structured record:** a step attaches a named record to the run (the USB diagnosis of 7.5); it goes into the report only (5.3), after the check of 5.2.
+- **A result:** a step that writes nothing returns its result (`hub_usb_status`) in the `output` field of `step_finished` (3), typed and redacted like the rest.
 
 ## 3. Events
 
@@ -111,10 +121,10 @@ The engine sends events while a flow runs. The app gets them as Tauri events; th
 | `step_started` | `step` | |
 | `progress` | `step`, `done`, `total` (absent when unknown), `unit` (`bytes`, `files`, `percent`, `seconds`) | |
 | `status` | `step`, `key`, `params` | What the step is doing now, as a message key (3.1). |
-| `prompt` | `id`, `step`, `kind`, `key`, `params`, `options` | Waits for the answer (2.6). |
+| `prompt` | `id`, `step`, `kind`, `key`, `params`, `options`; for an `action` closed by a check, `limit` (seconds) | Waits for the answer (2.6). |
 | `prompt_answered` | `id` | The answer itself is never in an event. |
 | `would` | `step`, `key`, `params` | Dry run: a write that was skipped. |
-| `step_finished` | `step`, `result` (`done`, `skipped`, `dry_run`), `changed` | `skipped`: `observe` found it already done. |
+| `step_finished` | `step`, `result` (`done`, `skipped`, `dry_run`), `changed`, `output` (a step's result, 2.7) | `skipped`: `observe` found it already done. |
 | `step_failed` | `step`, `error` (the `ErrorReport` of `error.rs`) | |
 | `rollback_started`, `rollback_step`, `rollback_finished` | `steps`, `step`, `result` | |
 | `run_finished` | `result` (`success`, `failed`, `cancelled`, `interrupted`, `rolled_back` after a Roll back that undid every step, 2.4), `exit_code` | Always the last event. |
@@ -142,7 +152,7 @@ The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a
 | 16 | `host_key_changed` | the device's SSH host key differs from the one recorded for its unit id | device steps, new |
 | 17 | `cancelled` | the user declined a prompt; the run ends with `run_finished` result `cancelled` (3) | engine and device steps, new |
 
-Codes 6 to 8 keep their M0 numbers, two of them with a wider meaning (7.4); codes 12 to 17 are new and to be agreed (7.7.7). As `error.rs` says, each variant is added with the first call site that returns it. A step error adds one field to the JSON error report, `step`, the id of the step that failed; `kind` and `exit_code` stay the stable fields.
+Codes 6 to 8 keep their M0 numbers, two of them with a wider meaning (7.4); codes 12 to 17 are new, agreed on #547 with the kinds of 6 to 8 (7.7.7). As `error.rs` says, each variant is added with the first call site that returns it. A step error adds one field to the JSON error report, `step`, the id of the step that failed; `kind` and `exit_code` stay the stable fields.
 
 ## 5. Redaction
 
@@ -152,6 +162,7 @@ Goal 5 of the design: no Wi-Fi password, private key or token in a log line, a j
 
 - Secrets travel in one wrapper type, `Secret<T>`. Its `Debug` and `Display` print `[redacted]`, it has no `Serialize`, and reading the value takes an explicit call (`expose()`), which only the code that sends it to the device makes.
 - Wi-Fi passwords, private keys, the answers of `secret` prompts and the tokens of the Hub's API are `Secret` from the moment they are read.
+- Beside `Secret`, `Personal` marks values that are not secret but personal: Wi-Fi network names, unit ids, MAC addresses, addresses. They may be in the journal and the events on this computer; the report treats them as 5.3 says.
 - The journal and the event sink accept message keys, parameters and typed fields, not preformatted strings, so a secret cannot slip in through a `format!`. The one exception is the `message` of an error report, the error's text, which the second check covers.
 
 ### 5.2 A second check
@@ -160,7 +171,7 @@ Before a journal entry, an event or a report line is written, the engine replace
 
 ### 5.3 The report
 
-"Report a problem" (CLI: `hng report`) puts the journal, the events and the tool and device versions in one file, after the check of 5.2. The user sees where it is; nothing is sent anywhere.
+"Report a problem" (CLI: `hng report`) puts the journal, the events, the structured records of the run (2.7) and the tool and device versions in one file, after the check of 5.2. Personal values (5.1) are hashed, with a salt drawn for each report so that two equal values still match inside one report and nowhere else; they are kept as they are only when the user ticks a box before saving it. The user sees where the file is; nothing is sent anywhere.
 
 ### 5.4 Tests
 
@@ -168,7 +179,7 @@ Every flow runs in CI against the fake devices with sentinel secrets (a Wi-Fi pa
 
 ## 6. What the device steps get from the engine
 
-The device track's list, set against the offer of sections 1 to 5. 6.1 is what those sections already give the steps of section 7; 6.2 is what the device steps ask in addition; 6.3 lists the places where our steps do not fit a rule of section 2 as written, to be agreed; 6.4 and 6.5 are the same for `ssh` and `release`.
+The device track's list, set against the offer of sections 1 to 5. 6.1 is what those sections already give the steps of section 7; 6.2 is what the device steps ask in addition; 6.3 lists the places where our steps do not fit a rule of section 2 as written; 6.4 and 6.5 are the same for `ssh` and `release`. Everything in 6.2 to 6.4 was agreed on #547 (issuecomment-7699396705 and issuecomment-7700861810); each item says where sections 1 to 5 now offer it.
 
 ### 6.1 Already offered
 
@@ -186,23 +197,23 @@ The device track's list, set against the offer of sections 1 to 5. 6.1 is what t
 
 ### 6.2 What we ask in addition
 
-1. **Elevated actions.** A few steps need one privileged action on this computer: the Windows RNDIS driver install and the address of the remote's USB network adapter (7.3.5, `usbnet_prepare`), the Linux udev rule through `pkexec` (7.3.1, `usb_open`). We ask for one helper that runs such an action and returns its result as typed data, and a prompt that asks the user to allow it (a `confirm` with a flag, or a new kind). The engine owns how the action is elevated; the step says what to run.
-2. **An `action` prompt closed by a check.** "Plug the Hub into this computer", "hold Menu and Off", "tap Start Pairing on the remote": the step polls its own check (the device appears on USB, the slot shows the remote) and the prompt ends when the check passes, or fails the step when its time limit ends. The user can still cancel. In 2.6 an `action` ends only with "done" or "cancel".
-3. **Telling the user why a cancel waits.** When a cancel comes during an action without a checkpoint (6.1), the engine sends a `status` saying the run stops after the current action, so the app does not look stuck.
-4. **A device lock across processes.** 2.2 rule 4 binds a run to one device; we also need that the app and the CLI cannot run on the same device at the same time (a lock file in the device's journal folder, for example).
-5. **Files on this computer as typed results.** A step that writes to `computer` (a stock backup, a partition backup, a key's public part, an import report) names each file with its path and SHA-256 in `changed`, so that 2.2 rule 1 and later runs can find it and check it again: the first stock backup of a unit is kept as golden, and an update or a rollback uses a partition backup from an earlier run (6.3).
-6. **A structured record in the report.** The USB diagnosis (7.5) hands its record to the run as structured data; 5.3 puts it in the report after the check of 5.2.
-7. **Personal values.** Beside `Secret`, a marker for values that are not secret but personal (Wi-Fi network names, unit ids, MAC addresses, addresses), so that the report can hash or drop them (open question 7.7.6).
-8. **A result object from a step that writes nothing.** `hub_usb_status` reads a status (model, firmware, Wi-Fi, the USB record) that `hng hub status --usb` prints; `changed` (3) is for what a step changed. We ask for a field of `step_finished` that carries such a result, typed and redacted like the rest.
+1. **Elevated actions.** A few steps need one privileged action on this computer: the Windows RNDIS driver install and the address of the remote's USB network adapter (7.3.5, `usbnet_prepare`), the Linux udev rule through `pkexec` (7.3.1, `usb_open`). We ask for one helper that runs such an action and returns its result as typed data, and a prompt that asks the user to allow it (a `confirm` with a flag, or a new kind). The engine owns how the action is elevated; the step says what to run. **Agreed:** 2.7, elevated actions.
+2. **An `action` prompt closed by a check.** "Plug the Hub into this computer", "hold Menu and Off", "tap Start Pairing on the remote": the step polls its own check (the device appears on USB, the slot shows the remote) and the prompt ends when the check passes, or fails the step when its time limit ends. The user can still cancel. In 2.6 an `action` ended only with "done" or "cancel". **Agreed:** 2.6, an `action` closed by a check (13 when the limit passes, 17 on cancel).
+3. **Telling the user why a cancel waits.** When a cancel comes during an action without a checkpoint (6.1), the engine sends a `status` saying the run stops after the current action, so the app does not look stuck. **Agreed:** 2.7, a cancel that waits.
+4. **A device lock across processes.** 2.2 rule 4 binds a run to one device; we also need that the app and the CLI cannot run on the same device at the same time (a lock file in the device's journal folder, for example). **Agreed:** 2.2 rule 4, `device_busy` (8).
+5. **Files on this computer as typed results.** A step that writes to `computer` (a stock backup, a partition backup, a key's public part, an import report) names each file with its path and SHA-256 in `changed`, so that 2.2 rule 1 and later runs can find it and check it again: the first stock backup of a unit is kept as golden, and an update or a rollback uses a partition backup from an earlier run (6.3). **Agreed:** 2.3, files on this computer, with the roles `stock_backup`, `partition_backup`, `public_key` and `import_report`.
+6. **A structured record in the report.** The USB diagnosis (7.5) hands its record to the run as structured data; 5.3 puts it in the report after the check of 5.2. **Agreed:** 2.7, a structured record, and 5.3.
+7. **Personal values.** Beside `Secret`, a marker for values that are not secret but personal (Wi-Fi network names, unit ids, MAC addresses, addresses), so that the report can hash or drop them (open question 7.7.6). **Agreed:** `Personal` (5.1), hashed in the report with a salt per report unless the user ticks the box to keep them (5.3).
+8. **A result object from a step that writes nothing.** `hub_usb_status` reads a status (model, firmware, Wi-Fi, the USB record) that `hng hub status --usb` prints; `changed` (3) is for what a step changed. We ask for a field of `step_finished` that carries such a result, typed and redacted like the rest. **Agreed:** `output` in `step_finished` (2.7, 3).
 
 ### 6.3 Where our steps do not fit section 2 as written
 
-To agree before the code (open question 7.7.8). For each case we give what we propose; we do not want to write around a rule.
+Agreed on #547 (open question 7.7.8): each case below says where section 2 now covers it.
 
-1. **A `flash` step with a manual way back** (2.1: "A step that writes to `flash` must have an automatic way back"). `stock_fw_flash` writes Logitech's own image and, after the handoff to the boot loader, has only the hardware factory reset as way back (7.3.2, M2.3). The first-access steps `hub_root` and `remote_unlock` are black boxes whose way back is the device's hardware factory reset (7.3.2, M2.7; 7.3.5, M5.3). `system_rollback` is itself the way back of a kernel switch and has none. Proposal: the engine accepts `flash` with a `manual` way back only for steps that declare it, and only after a `confirm` prompt that names the risk and the recovery in the same run; it refuses every other `flash` step without an automatic way back.
-2. **Backup before flash in the same run** (2.2 rule 1). `stock_fw_flash`, `hub_root` and `remote_unlock` run before SSH exists, and the stock backup needs SSH, so no backup can come first; on a Hub on the 6.18 system, `hub_update` writes the kernel with the partition backup taken by an earlier run (the switch backup), and `system_rollback` writes the partitions back from that same earlier backup. Proposal: a backup from an earlier run of the same unit counts when the journal names it with its SHA-256 (6.2 item 5) and the file still checks on this computer; the three steps before the first access are the declared exceptions of item 1.
-3. **One device per run** (2.2 rule 4). `remote_pair` writes the Hub's RF slot (through the Hub's HTTP API) and starts pairing on the remote. Proposal: the run is bound to the remote, the Hub is a peer reached only through its API (an admin login or token), and the journal records the slot and the Hub's unit id as the step's `changed`; or bound to the Hub. We have no strong preference.
-4. **The journal keyed by unit id** (2.3). On a stock Hub or remote we do not know yet whether the unit id can be read before the first access (open question 7.7.3). Until then we ask for a provisional key (the USB location, 7.1.1), merged into the unit id's folder when the first SSH session reads it.
+1. **A `flash` step with a manual way back** (2.1: "A step that writes to `flash` must have an automatic way back"). `stock_fw_flash` writes Logitech's own image and, after the handoff to the boot loader, has only the hardware factory reset as way back (7.3.2, M2.3). The first-access steps `hub_root` and `remote_unlock` are black boxes whose way back is the device's hardware factory reset (7.3.2, M2.7; 7.3.5, M5.3). `system_rollback` is itself the way back of a kernel switch and has none. Proposal: the engine accepts `flash` with a `manual` way back only for steps that declare it, and only after a `confirm` prompt that names the risk and the recovery in the same run; it refuses every other `flash` step without an automatic way back. **Agreed:** 2.1 `way_back`, with the `consent` entry of 2.3 and exit code 17 for a no.
+2. **Backup before flash in the same run** (2.2 rule 1). `stock_fw_flash`, `hub_root` and `remote_unlock` run before SSH exists, and the stock backup needs SSH, so no backup can come first; on a Hub on the 6.18 system, `hub_update` writes the kernel with the partition backup taken by an earlier run (the switch backup), and `system_rollback` writes the partitions back from that same earlier backup. Proposal: a backup from an earlier run of the same unit counts when the journal names it with its SHA-256 (6.2 item 5) and the file still checks on this computer; the three steps before the first access are the declared exceptions of item 1. **Agreed:** 2.1 `backup` and 2.2 rule 1, with a backup named per `flash` step.
+3. **One device per run** (2.2 rule 4). `remote_pair` writes the Hub's RF slot (through the Hub's HTTP API) and starts pairing on the remote. Proposal: the run is bound to the remote, the Hub is a peer reached only through its API (an admin login or token), and the journal records the slot and the Hub's unit id as the step's `changed`; or bound to the Hub. We have no strong preference. **Agreed:** bound to the remote, 2.2 rule 4.
+4. **The journal keyed by unit id** (2.3). On a stock Hub or remote we do not know yet whether the unit id can be read before the first access (open question 7.7.3). Until then we ask for a provisional key (the USB location, 7.1.1), merged into the unit id's folder when the first SSH session reads it. **Agreed:** 2.3, under the device lock; a provisional journal is never resumed against another unit id.
 
 ### 6.4 From `ssh`
 
@@ -216,7 +227,7 @@ Section 1 offers exec, file transfer over `exec` channels, Ed25519 and host keys
 6. **Ed25519 user keys only**, no password authentication, no agent forwarding, no prompts: the Hub's and the remote's Dropbear take Ed25519 keys only (`docs/FIRST_INSTALL_HUB.md:119`).
 7. **A fresh connection on request**: checking that a new key logs in must not reuse an open connection (issue #267, `docs/FIRST_INSTALL_HUB.md:279`).
 8. **Several exec channels on one connection** for speed, within Dropbear's limits; the device modules never rely on a channel staying open across a restart.
-9. **Checksums on the device**: section 1 names `sha256sum`. The stock Hub's BusyBox 1.13.4 has `md5sum` and no `sha256sum` (we checked the applet list of a stock Hub's root file system), and the Python tools check transfers with `md5sum` on every system (`build/deploy_hub.py:620-645`, `remote/deploy_remote.py:468-470`, `tools/install_kernel6.py:260-268`). The device-side uses of `sha256sum` we found are the 6.18 system's reads of whole partitions (`tools/install_kernel6.py:191-198`) and `payload/scripts/hub_user.sh:27-29`, which falls back to the project BusyBox in `/cache/bin`. The device modules pick the tool per system: `md5sum` checks that a copy arrived, while integrity comes from the release signature (6.5).
+9. **Checksums on the device**: section 1 names `sha256sum`. The stock Hub's BusyBox 1.13.4 has `md5sum` and no `sha256sum` (we checked the applet list of a stock Hub's root file system), and the Python tools check transfers with `md5sum` on every system (`build/deploy_hub.py:620-645`, `remote/deploy_remote.py:468-470`, `tools/install_kernel6.py:260-268`). The device-side uses of `sha256sum` we found are the 6.18 system's reads of whole partitions (`tools/install_kernel6.py:191-198`) and `payload/scripts/hub_user.sh:27-29`, which falls back to the project BusyBox in `/cache/bin`. The device modules pick the tool per system: `md5sum` checks that a copy arrived, while integrity comes from the release signature (6.5). **Agreed:** section 1, `md5sum` by default and `sha256sum` on request.
 
 ### 6.5 From `release`
 
@@ -564,6 +575,7 @@ Steps that only read or only ask (`usb_find`, `hub_usb_status`, `stock_fw_check`
 - Preconditions: skin known.
 - Run: compare with `newest_known`; only when they differ, ask the service with a short limit.
 - Verify: an answer, or "unknown" with the reason (service unreachable is the normal case since December 2026).
+- When the Hub is not on the newest known version and no bundle can be had (the service does not answer and the user points to no `.hfw2` file), the step warns that the stock firmware could not be updated and the flow goes on; a local `.hfw2` file is never required (decided 2026-12-14, 7.7 item 5).
 
 **M2.3 `stock_fw_flash`** (only when the user chose it; **no checkpoint** once the first image write starts)
 - Preconditions: a bundle (downloaded, cached or a local file) whose intended skins list the device's skin; the device on USB power from this computer; a `confirm` that names the risk (6.3 item 1).
@@ -928,7 +940,7 @@ Each fake takes a scenario (a list of events at steps or byte counts), so that e
 2. **The network way in for a standard Hub**: the docs present `root_hub_lan.py` for the Pro 2400 (factory reset first); the report says a standard Hub was installed over Wi-Fi. Is that path supported and tested on the standard Hub, and with which conditions (Hub already on Wi-Fi from its Logitech days, factory reset or not)? The app's wording in 7.5.5 depends on it.
 3. **Unit id before SSH**: does `/sys/sysinfo` on a stock Hub or remote carry the unit id, or must the first-access step return it? Until known, the journal starts under a provisional key (6.3 item 4) and is merged when the unit id is read over SSH.
 4. **What "the screen UI answers" means for M5.6's check** (a `remote_ui` PID, a socket, a framebuffer change).
-5. **Stock firmware step**: iranl answered "always update" in #360, but Logitech's service no longer answers: is a local `.hfw2` file a required input for a Hub that is not on the newest version, or does the app go on with a warning?
+5. **Stock firmware step**: decided 2026-12-14: no local `.hfw2` file is required. When the newest firmware cannot be had (Logitech's service no longer answers), the app warns and goes on (M2.2); updating the stock firmware first stays optional.
 6. **Personal data in reports**: network names, unit ids, MAC addresses: hashed, dropped, or kept with consent? Design goal 5 names passwords, keys and tokens only (6.2 item 7).
 7. **Exit codes** (7.4): the new codes 12 to 17; the wider meanings of 6 and 8; the `kind` strings of 6 to 8, which are new too (`error.rs` names them in prose only); and whether 2.4 offers Continue and Roll back for a run that ended `cancelled` after steps that wrote. To agree before M1 lands, since 6 to 8 are used from M1.
 8. **The exceptions of 6.3**: a `flash` step with a manual way back, a backup from an earlier run, a run that touches two devices, a provisional journal key.
