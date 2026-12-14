@@ -16,21 +16,24 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
+  import { guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
   import { cleanCode } from './command-codes';
   import {
     codeProblem,
-    typedCodeProblem,
+    testProblem,
     COMMAND_PORTS,
     COMMAND_REPEATS,
     commandFields,
     commandForm,
     editsCode,
+    formChanged,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
   import {
+    commandPlugin,
     commandTransport,
     holdClassOptions,
     isLockedCommand,
@@ -80,18 +83,22 @@
   let form = $state<CommandForm>(commandForm({ name: '' }));
   // The command as it opened: what the user did not change is saved as the Hub holds it.
   let opened = $state.raw<CommandForm>(commandForm({ name: '' }));
-  // Once a save or a test was refused, what is still wrong shows, and goes as it is put right. A
-  // test sends the code as typed, so it checks it even unchanged; a save keeps a stored one.
+  // Once a save was refused, what is still wrong shows, and goes as it is put right; a test after
+  // it checks the code it sends, even unchanged, and leaves the name's problem shown.
+  let saveChecked = $state(false);
   let checking = $state<'save' | 'test' | null>(null);
   const nameProblem = $derived.by((): MessageKey | null => {
-    if (checking !== 'save' || !command) return null;
+    if (!saveChecked || !command) return null;
     if (form.name.trim() === '') return 'commands.name_required';
     return nameTaken(device, command, form.name) ? 'commands.name_taken' : null;
   });
   const codeIssue = $derived.by(() => {
-    if (checking === 'test') return typedCodeProblem(transport, form);
+    if (checking === 'test') return testProblem(transport, form, sendsByCode(device));
     return checking === 'save' ? codeProblem(transport, form, opened, sendsByCode(device)) : null;
   });
+  // Commands go to the remotes with a push: one held here would be left out of it. A save in
+  // flight still counts, until the sheet closes.
+  guardUnsavedChanges(() => command !== null && formChanged(form, opened), { holdsPush: true });
   let error = $state('');
   let tested = $state('');
   let busy = $state(false);
@@ -108,7 +115,7 @@
         opened = commandForm(next);
       }
       error = tested = '';
-      busy = confirming = false;
+      busy = confirming = saveChecked = false;
       checking = null;
     });
   });
@@ -135,9 +142,13 @@
 
   function save(saved: DeviceCommand): void {
     checking = 'save';
+    saveChecked = true;
     if (nameProblem || codeIssue) return;
+    // A plugin command known by its code alone keeps its plugin: the Hub would take the device's.
+    const plugin = transport === 'plugin' && !saved.plugin && commandPlugin(device, saved);
+    const fields = { ...commandFields(transport, form, opened), ...(plugin && { plugin }) };
     void run(async () => {
-      await saveCommand(http, device.id, commandFields(transport, form, opened), saved);
+      await saveCommand(http, device.id, fields, saved);
       onclose();
       snackbar.show(t('commands.saved'));
       void inventory.load();

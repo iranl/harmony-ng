@@ -357,6 +357,8 @@ const nl: Catalog = {
     code_not_bluetooth: 'Dit is geen Bluetooth-code: gebruik HID:, G:HID of PS3:.',
     code_not_plugin: 'Deze code hoort bij een ander transport: gebruik PLUGIN: of alleen de actie.',
     name_taken: 'Een andere opdracht van dit apparaat heeft deze naam.',
+    test_after_save:
+      'Een Bluetooth-code gaat via Bluetooth zodra hij is opgeslagen: Testen verzendt alleen infrarood.',
     delete_title: '{command} verwijderen?',
     delete_message: 'Hij wordt definitief van dit apparaat verwijderd.',
     locked_badge: 'Vergrendeld',

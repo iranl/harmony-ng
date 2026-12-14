@@ -195,6 +195,14 @@ describe('command rules', () => {
       expect(nameTaken(tv, mute, 'MUTE')).toBe(false);
     });
 
+    it('compares names as the Hub cleans them, folding A to Z only', () => {
+      const tv = { ...irTv, commands: [mute, power, { id: 'c_3', name: 'Écran' }] };
+      expect(nameTaken(tv, mute, 'Power>')).toBe(true);
+      expect(nameTaken(tv, mute, '<POWER>')).toBe(true);
+      expect(nameTaken(tv, mute, 'écran')).toBe(false);
+      expect(nameTaken(tv, mute, 'ÉCRAN')).toBe(true);
+    });
+
     it('does not check a name left as it opened, so a stored pair can be saved', () => {
       const twin = { id: 'c_9', name: 'Power' };
       expect(nameTaken({ ...irTv, commands: [power, twin] }, twin, 'Power')).toBe(false);
@@ -219,6 +227,25 @@ describe('command rules', () => {
       );
       // A command without a transport sits on the device's first.
       expect(nameTaken(receiver, { id: 'c_7', name: 'Stop' }, 'Play')).toBe(true);
+    });
+
+    it('keeps a sequence in its own slot', () => {
+      const movie = { id: 'c_1', name: 'Movie', transport: 'macro', macroSteps: [] };
+      const receiver = { ...combined, commands: [movie] };
+      expect(nameTaken(receiver, { id: 'c_2', name: 'Play', transport: 'tcp' }, 'movie')).toBe(
+        false,
+      );
+      expect(nameTaken(receiver, { id: 'c_3', name: 'Show', transport: 'macro' }, 'movie')).toBe(
+        true,
+      );
+    });
+
+    it('puts the commands of transports the device no longer lists in one slot', () => {
+      const a = { id: 'c_1', name: 'A', transport: 'tcp' };
+      const b = { id: 'c_2', name: 'B', transport: 'mqtt' };
+      const box = { ...combined, transports: ['ir', 'http'], commands: [a, b] };
+      expect(nameTaken(box, b, 'a')).toBe(true);
+      expect(nameTaken(box, { id: 'c_3', name: 'C', transport: 'http' }, 'A')).toBe(false);
     });
 
     it('takes the plugin each command resolves to', () => {
@@ -270,6 +297,7 @@ describe('command rules', () => {
       const bar = { ...combined, plugin: 'plugin:samsung-tv' };
       expect(commandPlugin(bar, { name: 'A', plugin: 'sonos' })).toBe('sonos');
       expect(commandPlugin(bar, { name: 'B', keyCode: 'PLUGIN:roku:up' })).toBe('roku');
+      expect(commandPlugin(bar, { name: 'B', raw: 'PLUGIN:beta' })).toBe('beta');
       expect(commandPlugin(bar, { name: 'C' })).toBe('samsung-tv');
       expect(commandPlugin({ ...irTv, type: 'plugin:lg' }, { name: 'D' })).toBe('lg');
       expect(commandPlugin(irTv, { name: 'E' })).toBe('');

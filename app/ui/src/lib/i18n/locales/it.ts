@@ -360,6 +360,8 @@ const it: Catalog = {
     code_not_bluetooth: 'Non è un codice Bluetooth: usa HID:, G:HID o PS3:.',
     code_not_plugin: 'Questo codice appartiene a un altro trasporto: usa PLUGIN: o solo l’azione.',
     name_taken: 'Un altro comando di questo dispositivo ha questo nome.',
+    test_after_save:
+      'Un codice Bluetooth viene inviato via Bluetooth una volta salvato: Prova invia solo infrarossi.',
     delete_title: 'Eliminare {command}?',
     delete_message: 'Viene rimosso da questo dispositivo per sempre.',
     locked_badge: 'Bloccato',

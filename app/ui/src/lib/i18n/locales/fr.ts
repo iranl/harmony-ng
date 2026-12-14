@@ -363,6 +363,8 @@ const fr: Catalog = {
     code_not_plugin:
       'Ce code appartient à un autre transport : utilisez PLUGIN: ou l’action seule.',
     name_taken: 'Une autre commande de cet appareil porte ce nom.',
+    test_after_save:
+      'Un code Bluetooth part en Bluetooth une fois enregistré : Tester n’envoie que de l’infrarouge.',
     delete_title: 'Supprimer {command} ?',
     delete_message: 'Elle est retirée de cet appareil définitivement.',
     locked_badge: 'Verrouillée',

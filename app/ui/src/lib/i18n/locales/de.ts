@@ -363,6 +363,8 @@ const de: Catalog = {
     code_not_plugin:
       'Dieser Code gehört zu einer anderen Übertragung: Verwenden Sie PLUGIN: oder nur die Aktion.',
     name_taken: 'Ein anderer Befehl dieses Geräts hat diesen Namen.',
+    test_after_save:
+      'Ein Bluetooth-Code wird nach dem Speichern per Bluetooth gesendet: Testen sendet nur Infrarot.',
     delete_title: '{command} löschen?',
     delete_message: 'Er wird endgültig von diesem Gerät entfernt.',
     locked_badge: 'Gesperrt',

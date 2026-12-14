@@ -85,7 +85,8 @@ export function isLockedCommand(device: Device, command: DeviceCommand): boolean
 /** The plugin a command goes to: its own, the one its code names, else the device's. */
 export function commandPlugin(device: Device, command: DeviceCommand): string {
   if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
-  const named = /^PLUGIN:([^:]+):/i.exec(command.keyCode || command.raw || '');
+  // `PLUGIN:<id>:<action>`, or `PLUGIN:<id>` alone (net_device.h, `net_parse_plugin_keycode`).
+  const named = /^PLUGIN:([^:]+)/i.exec(command.keyCode || command.raw || '');
   if (named) return named[1];
   // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
   if (typeof device.plugin === 'string' && device.plugin)
@@ -94,34 +95,54 @@ export function commandPlugin(device: Device, command: DeviceCommand): string {
 }
 
 /**
- * Whether two commands of a combined device sit in one slot, as the Hub tells them apart
- * (config_sanitize.c, `command_same_slot`): by the transport each names, else the device's first,
- * so http and tcp apart; for plugins, by the plugin each resolves to, when both resolve.
+ * The slot of a combined device's command, as the Hub's `device_command_transport` gives it: a
+ * sequence's own; the transport it names while the device lists it, none (one slot for all) once
+ * unlisted; else the device's first, for a command naming no transport or one the Hub does not know.
+ */
+function slotOf(device: Device, command: DeviceCommand): string {
+  if (isMacro(command)) return 'macro';
+  const listed = (device.transports ?? []).filter((name) => combinedTransport(name));
+  const own = command.transport;
+  if (typeof own === 'string' && combinedTransport(own)) return listed.includes(own) ? own : '';
+  return listed[0] ?? 'ir';
+}
+
+/**
+ * Whether two commands of a combined device sit in one slot (config_sanitize.c,
+ * `command_same_slot`): http and tcp apart; for plugins, by the plugin each resolves to, when both
+ * resolve.
  */
 function sameSlot(device: Device, a: DeviceCommand, b: DeviceCommand): boolean {
-  const known = (name: unknown): name is string =>
-    typeof name === 'string' && combinedTransport(name) !== undefined;
-  const first = (device.transports ?? []).find(known) ?? 'ir';
-  const slot = (command: DeviceCommand) =>
-    isMacro(command) ? 'macro' : known(command.transport) ? command.transport : first;
-  if (slot(a) !== slot(b)) return false;
-  if (slot(a) !== 'plugin') return true;
+  const slot = slotOf(device, a);
+  if (slot !== slotOf(device, b)) return false;
+  if (slot !== 'plugin') return true;
   const [pa, pb] = [commandPlugin(device, a), commandPlugin(device, b)];
   return !pa || !pb || pa === pb;
 }
 
 /**
+ * A name as the Hub compares names (config_sanitize.c, `command_names_same`): without `<`, `>`
+ * and control characters, which it drops when storing one, and with A to Z folded as `strcasecmp`
+ * does, accented letters kept apart.
+ */
+function nameKey(name: string): string {
+  // eslint-disable-next-line no-control-regex -- the Hub drops control characters
+  const cleaned = name.trim().replace(/[<>\u0000-\u001f\u007f]/g, '');
+  return cleaned.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/**
  * Whether a new name for a command is another command's already: the Hub finds a command by its
- * name with case ignored, so a send by name, or a step or key without an id, would reach only
- * one of them. A combined device keeps one name per slot. A name left as it opened is not
+ * name, cleaned and case ignored, so a send by name, or a step or key without an id, would reach
+ * only one of them. A combined device keeps one name per slot. A name left as it opened is not
  * checked, so a pair the Hub already holds can still be saved.
  */
 export function nameTaken(device: Device, command: DeviceCommand, name: string): boolean {
-  const wanted = name.trim().toLowerCase();
   if (name.trim() === command.name.trim()) return false;
+  const wanted = nameKey(name);
   return device.commands.map(commandOf).some(
     (other) =>
-      other.name.trim().toLowerCase() === wanted &&
+      nameKey(other.name) === wanted &&
       // Itself, by its id, else by the name it is stored under.
       (command.id === undefined ? other.name !== command.name : other.id !== command.id) &&
       (device.type !== 'Combined' || sameSlot(device, command, other)),

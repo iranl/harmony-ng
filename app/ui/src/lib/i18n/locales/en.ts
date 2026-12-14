@@ -364,6 +364,8 @@ const en = {
     code_not_bluetooth: 'This is not a Bluetooth code: use HID:, G:HID or PS3:.',
     code_not_plugin: 'This code belongs to another transport: use PLUGIN: or the action alone.',
     name_taken: 'Another command of this device has this name.',
+    test_after_save:
+      'A Bluetooth code goes out over Bluetooth once saved: Test sends infrared only.',
     delete_title: 'Delete {command}?',
     delete_message: 'It is removed from this device for good.',
     locked_badge: 'Locked',

@@ -75,6 +75,21 @@ export function typedCodeProblem(transport: DeviceTransport, form: CommandForm):
 }
 
 /**
+ * Why Test cannot send the code typed, which goes out as infrared: where the Hub sends a command
+ * by its code, a Bluetooth one is taken on save and goes out over Bluetooth only once saved.
+ */
+export function testProblem(
+  transport: DeviceTransport,
+  form: CommandForm,
+  sendsByCode = false,
+): MessageKey | null {
+  if (sendsByCode && transport === 'ir' && bluetoothCode(cleanCode(form.code))) {
+    return 'commands.test_after_save';
+  }
+  return typedCodeProblem(transport, form);
+}
+
+/**
  * Why the code cannot be saved; null when it can. A stored code is kept as it is, whatever it
  * holds: only a new one is checked. Where the Hub sends a command by its code (`sendsByCode`), a
  * new code of the other kind, infrared or Bluetooth, is taken: the command changes kind with it.
@@ -89,6 +104,20 @@ export function codeProblem(
   if (code === cleanCode(opened.code)) return null;
   if (sendsByCode && (transport === 'ir' ? bluetoothCode(code) : irProtocol(code))) return null;
   return typedCodeProblem(transport, form);
+}
+
+/**
+ * Whether the form holds a change to the command as it opened. The protocol alone is how the code
+ * is read, not a change to it.
+ */
+export function formChanged(form: CommandForm, opened: CommandForm): boolean {
+  return (
+    form.name.trim() !== opened.name.trim() ||
+    cleanCode(form.code) !== cleanCode(opened.code) ||
+    form.repeats !== opened.repeats ||
+    form.port !== opened.port ||
+    form.commandClass !== opened.commandClass
+  );
 }
 
 /** What a save sends: the fields of the command's transport only, the code when it changed. */

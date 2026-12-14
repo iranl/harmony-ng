@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { routerContext } from '../../lib/router/context';
+import { createRouter } from '../../lib/router/router.svelte';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import CommandEditor from './CommandEditor.svelte';
@@ -42,8 +44,9 @@ function renderEditor(command: DeviceCommand | null = powerOn, device = livingTv
     inventory: { load: vi.fn(async () => {}) },
     snackbar: { show: vi.fn(() => 1) },
   };
-  const view = render(CommandEditor, props);
-  return { post, view, ...props };
+  const router = createRouter();
+  const view = render(CommandEditor, { context: routerContext(router), props });
+  return { post, view, router, ...props };
 }
 
 const dialog = (command: string) => screen.getByRole('dialog', { name: `Edit ${command}` });
@@ -199,6 +202,62 @@ describe('CommandEditor', () => {
     );
   });
 
+  it('keeps the plugin of a plugin command known by its code alone', async () => {
+    const select: DeviceCommand = {
+      id: 'p7',
+      name: 'Ok',
+      transport: 'plugin',
+      raw: 'PLUGIN:beta:ok',
+    };
+    const hub: Device = {
+      id: '12',
+      name: 'Soundbar',
+      type: 'Combined',
+      transports: ['plugin'],
+      plugin: 'alpha',
+      commands: [select],
+    };
+    const { post } = renderEditor(select, hub);
+    const sheet = within(dialog('Ok'));
+
+    await userEvent.type(sheet.getByLabelText('Command name'), ' now');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ name: 'Ok now', transport: 'plugin', plugin: 'beta' }),
+    );
+  });
+
+  it('says a Bluetooth code typed in an infrared command goes out once saved', async () => {
+    const { post } = renderEditor(mute, bedroomTv);
+    const sheet = within(dialog('Mute'));
+    const code = sheet.getByLabelText('Infrared code');
+
+    await userEvent.clear(code);
+    await userEvent.type(code, 'HID:07:0052');
+    await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
+
+    expect(code).toHaveAccessibleDescription(
+      'A Bluetooth code goes out over Bluetooth once saved: Test sends infrared only.',
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('keeps showing a name problem from a refused save after a test', async () => {
+    const { post } = renderEditor(mute, bedroomTv);
+    const sheet = within(dialog('Mute'));
+    const name = sheet.getByLabelText('Command name');
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'OK');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Test' }));
+
+    expect(name).toHaveAccessibleDescription('Another command of this device has this name.');
+    expect(post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+  });
+
   it('refuses the name of another command of the device', async () => {
     const { post } = renderEditor(mute, bedroomTv);
     const sheet = within(dialog('Mute'));
@@ -296,6 +355,26 @@ describe('CommandEditor', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(within(dialog('Home')).queryByRole('status')).toBeNull();
+  });
+
+  it('holds Push while it has changes, until the save closes it', async () => {
+    const { post, router, view, onclose } = renderEditor();
+    let answer: (reply: unknown) => void = () => {};
+    post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const sheet = within(dialog('PowerOn'));
+    expect(router.pushHeld).toBe(false);
+
+    await userEvent.click(sheet.getByRole('radio', { name: 'Keycode' }));
+    expect(router.pushHeld).toBe(false);
+    await userEvent.click(sheet.getByRole('radio', { name: /Fire once/ }));
+    expect(router.pushHeld).toBe(true);
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(router.pushHeld).toBe(true);
+    answer({ ok: true, commandId: 'c_1' });
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+    await view.rerender({ command: null });
+    expect(router.pushHeld).toBe(false);
   });
 
   it('is closed without a command', () => {
