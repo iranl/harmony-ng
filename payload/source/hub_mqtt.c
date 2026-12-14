@@ -55,7 +55,12 @@ static void publish_ha_bridge_state(void);
 
 #define MQTT_V2_MARKER "/data/harmony/mqtt_v2_migrated"
 #define MAX_INVENTORY_DEVICES 64
-#define CHUNK_MAX_BYTES 3800   /* under the 4 KB packet buffer with the topic and headers */
+/* A device's topic without its "inputs" is kept under this (split by command names), so it fits
+ * the client's 4 KB packet buffer with the topic and headers. "inputs" goes on top, whole, in the
+ * device's topic or its part 1: at most 32 entries of a 63-byte name and a 127-byte command name,
+ * about 6.9 KB (twice that if every character were a quote or a backslash). Such a topic is over
+ * 4 KB: mqtt_client.c then builds the packet in a malloc'd buffer, up to MQTT_MAX_PACKET (64 KB). */
+#define CHUNK_MAX_BYTES 3800
 
 /* MQTT configuration */
 static char g_mqtt_host[128] = "";
