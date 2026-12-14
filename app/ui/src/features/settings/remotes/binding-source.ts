@@ -172,13 +172,49 @@ function numpadDeviceOf(activities: Activities, activityId: string): string | nu
   return typeof device === 'string' && device ? device : null;
 }
 
-const OFF_KEY = 'PowerOffActivity';
+export const OFF_KEY = 'PowerOffActivity';
+
+/** Whether a binding has a press of its own (binding_has_explicit_short in rf_keymap.c). */
+export function hasOwnPress(binding: RemoteKeyBinding | null | undefined): boolean {
+  if (!binding) return false;
+  const action = binding.action ?? binding.type;
+  return (
+    (typeof action === 'string' && action !== '') ||
+    typeof binding.command === 'string' ||
+    typeof binding.commandId === 'string'
+  );
+}
 
 /**
- * What a key does in the page's context, and where that comes from. Off ends the activity: a
- * touch remote does it itself and never sends the key, so its source is fixed with no binding.
- * A remote that sends Off as a key (`offIsKey`: Companion, Smart Control, Smart Keyboard) also
- * runs the long and double press its map gives Off (rf_keymap.c): fixed, with that binding.
+ * Off on a remote that sends it (rf_keymap.c): found as any key, in the activity's entry then
+ * the fallback entry. Nothing found, or only a long or double press, and its press ends the
+ * activity (fixed); a binding with a press of its own runs that press, and one with no press at
+ * all (`{}`, `null`) makes Off do nothing.
+ */
+function resolveOff(map: RemoteSlotMap, at: MapContext): ResolvedBinding {
+  const activities = map.activities;
+  const own = at.activityId === OFF_ID ? undefined : activities[at.activityId];
+  const fallback = fallbackEntry(activities);
+  let found: [BindingSource, unknown] | null = null;
+  if (isEntry(own) && Object.hasOwn(own, OFF_KEY)) found = ['here', own[OFF_KEY]];
+  else if (fallback && Object.hasOwn(fallback, OFF_KEY)) {
+    const ownFallback = at.activityId === OFF_ID && explicitFallback(fallbackId(activities));
+    found = [ownFallback ? 'here' : 'default', fallback[OFF_KEY]];
+  }
+  if (!found) return { source: 'fixed', binding: null };
+  const [source, value] = found;
+  const binding = isEntry(value) ? value : null;
+  const multiOnly =
+    binding !== null && (isEntry(binding.longPress) || isEntry(binding.doublePress));
+  if (multiOnly && !hasOwnPress(binding)) return { source: 'fixed', binding };
+  return { source, binding };
+}
+
+/**
+ * What a key does in the page's context, and where that comes from. A touch remote ends the
+ * activity on Off itself and never sends the key: fixed, with no binding. A remote that sends
+ * Off as a key (`offIsKey`: Companion, Smart Control, Smart Keyboard) looks it up in the map
+ * ({@link resolveOff}).
  */
 export function resolveBinding(
   map: RemoteSlotMap,
@@ -192,9 +228,9 @@ export function resolveBinding(
     return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
   }
   if (key === OFF_KEY) {
-    const inActivity = offIsKey && at.scope === 'activity';
-    const found = inActivity ? (ownBinding(map, at, key) ?? fallbackBinding(map, at, key)) : null;
-    return { source: 'fixed', binding: found?.binding ?? null };
+    return offIsKey && at.scope === 'activity'
+      ? resolveOff(map, at)
+      : { source: 'fixed', binding: null };
   }
   if (at.scope === 'device') return fromDevice(map, devices, at.deviceId, key);
   const own = ownBinding(map, at, key);
@@ -232,10 +268,11 @@ export function inheritedBinding(
   at: MapContext,
   key: string,
   devices: readonly Device[],
+  options: { offIsKey?: boolean } = {},
 ): RemoteKeyBinding | null {
   if (at.scope !== 'activity' || at.activityId === OFF_ID) return null;
   const entry = { ...map.activities[at.activityId] };
   delete entry[key];
   const without = { ...map, activities: { ...map.activities, [at.activityId]: entry } };
-  return resolveBinding(without, at, key, devices).binding;
+  return resolveBinding(without, at, key, devices, options).binding;
 }

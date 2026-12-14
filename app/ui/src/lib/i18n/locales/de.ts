@@ -455,8 +455,6 @@ const de: Catalog = {
     hint_reserved:
       'Die physische Navigation der Fernbedienung nutzt diese Taste (in ihren Einstellungen aktiviert): Sie kann nicht belegt werden.',
     turns_off: 'Beendet die Aktivität',
-    fixed_tap:
-      'Ein Drücken macht immer dies: {action}. Langes und doppeltes Drücken werden hier eingestellt.',
     hint_fixed_presses:
       'Ein Drücken beendet immer die Aktivität; langes oder doppeltes Drücken tut, was diese Belegung vorgibt.',
     nothing_here: 'Nichts: Die geerbte Belegung wird nicht verwendet.',

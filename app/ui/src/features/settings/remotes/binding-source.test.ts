@@ -3,6 +3,7 @@ import type { Device, RemoteSlotMap } from '../../../lib/services/types';
 import {
   fallbackId,
   inheritedBinding,
+  isBound,
   resolveBinding,
   sameNameCommand,
   withActivityKey,
@@ -64,10 +65,19 @@ describe('binding-source', () => {
       source: 'fixed',
       binding: long,
     });
-    const own = map({ '-1': { PowerOffActivity: long }, '10': { PowerOffActivity: null } });
-    expect(
-      resolveBinding(own, inActivity('10'), 'PowerOffActivity', devices, offIsKey).binding,
-    ).toBeNull();
+    // A press of its own runs instead; a binding with no press at all makes Off do nothing.
+    const pressed = { ...amp, longPress: tv };
+    const own = map({ '-1': { PowerOffActivity: long }, '10': { PowerOffActivity: pressed } });
+    expect(resolveBinding(own, inActivity('10'), 'PowerOffActivity', devices, offIsKey)).toEqual({
+      source: 'here',
+      binding: pressed,
+    });
+    for (const nothing of [{}, null, { action: 'none' }]) {
+      const keys = map({ '-1': { PowerOffActivity: nothing } });
+      const found = resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices, offIsKey);
+      expect(found.source).toBe('default');
+      expect(isBound(found.binding)).toBe(false);
+    }
   });
 
   it("shows the only activity's keys in Off as inherited", () => {

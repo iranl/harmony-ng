@@ -456,8 +456,6 @@ const fr: Catalog = {
     hint_reserved:
       'La navigation physique de la télécommande utilise cette touche (activée dans ses réglages) : elle ne peut pas être affectée.',
     turns_off: "Arrête l'activité",
-    fixed_tap:
-      'Un appui fait toujours ceci : {action}. Son appui long et son double appui se règlent ici.',
     hint_fixed_presses:
       "Un appui arrête toujours l'activité ; un appui long ou double fait ce que lui donne cette carte.",
     nothing_here: "Rien : l'affectation héritée n'est pas utilisée.",

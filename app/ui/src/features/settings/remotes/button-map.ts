@@ -86,6 +86,20 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
 /** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
 export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
 
+/** Ends the activity: what Off's press does with none of its own. */
+export const STOP_ACTIVITY: RemoteKeyBinding = { type: 'activity_stop', action: 'activity_stop' };
+
+/** A value with its object keys sorted, so that two bindings compare whatever their key order. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value === null || typeof value !== 'object') return value;
+  const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+  return Object.fromEntries(entries.map(([key, item]) => [key, canonical(item)]));
+}
+
+export const sameBinding = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
 const is = (a: RemoteBindingAction, kind: string) => a.action === kind || a.type === kind;
 
 /** The names the page shows activities and devices by. */
@@ -227,17 +241,20 @@ export function buildAction(
     devices,
     existing,
     ignoreDefault = false,
+    nothing = NOTHING,
   }: {
     devices: readonly Device[];
     /** The stage's action before the edit: a script binding is kept as it is. */
     existing: RemoteBindingAction | null;
-    /** None stores {@link NOTHING}, so the key does not take the fallback entry's binding. */
+    /** None stores `nothing`, so the key does not take the fallback entry's press. */
     ignoreDefault?: boolean;
+    /** What None means when it overrides that press: {@link NOTHING}, or Off's end of the activity. */
+    nothing?: RemoteBindingAction;
   },
 ): RemoteBindingAction | null {
   switch (form.action) {
     case 'none':
-      return ignoreDefault ? { ...NOTHING } : null;
+      return ignoreDefault ? { ...nothing } : null;
     case 'command': {
       const device = deviceById(devices, form.deviceId) ?? devices[0];
       const command = form.commandIndex ? commandsOf(device)[Number(form.commandIndex)] : null;

@@ -17,6 +17,7 @@
     inheritedBinding,
     isBound,
     OFF_ID,
+    OFF_KEY,
     resolveBinding,
     withActivityKey,
     withBinding,
@@ -26,6 +27,7 @@
     copyOf,
     isValidLayerName,
     keyMapOf,
+    sameBinding,
     screenItemDraft,
     screenListOf,
     startableActivities,
@@ -117,7 +119,7 @@
 
   const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
   const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
-  /** What a press of the key does whatever the map says: Off ends the activity. */
+  /** What Off's press does with none bound: it ends the activity. */
   const fixedTap = (id: string) =>
     resolve(id).source === 'fixed' ? t('remote_map.turns_off') : null;
 
@@ -152,12 +154,20 @@
         screenListOf(map, at, editing.item.kind, screenless)[editing.item.index]!,
       );
     }
+    // Without a binding of its own, the key starts from the one it inherits: an edit of one press
+    // keeps the others, as hub_rf then reads the context's binding whole.
     const own = keyMapOf(map, at)[editing.key];
-    return own && typeof own === 'object' ? copyOf(own) : {};
+    const start = own && typeof own === 'object' ? own : resolve(editing.key).binding;
+    return start ? copyOf(start) : {};
   });
 
   function apply(binding: RemoteKeyBinding): void {
     const { key, item } = editing!;
+    // An inherited binding saved as it opened stays inherited.
+    if (!item && !(key in keyMapOf(map, at)) && sameBinding(binding, editedBinding)) {
+      editing = null;
+      return;
+    }
     map = item
       ? withScreenItem(map, activityId, item.kind, item.index, binding)
       : withBinding(map, at, key, binding);
@@ -292,14 +302,16 @@
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
-    fixedTap={editing.item ? null : fixedTap(editing.key)}
+    pressDefault={!editing.item && editing.key === OFF_KEY && offIsKey
+      ? t('remote_map.turns_off')
+      : null}
     {scope}
     {screenless}
     devices={[...devices]}
     {activities}
     {layerNames}
     fixedDevice={scope === 'device' ? deviceId : null}
-    inherited={editing.item ? null : inheritedBinding(map, at, editing.key, devices)}
+    inherited={editing.item ? null : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
     clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
     onapply={apply}
     onclose={() => (editing = null)}

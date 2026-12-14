@@ -453,7 +453,6 @@ const en = {
     hint_reserved:
       "The remote's physical navigation uses this key (its settings turn it on): it cannot be bound.",
     turns_off: 'Ends the activity',
-    fixed_tap: 'A press always does this: {action}. Its long and double press are set here.',
     hint_fixed_presses:
       'A press always ends the activity; a long or double press does what this map gives it.',
     nothing_here: 'Nothing: the inherited binding is not used.',

@@ -123,7 +123,7 @@ describe('RemoteButtonsScreen', () => {
 
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
-    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
     await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
@@ -361,9 +361,13 @@ describe('RemoteButtonsScreen', () => {
     await ready();
 
     await userEvent.click(key('Off'));
+    expect(screen.getByText(/A press always ends the activity/)).toBeTruthy();
     const editor = await screen.findByRole('dialog', { name: /Off/ });
-    expect(within(editor).getByText(/A press always does this: Ends the activity/)).toBeTruthy();
-    expect(within(editor).queryByRole('tab', { name: 'Short press' })).toBeNull();
+    const action = within(editor).getByLabelText('Action type');
+    expect(within(action).getByRole('option', { selected: true })).toHaveTextContent(
+      'Ends the activity',
+    );
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
     await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(key('Off')).toHaveAccessibleName(
@@ -373,6 +377,75 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({
       activities: { '-1': { PowerOffActivity: { longPress: { type: 'help', action: 'help' } } } },
+    });
+  });
+
+  it('shows a press stored on Off, and ends the activity again without losing what Off inherits', async () => {
+    const help = { type: 'help', action: 'help' };
+    const stop = { type: 'activity_stop', action: 'activity_stop' };
+    const volumeUp = { action: 'device_cmd', deviceId: '2', command: 'VolumeUp' };
+    const { posts } = setup({
+      slot: '2',
+      map: { activities: { '-1': { PowerOffActivity: { ...volumeUp, longPress: help } } } },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+
+    // The Hub runs the stored press instead of ending the activity.
+    expect(key('Off')).toHaveAccessibleName(
+      'Off: Amp › VolumeUp · Long press: Activity help (Inherited)',
+    );
+    await userEvent.click(key('Off'));
+    expect(screen.queryByText(/A press always ends the activity/)).toBeNull();
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Double press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: { '100': { PowerOffActivity: { ...stop, longPress: help, doublePress: stop } } },
+    });
+  });
+
+  it('keeps what a key inherits through an edit of one of its presses', async () => {
+    const help = { type: 'help', action: 'help' };
+    const { posts } = setup({
+      map: {
+        activities: {
+          '-1': { VolumeMute: { ...ampMute, longPress: help }, Guide: { longPress: help } },
+        },
+      },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+
+    // Opened and saved as it is, a key stays inherited, a press or not.
+    for (const name of ['Mute', 'Guide']) {
+      await userEvent.click(key(name));
+      const opened = await screen.findByRole('dialog', { name: new RegExp(name) });
+      await userEvent.click(within(opened).getByRole('button', { name: 'Save' }));
+      expect(save()).toBeDisabled();
+    }
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Double press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: {
+        '100': {
+          VolumeMute: {
+            ...ampMute,
+            longPress: help,
+            doublePress: { type: 'activity_stop', action: 'activity_stop' },
+          },
+        },
+      },
     });
   });
 

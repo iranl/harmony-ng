@@ -14,7 +14,9 @@
     copyOf,
     deviceById,
     formFor,
+    NOTHING,
     sameAction,
+    STOP_ACTIVITY,
     stageTarget,
     storedAction,
     startableActivities,
@@ -23,20 +25,23 @@
     type MappingScope,
     type StageKey,
   } from './button-map';
+  import { hasOwnPress } from './binding-source';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
    * The binding of one key, stage by stage: the press, the long press and the double press, each
    * a command, an activity, a layer toggle... A screen button or favourite keeps its tap and gets
-   * its long and double press only, as Off does on a remote that sends it. Shown while the page
-   * edits a key.
+   * its long and double press only. Shown while the page edits a key.
    */
   interface Props {
     title: string;
     binding: RemoteKeyBinding;
     screenItem: boolean;
-    /** What a press of the key does whatever the map says (Off ends the activity); null for none. */
-    fixedTap?: string | null;
+    /**
+     * What the key's press does with none bound (Off ends the activity): the press's None says
+     * so, and stores no press (or, over an inherited one, that action).
+     */
+    pressDefault?: string | null;
     scope: MappingScope;
     screenless: boolean;
     devices: Device[];
@@ -59,7 +64,7 @@
     title,
     binding,
     screenItem,
-    fixedTap = null,
+    pressDefault = null,
     scope,
     screenless,
     devices,
@@ -73,9 +78,8 @@
   }: Props = $props();
 
   // The page mounts the editor for one key: it starts from that key's binding.
-  const tapKept = untrack(() => screenItem || fixedTap !== null);
   const start = untrack(() => ({
-    stage: tapKept ? 'longPress' : 'short',
+    stage: screenItem ? 'longPress' : 'short',
     draft: copyOf(binding),
   }));
   let stage = $state<StageKey>(start.stage as StageKey);
@@ -84,7 +88,7 @@
 
   const startable = $derived(startableActivities(activities));
   const stages = $derived<SegmentItem[]>([
-    ...(tapKept ? [] : [{ id: 'short', label: t('remotes.stage_short') }]),
+    ...(screenItem ? [] : [{ id: 'short', label: t('remotes.stage_short') }]),
     { id: 'longPress', label: t('remotes.stage_long') },
     { id: 'doublePress', label: t('remotes.stage_double') },
   ]);
@@ -92,16 +96,16 @@
   const deviceOptions = $derived<SelectOption[]>(
     devices.map((device) => ({ value: String(device.id), label: device.name })),
   );
+  /** The press the key inherits: None then stores an override of it. */
+  const overrides = $derived(stage === 'short' && hasOwnPress(inherited));
+  const noneLabel = $derived.by(() => {
+    if (stage === 'short' && pressDefault) return pressDefault;
+    if (!overrides) return t('remotes.action_none');
+    const binding = summarizeBinding(inherited, { activities, devices });
+    return t('remote_map.action_nothing_override', { binding });
+  });
   const actionOptions = $derived<SelectOption[]>([
-    {
-      value: 'none',
-      label:
-        stage === 'short' && inherited
-          ? t('remote_map.action_nothing_override', {
-              binding: summarizeBinding(inherited, { activities, devices }),
-            })
-          : t('remotes.action_none'),
-    },
+    { value: 'none', label: noneLabel },
     { value: 'command', label: t('remotes.action_command') },
     ...(scope === 'device'
       ? []
@@ -135,7 +139,8 @@
         : buildAction(form, {
             devices,
             existing,
-            ignoreDefault: stage === 'short' && inherited !== null,
+            ignoreDefault: overrides,
+            nothing: pressDefault ? STOP_ACTIVITY : NOTHING,
           });
     return withStage(draft, stage, built, form, screenless);
   }
@@ -177,9 +182,6 @@
 
 <Sheet open title={`${t('remotes.edit_key')}: ${title}`} closeLabel={t('actions.close')} {onclose}>
   <div class="stack">
-    {#if fixedTap}
-      <p class="note">{t('remote_map.fixed_tap', { action: fixedTap })}</p>
-    {/if}
     <SegmentedTabs
       label={t('remotes.edit_key')}
       segments={stages}

@@ -57,7 +57,7 @@ test('binds a key, keeps it through a live event, saves it and reverts the next 
 
   // The next change goes back exactly to what the Hub stored.
   await key(page, 'Mute').click();
-  await page.getByRole('dialog').getByLabel('Action type').selectOption('command');
+  await page.getByRole('dialog').getByLabel('Action type').selectOption('activity_stop');
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect(key(page, 'Mute')).toHaveAccessibleName(/\(Set here\)$/);
   await page.getByRole('button', { name: 'Revert' }).click();
