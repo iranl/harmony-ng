@@ -88,6 +88,7 @@ describe('remote-drawings', () => {
     expect(new Set(drawn).size).toBe(drawn.length);
     const named = new Set([...SMART_KEYBOARD_NAMES, ...BUTTON_CODE_NAMES]);
     expect(drawn.filter((id) => !named.has(id))).toEqual([]);
+    expect(drawn).toEqual(expect.arrayContaining(['Escape', 'UpArrow', 'DownArrow', 'Space']));
     // Every key map_smart_keyboard_code() names itself is on one of the two pictures.
     expect(SMART_KEYBOARD_NAMES.filter((id) => !drawn.includes(id))).toEqual([]);
   });

@@ -6,6 +6,8 @@ import {
   formFor,
   isValidLayerName,
   NOTHING,
+  sameAction,
+  storedAction,
   summarizeBinding,
   withLayer,
   withoutLayer,
@@ -52,7 +54,7 @@ describe('button-map', () => {
     expect(formFor({}, 'short', devices, activities)).toMatchObject({
       action: 'none',
       deviceId: '1',
-      command: 'Mute',
+      commandIndex: '0',
       activityId: '100',
     });
     const draft = { longPress: { type: 'layer_toggle', layer: 'kodi' }, longPressMs: 700 };
@@ -61,6 +63,54 @@ describe('button-map', () => {
       layer: 'kodi',
       longMs: '700',
     });
+  });
+
+  it('picks one of two same-named commands by its id, and builds the one picked', () => {
+    const combined = [
+      {
+        id: '3',
+        name: 'Projector',
+        commands: [
+          { id: 'c1', name: 'PowerOn', transport: 'plugin', plugin: 'epson' },
+          { id: 'c2', name: 'PowerOn', transport: 'ir' },
+        ],
+      } as Device,
+    ];
+    const ir = { action: 'device_cmd', deviceId: '3', command: 'PowerOn', commandId: 'c2' };
+    const picked = formFor(ir, 'short', combined, activities);
+    expect(picked.commandIndex).toBe('1');
+    expect(buildAction(picked, { devices: combined, existing: ir })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '3',
+      command: 'PowerOn',
+      commandId: 'c2',
+      transport: 'ir',
+    });
+    // Without an id, the transport picks it.
+    expect(
+      formFor({ ...ir, commandId: undefined, transport: 'ir' }, 'short', combined, activities),
+    ).toMatchObject({ commandIndex: '1' });
+  });
+
+  it('reads the older action names hub_rf still runs as the kinds they are', () => {
+    const start = { type: 'change_activity', targetActivity: '100' };
+    expect(formFor(start, 'short', devices, activities)).toMatchObject({
+      action: 'activity_start',
+      activityId: '100',
+    });
+    expect(
+      formFor({ type: 'command', action: 'poweroff' }, 'short', devices, activities).action,
+    ).toBe('activity_stop');
+  });
+
+  it('keeps a stage as stored while its action is untouched', () => {
+    const stored = { action: 'device_cmd', deviceId: '1', command: 'Mute', confirm: true };
+    const draft = { ...stored, longPress: { action: 'help' }, longPressMs: 700 };
+    const untouched = formFor(draft, 'short', devices, activities);
+    expect(sameAction(untouched, { ...untouched, confirm: false, longMs: '800' })).toBe(true);
+    expect(sameAction(untouched, { ...untouched, commandIndex: '1' })).toBe(false);
+    expect(storedAction(draft)).toEqual({ action: 'device_cmd', deviceId: '1', command: 'Mute' });
   });
 
   it('builds the action of a stage', () => {

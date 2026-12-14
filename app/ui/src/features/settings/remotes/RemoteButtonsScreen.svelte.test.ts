@@ -19,6 +19,14 @@ import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
 const devices = [
   { id: '1', name: 'TV', commands: ['Mute', 'PowerOff', 'Up', 'Down', 'OK', 'VolumeUp'] },
   { id: '2', name: 'Amp', commands: ['VolumeUp', 'VolumeDown', 'Mute'] },
+  {
+    id: '3',
+    name: 'Projector',
+    commands: [
+      { id: 'c1', name: 'PowerOn', transport: 'plugin', plugin: 'epson' },
+      { id: 'c2', name: 'PowerOn', transport: 'ir' },
+    ],
+  },
 ] as unknown as Device[];
 const activities = [
   { id: '100', name: 'Watch TV', deviceIds: ['1'], startSequence: [], stopSequence: [] },
@@ -95,7 +103,10 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Set here)');
     await pickActivity('Watch TV');
     expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
-    expect(key('Off')).toHaveAccessibleName('Off: Unmapped (Fixed)');
+    expect(key('Off')).toHaveAccessibleName('Off: Ends the activity (Fixed)');
+    // A touch remote ends the activity itself: Off opens no editor.
+    await userEvent.click(key('Off'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(save()).toBeDisabled();
   });
 
@@ -143,6 +154,60 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
     // Back to what the Hub stores: nothing to save.
     expect(save()).toBeDisabled();
+  });
+
+  it('saves a key opened and left as it was, as it was stored', async () => {
+    const older = { action: 'device_cmd', deviceId: '2', command: 'Mute' };
+    const start = { type: 'change_activity', targetActivity: '100' };
+    const { posts } = setup({ map: { activities: { '-1': { VolumeMute: older, Guide: start } } } });
+    await ready();
+
+    await userEvent.click(key('Mute'));
+    let editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(save()).toBeDisabled();
+
+    // An older action name is read as the kind it is, and kept through a long press set.
+    await userEvent.click(key('Guide'));
+    editor = await screen.findByRole('dialog', { name: /Guide/ });
+    expect(within(editor).getByLabelText('Action type')).toHaveValue('activity_start');
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: { '-1': { Guide: { ...start, longPress: { type: 'help', action: 'help' } } } },
+    });
+  });
+
+  it('binds the command of the transport picked among same-named ones', async () => {
+    const onIr = { action: 'device_cmd', deviceId: '3', command: 'PowerOn', commandId: 'c2' };
+    const { posts } = setup({
+      map: { activities: { '-1': { VolumeMute: ampMute, Guide: onIr } } },
+    });
+    await ready();
+
+    await userEvent.click(key('Guide'));
+    let editor = await screen.findByRole('dialog', { name: /Guide/ });
+    const command = within(editor).getByLabelText('Command');
+    expect(within(command).getByRole('option', { selected: true })).toHaveTextContent(
+      'PowerOn [IR]',
+    );
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(key('Mute'));
+    editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'Projector');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'PowerOn [IR]');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: {
+        '-1': { VolumeMute: { command: 'PowerOn', commandId: 'c2', transport: 'ir' } },
+      },
+    });
   });
 
   it('keeps a stored script the Hub does not run, until the key is changed', async () => {
@@ -289,6 +354,56 @@ describe('RemoteButtonsScreen', () => {
 
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({ activities: { '-1': { KeyQ: tvMute } } });
+  });
+
+  it("sets the long press of a Companion's Off, whose press ends the activity", async () => {
+    const { posts } = setup({ slot: '2' });
+    await ready();
+
+    await userEvent.click(key('Off'));
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    expect(within(editor).getByText(/A press always does this: Ends the activity/)).toBeTruthy();
+    expect(within(editor).queryByRole('tab', { name: 'Short press' })).toBeNull();
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Off')).toHaveAccessibleName(
+      'Off: Ends the activity · Long press: Activity help (Fixed)',
+    );
+
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      activities: { '-1': { PowerOffActivity: { longPress: { type: 'help', action: 'help' } } } },
+    });
+  });
+
+  it('offers no copy while a save runs, which the copy would race', async () => {
+    const { http } = setup();
+    await ready();
+    let done = () => {};
+    http.post.mockImplementationOnce(
+      () => new Promise((resolve) => (done = () => resolve({ ok: true }))),
+    );
+    await pickActivity('Watch TV');
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+
+    await userEvent.click(save());
+    expect(screen.getByRole('button', { name: 'Copy from a slot' })).toBeDisabled();
+    done();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Copy from a slot' })).toBeEnabled(),
+    );
+  });
+
+  it('copies to a remote without a screen as one', async () => {
+    const { posts } = setup({ slot: '2' });
+    await ready();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Copy to slot 2' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+    expect(posts[0]).toMatchObject({ body: { targetHasScreen: false } });
   });
 
   it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {

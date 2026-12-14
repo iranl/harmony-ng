@@ -226,10 +226,15 @@
     opacity: 0.45;
   }
 
-  .key.selected > :first-child,
-  .key:focus-visible > :first-child {
+  .key.selected > :first-child {
     stroke: var(--primary);
     stroke-width: 7;
+  }
+
+  /* The focus ring is drawn apart from the selection: focus can be on another key. */
+  .key:focus-visible {
+    outline: 3px solid var(--text);
+    outline-offset: 3px;
   }
 
   text,
@@ -278,6 +283,17 @@
   .multi {
     fill: var(--primary);
     pointer-events: none;
+  }
+
+  @media (forced-colors: active) {
+    /* Forced colours drop the fill that marks a key bound here: a thicker outline marks it. */
+    .key.bound.here > :first-child {
+      stroke-width: 7;
+    }
+
+    .key.selected > :first-child {
+      stroke-width: 11;
+    }
   }
 
   .screen-content {

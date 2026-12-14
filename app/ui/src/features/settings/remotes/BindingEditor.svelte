@@ -14,7 +14,9 @@
     copyOf,
     deviceById,
     formFor,
+    sameAction,
     stageTarget,
+    storedAction,
     startableActivities,
     summarizeBinding,
     withStage,
@@ -26,12 +28,15 @@
   /**
    * The binding of one key, stage by stage: the press, the long press and the double press, each
    * a command, an activity, a layer toggle... A screen button or favourite keeps its tap and gets
-   * its long and double press only. Shown while the page edits a key.
+   * its long and double press only, as Off does on a remote that sends it. Shown while the page
+   * edits a key.
    */
   interface Props {
     title: string;
     binding: RemoteKeyBinding;
     screenItem: boolean;
+    /** What a press of the key does whatever the map says (Off ends the activity); null for none. */
+    fixedTap?: string | null;
     scope: MappingScope;
     screenless: boolean;
     devices: Device[];
@@ -54,6 +59,7 @@
     title,
     binding,
     screenItem,
+    fixedTap = null,
     scope,
     screenless,
     devices,
@@ -67,8 +73,9 @@
   }: Props = $props();
 
   // The page mounts the editor for one key: it starts from that key's binding.
+  const tapKept = untrack(() => screenItem || fixedTap !== null);
   const start = untrack(() => ({
-    stage: screenItem ? 'longPress' : 'short',
+    stage: tapKept ? 'longPress' : 'short',
     draft: copyOf(binding),
   }));
   let stage = $state<StageKey>(start.stage as StageKey);
@@ -77,7 +84,7 @@
 
   const startable = $derived(startableActivities(activities));
   const stages = $derived<SegmentItem[]>([
-    ...(screenItem ? [] : [{ id: 'short', label: t('remotes.stage_short') }]),
+    ...(tapKept ? [] : [{ id: 'short', label: t('remotes.stage_short') }]),
     { id: 'longPress', label: t('remotes.stage_long') },
     { id: 'doublePress', label: t('remotes.stage_double') },
   ]);
@@ -119,13 +126,17 @@
     return fixedDevice === null ? fields : { ...fields, deviceId: fixedDevice };
   }
 
-  /** The draft with the stage on screen as the form says. */
+  /** The draft with the stage on screen as the form says; an untouched stage stays as stored. */
   function stashed(): RemoteKeyBinding {
-    const built = buildAction(form, {
-      devices,
-      existing: stageTarget(draft, stage),
-      ignoreDefault: stage === 'short' && inherited !== null,
-    });
+    const existing = stageTarget(draft, stage);
+    const built =
+      existing && sameAction(form, formAt(draft, stage))
+        ? storedAction(existing)
+        : buildAction(form, {
+            devices,
+            existing,
+            ignoreDefault: stage === 'short' && inherited !== null,
+          });
     return withStage(draft, stage, built, form, screenless);
   }
 
@@ -139,6 +150,13 @@
     commandsOf(deviceById(devices, deviceId))[0]?.name ?? '';
   const commandOptions = (deviceId: string): SelectOption[] =>
     commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
+  /** A device's commands, each picked by its place: one name can be on two transports. */
+  const commandChoices = $derived<SelectOption[]>(
+    commands.map((c, index) => ({
+      value: String(index),
+      label: c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name,
+    })),
+  );
 </script>
 
 {#snippet commandOf(label: string, which: 'On' | 'Off')}
@@ -159,6 +177,9 @@
 
 <Sheet open title={`${t('remotes.edit_key')}: ${title}`} closeLabel={t('actions.close')} {onclose}>
   <div class="stack">
+    {#if fixedTap}
+      <p class="note">{t('remote_map.fixed_tap', { action: fixedTap })}</p>
+    {/if}
     <SegmentedTabs
       label={t('remotes.edit_key')}
       segments={stages}
@@ -177,17 +198,14 @@
         label={t('remotes.target_device')}
         bind:value={form.deviceId}
         options={deviceOptions}
-        onchange={(device) => (form.command = firstCommand(device))}
+        onchange={(device) => (form.commandIndex = firstCommand(device) ? '0' : '')}
       />
     {/if}
     {#if form.action === 'command'}
       <SelectField
         label={t('remotes.target_command')}
-        bind:value={form.command}
-        options={commands.map((c) => ({
-          value: c.name,
-          label: c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name,
-        }))}
+        bind:value={form.commandIndex}
+        options={commandChoices}
       />
     {:else if form.action === 'activity_start'}
       <SelectField

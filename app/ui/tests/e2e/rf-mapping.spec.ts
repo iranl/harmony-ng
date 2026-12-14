@@ -18,7 +18,7 @@ test('binds a key, keeps it through a live event, saves it and reverts the next 
   });
   await page.goto('/#/settings/remotes/1/buttons');
 
-  await page.getByLabel('Activity').selectOption('Watch TV');
+  await page.getByLabel('Activity', { exact: true }).selectOption('Watch TV');
   await expect(key(page, 'Mute')).toHaveAccessibleName('Mute: Amplifier › Mute (Inherited)');
 
   await key(page, 'Guide').click();
@@ -88,7 +88,7 @@ test('copies a slot, then previews a preset before it binds the activity only', 
   await expect(page.getByText('Slot 2 copied to slot 1.')).toBeVisible();
   await expect(key(page, 'Mute')).toHaveAccessibleName('Mute: Amplifier › Mute (Set here)');
 
-  await page.getByLabel('Activity').selectOption('Watch TV');
+  await page.getByLabel('Activity', { exact: true }).selectOption('Watch TV');
   await page.getByRole('button', { name: 'Navigation and volume from a device' }).click();
   const preset = page.getByRole('dialog');
   await preset.getByLabel('Device').selectOption('Amplifier');

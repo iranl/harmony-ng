@@ -91,6 +91,8 @@
   let layerError = $state('');
 
   const model = $derived(remoteModel(remote));
+  /** A touch remote ends the activity on Off itself; the others send Off as a key. */
+  const offIsKey = $derived(model !== 'touch');
   const headless = $derived(isHeadless(config));
   /** No screen: no device pages, no screen buttons, no confirmation on the screen. */
   const screenless = $derived(model !== 'touch' || headless);
@@ -114,13 +116,17 @@
   });
 
   const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
-  const resolve = (id: string) => resolveBinding(map, at, id, devices);
+  const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
+  /** What a press of the key does whatever the map says: Off ends the activity. */
+  const fixedTap = (id: string) =>
+    resolve(id).source === 'fixed' ? t('remote_map.turns_off') : null;
 
   function keyState(id: string): KeyState {
     const resolved = resolve(id);
+    const summary = summarizeBinding(resolved.binding, names, fixedTap(id));
     const now = reserved(id)
       ? t('remote_map.source_reserved')
-      : `${summarizeBinding(resolved.binding, names)} (${t(SOURCE_LABELS[resolved.source])})`;
+      : `${summary} (${t(SOURCE_LABELS[resolved.source])})`;
     return {
       label: `${keyName(id)}: ${now}`,
       source: resolved.source,
@@ -130,7 +136,9 @@
     };
   }
 
-  const editable = (id: string) => !reserved(id) && resolve(id).source !== 'fixed' && !noLayer;
+  /** Off's long and double press are the map's on a remote that sends Off, its press never. */
+  const editable = (id: string) =>
+    !reserved(id) && !noLayer && (resolve(id).source !== 'fixed' || offIsKey);
 
   function select(id: string): void {
     selected = id;
@@ -260,6 +268,7 @@
       resolved={resolve(selected)}
       {scope}
       reserved={reserved(selected)}
+      editable={editable(selected)}
       {names}
       onedit={() => (editing = { key: selected })}
     />
@@ -283,6 +292,7 @@
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
+    fixedTap={editing.item ? null : fixedTap(editing.key)}
     {scope}
     {screenless}
     devices={[...devices]}

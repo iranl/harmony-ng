@@ -451,6 +451,10 @@ const it: Catalog = {
     hint_reserved:
       'La navigazione fisica del telecomando usa questo tasto (attivata nelle sue impostazioni): non può essere assegnato.',
     turns_off: "Termina l'attività",
+    fixed_tap:
+      'Una pressione fa sempre questo: {action}. La pressione lunga e doppia si impostano qui.',
+    hint_fixed_presses:
+      "Una pressione termina sempre l'attività; una pressione lunga o doppia fa ciò che le assegna questa mappa.",
     nothing_here: "Niente: l'assegnazione ereditata non viene usata.",
     clear: "Rimuovi l'assegnazione",
     action_nothing_override: 'Niente (invece di {binding})',

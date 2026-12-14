@@ -80,7 +80,8 @@ store. Feature-specific logic stays in `src/features/`.
   (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
+  commands; `commandSlot()`, the id, transport and plugin that pick one command, and
+  `commandIndex()`, the command a binding names among a device's.
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;

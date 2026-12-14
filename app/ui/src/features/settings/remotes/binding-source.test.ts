@@ -11,7 +11,7 @@ import {
 import { NOTHING, type MapContext } from './button-map';
 
 const devices = [
-  { id: '1', name: 'TV', commands: ['Back', 'VolumeUp', '5', 'Enter'] },
+  { id: '1', name: 'TV', commands: ['Back', 'VolumeUp', '5', 'Enter', 'Mute'] },
   { id: '2', name: 'Amp', commands: [{ id: '9', name: 'volumeup' }] },
 ] as Device[];
 const tv = { action: 'device_cmd', deviceId: '1', command: 'Back' };
@@ -34,7 +34,10 @@ describe('binding-source', () => {
   });
 
   it("resolves an activity's key: its own, else the fallback's, and a null ends the search", () => {
-    const keys = map({ '-1': { Back: tv, VolumeUp: amp }, '10': { Back: amp, Menu: null } });
+    const keys = map({
+      '-1': { Back: tv, VolumeUp: amp, Menu: tv },
+      '10': { Back: amp, Menu: null },
+    });
     expect(resolveBinding(keys, inActivity('10'), 'Back', devices)).toEqual({
       source: 'here',
       binding: amp,
@@ -46,10 +49,25 @@ describe('binding-source', () => {
     expect(resolveBinding(keys, inActivity('10'), 'Menu', devices).source).toBe('none');
     // The Off context shows the fallback entry as its own.
     expect(resolveBinding(keys, inActivity('-1'), 'Back', devices).source).toBe('here');
-    // Off ends the activity before any map is read.
-    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices).source).toBe(
-      'fixed',
-    );
+  });
+
+  it('ends the activity on Off, with the long press the map gives a remote that sends Off', () => {
+    const long = { longPress: amp };
+    const keys = map({ '-1': { PowerOffActivity: long }, '10': {} });
+    // A touch remote ends the activity itself and never sends the key.
+    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices)).toEqual({
+      source: 'fixed',
+      binding: null,
+    });
+    const offIsKey = { offIsKey: true };
+    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices, offIsKey)).toEqual({
+      source: 'fixed',
+      binding: long,
+    });
+    const own = map({ '-1': { PowerOffActivity: long }, '10': { PowerOffActivity: null } });
+    expect(
+      resolveBinding(own, inActivity('10'), 'PowerOffActivity', devices, offIsKey).binding,
+    ).toBeNull();
   });
 
   it("shows the only activity's keys in Off as inherited", () => {
@@ -71,6 +89,15 @@ describe('binding-source', () => {
     expect(resolveBinding(keys, onTv, 'Guide', devices).source).toBe('none');
   });
 
+  it("sends a device's Mute for VolumeMute and its Return for Back, as hub_rf's aliases", () => {
+    const onDevice = (commands: string[]) => ({ id: '3', name: 'Box', commands }) as Device;
+    expect(sameNameCommand(onDevice(['Mute', 'Return']), 'VolumeMute')).toBe('Mute');
+    expect(sameNameCommand(onDevice(['MUTE', 'return']), 'Back')).toBe('return');
+    // The key's own name comes first.
+    expect(sameNameCommand(onDevice(['Return', 'Back']), 'Back')).toBe('Back');
+    expect(sameNameCommand(onDevice(['Dash', '.']), 'NumberPlus')).toBe('.');
+  });
+
   it('resolves a layer key: its own, even empty; else the activity applies', () => {
     const keys = map({}, { layers: { amp: { Back: {} } } });
     const inLayer: MapContext = { ...inActivity(''), scope: 'layer', layer: 'amp' };
@@ -85,6 +112,12 @@ describe('binding-source', () => {
       binding: { action: 'device_cmd', deviceId: '1', command: '5' },
     });
     expect(sameNameCommand(devices[0]!, 'NumberEnter')).toBe('Enter');
+    // A number pad device without the key ends the search: hub_rf sends nothing.
+    const missing = map({ '-1': { Number7: amp }, '10': { numpadDevice: '1' } });
+    expect(resolveBinding(missing, inActivity('10'), 'Number7', devices)).toEqual({
+      source: 'none',
+      binding: null,
+    });
     // Turned off for the activity: the fallback entry's binding again.
     const off = map({ '-1': { Number5: amp }, '10': { numpadDevice: '1', numpadDisabled: true } });
     expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');

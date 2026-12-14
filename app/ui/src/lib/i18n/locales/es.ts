@@ -449,6 +449,10 @@ const es: Catalog = {
     hint_reserved:
       'La navegación física del mando usa esta tecla (activada en sus ajustes): no se puede asignar.',
     turns_off: 'Termina la actividad',
+    fixed_tap:
+      'Una pulsación siempre hace esto: {action}. Su pulsación larga y doble se ajustan aquí.',
+    hint_fixed_presses:
+      'Una pulsación siempre termina la actividad; una pulsación larga o doble hace lo que le da este mapa.',
     nothing_here: 'Nada: no se usa la asignación heredada.',
     clear: 'Quitar la asignación',
     action_nothing_override: 'Nada (en lugar de {binding})',

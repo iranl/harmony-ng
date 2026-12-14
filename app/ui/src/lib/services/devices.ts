@@ -60,6 +60,27 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
 }
 
 /**
+ * Which of a device's commands a binding names: by its stable id, else by its name and transport,
+ * else by its name (the first of that name); -1 when none matches.
+ */
+export function commandIndex(
+  commands: readonly DeviceCommand[],
+  { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
+): number {
+  const tries = [
+    (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
+    (each: DeviceCommand) =>
+      Boolean(transport) && each.name === command && each.transport === transport,
+    (each: DeviceCommand) => each.name === command,
+  ];
+  for (const matches of tries) {
+    const index = commands.findIndex(matches);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
+/**
  * Sends one command of a device at once, outside any activity (docs/API.md 5.1). `live` marks a
  * person's press: the Hub sends it like a remote key, without the gaps an automation waits for.
  * A combined device can hold one name on several transports (3.10): a command that names its

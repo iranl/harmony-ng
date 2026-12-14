@@ -451,6 +451,9 @@ const nl: Catalog = {
     hint_reserved:
       'De fysieke navigatie van de afstandsbediening gebruikt deze toets (aangezet in haar instellingen): hij kan niet worden toegewezen.',
     turns_off: 'Beëindigt de activiteit',
+    fixed_tap: 'Een druk doet altijd dit: {action}. Lang en dubbel drukken stel je hier in.',
+    hint_fixed_presses:
+      'Een druk beëindigt altijd de activiteit; lang of dubbel drukken doet wat deze toewijzing aangeeft.',
     nothing_here: 'Niets: de overgenomen toewijzing wordt niet gebruikt.',
     clear: 'Toewijzing verwijderen',
     action_nothing_override: 'Niets (in plaats van {binding})',

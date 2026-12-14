@@ -127,20 +127,24 @@ export function withBinding(
 }
 
 const NUMBER_KEY = /^Number(\d|Plus|Enter)$/;
-const NUMBER_ALIASES: Record<string, string[]> = {
-  NumberPlus: ['-', '.', 'dash'],
-  NumberEnter: ['enter', 'ent', '#'],
+
+/**
+ * The names stock device configurations give a key, tried in this order when the device has no
+ * command of the key's own name (k_button_aliases in rf_keymap.c).
+ */
+const BUTTON_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  VolumeMute: ['Mute'],
+  Back: ['Return'],
+  ...Object.fromEntries([...'0123456789'].map((digit) => [`Number${digit}`, [digit]])),
+  NumberPlus: ['-', '.', 'Dash'],
+  NumberEnter: ['Enter', 'Ent', '#'],
 };
 
-/** The device's command the Hub sends for a key nothing binds: same name, or a number alias. */
+/** The device's command the Hub sends for a key nothing binds: same name, or an alias. */
 export function sameNameCommand(device: Device | null, key: string): string | null {
-  const names = [key.toLowerCase()];
-  const digit = /^Number(\d)$/.exec(key)?.[1];
-  if (digit !== undefined) names.push(digit);
-  names.push(...(NUMBER_ALIASES[key] ?? []));
   const commands = commandsOf(device);
-  for (const name of names) {
-    const found = commands.find((command) => command.name.toLowerCase() === name);
+  for (const name of [key, ...(BUTTON_ALIASES[key] ?? [])]) {
+    const found = commands.find((command) => command.name.toLowerCase() === name.toLowerCase());
     if (found) return found.name;
   }
   return null;
@@ -168,39 +172,58 @@ function numpadDeviceOf(activities: Activities, activityId: string): string | nu
   return typeof device === 'string' && device ? device : null;
 }
 
-/** What a key does in the page's context, and where that comes from. */
+const OFF_KEY = 'PowerOffActivity';
+
+/**
+ * What a key does in the page's context, and where that comes from. Off ends the activity: a
+ * touch remote does it itself and never sends the key, so its source is fixed with no binding.
+ * A remote that sends Off as a key (`offIsKey`: Companion, Smart Control, Smart Keyboard) also
+ * runs the long and double press its map gives Off (rf_keymap.c): fixed, with that binding.
+ */
 export function resolveBinding(
   map: RemoteSlotMap,
   at: MapContext,
   key: string,
   devices: readonly Device[],
+  { offIsKey = false }: { offIsKey?: boolean } = {},
 ): ResolvedBinding {
   if (at.scope === 'layer') {
     const own = at.layer ? map.layers?.[at.layer]?.[key] : undefined;
     return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
   }
-  // hub_rf ends the activity on Off before it reads any map.
-  if (key === 'PowerOffActivity') return { source: 'fixed', binding: null };
-  if (at.scope === 'device') return fromDevice(map, devices, at.deviceId, key);
-
-  const activities = map.activities;
-  if (at.activityId !== OFF_ID) {
-    const entry = activities[at.activityId];
-    if (isEntry(entry) && Object.hasOwn(entry, key)) {
-      const own = entry[key];
-      // A binding that is not an object (null in a hand-edited map) ends the search.
-      return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
-    }
+  if (key === OFF_KEY) {
+    const inActivity = offIsKey && at.scope === 'activity';
+    const found = inActivity ? (ownBinding(map, at, key) ?? fallbackBinding(map, at, key)) : null;
+    return { source: 'fixed', binding: found?.binding ?? null };
   }
-  const numpadDevice = NUMBER_KEY.test(key) ? numpadDeviceOf(activities, at.activityId) : null;
+  if (at.scope === 'device') return fromDevice(map, devices, at.deviceId, key);
+  const own = ownBinding(map, at, key);
+  if (own) return own;
+  const numpadDevice = NUMBER_KEY.test(key) ? numpadDeviceOf(map.activities, at.activityId) : null;
+  // A known number pad device ends the search: hub_rf then skips the fallback entry.
   if (numpadDevice && deviceById(devices, numpadDevice)) {
     const found = fromDevice(map, devices, numpadDevice, key);
-    if (found.binding) return { ...found, source: 'name' };
+    return found.binding ? { ...found, source: 'name' } : found;
   }
-  const fallback = fallbackEntry(activities)?.[key];
-  if (!isEntry(fallback)) return { source: 'none', binding: null };
+  return fallbackBinding(map, at, key);
+}
+
+/** A key's binding in the activity's own entry; null when the entry does not name the key. */
+function ownBinding(map: RemoteSlotMap, at: MapContext, key: string): ResolvedBinding | null {
+  const entry = at.activityId === OFF_ID ? undefined : map.activities[at.activityId];
+  if (!isEntry(entry) || !Object.hasOwn(entry, key)) return null;
+  const own = entry[key];
+  // A binding that is not an object (null in a hand-edited map) ends the search.
+  return isEntry(own) ? { source: 'here', binding: own } : { source: 'none', binding: null };
+}
+
+/** A key's binding in the fallback entry: the Off context's own, an activity's default. */
+function fallbackBinding(map: RemoteSlotMap, at: MapContext, key: string): ResolvedBinding {
+  const activities = map.activities;
+  const binding = fallbackEntry(activities)?.[key];
+  if (!isEntry(binding)) return { source: 'none', binding: null };
   const ownFallback = at.activityId === OFF_ID && explicitFallback(fallbackId(activities));
-  return { source: ownFallback ? 'here' : 'default', binding: fallback };
+  return { source: ownFallback ? 'here' : 'default', binding };
 }
 
 /** The binding the activity would inherit with none of its own: what "Use the default" gives. */

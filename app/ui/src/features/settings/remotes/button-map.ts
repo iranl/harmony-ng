@@ -1,5 +1,5 @@
 import { t } from '../../../lib/i18n/index.svelte';
-import { commandOf } from '../../../lib/services/devices';
+import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type {
   Activity,
   Device,
@@ -114,13 +114,17 @@ function describeAction(a: RemoteBindingAction | undefined, names: Names): strin
   return a.action ?? a.type ?? null;
 }
 
-/** "TV › Mute · Long press: Stop activity", or Unmapped. */
+/**
+ * "TV › Mute · Long press: Stop activity", or Unmapped. `tap` names what a press does when the
+ * binding has no press of its own (Off ends the activity).
+ */
 export function summarizeBinding(
   binding: RemoteKeyBinding | null | undefined,
   names: Names,
+  tap: string | null = null,
 ): string {
-  if (!binding || typeof binding !== 'object') return t('remotes.unmapped');
-  const short = describeAction(binding, names);
+  if (!binding || typeof binding !== 'object') return tap ?? t('remotes.unmapped');
+  const short = describeAction(binding, names) ?? tap;
   const long = describeAction(binding.longPress, names);
   const double = describeAction(binding.doublePress, names);
   const parts = [
@@ -151,9 +155,17 @@ const NAMED_KINDS: ActionKind[] = [
   'script',
 ];
 
+/** The older action names hub_rf still runs (rf_keymap.c), and the kind each one is. */
+const ALIAS_KINDS: Readonly<Record<string, ActionKind>> = {
+  change_activity: 'activity_start',
+  poweroff: 'activity_stop',
+};
+
 function actionKindOf(target: RemoteBindingAction | null): ActionKind {
   if (!target || is(target, 'none')) return 'none';
   if (target.action === 'sleep_timer') return 'sleep_timer';
+  const alias = Object.keys(ALIAS_KINDS).find((name) => is(target, name));
+  if (alias) return ALIAS_KINDS[alias]!;
   return NAMED_KINDS.find((kind) => is(target, kind)) ?? 'command';
 }
 
@@ -161,7 +173,11 @@ function actionKindOf(target: RemoteBindingAction | null): ActionKind {
 export interface ActionForm {
   action: ActionKind;
   deviceId: string;
-  command: string;
+  /**
+   * The command's place among the device's, as a string (a select's value): a combined device
+   * can have one name on several transports (docs/API.md 3.10). Empty for none.
+   */
+  commandIndex: string;
   activityId: string;
   sleepMinutes: string;
   layer: string;
@@ -182,11 +198,12 @@ export function formFor(
 ): ActionForm {
   const target = stageTarget(draft, stage);
   const deviceId = target?.deviceId ?? target?.targetDevice ?? String(devices[0]?.id ?? '');
-  const device = deviceById(devices, deviceId) ?? devices[0];
+  const commands = commandsOf(deviceById(devices, deviceId) ?? devices[0]);
+  const index = target?.command ? commandIndex(commands, target) : commands.length ? 0 : -1;
   return {
     action: actionKindOf(target),
     deviceId,
-    command: target?.command ?? commandsOf(device)[0]?.name ?? '',
+    commandIndex: index >= 0 ? String(index) : '',
     activityId:
       target?.activityId ??
       target?.targetActivity ??
@@ -222,17 +239,15 @@ export function buildAction(
     case 'none':
       return ignoreDefault ? { ...NOTHING } : null;
     case 'command': {
-      if (!form.deviceId || !form.command) return null;
       const device = deviceById(devices, form.deviceId) ?? devices[0];
-      const command = commandsOf(device).find((c) => c.name === form.command);
+      const command = form.commandIndex ? commandsOf(device)[Number(form.commandIndex)] : null;
+      if (!form.deviceId || !command) return null;
       return {
         type: 'command',
         action: 'device_cmd',
         deviceId: form.deviceId,
-        command: form.command,
-        ...(command?.id !== undefined ? { commandId: String(command.id) } : {}),
-        ...(command?.transport ? { transport: command.transport } : {}),
-        ...(command?.plugin ? { plugin: command.plugin } : {}),
+        command: command.name,
+        ...commandSlot(command),
       };
     }
     case 'activity_start':
@@ -268,6 +283,25 @@ export function buildAction(
     default:
       return null;
   }
+}
+
+/** The form fields that are the key's own settings rather than its action. */
+const KEY_SETTINGS: ReadonlySet<keyof ActionForm> = new Set(['confirm', 'longMs', 'doubleMs']);
+
+/** Whether two forms describe the same action, whatever the key's own settings. */
+export const sameAction = (a: ActionForm, b: ActionForm): boolean =>
+  (Object.keys(a) as (keyof ActionForm)[]).every(
+    (field) => KEY_SETTINGS.has(field) || a[field] === b[field],
+  );
+
+/**
+ * A stage's stored action without the key's own settings (its other presses, timings and
+ * confirmation), so that an untouched stage is saved as it was stored.
+ */
+export function storedAction(target: RemoteBindingAction): RemoteBindingAction {
+  const action: RemoteKeyBinding = { ...target };
+  for (const field of [...MULTI_PRESS, 'confirm'] as const) delete action[field];
+  return action;
 }
 
 const inRange = (value: number, { min, max }: { min: number; max: number }) =>

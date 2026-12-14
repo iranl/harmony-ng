@@ -216,7 +216,7 @@
         <Button
           size="small"
           variant="outlined"
-          disabled={!draft}
+          disabled={!draft || saving}
           onclick={() => {
             copyError = null;
             copying = true;
