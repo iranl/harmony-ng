@@ -25,6 +25,7 @@ async function openForm(): Promise<HTMLInputElement> {
       connection: 'connected',
       configChanged: null,
       resyncCount: 0,
+      rfStatus: null,
       snapshot: null,
       activityState: null,
       activityProgress: null,
