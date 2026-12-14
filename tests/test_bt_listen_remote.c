@@ -53,6 +53,7 @@ void bt_listen_remote_ready(void) __attribute__((weak));
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
 #include "../payload/source/hub_btstack/bt_listen.c"
 #include "../payload/source/hub_btstack/bt_adv.c"

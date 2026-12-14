@@ -8,6 +8,7 @@ typedef struct {
     uint8_t len;
     uint8_t data[HIDQ_REPORT_MAX];
     uint32_t queued_ms;
+    uint32_t tag; /* hidq_send_tagged; 0 none */
 } hidq_report_t;
 
 typedef struct {
@@ -22,6 +23,7 @@ static hidq_host_t s_hosts[HIDQ_HOSTS];
 static hidq_send_fn s_send;
 static hidq_request_fn s_request;
 static hidq_log_fn s_log;
+static hidq_done_fn s_done;
 static unsigned s_waits;
 static unsigned s_dropped;
 
@@ -43,6 +45,14 @@ void hidq_init(hidq_send_fn send, hidq_request_fn request, hidq_log_fn log) {
     s_log = log;
     s_waits = 0;
     s_dropped = 0;
+}
+
+void hidq_set_done(hidq_done_fn done) {
+    s_done = done;
+}
+
+static void report_done(uint32_t tag, int ok, const char *why) {
+    if (tag && s_done) s_done(tag, ok, why);
 }
 
 int hidq_is_release(const uint8_t *report, uint16_t len) {
@@ -86,10 +96,12 @@ static void make_room(hidq_host_t *h) {
             break;
         }
     }
+    uint32_t victim_tag = at(h, victim)->tag;
     for (int i = victim; i < h->count - 1; i++) {
         *at(h, i) = *at(h, i + 1);
     }
     h->count--;
+    report_done(victim_tag, 0, "queue_full");
     s_dropped++;
     logf_line("HID reports for cid 0x%04x: queue full, dropped one waiting report (%u dropped since start)",
               (unsigned)h->cid, s_dropped);
@@ -135,20 +147,32 @@ static void flush(hidq_host_t *h, uint32_t now_ms) {
             logf_line("HID %s for cid 0x%04x sent after waiting %u ms (%u still waiting)",
                       what, (unsigned)h->cid, (unsigned)(now_ms - r->queued_ms), (unsigned)(h->count - 1));
         }
+        uint32_t sent_tag = r->tag;
         h->head = (uint8_t)((h->head + 1) % HIDQ_DEPTH);
         h->count--;
+        report_done(sent_tag, 1, NULL);
     }
     h->refused_logged = 0;
 }
 
 void hidq_send(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_ms) {
-    if (!s_send || !report || len == 0) return;
+    hidq_send_tagged(cid, report, len, now_ms, 0);
+}
+
+void hidq_send_tagged(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_ms, uint32_t tag) {
+    if (!s_send || !report || len == 0) {
+        report_done(tag, 0, "refused");
+        return;
+    }
     hidq_host_t *h = (len <= HIDQ_REPORT_MAX) ? find_host(cid, 1) : NULL;
     if (!h) {
         /* Cannot be queued (too large, or no slot): one attempt, as before */
         if (s_send(cid, report, len) != 0) {
             logf_line("HID report for cid 0x%04x refused by the stack and not queued (%u bytes)",
                       (unsigned)cid, (unsigned)len);
+            report_done(tag, 0, "refused");
+        } else {
+            report_done(tag, 1, NULL);
         }
         return;
     }
@@ -158,6 +182,7 @@ void hidq_send(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_m
     memcpy(r->data, report, len);
     r->len = (uint8_t)len;
     r->queued_ms = now_ms;
+    r->tag = tag;
     h->count++;
     flush(h, now_ms);
     if (h->count > 0) s_waits++;
@@ -180,7 +205,12 @@ void hidq_drop(uint16_t cid) {
     if (h->count > 0) {
         logf_line("HID link cid 0x%04x closed with %u report(s) waiting: dropped", (unsigned)cid, (unsigned)h->count);
     }
+    /* copied out first: a done callback may queue for another host */
+    uint32_t tags[HIDQ_DEPTH];
+    int n = h->count;
+    for (int i = 0; i < n; i++) tags[i] = at(h, i)->tag;
     memset(h, 0, sizeof(*h));
+    for (int i = 0; i < n; i++) report_done(tags[i], 0, "link_closed");
 }
 
 int hidq_pending(uint16_t cid) {

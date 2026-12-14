@@ -1,6 +1,7 @@
 /* HID report queue (hub_btstack/bt_hid_queue.c): a report the Bluetooth stack refuses is sent
  * later instead of being lost, reports keep their order, a full queue drops a press and never a
- * release, and a closed link clears its queue. The stack is a fake that refuses on request. */
+ * release, and a closed link clears its queue; a tagged report tells when it was sent or why it
+ * was dropped (roadmap 3.3). The stack is a fake that refuses on request. */
 #include <stdio.h>
 #include <string.h>
 #include "bt_hid_queue.h"
@@ -32,6 +33,17 @@ static uint8_t fake_send(uint16_t cid, const uint8_t *report, uint16_t len) {
 }
 static void fake_request(uint16_t cid) { (void)cid; s_requests++; }
 static void fake_log(const char *line) { printf("    log: %s\n", line); }
+static uint32_t s_done_tag[8];
+static int s_done_ok[8];
+static char s_done_why[8][16];
+static int s_ndone;
+static void fake_done(uint32_t tag, int ok, const char *why) {
+    if (s_ndone >= 8) return;
+    s_done_tag[s_ndone] = tag;
+    s_done_ok[s_ndone] = ok;
+    snprintf(s_done_why[s_ndone], sizeof(s_done_why[0]), "%s", why ? why : "");
+    s_ndone++;
+}
 
 static void reset(void) {
     hidq_init(fake_send, fake_request, fake_log);
@@ -128,6 +140,42 @@ int main(void) {
 
     CHECK(hidq_is_release(RELEASE, 10) && hidq_is_release(CONSUMER_RELEASE, 4) && !hidq_is_release(PRESS_RIGHT, 10),
           "release reports are recognised");
+
+    /* Tags (roadmap 3.3, bt_reply.c): the done callback tells what became of a tagged report */
+    printf("[-] tagged reports\n");
+    reset();
+    hidq_set_done(fake_done);
+    s_ndone = 0;
+    hidq_send_tagged(SHIELD, PRESS_RIGHT, sizeof(PRESS_RIGHT), 6000, 11);
+    CHECK(s_ndone == 1 && s_done_tag[0] == 11 && s_done_ok[0] == 1, "taken at once: done(ok) right away");
+    s_refuse = 1;
+    hidq_send_tagged(SHIELD, PRESS_LEFT, sizeof(PRESS_LEFT), 6100, 12);
+    CHECK(s_ndone == 1, "refused: no done while it waits in the queue");
+    hidq_service(SHIELD, 6200);
+    CHECK(s_ndone == 2 && s_done_tag[1] == 12 && s_done_ok[1] == 1, "done(ok) when the queue sends it");
+    hidq_send(SHIELD, RELEASE, sizeof(RELEASE), 6300);
+    CHECK(s_ndone == 2, "an untagged report calls nothing");
+
+    reset();
+    s_ndone = 0;
+    s_refuse_forever = 1;
+    hidq_send_tagged(SHIELD, PRESS_RIGHT, sizeof(PRESS_RIGHT), 7000, 21);
+    for (int i = 0; i < HIDQ_DEPTH - 1; i++) hidq_send(SHIELD, RELEASE, sizeof(RELEASE), 7001 + i);
+    hidq_send(SHIELD, RELEASE, sizeof(RELEASE), 7100);
+    CHECK(s_ndone == 1 && s_done_tag[0] == 21 && s_done_ok[0] == 0 && strcmp(s_done_why[0], "queue_full") == 0,
+          "a tagged press dropped from the full queue: done(queue_full)");
+    hidq_send_tagged(TV, PRESS_LEFT, sizeof(PRESS_LEFT), 7200, 22);
+    hidq_drop(TV);
+    CHECK(s_ndone == 2 && s_done_tag[1] == 22 && s_done_ok[1] == 0 && strcmp(s_done_why[1], "link_closed") == 0,
+          "the link closed with it waiting: done(link_closed)");
+    uint8_t big[HIDQ_REPORT_MAX + 4] = {0xa1, 0x01, 0, 0, 0x4f};
+    hidq_send_tagged(SHIELD, big, sizeof(big), 7300, 23);
+    CHECK(s_ndone == 3 && s_done_tag[2] == 23 && s_done_ok[2] == 0 && strcmp(s_done_why[2], "refused") == 0,
+          "a report too large to queue, refused: done(refused)");
+    s_refuse_forever = 0;
+    hidq_send_tagged(SHIELD, big, sizeof(big), 7400, 24);
+    CHECK(s_ndone == 4 && s_done_tag[3] == 24 && s_done_ok[3] == 1, "one too large to queue, taken: done(ok)");
+    hidq_set_done(NULL);
 
     if (failed) {
         printf("[-] %d check(s) failed\n", failed);

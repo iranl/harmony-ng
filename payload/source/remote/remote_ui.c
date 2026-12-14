@@ -27,7 +27,7 @@ void show_notice(const char *msg, int duration_ms) {
     g_screen_dirty = true;
 }
 
-/* Right side of the status bar, laid out from the right edge: time, battery, USB, RF link,
+/* Right side of the status bar, laid out from the right edge: time, battery (icon or percentage), USB, RF link,
    sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
@@ -89,6 +89,27 @@ static void draw_stopwatch(int x, int base, uint16_t col) {
     fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
+/* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
+ * Keep this independent of theme/list font scaling so link warnings retain their width. */
+static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
+    static const uint8_t glyphs[11][7] = {
+        {6,9,9,9,9,9,6}, {2,6,2,2,2,2,7}, {6,9,1,2,4,8,15},
+        {14,1,1,6,1,1,14}, {2,6,10,10,15,2,2}, {15,8,8,14,1,1,14},
+        {6,8,8,14,9,9,6}, {15,1,2,2,4,4,4}, {6,9,9,6,9,9,6},
+        {6,9,9,7,1,1,6}, {9,10,2,4,8,5,9}
+    };
+    char text[8];
+    snprintf(text, sizeof(text), "%d%%", percent);
+    int width = (int)strlen(text) * 5 - 1;
+    x += (BATT_W - width) / 2;
+    for (const char *c = text; *c; c++, x += 5) {
+        int glyph = *c == '%' ? 10 : *c - '0';
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 4; col++)
+                if (glyphs[glyph][row] & (1 << (3-col))) fb_fill_rect(x+col, y+row, 1, 1, color);
+    }
+}
+
 void render_header(void) {
     if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
@@ -100,6 +121,7 @@ void render_header(void) {
         fb_draw_cog(17, 17, gear_col);
     }
 
+    read_remote_battery();
     header_layout_t l;
     header_layout(&l);
 
@@ -146,7 +168,6 @@ void render_header(void) {
     }
     x += l.link_w;
 
-    read_remote_battery();
     if (strcmp(g_battery_info.powersource, "usb") == 0) {
         blit_png_file(x + 2, HDR_Y, 18, 14, "/opt/luadraws/appscommon/asset/header/usb.png");
         x += 2 + 18;
@@ -156,11 +177,15 @@ void render_header(void) {
     int bx = x + 4, by = HDR_BASE + 1 - HDR_GLYPH_H, bw = BATT_W - 2;
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
     uint16_t fill = g_battery_info.charging ? RGB_TEAL : pct <= 20 ? RGB_RED : RGB_WHITE;
-    fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
-    fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
-    int fw = (bw - 4) * pct / 100;
-    if (fw < 1) fw = 1;
-    fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    if (g_battery_display == BATTERY_DISPLAY_PERCENT) {
+        draw_battery_percent(bx, HDR_BASE - 6, pct, fill);
+    } else {
+        fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
+        fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
+        int fw = (bw - 4) * pct / 100;
+        if (fw < 1) fw = 1;
+        fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    }
 
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
