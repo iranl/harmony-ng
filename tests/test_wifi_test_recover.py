@@ -284,7 +284,28 @@ esac
             check(st == 200 and "country=DE\n" in conf.read_text() and "country=DE\n" in ath0.read_text(),
                   "wifi-save without country preserves country=DE in both files", conf.read_text())
 
+            # Repeated Apply of the same country is a no-op (no reconfigure)
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-country", {"country": "DE"})
+            check(st == 200 and "reconfigure" not in log.read_text() and "set country" not in log.read_text(),
+                  "repeated wifi-country with same value is a no-op", (st, r, log.read_text()))
+
+            # wifi-save with apply=reconfigure and country tests with that country; "00" on Test/Save clears it
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "reconfigure", "country": "PT"})
+            check(st == 200 and "set country PT" in log.read_text() and "country=PT\n" in conf.read_text(),
+                  "wifi-save apply=reconfigure tests with request country=PT", (st, r, log.read_text()))
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "Chan13Net", "password": "goodpassword", "country": "00"})
+            check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
+                  "wifi-test with country=00 leaves no country= line", conf.read_text())
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                      "apply": "save", "country": "00"})
+            check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
+                  "wifi-save with country=00 leaves no country= line", conf.read_text())
+
             # Reading country from ath0 copy when main file is missing, and ignoring country= inside network={
+            hub.http_post("/api/wifi-country", {"country": "DE"})
             conf.unlink()
             st, r = hub.http_get("/api/network-status")
             check(st == 200 and r.get("wifi_country") == "DE",

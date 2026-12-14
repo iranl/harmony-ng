@@ -805,8 +805,9 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       hidden: document.getElementById('wifiHidden')?.checked ? 1 : 0,
       open: document.getElementById('wifiOpen')?.checked ? 1 : 0
     };
+    const isApplying = (applyMode === 'reconfigure' || applyMode === 'reboot' || applyMode === 'apply');
     const countrySel = document.getElementById('wifiCountrySelect');
-    if (countrySel && countrySel.dataset.loaded === '1') {
+    if (isApplying && countrySel && countrySel.dataset.loaded === '1') {
       data.country = countrySel.value;
     }
     const passError = wifiPassphraseError(data.password, { open: data.open });
@@ -814,8 +815,6 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${passError}</span>`;
       return;
     }
-
-    const isApplying = (applyMode === 'reconfigure' || applyMode === 'reboot' || applyMode === 'apply');
 
     try {
       if (status) {

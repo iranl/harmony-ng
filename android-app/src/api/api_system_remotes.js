@@ -340,7 +340,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async setWifiCountry(country) {
-    return this.postJson('/api/wifi-country', { country });
+    return this.postJson('/api/wifi-country', { country }, { timeout: 45000 });
   }
 
   /* a stored fallback network out of both wpa_supplicant files */

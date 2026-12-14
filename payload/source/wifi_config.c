@@ -510,13 +510,26 @@ fail:
     return -1;
 }
 
+static void wifi_extract_country(const char *text, char *out, size_t len);
+
+static void wifi_cli_set_country(const char *cli, const char *cc) {
+    const char *cval = (cc && cc[0] && strcmp(cc, "00") != 0) ? cc : "00";
+    char cmd[400];
+    snprintf(cmd, sizeof(cmd), "%s -i ath0 set country %s >/dev/null 2>&1", cli, cval);
+    (void)system(cmd);
+}
+
 /* Each file back as it was (removed when it did not exist), wpa_supplicant pointed at it, then
  * the copies removed */
 static void wifi_prev_restore(const struct wifi_prev *p, const char *conf, const char *ath0) {
+    char cli_buf[256], old_cc[8] = {0};
+    const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
+    wifi_extract_country(p->conf ? p->conf : p->ath0, old_cc, sizeof(old_cc));
     if (p->conf) (void)write_file_content(conf, p->conf);
     else unlink(conf);
     if (p->ath0) (void)write_file_content(ath0, p->ath0);
     else unlink(ath0);
+    wifi_cli_set_country(cli, old_cc);
     if (p->conf) {
         wifi_cli("reconfigure");
     } else {
@@ -620,6 +633,10 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     /* A Hub with no Wi-Fi network stored has no wpa_supplicant (it cannot start without its
      * file): start it on the candidate, as the scripts would, instead of refusing */
     if (running > 0) {
+        char prev_cc[8] = {0}, new_cc[8] = {0};
+        wifi_extract_country(prev.conf ? prev.conf : prev.ath0, prev_cc, sizeof(prev_cc));
+        wifi_extract_country(test_wpa, new_cc, sizeof(new_cc));
+        if (strcmp(prev_cc, new_cc) != 0) wifi_cli_set_country(cli, new_cc);
         wifi_cli("reconfigure");
     } else {
         printf("[wifi] wpa_supplicant is not running on ath0: starting it for the test\n");
@@ -798,10 +815,12 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
     }
     const char *save_cc = NULL;
     int rc = wifi_test_run(ssid, psk, is_open, hidden, NULL, err_msg, err_len);
-    if (rc != 0) {
+    if (rc != 0 && (!err_msg || strcmp(err_msg, "Incorrect Wi-Fi password") != 0)) {
         char stored_cc[8] = {0};
         if (wifi_config_get_country(stored_cc, sizeof(stored_cc)) == 0 && stored_cc[0]) {
             /* A stored country (e.g. US) may block the AP's channel; retry with world/default */
+            printf("[usbwifi] Retrying without stored country (%s)\n", stored_cc);
+            fflush(stdout);
             if (err_msg && err_len) err_msg[0] = '\0';
             rc = wifi_test_run(ssid, psk, is_open, hidden, "", err_msg, err_len);
             if (rc == 0) save_cc = "";
@@ -1210,7 +1229,7 @@ int wifi_config_set_country(const char *cc, int apply, char *err_msg, size_t err
     const char *norm_cc = (cc && cc[0] && strcmp(cc, "00") != 0) ? cc : "";
     char prev_cc[8] = {0};
     (void)wifi_config_get_country(prev_cc, sizeof(prev_cc));
-    if (strcmp(prev_cc, norm_cc) == 0 && !apply) {
+    if (strcmp(prev_cc, norm_cc) == 0) {
         wifi_lock_release(lock);
         return 0;
     }
@@ -1259,10 +1278,7 @@ int wifi_config_set_country(const char *cc, int apply, char *err_msg, size_t err
         }
         free(out);
 
-        const char *cval = norm_cc[0] ? norm_cc : "00";
-        char cmd[400];
-        snprintf(cmd, sizeof(cmd), "%s -i ath0 set country %s >/dev/null 2>&1", cli, cval);
-        (void)system(cmd);
+        wifi_cli_set_country(cli, norm_cc);
         wifi_cli("reconfigure");
 
         if (before_st.completed) {
@@ -1275,9 +1291,6 @@ int wifi_config_set_country(const char *cc, int apply, char *err_msg, size_t err
                 if (cur_st.completed) connected = 1;
             }
             if (!connected) {
-                const char *old_cval = prev_cc[0] ? prev_cc : "00";
-                snprintf(cmd, sizeof(cmd), "%s -i ath0 set country %s >/dev/null 2>&1", cli, old_cval);
-                (void)system(cmd);
                 wifi_prev_restore(&prev, conf, conf_ath0);
                 wifi_prev_free(&prev);
                 if (err_msg && err_len) {
