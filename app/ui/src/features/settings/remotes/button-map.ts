@@ -29,65 +29,6 @@ export type ActionKind =
   | 'layer_toggle'
   | 'script';
 
-const HARD_KEYS = [
-  'PowerOffActivity',
-  'WatchTVActivity',
-  'MovieActivity',
-  'MusicActivity',
-  'VolumeUp',
-  'VolumeDown',
-  'VolumeMute',
-  'ChannelUp',
-  'ChannelDown',
-  'DirectionUp',
-  'DirectionDown',
-  'DirectionLeft',
-  'DirectionRight',
-  'Select',
-  'Back',
-  'Exit',
-  'Menu',
-  'Guide',
-  'Info',
-  'Play',
-  'Pause',
-  'Stop',
-  'Rewind',
-  'FastForward',
-  'Record',
-  'Red',
-  'Green',
-  'Yellow',
-  'Blue',
-];
-const GESTURE_KEYS = ['SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap'];
-const B25_KEYS = [
-  'power',
-  'back',
-  'home',
-  'live_tv',
-  'up',
-  'down',
-  'left',
-  'right',
-  'ok',
-  'vol_up',
-  'vol_down',
-  'mute',
-  'ch_up',
-  'ch_down',
-  'youtube',
-  'netflix',
-  'prime_video',
-  'google_play',
-];
-
-/** The keys of the remote: the B25's own, else the Harmony keys, with gestures on a screen. */
-export function remoteKeys(bluetooth: boolean, screenless: boolean): string[] {
-  if (bluetooth) return B25_KEYS;
-  return screenless ? HARD_KEYS : [...HARD_KEYS, ...GESTURE_KEYS];
-}
-
 /** The activity, device or layer whose bindings the page shows. */
 export interface MapContext {
   scope: MappingScope;
@@ -142,37 +83,46 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
   return { ...map, layers };
 }
 
+/** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
+export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
+
 const is = (a: RemoteBindingAction, kind: string) => a.action === kind || a.type === kind;
 
-function describeAction(
-  a: RemoteBindingAction | undefined,
-  activities: readonly Activity[],
-): string | null {
+/** The names the page shows activities and devices by. */
+export interface Names {
+  activities: readonly Activity[];
+  devices: readonly Device[];
+}
+
+function describeAction(a: RemoteBindingAction | undefined, names: Names): string | null {
   if (!a || is(a, 'none')) return null;
-  if (is(a, 'activity_start')) {
+  if (is(a, 'activity_start') || is(a, 'change_activity')) {
     const target = a.activityId ?? a.targetActivity ?? '';
-    const found = activities.find((x) => String(x.id) === String(target));
+    const found = names.activities.find((x) => String(x.id) === String(target));
     return `${t('remotes.action_activity_start')}: ${found?.name ?? target}`;
   }
-  if (is(a, 'activity_stop')) return t('remotes.action_activity_stop');
+  if (is(a, 'activity_stop') || is(a, 'poweroff')) return t('remotes.action_activity_stop');
   if (is(a, 'layer_toggle')) {
     return `${t('remotes.action_layer_toggle')}${a.layer ? ` (${a.layer})` : ''}`;
   }
   if (a.action === 'sleep_timer') return t('remotes.action_sleep_timer');
   if (is(a, 'help')) return t('remotes.action_help');
-  if (a.command) return a.command;
+  if (a.command) {
+    const device = deviceById(names.devices, a.deviceId ?? a.targetDevice ?? '');
+    return device ? `${device.name} › ${a.command}` : a.command;
+  }
   return a.action ?? a.type ?? null;
 }
 
-/** "Mute · Long press: Stop activity", or Unmapped. */
+/** "TV › Mute · Long press: Stop activity", or Unmapped. */
 export function summarizeBinding(
-  binding: RemoteKeyBinding | undefined,
-  activities: readonly Activity[],
+  binding: RemoteKeyBinding | null | undefined,
+  names: Names,
 ): string {
   if (!binding || typeof binding !== 'object') return t('remotes.unmapped');
-  const short = describeAction(binding, activities);
-  const long = describeAction(binding.longPress, activities);
-  const double = describeAction(binding.doublePress, activities);
+  const short = describeAction(binding, names);
+  const long = describeAction(binding.longPress, names);
+  const double = describeAction(binding.doublePress, names);
   const parts = [
     short,
     long && `${t('remotes.stage_long')}: ${long}`,
@@ -253,30 +203,32 @@ export function formFor(
   };
 }
 
-/** The action the form describes; the B25 map names its targets its own way. */
+/** The action the form describes. */
 export function buildAction(
   form: ActionForm,
   {
-    bluetooth,
     devices,
     existing,
+    ignoreDefault = false,
   }: {
-    bluetooth: boolean;
     devices: readonly Device[];
     /** The stage's action before the edit: a script binding is kept as it is. */
     existing: RemoteBindingAction | null;
+    /** None stores {@link NOTHING}, so the key does not take the fallback entry's binding. */
+    ignoreDefault?: boolean;
   },
 ): RemoteBindingAction | null {
   switch (form.action) {
+    case 'none':
+      return ignoreDefault ? { ...NOTHING } : null;
     case 'command': {
       if (!form.deviceId || !form.command) return null;
       const device = deviceById(devices, form.deviceId) ?? devices[0];
       const command = commandsOf(device).find((c) => c.name === form.command);
       return {
-        type: bluetooth ? 'device_cmd' : 'command',
+        type: 'command',
         action: 'device_cmd',
         deviceId: form.deviceId,
-        ...(bluetooth ? { targetDevice: form.deviceId } : {}),
         command: form.command,
         ...(command?.id !== undefined ? { commandId: String(command.id) } : {}),
         ...(command?.transport ? { transport: command.transport } : {}),
@@ -289,7 +241,6 @@ export function buildAction(
         type: 'activity_start',
         action: 'activity_start',
         activityId: form.activityId,
-        ...(bluetooth ? { targetActivity: form.activityId } : {}),
       };
     case 'activity_stop':
     case 'help':
@@ -386,40 +337,5 @@ export function withScreenItem(
   }
   list[index] = item;
   activities[activityId] = { ...entry, [kind]: list };
-  return { ...map, activities };
-}
-
-/** The map with the key bound to `draft`, or unbound when the draft binds nothing. */
-export function withBinding(
-  map: RemoteSlotMap,
-  at: MapContext,
-  key: string,
-  draft: RemoteKeyBinding,
-): RemoteSlotMap {
-  const empty =
-    !draft.action &&
-    !draft.type &&
-    !draft.command &&
-    !draft.activityId &&
-    !draft.longPress &&
-    !draft.doublePress;
-  const set = <T extends Record<string, unknown>>(keys: T): T => {
-    const next: Record<string, unknown> = { ...keys };
-    if (empty) delete next[key];
-    else next[key] = draft;
-    return next as T;
-  };
-  if (at.scope === 'device') {
-    const devices = { ...(map.devices ?? {}) };
-    devices[at.deviceId] = set(devices[at.deviceId] ?? {});
-    return { ...map, devices };
-  }
-  if (at.scope === 'layer') {
-    const layers = { ...(map.layers ?? {}) };
-    layers[at.layer] = set(layers[at.layer] ?? {});
-    return { ...map, layers };
-  }
-  const activities = { ...(map.activities ?? {}) };
-  activities[at.activityId] = set(activities[at.activityId] ?? {});
   return { ...map, activities };
 }

@@ -1,0 +1,369 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../../lib/i18n/index.svelte';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
+import type { HubHttpClient } from '../../../lib/services/http';
+import type { RemotePreviewModule } from '../../../lib/services/remote-renderer';
+import type {
+  ConfigChangedEvent,
+  ConfigFileName,
+  Device,
+  RemoteSlotMap,
+  RfStatusEvent,
+} from '../../../lib/services/types';
+import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import RemoteButtonsScreen from './RemoteButtonsScreen.svelte';
+
+const devices = [
+  { id: '1', name: 'TV', commands: ['Mute', 'PowerOff', 'Up', 'Down', 'OK', 'VolumeUp'] },
+  { id: '2', name: 'Amp', commands: ['VolumeUp', 'VolumeDown', 'Mute'] },
+] as unknown as Device[];
+const activities = [
+  { id: '100', name: 'Watch TV', deviceIds: ['1'], startSequence: [], stopSequence: [] },
+];
+const tvMute = { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Mute' };
+const ampMute = { type: 'command', action: 'device_cmd', deviceId: '2', command: 'Mute' };
+
+function setup({
+  slot = '1',
+  map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
+  config = {} as Record<string, unknown>,
+  rfStatus = rfStatusFixture as RfStatusEvent | null,
+} = {}) {
+  // What the Hub stores: a test changes it to what a save or a copy writes.
+  const hubMap = { current: map };
+  const posts: { path: string; body: unknown }[] = [];
+  const http = {
+    baseUrl: 'http://hub.test',
+    get: vi.fn(async (path: string) => {
+      if (path.startsWith('/api/rf-mapping')) {
+        if (hubMap.current instanceof Error) throw hubMap.current;
+        return structuredClone(hubMap.current);
+      }
+      if (path === '/api/activities') return { activities };
+      if (path === '/api/devices') return { devices };
+      if (path.startsWith('/api/rf/remote-config')) return config;
+      throw new Error(`unexpected GET ${path}`);
+    }),
+    post: vi.fn(async (path: string, body: unknown) => {
+      posts.push({ path, body });
+      return { ok: true };
+    }),
+  };
+  const hub = $state({
+    rfStatus,
+    configChanged: null as ConfigChangedEvent | null,
+    staleFiles: [] as ConfigFileName[],
+    markFresh: vi.fn(),
+  });
+  const snackbar = { show: vi.fn() };
+  const loadRenderer = vi.fn();
+  render(RemoteButtonsScreen, {
+    props: {
+      params: { slot },
+      http: http as unknown as HubHttpClient,
+      hub,
+      inventory: { devices, follow: () => undefined },
+      snackbar,
+      loadRenderer,
+    },
+    context: routerContext(createRouter()),
+  });
+  return { http, posts, hub, snackbar, loadRenderer, hubMap };
+}
+
+const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
+const save = () => screen.getByRole('button', { name: 'Save to the Hub' });
+const ready = () => screen.findByRole('group', { name: 'Remote keys' });
+
+async function pickActivity(name: string): Promise<void> {
+  await userEvent.selectOptions(screen.getByLabelText('Activity'), name);
+}
+
+describe('RemoteButtonsScreen', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('shows each key with what it does and where that comes from', async () => {
+    setup();
+    await ready();
+
+    // Off / Idle is the fallback entry: its own bindings.
+    expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Set here)');
+    await pickActivity('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
+    expect(key('Off')).toHaveAccessibleName('Off: Unmapped (Fixed)');
+    expect(save()).toBeDisabled();
+  });
+
+  it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
+    const stored = {
+      activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } },
+      devices: {},
+      layers: {},
+    };
+    const { posts, hubMap, snackbar } = setup();
+    await ready();
+    hubMap.current = stored;
+    await pickActivity('Watch TV');
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
+
+    await userEvent.click(save());
+    expect(posts).toEqual([{ path: '/api/rf-mapping-save?slot=1', body: stored }]);
+    expect(snackbar.show).toHaveBeenCalledWith('Remote map saved to Hub.');
+    await waitFor(() => expect(save()).toBeDisabled());
+  });
+
+  it("overrides an inherited key with nothing, then gives it back the default's", async () => {
+    setup();
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.click(key('Mute'));
+    let editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(
+      within(editor).getByLabelText('Action type'),
+      'Nothing (instead of Amp › Mute)',
+    );
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Nothing: the inherited binding is not used.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit key' }));
+    editor = await screen.findByRole('dialog');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove the binding' }));
+    expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Inherited)');
+    // Back to what the Hub stores: nothing to save.
+    expect(save()).toBeDisabled();
+  });
+
+  it('keeps a stored script the Hub does not run, until the key is changed', async () => {
+    const script = { type: 'script', action: 'script', script: 'KEY Mute' };
+    const { posts } = setup({
+      map: { activities: { '-1': { VolumeMute: ampMute, Guide: script } } },
+    });
+    await ready();
+
+    await userEvent.click(key('Guide'));
+    let editor = await screen.findByRole('dialog', { name: /Guide/ });
+    expect(
+      within(editor).getByText(/Stored script: KEY Mute\. The Hub does not run scripts/),
+    ).toBeTruthy();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(key('Mute'));
+    editor = await screen.findByRole('dialog', { name: /Mute/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({ activities: { '-1': { Guide: script } } });
+  });
+
+  it('keeps unsaved changes through a change on the Hub, and Revert restores the stored map', async () => {
+    const { hub, http } = setup();
+    await ready();
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(save()).toBeEnabled();
+
+    const reads = http.get.mock.calls.length;
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    expect(await screen.findByText(/The key map changed on the Hub/)).toBeTruthy();
+    expect(http.get.mock.calls.length).toBe(reads);
+    expect(key('Mute')).toHaveAccessibleName('Mute: Unmapped (Unbound)');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(key('Mute')).toHaveAccessibleName('Mute: Amp › Mute (Set here)');
+    // Clean again: the waiting reload runs by itself.
+    await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it("copies another slot's mappings to this one and shows the copy", async () => {
+    const { posts, hubMap, snackbar } = setup();
+    await ready();
+    hubMap.current = { activities: { '-1': { VolumeMute: tvMute } } };
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Copy to slot 1' });
+    expect(within(sheet).getByLabelText('Copy from')).toHaveValue('2');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+
+    expect(posts).toEqual([
+      {
+        path: '/api/rf-mapping-copy?from=2&to=1',
+        body: { copyMappings: true, copySettings: false, targetHasScreen: true },
+      },
+    ]);
+    expect(snackbar.show).toHaveBeenCalledWith('Slot 2 copied to slot 1.');
+    await waitFor(() => expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)'));
+  });
+
+  it('previews a preset before binding its keys in the shown activity only', async () => {
+    const { posts } = setup();
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Navigation and volume from a device' }),
+    );
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(sheet).getByLabelText('Device'), 'Amp');
+    const preview = within(sheet).getByRole('list', { name: 'Keys the preset binds' });
+    expect(
+      within(preview)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent?.trim()),
+    ).toEqual(['Volume up → VolumeUp', 'Volume down → VolumeDown', 'Mute → Mute']);
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Bind 3 keys' }));
+
+    expect(key('Volume up')).toHaveAccessibleName('Volume up: Amp › VolumeUp (Set here)');
+    await userEvent.click(save());
+    expect(posts[0]?.body).toEqual({
+      activities: {
+        '-1': { VolumeMute: ampMute },
+        '100': {
+          VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '2', command: 'VolumeUp' },
+          VolumeDown: {
+            type: 'command',
+            action: 'device_cmd',
+            deviceId: '2',
+            command: 'VolumeDown',
+          },
+          VolumeMute: ampMute,
+        },
+      },
+      devices: {},
+      layers: {},
+    });
+  });
+
+  it('keeps the keys of physical navigation out of reach', async () => {
+    setup({ config: { physicalNavEnabled: true } });
+    await ready();
+
+    const light = key('Light 1');
+    expect(light).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(light);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/physical navigation uses this key/)).toBeTruthy();
+  });
+
+  it("shows a Companion's keys, numbers included, without device pages or a push", async () => {
+    setup({ slot: '2' });
+    await ready();
+
+    expect(key('Number 5')).toBeTruthy();
+    expect(key('Light 1')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Device' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Push to remote' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show the screen' })).toBeNull();
+  });
+
+  it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {
+    setup();
+    await ready();
+    expect(screen.queryByRole('group', { name: 'Number pad' })).toBeNull();
+
+    await pickActivity('Watch TV');
+    expect(screen.getByRole('group', { name: 'Number pad' })).toBeTruthy();
+    // The Ultimate in slot 1 reports no gesture screen.
+    expect(screen.getByText(/has no gesture screen yet/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Number keys from a device' })).toBeInTheDocument();
+  });
+
+  it('loads the screen renderer only when the preview is opened', async () => {
+    const { loadRenderer } = setup();
+    const preview: RemotePreviewModule = {
+      loadHubRenderer: vi.fn(),
+      writeRemoteConfig: vi.fn(),
+      loadTheme: vi.fn(async () => true),
+      remoteActivityId: (id) => id,
+      render: vi.fn(),
+    };
+    loadRenderer.mockResolvedValue({ preview, module: 'wasm' });
+    HTMLCanvasElement.prototype.getContext = vi.fn();
+    await ready();
+    expect(loadRenderer).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show the screen' }));
+    expect(loadRenderer).toHaveBeenCalledWith('http://hub.test');
+    await waitFor(() =>
+      expect(preview.render).toHaveBeenLastCalledWith(
+        'wasm',
+        expect.any(HTMLCanvasElement),
+        expect.objectContaining({ view: 'activities', active: '' }),
+      ),
+    );
+    // The screen follows the edited activity, until a view is picked in the bar.
+    await pickActivity('Watch TV');
+    await waitFor(() =>
+      expect(preview.render).toHaveBeenLastCalledWith(
+        'wasm',
+        expect.anything(),
+        expect.objectContaining({ view: 'commands', active: '100' }),
+      ),
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Devices' }));
+    expect(preview.render).toHaveBeenLastCalledWith(
+      'wasm',
+      expect.anything(),
+      expect.objectContaining({ view: 'devices' }),
+    );
+  });
+
+  it('says when no remote is paired, and still sets up the slot', async () => {
+    const slots = rfStatusFixture.slots.map((slot) => ({ ...slot, active: false }));
+    setup({ rfStatus: { ...rfStatusFixture, slots } });
+    await ready();
+    expect(await screen.findByText(/No remote is paired with the Hub/)).toBeTruthy();
+  });
+
+  it('offers no save after a failed read, which would wipe the map', async () => {
+    setup({ map: new Error('timeout') });
+    expect(await screen.findByText("The slot's key map could not be read: timeout")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save to the Hub' })).toBeNull();
+  });
+
+  it('creates a key layer and refuses a name the Hub does not take', async () => {
+    const { posts } = setup();
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    const name = screen.getByLabelText('New layer');
+
+    await userEvent.type(name, '42');
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText(/A layer name is 1 to 23 letters/)).toBeTruthy();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'kodi');
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await userEvent.click(save());
+    expect(posts[0]?.body).toMatchObject({ layers: { kodi: {} } });
+  });
+
+  it('pushes to the remote only what the Hub stored', async () => {
+    const { posts } = setup();
+    await ready();
+    const push = screen.getByRole('button', { name: 'Push to remote' });
+
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(push).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await userEvent.click(push);
+    expect(posts.map((post) => post.path)).toEqual(['/api/rf/push-config']);
+  });
+});

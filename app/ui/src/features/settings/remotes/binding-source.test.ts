@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import type { Device, RemoteSlotMap } from '../../../lib/services/types';
+import {
+  fallbackId,
+  inheritedBinding,
+  resolveBinding,
+  sameNameCommand,
+  withActivityKey,
+  withBinding,
+} from './binding-source';
+import { NOTHING, type MapContext } from './button-map';
+
+const devices = [
+  { id: '1', name: 'TV', commands: ['Back', 'VolumeUp', '5', 'Enter'] },
+  { id: '2', name: 'Amp', commands: [{ id: '9', name: 'volumeup' }] },
+] as Device[];
+const tv = { action: 'device_cmd', deviceId: '1', command: 'Back' };
+const amp = { action: 'device_cmd', deviceId: '2', command: 'volumeup' };
+const map = (activities: RemoteSlotMap['activities'], rest: Partial<RemoteSlotMap> = {}) =>
+  ({ activities, devices: {}, layers: {}, ...rest }) as RemoteSlotMap;
+const inActivity = (activityId: string): MapContext => ({
+  scope: 'activity',
+  activityId,
+  deviceId: '',
+  layer: '',
+});
+
+describe('binding-source', () => {
+  it("finds the fallback entry as hub_rf does: -1, default, then the map's only activity", () => {
+    expect(fallbackId({ '-1': {}, default: { Back: tv } })).toBe('-1');
+    expect(fallbackId({ default: {}, '10': { Back: tv } })).toBe('default');
+    expect(fallbackId({ '10': { Back: tv }, '11': {} })).toBe('10');
+    expect(fallbackId({ '10': { Back: tv }, '11': { Back: tv } })).toBeNull();
+  });
+
+  it("resolves an activity's key: its own, else the fallback's, and a null ends the search", () => {
+    const keys = map({ '-1': { Back: tv, VolumeUp: amp }, '10': { Back: amp, Menu: null } });
+    expect(resolveBinding(keys, inActivity('10'), 'Back', devices)).toEqual({
+      source: 'here',
+      binding: amp,
+    });
+    expect(resolveBinding(keys, inActivity('10'), 'VolumeUp', devices)).toEqual({
+      source: 'default',
+      binding: amp,
+    });
+    expect(resolveBinding(keys, inActivity('10'), 'Menu', devices).source).toBe('none');
+    // The Off context shows the fallback entry as its own.
+    expect(resolveBinding(keys, inActivity('-1'), 'Back', devices).source).toBe('here');
+    // Off ends the activity before any map is read.
+    expect(resolveBinding(keys, inActivity('10'), 'PowerOffActivity', devices).source).toBe(
+      'fixed',
+    );
+  });
+
+  it("shows the only activity's keys in Off as inherited", () => {
+    const keys = map({ '10': { Back: tv } });
+    expect(resolveBinding(keys, inActivity('-1'), 'Back', devices)).toEqual({
+      source: 'default',
+      binding: tv,
+    });
+  });
+
+  it("resolves a device page's key: its own, else the device's command of the same name", () => {
+    const keys = map({}, { devices: { '1': { Back: amp } } });
+    const onTv: MapContext = { ...inActivity(''), scope: 'device', deviceId: '1' };
+    expect(resolveBinding(keys, onTv, 'Back', devices).source).toBe('here');
+    expect(resolveBinding(keys, onTv, 'VolumeUp', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
+    });
+    expect(resolveBinding(keys, onTv, 'Guide', devices).source).toBe('none');
+  });
+
+  it('resolves a layer key: its own, even empty; else the activity applies', () => {
+    const keys = map({}, { layers: { amp: { Back: {} } } });
+    const inLayer: MapContext = { ...inActivity(''), scope: 'layer', layer: 'amp' };
+    expect(resolveBinding(keys, inLayer, 'Back', devices)).toEqual({ source: 'here', binding: {} });
+    expect(resolveBinding(keys, inLayer, 'Menu', devices).source).toBe('none');
+  });
+
+  it("sends a number key to the activity's number pad device", () => {
+    const keys = map({ '-1': { Number5: amp }, '10': { numpadDevice: '1' } });
+    expect(resolveBinding(keys, inActivity('10'), 'Number5', devices)).toEqual({
+      source: 'name',
+      binding: { action: 'device_cmd', deviceId: '1', command: '5' },
+    });
+    expect(sameNameCommand(devices[0]!, 'NumberEnter')).toBe('Enter');
+    // Turned off for the activity: the fallback entry's binding again.
+    const off = map({ '-1': { Number5: amp }, '10': { numpadDevice: '1', numpadDisabled: true } });
+    expect(resolveBinding(off, inActivity('10'), 'Number5', devices).source).toBe('default');
+  });
+
+  it('keeps the fallback where it was when an edit would move it', () => {
+    // The only activity is the fallback: filling a second one writes it out as -1 first.
+    const only = map({ '10': { Back: tv, screen_buttons: [] } });
+    expect(withActivityKey(only, '11', 'Menu', amp).activities).toEqual({
+      '10': { Back: tv, screen_buttons: [] },
+      '11': { Menu: amp },
+      '-1': { Back: tv },
+    });
+    // Two activities and no fallback: emptying one would make the other the fallback.
+    const two = map({ '10': { Back: tv }, '11': { Menu: amp } });
+    expect(withActivityKey(two, '11', 'Menu', null).activities).toEqual({
+      '10': { Back: tv },
+      '-1': {},
+    });
+    // An edit that leaves the fallback alone changes only its own entry.
+    const fallback = map({ '-1': { Back: tv }, '10': { Menu: amp } });
+    expect(withActivityKey(fallback, '10', 'Menu', null).activities).toEqual({
+      '-1': { Back: tv },
+    });
+  });
+
+  it('edits the fallback entry from Off, whatever its name', () => {
+    expect(withActivityKey(map({ default: {} }), '-1', 'Back', tv).activities).toEqual({
+      default: { Back: tv },
+    });
+    // The only activity's keys keep applying to Off once -1 exists.
+    expect(withActivityKey(map({ '10': { Menu: amp } }), '-1', 'Back', tv).activities).toEqual({
+      '10': { Menu: amp },
+      '-1': { Menu: amp, Back: tv },
+    });
+    // An emptied -1 stays: without it another entry would become the fallback.
+    expect(withActivityKey(map({ '-1': { Back: tv } }), '-1', 'Back', null).activities).toEqual({
+      '-1': {},
+    });
+  });
+
+  it('binds on a device page or in a layer, and keeps an emptied layer', () => {
+    const onTv: MapContext = { ...inActivity(''), scope: 'device', deviceId: '1' };
+    const inLayer: MapContext = { ...inActivity(''), scope: 'layer', layer: 'amp' };
+    const bound = withBinding(map({}), onTv, 'Back', amp);
+    expect(bound.devices).toEqual({ '1': { Back: amp } });
+    expect(withBinding(bound, onTv, 'Back', {}).devices).toEqual({});
+    const layered = withBinding(map({}, { layers: { amp: { Back: tv } } }), inLayer, 'Back', {});
+    expect(layered.layers).toEqual({ amp: {} });
+  });
+
+  it('tells what an activity inherits without its own binding', () => {
+    const keys = map({ '-1': { Back: tv }, '10': { Back: NOTHING } });
+    expect(inheritedBinding(keys, inActivity('10'), 'Back', devices)).toEqual(tv);
+    expect(inheritedBinding(keys, inActivity('10'), 'Menu', devices)).toBeNull();
+    expect(inheritedBinding(keys, inActivity('-1'), 'Back', devices)).toBeNull();
+  });
+});
