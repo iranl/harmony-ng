@@ -64,7 +64,8 @@ store. Feature-specific logic stays in `src/features/`.
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
-  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+  Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
+  has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).
 - `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
   the transition under way (target, steps, failed steps, the queued "Next" request), followed from
   the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell

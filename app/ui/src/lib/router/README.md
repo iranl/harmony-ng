@@ -37,6 +37,10 @@ context:
 </script>
 ```
 
+A test mounts a screen on its own with the same context:
+`render(Screen, { props, context: routerContext(router) })`, `routerContext()` coming from
+`context.ts`.
+
 A sub-page fills the shell's top bar with its own title and actions (a device's name and its
 power) through `useTopBar()` from `features/shell/top-bar.svelte.ts`, called while
 the screen initialises; the route's `titleKey` shows until then and after the screen leaves.
