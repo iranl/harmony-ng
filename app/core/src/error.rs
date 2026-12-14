@@ -9,27 +9,27 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyChanged`], [`Error::Transfer`], [`Error::Timeout`], [`Error::Cancelled`] |
+//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyChanged`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
 //! | 8 | Device busy (reserved for M1) | none yet |
 //! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
 //! | 10 | Verification failed (reserved for M2 and M3) | none yet |
-//! | 11 | Interrupted, can resume (reserved for M3) | none yet |
+//! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 to 11 are reserved for the device flows of the later milestones so
+//! Codes 6 to 10 are reserved for the device flows of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
-//! it: reserving a code does not add dead code.
+//! it: reserving a code does not add dead code. Code 11 is the interrupted run
+//! (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 and 4); the SSH calls return
+//! it when the user cancels them.
 //!
-//! The SSH errors share code 4 with [`Error::Io`]: each one stops talking to
-//! the device, and a script tells them apart by `kind`. A flow may still turn
-//! one into a reserved code (a cancelled transfer into 11, for example) when
-//! the step engine lands.
+//! The other SSH errors share code 4 with [`Error::Io`]: each one stops
+//! talking to the device, and a script tells them apart by `kind`.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
@@ -140,11 +140,13 @@ pub enum Error {
         limit: std::time::Duration,
     },
 
-    /// An operation stopped because the user cancelled it.
-    #[error("{operation} was cancelled")]
-    Cancelled {
-        /// What was running, without its secret parts.
-        operation: String,
+    /// The run stopped before its end and its journal allows a resume: a
+    /// cancellation at a safe point, a run that did not finish and waits for
+    /// a choice, or a device state the engine cannot tell.
+    #[error("interrupted: {reason}")]
+    Interrupted {
+        /// Why the run stopped and, when it applies, what to do next.
+        reason: String,
     },
 }
 
@@ -168,9 +170,9 @@ impl Error {
             | Self::SshAuthentication { .. }
             | Self::HostKeyChanged { .. }
             | Self::Transfer { .. }
-            | Self::Timeout { .. }
-            | Self::Cancelled { .. } => 4,
+            | Self::Timeout { .. } => 4,
             Self::Json(_) => 5,
+            Self::Interrupted { .. } => 11,
         }
     }
 
@@ -187,7 +189,7 @@ impl Error {
             Self::HostKeyChanged { .. } => "host_key_changed",
             Self::Transfer { .. } => "transfer_failed",
             Self::Timeout { .. } => "timeout",
-            Self::Cancelled { .. } => "cancelled",
+            Self::Interrupted { .. } => "interrupted",
         }
     }
 
@@ -215,8 +217,8 @@ impl Error {
             | Self::SshAuthentication { .. }
             | Self::HostKeyChanged { .. }
             | Self::Transfer { .. }
-            | Self::Timeout { .. }
-            | Self::Cancelled { .. } => self.to_string(),
+            | Self::Timeout { .. } => self.to_string(),
+            Self::Interrupted { reason } => reason.clone(),
         }
     }
 }
@@ -339,7 +341,7 @@ mod tests {
                 "timeout",
                 4,
             ),
-            (Error::Cancelled { operation: text() }, "cancelled", 4),
+            (Error::Interrupted { reason: text() }, "interrupted", 11),
         ];
 
         for (error, kind, code) in cases {

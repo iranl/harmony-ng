@@ -50,10 +50,12 @@ pub struct Target {
 /// it.
 #[derive(Clone, Copy)]
 pub struct Limits<'a> {
-    /// The time limit of the whole operation.
+    /// The time limit of the whole operation; past it, the call returns
+    /// [`Error::Timeout`].
     pub timeout: Duration,
     /// Answers `true` once the operation should stop. Checked every 100 ms on
-    /// the calling thread; the step engine passes its cancellation flag.
+    /// the calling thread; the step engine passes its cancellation flag. The
+    /// call then returns [`Error::Interrupted`].
     pub cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -262,7 +264,9 @@ async fn within<T>(
         result = tokio::time::timeout(limits.timeout, future) => {
             result.unwrap_or_else(|_| Err(Error::Timeout { operation, limit: limits.timeout }))
         }
-        () = until_cancelled(limits.cancelled) => Err(Error::Cancelled { operation }),
+        () = until_cancelled(limits.cancelled) => Err(Error::Interrupted {
+            reason: format!("{operation} was cancelled"),
+        }),
     }
 }
 

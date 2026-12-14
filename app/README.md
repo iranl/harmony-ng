@@ -107,7 +107,7 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 8 | Device busy (reserved for M1) |
 | 9 | Precondition failed (reserved for M2 and M3) |
 | 10 | Verification failed (reserved for M2 and M3) |
-| 11 | Interrupted, can resume (reserved for M3) |
+| 11 | Interrupted, can resume (step engine) |
 | 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation

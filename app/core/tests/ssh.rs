@@ -629,6 +629,7 @@ fn a_cancelled_command_stops_without_waiting_for_its_end() {
 
     let error = session.exec("sleep 5", &limits).expect_err("cancelled");
 
-    assert_eq!(error.kind(), "cancelled");
+    assert_eq!(error.kind(), "interrupted");
+    assert_eq!(error.exit_code(), 11);
     assert!(start.elapsed() < Duration::from_secs(4));
 }
