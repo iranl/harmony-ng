@@ -1,5 +1,8 @@
 use super::*;
-use gpui::{relative, FocusHandle, Focusable};
+use gallery::{art::Art, Category, Tile};
+use gpui::{FocusHandle, Focusable};
+mod search;
+mod view;
 use hng_core::plugin_contract::{review, Access, Review, State};
 use hng_core::plugin_measurements::{
     ram_class, select, Channel, Key, Observation, Record, Source, Unknown,
@@ -11,18 +14,57 @@ pub struct PluginLibrary {
     focus: FocusHandle,
     scroll: ScrollHandle,
     snapshot: Option<Snapshot>,
-    filter: Option<Kind>,
-    details: bool,
+    page: Page,
+    tab: Tab,
+    compact: bool,
+    search_focus: FocusHandle,
+    search: search::Query,
+    saved_scroll: gpui::Point<gpui::Pixels>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Page {
+    Browse,
+    Usage,
+    Profile(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tab {
+    All,
+    Device,
+    Remote,
+    Installed,
+}
+
+/// Offline examples may present illustrative catalog entries beside a mock
+/// inventory. They are never targets for install, update or resource matching.
+pub struct Example<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub kind: Kind,
+    pub version: &'a str,
+    pub description: &'a str,
+    pub guidance: &'a str,
+    pub labels: &'a [&'a str],
 }
 
 struct Snapshot {
     hub: String,
+    ram_mb: Option<u8>,
+    demo: bool,
     storage: Option<Capacity>,
     memory: Option<Capacity>,
     rows: Vec<Row>,
 }
 
 struct Row {
+    id: String,
+    description: String,
+    labels: Vec<String>,
+    reference: bool,
+    measured: Option<Box<Record>>,
+    installed: Option<u64>,
     kind: Kind,
     name: String,
     version: String,
@@ -34,14 +76,7 @@ struct Row {
 }
 
 fn size(bytes: Option<u64>) -> String {
-    match bytes {
-        None => "unknown".into(),
-        Some(n) if n >= 1024 * 1024 => {
-            format!("{} MiB", (n as f64 / 1048576. * 100.).round() / 100.)
-        }
-        Some(n) if n >= 1024 => format!("{} KiB", (n as f64 / 1024. * 10.).round() / 10.),
-        Some(n) => format!("{n} B"),
-    }
+    bytes.map_or_else(|| "unknown".into(), gallery::bytes)
 }
 
 /// A selection independently verified by the host, including the exact package
@@ -138,31 +173,36 @@ fn usage(reading: Observation<'_>, now: u64) -> (String, Vec<String>) {
     (summary, detail)
 }
 
+struct Measurement {
+    summary: String,
+    details: Vec<String>,
+    warning: bool,
+    observed: Box<Record>,
+}
+
 impl Report<'_> {
-    fn measured(
-        &self,
-        item: &Installed<'_>,
-        hub: &Inventory<'_>,
-    ) -> Result<(String, Vec<String>, bool), Unknown> {
-        let mut choices = self.targets.iter().filter(|t| t.release.id == item.id);
-        let target = choices.next().ok_or(Unknown::Missing)?;
-        if choices.next().is_some() {
-            return Err(Unknown::Ambiguous);
-        }
+    fn capacity_class(&self) -> Option<u8> {
         let class = |raw: &Value| raw["mem_total_kb"].as_u64().and_then(ram_class);
         let system = self.system.filter(|v| v["ok"] == true);
         let system_class = system.and_then(class);
         let list_class = class(self.inventory);
         if system_class.zip(list_class).is_some_and(|(a, b)| a != b) {
-            return Err(Unknown::Target);
+            return None;
         }
         // Never fall back to a less authoritative value when a supplied observation is malformed.
-        let ram_mb = if system.is_some_and(|v| v.get("mem_total_kb").is_some()) {
+        if system.is_some_and(|v| v.get("mem_total_kb").is_some()) {
             system_class
         } else {
             list_class
         }
-        .ok_or(Unknown::Target)?;
+    }
+    fn measured(&self, item: &Installed<'_>, hub: &Inventory<'_>) -> Result<Measurement, Unknown> {
+        let mut choices = self.targets.iter().filter(|t| t.release.id == item.id);
+        let target = choices.next().ok_or(Unknown::Missing)?;
+        if choices.next().is_some() {
+            return Err(Unknown::Ambiguous);
+        }
+        let ram_mb = self.capacity_class().ok_or(Unknown::Target)?;
         let package = target.release;
         let key = Key {
             plugin_id: item.id.into(),
@@ -216,27 +256,78 @@ impl Report<'_> {
                 size(Some(FLASH_RESERVE))
             ));
         }
-        Ok((summary, detail, warning))
+        Ok(Measurement {
+            summary,
+            details: detail,
+            warning,
+            observed: Box::new(r.clone()),
+        })
     }
 }
 
-fn row(item: &Installed<'_>, review: &Review<'_>, hub: &Inventory<'_>, data: &Report<'_>) -> Row {
+fn installed_row(
+    raw: &Value,
+    item: &Installed<'_>,
+    review: &Review<'_>,
+    hub: &Inventory<'_>,
+    data: &Report<'_>,
+) -> Row {
     let status = match review.state {
         State::Running => ("Running", 0x5ee1af),
-        State::Disabled => ("Disabled", MUTED),
-        State::Stopped => ("Stopped", MUTED),
-        State::Inactive => ("Inactive", MUTED),
-        State::Unknown => ("State unknown", MUTED),
+        State::Disabled => ("Disabled", gallery::DIM),
+        State::Stopped => ("Stopped", gallery::DIM),
+        State::Inactive => ("Inactive", gallery::DIM),
+        State::Unknown => ("State unknown", gallery::DIM),
     };
     let resources = format!("Installed here · {}", size(item.size_bytes));
-    let (summary, details, warning) = match review.support {
-        Err(why) => (why.to_string(), Vec::new(), true),
-        Ok(_) => match data.measured(item, hub) {
-            Ok(text) => text,
-            Err(why) => (why.to_string(), Vec::new(), true),
-        },
+    let measure = match review.support {
+        Err(why) => Err(why.to_string()),
+        Ok(_) => data.measured(item, hub).map_err(|why| why.to_string()),
     };
+    let (summary, details, warning, measured) = match measure {
+        Ok(m) => (m.summary, m.details, m.warning, Some(m.observed)),
+        Err(why) => (why, Vec::new(), true, None),
+    };
+    let manifest = &raw["manifest"];
+    let labels = match review.support {
+        Ok(_) if item.kind == Kind::Device => manifest["device_definition"]["default_commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|cmd| cmd["name"].as_str().map(str::to_owned))
+            .collect(),
+        Ok(_) if item.kind == Kind::Remote => {
+            let input = &manifest["remote_definition"];
+            input["buttons"]
+                .as_object()
+                .into_iter()
+                .flat_map(|b| b.values())
+                .filter_map(|button| {
+                    let key = button.as_str()?;
+                    Some(
+                        input["mapper"]["labels"][key]
+                            .as_str()
+                            .unwrap_or(key)
+                            .to_owned(),
+                    )
+                })
+                .collect()
+        }
+        _ => vec![],
+    };
+    let description = raw["description"]
+        .as_str()
+        .or_else(|| manifest["description"].as_str())
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or(&summary)
+        .to_owned();
     Row {
+        id: item.id.into(),
+        description,
+        labels,
+        reference: false,
+        measured,
+        installed: item.size_bytes,
         kind: item.kind,
         name: item.name.into(),
         version: item.version.unwrap_or("Unknown version").into(),
@@ -259,10 +350,21 @@ impl Snapshot {
             .installed
             .iter()
             .zip(&reviews)
-            .map(|(item, assessment)| row(item, assessment, &inventory, data))
+            .enumerate()
+            .map(|(i, (item, assessment))| {
+                installed_row(
+                    &data.inventory["plugins"][i],
+                    item,
+                    assessment,
+                    &inventory,
+                    data,
+                )
+            })
             .collect();
         Some(Self {
             hub: data.hub.into(),
+            demo: matches!(data.channel, Channel::Examples),
+            ram_mb: data.capacity_class(),
             memory: inventory.memory,
             storage: inventory.storage,
             rows,
@@ -272,7 +374,127 @@ impl Snapshot {
     fn visible(&self, filter: Option<Kind>) -> impl Iterator<Item = &Row> {
         self.rows
             .iter()
-            .filter(move |row| filter.is_none_or(|k| row.kind == k))
+            .filter(move |row| !row.reference && filter.is_none_or(|k| row.kind == k))
+    }
+}
+
+impl Row {
+    fn example(item: &Example<'_>) -> Self {
+        Self {
+            id: item.id.into(),
+            name: item.title.into(),
+            version: item.version.into(),
+            kind: item.kind,
+            description: item.description.into(),
+            labels: item.labels.iter().map(|&s| s.to_owned()).collect(),
+            reference: true,
+            installed: None,
+            measured: None,
+            status: ("Catalog example", gallery::ACCENT),
+            summary: item.guidance.into(),
+            details: Vec::new(),
+            warning: false,
+            resources: "Package size and Hub memory impact are unknown for this example.".into(),
+        }
+    }
+
+    fn category(&self) -> Category {
+        match self.kind {
+            Kind::Device => Category::Device,
+            Kind::Remote => Category::Remote,
+            Kind::Unknown => Category::Other,
+        }
+    }
+
+    fn caption(&self) -> String {
+        if self.reference {
+            return match (self.kind, self.labels.len()) {
+                (_, 0) => "Catalog example".into(),
+                (Kind::Device, 1) => "1 command".into(),
+                (Kind::Device, n) => format!("{n} commands"),
+                (Kind::Remote, 1) => "1 button".into(),
+                (Kind::Remote, n) => format!("{n} buttons"),
+                _ => "Catalog example".into(),
+            };
+        }
+        if self.kind == Kind::Unknown {
+            return "Check version".into();
+        }
+        if self.warning && self.measured.is_some() {
+            return "Review update".into();
+        }
+        self.installed.map_or_else(
+            || "Size unknown".into(),
+            |n| format!("{} installed", gallery::bytes(n)),
+        )
+    }
+
+    fn tile<'a>(&'a self, caption: &'a str) -> Tile<'a> {
+        Tile {
+            title: &self.name,
+            description: &self.description,
+            art: Art::for_id(&self.id),
+            category: self.category(),
+            status: (!self.reference).then_some(self.status),
+            caption,
+            warning: self.warning,
+        }
+    }
+
+    fn matches(&self, tab: Tab, words: &[&str]) -> bool {
+        let scope = match tab {
+            Tab::All => true,
+            Tab::Installed => !self.reference,
+            Tab::Device => self.kind == Kind::Device,
+            Tab::Remote => self.kind == Kind::Remote,
+        };
+        if !scope || words.is_empty() {
+            return scope;
+        }
+        let text = normalize(&format!(
+            "{} {} {} {} {}",
+            self.name,
+            self.id,
+            self.description,
+            self.version,
+            self.labels.join(" ")
+        ));
+        words.iter().all(|word| text.contains(word))
+    }
+}
+
+fn normalize(s: &str) -> String {
+    s.to_lowercase().replace(['-', '_'], " ")
+}
+
+impl Snapshot {
+    fn add_examples(&mut self, items: &[Example<'_>]) {
+        if !self.demo || self.rows.is_empty() {
+            return;
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut examples = items
+            .iter()
+            .filter(|m| {
+                !m.id.is_empty() && !self.rows.iter().any(|r| r.id == m.id) && ids.insert(m.id)
+            })
+            .map(Row::example)
+            .collect::<Vec<_>>();
+        // Show the first group of catalog examples above the installed fixtures.
+        let rest = examples.split_off(examples.len().min(3));
+        examples.append(&mut self.rows);
+        examples.extend(rest);
+        self.rows = examples;
+    }
+
+    fn results(&self, tab: Tab, search: &str) -> Vec<usize> {
+        let query = normalize(search);
+        let words = query.split_whitespace().collect::<Vec<_>>();
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| r.matches(tab, &words).then_some(i))
+            .collect()
     }
 }
 
@@ -281,189 +503,50 @@ impl PluginLibrary {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
+            search_focus: cx.focus_handle().tab_stop(true),
+            search: Default::default(),
             scroll: ScrollHandle::new(),
             snapshot: None,
-            filter: None,
-            details: false,
+            page: Page::Browse,
+            tab: Tab::All,
+            compact: false,
+            saved_scroll: Default::default(),
         }
     }
 
-    /// Clear on disconnect, Hub change or loss of access, before loading another inventory.
+    /// Clear on disconnect, Hub change or access loss, including the previous search and detail.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.snapshot = None;
-        self.filter = None;
-        self.details = false;
+        self.tab = Tab::All;
+        self.search = Default::default();
+        self.page = Page::Browse;
+        self.saved_scroll = Default::default();
         self.scroll.set_offset(Default::default());
         cx.notify();
     }
 
-    /// Pass only the current host snapshot. A failed review clears any previous results.
     pub fn show(&mut self, data: &Report<'_>, cx: &mut Context<Self>) {
         self.clear(cx);
         self.snapshot = Snapshot::read(data);
+    }
+
+    /// Show examples only in an explicitly synthetic, authorized preview.
+    pub fn show_examples(
+        &mut self,
+        data: &Report<'_>,
+        items: &[Example<'_>],
+        cx: &mut Context<Self>,
+    ) {
+        self.show(data, cx);
+        if let Some(snapshot) = &mut self.snapshot {
+            snapshot.add_examples(items);
+        }
     }
 }
 
 impl Focusable for PluginLibrary {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
-    }
-}
-
-fn meter(title: &'static str, value: Option<Capacity>, color: u32) -> Div {
-    let content = column().flex_1().child(note(title));
-    let Some(c) = value else {
-        return content.child("Unavailable");
-    };
-    let used = c.total.saturating_sub(c.available);
-    let fraction = used as f32 / c.total.max(1) as f32;
-    content
-        .child(format!("{} available", size(Some(c.available))))
-        .child(
-            div()
-                .w_full()
-                .h(px(6.))
-                .bg(rgb(0x35445c))
-                .rounded_full()
-                .child(
-                    div()
-                        .w(relative(fraction))
-                        .h_full()
-                        .rounded_full()
-                        .bg(rgb(color)),
-                ),
-        )
-        .child(note(format!(
-            "{} of {} used",
-            size(Some(used)),
-            size(Some(c.total))
-        )))
-}
-
-fn entry(row: &Row, details: bool) -> Div {
-    let kind = match row.kind {
-        Kind::Device => "Device",
-        Kind::Remote => "Remote",
-        Kind::Unknown => "Unclassified",
-    };
-    let mut item = card()
-        .child(
-            line()
-                .justify_between()
-                .child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(row.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(row.status.1))
-                        .child(row.status.0),
-                ),
-        )
-        .child(note(format!("{kind}  ·  {}", row.version)).truncate());
-    if details {
-        item = item.child(note(row.resources.clone()));
-    }
-    let tint = if row.warning { WARNING } else { BLUE };
-    item = item.child(
-        div()
-            .text_sm()
-            .text_color(rgb(tint))
-            .child(row.summary.clone()),
-    );
-    if details {
-        for caption in &row.details {
-            item = item.child(note(caption.clone()));
-        }
-    }
-    item
-}
-
-impl Render for PluginLibrary {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut view = column()
-            .size_full()
-            .p_5()
-            .gap_4()
-            .bg(rgb(CANVAS))
-            .text_color(rgb(TEXT))
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, e, w, cx| navigate(e, &this.scroll, w, cx)))
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Plugin library"),
-            );
-        let Some(data) = &self.snapshot else {
-            return view.child(card().child("Plugin list unavailable").child(note(
-                "Select a Hub and check that you have administrator access.",
-            )));
-        };
-        view =
-            view.child(note(format!("{}  ·  {} installed", data.hub, data.rows.len())).truncate());
-        let mut controls = line().flex_none().flex_wrap();
-        for (label, filter) in [
-            ("All", None),
-            ("Devices", Some(Kind::Device)),
-            ("Remotes", Some(Kind::Remote)),
-        ] {
-            controls = controls.child(button(
-                label,
-                label,
-                self.filter == filter,
-                cx,
-                move |this, _, cx| {
-                    this.filter = filter;
-                    this.scroll.set_offset(Default::default());
-                    cx.notify();
-                },
-            ));
-        }
-        controls = controls.child(button(
-            "resources",
-            if self.details {
-                "Hide usage"
-            } else {
-                "Show usage"
-            },
-            false,
-            cx,
-            |this, _, cx| {
-                this.details = !this.details;
-                this.scroll.set_offset(Default::default());
-                cx.notify();
-            },
-        ));
-        let mut list = column()
-            .id("plugin-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll);
-        if self.details {
-            let gauges = line()
-                .gap_4()
-                .items_start()
-                .child(meter("Plugin storage", data.storage, BLUE))
-                .child(meter("Hub RAM", data.memory, 0x5ee1af));
-            list = list.child(card().child(gauges).child(note(
-                "The comparison shows whole-Hub memory with each plugin off and on.",
-            )));
-        }
-        if data.visible(self.filter).next().is_none() {
-            list = list.child(card().child(if data.rows.is_empty() {
-                "No plugins installed"
-            } else {
-                "No plugins in this category"
-            }));
-        }
-        view.child(controls)
-            .child(list.children(data.visible(self.filter).map(|r| entry(r, self.details))))
     }
 }
 

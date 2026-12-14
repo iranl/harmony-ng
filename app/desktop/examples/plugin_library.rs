@@ -1,4 +1,5 @@
-//! Offline preview. Every value, including memory and package size, is fictional.
+//! Offline preview. The Hub, inventory, memory and size readings are fictional.
+mod catalog;
 use gpui::{
     prelude::*, px, size, App, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions,
 };
@@ -18,11 +19,11 @@ fn manifests() -> Value {
 fn inventory() -> Value {
     let m = manifests();
     json!({"ok":true, "plugins":[
-        {"id":"desk-lamp","name":"Studio lamp","version":"1.0.0","running":true,"enabled":true,
+        {"id":"desk-lamp","name":"Studio lamp","description":"Set a warm light for a movie or a late listening session.","version":"1.0.0","running":true,"enabled":true,
          "stopped":false,"compatible":true,"size_bytes":49152,"manifest":m["device"]},
-        {"id":"studio-keypad","name":"Studio keypad","version":"2.1.0","running":true,"enabled":true,
+        {"id":"studio-keypad","name":"Studio keypad","description":"Assign Cue and Hold to your favorite activities.","version":"2.1.0","running":true,"enabled":true,
          "stopped":false,"compatible":true,"size_bytes":4096,"manifest":m["remote"]},
-        {"id":"screen","name":"Projector","version":"1.1","running":false,"enabled":true,
+        {"id":"screen","name":"Projector","description":"Older device plugin. Review the new manifest requirements.","version":"1.1","running":false,"enabled":true,
          "stopped":true,"compatible":true,"size_bytes":163840,"manifest":{}}
     ],"storage":{"total_bytes":8388608,"free_bytes":786432}})
 }
@@ -30,7 +31,7 @@ fn inventory() -> Value {
 fn main() {
     let mode = std::env::args().nth(1);
     gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(740.), px(690.)), cx);
+        let bounds = Bounds::centered(None, size(px(1120.), px(864.)), cx);
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -95,13 +96,9 @@ fn main() {
                             scenario: "studio-keys-v1",
                         },
                     ];
-                    view.show(
+                    view.show_examples(
                         &Report {
-                            hub: if ram64 {
-                                "Demo Hub · 64 MB"
-                            } else {
-                                "Demo Hub · 32 MB"
-                            },
+                            hub: "Demo Hub",
                             access: Access::Administrator,
                             inventory: &raw,
                             system: Some(&system),
@@ -112,6 +109,7 @@ fn main() {
                             channel: Channel::Examples,
                             now,
                         },
+                        catalog::CATALOG,
                         cx,
                     );
 

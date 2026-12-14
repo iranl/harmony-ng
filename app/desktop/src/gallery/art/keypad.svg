@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="metal" x2=".4" y2="1"><stop stop-color="#fdfdff"/><stop offset=".3" stop-color="#dddff5"/><stop offset=".55" stop-color="#b6bae0"/><stop offset="1" stop-color="#777fa9"/></linearGradient>
+  <linearGradient id="rim"><stop stop-color="#515577"/><stop offset=".18" stop-color="#878eba"/><stop offset=".8" stop-color="#404765"/><stop offset="1" stop-color="#262e4b"/></linearGradient>
+  <linearGradient id="keys" x2=".5" y2="1"><stop stop-color="#505974"/><stop offset="1" stop-color="#141a2e"/></linearGradient>
+  <radialGradient id="shadow"><stop stop-color="#040614"/><stop offset="1" stop-color="#040816" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="119" cy="101" rx="91" ry="25" fill="url(#shadow)"/>
+<g transform="translate(48 45) matrix(1 -.19 .27 .83 0 0)">
+  <rect width="123" height="82" y="9" rx="16" fill="url(#rim)" stroke="#192236"/>
+  <rect width="123" height="82" rx="16" fill="url(#metal)" stroke="#e5e6ff"/>
+  <rect width="108" height="61" x="7.5" y="8" rx="10" fill="#13182c"/>
+  <rect x="10" y="7" width="50" height="56" rx="8" fill="url(#keys)" stroke="#5b668a"/>
+  <rect x="63" y="7" width="50" height="56" rx="8" fill="url(#keys)" stroke="#5b668a"/>
+  <path d="M29 24L46 35 29 46Z" fill="#a2effa"/><path d="M83 24v21M93 24v21" stroke="#d2b7ff" stroke-width="5"/>
+  <rect x="49" y="72" width="24" height="3" rx="1.5" fill="#2e4073"/><rect x="51" y="73" width="20" height="1" fill="#84ffdb"/>
+</g>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="body" x1=".5" x2=".66" y2=".96"><stop stop-color="#fff"/><stop offset=".46" stop-color="#e3edff"/><stop offset=".8" stop-color="#b7c1da"/><stop offset="1" stop-color="#8691b2"/></linearGradient>
+  <radialGradient id="stick" cx=".45" cy=".24"><stop stop-color="#454e63"/><stop offset="1" stop-color="#0a1020"/></radialGradient>
+  <radialGradient id="shade"><stop stop-color="#05041a"/><stop offset="1" stop-color="#040817" stop-opacity="0"/></radialGradient>
+  <g id="joy"><circle r="14" fill="#080b14" stroke="#586581"/><circle cy="-2" r="10" fill="url(#stick)" stroke="#070a16" stroke-width="2"/><circle cy="-3" r="7" fill="#333b4c" stroke="#636f84" stroke-width=".8"/></g>
+</defs>
+<ellipse cx="120" cy="110" rx="97" ry="14" fill="url(#shade)"/>
+<path d="M59 36Q62 16 85 24H154Q181 19 183 36" fill="#171f30"/>
+<path d="M57 93Q64 51 75 32H165Q184 63 181 95Q169 84 149 84Q120 79 89 84Q70 86 57 93" fill="#111727" stroke="#060e19" stroke-width="3"/>
+<path d="M119 27Q75 24 61 29Q51 33 47 51Q36 88 41 103Q45 119 55 109L77 80Q84 71 97 70L119 53L141 70Q156 71 163 80L185 109Q195 119 199 103Q204 88 193 51Q189 33 179 29Q162 24 119 27" fill="url(#body)" stroke="#d8ebff"/>
+<path d="M88 27Q120 23 152 27L145 55Q120 58 95 55Z" fill="#e0e7f4" stroke="#3585f0" stroke-width="2.6"/>
+<path d="M66 38h8v9h9v8h-9v9h-8v-9h-9v-8h9z" fill="#393f4d" stroke="#949eb5"/>
+<g stroke="#6b7282" stroke-width="1" fill="#e8eef5"><circle cx="170" cy="40" r="4.8"/><circle cx="159" cy="51" r="4.8"/><circle cx="181" cy="51" r="4.8"/><circle cx="170" cy="62" r="4.8"/></g>
+<path d="M170 37l-2 4h4zM157 49h4v4h-4zM168 60l4 4m0-4-4 4" stroke="#596683" fill="none"/>
+<circle cx="181" cy="51" r="2" stroke="#5b6581" fill="none"/>
+<use xlink:href="#joy" x="96" y="73"/><use xlink:href="#joy" x="144" y="73"/>
+<path d="M116 65h8" stroke="#445577" stroke-linecap="round" stroke-width="3"/>
+<circle cx="120" cy="74" r="4" fill="#111726"/>
+</svg>
