@@ -293,8 +293,9 @@ export type NoneAction = 'nothing' | 'stop' | null;
  * end the activity. In a key layer (`inLayer`), None stores "nothing", so that a hold set with it
  * cannot make the press end the activity (Remove the binding gives the layer's Off back to the
  * activity); the exception is a layer Off with only a hold, whose press ends the activity: None
- * there stores the stop, which keeps ending it once the hold is removed. In an activity, an Off that does nothing keeps doing nothing, and None
- * otherwise ends the activity: no press when Off would without its binding, else a stop.
+ * there stores the stop, which keeps ending it once the hold is removed. In an activity, an Off
+ * that does nothing keeps doing nothing, and None otherwise ends the activity: no press when Off
+ * would without its binding, else a stop.
  */
 export function noneAction(
   key: string,

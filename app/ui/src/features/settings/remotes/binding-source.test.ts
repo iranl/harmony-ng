@@ -264,6 +264,7 @@ describe('binding-source', () => {
       amp: { PowerOffActivity: {} },
       tv: { PowerOffActivity: amp },
       hold: { PowerOffActivity: { longPress: tv } },
+      double: { PowerOffActivity: { doublePress: tv } },
     };
     const keys = map({}, { layers });
     const inLayer = (layer: string) => {
@@ -274,6 +275,7 @@ describe('binding-source', () => {
     expect(inLayer('amp')).toBe('nothing');
     expect(inLayer('tv')).toBe('nothing');
     expect(inLayer('hold')).toBe('stop');
+    expect(inLayer('double')).toBe('stop');
     expect(inLayer('none')).toBe('nothing');
     // On a remote that does not send Off, Off is any key.
     expect(offIn(amp)(false)).toBe('nothing');
