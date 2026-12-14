@@ -33,6 +33,8 @@ export class KeyPress {
   private chain: Promise<void> = Promise.resolve();
   /** A hold waits for no other: one still on its way makes the next beat skip. */
   private holdPending = false;
+  /** Counts the {@link leave}s: a press or hold queued before one never goes out after it. */
+  private left = 0;
 
   constructor(
     private readonly send: KeySend,
@@ -69,7 +71,9 @@ export class KeyPress {
    */
   leave(): void {
     if (!this.down) return;
-    if (this.end()) void this.send('release');
+    if (!this.end()) return;
+    this.left += 1;
+    void this.send('release');
   }
 
   /** Ends the press and says whether the key was held. */
@@ -91,7 +95,9 @@ export class KeyPress {
   }
 
   private queue(action: KeyAction): Promise<void> {
-    this.chain = this.chain.then(() => this.send(action));
+    const left = this.left;
+    const stale = () => left !== this.left && (action === 'press' || action === 'hold');
+    this.chain = this.chain.then(() => (stale() ? undefined : this.send(action)));
     return this.chain;
   }
 }

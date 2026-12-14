@@ -105,6 +105,26 @@ describe('KeyPress', () => {
     expect(sent).toEqual(['press', 'release']);
   });
 
+  it('never sends a press still queued once the page let its key go', async () => {
+    const answers: (() => void)[] = [];
+    const sent: KeyAction[] = [];
+    const press = new KeyPress((action) => {
+      sent.push(action);
+      return new Promise<void>((resolve) => answers.push(resolve));
+    }, true);
+
+    // A tap still unanswered, then the key held: its press waits behind the tap.
+    press.press();
+    press.release();
+    press.press();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+    press.leave();
+    answers.shift()!();
+    await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 2);
+
+    expect(sent).toEqual(['tap', 'release']);
+  });
+
   it('keeps press and release in order and skips beats while a hold is on its way', async () => {
     const answers: (() => void)[] = [];
     const sent: KeyAction[] = [];

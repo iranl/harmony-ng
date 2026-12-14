@@ -1,3 +1,4 @@
+import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import { bindRanked, commandNamed, rankDevices, type KeyBinding, type KeyRole } from './keys';
@@ -101,7 +102,16 @@ const POWER_OFF = ['poweroff', 'systempoweroff', 'off'];
  * classification, in its slots and captions, and Off in Info's slot when a display device has
  * one. Only to recognise a saved grid that is still that default.
  */
-export function legacyDefaultGrid(devices: readonly Device[]): (LayoutButton | null)[] {
+export function legacyDefaultGrid(hubDevices: readonly Device[]): (LayoutButton | null)[] {
+  // The legacy UI hands the engine each device's commands sorted by name
+  // (app_activities_state.js): of two spellings of one key, `Volume+` and `VolumeUp`, it binds
+  // the first in that order.
+  const devices = hubDevices.map((device) => ({
+    ...device,
+    commands: device.commands
+      .map(commandOf)
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())),
+  }));
   const of = (kind: keyof typeof KINDS) => devices.filter((device) => isKind(KINDS[kind], device));
   const ranked = rankDevices(devices, {
     display: of('display'),

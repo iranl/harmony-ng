@@ -38,9 +38,105 @@ const RECORDED: readonly (readonly [number, string, string, string, string?])[] 
   [38, '3003', 'Blue', 'BLUE', 'primary'],
 ];
 
-function recordedGrid(): (LayoutButton | null)[] {
+/**
+ * Another inventory, with the words and keys the fixture has not: a Bose soundbar (known by its brand alone) with two
+ * spellings of Volume up (`Volume+` stored after `VolumeUp`), an OLED display with both `Off` and
+ * `PowerOff`, a "Streaming" type, a DVR command, and keys more than one kind of device has
+ * (Exit, the previous channel), which the ranking decides. Recorded the same way, with each device's
+ * commands sorted by name as the legacy UI hands them to the engine.
+ */
+const BEDROOM: Device[] = [
+  {
+    id: '4001',
+    name: 'Bose 700',
+    type: 'IR',
+    commands: ['VolumeUp', 'Volume+', 'VolumeDown', 'Mute', 'PowerToggle', 'Audio', 'Last'],
+  },
+  {
+    id: '4002',
+    name: 'Bedroom Screen',
+    type: 'IR',
+    model: 'OLED55',
+    commands: [
+      'PowerToggle',
+      'PowerOff',
+      'Off',
+      'Input',
+      'ChannelUp',
+      'ChannelDown',
+      'Guide',
+      'Info',
+      'Exit',
+      'Red',
+      'Green',
+      'Yellow',
+      'Blue',
+    ],
+  },
+  {
+    id: '4003',
+    name: 'Box',
+    type: 'Streaming',
+    commands: [
+      'DirectionUp',
+      'DirectionDown',
+      'DirectionLeft',
+      'DirectionRight',
+      'Select',
+      'Back',
+      'Home',
+      'Menu',
+      'Play',
+      'Pause',
+      'Stop',
+      'Record',
+      'DVR',
+      'Rewind',
+      'FastForward',
+      'Subtitles',
+      'Jump',
+    ],
+  },
+];
+
+const RECORDED_BEDROOM: readonly (readonly [number, string, string, string, string?])[] = [
+  [0, '4002', 'PowerToggle', 'PWR', 'danger'],
+  [1, '4002', 'Input', 'INPUT'],
+  [2, '4003', 'Home', 'HOME'],
+  [3, '4002', 'Guide', 'GUIDE'],
+  [4, '4002', 'PowerOff', 'OFF', 'danger'],
+  [5, '4003', 'Menu', 'MENU'],
+  [6, '4003', 'Back', 'BACK'],
+  [7, '4003', 'DirectionUp', '▲'],
+  [8, '4002', 'Exit', 'EXIT'],
+  [10, '4001', 'Volume+', 'VOL +'],
+  [11, '4003', 'DirectionLeft', '◀'],
+  [12, '4003', 'Select', 'OK', 'primary'],
+  [13, '4003', 'DirectionRight', '▶'],
+  [14, '4002', 'ChannelUp', 'CH +'],
+  [15, '4001', 'VolumeDown', 'VOL -'],
+  [17, '4003', 'DirectionDown', '▼'],
+  [19, '4002', 'ChannelDown', 'CH -'],
+  [20, '4001', 'Mute', 'MUTE', 'warning'],
+  [21, '4001', 'Audio', 'AUDIO'],
+  [23, '4003', 'Subtitles', 'SUB'],
+  [24, '4001', 'Last', 'PREV'],
+  [25, '4003', 'Rewind', 'REW'],
+  [26, '4003', 'Play', 'PLAY', 'accent'],
+  [27, '4003', 'Pause', 'PAUSE'],
+  [28, '4003', 'Stop', 'STOP'],
+  [29, '4003', 'FastForward', 'FF'],
+  [30, '4003', 'Record', 'REC', 'danger'],
+  [34, '4003', 'DVR', 'DVR'],
+  [35, '4002', 'Red', 'RED', 'danger'],
+  [36, '4002', 'Green', 'GREEN', 'accent'],
+  [37, '4002', 'Yellow', 'YELLOW', 'warning'],
+  [38, '4002', 'Blue', 'BLUE', 'primary'],
+];
+
+function recordedGrid(recorded = RECORDED): (LayoutButton | null)[] {
   const grid: (LayoutButton | null)[] = Array(40).fill(null);
-  for (const [slot, deviceId, command, label, variant = ''] of RECORDED) {
+  for (const [slot, deviceId, command, label, variant = ''] of recorded) {
     grid[slot] = {
       id: `btn_${Math.floor(slot / 5)}_${slot % 5}`,
       deviceId,
@@ -59,6 +155,7 @@ const cells = (grid: (LayoutButton | null)[]) =>
 describe('legacyDefaultGrid', () => {
   it('makes the grid the legacy engine makes, cell for cell', () => {
     expect(cells(legacyDefaultGrid(remoteDevicesFixture))).toEqual(cells(recordedGrid()));
+    expect(cells(legacyDefaultGrid(BEDROOM))).toEqual(cells(recordedGrid(RECORDED_BEDROOM)));
   });
 
   it("puts Off in Info's slot when a display device has one", () => {
@@ -86,6 +183,9 @@ describe('isOldActivityDefault', () => {
       // Same size, another button: Blue gives way to a second Input.
       (grid) => (grid[38] = { ...grid[1]!, label: 'INPUT 2' }),
       (grid) => (grid[26] = { ...grid[26]!, commandId: 'c_2' }),
+      (grid) => (grid[12] = { ...grid[12]!, variant: 'accent' }),
+      // The same command and caption, on another device.
+      (grid) => (grid[20] = { ...grid[20]!, deviceId: '3003' }),
       (grid) => (grid[39] = { deviceId: '3004', command: 'Toggle', label: 'Lamp' }),
       // A grid of another size is not the legacy 5 by 8 one.
       (grid) => grid.splice(20),
