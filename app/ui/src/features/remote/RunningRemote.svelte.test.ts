@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initRemoteLayout, createRemoteLayoutStore } from '../../lib/design/remote-layout.svelte';
+import { appStorage } from '../../lib/services/storage';
+import AppSettingsScreen from '../settings/AppSettingsScreen.svelte';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
@@ -10,6 +13,7 @@ import {
   movieActivity,
   radioActivity,
   receiver,
+  streamer,
   remoteDevicesFixture,
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
@@ -54,7 +58,7 @@ function setup({
 
 describe('RunningRemote', () => {
   beforeEach(async () => {
-    localStorage.removeItem('harmony-ng.remote-layout');
+    initRemoteLayout().setPreference('standard');
     await setLocale('en');
   });
 
@@ -63,33 +67,89 @@ describe('RunningRemote', () => {
     for (const stop of stops.splice(0)) stop();
   });
 
-  it('keeps volume and mute available on both split pages and remembers the layout', async () => {
-    const { user, sends } = setup();
+  it('remembers the layout from App settings and keeps volume, mute and Exit on both pages', async () => {
+    const settings = render(AppSettingsScreen);
     const choice = await screen.findByRole('combobox', { name: 'Control layout' });
-    await user.selectOptions(choice, 'split');
-    expect(localStorage.getItem('harmony-ng.remote-layout')).toBe('split');
-    expect(screen.getByRole('button', { name: 'OK' })).toBeVisible();
-    const volume = screen.getByRole('group', { name: 'Vol' });
+    expect(choice).toHaveValue('standard');
+    await userEvent.setup().selectOptions(choice, 'split');
+    expect(createRemoteLayoutStore(appStorage()).preference).toBe('split');
+    settings.unmount();
+    const { user, sends } = setup();
+    const keypad = within(await findKeypad());
+    expect(screen.queryByRole('combobox', { name: 'Control layout' })).toBeNull();
+    expect(keypad.getByRole('tabpanel', { name: 'Navigation' })).toBeVisible();
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
+    expect(keypad.queryByRole('button', { name: 'Page up' })).toBeNull();
+    expect(keypad.queryByRole('button', { name: 'Page down' })).toBeNull();
+    const volume = keypad.getByRole('group', { name: 'Vol' });
     expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
-    expect(within(volume).getByRole('button', { name: 'Mute' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Playback' }));
-    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
+    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
+    expect(keypad.getByRole('tabpanel', { name: 'Playback' })).toBeVisible();
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
     expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
     await user.click(within(volume).getByRole('button', { name: 'Mute' }));
     expect(sends().at(-1)?.command).toBe('Mute');
-    await user.selectOptions(choice, 'standard');
-    expect(screen.getByRole('button', { name: 'OK' })).toBeVisible();
-    expect(localStorage.getItem('harmony-ng.remote-layout')).toBe('standard');
+    await user.click(keypad.getByRole('button', { name: 'More keys' }));
+    const more = within(screen.getByRole('dialog', { name: 'More keys' }));
+    expect(more.getByRole('button', { name: 'Menu' })).toBeEnabled();
+    expect(more.queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 
-  it('restores the split layout when another remote opens', async () => {
-    localStorage.setItem('harmony-ng.remote-layout', 'split');
-    setup();
-    expect(await screen.findByRole('button', { name: 'Navigation' })).toHaveAttribute(
-      'aria-pressed',
+  it('falls back to standard for an invalid stored value', () => {
+    appStorage().set('remote-layout', 'unknown');
+    expect(createRemoteLayoutStore(appStorage()).preference).toBe('standard');
+  });
+
+  it('uses Menu in place of Home when only Menu is bound', async () => {
+    initRemoteLayout().setPreference('split');
+    setup({ devices: [{ ...streamer, commands: ['Menu'] }] });
+    const keypad = within(await findKeypad());
+    expect(keypad.getByRole('button', { name: 'Menu' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Home' })).toBeNull();
+  });
+
+  it.each(['standard', 'split'] as const)(
+    'keeps saved PageUp reachable alongside TV ChannelUp in %s',
+    async (layout) => {
+      initRemoteLayout().setPreference(layout);
+      const { user, sends } = setup({
+        devices: remoteDevicesFixture.map((d) =>
+          d.id === streamer.id ? { ...d, commands: ['PageUp', 'PageDown'] } : d,
+        ),
+        layouts: {
+          ok: true,
+          layouts: { activity_1101: { grid: [{ deviceId: streamer.id, command: 'PageUp' }] } },
+        },
+      });
+      const keypad = await findKeypad();
+      if (layout === 'split')
+        expect(within(keypad).getByRole('button', { name: 'Page up' })).toBeEnabled();
+      await fireEvent.keyDown(keypad, { key: 'PageDown' });
+      await fireEvent.keyUp(keypad, { key: 'PageDown' });
+      await user.click(within(keypad).getByRole('button', { name: 'More keys' }));
+      const more = within(screen.getByRole('dialog', { name: 'More keys' }));
+      await user.click(more.getByRole('button', { name: 'Page up' }));
+      expect(sends().map(({ command }) => command)).toEqual(['PageDown', 'PageUp']);
+    },
+  );
+
+  it('releases a held key on a page change without sending tab navigation to the hub', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const keypad = await findKeypad();
+    const navigation = within(keypad).getByRole('tab', { name: 'Navigation' });
+    vi.useFakeTimers();
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    await fireEvent.keyDown(navigation, { key: 'ArrowRight' });
+    await fireEvent.keyUp(navigation, { key: 'ArrowRight' });
+    await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 2);
+    expect(within(keypad).getByRole('tab', { name: 'Playback' })).toHaveAttribute(
+      'aria-selected',
       'true',
     );
-    expect(screen.getByRole('combobox', { name: 'Control layout' })).toHaveValue('split');
+    expect(sends().map(({ action }) => action)).toEqual(['press', 'release']);
   });
 
   it('heads the remote with the activity, its devices and Power, which turns it off at once', async () => {

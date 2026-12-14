@@ -515,7 +515,7 @@ describe('AppShell', () => {
       refresh: vi.fn(),
     });
 
-    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: 'Control layout' })).toBeTruthy();
     expect(screen.queryByText(adminOnlyText)).toBeNull();
   });
 

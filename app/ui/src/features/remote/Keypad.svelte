@@ -15,6 +15,8 @@
   import rewindIcon from '@phosphor-icons/core/assets/regular/rewind.svg?raw';
   import muteIcon from '@phosphor-icons/core/assets/regular/speaker-slash.svg?raw';
   import exitIcon from '@phosphor-icons/core/assets/regular/x.svg?raw';
+  import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
+  import { segmentTabId } from '../../lib/components/segmented-tabs';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -38,9 +40,14 @@
   }
 
   let { bindings, sender, onmore, onpreview, split = false }: Props = $props();
-  let page = $state(0);
+  const SWIPE_DISTANCE = 65;
+  const SWIPE_AXIS_RATIO = 1.5;
+  const tabsId = $props.id();
+  const panelId = tabsId + '-panel';
+  let page = $state<'navigation' | 'playback'>('navigation');
   let touchStart: { x: number; y: number } | null = null;
-  function changePage(next: number): void {
+  function changePage(next: string): void {
+    if (next !== 'navigation' && next !== 'playback') return;
     letGoAll();
     page = next;
   }
@@ -50,10 +57,11 @@
     const dx = end.clientX - touchStart.x,
       dy = end.clientY - touchStart.y;
     touchStart = null;
-    if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) changePage(dx < 0 ? 1 : 0);
+    if (Math.abs(dx) > SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO)
+      changePage(dx < 0 ? 'playback' : 'navigation');
   }
 
-  const hintId = $props.id();
+  const hintId = tabsId + '-hint';
   const key = (role: KeyRole): RemoteKey => roleKey(role, bindings);
   // Home when the devices have one, else Menu; More keys has the other.
   const homeRole = $derived<KeyRole>(bindings.home || !bindings.menu ? 'home' : 'menu');
@@ -82,6 +90,8 @@
    * 10.1). Enter is OK only on the keypad itself: on one of its keys it presses that key.
    */
   const KEYBOARD: Readonly<Record<string, KeyRole>> = {
+    PageUp: 'pageUp',
+    PageDown: 'pageDown',
     ArrowUp: 'up',
     ArrowDown: 'down',
     ArrowLeft: 'left',
@@ -115,6 +125,7 @@
   }
 
   function keydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
     const role = KEYBOARD[event.key];
     // A shortcut is the browser's: Alt+Left goes back, Ctrl+Backspace deletes a word.
     if (!role || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -169,18 +180,23 @@
   <p id={hintId} class="hint">{t('remote.keypad_hint')}</p>
 
   {#if split}
-    <div class="page-picker" role="group" aria-label={t('remote.control_page')}>
-      <button type="button" aria-pressed={page === 0} onclick={() => changePage(0)}>
-        {t('remote.navigation_page')}
-      </button>
-      <button type="button" aria-pressed={page === 1} onclick={() => changePage(1)}>
-        {t('remote.playback_page')}
-      </button>
-    </div>
+    <SegmentedTabs
+      id={tabsId}
+      label={t('remote.control_page')}
+      segments={[
+        { id: 'navigation', label: t('remote.navigation_page') },
+        { id: 'playback', label: t('remote.playback_page') },
+      ]}
+      selected={page}
+      onselect={changePage}
+      panelId={() => panelId}
+    />
     <div
       class="split-stage"
-      role="group"
-      aria-label={t('remote.control_page')}
+      id={panelId}
+      role="tabpanel"
+      tabindex="0"
+      aria-labelledby={segmentTabId(tabsId, page)}
       ontouchstart={(event) => {
         const point = event.touches[0];
         touchStart = { x: point.clientX, y: point.clientY };
@@ -190,18 +206,10 @@
         touchStart = null;
       }}
     >
-      {#if page === 0}
-        <div class="dpad">
-          <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
-          <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
-          <div class="ok">
-            <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
-          </div>
-          <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
-          <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
-        </div>
+      {#if page === 'navigation'}
+        {@render dpad()}
         {#if bindings.pageUp || bindings.pageDown}
-          <div class="page-picker">
+          <div class="page-keys">
             <RemoteKeyButton key={key('pageUp')} {sender} {onpreview} /><RemoteKeyButton
               key={key('pageDown')}
               {sender}
@@ -227,12 +235,10 @@
       {@render iconKey('volumeUp', icons.plus)}
     </div>
     <div class="fixed-shortcuts">
-      {@render iconKey('home', icons.home)}
-      {@render iconKey('menu', icons.menu)}
+      {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
       {@render iconKey('back', icons.back)}
-      {#if onmore}<button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
-          <Icon paths={icons.more} /><span>{t('remote.more_keys')}</span>
-        </button>{/if}
+      {@render iconKey('exit', icons.exit)}
+      {@render more()}
     </div>
   {:else}
     <div class="transport">
@@ -240,24 +246,9 @@
       {@render iconKey('play', icons.play)}
       {@render iconKey('pause', icons.pause)}
       {@render iconKey('fastForward', icons.forward)}
-      {#if onmore}
-        <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
-          <Icon paths={icons.more} />
-          <span>{t('remote.more_keys')}</span>
-        </button>
-      {/if}
+      {@render more()}
     </div>
-
-    <div class="dpad">
-      <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
-      <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
-      <div class="ok">
-        <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
-      </div>
-      <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
-      <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
-    </div>
-
+    {@render dpad()}
     <div class="lower">
       {@render rocker('volumeUp', 'volumeDown', t('remote.volume_overline'))}
       <div class="middle">
@@ -270,6 +261,27 @@
     </div>
   {/if}
 </div>
+
+{#snippet more()}
+  {#if onmore}
+    <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
+      <Icon paths={icons.more} />
+      <span>{t('remote.more_keys')}</span>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet dpad()}
+  <div class="dpad">
+    <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
+    <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
+    <div class="ok">
+      <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
+    </div>
+    <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
+    <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
+  </div>
+{/snippet}
 
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
   <RemoteKeyButton key={key(role)} {sender} {shape} {onpreview}>
@@ -287,35 +299,23 @@
 {/snippet}
 
 <style>
-  .page-picker,
+  .page-keys,
   .fixed-volume,
   .fixed-shortcuts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
   }
-  .page-picker button {
-    min-height: var(--key-min);
-    border: 0;
-    border-radius: var(--radius-key);
-    background: var(--card);
-    color: var(--text);
-    font: inherit;
-    cursor: pointer;
-  }
-  .page-picker button[aria-pressed='true'] {
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-  }
-  .page-picker button:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring);
-  }
   .split-stage {
     min-height: 15rem;
     display: grid;
-    align-items: center;
+    place-items: center;
+    gap: var(--space-2);
     touch-action: pan-y;
+  }
+  .page-keys,
+  .playback-grid {
+    width: 100%;
   }
   .playback-grid {
     display: grid;
@@ -339,6 +339,7 @@
     border-radius: var(--radius-card);
   }
 
+  .split-stage:focus-visible,
   .keypad:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);

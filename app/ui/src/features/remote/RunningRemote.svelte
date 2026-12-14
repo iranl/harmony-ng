@@ -13,7 +13,7 @@
   import { activityIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
-  import { appStorage } from '../../lib/services/storage';
+  import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import { deviceTransports } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
@@ -88,7 +88,9 @@
 
   let layout = $state<RemoteLayout | undefined>();
   let layoutError = $state<string | null>(null);
-  const onScreen = $derived(onScreenKeys(layout, inventory, bindings));
+  const controlLayout = initRemoteLayout();
+  const split = $derived(controlLayout.preference === 'split');
+  const onScreen = $derived(onScreenKeys(layout, inventory, bindings, split));
 
   /**
    * The activity's saved buttons. The shell mounts this remote again for another activity, so
@@ -105,22 +107,6 @@
   }
   void loadLayout();
 
-  function savedLayout(): boolean {
-    try {
-      return appStorage().get('remote-layout') === 'split';
-    } catch {
-      return false;
-    }
-  }
-  let split = $state(savedLayout());
-  function selectLayout(value: string): void {
-    split = value === 'split';
-    try {
-      appStorage().set('remote-layout', value);
-    } catch {
-      /* Still usable without storage. */
-    }
-  }
   let preview = $state<string | null>(null);
   let switchOpen = $state(false);
   let moreOpen = $state(false);
@@ -178,16 +164,6 @@
   >
     {#if mode === 'buttons'}
       <div class="keypad-column">
-        <label class="layout-choice">
-          {t('remote.control_layout')}
-          <select
-            value={split ? 'split' : 'standard'}
-            onchange={(event) => selectLayout(event.currentTarget.value)}
-          >
-            <option value="standard">{t('remote.layout_standard')}</option>
-            <option value="split">{t('remote.layout_split')}</option>
-          </select>
-        </label>
         <Keypad
           {split}
           {bindings}
@@ -242,25 +218,6 @@
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 
 <style>
-  .layout-choice {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    color: var(--text-variant);
-    font-size: var(--size-caption);
-  }
-  .layout-choice select {
-    max-width: 65%;
-    min-height: var(--key-min);
-    padding: var(--space-2);
-    background: var(--card);
-    color: var(--text);
-    border: 1px solid var(--outline);
-    border-radius: var(--radius-key);
-    font: inherit;
-  }
-
   .running {
     display: flex;
     flex-direction: column;
