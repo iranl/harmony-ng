@@ -179,6 +179,65 @@ for (const [label, makeClient] of [
   }
 }
 
+// Legacy web UI: sendCommand sends a command again over HTTP only when the Hub did not get it (a
+// lost connection) or does not know send_command. An answer with an error (a refusal, the
+// integration's own error such as "Service call failed", 502, 504) means the Hub got it: sending
+// it again could run a toggle or a script twice (review of #553).
+console.log('[-] android-app sendCommand: HTTP fallback only when the Hub did not answer');
+for (const [what, answer, fallback] of [
+  ['the integration\'s error (502)', { ok: false, code: 502, error: 'Service call failed' }, false],
+  ['no answer from Home Assistant (504)', { ok: false, code: 504, error: 'Home Assistant did not answer' }, false],
+  ['a send that failed on the Hub (500)', { ok: false, code: 500, error: 'IR transmit failed' }, false],
+  ['a Hub without send_command', { ok: false, code: 400, error: 'Unknown action' }, true],
+]) {
+  await check(`android-app: sendCommand after ${what}: ${fallback ? 'sent again over HTTP' : 'not sent again'}`, async () => {
+    const fake = installFakeWebSocket();
+    const prevFetch = globalThis.fetch;
+    const http = [];
+    globalThis.fetch = async (url) => {
+      http.push(String(url));
+      return new Response('{"ok":true}', { status: 200 });
+    };
+    try {
+      const client = new HarmonyClientActivitiesDevices({ host: '10.0.0.1', port: 8089, token: 'tokA' });
+      const pending = client.sendCommand('7', 'PowerToggle');
+      const sent = JSON.parse(client.ws.sent[0]);
+      client.ws.onmessage({ data: JSON.stringify({ type: 'ack', action: 'send_command', msgId: sent.msgId, ...answer }) });
+      if (fallback) {
+        await pending;
+        assert.equal(http.length, 1);
+      } else {
+        await assert.rejects(pending, (err) => err.message === answer.error);
+        assert.deepEqual(http, [], 'sent again over HTTP');
+      }
+      client.disconnectWebSocket();
+    } finally {
+      globalThis.fetch = prevFetch;
+      fake.restore();
+    }
+  });
+}
+await check('android-app: sendCommand whose connection is lost before the answer: sent over HTTP', async () => {
+  const fake = installFakeWebSocket();
+  const prevFetch = globalThis.fetch;
+  const http = [];
+  globalThis.fetch = async (url) => {
+    http.push(String(url));
+    return new Response('{"ok":true}', { status: 200 });
+  };
+  try {
+    const client = new HarmonyClientActivitiesDevices({ host: '10.0.0.1', port: 8089, token: 'tokA' });
+    const pending = client.sendCommand('7', 'PowerToggle');
+    client.ws.readyState = WebSocket.CLOSED;
+    client.disconnectWebSocket();
+    await pending;
+    assert.equal(http.length, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    fake.restore();
+  }
+});
+
 if (failures > 0) {
   process.exit(1);
 }

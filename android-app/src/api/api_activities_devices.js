@@ -300,15 +300,19 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
           ...extra
         });
         if (res && res.ok === false) {
-          throw new Error(res.error || 'WS send_command failed');
+          const err = new Error(res.error || 'WS send_command failed');
+          err.hubAnswered = true;
+          throw err;
         }
         return { ok: true, ws: true };
       } catch (err) {
         if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        /* If WS socket is still connected, don't duplicate request over HTTP unless WS rejected */
-        if (this.isWsConnected() && !err?.message?.includes('failed') && !err?.message?.includes('Unknown action')) {
-          throw err;
-        }
+        /* Again over HTTP only when the Hub did not get the request: the connection is gone, or
+           a Hub without send_command ("Unknown action"). A Hub that answered with an error (a
+           refusal, Home Assistant's own error, 502 or 504) got it: sending it again could run a
+           toggle or a script twice. Matching "failed" in the text did that for such answers. */
+        const unknownAction = Boolean(err?.message?.includes('Unknown action'));
+        if (!unknownAction && (err.hubAnswered || this.isWsConnected())) throw err;
       }
     }
     return this.postJson('/api/ir-send', {

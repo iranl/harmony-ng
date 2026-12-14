@@ -334,7 +334,12 @@ export class HarmonyClientCore {
         resolve: (res) => {
           clearTimeout(timer);
           if (res && res.ok === false) {
-            reject(new Error(res.error || 'WS command failed'));
+            // the Hub got the request and refused it, or it failed there: hubAnswered tells a
+            // caller not to send it again over HTTP (that could run it twice)
+            const err = new Error(res.error || 'WS command failed');
+            err.hubAnswered = true;
+            if (res.code !== undefined) err.code = res.code;
+            reject(err);
           } else {
             resolve(res);
           }
