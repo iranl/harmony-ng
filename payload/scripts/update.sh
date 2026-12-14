@@ -550,7 +550,8 @@ prune_www() {
 drop_icons() {
   _di=$(icons_dest)
   [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
-  case "$1$2" in ''|*[!0-9]*) return 1 ;; esac
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  case "$2" in ''|*[!0-9]*) return 1 ;; esac
   [ $(( $1 + $(flash_bytes "$_di") / 1024 )) -ge "$2" ] || return 1
   rm -f "$_di" 2>/dev/null || return 1
   [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
@@ -693,7 +694,11 @@ room_need_kb() {
   _rn=$(install_room_kb "$1" "$2" "$3")
   case "$_rn" in ''|*[!0-9]*) return 1 ;; esac
   [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
-  [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
+  if [ "$_rn" -gt 0 ]; then
+    _fr=$(flash_reserve_kb)
+    case "$_fr" in ''|*[!0-9]*) return 1 ;; esac
+    _rn=$((_rn + _fr))
+  fi
   echo "$_rn"
 }
 install_room_check() {
