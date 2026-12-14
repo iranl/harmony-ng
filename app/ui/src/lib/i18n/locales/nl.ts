@@ -850,6 +850,7 @@ const nl: Catalog = {
     banner_pending_slot:
       'Instellingen voor slot {slot} gewijzigd: verstuur ze naar de afstandsbediening.',
     banner_push: 'Naar afstandsbediening versturen',
+    push_save_first: 'Sla eerst de wijzigingen op deze pagina op.',
     pending_details: 'Wijzigingen in afwachting',
   },
   remote_settings: {
@@ -1031,6 +1032,7 @@ const nl: Catalog = {
     turn_off_failed: 'Uitschakelen mislukt: {reason}',
     save_failed: 'De wijziging kon niet worden opgeslagen: {reason}',
     delete_failed: '{name} kon niet worden verwijderd: {reason}',
+    save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
     copy_name: '{name} (kopie)',
   },
   activity_icons: {

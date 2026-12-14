@@ -838,6 +838,7 @@ const en = {
     banner_pending: 'Remote settings changed: push them to the remotes.',
     banner_pending_slot: 'Remote settings changed for slot {slot}: push them to the remote.',
     banner_push: 'Push to remote',
+    push_save_first: 'Save the changes on this page first.',
     pending_details: 'Pending changes',
   },
   remote_settings: {
@@ -1016,6 +1017,7 @@ const en = {
     turn_off_failed: 'Could not turn off: {reason}',
     save_failed: 'Could not save the change: {reason}',
     delete_failed: 'Could not delete {name}: {reason}',
+    save_failed_named: 'Could not save {name}: {reason}',
     copy_name: '{name} (copy)',
   },
   activity_icons: {

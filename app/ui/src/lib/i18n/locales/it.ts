@@ -846,6 +846,7 @@ const it: Catalog = {
     banner_pending: 'Impostazioni dei telecomandi cambiate: inviale ai telecomandi.',
     banner_pending_slot: 'Impostazioni cambiate per lo slot {slot}: inviale al telecomando.',
     banner_push: 'Invia al telecomando',
+    push_save_first: 'Salva prima le modifiche di questa pagina.',
     pending_details: 'Modifiche in attesa',
   },
   remote_settings: {
@@ -1025,6 +1026,7 @@ const it: Catalog = {
     turn_off_failed: 'Impossibile spegnere: {reason}',
     save_failed: 'Impossibile salvare la modifica: {reason}',
     delete_failed: 'Impossibile eliminare {name}: {reason}',
+    save_failed_named: 'Impossibile salvare {name}: {reason}',
     copy_name: '{name} (copia)',
   },
   activity_icons: {

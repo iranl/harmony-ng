@@ -855,6 +855,7 @@ const fr: Catalog = {
     banner_pending: 'Réglages des télécommandes modifiés : envoyez-les aux télécommandes.',
     banner_pending_slot: 'Réglages modifiés pour le slot {slot} : envoyez-les à la télécommande.',
     banner_push: 'Envoyer à la télécommande',
+    push_save_first: 'Enregistrez d’abord les modifications de cette page.',
     pending_details: 'Modifications en attente',
   },
   remote_settings: {
@@ -1034,6 +1035,7 @@ const fr: Catalog = {
     turn_off_failed: 'Impossible d’éteindre : {reason}',
     save_failed: 'Impossible d’enregistrer la modification : {reason}',
     delete_failed: 'Impossible de supprimer {name} : {reason}',
+    save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
     copy_name: '{name} (copie)',
   },
   activity_icons: {

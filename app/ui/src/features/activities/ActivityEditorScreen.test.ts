@@ -1,7 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
+import {
+  SNACKBAR_ACTION_DURATION,
+  SnackbarService,
+  appSnackbar,
+} from '../../lib/components/snackbar.svelte.js';
 import type { RouteParams } from '../../lib/router/match';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
@@ -69,7 +73,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
   const store = { configChanged: null, configRevisions: {}, staleFiles: [], markFresh: vi.fn() };
-  const { rerender } = render(ActivityEditorScreen, {
+  const { rerender, unmount } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {
       params,
@@ -82,7 +86,7 @@ function open(params: RouteParams, hub = fakeHub([music])) {
       ),
     },
   });
-  return { ...hub, back, snackbar, rerender, router };
+  return { ...hub, back, snackbar, rerender, unmount, router };
 }
 
 const next = (name: RegExp | string = /^Next/) =>
@@ -206,7 +210,7 @@ describe('ActivityEditorScreen, a new activity', () => {
   });
 
   it('keeps the input and shows the Hub’s message when the save is refused', async () => {
-    const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
+    const { back, snackbar } = open({ id: '2' }, fakeHub([music], { refuse: true }));
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Records');
@@ -216,6 +220,8 @@ describe('ActivityEditorScreen, a new activity', () => {
     expect(
       await screen.findByText('The Hub did not save the activity: Activity file too large'),
     ).toBeInTheDocument();
+    // The banner says it on the editor the user is on: no snackbar besides.
+    expect(snackbar.current).toBeNull();
     expect(back).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Name and icon' }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Records');
@@ -380,6 +386,141 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     expect(saves[0]).toMatchObject({ name: 'Music (copy)', deviceIds: ['1'] });
     expect(saves[0].id).toBeUndefined();
+  });
+
+  const movie: Activity = { ...music, id: '4', name: 'Movie night', order: 3 };
+
+  /**
+   * Opens Music, renames it and saves or deletes it, with the Hub's answers held until `answer()`
+   * (or `refuse()`) lets the oldest go. The Hub also has Movie night, for an address that changes
+   * meanwhile.
+   */
+  async function held(action: 'save' | 'delete' = 'save') {
+    const hub = fakeHub([music, movie]);
+    const store = hub.http.post.getMockImplementation()!;
+    const waiting: { answer: () => void; refuse: () => void }[] = [];
+    hub.http.post.mockImplementation(
+      (path, body) =>
+        new Promise((done, fail) =>
+          waiting.push({
+            answer: () => done(store(path, body)),
+            refuse: () => fail(new HubError('http', 'flash full')),
+          }),
+        ),
+    );
+    const opened = open({ id: '2' }, hub);
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    if (action === 'save') {
+      await next('Save activity');
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      const confirm = screen.getByRole('alertdialog', { name: 'Delete Music room?' });
+      await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    }
+    return {
+      ...opened,
+      answer: () => waiting.shift()!.answer(),
+      refuse: () => waiting.shift()!.refuse(),
+    };
+  }
+
+  it('says the delete failed when the Hub refuses it, on the editor the user is on', async () => {
+    const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    expect(
+      await screen.findByText('Could not delete Music: Activity file too large'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/did not save/)).toBeNull();
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
+    const { router, back, answer } = await held();
+
+    expect(router.pushHeld).toBe(true);
+    answer();
+    await vi.waitFor(() => expect(back).toHaveBeenCalled());
+    expect(router.pushHeld).toBe(false);
+  });
+
+  for (const action of ['save', 'delete'] as const) {
+    it(`goes where the user asked during the ${action}, once done, without asking to discard`, async () => {
+      const { router, back, answer } = await held(action);
+      const leave = vi.spyOn(router, 'confirmLeave');
+      await router.navigate('/devices');
+      expect(router.leavePending).toBe(true);
+
+      answer();
+      await vi.waitFor(() => expect(leave).toHaveBeenCalled());
+      expect(router.leavePending).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it(`stays where the user went by Discard during the ${action}`, async () => {
+      const { back, unmount, answer, snackbar } = await held(action);
+      unmount();
+
+      answer();
+      // The snackbar says it is done just before the editor would leave.
+      await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it(`leaves another activity's editor, opened during the ${action}, as it is`, async () => {
+      const { back, rerender, answer, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      expect(await screen.findByDisplayValue('Movie night')).toBeInTheDocument();
+      // The new address is not waiting for that request.
+      expect(screen.getByRole('button', { name: /^Next/ })).not.toHaveAttribute('aria-disabled');
+
+      answer();
+      await vi.waitFor(() => expect(snackbar.current?.message).toMatch(/^Music room/));
+      expect(back).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue('Movie night')).toBeInTheDocument();
+    });
+
+    it(`says in a snackbar that the ${action} failed, once another activity is open`, async () => {
+      const { rerender, refuse, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      await screen.findByDisplayValue('Movie night');
+
+      refuse();
+      await vi.waitFor(() =>
+        expect(snackbar.current?.message).toBe(`Could not ${action} Music room: flash full`),
+      );
+      expect(snackbar.current?.duration).toBe(SNACKBAR_ACTION_DURATION);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it(`keeps the next activity's own save running when the ${action} answers`, async () => {
+      const { rerender, refuse, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      await userEvent.type(await screen.findByDisplayValue('Movie night'), ' in');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await next('Save activity');
+
+      refuse();
+      await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
+      expect(screen.getByRole('button', { name: 'Save activity' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    });
+  }
+
+  it('keeps the app snackbar above its bar of Back and Next', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    vi.restoreAllMocks();
+
+    expect(appSnackbar().clearance).toBe(72);
   });
 
   it('still asks before leaving changes made after a save', async () => {

@@ -861,6 +861,7 @@ const de: Catalog = {
     banner_pending: 'Einstellungen der Fernbedienungen geändert: An die Fernbedienungen senden.',
     banner_pending_slot: 'Einstellungen für Slot {slot} geändert: An die Fernbedienung senden.',
     banner_push: 'An Fernbedienung senden',
+    push_save_first: 'Speichern Sie zuerst die Änderungen auf dieser Seite.',
     pending_details: 'Ausstehende Änderungen',
   },
   remote_settings: {
@@ -1043,6 +1044,7 @@ const de: Catalog = {
     turn_off_failed: 'Ausschalten nicht möglich: {reason}',
     save_failed: 'Die Änderung konnte nicht gespeichert werden: {reason}',
     delete_failed: '{name} konnte nicht gelöscht werden: {reason}',
+    save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
     copy_name: '{name} (Kopie)',
   },
   activity_icons: {

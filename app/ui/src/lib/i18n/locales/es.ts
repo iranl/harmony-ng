@@ -844,6 +844,7 @@ const es: Catalog = {
     banner_pending: 'Los ajustes de los mandos han cambiado: envíalos a los mandos.',
     banner_pending_slot: 'Los ajustes de la ranura {slot} han cambiado: envíalos al mando.',
     banner_push: 'Enviar al mando',
+    push_save_first: 'Guarda primero los cambios de esta página.',
     pending_details: 'Cambios pendientes',
   },
   remote_settings: {
@@ -1023,6 +1024,7 @@ const es: Catalog = {
     turn_off_failed: 'No se pudo apagar: {reason}',
     save_failed: 'No se pudo guardar el cambio: {reason}',
     delete_failed: 'No se pudo eliminar {name}: {reason}',
+    save_failed_named: 'No se pudo guardar {name}: {reason}',
     copy_name: '{name} (copia)',
   },
   activity_icons: {

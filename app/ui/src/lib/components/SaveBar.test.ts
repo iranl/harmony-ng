@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SaveBar from './SaveBar.svelte';
+import { appSnackbar } from './snackbar.svelte.js';
 
 describe('SaveBar', () => {
   it('stays off until something changed', () => {
@@ -55,5 +56,15 @@ describe('SaveBar', () => {
     render(SaveBar, { label: 'Save', dirty: true, locked: true, secondary, onsave: vi.fn() });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save and restart' })).toBeDisabled();
+  });
+
+  it('keeps the app snackbar above it while it is shown', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(68);
+    const { unmount } = render(SaveBar, { label: 'Save', dirty: true, onsave: vi.fn() });
+    vi.restoreAllMocks();
+    expect(appSnackbar().clearance).toBe(68);
+
+    unmount();
+    expect(appSnackbar().clearance).toBe(0);
   });
 });
