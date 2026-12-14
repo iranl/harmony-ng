@@ -1,5 +1,4 @@
 <script lang="ts">
-  import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
@@ -10,6 +9,7 @@
   import { OFF_ID } from './binding-source';
   import type { MapContext } from './button-map';
   import RemotePicture, { type KeyState } from './RemotePicture.svelte';
+  import PadSection from './PadSection.svelte';
   import { DRAWINGS, GESTURE_PAD, NUMBER_PAD, type RemoteModel } from './remote-drawings';
   import ScreenPreview from './ScreenPreview.svelte';
 
@@ -124,9 +124,14 @@
   {/if}
 
   {#if showNumpad}
-    <section class="pad">
-      <SectionLabel label={t('remote_map.numpad')} />
-      <p class="hint">{t('remote_map.numpad_hint')}</p>
+    <PadSection
+      label={t('remote_map.numpad')}
+      hint={t('remote_map.numpad_hint')}
+      drawing={NUMBER_PAD}
+      {keys}
+      {selected}
+      {onselect}
+    >
       {#if at.scope === 'activity'}
         <SwitchRow
           label={t('remote_map.numpad_on')}
@@ -146,36 +151,18 @@
           onchange={(value) => onnumpad('numpadDevice', value)}
         />
       {/if}
-      <div class="small">
-        <RemotePicture
-          drawing={NUMBER_PAD}
-          label={t('remote_map.numpad')}
-          {keys}
-          {selected}
-          {onselect}
-        />
-      </div>
-    </section>
+    </PadSection>
   {/if}
 
   {#if activityPages}
-    <section class="pad">
-      <SectionLabel label={t('remote_map.gestures')} />
-      {#if gesturesMissing}
-        <p class="hint">{t('remote_map.gestures_missing')}</p>
-      {:else}
-        <p class="hint">{t('remote_map.gestures_hint')}</p>
-        <div class="small">
-          <RemotePicture
-            drawing={GESTURE_PAD}
-            label={t('remote_map.gestures')}
-            {keys}
-            {selected}
-            {onselect}
-          />
-        </div>
-      {/if}
-    </section>
+    <PadSection
+      label={t('remote_map.gestures')}
+      hint={t(gesturesMissing ? 'remote_map.gestures_missing' : 'remote_map.gestures_hint')}
+      drawing={gesturesMissing ? null : GESTURE_PAD}
+      {keys}
+      {selected}
+      {onselect}
+    />
   {/if}
 </div>
 
@@ -189,27 +176,11 @@
     margin-inline: auto;
   }
 
-  .pad {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .small {
-    width: 100%;
-    max-width: 300px;
-    margin-inline: auto;
-  }
-
-  .hint,
   .headless {
     margin: 0;
+    padding: var(--space-3);
     color: var(--text-variant);
     font-size: var(--size-caption);
-  }
-
-  .headless {
-    padding: var(--space-3);
     text-align: center;
   }
 </style>

@@ -367,7 +367,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.05 | Save all to the Hub; push to the remote | `saveAllRemoteMappings`, `pushRemoteConfiguration` | ✅ | 7.4 | ☑ #540 |
 | 11.3.06 | Touch remote picture with hotspots: Off, transport, Exit, Menu, volume, D-pad, channel, Mute, Back, DVR, Guide, Info, colours, home-automation keys | `#remoteShell` | ✅ drawn by the remote renderer | 7.4 | ☑ #540 |
 | 11.3.07 | Screen preview drawn by the remote's own code (wasm) | `updateRemoteScreenCanvas` | ✅ `remote/remote-renderer.js` | 7.4 | ☑ #540 |
-| 11.3.08 | Companion and Smart Control picture (activity keys, playback, numbers) | `#companionRemoteShell` | ✅ | 7.4 | ☑ #540 |
+| 11.3.08 | Companion, Smart Control and Smart Keyboard pictures (activity keys, playback, numbers; the Smart Keyboard's typing keys) | `#companionRemoteShell`, `#smartKeyboardShell` | ✅ | 7.4 | ☑ #540 |
 | 11.3.09 | Number pad page of touch remotes | `#remoteNumpadPanel` | ✅ | 7.4 | ☑ #540 |
 | 11.3.10 | Screen view bar: Activities, Buttons, Devices | `#remoteScreenViewBar` | ✅ | 7.4 | ☑ #540 |
 | 11.3.11 | Capacitive keys reserved for physical navigation | `selectRemoteButton` | ✅ | 7.4 | ☑ #540 |

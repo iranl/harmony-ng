@@ -75,6 +75,13 @@
   {:else if name === 'ff'}
     <polygon points="-20,-10 0,0 -20,10" /><polygon points="-2,-10 18,0 -2,10" />
     <rect x="20" y="-10" width="4" height="20" />
+  {:else if name === 'prev'}
+    <rect x="-14" y="-10" width="4" height="20" /><polygon points="12,-10 -8,0 12,10" />
+  {:else if name === 'next'}
+    <polygon points="-12,-10 8,0 -12,10" /><rect x="10" y="-10" width="4" height="20" />
+  {:else if name === 'playpause'}
+    <polygon points="-18,-10 0,0 -18,10" /><rect x="4" y="-10" width="5" height="20" />
+    <rect x="13" y="-10" width="5" height="20" />
   {:else if name === 'up'}
     <polygon points="-12,7 12,7 0,-8" />
   {:else if name === 'down'}

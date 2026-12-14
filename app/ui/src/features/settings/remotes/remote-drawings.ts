@@ -3,8 +3,9 @@ import type { RemoteSlotConfig, RfSlot } from '../../../lib/services/types';
 
 /**
  * The pictures of the Harmony remotes whose keys the button map binds (docs/UI_INVENTORY.md
- * 11.3.06 to 11.3.09): each key by the name hub_rf gives it (map_button_code()), its shape in the
- * picture's units and its printed legend. Legends printed on the remote stay as printed; the
+ * 11.3.06 to 11.3.09): each key by the name hub_rf gives it (map_button_code(), and
+ * map_smart_keyboard_code() for the Smart Keyboard), its shape in the picture's units and its
+ * printed legend. Legends printed on the remote stay as printed; the
  * accessible names are translated ({@link keyName}).
  */
 export type Glyph =
@@ -22,7 +23,10 @@ export type Glyph =
   | 'back'
   | 'bulb'
   | 'plug'
-  | 'tap';
+  | 'tap'
+  | 'prev'
+  | 'next'
+  | 'playpause';
 
 export type KeyColour = 'red' | 'green' | 'yellow' | 'blue';
 
@@ -54,7 +58,7 @@ export interface RemoteDrawing {
 }
 
 /** The picture the page shows for a slot's remote. */
-export type RemoteModel = 'touch' | 'companion' | 'smart_control';
+export type RemoteModel = 'touch' | 'companion' | 'smart_control' | 'smart_keyboard';
 
 const pad = (x: number, y: number, w: number, h: number, r = 12) =>
   ({ rect: [x, y, w, h, r] }) as const;
@@ -352,21 +356,161 @@ export const GESTURE_PAD: RemoteDrawing = {
   ],
 };
 
+/** Keys side by side across `width`, all as wide: the rows of the Smart Keyboard's remote keys. */
+const row = (
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  keys: readonly Omit<KeyShape, 'rect'>[],
+): KeyShape[] => {
+  const w = (width - 10 * (keys.length - 1)) / keys.length;
+  return keys.map((key, index) => ({ ...key, ...pad(x + index * (w + 10), y, w, height, 10) }));
+};
+
+/**
+ * The Harmony Smart Keyboard's remote keys, in the order of #505's web pages: the activity and
+ * navigation keys, the media and volume keys, the transport keys, then the arrows, channel, colour
+ * and Off keys. Its typing keys are {@link KEYBOARD}.
+ */
+export const SMART_KEYBOARD: RemoteDrawing = {
+  view: [0, 0, 600, 500],
+  body: [10, 10, 580, 480, 40],
+  keys: [
+    ...row(30, 30, 540, 52, [
+      { id: 'Media', text: 'Media' },
+      { id: 'Home', text: 'Home' },
+      { id: 'MusicActivity', text: 'Music' },
+      { id: 'Dvr', text: 'DVR' },
+      { id: 'Back', glyph: 'back' },
+    ]),
+    ...row(30, 92, 540, 52, [
+      { id: 'Search', text: 'Search' },
+      { id: 'Guide', text: 'Guide' },
+      { id: 'Menu', text: 'Menu' },
+      { id: 'Info', text: 'Info' },
+    ]),
+    ...row(30, 154, 540, 52, [
+      { id: 'SkipBackward', glyph: 'prev' },
+      { id: 'PlayPause', glyph: 'playpause' },
+      { id: 'SkipForward', glyph: 'next' },
+      { id: 'VolumeMute', glyph: 'mute' },
+      { id: 'VolumeDown', text: 'Vol −', size: 18 },
+      { id: 'VolumeUp', text: 'Vol +', size: 18 },
+      { id: 'Exit', text: 'Exit', size: 18 },
+    ]),
+    ...row(30, 216, 540, 52, [
+      { id: 'Record', glyph: 'rec' },
+      { id: 'Rewind', glyph: 'rew' },
+      { id: 'Play', glyph: 'play' },
+      { id: 'FastForward', glyph: 'ff' },
+      { id: 'Pause', glyph: 'pause' },
+      { id: 'Stop', glyph: 'stop' },
+    ]),
+    { id: 'DirectionUp', ...pad(100, 290, 70, 54), glyph: 'up' },
+    { id: 'DirectionLeft', ...pad(30, 350, 64, 60), glyph: 'left' },
+    { id: 'Select', ...pad(100, 350, 70, 60), text: 'OK', size: 22 },
+    { id: 'DirectionRight', ...pad(176, 350, 64, 60), glyph: 'right' },
+    { id: 'DirectionDown', ...pad(100, 416, 70, 54), glyph: 'down' },
+    ...row(
+      270,
+      290,
+      300,
+      40,
+      (['red', 'green', 'yellow', 'blue'] as const).map((colour) => ({
+        id: colour[0]!.toUpperCase() + colour.slice(1),
+        colour,
+      })),
+    ),
+    ...row(270, 342, 300, 56, [
+      { id: 'ChannelUp', text: 'Ch +' },
+      { id: 'ChannelDown', text: 'Ch −' },
+    ]),
+    { id: 'PowerOffActivity', ...pad(270, 410, 300, 60), text: 'Off' },
+  ],
+};
+
+/** A key of the Smart Keyboard's typing rows: its name, its legend and its width. */
+type TypingKey = readonly [id: string, text: string, width?: number];
+
+/** A row of typing keys from the left edge, a word in a smaller legend than a character. */
+function typingRow(y: number, keys: readonly TypingKey[]): KeyShape[] {
+  let x = 16;
+  return keys.map(([id, text, width = 42]) => {
+    const key = { id, ...pad(x, y, width, 40, 6), text, size: text.length === 1 ? 26 : 18 };
+    x += width + 4;
+    return key;
+  });
+}
+
+const typed = (prefix: string, chars: string): TypingKey[] =>
+  [...chars].map((char) => [prefix + char, char]);
+
+/**
+ * The typing keys of the Harmony Smart Keyboard, a second picture as the number pad is: each is a
+ * key of the slot's map. PgUp and PgDn are UpArrow and DownArrow, and Enter is NumberEnter, the
+ * names hub_rf gives them.
+ */
+export const KEYBOARD: RemoteDrawing = {
+  view: [0, 0, 730, 256],
+  body: [0, 0, 730, 256, 24],
+  keys: [
+    ...typingRow(16, [
+      ['Escape', 'Esc', 46],
+      ...Array.from({ length: 12 }, (_, index): TypingKey => [`F${index + 1}`, `F${index + 1}`]),
+      ['Insert', 'Ins', 46],
+      ['Delete', 'Del', 46],
+    ]),
+    ...typingRow(62, [
+      ['Grave', '`'],
+      ...typed('Number', '1234567890'),
+      ['Minus', '-'],
+      ['Equal', '='],
+      ['UpArrow', 'PgUp', 100],
+    ]),
+    ...typingRow(108, [
+      ['Tab', 'Tab', 64],
+      ...typed('Key', 'QWERTYUIOP'),
+      ['BracketLeft', '['],
+      ['BracketRight', ']'],
+      ['Backslash', '\\', 78],
+    ]),
+    ...typingRow(154, [
+      ['CapsLock', 'Caps', 76],
+      ...typed('Key', 'ASDFGHJKL'),
+      ['Semicolon', ';'],
+      ['Apostrophe', "'"],
+      ['NumberEnter', 'Enter', 112],
+    ]),
+    ...typingRow(200, [
+      ...typed('Key', 'ZXCVBNM'),
+      ['Comma', ','],
+      ['Period', '.'],
+      ['Slash', '/'],
+      ['Space', 'Space', 118],
+      ['End', 'End', 56],
+      ['DownArrow', 'PgDn', 56],
+    ]),
+  ],
+};
+
 export const DRAWINGS: Record<RemoteModel, RemoteDrawing> = {
   touch: TOUCH_REMOTE,
   companion: COMPANION,
   smart_control: SMART_CONTROL,
+  smart_keyboard: SMART_KEYBOARD,
 };
 
 /**
  * The remote in a slot, from the RF status: a Companion, Smart Control or Smart Keyboard sends
- * keys only. An empty slot shows the touch remote, the Hub's default.
+ * keys only. The Hub reports a Smart Keyboard paired under its "K400" or "Keyboard" slot name as
+ * smart_keyboard too (rf_slot_model_id()). An empty slot shows the touch remote, the Hub's
+ * default.
  */
 export function remoteModel(slot: RfSlot | undefined): RemoteModel {
-  if (slot?.model === 'smart_control') return 'smart_control';
+  if (slot?.model === 'smart_control' || slot?.model === 'smart_keyboard') return slot.model;
   const screenless =
-    slot?.has_screen === false ||
-    ['companion', 'smart_keyboard', 'usb_dongle'].includes(slot?.model ?? '');
+    slot?.has_screen === false || ['companion', 'usb_dongle'].includes(slot?.model ?? '');
   return screenless ? 'companion' : 'touch';
 }
 
@@ -436,12 +580,47 @@ const NAMES: Record<string, MessageKey> = {
   SwipeLeft: 'remote_keys.swipe_left',
   SwipeRight: 'remote_keys.swipe_right',
   Tap: 'remote_keys.tap',
+  Media: 'remote_keys.media',
+  Home: 'remote_keys.home',
+  Search: 'remote_keys.search',
+  SkipBackward: 'remote_keys.previous',
+  PlayPause: 'remote_keys.play_pause',
+  SkipForward: 'remote_keys.next',
+  Escape: 'remote_keys.escape',
+  Insert: 'remote_keys.insert',
+  Delete: 'remote_keys.delete',
+  End: 'remote_keys.end',
+  UpArrow: 'remote_keys.page_up',
+  DownArrow: 'remote_keys.page_down',
+  Tab: 'remote_keys.tab',
+  CapsLock: 'remote_keys.caps_lock',
+  Space: 'remote_keys.space',
+  Grave: 'remote_keys.grave',
+  Minus: 'remote_keys.minus',
+  Equal: 'remote_keys.equal',
+  BracketLeft: 'remote_keys.bracket_left',
+  BracketRight: 'remote_keys.bracket_right',
+  Backslash: 'remote_keys.backslash',
+  Semicolon: 'remote_keys.semicolon',
+  Apostrophe: 'remote_keys.apostrophe',
+  Comma: 'remote_keys.comma',
+  Period: 'remote_keys.period',
+  Slash: 'remote_keys.slash',
 };
+
+/** The keys named with a digit, a letter or a number (Number7, KeyQ, F11), and the message's parameter. */
+const NUMBERED: readonly (readonly [RegExp, MessageKey, string])[] = [
+  [/^Number(\d)$/, 'remote_keys.number', 'digit'],
+  [/^Key([A-Z])$/, 'remote_keys.letter', 'letter'],
+  [/^F(\d{1,2})$/, 'remote_keys.function_key', 'number'],
+];
 
 /** A key's name in the user's language; a key this app does not know keeps the Hub's name. */
 export function keyName(id: string): string {
-  const digit = /^Number(\d)$/.exec(id)?.[1];
-  if (digit !== undefined) return t('remote_keys.number', { digit });
+  for (const [pattern, message, parameter] of NUMBERED) {
+    const value = pattern.exec(id)?.[1];
+    if (value !== undefined) return t(message, { [parameter]: value });
+  }
   const name = NAMES[id];
   return name ? t(name) : id;
 }

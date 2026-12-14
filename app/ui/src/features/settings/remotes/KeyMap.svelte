@@ -39,12 +39,14 @@
     type ScreenListKind,
   } from './button-map';
   import KeyPanel, { SOURCE_LABELS } from './KeyPanel.svelte';
+  import PadSection from './PadSection.svelte';
   import PresetSheet from './PresetSheet.svelte';
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
   import {
     isHeadless,
+    KEYBOARD,
     keyName,
     PHYSICAL_NAV_KEYS,
     physicalNavOn,
@@ -240,6 +242,18 @@
     layout={String(config['layout'] ?? 'theme')}
     {loadRenderer}
   />
+  {#if model === 'smart_keyboard'}
+    <div class="typing">
+      <PadSection
+        label={t('remote_map.keyboard')}
+        hint={t('remote_map.keyboard_hint')}
+        drawing={KEYBOARD}
+        keys={keyState}
+        {selected}
+        onselect={select}
+      />
+    </div>
+  {/if}
   <div class="side">
     <KeyPanel
       keyId={selected}
@@ -317,6 +331,12 @@
     .side {
       position: sticky;
       top: var(--space-4);
+      grid-area: 1 / 2;
+    }
+
+    /* A Smart Keyboard's typing keys: too many for the remote's column. */
+    .typing {
+      grid-column: 1 / -1;
     }
   }
 

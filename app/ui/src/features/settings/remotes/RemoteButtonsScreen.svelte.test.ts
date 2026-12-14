@@ -267,6 +267,28 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.getByRole('tab', { name: 'Device' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Push to remote' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show the screen' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Keyboard' })).toBeNull();
+  });
+
+  it("binds a Smart Keyboard's typing keys under the names the Hub gives them", async () => {
+    const slots = rfStatusFixture.slots.map((slot) =>
+      slot.slot === 2 ? { ...slot, model: 'smart_keyboard' } : slot,
+    );
+    const { posts } = setup({ slot: '2', rfStatus: { ...rfStatusFixture, slots } });
+    await ready();
+
+    expect(key('Media')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Light 1:/ })).toBeNull();
+    const typing = screen.getByRole('group', { name: 'Keyboard' });
+    await userEvent.click(within(typing).getByRole('button', { name: /^Letter Q:/ }));
+    const editor = await screen.findByRole('dialog', { name: /Letter Q/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(key('Letter Q')).toHaveAccessibleName('Letter Q: TV › Mute (Set here)');
+
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({ activities: { '-1': { KeyQ: tvMute } } });
   });
 
   it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {
