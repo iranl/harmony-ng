@@ -126,12 +126,13 @@ static unsigned g_gen;
 #define DS_REMOVED_MAX (2 * DS_MAX)
 static char g_removed[DS_REMOVED_MAX][DS_ID_LEN]; /* left the list since the last event */
 static int g_n_removed;
-static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
-/* Changes of devices.json counted, and the count the table was last built from. Two threads may
- * rebuild (the tick, and a report on an HTTP worker): one that took its snapshot before a later
+/* Changes of devices.json counted, and the count the table was last built from (the count starts
+ * one ahead: the table is not built yet). The table is behind while the two differ: the tick, a
+ * report and every reader rebuild it first (follow_config()). Several threads may rebuild at once
+ * (the tick, a report or a read on an HTTP worker): one that took its snapshot before a later
  * change must not overwrite a table built from that change, or the table stays one save behind
- * until the next save (the flag that would rebuild it is already used). */
-static unsigned g_config_count;            /* __atomic */
+ * until the next save. */
+static unsigned g_config_count = 1;        /* __atomic */
 static unsigned g_built_count;             /* under g_lock */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
 /* The links last fed by hub_btstack's link events (bt_ack.c), while they drive bt_link: a rebuild
@@ -1024,11 +1025,23 @@ static void reload_now(void) {
 
 void device_state_config_changed(void) {
     __atomic_add_fetch(&g_config_count, 1, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&g_config_changed, 1, __ATOMIC_SEQ_CST);
+}
+
+/* Rebuild the table when a change of the device list is not in it yet. Each caller checks the
+ * table itself: with a flag that one thread took before rebuilding, a second thread went on with
+ * the old table meanwhile (a report for a device just given the ha source was rejected, a read
+ * gave the old input spelling). Two threads that both find it behind both rebuild; reload_now()
+ * keeps the newer list. */
+static void follow_config(void) {
+    unsigned count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST);
+    pthread_mutex_lock(&g_lock);
+    int behind = (int)(count - g_built_count) > 0;
+    pthread_mutex_unlock(&g_lock);
+    if (behind) reload_now();
 }
 
 void device_state_tick(void) {
-    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    follow_config();
     long long now = mono_ms();
     long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
@@ -1073,7 +1086,7 @@ void device_state_feed_bt_links(const bt_ack_link_t *links, int n, int alive) {
  * already made: a pending change of the device list is applied first, as a report does, so a
  * read right after a save of a list sees its inputs as the list now spells them */
 cJSON *device_state_entries(const char *device) {
-    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    follow_config();
     long long now = mono_ms();
     long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
@@ -1115,7 +1128,7 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
     }
     /* the table follows the configuration first: a device just given the ha source takes its
      * report at once, not after the next tick */
-    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    follow_config();
     /* "device does not exist" needs the configuration, which is never read under the lock */
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
@@ -1505,7 +1518,6 @@ int device_state_init(void) {
     g_report_gap_ms = env_ms("HARMONY_TEST_REPORT_GAP_MS", DS_REPORT_GAP_MS);
     g_report_stale_ms = env_ms("HARMONY_TEST_REPORT_STALE_MS", DS_REPORT_STALE_MS);
     config_store_set_devices_listener(device_state_config_changed);
-    __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
     reload_now();
     flush_logs();
     pthread_t th;
