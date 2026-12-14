@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Button from './Button.svelte';
 
   /**
    * The Save bar of a settings page (docs/UI_DESIGN.md 10.2): it stays at the bottom of the
    * window, above the bottom bar, is disabled until something changed, and shows the form's first
-   * problem above its button.
+   * problem above its button. A form that saves in more than one way puts its other buttons
+   * before Save, off whenever Save is.
    */
   interface Props {
     label: string;
@@ -13,17 +15,34 @@
     saving?: boolean;
     /** The first problem of the form, which keeps it from being saved. */
     problem?: string;
+    /** Another action of the form runs: the bar is off, without showing Save as running. */
+    locked?: boolean;
+    /** The other buttons, given whether they are off. */
+    secondary?: Snippet<[off: boolean]>;
     onsave: () => void;
   }
 
-  let { label, dirty, saving = false, problem, onsave }: Props = $props();
+  let {
+    label,
+    dirty,
+    saving = false,
+    problem,
+    locked = false,
+    secondary,
+    onsave,
+  }: Props = $props();
+
+  const blocked = $derived(!dirty || Boolean(problem) || locked);
 </script>
 
 <div class="save-bar">
   {#if problem && dirty}
     <p class="problem">{problem}</p>
   {/if}
-  <Button disabled={!dirty || Boolean(problem)} loading={saving} onclick={onsave}>{label}</Button>
+  <div class="actions">
+    {@render secondary?.(blocked || saving)}
+    <Button disabled={blocked} loading={saving} onclick={onsave}>{label}</Button>
+  </div>
 </div>
 
 <style>
@@ -41,6 +60,13 @@
     padding: var(--space-3) 0;
     border-top: 1px solid var(--divider);
     background: var(--canvas);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
   }
 
   .problem {

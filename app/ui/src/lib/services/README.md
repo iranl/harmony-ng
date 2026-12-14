@@ -48,8 +48,13 @@ store. Feature-specific logic stays in `src/features/`.
   status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
 - `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
   and the map of its keys, saved as a whole.
-- `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
-  (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
+- `network.ts` — the network state, the Ethernet and IP settings, the Wi-Fi scan, test, save and
+  fallback networks (docs/API.md 1.5, 8.2, 8.3). The Wi-Fi requests wait 30 s: a test or a save
+  that applies waits up to 12 s for the network on the Hub.
+- `mqtt.ts` — the broker settings and state (docs/API.md 8.1), and the Home Assistant
+  rediscovery, a publish to `<base>/sync`, which the Hub subscribes to.
+- `plugins.ts` — the plugin list (docs/PLUGINS.md), for the Settings status lines; the Plugins
+  page extends it.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), one session token per Hub in the app storage (`session.token`
   for the page's Hub, `session.token.<hub id>` for a saved one), `useHub()` after a switch, `signIn()` with its

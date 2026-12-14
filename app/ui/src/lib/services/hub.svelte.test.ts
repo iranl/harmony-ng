@@ -445,6 +445,31 @@ describe('store review regressions', () => {
     expect(JSON.parse(socket.sent[0])).toMatchObject({ action: 'get_snapshot' });
   });
 
+  it('sends device commands with their timing and resolves with the ack', async () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    const sent = store.sendCommand({
+      deviceId: '3',
+      command: ['VolumeUp', 'VolumeDown'],
+      num_repeats: 2,
+      delay_secs: 0.4,
+      hold_secs: 0,
+    });
+    const frame = JSON.parse(socket.sent[0]) as Record<string, unknown>;
+    expect(frame).toMatchObject({
+      action: 'send_command',
+      deviceId: '3',
+      command: ['VolumeUp', 'VolumeDown'],
+      num_repeats: 2,
+      delay_secs: 0.4,
+      hold_secs: 0,
+    });
+    socket.message({ type: 'ack', action: 'send_command', ok: true, msgId: frame.msgId });
+    await expect(sent).resolves.toMatchObject({ ok: true });
+  });
+
   it('does not leave timers or change connection state after disposal', () => {
     vi.useFakeTimers();
     const { store } = createStore();

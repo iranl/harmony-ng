@@ -948,6 +948,8 @@ export interface SystemInfo {
   swap_free_kb: number;
   swap_used_kb: number;
   log_level: LogLevel;
+  /** The interface counters (`/proc/net/dev`) and the routing table (`/proc/net/route`) as text. */
+  network_details?: string;
 }
 
 /** docs/API.md 1.4 `GET /api/disk-space`. */
@@ -996,13 +998,139 @@ export interface LogLevelState {
   rf_applied?: boolean;
 }
 
-/** docs/API.md 1.5 `GET /api/network-status`; only the fields a status line reads. */
+/**
+ * The stored Ethernet settings (`ethernet.conf`, docs/API.md 1.5 and 8.3). Only `usb_wifi_setup`
+ * when the Hub has no file; `usb_wifi_adapter` only on the Linux 6.18 system.
+ */
+export interface EthernetConfig {
+  eth_enabled?: boolean;
+  eth_fallback_wifi?: boolean;
+  eth_mode?: 'dhcp' | 'static';
+  eth_ip?: string;
+  eth_netmask?: string;
+  eth_gateway?: string;
+  /** One address, or several separated by spaces or commas. */
+  eth_dns?: string;
+  usb_wifi_setup: boolean;
+  usb_wifi_adapter?: boolean;
+}
+
+/** docs/API.md 1.5 `GET /api/network-status`. */
 export interface NetworkStatus {
   ok: boolean;
   /** The interface the Hub is reached on. */
   mode: 'wifi' | 'ethernet';
   ip: string;
+  /** Free text: `Wi-Fi`, `Dual (Ethernet Active + Wi-Fi Standby)`… */
+  connection_type?: string;
+  active_interface?: string;
+  netmask?: string;
+  gateway?: string;
+  mac?: string;
+  /** The USB port is a host (an adapter is plugged in), not a device. */
+  usb_host_mode?: boolean;
+  eth_present?: boolean;
+  /** An Ethernet port of the Hub itself rather than a USB adapter. */
+  eth_onboard?: boolean;
+  eth_carrier?: boolean;
+  /** `none` without an adapter. */
+  eth_interface?: string;
+  eth_ip?: string;
+  eth_mask?: string;
+  eth_mac?: string;
+  wifi_connected?: boolean;
+  wifi_interface?: string;
+  wifi_ip?: string;
+  wifi_mask?: string;
+  wifi_mac?: string;
+  wifi_ssid?: string;
+  /** A USB Wi-Fi adapter is the Hub's Wi-Fi now. */
+  wifi_usb_adapter?: boolean;
+  /** The stored networks after the Hub's own one, best first; left out by an older Hub. */
+  wifi_fallbacks?: string[];
+  config?: EthernetConfig;
+  /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
+  ifconfig?: string;
 }
+
+/** `POST /api/ethernet-save` (docs/API.md 8.3): every field, each time. */
+export interface EthernetSaveRequest {
+  eth_enabled: boolean;
+  eth_fallback_wifi: boolean;
+  eth_mode: 'dhcp' | 'static';
+  eth_ip: string;
+  eth_netmask: string;
+  eth_gateway: string;
+  eth_dns: string;
+  /** Left out: the stored value stays. */
+  usb_wifi_setup?: boolean;
+  usb_wifi_adapter?: boolean;
+  apply?: 'save' | 'apply' | 'reboot';
+}
+
+/** The answer of `POST /api/ethernet-save`: the adapter switch on starts a driver install. */
+export interface EthernetSaveResponse {
+  ok: boolean;
+  message?: string;
+  package_install?: boolean;
+}
+
+/** One access point of `GET /api/wifi-scan` (docs/API.md 8.2). */
+export interface WifiNetwork {
+  ssid: string;
+  bssid: string;
+  /** dBm. */
+  signal: number;
+  channel: number;
+  frequency: number;
+  /** `WPA2`, `WPA`, `WEP`, `Open`… */
+  security: string;
+  flags: string;
+}
+
+export interface WifiScanResponse {
+  ok: boolean;
+  networks: WifiNetwork[];
+}
+
+/** `POST /api/wifi-test` and `POST /api/wifi-save` (docs/API.md 8.2). */
+export interface WifiRequest {
+  ssid: string;
+  password: string;
+  open: boolean;
+  hidden: boolean;
+  /** With an empty password: the key stored for this SSID. */
+  keep_password: boolean;
+}
+
+export interface WifiSaveRequest extends WifiRequest {
+  /** `save` writes only; `apply` and `reboot` test the network first. */
+  apply: 'save' | 'apply' | 'reboot';
+}
+
+/** The stored MQTT settings (`mqtt.json`, docs/API.md 8.1), without the password. */
+export interface MqttConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  baseTopic: string;
+  clientId: string;
+  discoveryPrefix: string;
+  haDiscovery: boolean;
+  /** A password is stored: saving with an empty one keeps it. */
+  has_password: boolean;
+}
+
+/** `GET /api/mqtt-status` (docs/API.md 8.1). */
+export interface MqttStatusResponse extends MqttStatus {
+  /** The id a first save stores when it sends none. */
+  defaultClientId?: string;
+  config?: Partial<MqttConfig>;
+}
+
+/** `POST /api/mqtt-save`: a field left out keeps its stored value, an empty password too. */
+export type MqttSaveRequest = Partial<Omit<MqttConfig, 'has_password'>> & { password?: string };
 
 /** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
 export interface KernelPackagesStatus {
