@@ -252,6 +252,11 @@ function rankedDevices(devices: readonly Device[]): Record<DeviceRank, Device[]>
   };
 }
 
+/** One command of one device, as a key: two bindings to it are one command. */
+export function bindingKey({ device, command }: KeyBinding): string {
+  return `${device.id}\n${command.name}`;
+}
+
 /**
  * The command each key sends, from the devices of the remote: the first device of the key's
  * rank that has one of its names. Each command goes to one key only.
@@ -266,7 +271,7 @@ export function bindKeys(devices: readonly Device[]): KeyBindings {
         .map((name) => commandNamed(device, name))
         .find((found) => found !== undefined);
       if (command === undefined) continue;
-      const key = `${device.id}\n${command.name}`;
+      const key = bindingKey({ device, command });
       if (!taken.has(key)) {
         taken.add(key);
         bindings[role] = { device, command };

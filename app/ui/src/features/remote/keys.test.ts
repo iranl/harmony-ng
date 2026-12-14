@@ -106,6 +106,10 @@ describe('holdRepeats', () => {
     expect(holdRepeats({ name: 'VolumeUp', commandClass: 'fire_once' })).toBe(false);
     expect(holdRepeats({ name: 'Nav1' }, '▲')).toBe(true);
   });
+
+  it('never repeats a toggle, whatever its caption says', () => {
+    expect(holdRepeats({ name: 'Mute' }, 'VOL -')).toBe(false);
+  });
 });
 
 describe('digits', () => {
@@ -148,6 +152,9 @@ describe('activityDevices', () => {
     expect(activityDevices({ ...movieActivity, deviceIds: [] }, remoteDevicesFixture)).toEqual(
       remoteDevicesFixture,
     );
+    // A delay is stored with the device id 0, which is no device.
+    const delays = { ...movieActivity, deviceIds: [], startSequence: 'Delay|0|500' };
+    expect(activityDevices(delays, remoteDevicesFixture)).toEqual(remoteDevicesFixture);
   });
 });
 

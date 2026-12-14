@@ -1406,7 +1406,8 @@
     "remote.switch_activity",
     "remote.other_activities",
     "remote.turn_everything_off",
-    "remote.layout_failed"
+    "remote.layout_failed",
+    "remote.release_failed"
   ],
   "es": [
     "terms.activity",
@@ -2816,7 +2817,8 @@
     "remote.switch_activity",
     "remote.other_activities",
     "remote.turn_everything_off",
-    "remote.layout_failed"
+    "remote.layout_failed",
+    "remote.release_failed"
   ],
   "fr": [
     "terms.activity",
@@ -4227,7 +4229,8 @@
     "remote.switch_activity",
     "remote.other_activities",
     "remote.turn_everything_off",
-    "remote.layout_failed"
+    "remote.layout_failed",
+    "remote.release_failed"
   ],
   "it": [
     "terms.activity",
@@ -5637,7 +5640,8 @@
     "remote.switch_activity",
     "remote.other_activities",
     "remote.turn_everything_off",
-    "remote.layout_failed"
+    "remote.layout_failed",
+    "remote.release_failed"
   ],
   "nl": [
     "terms.activity",
@@ -7048,6 +7052,7 @@
     "remote.switch_activity",
     "remote.other_activities",
     "remote.turn_everything_off",
-    "remote.layout_failed"
+    "remote.layout_failed",
+    "remote.release_failed"
   ]
 }

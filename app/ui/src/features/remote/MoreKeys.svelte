@@ -48,42 +48,56 @@
   type View = 'keys' | 'commands' | 'log';
   let view = $state<View>('keys');
   let backButton = $state<HTMLButtonElement>();
+  /** The row that opened the page, which has the focus again on Back. */
+  let opener: HTMLElement | undefined;
 
-  async function open(next: View): Promise<void> {
+  // The keys stay rendered under a page, hidden, so Back finds its row (and the number pad its
+  // device) as they were.
+  async function open(next: View, event: MouseEvent): Promise<void> {
+    opener = event.currentTarget as HTMLElement;
     view = next;
     await tick();
     backButton?.focus();
   }
+
+  async function back(): Promise<void> {
+    view = 'keys';
+    await tick();
+    opener?.focus();
+  }
 </script>
 
-{#if view === 'keys'}
-  <div class="keys">
-    {#if onScreen.length > 0}
-      {@render group('on-screen', t('remote.on_screen_buttons'), onScreen)}
-    {/if}
-    {@render group(
-      'extra',
-      t('remote.other_keys'),
-      extraRoles.map((role) => roleKey(role, bindings)),
-    )}
-    <section aria-labelledby={`${uid}-colours`}>
-      <SectionLabel id={`${uid}-colours`} label={t('remote.colour_keys')} level={3} />
-      <div class="grid colours">
-        {#each COLOURS as colour (colour)}
-          <RemoteKeyButton key={roleKey(colour, bindings)} {sender} {colour} {onpreview} />
-        {/each}
-      </div>
-    </section>
-    <section aria-labelledby={`${uid}-numbers`}>
-      <SectionLabel id={`${uid}-numbers`} label={t('remote.number_pad')} level={3} />
-      <NumberPad {devices} {sender} {onpreview} />
-    </section>
-    <ListGroup label={t('remote.more_pages')}>
-      <ListRow title={t('remote.all_commands')} chevron onclick={() => void open('commands')} />
-      <ListRow title={t('remote.send_log')} chevron onclick={() => void open('log')} />
-    </ListGroup>
-  </div>
-{:else}
+<div class="keys" hidden={view !== 'keys'}>
+  {#if onScreen.length > 0}
+    {@render group('on-screen', t('remote.on_screen_buttons'), onScreen)}
+  {/if}
+  {@render group(
+    'extra',
+    t('remote.other_keys'),
+    extraRoles.map((role) => roleKey(role, bindings)),
+  )}
+  <section aria-labelledby={`${uid}-colours`}>
+    <SectionLabel id={`${uid}-colours`} label={t('remote.colour_keys')} level={3} />
+    <div class="grid colours">
+      {#each COLOURS as colour (colour)}
+        <RemoteKeyButton key={roleKey(colour, bindings)} {sender} {colour} {onpreview} />
+      {/each}
+    </div>
+  </section>
+  <section aria-labelledby={`${uid}-numbers`}>
+    <SectionLabel id={`${uid}-numbers`} label={t('remote.number_pad')} level={3} />
+    <NumberPad {devices} {sender} {onpreview} />
+  </section>
+  <ListGroup label={t('remote.more_pages')}>
+    <ListRow
+      title={t('remote.all_commands')}
+      chevron
+      onclick={(event) => void open('commands', event)}
+    />
+    <ListRow title={t('remote.send_log')} chevron onclick={(event) => void open('log', event)} />
+  </ListGroup>
+</div>
+{#if view !== 'keys'}
   <div class="page">
     <div class="page-head">
       <IconButton
@@ -91,7 +105,7 @@
         variant="ghost"
         aria-label={t('actions.back')}
         icon={backGlyph}
-        onclick={() => (view = 'keys')}
+        onclick={() => void back()}
       />
       <h3>{t(view === 'commands' ? 'remote.all_commands' : 'remote.send_log')}</h3>
     </div>
@@ -117,7 +131,7 @@
 {#snippet backGlyph()}<Icon paths={backPaths} />{/snippet}
 
 <style>
-  .keys,
+  .keys:not([hidden]),
   .page {
     display: flex;
     flex-direction: column;

@@ -825,6 +825,7 @@ const de: Catalog = {
     key_blue: 'Blau',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key}: Kein Gerät hier hat diese Taste',
+    release_failed: '{command} ist auf {device} möglicherweise noch gedrückt: {error}',
     keypad: 'Tastenfeld',
     keypad_hint:
       'Pfeiltasten bewegen, Eingabe ist OK, Rücktaste ist Zurück; Medientasten spielen, pausieren und spulen.',

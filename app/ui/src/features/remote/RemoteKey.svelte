@@ -57,6 +57,11 @@
     press.cancel();
   }
 
+  // A page left for another window, tab or app lets a held key go: its pointerup goes elsewhere.
+  function hidden(): void {
+    if (document.visibilityState === 'hidden') cancel();
+  }
+
   // A touch keeps sending its moves to the key it started on: a finger that slides off is seen
   // here, a mouse by `pointerleave`.
   function move(event: PointerEvent): void {
@@ -87,6 +92,9 @@
     }
   }
 </script>
+
+<svelte:window onblur={cancel} onpagehide={cancel} />
+<svelte:document onvisibilitychange={hidden} />
 
 <button
   bind:this={element}

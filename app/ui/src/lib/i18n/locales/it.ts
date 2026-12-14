@@ -809,6 +809,7 @@ const it: Catalog = {
     key_blue: 'Blu',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key}: nessun dispositivo qui ha questo tasto',
+    release_failed: '{command} potrebbe essere ancora premuto su {device}: {error}',
     keypad: 'Tastierino',
     keypad_hint:
       'Le frecce spostano, Invio è OK, Backspace è Indietro; i tasti multimediali riproducono, mettono in pausa e scorrono.',

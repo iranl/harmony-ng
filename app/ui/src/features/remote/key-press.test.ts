@@ -93,5 +93,8 @@ describe('KeyPress', () => {
     await vi.advanceTimersByTimeAsync(0);
     // One hold was queued behind them; the beats meanwhile were skipped.
     expect(sent).toEqual(['press', 'release', 'press', 'hold']);
+    answers.shift()!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual(['press', 'release', 'press', 'hold']);
   });
 });

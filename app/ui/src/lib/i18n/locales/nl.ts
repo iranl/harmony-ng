@@ -812,6 +812,7 @@ const nl: Catalog = {
     key_blue: 'Blauw',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key}: geen apparaat hier heeft deze toets',
+    release_failed: '{command} is mogelijk nog ingedrukt op {device}: {error}',
     keypad: 'Toetsenblok',
     keypad_hint:
       'Pijltjestoetsen bewegen, Enter is OK, Backspace is Terug; mediatoetsen spelen, pauzeren en spoelen.',

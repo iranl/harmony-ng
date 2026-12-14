@@ -807,6 +807,7 @@ const es: Catalog = {
     key_blue: 'Azul',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key}: ningún dispositivo de aquí tiene esta tecla',
+    release_failed: '{command} puede seguir pulsado en {device}: {error}',
     keypad: 'Teclado del mando',
     keypad_hint:
       'Las flechas mueven, Intro es OK, Retroceso es Atrás; las teclas multimedia reproducen, pausan y avanzan.',

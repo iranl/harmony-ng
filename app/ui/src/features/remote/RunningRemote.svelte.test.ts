@@ -48,7 +48,7 @@ function setup({
   const sends = () =>
     harness.http.post.mock.calls
       .filter(([path]) => path === '/api/ir-send')
-      .map(([, body]) => body);
+      .map(([, body]) => body as { command: string; action?: string });
   return { ...harness, sends, user: userEvent.setup() };
 }
 
@@ -171,6 +171,109 @@ describe('RunningRemote', () => {
     ]);
   });
 
+  it('leaves the browser its shortcuts with Alt, Ctrl or Meta', async () => {
+    const { sends, user } = setup();
+    (await findKeypad()).focus();
+
+    await user.keyboard('{Alt>}{ArrowLeft}{/Alt}{Control>}{Backspace}{/Control}');
+    await user.keyboard('{Meta>}{ArrowUp}{/Meta}');
+
+    expect(sends()).toEqual([]);
+  });
+
+  it('takes Enter on a focused key as that key, not OK', async () => {
+    const { sends, user } = setup();
+    within(await findKeypad())
+      .getByRole('button', { name: 'Mute' })
+      .focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(sends()).toEqual([{ deviceId: '3001', command: 'Mute', live: true }]);
+  });
+
+  it('presses nothing for a key already held down when the keypad got the focus', async () => {
+    const { sends } = setup();
+    const keypad = await findKeypad();
+
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp', repeat: true });
+    await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
+
+    expect(sends()).toEqual([]);
+  });
+
+  it('keeps an arrow key held while the focus moves between the keys', async () => {
+    const { sends } = setup();
+    const keypad = await findKeypad();
+    vi.useFakeTimers();
+
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+    await fireEvent.focusOut(keypad, {
+      relatedTarget: within(keypad).getByRole('button', { name: 'OK' }),
+    });
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sends().map(({ action }) => action)).toEqual(['press', 'hold', 'release']);
+  });
+
+  it('lets a held key go when the page is left for another window, tab or app', async () => {
+    const { sends } = setup();
+    const keypad = await findKeypad();
+    const volumeUp = within(keypad).getByRole('button', { name: 'Volume up' });
+    const hide = () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    vi.useFakeTimers();
+
+    for (const leave of [
+      () => window.dispatchEvent(new Event('blur')),
+      () => window.dispatchEvent(new Event('pagehide')),
+      hide,
+    ]) {
+      await fireEvent.pointerDown(volumeUp, { button: 0 });
+      leave();
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      vi.restoreAllMocks();
+    }
+    // A key held from the keyboard too.
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+    window.dispatchEvent(new Event('blur'));
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+
+    expect(sends().map(({ command, action }) => `${command} ${action}`)).toEqual([
+      ...Array(3).fill(['VolumeUp press', 'VolumeUp release']).flat(),
+      'DirectionUp press',
+      'DirectionUp release',
+    ]);
+  });
+
+  it('lets a held key go when the keypad goes away', async () => {
+    const { sends } = setup();
+    const volumeUp = within(await findKeypad()).getByRole('button', { name: 'Volume up' });
+    vi.useFakeTimers();
+
+    await fireEvent.pointerDown(volumeUp, { button: 0 });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Keyboard' }));
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+
+    expect(sends().map(({ action }) => action)).toEqual(['press', 'release']);
+  });
+
+  it('presses nothing with the right or middle button', async () => {
+    const { sends } = setup();
+    const ok = within(await findKeypad()).getByRole('button', { name: 'OK' });
+
+    for (const button of [1, 2]) {
+      await fireEvent.pointerDown(ok, { button });
+      await fireEvent.pointerUp(ok, { button });
+    }
+
+    expect(sends()).toEqual([]);
+  });
+
   it('previews what the key under the mouse sends, without announcing it', async () => {
     setup();
     const guide = within(await findKeypad()).getByRole('button', { name: 'Exit' });
@@ -205,7 +308,7 @@ describe('RunningRemote', () => {
           layouts: {
             activity_1101: {
               grid: [
-                { deviceId: '3003', command: 'Red', label: 'Teletext' },
+                { deviceId: '3003', command: 'PowerToggle', label: 'TV power' },
                 { deviceId: '9999', command: 'Power', label: 'Deleted device' },
               ],
             },
@@ -224,7 +327,7 @@ describe('RunningRemote', () => {
 
       expect(
         (await within(onScreen).findAllByRole('button')).map((key) => key.textContent),
-      ).toEqual(['Teletext']);
+      ).toEqual(['TV power']);
     });
 
     it('sends the digits to the device picked, under the name that device gives them', async () => {
@@ -254,15 +357,25 @@ describe('RunningRemote', () => {
       expect(sends()).toEqual([{ deviceId: '3001', command: 'InputHdmi1', live: true }]);
     });
 
+    it('gives the focus back to the row that opened a page', async () => {
+      const { sheet, user } = await openMore();
+      const row = within(sheet).getByRole('button', { name: 'Send log' });
+
+      await user.click(row);
+      await user.click(within(sheet).getByRole('button', { name: 'Back' }));
+
+      expect(row).toHaveFocus();
+    });
+
     it('logs what was sent, and what the Hub refused', async () => {
       const { sheet, http, user } = await openMore();
       http.post.mockRejectedValueOnce(new Error('IR transmit failed'));
 
-      await user.click(within(sheet).getByRole('button', { name: 'Teletext' }));
+      await user.click(within(sheet).getByRole('button', { name: 'TV power' }));
       await user.click(within(sheet).getByRole('button', { name: 'Send log' }));
 
       expect(within(sheet).getByRole('listitem')).toHaveTextContent(
-        /Teletext → Living Room TV · Red\s*Not sent: IR transmit failed/,
+        /TV power → Living Room TV · PowerToggle\s*Not sent: IR transmit failed/,
       );
     });
   });

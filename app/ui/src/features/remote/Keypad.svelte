@@ -95,9 +95,14 @@
     delete held[code];
   }
 
+  function letGoAll(): void {
+    for (const code of Object.keys(held)) letGo(code, 'cancel');
+  }
+
   function keydown(event: KeyboardEvent): void {
     const role = KEYBOARD[event.key];
-    if (!role) return;
+    // A shortcut is the browser's: Alt+Left goes back, Ctrl+Backspace deletes a word.
+    if (!role || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Enter' && event.target !== event.currentTarget) return;
     event.preventDefault();
     // The keyboard's own repeat: the key is still down, and the press repeats it already.
@@ -116,17 +121,22 @@
     letGo(event.key, 'release');
   }
 
-  // Focus that leaves the keypad lets every key go: its keyup goes elsewhere.
+  // Focus that leaves the keypad, or a page left for another window, tab or app, lets every key
+  // go: its keyup goes elsewhere.
   function focusout(event: FocusEvent): void {
     const keypad = event.currentTarget as HTMLElement;
-    if (keypad.contains(event.relatedTarget as Node | null)) return;
-    for (const code of Object.keys(held)) letGo(code, 'cancel');
+    if (!keypad.contains(event.relatedTarget as Node | null)) letGoAll();
   }
 
-  $effect(() => () => {
-    for (const code of Object.keys(held)) letGo(code, 'cancel');
-  });
+  function hidden(): void {
+    if (document.visibilityState === 'hidden') letGoAll();
+  }
+
+  $effect(() => letGoAll);
 </script>
+
+<svelte:window onblur={letGoAll} onpagehide={letGoAll} />
+<svelte:document onvisibilitychange={hidden} />
 
 <!-- The keypad is one group with named keys, and takes the focus itself to map the arrow keys,
      Enter, Backspace and Escape to the D-pad, OK and Back (UI_DESIGN.md 10.1, 12). -->

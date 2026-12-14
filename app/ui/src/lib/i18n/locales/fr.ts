@@ -816,6 +816,7 @@ const fr: Catalog = {
     key_blue: 'Bleu',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key} : aucun appareil ici n’a cette touche',
+    release_failed: '{command} est peut-être encore maintenu sur {device} : {error}',
     keypad: 'Pavé',
     keypad_hint:
       'Les flèches déplacent, Entrée vaut OK, Retour arrière vaut Retour ; les touches multimédia lisent, mettent en pause et avancent.',

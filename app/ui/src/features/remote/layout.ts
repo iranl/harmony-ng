@@ -2,6 +2,7 @@ import { commandOf } from '../../lib/services/devices';
 import type { LayoutButton, RemoteLayout } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import {
+  bindingKey,
   commandKeyName,
   holdRepeats,
   roleKey,
@@ -52,15 +53,27 @@ function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey |
  * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
  * buttons in their order, without those whose device or command is gone (UI_INVENTORY 3.13). A
  * layout with none left, or none saved, gives the buttons of the default layout instead.
+ *
+ * A layout saved by the legacy remote is the whole remote, keypad included
+ * (engine_base.js `generateDefaultLayout`): a button that sends what a key of the keypad, of
+ * More keys or a colour key sends already is left out, so the buttons the user added remain.
  */
 export function onScreenKeys(
   layout: RemoteLayout | undefined,
   devices: readonly Device[],
   bindings: KeyBindings,
 ): RemoteKey[] {
-  const saved = (layout?.grid ?? []).flatMap((button) =>
-    button ? (savedKey(button, devices) ?? []) : [],
+  // Every role has a key of its own but these, and Power: the header's Power ends the activity.
+  const placed = new Set(
+    (Object.keys(bindings) as KeyRole[])
+      .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+      .flatMap((role) => bindings[role] ?? [])
+      .map(bindingKey),
   );
+  const saved = (layout?.grid ?? []).flatMap((button) => {
+    const key = button && savedKey(button, devices);
+    return key?.binding && !placed.has(bindingKey(key.binding)) ? [key] : [];
+  });
   if (saved.length > 0) return saved;
   return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
 }

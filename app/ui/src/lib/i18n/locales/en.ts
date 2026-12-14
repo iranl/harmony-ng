@@ -804,6 +804,7 @@ const en = {
     key_blue: 'Blue',
     key_target: '{key} → {device} · {command}',
     key_unbound: '{key}: no device here has this key',
+    release_failed: '{command} may still be held down on {device}: {error}',
     keypad: 'Keypad',
     keypad_hint:
       'Arrow keys move, Enter is OK, Backspace is Back; media keys play, pause and seek.',

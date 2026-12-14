@@ -22,21 +22,45 @@ describe('onScreenKeys', () => {
 
   it('keeps the saved buttons in their order, without those whose device or command is gone', () => {
     const grid = [
-      { deviceId: '3003', command: 'Red', label: 'Teletext' },
+      { deviceId: '3003', command: 'PowerToggle', label: 'TV power' },
       null,
       // The device was deleted, then the command.
       { deviceId: '9999', command: 'Power', label: 'Gone' },
       { deviceId: '3001', command: 'Sleep', label: 'Gone too' },
       // Names match as the legacy remote matched them; the caption defaults to the command.
-      { deviceId: '3001', command: 'volume+', label: '' },
+      { deviceId: '3001', command: 'direction up', label: '' },
       // A device outside the activity is still the Hub's.
       { deviceId: '3004', command: 'Toggle', label: 'Lamp', holdRepeat: true },
     ];
 
     expect(captions(onScreenKeys({ grid }, remoteDevicesFixture, bindings))).toEqual([
-      'Teletext = Living Room TV: Red',
-      'VolumeUp = AV Receiver: VolumeUp (repeats)',
+      'TV power = Living Room TV: PowerToggle',
+      'DirectionUp = AV Receiver: DirectionUp (repeats)',
       'Lamp = Lamp: Toggle (repeats)',
+    ]);
+  });
+
+  it('leaves out the keys of a whole remote saved by the legacy one, which the keypad has', () => {
+    // As the legacy default layout fills the grid: the keypad's keys, More keys' and the colour
+    // keys, then power and the buttons the keypad has no place for.
+    const grid = [
+      { deviceId: '3002', command: 'DirectionUp', label: '▲' },
+      { deviceId: '3002', command: 'Select', label: 'OK' },
+      { deviceId: '3002', command: 'Home', label: 'HOME' },
+      { deviceId: '3002', command: 'Menu', label: 'MENU' },
+      { deviceId: '3001', command: 'VolumeUp', label: 'VOL +' },
+      { deviceId: '3001', command: 'Mute', label: 'MUTE' },
+      { deviceId: '3003', command: 'Guide', label: 'GUIDE' },
+      { deviceId: '3003', command: 'Red', label: '' },
+      { deviceId: '3003', command: 'PowerToggle', label: 'PWR' },
+      { deviceId: '3003', command: 'Source', label: 'INPUT' },
+      { deviceId: '3002', command: 'SkipBack', label: 'REPLAY' },
+    ];
+
+    expect(captions(onScreenKeys({ grid }, remoteDevicesFixture, bindings))).toEqual([
+      'PWR = Living Room TV: PowerToggle',
+      'INPUT = Living Room TV: Source',
+      'REPLAY = Streaming Box: SkipBack (repeats)',
     ]);
   });
 

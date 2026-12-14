@@ -124,16 +124,17 @@ describe('CommandSender', () => {
     expect(sender.log[1]?.error).toBeUndefined();
   });
 
-  it('sends the hold and release of a held key quietly, with no log or retry of its press', async () => {
+  it('sends the holds of a held key quietly, with no log or retry of its press', async () => {
     const { http, snackbar, sender } = setup();
     http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
     http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
 
     await sender.send(tv, { name: 'VolumeUp' }, { action: 'press', label: 'Volume up' });
+    await sender.send(tv, { name: 'VolumeUp' }, { action: 'hold', label: 'Volume up' });
     await sender.send(tv, { name: 'VolumeUp' }, { action: 'release', label: 'Volume up' });
 
     const calls = http.post.mock.calls as unknown as [string, { action: string }][];
-    expect(calls.map(([, body]) => body.action)).toEqual(['press', 'release']);
+    expect(calls.map(([, body]) => body.action)).toEqual(['press', 'hold', 'release']);
     // The key is let go by now: pressing it again is the way, not a Retry that would hold it.
     expect(snackbar.show).toHaveBeenCalledTimes(1);
     expect(snackbar.show).toHaveBeenCalledWith(
@@ -141,6 +142,44 @@ describe('CommandSender', () => {
       {},
     );
     expect(sender.log).toHaveLength(1);
+  });
+
+  it('sends a release that never left once more, and says when the key may still be down', async () => {
+    const { http, snackbar, sender } = setup();
+    const unreachable = () => new HubError('network', 'Cannot reach the Hub');
+    http.post.mockRejectedValueOnce(unreachable());
+
+    await sender.send(tv, { name: 'DirectionUp' }, { action: 'release', label: 'Up' });
+
+    // The second one went: the key is up, and nothing is said.
+    const actions = () =>
+      (http.post.mock.calls as unknown as [string, { action: string }][]).map(
+        ([, body]) => body.action,
+      );
+    expect(actions()).toEqual(['release', 'release']);
+    expect(snackbar.show).not.toHaveBeenCalled();
+    expect(sender.log).toEqual([]);
+
+    http.post.mockRejectedValueOnce(unreachable()).mockRejectedValueOnce(unreachable());
+    await sender.send(tv, { name: 'DirectionUp' }, { action: 'release', label: 'Up' });
+
+    expect(actions()).toHaveLength(4);
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'DirectionUp may still be held down on TV: Cannot reach the Hub',
+    );
+    expect(sender.log).toEqual([
+      expect.objectContaining({
+        label: 'Up',
+        command: 'DirectionUp',
+        error: 'Cannot reach the Hub',
+      }),
+    ]);
+
+    // A release the Hub refused would be refused again.
+    http.post.mockRejectedValueOnce(new HubError('http', 'unknown command', { status: 400 }));
+    await sender.send(tv, { name: 'DirectionUp' }, { action: 'release', label: 'Up' });
+    expect(actions()).toHaveLength(5);
+    expect(sender.log).toHaveLength(2);
   });
 
   it('leaves an ended session to the sign-in card', async () => {
