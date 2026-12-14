@@ -77,7 +77,23 @@ The Plugins view has three tabs:
   - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the WebUI downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
 - **Upload Archive**: Click **Upload Archive (.tar.gz)** in the top bar to install a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
-- **Space**: the Hub checks the unpacked size against the free space of `/data` (256 KB stay free for the configuration) and of `/tmp` (RAM) before it unpacks. The new version is copied next to the installed one and swapped in only when every file was written: a failed install leaves the installed version as it was. One install runs at a time (HTTP 409 for a second one).
+- **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time.
+
+#### Updating a plugin with little free space
+
+Use **Update** to keep the plugin's data, including its pairings. Uninstalling first deletes that data. An update keeps a disabled plugin disabled and a manually stopped plugin stopped. If space runs out during staging, the installed plugin stays in place. Free space elsewhere and try again.
+
+The Hub can share identical regular files at the same path between the two versions. It compares the bytes again after the old process stops. A file that cannot be shared needs room for a full copy. For updates on JFFS2, the Hub can also check the remaining space as it writes in batches of up to 64 KiB. This can help with compressible files. A smaller download does not guarantee the update will fit.
+
+The existing admin-only `GET /api/plugins` response adds optional fields under `storage` for clients that show space estimates.
+
+| Field | Meaning |
+| --- | --- |
+| `reserve_bytes` | Space the installer sets aside for other data. |
+| `reuse_unchanged` | The installer can try to share identical files. Actual savings depend on the installed files and filesystem. |
+| `update_window_bytes` | Maximum batch size for low-space updates when supported. The total space needed can be much larger. |
+
+Older Hubs may omit these fields. Let the Hub make the final space check. A successful switch means the files were staged and the requested start was accepted. It does not confirm that a plugin stays healthy or that it understands the previous version's data.
 
 ### Adding Community Repositories
 1. Go to the **Repositories** tab in the Plugins view.
