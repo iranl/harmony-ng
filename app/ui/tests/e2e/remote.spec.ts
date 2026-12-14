@@ -167,7 +167,7 @@ test('sends the running activity keys: on release, held to repeat, nothing when 
     'OK → Living Room TV · Select',
   );
 
-  // Held for a second: pressed at once, held while down, let go.
+  // Held for a second: pressed after 400 ms, held while down, let go.
   const volumeUp = keypad(page).getByRole('button', { name: 'Volume up' });
   await volumeUp.hover();
   await page.mouse.down();
@@ -175,10 +175,17 @@ test('sends the running activity keys: on release, held to repeat, nothing when 
   await page.mouse.up();
   const actions = () => irSends(hub).map((body) => (body as { action?: string }).action);
   await expect.poll(() => actions().at(-1)).toBe('release');
-  // A hold every 180 ms from 400 ms on; how many fit in the second depends on the machine.
+  // A hold every 180 ms after the press; how many fit in the second depends on the machine.
   expect(actions().slice(0, 2)).toEqual([undefined, 'press']);
   expect(actions().slice(2, -1)).toEqual(Array(actions().length - 3).fill('hold'));
   expect(actions().length - 3).toBeGreaterThanOrEqual(2);
+
+  // A click is one tap, so network latency cannot stretch it.
+  const held = irSends(hub).length;
+  await volumeUp.click();
+  await expect
+    .poll(() => irSends(hub).slice(held))
+    .toEqual([{ deviceId: '2002', command: 'VolumeUp', live: true }]);
 
   // A press that slides off the key sends nothing.
   const sent = irSends(hub).length;

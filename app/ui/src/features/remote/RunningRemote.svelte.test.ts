@@ -119,7 +119,7 @@ describe('RunningRemote', () => {
     expect(sends()).toEqual([]);
   });
 
-  it('presses a volume key at once, repeats it natively while held, and lets it go', async () => {
+  it('presses a held volume key, repeats it natively, and lets it go; a click is one tap', async () => {
     const { sends } = setup();
     const volumeUp = within(await findKeypad()).getByRole('button', { name: 'Volume up' });
     vi.useFakeTimers();
@@ -129,12 +129,17 @@ describe('RunningRemote', () => {
     await fireEvent.pointerUp(volumeUp, { button: 0 });
     await vi.advanceTimersByTimeAsync(0);
 
+    await fireEvent.pointerDown(volumeUp, { button: 0 });
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS - 1);
+    await fireEvent.pointerUp(volumeUp, { button: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+
     const press = { deviceId: '3001', command: 'VolumeUp', live: true };
     expect(sends()).toEqual([
       { ...press, action: 'press' },
       { ...press, action: 'hold' },
-      { ...press, action: 'hold' },
       { ...press, action: 'release' },
+      press,
     ]);
   });
 
@@ -163,12 +168,7 @@ describe('RunningRemote', () => {
       ...(action && { action }),
       live: true,
     });
-    expect(sends()).toEqual([
-      to('DirectionUp', 'press'),
-      to('DirectionUp', 'release'),
-      to('Select'),
-      to('Back'),
-    ]);
+    expect(sends()).toEqual([to('DirectionUp'), to('Select'), to('Back')]);
   });
 
   it('leaves the browser its shortcuts with Alt, Ctrl or Meta', async () => {
@@ -211,7 +211,7 @@ describe('RunningRemote', () => {
     await fireEvent.focusOut(keypad, {
       relatedTarget: within(keypad).getByRole('button', { name: 'OK' }),
     });
-    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
     await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
     await vi.advanceTimersByTimeAsync(0);
 
@@ -234,14 +234,16 @@ describe('RunningRemote', () => {
       hide,
     ]) {
       await fireEvent.pointerDown(volumeUp, { button: 0 });
-      leave();
       await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+      leave();
+      await vi.advanceTimersByTimeAsync(0);
       vi.restoreAllMocks();
     }
     // A key held from the keyboard too.
     await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
-    window.dispatchEvent(new Event('blur'));
     await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    window.dispatchEvent(new Event('blur'));
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(sends().map(({ command, action }) => `${command} ${action}`)).toEqual([
       ...Array(3).fill(['VolumeUp press', 'VolumeUp release']).flat(),
@@ -256,8 +258,9 @@ describe('RunningRemote', () => {
     vi.useFakeTimers();
 
     await fireEvent.pointerDown(volumeUp, { button: 0 });
-    await fireEvent.click(screen.getByRole('tab', { name: 'Keyboard' }));
     await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    await fireEvent.click(screen.getByRole('tab', { name: 'Keyboard' }));
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(sends().map(({ action }) => action)).toEqual(['press', 'release']);
   });

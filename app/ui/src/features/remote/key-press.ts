@@ -1,6 +1,6 @@
 import type { KeyAction } from '../../lib/services/devices';
 
-/** A held repeating key starts its holds after this (docs/UI_DESIGN.md 10.1). */
+/** A repeating key held this long is pressed, and repeats (docs/UI_DESIGN.md 10.1). */
 export const REPEAT_DELAY_MS = 400;
 /**
  * Then tells the Hub it is still down this often: the Hub stops repeating after 600 ms without a
@@ -12,13 +12,19 @@ export const HOLD_BEAT_MS = 180;
 export type KeySend = (action: KeyAction) => Promise<void>;
 
 /**
- * One key's presses (docs/UI_DESIGN.md 10.1). A key that does not repeat fires once, when it is
- * let go on the key: a press that slides off or is taken by a scroll sends nothing. A repeating
- * key fires on touch: `press` at once, `hold` while it stays down, `release` when it is let go or
- * slides off, and the Hub repeats the command natively in between.
+ * One key's presses (docs/UI_DESIGN.md 10.1), as the legacy remote's `attachHoldToRepeat`. A key
+ * fires when it is let go on the key, as one `tap`: a press that slides off or is taken by a
+ * scroll sends nothing. A repeating key held past the delay sends `press`, a `hold` every beat
+ * while it stays down, and `release` when it is let go or slides off; the Hub repeats the
+ * command natively in between.
+ *
+ * A short press stays one request so network latency cannot stretch it: a Bluetooth key is down
+ * from its `press` to its `release`, and an infrared code repeats until the release arrives.
  */
 export class KeyPress {
   private down = false;
+  /** Past the delay: the Hub was sent `press` and holds the key until its `release`. */
+  private held = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Press and release go out in order and are never dropped. */
   private chain: Promise<void> = Promise.resolve();
@@ -35,33 +41,35 @@ export class KeyPress {
     if (this.down) return;
     this.down = true;
     if (!this.repeats) return;
-    this.queue('press');
     this.timer = setTimeout(() => {
+      this.held = true;
+      this.queue('press');
       this.timer = setInterval(() => this.beat(), HOLD_BEAT_MS);
-      this.beat();
     }, REPEAT_DELAY_MS);
   }
 
   /** It was let go on the key. */
   release(): void {
     if (!this.down) return;
-    this.end();
-    this.queue(this.repeats ? 'release' : 'tap');
+    this.queue(this.end() ? 'release' : 'tap');
   }
 
   /** It slid off the key, or the browser took the gesture: a tap is dropped, a hold ends. */
   cancel(): void {
     if (!this.down) return;
-    this.end();
-    if (this.repeats) this.queue('release');
+    if (this.end()) this.queue('release');
   }
 
-  private end(): void {
+  /** Ends the press and says whether the key was held. */
+  private end(): boolean {
+    const held = this.held;
     this.down = false;
+    this.held = false;
     // The delay and the beat share the timer: a cleared timeout and a cleared interval alike.
     clearTimeout(this.timer);
     clearInterval(this.timer);
     this.timer = undefined;
+    return held;
   }
 
   private beat(): void {

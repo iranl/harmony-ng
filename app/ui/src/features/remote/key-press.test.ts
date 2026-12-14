@@ -43,29 +43,44 @@ describe('KeyPress', () => {
     expect(sent).toEqual([]);
   });
 
-  it('presses a repeating key at once, holds it after the delay, and lets it go', async () => {
+  it('sends a short press of a repeating key as one tap, when it is let go', async () => {
     const { sent, press } = setup(true);
 
     press.press();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sent).toEqual(['press']);
     await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS - 1);
+    expect(sent).toEqual([]);
+    press.release();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS * 2);
+
+    expect(sent).toEqual(['tap']);
+  });
+
+  it('presses a repeating key held past the delay, holds it every beat, and lets it go', async () => {
+    const { sent, press } = setup(true);
+
+    press.press();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
     expect(sent).toEqual(['press']);
-    await vi.advanceTimersByTimeAsync(1 + 2 * HOLD_BEAT_MS);
-    expect(sent).toEqual(['press', 'hold', 'hold', 'hold']);
+    await vi.advanceTimersByTimeAsync(2 * HOLD_BEAT_MS);
+    expect(sent).toEqual(['press', 'hold', 'hold']);
 
     press.release();
     await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 3);
-    expect(sent).toEqual(['press', 'hold', 'hold', 'hold', 'release']);
+    expect(sent).toEqual(['press', 'hold', 'hold', 'release']);
   });
 
-  it('lets a repeating key go when it slides off', async () => {
+  it('drops a short press that slides off, and lets a held one go', async () => {
     const { sent, press } = setup(true);
 
     press.press();
     press.cancel();
     await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS * 2);
+    expect(sent).toEqual([]);
 
+    press.press();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    press.cancel();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS * 2);
     expect(sent).toEqual(['press', 'release']);
   });
 
@@ -76,25 +91,26 @@ describe('KeyPress', () => {
       sent.push(action);
       return new Promise<void>((resolve) => answers.push(resolve));
     }, true);
+    const answer = async () => {
+      answers.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+    };
 
     press.press();
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
     press.release();
     press.press();
     await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + 5 * HOLD_BEAT_MS);
     // The first press has not been answered: nothing else left yet.
     expect(sent).toEqual(['press']);
 
-    answers.shift()!();
-    await vi.advanceTimersByTimeAsync(0);
+    await answer();
     expect(sent).toEqual(['press', 'release']);
-    answers.shift()!();
-    await vi.advanceTimersByTimeAsync(0);
-    answers.shift()!();
-    await vi.advanceTimersByTimeAsync(0);
+    await answer();
+    await answer();
     // One hold was queued behind them; the beats meanwhile were skipped.
     expect(sent).toEqual(['press', 'release', 'press', 'hold']);
-    answers.shift()!();
-    await vi.advanceTimersByTimeAsync(0);
+    await answer();
     expect(sent).toEqual(['press', 'release', 'press', 'hold']);
   });
 });
