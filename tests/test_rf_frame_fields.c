@@ -40,6 +40,10 @@ void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev, const 
     snprintf(s_cmd_cmd, sizeof(s_cmd_cmd), "%s", cmd);
 }
 
+/* a slot in direct mode (no release of hub_rf turns it on today: the path is kept for it) */
+static int s_direct;
+int __wrap_is_slot_direct_mode(uint8_t slot) { (void)slot; return s_direct; }
+
 static int s_companion;
 void __wrap_handle_companion_packet(const uint8_t *pkt, size_t len) { (void)pkt; (void)len; s_companion++; }
 
@@ -147,6 +151,25 @@ int main(void) {
     CHECK(strcmp(s_cmd_value, "\"HDMI 2\"") == 0, "a favorite's fixed value was queued as '%s'", s_cmd_value);
     unlink("/data/harmony/remote_slot2_map.json");
     rf_keymap_invalidate_map(2);
+
+    /* ... and a direct mode page button sends its fixed value with slot 2 */
+    FILE *df = fopen("/data/harmony/remote_slot2_direct_buttons.json", "w");
+    if (df) {
+        fputs("{\"page1\":[{\"deviceId\":\"8\",\"command\":\"Input\",\"value\":\"HDMI 3\"}]}", df);
+        fclose(df);
+    }
+    uint8_t dp[25] = {0};
+    memcpy(dp, "page1", 5);
+    dp[10] = 0;
+    s_direct = 1;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    s_cmd_value[0] = '\0';
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, dp, sizeof(dp));
+    s_direct = 0;
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_value, "\"HDMI 3\"") == 0,
+          "a direct page button was queued as slot %u value '%s' (%d sent)", s_cmd_slot, s_cmd_value, s_cmds);
+    unlink("/data/harmony/remote_slot2_direct_buttons.json");
 
     /* 2. Ids and names from frames are escaped in the bodies posted to hub_daemon */
     dispatch_activity_to_daemon("12\"34\\");

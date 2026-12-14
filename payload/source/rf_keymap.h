@@ -19,8 +19,12 @@ void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_
 void rf_keymap_tick_disambig(void);
 void enqueue_remote_device_cmd(const char *dev_id, const char *cmd);
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id);
-/* RF_VALUE_MAX: the JSON text of a binding's fixed value (docs/API.md 12.4) */
+/* RF_VALUE_MAX: the JSON text of a binding's fixed value (docs/API.md 12.4): a number, or a
+ * select option of at most HA_OPTION_MAX (31) bytes, quoted, each byte escaped at worst to 2
+ * ("\\" or "\""), plus the end: 2 * 31 + 2 + 1 = 65 bytes. A larger option limit needs more. */
 #define RF_VALUE_MAX 72
+#include "ha_catalog.h"
+_Static_assert(RF_VALUE_MAX >= 2 * HA_OPTION_MAX + 3, "RF_VALUE_MAX must hold an escaped select option");
 /* A screen button, favorite or device page command of slot, with its binding's fixed value (JSON
  * text, NULL: none) */
 void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,

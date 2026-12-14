@@ -1280,6 +1280,14 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     char *msg = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     if (!msg) return -1;
+    /* hub_daemon reads at most HUB_KEY_MAX_DGRAM bytes: a longer event (long names and a value)
+     * would be cut and dropped there, a release too. The caller sends it over REST instead. */
+    if (strlen(msg) > HUB_KEY_MAX_DGRAM) {
+        printf("[!] Key event %s %s #%u is %u bytes, over the key channel's %d: sent over REST\n",
+               button, action, seq, (unsigned)strlen(msg), HUB_KEY_MAX_DGRAM);
+        free(msg);
+        return -1;
+    }
 
     int is_release = (strcmp(action, "release") == 0);
     int rc = 0;

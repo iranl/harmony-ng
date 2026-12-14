@@ -22,7 +22,7 @@
 static uint64_t s_now_ms = 1000;
 uint64_t __wrap_get_monotonic_ms(void) { return s_now_ms; }
 
-static char s_dir[64], s_map_path[128], s_act_path[128], s_state_path[128], s_switches_path[128];
+static char s_dir[64], s_map_path[128], s_act_path[128], s_state_path[128], s_switches_path[128], s_dev_path[128];
 
 FILE *__real_fopen(const char *path, const char *mode);
 FILE *__wrap_fopen(const char *path, const char *mode) {
@@ -33,12 +33,13 @@ FILE *__wrap_fopen(const char *path, const char *mode) {
         return __real_fopen(s_act_path, mode);
     if (path && strcmp(path, "/tmp/activity_state") == 0) return __real_fopen(s_state_path, mode);
     if (path && strcmp(path, "/tmp/activity_switches") == 0) return __real_fopen(s_switches_path, mode);
+    if (path && strcmp(path, "/data/harmony/config/devices.json") == 0) return __real_fopen(s_dev_path, mode);
     if (path && strncmp(path, "/data/", 6) == 0) return NULL;
     return __real_fopen(path, mode);
 }
 
 #define MAX_POSTS 64
-static struct { char path[48]; char body[1024]; } s_posts[MAX_POSTS];
+static struct { char path[48]; char body[2048]; } s_posts[MAX_POSTS];
 static int s_post_count;
 static pthread_mutex_t s_post_lock = PTHREAD_MUTEX_INITIALIZER;
 static int s_failures;
@@ -130,6 +131,8 @@ int main(void) {
     snprintf(s_state_path, sizeof(s_state_path), "%s/activity_state", s_dir);
     snprintf(s_switches_path, sizeof(s_switches_path), "%s/switches", s_dir);
     snprintf(s_sock_path, sizeof(s_sock_path), "%s/key.sock", s_dir);
+    snprintf(s_dev_path, sizeof(s_dev_path), "%s/devices.json", s_dir);
+    write_file(s_dev_path, "{\"devices\":[{\"id\":\"23\",\"name\":\"TV\",\"commands\":[\"Input\",\"Level\"]}]}");
     s_key_fd = socket(AF_UNIX, SOCK_DGRAM, 0);
     assert(s_key_fd >= 0);
     struct sockaddr_un addr;
@@ -148,9 +151,16 @@ int main(void) {
                "\"favorites\":[{\"label\":\"Half\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.5}],"
                "\"VolumeDown\":{\"type\":\"command\",\"deviceId\":\"23\",\"command\":\"Level\",\"value\":0.1,"
                "\"longPress\":{\"type\":\"command\",\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 1\"},"
-               "\"longPressMs\":400}"
+               "\"longPressMs\":400},"
+               "\"Guide\":{\"action\":\"layer_toggle\",\"on\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 1\"},"
+               "\"off\":{\"deviceId\":\"23\",\"command\":\"Input\",\"value\":\"HDMI 2\"}},"
+               "\"numpadDevice\":\"23\","
+               "\"Mute\":{\"type\":\"command\",\"deviceId\":\"DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD\",\"command\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\","
+               "\"commandId\":\"IIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\",\"transport\":\"ttttttttttttttt\",\"plugin\":\"ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\","
+               "\"value\":\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\"}"
                "}},"
-               "\"devices\":{\"23\":{\"OK\":{\"command\":\"Input\",\"value\":\"HDMI 3\"}}}}");
+               "\"devices\":{\"23\":{\"OK\":{\"command\":\"Input\",\"value\":\"HDMI 3\"},"
+               "\"Number1\":{\"command\":\"Input\",\"value\":\"HDMI 4\"}}}}");
     rf_keymap_invalidate_map(1);
     rf_keymap_invalidate_map(2);
 
@@ -245,6 +255,64 @@ int main(void) {
     CHECK(cJSON_IsNumber(v6) && v6->valuedouble == 0.5 && jint(b6, "slot") == 2,
           "favourite fallback body: value 0.5, slot 2 (%s)", s_post_count ? s_posts[0].body : "nothing");
     cJSON_Delete(b6);
+
+    /* 6. A layer toggle sends its on command with that command's value */
+    key_channel(1);
+    clear_posts();
+    s_now_ms = 20000;
+    dispatch_remote_button(1, "Guide", "press", NULL);
+    wait_posts(1);
+    cJSON *k7 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    CHECK(strcmp(jstr(k7, "command"), "Input") == 0 && strcmp(jstr(k7, "value"), "HDMI 1") == 0,
+          "layer toggle on: its command's value (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
+    cJSON_Delete(k7);
+    dispatch_remote_button(1, "Guide", "release", NULL);
+
+    /* 7. A number key of the activity's number pad device sends that device page's value */
+    clear_posts();
+    s_now_ms = 21000;
+    dispatch_remote_button(1, "Number1", "press", NULL);
+    wait_posts(1);
+    cJSON *k8 = s_post_count > 0 ? cJSON_Parse(s_posts[0].body) : NULL;
+    CHECK(strcmp(jstr(k8, "deviceId"), "23") == 0 && strcmp(jstr(k8, "value"), "HDMI 4") == 0,
+          "number pad key: the number pad device's value (%s)", s_post_count > 0 ? s_posts[0].body : "nothing");
+    cJSON_Delete(k8);
+    dispatch_remote_button(1, "Number1", "release", NULL);
+
+    /* 8. A held screen button keeps its value on every hold */
+    clear_posts();
+    s_now_ms = 22000;
+    enqueue_remote_screen_button(1, "100", 0, 0, "press");
+    s_now_ms = 22300;
+    enqueue_remote_screen_button(1, "100", 0, 0, "hold");
+    wait_posts(2);
+    cJSON *k9 = s_post_count > 1 ? cJSON_Parse(s_posts[1].body) : NULL;
+    CHECK(strcmp(jstr(k9, "action"), "hold") == 0 && strcmp(jstr(k9, "value"), "HDMI 2") == 0,
+          "screen button hold: the press's value (%s)", s_post_count > 1 ? s_posts[1].body : "nothing");
+    cJSON_Delete(k9);
+    enqueue_remote_screen_button(1, "100", 0, 0, "release");
+    wait_posts(3);
+
+    /* 9. An event longer than the key channel takes goes over HTTP whole, never cut on the key
+     * channel. Built with HUB_KEY_MAX_DGRAM 400 (512 in the Hub): long names and a value of 31
+     * quotes, 64 bytes as JSON, make 440 */
+    clear_posts();
+    s_now_ms = 23000;
+    dispatch_remote_button(1, "Mute", "press", NULL);
+    wait_posts(1);
+    int on_sock = 0;
+    for (int i = 0; i < s_post_count; i++) on_sock += strcmp(s_posts[i].path, "/key_sock") == 0;
+    cJSON *b10 = post_json("/api/ir-send");
+    CHECK(!on_sock && b10 && strlen(jstr(b10, "value")) == 31,
+          "a long key event goes over HTTP with its value (%d on the key channel, %s)", on_sock,
+          s_post_count ? s_posts[0].body : "nothing");
+    cJSON_Delete(b10);
+    dispatch_remote_button(1, "Mute", "release", NULL);
+    wait_posts(2);
+    on_sock = 0;
+    for (int i = 0; i < s_post_count; i++) on_sock += strcmp(s_posts[i].path, "/key_sock") == 0;
+    CHECK(!on_sock && s_post_count >= 2, "the long key's release goes over HTTP too (%d posts, %d on the key channel)",
+          s_post_count, on_sock);
 
     g_running = false;
     enqueue_remote_button(1, "", "release", NULL);
