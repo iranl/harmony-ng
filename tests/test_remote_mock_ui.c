@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_transition.h"
@@ -1074,6 +1075,35 @@ int main(void) {
         assert(file_exists("/data/assets/custom/42.png"));
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
+
+        /* Two activities can share a keyword while their distributed files stay distinct.
+           The same resolver is used by the home list, hero and switching views. */
+        send_icon("43", 3, png, sizeof(png), 11);
+        char one[128], two[128], fallback[128];
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV one", one, sizeof(one));
+        resolve_activity_icon_for_id("43", 0, "watchtv", "TV two", two, sizeof(two));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        assert(strcmp(two, "/data/assets/custom/activity_43.png") == 0);
+        resolve_activity_icon_for_id("missing", 0, "watchtv", "TV", one, sizeof(one));
+        resolve_activity_icon(0, "watchtv", "TV", fallback, sizeof(fallback));
+        assert(strcmp(one, fallback) == 0);
+        resolve_activity_icon_for_id("../42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, fallback) == 0);
+        /* A missing per-activity file retains an explicitly chosen custom image. */
+        resolve_activity_icon_for_id("missing", 0, "42", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        theme_load("classic");
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
+
+        FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
+        assert(bad_icon);
+        fputs("not a PNG", bad_icon);
+        fclose(bad_icon);
+        resolve_activity_icon_for_id("broken", 0, "watchtv", "TV", one, sizeof(one));
+        assert(!blit_png_file(0, 0, 40, 40, one));
+        printf("[+] Malformed per-activity artwork is rejected by the image loader\n");
 
         const char *shell_id = ";touch /tmp/hng_m;#"; /* 19 characters, as in the advisory */
         send_icon(shell_id, strlen(shell_id) + 1, png, sizeof(png), 30);
