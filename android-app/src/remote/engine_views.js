@@ -143,6 +143,19 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     }
   }
 
+  /* A button's command goes to Home Assistant (docs/API.md 12.3): a HomeAssistant device's
+     command, or a Combined device's "ha" command (the inventory keeps both the device type and a
+     Combined command's transport) */
+  isHomeAssistantCommand(btn) {
+    if (!btn) return false;
+    if (btn.transport === 'ha') return true;
+    const devs = [...(this.availableDevices || []), ...(this.selectableDevices || []), this.currentTarget];
+    const dev = devs.find(d => d && String(d.id) === String(btn.deviceId));
+    if (dev && String(dev.type || '').toLowerCase() === 'homeassistant') return true;
+    const cmds = (this.deviceCommandsMap && this.deviceCommandsMap[btn.deviceId]) || [];
+    return cmds.some(c => c && typeof c === 'object' && c.name === btn.command && c.transport === 'ha');
+  }
+
   createGridButtonEl(btn, slotIndex) {
     const el = document.createElement('button');
     el.type = 'button';
@@ -162,8 +175,11 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       ...(btn.commandId ? { commandId: btn.commandId } : {}),
       ...(btn.transport ? { transport: btn.transport } : {}),
       ...(btn.plugin ? { plugin: btn.plugin } : {}),
-      // the fixed value of a Home Assistant slider or select (docs/API.md 12.4)
-      ...(btn.value !== undefined && btn.value !== null ? { value: btn.value } : {})
+      // the fixed value of a Home Assistant slider or select (docs/API.md 12.4), sent only for a
+      // Home Assistant command: a value left on a button whose command is another one is ignored
+      // (12.4), where the Hub would refuse a text (400) or pass an integer to a plugin (5.1)
+      ...(btn.value !== undefined && btn.value !== null && this.isHomeAssistantCommand(btn)
+        ? { value: btn.value } : {})
     };
     const holdCtrl = this.attachHoldToRepeat(
       el,

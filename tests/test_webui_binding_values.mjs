@@ -266,14 +266,31 @@ await t.check('web remote: a screen button sends its value with the command', as
   const sent = [];
   const engine = Object.create(RemoteEngineViews.prototype);
   Object.assign(engine, { editMode: false, onSendCallback: async (...a) => { sent.push(a); },
-    isRepeatableCommand: () => false });
+    isRepeatableCommand: () => false,
+    // as the inventory gives them (api_activities_devices.js getInventory): the device type, and
+    // a Combined device's command transport
+    availableDevices: [{ id: '4', name: 'TV', type: 'HomeAssistant' }, { id: '5', name: 'Amp', type: 'IR' },
+      { id: '6', name: 'Combo', type: 'Combined' }],
+    deviceCommandsMap: { 4: [{ name: 'Input' }], 5: [{ name: 'Input' }],
+      6: [{ name: 'Dim', transport: 'ha' }, { name: 'Input', transport: 'ir' }] } });
   let press = null;
   engine.attachHoldToRepeat = (node, fn) => { press = fn; return {}; };
-  const btn = { label: 'HDMI 2', deviceId: '4', command: 'Input', value: 'HDMI 2' };
-  try { engine.createGridButtonEl(btn, 0); } catch (_) { /* drawing */ }
-  assert.ok(press, 'the button had no press handler');
-  await press('press');
-  assert.equal(sent[0][3].value, 'HDMI 2');
+  const pressOf = async (btn) => {
+    press = null;
+    sent.length = 0;
+    try { engine.createGridButtonEl(btn, 0); } catch (_) { /* drawing */ }
+    assert.ok(press, 'the button had no press handler');
+    await press('press');
+    return sent[0][3];
+  };
+  assert.equal((await pressOf({ label: 'HDMI 2', deviceId: '4', command: 'Input', value: 'HDMI 2' })).value, 'HDMI 2');
+  assert.equal((await pressOf({ label: 'Dim', deviceId: '6', command: 'Dim', value: 0.3 })).value, 0.3);
+  // a value left on a button whose command is not a Home Assistant one is not sent (12.4: it is
+  // ignored on every path): a text answered 400 and nothing was sent, an integer went to a plugin
+  assert.equal('value' in (await pressOf({ label: 'In', deviceId: '5', command: 'Input', value: 'HDMI 2' })), false,
+    'an infrared command got the value');
+  assert.equal('value' in (await pressOf({ label: 'In', deviceId: '6', command: 'Input', value: 2 })), false,
+    'a Combined device\'s infrared command got the value');
   // and the client puts it in the request
   const client = new HarmonyClient();
   let wsBody = null;
