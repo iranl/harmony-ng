@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""
+The ha transport (docs/API.md 12.4) against hub_daemon_test, for the points of iranl's reviews of
+#553 that the daemon decides: a macro's Home Assistant steps keep the caller's route, origin and
+slot (12.1's refusals apply to them as to the command itself). Same fake bridge as
+tests/test_ha_transport.py, on its own port.
+"""
+
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_ha_transport as T  # noqa: E402
+from hub_harness import HubHarness  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
+
+T.PORT = 8963
+LEGACY_PORT = 18088
+BASE = "harmony/hareview"
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def legacy_hold(dev, command, status="press"):
+    """holdAction on this test's port 8088; the reply (or None)"""
+    act = '{"command":: "%s","type":: "IRCommand","deviceId":: "%s"}' % (command, dev)
+    ws = T.WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % T.REMOTE_ID, timeout=5.0)
+    rid = "cmd-%d" % int(time.time() * 1000)
+    ws.send_json({"hubId": str(T.REMOTE_ID), "timeout": 5, "hbus": {
+        "cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction", "id": rid,
+        "params": {"status": status, "timestamp": "0", "verb": "render", "action": act}}})
+    deadline = time.time() + 1.0
+    reply = None
+    while time.time() < deadline:
+        try:
+            m = ws.recv_json(timeout=max(0.05, deadline - time.time()))
+        except Exception:
+            break
+        if m is None:
+            break
+        if m.get("id") == rid:
+            reply = m
+            break
+    ws.close()
+    return reply
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="ha_review_")
+    sock = os.path.join(tmp, "keys.sock")
+    log = os.path.join(tmp, "hub.log")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "hareview", "haDiscovery": False}
+    seq = [0]
+
+    def key(slot, action, dev, command, button="VolumeUp"):
+        seq[0] += 1
+        d = {"seq": seq[0], "ts": int(time.monotonic() * 1000), "slot": slot, "button": button,
+             "action": action, "deviceId": dev, "command": command}
+        k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        k.sendto(json.dumps(d).encode(), sock)
+        k.close()
+
+    print("[-] ha transport, review points of #553")
+    with HubHarness(port=T.PORT, host=T.HOST, log_path=log,
+                    env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_HA_TIMEOUT_MS": str(T.TIMEOUT_MS)},
+                    args=["--key-socket", sock, "--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
+                    extra_config_files={"users.json": T.USERS, "settings.json": T.settings_legacy()},
+                    extra_data_files={"mqtt.json": mqtt_cfg},
+                    extra_root_files={"luaworks/provision/preferences": {"remoteId": T.REMOTE_ID, "accountId": 42}}):
+        st, r = T.call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"})
+        session = r.get("access_token") if isinstance(r, dict) else None
+        st, r = T.call("POST", "/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, session)
+        admin_tok = r.get("token") if isinstance(r, dict) else None
+        check(session and admin_tok, "session and admin token", str(r))
+
+        br = T.FakeBridge(admin_tok)
+        ack = br.catalog([T.LIGHTS, T.MEDIA])
+        ids = {d["key"]: d["deviceId"] for d in (ack or {}).get("devices") or []}
+        lights, media = ids.get(T.LIGHTS["key"]), ids.get(T.MEDIA["key"])
+        check(ack and ack.get("ok") is True and lights and media, "catalog accepted", str(ack)[:300])
+        br.start()
+
+        # a Combined device with Home Assistant commands and a macro whose step is one of them
+        st, r = T.call("POST", "/api/device-save", {"name": "Review combo", "type": "Combined",
+                                                    "transports": ["ir", "ha"]}, session)
+        combo = (r or {}).get("deviceId")
+        saved = []
+        for body in ({"name": "LampOn", "transport": "ha", "ha": {"device": lights, "key": "on"}},
+                     {"name": "LampMacro", "transport": "macro",
+                      "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"}]},
+                     {"name": "LampTwice", "transport": "macro",
+                      "macroSteps": [{"type": "command", "command": "LampOn", "transport": "ha"},
+                                     {"type": "delay", "delay": 1500},
+                                     {"type": "command", "command": "LampOn", "transport": "ha"}]}):
+            st, r = T.call("POST", "/api/command-save", dict(body, deviceId=combo), session)
+            saved.append((st, r))
+        check(combo and all(s == 200 for s, _ in saved), "Combined device with ha commands and a macro saved", str(saved))
+        time.sleep(0.3)
+
+        # ---- 1. a macro's Home Assistant step keeps the caller's route, origin and slot
+        m = br.mark()
+        st, r = T.send(combo, "LampMacro", session)
+        got = br.wait_cmds(m, 1)
+        check(st == 200 and [(x.get("commandKey"), x.get("origin")) for x in got] == [("on", "api")],
+              "macro over REST: its ha step is sent, origin api", "%s %s %s" % (st, r, got))
+        time.sleep(0.3)
+        m = br.mark()
+        key(2, "tap", combo, "LampMacro")
+        got = br.wait_cmds(m, 1)
+        check([(x.get("commandKey"), x.get("origin"), x.get("slot")) for x in got] == [("on", "remote", 2)],
+              "macro from a remote key: its ha step carries origin remote and the slot",
+              str([(x.get("commandKey"), x.get("origin"), x.get("slot")) for x in got]))
+        time.sleep(0.3)
+        m = br.mark()
+        lt0 = len(T.log_text(log))
+        rep = legacy_hold(combo, "LampMacro")
+        time.sleep(0.8)
+        delta = T.log_text(log)[lt0:]
+        check(br.since(m) == [] and "Command 'LampOn' of device 'Review combo' not sent: Home Assistant devices are not available on port 8088" in delta,
+              "macro from port 8088 holdAction: its ha step is refused (403 rule), nothing sent, logged",
+              "%s %s %s" % (rep, br.since(m), delta[-400:]))
+        cmdc = MockClient("127.0.0.1", broker.port, "reviewer")
+        cmdc.subscribe(BASE + "/cmd/response")
+        time.sleep(0.3)
+        m = br.mark()
+        lt0 = len(T.log_text(log))
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": combo, "command": "LampMacro",
+                                                "id": "r1"}), qos=1)
+        cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"r1"' in p)
+        time.sleep(0.8)
+        delta = T.log_text(log)[lt0:]
+        check(br.since(m) == [] and "Command 'LampOn' of device 'Review combo' not sent: " in delta
+              and "user name and a password" in delta,
+              "macro over MQTT without a broker login: its ha step is refused, nothing sent, logged",
+              "%s %s" % (br.since(m), delta[-400:]))
+        cmdc.close()
+        # with a broker login: sent, origin mqtt; the login is read again at each step, so a login
+        # removed while the macro waits refuses its later step (as for a queued job)
+        st, r = T.call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
+        time.sleep(1.5)
+        cmdc = MockClient("127.0.0.1", broker.port, "reviewer2")
+        cmdc.subscribe(BASE + "/cmd/response")
+        time.sleep(0.3)
+        m = br.mark()
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": combo, "command": "LampTwice",
+                                                "id": "r2"}), qos=1)
+        first = br.wait_cmds(m, 1, 3.0)
+        st2, r2 = T.call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="", password=""), session)
+        time.sleep(2.2)
+        got = br.since(m)
+        check(st == 200 and st2 == 200 and [(x.get("commandKey"), x.get("origin")) for x in first[:1]] == [("on", "mqtt")]
+              and len(got) == 1, "macro over MQTT with a broker login: origin mqtt; the login gone, the later step refused",
+              "%s %s" % (first, got))
+        cmdc.close()
+        T.call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
+        time.sleep(1.5)
+
+        br.close()
+
+    broker.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("[%s] ha transport review points: %d failed" % ("PASS" if not failed else "FAIL", failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

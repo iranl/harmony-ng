@@ -19,3 +19,5 @@ python3 "$SCRIPT_DIR/test_ha_bridge_api.py"
 python3 "$SCRIPT_DIR/test_ha_transport.py"
 # fixed values in bindings (12.4) and the activity rule of 12.1
 python3 "$SCRIPT_DIR/test_ha_values.py"
+# the points of the maintainers' reviews of #553: macros, held keys, waits, values, queued holds
+python3 "$SCRIPT_DIR/test_ha_transport_review.py"

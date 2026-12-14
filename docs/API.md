@@ -4957,6 +4957,11 @@ on the main loop blocks at all:
 - The checks of 12.1 follow the way the request came in, not the `origin` shown to Home
   Assistant: Help's answer goes out with origin `repair` but is refused over MQTT without a broker
   login (12.1).
+- A macro (3.10) sends its steps later, from the main loop, with the way it was started: its
+  route, broker login (read again at each step), `origin` and `slot`. So an `ha` step of a macro
+  started from port 8088, or over MQTT without a broker login, is refused as the command itself
+  would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`
+  and the remote's slot. The macro's start is answered as before; its other steps still run.
 - A refused command is logged once per key press, not again for each beat of a held key.
 - The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a

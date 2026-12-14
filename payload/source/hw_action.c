@@ -1181,7 +1181,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * never out as infrared or over another transport. The gates come first; the send itself
      * goes in the order of every other command, below. */
     int is_macro_cmd = target_cmd && device_command_is_macro(target_cmd);
-    /* a macro runs its own steps, each to its own device (hw_macro.c) */
+    /* a macro runs its own steps, each to its own device, later and with this caller's context
+     * (hw_macro.c): an "ha" step gets the gates there, on the caller's route */
     int is_ha = !is_macro_cmd && routes_to_ha(target_dev, target_cmd);
     ha_cmd_t ha_cmd;
     if (is_ha) {
