@@ -1711,6 +1711,8 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
 static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     /* a command the device does not have is refused by the sender (-6): nothing goes out */
     if (!dev || !cmd) return 0;
+    /* a macro is run by hw_macro.c, step by step later: the command itself writes no key line */
+    if (device_command_is_macro(cmd)) return 0;
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];

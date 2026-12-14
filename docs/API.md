@@ -2063,8 +2063,9 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   is kept per host), although the first one still goes out. A missing reply means "unknown",
   never "not sent". A waiting request holds one of the Hub's 8 request workers for up to 2 s.
 
-  A command of another kind (infrared, HTTP, ...) and a `"live": true` press ignore `wait` and
-  get no `bt` object; a plugin command gets the `reply` object of the note above instead. Without `wait` the answer is the same as before: `200` once the line is on
+  A command of another kind (infrared, HTTP, a macro, whose steps go out later, ...) and a
+  `"live": true` press ignore `wait` and get no `bt` object; a plugin command gets the `reply`
+  object of the note above instead. Without `wait` the answer is the same as before: `200` once the line is on
   the key pipe. `POST /api/ir-send` runs on a request thread, so a waiting request holds that
   thread up to 2 s, and nothing else.
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,

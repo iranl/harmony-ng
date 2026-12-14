@@ -56,7 +56,8 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             /* Bluetooth, per command (hw_device_command_is_bt): a BT device, an infrared TV that
              * names a Bluetooth host, a combined device with an infrared and a Bluetooth command */
             "{\"id\":\"bt_box\",\"name\":\"BtBox\",\"type\":\"BT\",\"bdaddr\":\"AA:BB:CC:DD:EE:01\",\"commands\":["
-            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"}]},"
+            "{\"name\":\"Home\",\"keyCode\":\"HID:KBD:HOME\"},"
+            "{\"id\":\"bt_movie\",\"name\":\"Movie\",\"transport\":\"macro\",\"macroSteps\":[{\"type\":\"command\",\"command\":\"Home\"}]}]},"
             "{\"id\":\"tv_linked\",\"name\":\"LinkedTv\",\"bdaddr\":\"AA:BB:CC:DD:EE:02\",\"commands\":["
             "{\"name\":\"VolumeUp\",\"raw\":\"0000 006d 0022 0003\"}]},"
             "{\"id\":\"combo\",\"name\":\"ComboBox\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:03\",\"commands\":["
@@ -472,6 +473,8 @@ int main(void) {
         assert(hw_device_command_is_bt("combo", 0, "OK") == 1);       /* by the other name, as the sender */
         assert(hw_device_command_is_bt("ComboBox", 0, "Back") == 1);  /* transport bt, no HID: code, by name */
         assert(hw_device_command_is_bt("bt_box", 0, "Missing") == 0); /* refused by the sender: no key */
+        assert(hw_device_command_is_bt("bt_box", 0, "Movie") == 0);   /* a macro: its steps go out later */
+        assert(hw_device_command_is_bt_ref("bt_box", 0, "bt_movie", NULL, NULL, NULL) == 0);
         assert(hw_device_command_is_bt("mock_dev", 0, "PowerToggle") == 0);
         assert(hw_device_command_is_bt("plug_dev", 0, "Home") == 0);
         assert(hw_device_command_is_bt("nobody", 0, "Home") == 0);
