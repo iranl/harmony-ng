@@ -1,6 +1,7 @@
 //! Runs a flow: a fresh start, or the continuation or the rollback of a run
 //! that did not finish (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 to 2.4).
 
+use std::fs::File;
 use std::path::Path;
 
 use serde::Serialize;
@@ -14,7 +15,7 @@ use super::journal::{self, Entry, Journal, Recorded, RunId};
 use super::message::Message;
 use super::prompt::Prompter;
 use super::redact::Redactor;
-use super::step::{Observed, Recovery, Step, WayBack, Writes};
+use super::step::{Backup, Observed, Recovery, Step, WayBack};
 use crate::error::{Error, EXIT_SUCCESS};
 use crate::secret::Secret;
 use crate::version::VersionInfo;
@@ -58,6 +59,9 @@ impl OpenRun {
 /// A caller first asks [`Runner::open_run`] whether the device has a run that
 /// did not finish. If it has, the user chooses to continue it or to roll it
 /// back ([`Runner::resume`]); if not, [`Runner::start`] starts a new run.
+///
+/// A runner holds the device's lock from its first call until it is dropped:
+/// one runner per device at a time, across processes.
 pub struct Runner<'r, D> {
     data_dir: &'r Path,
     unit_id: UnitId,
@@ -68,6 +72,10 @@ pub struct Runner<'r, D> {
     cancel: Cancel,
     redactor: Redactor,
     seq: u64,
+    /// The device's lock, taken by the first call and held until the runner
+    /// is dropped, so the user's choice between `open_run` and `resume`
+    /// happens under it too.
+    lock: Option<File>,
 }
 
 impl<'r, D> Runner<'r, D> {
@@ -92,6 +100,7 @@ impl<'r, D> Runner<'r, D> {
             cancel,
             redactor: Redactor::default(),
             seq: 1,
+            lock: None,
         }
     }
 
@@ -110,6 +119,7 @@ impl<'r, D> Runner<'r, D> {
     /// [`Error::Interrupted`] that says what it could not tell, with the
     /// step's manual way back. A dry run never resumes, so it gets `None`.
     pub fn open_run(&mut self, flow: &Flow<D>) -> Result<Option<OpenRun>, Error> {
+        self.lock_device()?;
         if self.mode == Mode::DryRun {
             return Ok(None);
         }
@@ -129,6 +139,7 @@ impl<'r, D> Runner<'r, D> {
     /// has a run that did not finish: that one is continued or rolled back
     /// first.
     pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
+        self.lock_device()?;
         if self.mode == Mode::Normal {
             if let Some(recorded) = journal::last_open(self.data_dir, &self.unit_id)? {
                 return Err(unfinished(&recorded));
@@ -154,7 +165,7 @@ impl<'r, D> Runner<'r, D> {
             .emit(&run_started(flow, cx.unit_id, cx.mode))
             .and_then(|()| walk(flow, 0, &mut cx, &mut journal))
             .map(|()| RunResult::Success);
-        finish(outcome, &mut cx, &mut journal)?;
+        finish(outcome, flow, &mut cx, &mut journal)?;
         Ok(run)
     }
 
@@ -182,6 +193,7 @@ impl<'r, D> Runner<'r, D> {
                 ),
             });
         }
+        self.lock_device()?;
         let from = resume_point(flow, &recorded)?;
         let mut journal = Journal::reopen(&recorded)?;
         let mut cx = self.context(recorded.run.clone());
@@ -196,8 +208,18 @@ impl<'r, D> Runner<'r, D> {
         let outcome = cx
             .emit(&run_started(flow, cx.unit_id, cx.mode))
             .and_then(|()| go_on(flow, from, choice, &mut cx, &mut journal));
-        finish(outcome, &mut cx, &mut journal)?;
+        finish(outcome, flow, &mut cx, &mut journal)?;
         Ok(recorded.run)
+    }
+
+    /// Takes the device's lock unless this runner holds it already. Another
+    /// runner on the same device, in this process or another, gets
+    /// [`Error::DeviceBusy`].
+    fn lock_device(&mut self) -> Result<(), Error> {
+        if self.lock.is_none() {
+            self.lock = Some(journal::lock(self.data_dir, &self.unit_id)?);
+        }
+        Ok(())
     }
 
     fn context(&mut self, run: RunId) -> Context<'_, D> {
@@ -322,16 +344,16 @@ fn walk<D>(
     for step in flow.steps().iter().skip(from) {
         cx.checkpoint()?;
         let step = step.as_ref();
-        run_step(flow, step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
+        run_step(step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
     }
     Ok(())
 }
 
 /// One step: `observe` first, so a step already done is checked and skipped,
 /// never run again blindly (section 2.2, rule 3); then the preconditions, the
-/// backup gate, the journal entry, the run and the check.
+/// backup gate, the user's consent to a manual way back, the journal entry,
+/// the run and the check.
 fn run_step<D>(
-    flow: &Flow<D>,
     step: &dyn Step<D>,
     cx: &mut Context<'_, D>,
     journal: &mut Journal,
@@ -349,8 +371,11 @@ fn run_step<D>(
     }
 
     step.preconditions(cx)?;
-    if step.writes() == Writes::Flash {
-        backup_gate(flow, cx.mode, journal)?;
+    if let Some(Backup::Step(backup)) = step.backup() {
+        backup_gate(backup, cx.mode, journal)?;
+    }
+    if let (WayBack::ManualWithConsent(recovery), Mode::Normal) = (step.way_back(), cx.mode) {
+        consent(id, recovery, cx, journal)?;
     }
     journal.append(
         &Entry::StepStarted {
@@ -368,11 +393,10 @@ fn run_step<D>(
     finished(id, StepResult::Done, &changed, true, cx, journal)
 }
 
-/// A step that writes to flash runs only after the flow's backup step has
-/// finished and verified in the same run, as the journal records it
-/// (section 2.2, rule 1). In a dry run, the backup's own dry run is enough.
-fn backup_gate<D>(flow: &Flow<D>, mode: Mode, journal: &Journal) -> Result<(), Error> {
-    let backup = flow.backup().unwrap_or_default();
+/// A step that names a backup runs only after that backup step has finished
+/// and verified in the same run, as the journal records it (section 2.2,
+/// rule 1). In a dry run, the backup's own dry run is enough.
+fn backup_gate(backup: &'static str, mode: Mode, journal: &Journal) -> Result<(), Error> {
     let state = journal.state();
     let backed_up = match mode {
         Mode::Normal => state.is_verified(backup),
@@ -383,6 +407,31 @@ fn backup_gate<D>(flow: &Flow<D>, mode: Mode, journal: &Journal) -> Result<(), E
     }
     Err(Error::PreconditionFailed {
         unmet: Message::new("steps.backup_not_verified").with("backup", backup),
+    })
+}
+
+/// Asks the user to accept a step whose way back is manual, before it runs,
+/// and records the answer in the journal. A no ends the run as cancelled.
+/// A dry run does not ask: it writes nothing.
+fn consent<D>(
+    step: &'static str,
+    recovery: Recovery,
+    cx: &mut Context<'_, D>,
+    journal: &mut Journal,
+) -> Result<(), Error> {
+    let accepted = cx.confirm(
+        "manual_way_back",
+        Message::new("steps.confirm_manual_way_back")
+            .with("step", step)
+            .with("recovery", recovery.key)
+            .with("guide", recovery.guide),
+    )?;
+    journal.append(&Entry::Consent { step, accepted }, cx.redactor)?;
+    if accepted {
+        return Ok(());
+    }
+    Err(Error::Cancelled {
+        reason: "the user did not accept a step whose way back is manual".to_owned(),
     })
 }
 
@@ -485,10 +534,14 @@ fn undo_step<D>(
                 Observed::Unknown(what) => return Err(unknown_state(step, &what)),
             }
         }
-        WayBack::Manual(recovery) if observed == Observed::Done => {
-            return Err(manual_way_back(&recovery));
+        WayBack::Manual(recovery) | WayBack::ManualWithConsent(recovery)
+            if observed == Observed::Done =>
+        {
+            return Err(manual_way_back(recovery));
         }
-        WayBack::Manual(_) | WayBack::NotNeeded => RollbackStepResult::NotNeeded,
+        WayBack::Manual(_) | WayBack::ManualWithConsent(_) | WayBack::NotNeeded => {
+            RollbackStepResult::NotNeeded
+        }
     };
     journal.append(&Entry::RollbackStep { step: id, result }, cx.redactor)?;
     cx.emit(&Event::RollbackStep { step: id, result })
@@ -497,26 +550,24 @@ fn undo_step<D>(
 /// The error for a step whose state `observe` cannot tell: the engine stops
 /// and says what it could not tell, with the step's manual way back.
 fn unknown_state<D>(step: &dyn Step<D>, what: &Message) -> Error {
-    let reason = match step.way_back() {
-        WayBack::Manual(recovery) => format!(
+    let reason = match step.way_back().recovery() {
+        Some(recovery) => format!(
             "cannot tell whether the step is done ({what}); to recover by hand: {} (see {})",
-            recovery.text, recovery.guide
+            recovery.key, recovery.guide
         ),
-        WayBack::Automatic | WayBack::NotNeeded => {
-            format!("cannot tell whether the step is done ({what})")
-        }
+        None => format!("cannot tell whether the step is done ({what})"),
     };
     Error::Interrupted { reason }
 }
 
 /// The error for a step a rollback cannot undo itself: the user undoes it by
 /// hand, then rolls back again.
-fn manual_way_back(recovery: &Recovery) -> Error {
+fn manual_way_back(recovery: Recovery) -> Error {
     Error::Interrupted {
         reason: format!(
             "the step is done and its way back is manual: {} (see {}); \
              roll back again once it is undone",
-            recovery.text, recovery.guide
+            recovery.key, recovery.guide
         ),
     }
 }
@@ -560,11 +611,15 @@ fn failed<D>(
     error
 }
 
-/// Ends a run: `run_finished` in the journal, except for an interrupted run,
-/// whose journal stays open so the next start offers to continue or to roll
-/// back (section 2.4); then `run_finished` in the events, always the last.
+/// Ends a run: `run_finished` in the events, always the last. In the
+/// journal, `run_finished` closes the run, except when the device may need a
+/// rollback (section 2.4): an interrupted run writes nothing, and a run that
+/// failed or was cancelled after a step that changed the device, not undone
+/// since, writes `run_stopped`. Both stay open, so the next start offers to
+/// continue or to roll back.
 fn finish<D>(
     outcome: Result<RunResult, Error>,
+    flow: &Flow<D>,
     cx: &mut Context<'_, D>,
     journal: &mut Journal,
 ) -> Result<(), Error> {
@@ -574,10 +629,25 @@ fn finish<D>(
         Err(error) if error.kind() == "cancelled" => (RunResult::Cancelled, error.exit_code()),
         Err(error) => (RunResult::Failed, error.exit_code()),
     };
+    let changed_device = cx.mode == Mode::Normal && changed_device(flow, journal);
     let closed = match result {
         RunResult::Interrupted => Ok(()),
+        RunResult::Failed | RunResult::Cancelled if changed_device => {
+            journal.append(&Entry::RunStopped { result, exit_code }, cx.redactor)
+        }
         _ => journal.append(&Entry::RunFinished { result, exit_code }, cx.redactor),
     };
     let announced = cx.emit(&Event::RunFinished { result, exit_code });
     outcome.and(closed).and(announced)
+}
+
+/// Whether a step of the run that changes the device was started and not
+/// undone since.
+fn changed_device<D>(flow: &Flow<D>, journal: &Journal) -> bool {
+    let state = journal.state();
+    flow.steps().iter().any(|step| {
+        step.writes().changes_device()
+            && state.was_started(step.id())
+            && !state.is_undone(step.id())
+    })
 }

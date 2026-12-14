@@ -9,7 +9,7 @@
 use std::collections::hash_map::RandomState;
 use std::collections::BTreeSet;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -69,6 +69,12 @@ pub(crate) enum Entry<'a> {
         flow_version: u32,
         tool: VersionInfo,
     },
+    /// The user's answer to the `confirm` before a step whose way back is
+    /// manual: the step runs only after a yes.
+    Consent {
+        step: &'a str,
+        accepted: bool,
+    },
     /// Written before the step runs: what it is about to change.
     StepStarted {
         step: &'a str,
@@ -95,9 +101,17 @@ pub(crate) enum Entry<'a> {
     RollbackFinished {
         result: RollbackResult,
     },
-    /// Not written for an interrupted run: a journal without it is offered
-    /// for a resume at the next start.
+    /// Closes the run. Not written when the device may need a rollback: an
+    /// interrupted run has no last entry, a failed or cancelled one after a
+    /// device change has `run_stopped`; the next start offers to continue or
+    /// to roll back either.
     RunFinished {
+        result: RunResult,
+        exit_code: u8,
+    },
+    /// The run failed or was cancelled after a step that changed the device,
+    /// not undone since. It leaves the journal open.
+    RunStopped {
         result: RunResult,
         exit_code: u8,
     },
@@ -257,6 +271,29 @@ impl Recorded {
             ReadEntry::RunFinished => self.closed = true,
             ReadEntry::RunStarted { .. } | ReadEntry::RollbackStep { .. } | ReadEntry::Other => {}
         }
+    }
+}
+
+/// Takes the device's lock: a lock file in its journal folder, held with the
+/// operating system's file lock until the returned file is dropped, so the
+/// app and the CLI never run on the same device at once (section 2.2,
+/// rule 4). The lock goes with the process, so a run that crashed does not
+/// leave the device locked.
+pub(crate) fn lock(data_dir: &Path, unit_id: &UnitId) -> Result<File, Error> {
+    let folder = folder(data_dir, unit_id);
+    fs::create_dir_all(&folder).map_err(Error::Io)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(folder.join("run.lock"))
+        .map_err(Error::Io)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Error::DeviceBusy {
+            reason: format!("another run holds device {}", unit_id.as_str()),
+        }),
+        Err(TryLockError::Error(error)) => Err(Error::Io(error)),
     }
 }
 

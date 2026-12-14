@@ -13,7 +13,7 @@
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
-//! | 8 | Device busy (reserved for M1) | none yet |
+//! | 8 | Device busy | [`Error::DeviceBusy`] |
 //! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
 //! | 10 | Verification failed | [`Error::VerificationFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
@@ -23,11 +23,12 @@
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 to 8 are reserved for the USB transport of the later milestones so
-//! the contract stays stable, but no variant exists until a call site returns
-//! it: reserving a code does not add dead code. Codes 9 to 11 and 17 come
-//! from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4); codes 12
-//! to 16 are proposed for the device steps (section 7.4) and added with them.
+//! Codes 6 and 7 are reserved for the USB transport of the later milestones
+//! so the contract stays stable, but no variant exists until a call site
+//! returns it: reserving a code does not add dead code. Codes 8 to 11 and 17
+//! come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4), 8
+//! also from the USB transport later; codes 12 to 16 are proposed for the
+//! device steps (section 7.4) and added with them.
 //!
 //! An error raised inside a step reaches the caller as [`Error::StepFailed`],
 //! which keeps the kind and the code of the step's error and adds the step's
@@ -71,6 +72,13 @@ pub enum Error {
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// The device is busy: another run, of this tool or of the app, holds it.
+    #[error("device busy: {reason}")]
+    DeviceBusy {
+        /// What holds the device.
+        reason: String,
+    },
 
     /// A step's precondition is not met: the step changed nothing.
     #[error("precondition failed: {unmet}")]
@@ -126,6 +134,7 @@ impl Error {
             Self::NotImplemented { .. } => 3,
             Self::Io(_) => 4,
             Self::Json(_) => 5,
+            Self::DeviceBusy { .. } => 8,
             Self::PreconditionFailed { .. } => 9,
             Self::VerificationFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
@@ -141,6 +150,7 @@ impl Error {
             Self::NotImplemented { .. } => "not_implemented",
             Self::Io(_) => "io",
             Self::Json(_) => "json",
+            Self::DeviceBusy { .. } => "device_busy",
             Self::PreconditionFailed { .. } => "precondition_failed",
             Self::VerificationFailed { .. } => "verification_failed",
             Self::Interrupted { .. } => "interrupted",
@@ -171,6 +181,7 @@ impl Error {
             Self::NotImplemented { feature } => feature.clone(),
             Self::Io(error) => error.to_string(),
             Self::Json(error) => error.to_string(),
+            Self::DeviceBusy { reason } => reason.clone(),
             Self::PreconditionFailed { unmet } => unmet.to_string(),
             Self::VerificationFailed { mismatch } => mismatch.to_string(),
             Self::Interrupted { reason } => reason.clone(),
@@ -210,6 +221,12 @@ mod tests {
 
     fn sample_json_error() -> serde_json::Error {
         serde_json::from_str::<serde_json::Value>("{").expect_err("invalid JSON")
+    }
+
+    fn busy() -> Error {
+        Error::DeviceBusy {
+            reason: "another run holds device unit-1".to_owned(),
+        }
     }
 
     fn unmet() -> Error {
@@ -262,6 +279,7 @@ mod tests {
         assert_eq!(missing.exit_code(), 3);
         assert_eq!(io.exit_code(), 4);
         assert_eq!(json.exit_code(), 5);
+        assert_eq!(busy().exit_code(), 8);
         assert_eq!(unmet().exit_code(), 9);
         assert_eq!(mismatch().exit_code(), 10);
         assert_eq!(interrupted().exit_code(), 11);
@@ -284,6 +302,7 @@ mod tests {
         assert_eq!(missing.kind(), "not_implemented");
         assert_eq!(io.kind(), "io");
         assert_eq!(json.kind(), "json");
+        assert_eq!(busy().kind(), "device_busy");
         assert_eq!(unmet().kind(), "precondition_failed");
         assert_eq!(mismatch().kind(), "verification_failed");
         assert_eq!(interrupted().kind(), "interrupted");

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 
 use super::event::StepInfo;
-use super::step::{Step, WayBack, Writes};
+use super::step::{Backup, Step, WayBack, Writes};
 
 /// A named, versioned list of steps, such as `hub_install`.
 ///
@@ -15,7 +15,6 @@ use super::step::{Step, WayBack, Writes};
 pub struct Flow<D> {
     name: &'static str,
     version: u32,
-    backup: Option<&'static str>,
     steps: Vec<Box<dyn Step<D>>>,
 }
 
@@ -27,65 +26,73 @@ pub enum FlowError {
     #[error("step {0} appears twice in the flow")]
     DuplicateStep(&'static str),
 
-    /// The backup step named by the flow is not one of its steps.
-    #[error("backup step {0} is not a step of the flow")]
-    UnknownBackup(&'static str),
-
     /// A step writes to the device and has no way back.
     #[error("step {0} writes to the device and has no way back")]
     NoWayBack(&'static str),
 
-    /// A step writes to flash and its way back is not automatic.
-    #[error("step {0} writes to flash without an automatic way back")]
+    /// A step writes to flash with a manual way back that it does not ask
+    /// the user to accept.
+    #[error("step {0} writes to flash without an automatic way back or the user's consent")]
     FlashWithoutAutomaticWayBack(&'static str),
 
-    /// A step writes to flash before the flow's backup step, or the flow has
-    /// none.
-    #[error("step {0} writes to flash before the flow's backup step")]
-    FlashBeforeBackup(&'static str),
+    /// A step writes to flash with an automatic way back and names no backup.
+    #[error("step {0} writes to flash and names no backup")]
+    FlashWithoutBackup(&'static str),
+
+    /// The backup a step names is not a step of the flow.
+    #[error("step {step} needs backup {backup}, which is not a step of the flow")]
+    UnknownBackup {
+        step: &'static str,
+        backup: &'static str,
+    },
+
+    /// The backup a step names comes after it.
+    #[error("step {step} comes before its backup {backup}")]
+    BackupAfterStep {
+        step: &'static str,
+        backup: &'static str,
+    },
 }
 
 impl<D> Flow<D> {
-    /// Builds a flow. `backup` names the step that the engine requires to be
-    /// finished and verified, in the same run, before any step that writes to
-    /// flash.
+    /// Builds a flow, checking the rules of section 2.1 on its steps.
     pub fn new(
         name: &'static str,
         version: u32,
-        backup: Option<&'static str>,
         steps: Vec<Box<dyn Step<D>>>,
     ) -> Result<Self, FlowError> {
-        if let Some(backup) = backup {
-            if !steps.iter().any(|step| step.id() == backup) {
-                return Err(FlowError::UnknownBackup(backup));
-            }
-        }
-
-        let mut ids = BTreeSet::new();
-        let mut backed_up = false;
+        let mut before = BTreeSet::new();
         for step in &steps {
             let id = step.id();
-            if !ids.insert(id) {
+            if before.contains(id) {
                 return Err(FlowError::DuplicateStep(id));
             }
-            let way_back = step.way_back();
-            match step.writes() {
-                Writes::Flash if way_back != WayBack::Automatic => {
+            match (step.writes(), step.way_back(), step.backup()) {
+                (Writes::Flash, WayBack::Automatic, None) => {
+                    return Err(FlowError::FlashWithoutBackup(id));
+                }
+                (Writes::Flash, WayBack::Manual(_) | WayBack::NotNeeded, _) => {
                     return Err(FlowError::FlashWithoutAutomaticWayBack(id));
                 }
-                Writes::Flash if !backed_up => return Err(FlowError::FlashBeforeBackup(id)),
-                Writes::Device if way_back == WayBack::NotNeeded => {
-                    return Err(FlowError::NoWayBack(id));
-                }
+                (Writes::Device, WayBack::NotNeeded, _) => return Err(FlowError::NoWayBack(id)),
                 _ => {}
             }
-            backed_up |= backup == Some(id);
+            if let Some(Backup::Step(backup)) = step.backup() {
+                if !before.contains(backup) {
+                    let after = steps.iter().any(|later| later.id() == backup);
+                    return Err(if after {
+                        FlowError::BackupAfterStep { step: id, backup }
+                    } else {
+                        FlowError::UnknownBackup { step: id, backup }
+                    });
+                }
+            }
+            before.insert(id);
         }
 
         Ok(Self {
             name,
             version,
-            backup,
             steps,
         })
     }
@@ -98,10 +105,6 @@ impl<D> Flow<D> {
     /// The flow's version, raised when its steps change.
     pub fn version(&self) -> u32 {
         self.version
-    }
-
-    pub(crate) fn backup(&self) -> Option<&'static str> {
-        self.backup
     }
 
     pub(crate) fn steps(&self) -> &[Box<dyn Step<D>>] {

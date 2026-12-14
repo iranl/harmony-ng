@@ -10,9 +10,9 @@ use crate::error::Error;
 /// One step of a flow, on the device handle `D` of that flow.
 ///
 /// The engine calls the methods in this order: `observe`; when the step is
-/// not done yet, `preconditions`, `run` and `verify`; when it is already
-/// done, `verify` alone. A rollback calls `observe`, then `undo` when
-/// `way_back` is automatic.
+/// not done yet, `preconditions`, then the checks of `backup` and `way_back`,
+/// `run` and `verify`; when it is already done, `verify` alone. A rollback
+/// calls `observe`, then `undo` when `way_back` is automatic.
 pub trait Step<D> {
     /// Stable `snake_case` name, unique in its flow, such as `stock_backup`.
     /// Journals and events use it.
@@ -43,6 +43,14 @@ pub trait Step<D> {
 
     /// How the step is undone.
     fn way_back(&self) -> WayBack;
+
+    /// The backup that must be finished and verified, in the same run,
+    /// before the step runs (section 2.2, rule 1). Required for a step that
+    /// writes to flash with an automatic way back; any other step may name
+    /// one too.
+    fn backup(&self) -> Option<Backup> {
+        None
+    }
 
     /// Undoes the step, for a step whose way back is [`WayBack::Automatic`]:
     /// restores what the run saved before it. The engine calls it for no
@@ -93,17 +101,45 @@ pub enum WayBack {
     /// The step changes nothing on the device: there is nothing to undo.
     NotNeeded,
     /// [`Step::undo`] restores what the run saved before, such as the stock
-    /// backup. Required for a step that writes to flash.
+    /// backup. A step that writes to flash needs it, or the user's consent.
     Automatic,
     /// The user recovers by hand.
     Manual(Recovery),
+    /// The user recovers by hand, and accepts that before the step runs: the
+    /// engine asks a `confirm` that names the recovery, and a no ends the run
+    /// as cancelled. The only manual way back a step that writes to flash may
+    /// have, for a step that cannot have a backup before it, such as the
+    /// first access to a stock device (section 6.3, item 1).
+    ManualWithConsent(Recovery),
+}
+
+impl WayBack {
+    /// The recovery by hand, for a manual way back.
+    pub(crate) fn recovery(&self) -> Option<Recovery> {
+        match self {
+            Self::Manual(recovery) | Self::ManualWithConsent(recovery) => Some(*recovery),
+            Self::NotNeeded | Self::Automatic => None,
+        }
+    }
 }
 
 /// A manual way back: a short recovery text and the guide it comes from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Recovery {
-    /// The recovery text, as a message key.
-    pub text: Message,
+    /// The recovery text, as a message key. A key alone, so it can go as a
+    /// parameter of the engine's own messages.
+    pub key: &'static str,
     /// The guide, such as `docs/FIRST_INSTALL_HUB.md#recovery`.
     pub guide: &'static str,
+}
+
+/// The backup a step needs before it runs.
+///
+/// A backup file of an earlier run of the same device (section 6.3, item 2)
+/// comes with the typed files of section 6.2, item 5, which let the engine
+/// find it in that run's journal and check it again on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backup {
+    /// A step of the same flow, which must come before.
+    Step(&'static str),
 }

@@ -31,4 +31,4 @@ pub use journal::RunId;
 pub use message::Message;
 pub use prompt::{ActionAnswer, Prompt, PromptOption, Prompter};
 pub use runner::{OpenRun, Resume, Runner};
-pub use step::{Observed, Recovery, Step, WayBack, Writes};
+pub use step::{Backup, Observed, Recovery, Step, WayBack, Writes};

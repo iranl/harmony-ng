@@ -42,6 +42,7 @@ struct Fake {
     id: &'static str,
     writes: Writes,
     way_back: WayBack,
+    backup: Option<Backup>,
 }
 
 impl Step<Device> for Fake {
@@ -115,6 +116,10 @@ impl Step<Device> for Fake {
         self.way_back.clone()
     }
 
+    fn backup(&self) -> Option<Backup> {
+        self.backup
+    }
+
     fn undo(&self, cx: &mut Context<'_, Device>) -> Result<(), Error> {
         let id = self.id;
         cx.write(Message::new("fake.undo").with("step", id), |device| {
@@ -125,39 +130,61 @@ impl Step<Device> for Fake {
     }
 }
 
-fn step(id: &'static str, writes: Writes, way_back: WayBack) -> Box<dyn Step<Device>> {
+fn step(
+    id: &'static str,
+    writes: Writes,
+    way_back: WayBack,
+    backup: Option<Backup>,
+) -> Box<dyn Step<Device>> {
     Box::new(Fake {
         id,
         writes,
         way_back,
+        backup,
     })
 }
 
 fn backup() -> Box<dyn Step<Device>> {
-    step("backup", Writes::Computer, WayBack::NotNeeded)
+    step("backup", Writes::Computer, WayBack::NotNeeded, None)
 }
 
 fn on_device(id: &'static str) -> Box<dyn Step<Device>> {
-    step(id, Writes::Device, WayBack::Automatic)
+    step(id, Writes::Device, WayBack::Automatic, None)
 }
 
+/// A flash step that needs the step `backup` before it.
 fn on_flash(id: &'static str) -> Box<dyn Step<Device>> {
-    step(id, Writes::Flash, WayBack::Automatic)
+    step(
+        id,
+        Writes::Flash,
+        WayBack::Automatic,
+        Some(Backup::Step("backup")),
+    )
+}
+
+/// A flash step that cannot have a backup before it.
+fn flash_with_consent(id: &'static str) -> Box<dyn Step<Device>> {
+    step(
+        id,
+        Writes::Flash,
+        WayBack::ManualWithConsent(recovery()),
+        None,
+    )
 }
 
 fn by_hand(id: &'static str) -> Box<dyn Step<Device>> {
-    step(id, Writes::Device, WayBack::Manual(recovery()))
+    step(id, Writes::Device, WayBack::Manual(recovery()), None)
 }
 
 fn recovery() -> Recovery {
     Recovery {
-        text: Message::new("fake.recover_by_hand"),
+        key: "fake.recover_by_hand",
         guide: "docs/FAKE.md#recovery",
     }
 }
 
 fn flow(version: u32, steps: Vec<Box<dyn Step<Device>>>) -> Flow<Device> {
-    Flow::new("fake_flow", version, Some("backup"), steps).expect("a valid flow")
+    Flow::new("fake_flow", version, steps).expect("a valid flow")
 }
 
 /// Collects the events as the sink gets them.
@@ -173,6 +200,7 @@ impl EventSink for Events {
 
 /// Answers every prompt with a fixed answer.
 struct Answers {
+    confirm: bool,
     choice: &'static str,
     action: ActionAnswer,
 }
@@ -180,6 +208,7 @@ struct Answers {
 impl Default for Answers {
     fn default() -> Self {
         Self {
+            confirm: true,
             choice: "home",
             action: ActionAnswer::Done,
         }
@@ -188,7 +217,7 @@ impl Default for Answers {
 
 impl Prompter for Answers {
     fn confirm(&mut self, _prompt: &Prompt) -> Result<bool, Error> {
-        Ok(true)
+        Ok(self.confirm)
     }
 
     fn choose(&mut self, _prompt: &Prompt) -> Result<String, Error> {
@@ -352,6 +381,10 @@ fn journal_files(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(folder)
         .expect("the journal folder")
         .map(|entry| entry.expect("a folder entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "jsonl")
+        })
         .collect();
     files.sort();
     files
@@ -534,12 +567,15 @@ fn an_unmet_precondition_stops_before_the_step_with_code_9() {
     assert_eq!(error.exit_code(), 9);
     assert_eq!(error.report().step.as_deref(), Some("a"));
     assert_eq!(bench.device.log, ["apply backup", "finish backup"]);
+    // Nothing changed the device: the run closes.
     let journal = bench.journal();
     assert_eq!(journal[journal.len() - 2]["type"], "step_failed");
+    assert_eq!(journal[journal.len() - 1]["type"], "run_finished");
     assert_eq!(journal[journal.len() - 1]["result"], "failed");
     assert_eq!(journal[journal.len() - 1]["exit_code"], 9);
     assert_eq!(bench.last_event()["result"], "failed");
     assert_eq!(bench.last_event()["exit_code"], 9);
+    assert!(bench.open_run(&flow).expect("journal readable").is_none());
 }
 
 #[test]
@@ -559,47 +595,179 @@ fn a_failed_check_stops_the_flow_with_code_10() {
     assert_eq!(failed[0]["error"]["step"], "a");
 }
 
-// The backup gate.
+#[test]
+fn a_run_that_fails_after_changing_the_device_stays_open_for_a_rollback() {
+    let mut bench = Bench::new("stopped");
+    let flow = flow(1, vec![backup(), on_flash("kernel"), on_device("b")]);
+    bench.device.failing_check.insert("kernel");
+
+    bench.start(&flow).expect_err("the check fails");
+
+    let stopped = bench.journal().pop().expect("an entry");
+    assert_eq!(stopped["type"], "run_stopped");
+    assert_eq!(stopped["result"], "failed");
+    assert_eq!(stopped["exit_code"], 10);
+    assert_eq!(bench.last_event()["type"], "run_finished");
+    assert_eq!(bench.last_event()["result"], "failed");
+
+    bench.restart();
+    assert!(bench.start(&flow).is_err());
+    bench.restart();
+    bench
+        .resume(&flow, Resume::RollBack)
+        .expect("the rollback succeeds");
+    assert_eq!(bench.device.log, ["undo kernel"]);
+    assert!(bench.open_run(&flow).expect("journal readable").is_none());
+}
+
+// The backup gate and the manual way back.
 
 #[test]
 fn flows_that_break_the_step_rules_are_refused() {
-    fn build(backup: Option<&'static str>, steps: Vec<Box<dyn Step<Device>>>) -> Option<FlowError> {
-        Flow::new("fake_flow", 1, backup, steps).err()
+    fn build(steps: Vec<Box<dyn Step<Device>>>) -> Option<FlowError> {
+        Flow::new("fake_flow", 1, steps).err()
     }
 
     assert_eq!(
-        build(
-            Some("backup"),
-            vec![backup(), on_device("a"), on_device("a")]
-        ),
+        build(vec![backup(), on_device("a"), on_device("a")]),
         Some(FlowError::DuplicateStep("a"))
     );
     assert_eq!(
-        build(Some("missing"), vec![backup()]),
-        Some(FlowError::UnknownBackup("missing"))
-    );
-    assert_eq!(
-        build(None, vec![step("a", Writes::Device, WayBack::NotNeeded)]),
+        build(vec![step("a", Writes::Device, WayBack::NotNeeded, None)]),
         Some(FlowError::NoWayBack("a"))
     );
     assert_eq!(
-        build(
-            Some("backup"),
-            vec![
-                backup(),
-                step("kernel", Writes::Flash, WayBack::Manual(recovery()))
-            ]
-        ),
+        build(vec![
+            backup(),
+            step(
+                "kernel",
+                Writes::Flash,
+                WayBack::Manual(recovery()),
+                Some(Backup::Step("backup"))
+            ),
+        ]),
         Some(FlowError::FlashWithoutAutomaticWayBack("kernel"))
     );
     assert_eq!(
-        build(Some("backup"), vec![on_flash("kernel"), backup()]),
-        Some(FlowError::FlashBeforeBackup("kernel"))
+        build(vec![step(
+            "kernel",
+            Writes::Flash,
+            WayBack::Automatic,
+            None
+        )]),
+        Some(FlowError::FlashWithoutBackup("kernel"))
     );
     assert_eq!(
-        build(None, vec![on_flash("kernel")]),
-        Some(FlowError::FlashBeforeBackup("kernel"))
+        build(vec![on_flash("kernel"), backup()]),
+        Some(FlowError::BackupAfterStep {
+            step: "kernel",
+            backup: "backup"
+        })
     );
+    assert_eq!(
+        build(vec![on_flash("kernel")]),
+        Some(FlowError::UnknownBackup {
+            step: "kernel",
+            backup: "backup"
+        })
+    );
+    assert!(build(vec![
+        flash_with_consent("firmware"),
+        backup(),
+        on_flash("kernel")
+    ])
+    .is_none());
+}
+
+#[test]
+fn each_flash_step_waits_for_its_own_backup() {
+    let mut bench = Bench::new("gate-per-step");
+    let flow = flow(
+        1,
+        vec![
+            flash_with_consent("firmware"),
+            backup(),
+            on_device("a"),
+            on_flash("kernel"),
+        ],
+    );
+
+    bench.start(&flow).expect("the run succeeds");
+
+    assert_eq!(
+        bench.device.log,
+        [
+            "apply firmware",
+            "finish firmware",
+            "apply backup",
+            "finish backup",
+            "apply a",
+            "finish a",
+            "apply kernel",
+            "finish kernel",
+        ]
+    );
+}
+
+#[test]
+fn a_manual_way_back_on_flash_runs_only_after_the_user_accepts_it() {
+    let mut bench = Bench::new("consent");
+    let flow = flow(1, vec![on_device("a"), flash_with_consent("firmware")]);
+
+    bench.start(&flow).expect("the run succeeds");
+
+    let prompt = bench.events_of("prompt")[0].clone();
+    assert_eq!(prompt["id"], "manual_way_back");
+    assert_eq!(prompt["kind"], "confirm");
+    assert_eq!(prompt["key"], "steps.confirm_manual_way_back");
+    assert_eq!(
+        prompt["params"],
+        json!({"guide": "docs/FAKE.md#recovery", "recovery": "fake.recover_by_hand", "step": "firmware"})
+    );
+    let consent = bench.journal_entry("consent");
+    assert_eq!(consent["step"], "firmware");
+    assert_eq!(consent["accepted"], true);
+    assert!(bench.device.applied.contains("firmware"));
+}
+
+#[test]
+fn a_declined_manual_way_back_cancels_the_run_and_keeps_it_open() {
+    let mut bench = Bench::new("consent-declined");
+    let flow = flow(1, vec![on_device("a"), flash_with_consent("firmware")]);
+    bench.answers.confirm = false;
+
+    let error = bench.start(&flow).expect_err("the run is cancelled");
+
+    assert_eq!(error.kind(), "cancelled");
+    assert_eq!(error.exit_code(), 17);
+    assert_eq!(error.report().step.as_deref(), Some("firmware"));
+    assert!(!bench.device.applied.contains("firmware"));
+    assert_eq!(bench.journal_entry("consent")["accepted"], false);
+    // Step `a` changed the device: the journal stays open for a rollback.
+    let journal = bench.journal_types();
+    assert_eq!(journal.last().map(String::as_str), Some("run_stopped"));
+    assert_eq!(bench.journal_entry("run_stopped")["exit_code"], 17);
+    assert_eq!(bench.last_event()["type"], "run_finished");
+    assert_eq!(bench.last_event()["result"], "cancelled");
+
+    bench.restart();
+    bench
+        .resume(&flow, Resume::RollBack)
+        .expect("the rollback succeeds");
+    assert_eq!(bench.device.log, ["undo a"]);
+}
+
+#[test]
+fn a_dry_run_does_not_ask_for_consent() {
+    let mut bench = Bench::new("consent-dry-run");
+    bench.mode = Mode::DryRun;
+    bench.answers.confirm = false;
+    let flow = flow(1, vec![flash_with_consent("firmware")]);
+
+    bench.start(&flow).expect("the dry run succeeds");
+
+    assert!(bench.events_of("prompt").is_empty());
+    assert_eq!(bench.events_of("would").len(), 2);
 }
 
 #[test]
@@ -1002,6 +1170,37 @@ fn an_unfinished_run_cannot_be_resumed_on_another_device() {
     assert!(bench.device.log.is_empty());
 }
 
+#[test]
+fn a_second_runner_on_the_same_device_is_refused_while_the_first_holds_it() {
+    let mut bench = Bench::new("lock");
+    let flow = flow(1, vec![backup(), on_device("a")]);
+    let folder = bench.folder.0.clone();
+    let unit = bench.unit.clone();
+    let (mut device, mut events, mut answers) =
+        (Device::default(), Events::default(), Answers::default());
+    let mut other = || {
+        Runner::new(
+            &folder,
+            unit.clone(),
+            Mode::Normal,
+            &mut device,
+            &mut events,
+            &mut answers,
+            Cancel::default(),
+        )
+        .start(&flow)
+    };
+
+    let mut first = bench.runner();
+    assert!(first.open_run(&flow).expect("journals readable").is_none());
+    let error = other().expect_err("the device is busy");
+    assert_eq!(error.kind(), "device_busy");
+    assert_eq!(error.exit_code(), 8);
+
+    drop(first);
+    other().expect("the lock is free again");
+}
+
 // Flow versions.
 
 #[test]
@@ -1055,7 +1254,7 @@ fn another_flow_does_not_resume_an_unfinished_run() {
     let mut bench = Bench::new("other-flow");
     let flow = flow(1, vec![backup(), on_device("a")]);
     bench.interrupt_in(&flow, "a");
-    let other = Flow::new("other_flow", 1, None, vec![on_device("a")]).expect("a valid flow");
+    let other = Flow::new("other_flow", 1, vec![on_device("a")]).expect("a valid flow");
 
     let error = bench.open_run(&other).expect_err("not resumable");
 
@@ -1116,7 +1315,7 @@ impl Step<Device> for Asking {
 }
 
 fn asking_flow() -> Flow<Device> {
-    Flow::new("ask_flow", 1, None, vec![Box::new(Asking)]).expect("a valid flow")
+    Flow::new("ask_flow", 1, vec![Box::new(Asking)]).expect("a valid flow")
 }
 
 #[test]
@@ -1254,7 +1453,7 @@ fn no_sentinel_secret_reaches_the_journal_the_events_or_the_error() {
     for mode in [Mode::Normal, Mode::DryRun] {
         let mut bench = Bench::new(&format!("redaction-{mode:?}"));
         bench.mode = mode;
-        let flow = Flow::new("leaky_flow", 1, None, vec![Box::new(Leaky)]).expect("a valid flow");
+        let flow = Flow::new("leaky_flow", 1, vec![Box::new(Leaky)]).expect("a valid flow");
 
         let mut runner = bench.runner();
         runner.keep_secret(&Secret::new(KEY_SENTINEL));
