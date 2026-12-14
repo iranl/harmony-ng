@@ -4979,9 +4979,11 @@ on the main loop blocks at all:
   (4.6, in JSON; a text line names no value), a test sequence (4.8) or a device's power sequences
   (3.2, against the device's own commands) are saved, and again at every send. A power sequence
   step is checked against the commands stored before the save: a command added in the same
-  device save is not checked then, only at the send. Every save of a key map, an activity or a
-  device checks all of its bindings, so a binding whose option a later catalog removed refuses
-  that save (`400` "value out of range") until it is changed. A `hold` beat carries the value of
+  device save is not checked then, only at the send. A catalog that removes an option a binding
+  uses is accepted; the binding then sends nothing and is logged. A save checks every binding in
+  its body: a key map and an activity are sent whole, so the next save of that slot's map or of
+  that activity answers `400` "value out of range" until the binding is changed; a device save
+  checks the power sequences only when its body carries them. A `hold` beat carries the value of
   its press and is not checked again. hub_rf sends a binding's value with the key (the key
   channel datagram's `value`, the fallback request's body), the Bluetooth remote with its
   binding; the remote's slot goes with the device page, screen buttons and favourites. A stored
