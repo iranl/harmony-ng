@@ -109,8 +109,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 2.2.01 | Activity banner over every view: activities to switch to, Power Off button | `index.html` `#activityBanner`, `updateActivityBanner` | 🟡 activity chips and Power Off in the Remote tab only | 7.1 to 7.3 state strip | ☐ |
-| 2.2.02 | Transition card: name, step N of M, progress bar while an activity starts or stops | `#bannerTransitionCard` | 🟡 "Switching activity" with Cancel, no step count or bar | 7.2 | ☐ |
+| 2.2.01 | Activity banner over every view: activities to switch to, Power Off button | `index.html` `#activityBanner`, `updateActivityBanner` | 🟡 activity chips and Power Off in the Remote tab only | 7.1 to 7.3 state strip | ☑ #509 |
+| 2.2.02 | Transition card: name, step N of M, progress bar while an activity starts or stops | `#bannerTransitionCard` | 🟡 "Switching activity" with Cancel, no step count or bar | 7.2 | ☑ #509 |
 | 2.2.03 | Hub update overlay: blocks the UI while the Hub installs an update and restarts | `#hubUpdatingOverlay`, `showUpdatingOverlay` | ❌ | 9, 10.2 | ☑ #507 |
 | 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version | `#hubUpdateBanner`, `checkBanners` | ❌ | 9 | ☑ #507 |
 | 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #506 |
@@ -118,6 +118,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☐ |
 | 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☐ |
 | 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☐ |
+| 2.2.10 | Sleep timer next to Power Off while an activity runs: 15 min to 4 h, the time left, cancel (#346) | `index.html` `#bannerSleepTimer`, `app/app_activities_state.js` `updateSleepTimerControl` | ❌ | 7.3 | ☑ #509 |
 
 ### 2.3 Platform (Capacitor)
 
@@ -136,9 +137,9 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 3.01 | 📱 No Hub configured: card with "Scan Network" and "Manage Hubs" | `renderActivityRemote` | ❌ | 7.7 | ☐ |
-| 3.02 | Hub unreachable: card with "Retry Connection" | `renderActivityRemote` | ❌ | 10.3 | ☐ |
-| 3.03 | Nothing running: one Start button per activity, with its icon | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☐ |
+| 3.01 | 📱 No Hub configured: card with "Scan Network" and "Manage Hubs" | `renderActivityRemote` | ❌ | 7.7 | ☐ card, Manage Hubs: #509 |
+| 3.02 | Hub unreachable: card with "Retry Connection" | `renderActivityRemote` | ❌ | 10.3 | ☑ #509 |
+| 3.03 | Nothing running: one Start button per activity, with its icon | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☑ #509 |
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☐ |
 | 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☐ |
 | 3.06 | Remote grid: 40 slots, default layout made from the activity's devices (navigation, volume, channel, transport, numbers) | `engine_base.js` `generateDefaultLayout`, `engine_views.js` `renderRemoteGrid` | ✅ | 7.3 | ☐ |
@@ -157,7 +158,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.19 | When the Bluetooth request fails, a key falls back to the first saved command of the device from a list of names (Back, Return, Exit for Back) | `engine_bt_input.js` `sendKey` | ❌ | 7.3 | ☐ |
 | 3.20 | Mouse: touchpad with tap to click, scroll zone, left, middle, right click, wheel, speed (saved) | `engine_bt_input.js` `renderMouseView` | 🟡 drag, left and right click only | 7.3 | ☐ |
 | 3.21 | Bluetooth target shown: "Target: <name>" of the activity's Bluetooth device (no picker in the remote) | `engine_bt_input.js` | ✅ | 7.3 | ☐ |
-| 3.22 | Power Off from the banner | `#btnBannerPowerOff`, `stopActivity` | ✅ | 7.3 | ☐ |
+| 3.22 | Power Off from the banner | `#btnBannerPowerOff`, `stopActivity` | ✅ | 7.3 | ☑ #509 |
 
 ## 4. Devices tab (device remotes)
 

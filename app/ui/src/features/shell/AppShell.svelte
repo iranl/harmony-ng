@@ -16,6 +16,11 @@
   import { tabIcons } from '../../lib/icons/tab-icons';
   import { fillPattern } from '../../lib/router/match';
   import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
+  import {
+    ActivityControl,
+    setActivityControl,
+    type ActivityHub,
+  } from '../../lib/services/activity-control.svelte';
   import { appHubHttp, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import type { SessionStore } from '../../lib/services/session.svelte';
@@ -23,6 +28,7 @@
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
+  import ActivityBanner from './ActivityBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
   import RfBanners from './RfBanners.svelte';
@@ -30,34 +36,34 @@
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
-  type ShellHub = Pick<
-    HubStore,
-    | 'connection'
-    | 'configChanged'
-    | 'resyncCount'
-    | 'rfStatus'
-    | 'updateState'
-    | 'start'
-    | 'dispose'
-    | 'retry'
-  >;
+  type ShellHub = ActivityHub &
+    Pick<
+      HubStore,
+      'configChanged' | 'resyncCount' | 'rfStatus' | 'updateState' | 'start' | 'dispose' | 'retry'
+    >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
     hub = getHub(),
     session = appSession(),
     dryRun = new DryRunState(appHubHttp),
+    // One for the whole app, so a start from any screen shows in the banner over every view.
+    activities = new ActivityControl(hub, appHubHttp),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
+    activities?: ActivityControl;
     update?: HubUpdate;
   } = $props();
 
   const router = createRouter();
   // Screens read their parameters from props and reach navigate() and back() through context.
   setRouterContext(router);
+  // The control is the shell's for its whole life: a later prop value is not handed down.
+  // svelte-ignore state_referenced_locally
+  setActivityControl(activities);
   const topBar = new TopBarSlot();
   setTopBarContext(topBar);
   const windowSize = createWindowSize();
@@ -127,11 +133,13 @@
   );
 
   $effect(() => {
-    untrack(() => {
+    const stopActivities = untrack(() => {
       router.start();
       hub.start();
+      return activities.start();
     });
     return () => {
+      stopActivities();
       hub.dispose();
       router.stop();
       windowSize.destroy();
@@ -239,6 +247,13 @@
       />
       <RfBanners {hub} canPush={session.role === 'admin'} />
       <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+      {#if !signInNeeded}
+        <ActivityBanner
+          control={activities}
+          canRepair={session.role === 'admin'}
+          details={activeTab !== 'remote'}
+        />
+      {/if}
       <div class="shell__frame" bind:this={frameElement}>
         {@render screen()}
       </div>
