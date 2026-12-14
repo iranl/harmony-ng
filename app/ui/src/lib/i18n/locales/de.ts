@@ -951,6 +951,7 @@ const de: Catalog = {
     state_plugin: 'Sein Plugin meldet ihn',
     state_plugin_needs: 'Nur für ein Plugin-Gerät.',
     state_ha: 'Home Assistant',
+    state_ha_reports: 'Home Assistant meldet ihn',
     probe_target: 'Was der Hub prüft',
     probe_device: 'Seine eigene Netzwerkverbindung',
     probe_tcp: 'Host und Port (TCP)',
@@ -1004,6 +1005,7 @@ const de: Catalog = {
     bt_trigger_hint:
       'Der Befehl, der den Host weckt, etwa PowerOn der smarten Steckdose, an der er hängt.',
     bt_trigger_any: 'Jede an dieses Gerät gesendete Taste',
+    bt_trigger_any_device: '{command} auf einem beliebigen Gerät',
     bt_delay: 'Warten vor dem Verbinden (s)',
     bt_delay_hint: 'Nach dem Befehl oben. Eine an das Gerät gesendete Taste verbindet sofort.',
     bt_duration: 'Versuchen für (s)',
@@ -1058,6 +1060,7 @@ const de: Catalog = {
     field_stop: 'Ausschaltschritte',
     field_power: 'Ein/Aus-Schritte',
     bt_trigger: 'Bluetooth-Neuverbindung von {name}',
+    ha_commands: 'Home-Assistant-Befehle von {name}',
     slot: 'Fernbedienung in Platz {slot}: {keys}',
     bt_remote: 'Bluetooth-Fernbedienung: {keys}',
     keys: {

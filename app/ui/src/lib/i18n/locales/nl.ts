@@ -940,6 +940,7 @@ const nl: Catalog = {
     state_plugin: 'De plug-in meldt het',
     state_plugin_needs: 'Alleen voor een plug-inapparaat.',
     state_ha: 'Home Assistant',
+    state_ha_reports: 'Home Assistant meldt het',
     probe_target: 'Wat de Hub controleert',
     probe_device: 'Zijn eigen netwerkverbinding',
     probe_tcp: 'Een host en poort (TCP)',
@@ -993,6 +994,7 @@ const nl: Catalog = {
     bt_trigger_hint:
       'Het commando dat de host wekt, zoals de PowerOn van de slimme stekker waar hij aan hangt.',
     bt_trigger_any: 'Elke toets die naar dit apparaat gaat',
+    bt_trigger_any_device: '{command} op elk apparaat',
     bt_delay: 'Wachten voor verbinden (s)',
     bt_delay_hint: 'Na het commando hierboven. Een toets naar het apparaat verbindt meteen.',
     bt_duration: 'Blijven proberen gedurende (s)',
@@ -1047,6 +1049,7 @@ const nl: Catalog = {
     field_stop: 'uitzetstappen',
     field_power: 'aan/uit-stappen',
     bt_trigger: 'Bluetooth-herverbinding van {name}',
+    ha_commands: 'Home Assistant-opdrachten van {name}',
     slot: 'Afstandsbediening in slot {slot}: {keys}',
     bt_remote: 'Bluetooth-afstandsbediening: {keys}',
     keys: {

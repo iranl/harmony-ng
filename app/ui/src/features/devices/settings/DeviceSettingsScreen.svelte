@@ -132,11 +132,12 @@
       return;
     }
     snackbar.show(t('device_settings.saved'));
-    // The Hub is the source of truth: the form shows what it stored.
+    // The Hub is the source of truth: the form shows what it stored. A failed read leaves the
+    // list as it was before the save, so the form keeps what was saved.
     await inventory.load();
     saving = false;
     const stored = inventory.device(id);
-    if (stored) show(stored);
+    if (stored && !inventory.error) show(stored);
   }
 
   async function convert(): Promise<void> {

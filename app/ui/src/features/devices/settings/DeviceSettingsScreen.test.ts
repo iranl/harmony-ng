@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { BtStatusEvent, Device } from '../../../lib/services/types';
+import type { ActivityStep, BtStatusEvent, Device } from '../../../lib/services/types';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { pluginsFixture } from '../../../test/fixtures/plugins';
@@ -21,6 +21,15 @@ const plugged: Device = {
   commands: [{ name: 'Home', keyCode: 'PLUGIN:demo-tv:Home' }],
 };
 
+/** Steps as `sanitize_activity_steps()` stores them: `command` before `deviceId`, "0" for none. */
+const storedSteps = (steps: ActivityStep[]) =>
+  steps.map(({ type, command, deviceId, ...rest }) => ({
+    type,
+    command,
+    ...rest,
+    deviceId: deviceId || '0',
+  }));
+
 /**
  * The page of one device on a Hub that stores what a device save sends (docs/API.md 3.2) and
  * answers the other calls as `post` says.
@@ -28,8 +37,11 @@ const plugged: Device = {
 function setup(
   id: string,
   post: (path: string, body: never) => Promise<unknown> = async () => ({ ok: true }),
+  edit: (device: Device) => Device = (device) => device,
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plugged].map((device) => ({ ...device }));
+  const devices: Device[] = [...inventoryFixture.devices, plugged].map((device) =>
+    device.id === id ? edit({ ...device }) : { ...device },
+  );
   const tab = devicesTab(devices);
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
@@ -39,9 +51,13 @@ function setup(
     },
     async (path: string, body: { deviceId: string }): Promise<unknown> => {
       if (path !== '/api/device-save') return post(path, body as never);
-      const { deviceId, ...changes } = body;
+      const { deviceId, ...changes } = body as Partial<Device> & { deviceId: string };
       const index = devices.findIndex((device) => device.id === deviceId);
       devices[index] = { ...devices[index], ...changes };
+      for (const field of ['powerOnSequence', 'powerOffSequence'] as const) {
+        const steps = changes[field];
+        if (Array.isArray(steps)) devices[index][field] = storedSteps(steps);
+      }
       return { ok: true, deviceId };
     },
   );
@@ -92,6 +108,19 @@ describe('DeviceSettingsScreen', () => {
     expect(save()).toBeDisabled();
   });
 
+  it('keeps what was saved when the list cannot be read again', async () => {
+    const { inventoryHttp } = setup('2001');
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Living TV');
+    inventoryHttp.get.mockRejectedValueOnce(new HubError('network', 'offline'));
+
+    await userEvent.click(save());
+
+    await waitFor(() => expect(inventoryHttp.get).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
+  });
+
   it('shows the first problem and keeps the form from being saved', async () => {
     setup('2001');
     await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
@@ -137,9 +166,10 @@ describe('DeviceSettingsScreen', () => {
       powerOnSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOn' }],
       powerOffSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOff' }],
     });
-    // The stored steps read back as the mode they are.
+    // The stored steps read back as the mode they are, with nothing left to save.
     await waitFor(() => expect(screen.getByRole('radio', { name: /Discrete/ })).toBeChecked());
     expect(screen.getByRole('radio', { name: /Toggle/ })).toBeDisabled();
+    expect(save()).toBeDisabled();
 
     await userEvent.click(screen.getByRole('radio', { name: /Custom steps/ }));
     const steps = screen.getByRole('list', { name: 'Turn on' });
@@ -156,6 +186,19 @@ describe('DeviceSettingsScreen', () => {
       ],
       powerOffSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOff' }],
     });
+  });
+
+  it('shows power steps stored without a device as steps of the device', async () => {
+    setup('2001', undefined, (device) => ({
+      ...device,
+      powerOnSequence: [{ type: 'Command', command: 'PowerOn', deviceId: '0', hold: 500 }],
+      powerOffSequence: [{ type: 'Command', command: 'PowerOff', deviceId: '0' }],
+    }));
+
+    expect(await screen.findByRole('radio', { name: /Custom steps/ })).toBeChecked();
+    const steps = screen.getByRole('list', { name: 'Turn on' });
+    expect(within(steps).getByRole('combobox', { name: 'Device' })).toHaveDisplayValue('TV');
+    expect(save()).toBeDisabled();
   });
 
   it('says when a setting edited here changed on the Hub meanwhile, and reloads it', async () => {
@@ -223,6 +266,15 @@ describe('DeviceSettingsScreen', () => {
       deviceId: '2006',
       config: { host: 'living room tv', token: 'paired' },
     });
+  });
+
+  it('offers Home Assistant as the state source of any device', async () => {
+    setup('2001', undefined, (device) => ({ ...device, stateSource: 'ha' }));
+
+    const source = await screen.findByRole('radio', { name: 'Home Assistant reports it' });
+    expect(source).toBeChecked();
+    expect(source).toBeEnabled();
+    expect(save()).toBeDisabled();
   });
 
   it('keeps the catalog of a Home Assistant device as it is', async () => {
@@ -326,6 +378,17 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       '/api/bt-pairing',
       expect.objectContaining({ enable: true, deviceId: '2002', profile: 'keyboard' }),
     );
+  });
+
+  it.each([
+    [{ btTriggerCommandName: 'PowerOn' }, 'PowerOn on any device'],
+    [{ btTriggerDeviceId: '9999', btTriggerCommandName: 'PowerOn' }, 'Deleted device · PowerOn'],
+  ])('shows a stored trigger the list does not offer', async (stored, shown) => {
+    setup('2002', undefined, (device) => ({ ...device, ...stored }));
+
+    const trigger = await screen.findByRole('combobox', { name: 'Reconnect after' });
+    expect(trigger).toHaveDisplayValue(shown);
+    expect(save()).toBeDisabled();
   });
 
   it('saves the reconnect settings and the command that wakes the host', async () => {

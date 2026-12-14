@@ -944,6 +944,7 @@ const fr: Catalog = {
     state_plugin: 'Son plugin le signale',
     state_plugin_needs: 'Seulement pour un appareil de plugin.',
     state_ha: 'Home Assistant',
+    state_ha_reports: 'Home Assistant le signale',
     probe_target: 'Ce que le Hub teste',
     probe_device: 'Sa propre connexion réseau',
     probe_tcp: 'Un hôte et un port (TCP)',
@@ -997,6 +998,7 @@ const fr: Catalog = {
     bt_trigger_hint:
       'La commande qui réveille l’hôte, comme le PowerOn de la prise connectée qui l’alimente.',
     bt_trigger_any: 'Toute touche envoyée à cet appareil',
+    bt_trigger_any_device: '{command} sur n’importe quel appareil',
     bt_delay: 'Attente avant la reconnexion (s)',
     bt_delay_hint:
       'Après la commande ci-dessus. Une touche envoyée à l’appareil reconnecte tout de suite.',
@@ -1051,6 +1053,7 @@ const fr: Catalog = {
     field_stop: 'étapes d’extinction',
     field_power: 'étapes d’alimentation',
     bt_trigger: 'Reconnexion Bluetooth de {name}',
+    ha_commands: 'Commandes Home Assistant de {name}',
     slot: 'Télécommande de l’emplacement {slot} : {keys}',
     bt_remote: 'Télécommande Bluetooth : {keys}',
     keys: {

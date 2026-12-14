@@ -49,11 +49,16 @@ export function usageLines(users: readonly DeviceUser[]): UsageLine[] {
           href: `#/activities/${encodeURIComponent(user.id)}/edit`,
         };
       }
-      case 'device':
+      case 'device': {
+        // Its Bluetooth trigger, or its Home Assistant commands, name the device.
+        const commands = user.field === 'commands';
         return {
-          text: t('device_users.bt_trigger', { name: user.name || user.id }),
-          href: `#/devices/${encodeURIComponent(user.id)}/settings`,
+          text: t(commands ? 'device_users.ha_commands' : 'device_users.bt_trigger', {
+            name: user.name || user.id,
+          }),
+          href: `#/devices/${encodeURIComponent(user.id)}/${commands ? 'commands' : 'settings'}`,
         };
+      }
       case 'remote_map':
         return {
           text: t('device_users.slot', { slot: user.slot ?? '', keys: keys(user) }),

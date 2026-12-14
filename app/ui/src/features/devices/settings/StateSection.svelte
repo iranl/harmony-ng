@@ -21,7 +21,8 @@
 
   let { device, kinds, form = $bindable() }: Props = $props();
 
-  // Each source needs something of the device (docs/API.md 3.2); `ha` comes from its catalog.
+  // Each source needs something of the device (docs/API.md 3.2). Home Assistant can report the
+  // state of any device (13.4), such as a host whose Bluetooth link stays up in standby (13.2).
   const sources = $derived<RadioOption[]>([
     { value: 'assumed', label: t('device_settings.state_assumed') },
     {
@@ -37,6 +38,7 @@
       description: device.plugin ? undefined : t('device_settings.state_plugin_needs'),
       disabled: !device.plugin,
     },
+    { value: 'ha', label: t('device_settings.state_ha_reports') },
   ]);
 
   const probeKinds = $derived<RadioOption[]>([

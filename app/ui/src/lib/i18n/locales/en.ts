@@ -928,6 +928,7 @@ const en = {
     state_plugin: 'Its plugin reports it',
     state_plugin_needs: 'Only for a plugin device.',
     state_ha: 'Home Assistant',
+    state_ha_reports: 'Home Assistant reports it',
     probe_target: 'What the Hub checks',
     probe_device: 'Its own network connection',
     probe_tcp: 'A host and port (TCP)',
@@ -979,6 +980,7 @@ const en = {
     bt_trigger_hint:
       'The command that wakes the host, such as the PowerOn of the smart plug it is on.',
     bt_trigger_any: 'Any key sent to this device',
+    bt_trigger_any_device: '{command} on any device',
     bt_delay: 'Wait before reconnecting (s)',
     bt_delay_hint: 'After the command above. A key sent to the device reconnects at once.',
     bt_duration: 'Keep trying for (s)',
@@ -1032,6 +1034,7 @@ const en = {
     field_stop: 'turn-off steps',
     field_power: 'power steps',
     bt_trigger: 'Bluetooth reconnect of {name}',
+    ha_commands: 'Home Assistant commands of {name}',
     slot: 'Remote in slot {slot}: {keys}',
     bt_remote: 'Bluetooth remote: {keys}',
     keys: {

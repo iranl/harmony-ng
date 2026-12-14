@@ -12,6 +12,7 @@ describe('usageLines', () => {
         fields: ['deviceIds', 'startSequence', 'powerOnSequence', 'powerOffSequence', 'numpad'],
       },
       { type: 'device', id: '5', name: 'Receiver', field: 'btTriggerDeviceId' },
+      { type: 'device', id: '6', name: 'Amp', field: 'commands' },
       {
         type: 'remote_map',
         slot: 1,
@@ -34,6 +35,7 @@ describe('usageLines', () => {
         href: '#/activities/10/edit',
       },
       { text: 'Bluetooth reconnect of Receiver', href: '#/devices/5/settings' },
+      { text: 'Home Assistant commands of Amp', href: '#/devices/6/commands' },
       {
         text: 'Remote in slot 1: 2 keys in Watch TV, 1 key in the Receiver page',
         href: '#/settings/remotes/1/buttons',

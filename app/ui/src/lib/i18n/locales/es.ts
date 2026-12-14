@@ -933,6 +933,7 @@ const es: Catalog = {
     state_plugin: 'Su plugin lo informa',
     state_plugin_needs: 'Solo para un dispositivo de plugin.',
     state_ha: 'Home Assistant',
+    state_ha_reports: 'Home Assistant lo informa',
     probe_target: 'Qué comprueba el Hub',
     probe_device: 'Su propia conexión de red',
     probe_tcp: 'Un host y un puerto (TCP)',
@@ -986,6 +987,7 @@ const es: Catalog = {
     bt_trigger_hint:
       'El comando que despierta al host, como el PowerOn del enchufe inteligente al que está conectado.',
     bt_trigger_any: 'Cualquier tecla enviada a este dispositivo',
+    bt_trigger_any_device: '{command} en cualquier dispositivo',
     bt_delay: 'Espera antes de reconectar (s)',
     bt_delay_hint:
       'Tras el comando de arriba. Una tecla enviada al dispositivo reconecta enseguida.',
@@ -1040,6 +1042,7 @@ const es: Catalog = {
     field_stop: 'pasos de apagado',
     field_power: 'pasos de alimentación',
     bt_trigger: 'Reconexión Bluetooth de {name}',
+    ha_commands: 'Comandos de Home Assistant de {name}',
     slot: 'Mando de la ranura {slot}: {keys}',
     bt_remote: 'Mando Bluetooth: {keys}',
     keys: {

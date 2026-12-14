@@ -114,6 +114,21 @@ describe('BtCalibration', () => {
     expect(calibration.error).toBe('');
   });
 
+  it('starts no timing when it is stopped while the reconnect request is on its way', async () => {
+    let answered: () => void = () => undefined;
+    const { http } = hub(() => new Promise((resolve) => (answered = () => resolve({ ok: true }))));
+    const calibration = new BtCalibration(http);
+
+    const started = calibration.start({ addr: ADDR });
+    calibration.stop();
+    answered();
+    await started;
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(http.get).not.toHaveBeenCalled();
+    expect(calibration.elapsedMs).toBe(0);
+  });
+
   it('fails when the Hub refuses the reconnect', async () => {
     const { http } = hub(async () => {
       throw new Error('Bluetooth is off');

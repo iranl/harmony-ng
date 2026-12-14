@@ -5,20 +5,33 @@ import {
   POWER_NAMES,
   type DeviceChanges,
 } from '../../../lib/services/devices';
-import type { ActivityStep, Device, StateProbe, StateSource } from '../../../lib/services/types';
+import type {
+  ActivityStep,
+  Device,
+  StateProbe,
+  StateSource,
+  StoredSequence,
+} from '../../../lib/services/types';
 import { commandStep, readSequence, stepKind } from '../../activities/sequence';
 
 /**
  * A device's settings as its settings page edits them (docs/API.md 3.2, 3.10, 13), and what a
  * save sends: only the settings that differ from what the Hub stored, since a field left out keeps
- * its stored value. Values the Hub stores as "its default" (`pressMinRepeats` missing,
- * `btReconnectDelaySec` -1, `btReconnectDurationSec` 0) are shown as the value that default
- * gives, so an untouched form sends nothing.
+ * its stored value. Values the Hub stores as "its default" (a delay or `pressMinRepeats`
+ * missing, `btReconnectDelaySec` -1, `btReconnectDurationSec` 0) are shown as the value that
+ * default gives, so an untouched form sends nothing.
  */
 
 /** The three waits before a command a program sends, in ms (docs/API.md 3.2). */
 export const DELAY_MS = { min: 0, max: 10000 } as const;
 export const POWER_ON_DELAY_MS = { min: 0, max: 120000 } as const;
+/** The waits the Hub uses for a device that has none stored, in ms (config_store.c). */
+const HUB_DELAYS_MS = {
+  interDeviceDelay: 500,
+  interKeyDelay: 100,
+  holdInterKeyDelay: 200,
+  powerOnDelay: 1500,
+} as const;
 /** Frames a press sends after the first; the Hub sends 3 without a value. */
 export const PRESS_REPEATS = { min: 0, max: 20, hubDefault: 3 } as const;
 /** The legacy page's bounds; the Hub reconnects for 60 s and waits 2 s after the trigger without a value (hw_action.c). */
@@ -124,6 +137,28 @@ export function powerModeSteps(
     : null;
 }
 
+/**
+ * A power sequence as the page edits it. The Hub sends a power step to the device itself whatever
+ * device the step names (`parse_steps()`, config_store.c), and stores one saved without a device
+ * as "0", as migrated devices have them: such a step names the device here, as on the legacy page.
+ */
+function powerSequence(device: Device, stored: StoredSequence | undefined): ActivityStep[] {
+  return readSequence(stored).map((step) =>
+    stepKind(step) === 'command' && (!step.deviceId || step.deviceId === '0')
+      ? { ...step, deviceId: device.id }
+      : step,
+  );
+}
+
+/** Steps as text that does not depend on key order: the Hub writes `command` before `deviceId`. */
+function stepsText(steps: readonly ActivityStep[]): string {
+  return JSON.stringify(
+    steps.map((step) =>
+      Object.fromEntries(Object.entries(step).sort(([a], [b]) => (a < b ? -1 : 1))),
+    ),
+  );
+}
+
 /** A sequence that is exactly one plain step sending `command` to this device. */
 function isOnly(steps: readonly ActivityStep[], device: Device, command: string): boolean {
   if (steps.length !== 1) return false;
@@ -192,8 +227,8 @@ function probeFields(probe: StateProbe | undefined) {
 }
 
 export function deviceForm(device: Device): DeviceForm {
-  const powerOnSequence = readSequence(device.powerOnSequence);
-  const powerOffSequence = readSequence(device.powerOffSequence);
+  const powerOnSequence = powerSequence(device, device.powerOnSequence);
+  const powerOffSequence = powerSequence(device, device.powerOffSequence);
   const delay = device.btReconnectDelaySec ?? -1;
   return {
     name: device.name,
@@ -206,11 +241,11 @@ export function deviceForm(device: Device): DeviceForm {
     ] as string[],
     pluginConfigs: pluginConfigs(device),
     controlPort: device.controlPort ?? 7,
-    interDeviceDelay: device.interDeviceDelay ?? 0,
-    interKeyDelay: device.interKeyDelay ?? 0,
-    holdInterKeyDelay: device.holdInterKeyDelay ?? 0,
+    interDeviceDelay: device.interDeviceDelay ?? HUB_DELAYS_MS.interDeviceDelay,
+    interKeyDelay: device.interKeyDelay ?? HUB_DELAYS_MS.interKeyDelay,
+    holdInterKeyDelay: device.holdInterKeyDelay ?? HUB_DELAYS_MS.holdInterKeyDelay,
     pressMinRepeats: device.pressMinRepeats ?? PRESS_REPEATS.hubDefault,
-    powerOnDelay: device.powerOnDelay ?? 0,
+    powerOnDelay: device.powerOnDelay ?? HUB_DELAYS_MS.powerOnDelay,
     isPowerAlwaysOn: device.isPowerAlwaysOn === true,
     powerMode: powerMode(device, powerOnSequence, powerOffSequence),
     powerOnSequence,
@@ -266,7 +301,8 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
 
   if (!kinds.ha) {
     for (const field of ['name', 'manufacturer', 'model'] as const) {
-      if (form[field].trim() !== stored[field]) changes[field] = form[field].trim();
+      // The Hub keeps spaces around a stored name: only a name typed here is trimmed.
+      if (form[field].trim() !== stored[field].trim()) changes[field] = form[field].trim();
     }
   }
   if (changed('icon')) changes.icon = form.icon;
@@ -287,9 +323,10 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
   }
 
   const sequences = powerSequences(device, form);
-  const storedOn = readSequence(device.powerOnSequence);
-  const storedOff = readSequence(device.powerOffSequence);
-  if (json(sequences.on) !== json(storedOn) || json(sequences.off) !== json(storedOff)) {
+  if (
+    stepsText(sequences.on) !== stepsText(stored.powerOnSequence) ||
+    stepsText(sequences.off) !== stepsText(stored.powerOffSequence)
+  ) {
     changes.powerOnSequence = sequences.on;
     changes.powerOffSequence = sequences.off;
   }
@@ -327,9 +364,16 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
   }
 
   if (!kinds.ha) {
-    const probe = stateProbe(form);
     if (changed('stateSource')) changes.stateSource = form.stateSource;
-    if (json(probe) !== json(device.stateProbe)) changes.stateProbe = probe;
+    // The Hub keeps a probe under any source: one stored under another source stays until the
+    // source or the target is changed here.
+    const probeEdited = (
+      ['stateSource', 'probeKind', 'probeHost', 'probePort', 'probeUrl'] as const
+    ).some(changed);
+    if (form.stateSource === 'probe' || probeEdited) {
+      const probe = stateProbe(form);
+      if (json(probe) !== json(device.stateProbe)) changes.stateProbe = probe;
+    }
   }
   return changes;
 }

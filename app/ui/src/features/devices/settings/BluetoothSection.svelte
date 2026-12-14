@@ -91,6 +91,27 @@
       })),
   );
 
+  /**
+   * The stored trigger when the list does not offer it, shown until another is picked: a command
+   * of any device (stored without one), or of a device the Hub no longer has. The Hub reads the
+   * device before the first colon, by id or by name (hw_action.c).
+   */
+  const storedTrigger = $derived.by(() => {
+    const value = form.btTrigger;
+    const offered = triggers.some((group) => group.options.some((each) => each.value === value));
+    if (!value || offered) return [];
+    const split = value.indexOf(':');
+    const command = value.slice(split + 1);
+    const owner = value.slice(0, Math.max(split, 0));
+    const named = devices.find(
+      (each) => each.id === owner || each.name.toLowerCase() === owner.toLowerCase(),
+    );
+    const label = !owner
+      ? t('device_settings.bt_trigger_any_device', { command })
+      : `${named?.name ?? t('activity_editor.deleted_device')} · ${command}`;
+    return [{ value, label }];
+  });
+
   async function refresh(): Promise<void> {
     const run = ++reads;
     const next = await getBtStatus(http).catch(() => null);
@@ -236,7 +257,11 @@
         <SelectField
           label={t('device_settings.bt_trigger')}
           hint={t('device_settings.bt_trigger_hint')}
-          options={[{ value: '', label: t('device_settings.bt_trigger_any') }, ...triggers]}
+          options={[
+            { value: '', label: t('device_settings.bt_trigger_any') },
+            ...storedTrigger,
+            ...triggers,
+          ]}
           bind:value={form.btTrigger}
         />
       </li>

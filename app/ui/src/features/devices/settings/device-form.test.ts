@@ -40,6 +40,26 @@ describe('deviceForm', () => {
     expect(form.btAutoReconnect).toBe(true);
     expect(form.controlPort).toBe(7);
     expect(form.stateSource).toBe('assumed');
+    expect(form.interDeviceDelay).toBe(500);
+    expect(form.interKeyDelay).toBe(100);
+    expect(form.holdInterKeyDelay).toBe(200);
+    expect(form.powerOnDelay).toBe(1500);
+    expect(deviceForm({ ...player, btReconnectDelaySec: 0 }).btReconnectDelaySec).toBe(0);
+  });
+
+  it('reads a power step stored without its device as a step of the device', () => {
+    const migrated: Device = {
+      ...tv,
+      powerOnSequence: [{ type: 'Command', command: 'PowerOn', deviceId: '0' }],
+      powerOffSequence: [{ type: 'Command', command: 'PowerOff' }],
+    };
+    const form = deviceForm(migrated);
+
+    expect(form.powerMode).toBe('discrete');
+    expect(form.powerOnSequence).toEqual([
+      { type: 'Command', command: 'PowerOn', deviceId: '2001' },
+    ]);
+    expect(formChanges(migrated, form)).toEqual({});
   });
 
   it('reads a Bluetooth trigger stored in two fields, or in the older one-field form', () => {
@@ -74,11 +94,22 @@ describe('formChanges', () => {
     },
   );
 
+  it("sends nothing for power steps stored in the Hub's key order, or a name with spaces", () => {
+    const stored: Device = {
+      ...tv,
+      name: ' TV ',
+      powerOnSequence: [{ type: 'Command', command: 'PowerOn', deviceId: '2001' }],
+      powerOffSequence: [{ type: 'Command', command: 'PowerOff', deviceId: '2001' }],
+    };
+    expect(formChanges(stored, deviceForm(stored))).toEqual({});
+  });
+
   it('sends only what changed, names trimmed', () => {
     expect(
       edited(tv, (form) => {
         form.name = ' Living TV ';
         form.interKeyDelay = 150;
+        form.holdInterKeyDelay = 0;
         form.pressMinRepeats = 0;
         form.controlPort = 2;
         form.hideOnRemote = true;
@@ -86,6 +117,7 @@ describe('formChanges', () => {
     ).toEqual({
       name: 'Living TV',
       interKeyDelay: 150,
+      holdInterKeyDelay: 0,
       pressMinRepeats: 0,
       controlPort: 2,
       hideOnRemote: true,
@@ -176,13 +208,13 @@ describe('formChanges', () => {
     expect(
       edited(receiver, (form) => {
         form.transports = ['ir', 'plugin', 'tcp'];
-        form.plugins = ['kodi'];
+        form.plugins = ['kodi', 'sonos'];
         form.pluginConfigs = { kodi: { host: 'a' } };
       }),
     ).toEqual({
       transports: ['tcp', 'ir', 'plugin'],
       plugin: 'kodi',
-      plugins: { kodi: { host: 'a' } },
+      plugins: { kodi: { host: 'a' }, sonos: {} },
     });
   });
 
@@ -225,6 +257,19 @@ describe('formChanges', () => {
     // The receiver's own TCP connection is the default target: no stateProbe is stored.
     expect(edited(receiver, (form) => (form.stateSource = 'probe'))).toEqual({
       stateSource: 'probe',
+    });
+  });
+
+  it('keeps a probe target stored under another source until the source or target changes', () => {
+    const linked: Device = {
+      ...player,
+      stateSource: 'bt_link',
+      stateProbe: { host: 'player.local', port: 80 },
+    };
+    expect(edited(linked, (form) => (form.name = 'Player'))).toEqual({ name: 'Player' });
+    expect(edited(linked, (form) => (form.stateSource = 'assumed'))).toEqual({
+      stateSource: 'assumed',
+      stateProbe: null,
     });
   });
 });
@@ -299,6 +344,7 @@ describe('formProblem', () => {
 describe('power modes', () => {
   it('names what the Hub sends with no steps of the device', () => {
     expect(autoPower(tv)).toBe('discrete');
+    expect(autoPower({ ...tv, commands: [{ name: 'PowerOn' }] })).toBe('discrete');
     expect(autoPower(player)).toBe('toggle');
     expect(autoPower(lamp)).toBe('none');
   });
@@ -309,9 +355,9 @@ describe('power modes', () => {
     ];
     expect(powerMode(tv, [], [])).toBe('auto');
     expect(powerMode(tv, on('PowerOn'), on('PowerOff'))).toBe('discrete');
-    // A step held, or one naming another device (older files have "0"), is a custom step.
+    // A step held, or one naming another device, is a custom step.
     expect(powerMode(tv, on('PowerOn', { hold: 500 }), on('PowerOff'))).toBe('custom');
-    expect(powerMode(tv, on('PowerOn', { deviceId: '0' }), on('PowerOff'))).toBe('custom');
+    expect(powerMode(tv, on('PowerOn', { deviceId: '2002' }), on('PowerOff'))).toBe('custom');
   });
 
   it('offers a mode only with the commands it sends', () => {
