@@ -1,284 +1,325 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import EmptyState from '../../../lib/components/EmptyState.svelte';
+  import SaveBar from '../../../lib/components/SaveBar.svelte';
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../../lib/components/snackbar.svelte.js';
   import { t } from '../../../lib/i18n/index.svelte';
-  import type { RouteParams } from '../../../lib/router/match';
-  import { appHubHttp } from '../../../lib/services/app-hub';
-  import { getButtonMap, isBluetoothSlot, saveButtonMap } from '../../../lib/services/button-maps';
-  import { getInventory } from '../../../lib/services/devices';
+  import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../../lib/router/routes';
+  import { getActivities } from '../../../lib/services/activities';
+  import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
+  import {
+    copySlot,
+    getButtonMap,
+    saveButtonMap,
+    type SlotCopy,
+  } from '../../../lib/services/button-maps';
+  import { followConfigChanges } from '../../../lib/services/config-changes.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
-  import { getRemoteConfig, pushRemoteConfig } from '../../../lib/services/rf';
+  import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
+  import type { InventoryStore } from '../../../lib/services/inventory.svelte';
+  import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
+  import { getRemoteConfig, getRfStatus, pushRemoteConfig } from '../../../lib/services/rf';
+  import {
+    isRemote,
+    RF_SLOT_COUNT,
+    rfActionsLocked,
+    rfSlots,
+  } from '../../../lib/services/rf-status';
   import type {
-    ActivitiesResponse,
     Activity,
-    Device,
-    RemoteKeyBinding,
     RemoteSlotConfig,
     RemoteSlotMap,
+    RfStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import BindingEditor from './BindingEditor.svelte';
-  import BindingList from './BindingList.svelte';
-  import ButtonMapContext from './ButtonMapContext.svelte';
-  import {
-    copyOf,
-    isValidLayerName,
-    keyMapOf,
-    remoteKeys,
-    screenItemDraft,
-    screenListOf,
-    startableActivities,
-    withBinding,
-    withLayer,
-    withoutLayer,
-    withScreenItem,
-    type MapContext,
-    type MappingScope,
-    type ScreenListKind,
-  } from './button-map';
+  import CopySlotSheet from './CopySlotSheet.svelte';
+  import KeyMap from './KeyMap.svelte';
+  import { remoteModel } from './remote-drawings';
+  import { slotLabel } from './slot-summary';
 
   /**
-   * The button map of one remote (docs/API.md 7.6, docs/INPUT_MODEL.md): each key's press, long
-   * press and double press per activity, device or key layer, and the long and double press of
-   * an activity's screen buttons and favourites. Slot `b25` is the Bluetooth remote's map (6.7).
+   * The button map of one Harmony RF slot (docs/UI_INVENTORY.md 11.3, docs/API.md 7.6): what each
+   * key does per activity, device or key layer, edited on the page and saved to the Hub with the
+   * Save bar, then pushed to the remote. The Hub's stored map is the only source of truth: a save
+   * reads it again, Revert brings it back exactly.
    */
-  interface Props {
-    params: RouteParams;
-    http?: Pick<HubHttpClient, 'get' | 'post'>;
+  interface Props extends ScreenProps {
+    http?: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
+    hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'follow'>;
+    snackbar?: Pick<SnackbarService, 'show'>;
+    loadRenderer?: typeof loadRemoteRenderer;
   }
 
-  let { params, http = appHubHttp }: Props = $props();
+  let {
+    params,
+    http = appHubHttp,
+    hub = getHub(),
+    inventory = appInventory(),
+    snackbar = appSnackbar(),
+    loadRenderer,
+  }: Props = $props();
 
-  const slot = $derived(String(params['slot'] || '1'));
-  const bluetooth = $derived(isBluetoothSlot(slot));
+  const router = getRouter();
+  const slot = $derived(Number(params['slot']));
+  const validSlot = $derived(Number.isInteger(slot) && slot >= 1 && slot <= RF_SLOT_COUNT);
 
-  let devices = $state<Device[]>([]);
+  let readStatus = $state<RfStatus | null>(null);
+  const status = $derived(hub.rfStatus ?? readStatus);
+  const slots = $derived(rfSlots(status));
+  const remote = $derived(slots[slot - 1]);
+  /** Only a touch remote takes the Hub's configuration over RF. */
+  const pushable = $derived(remoteModel(remote) === 'touch');
+
   let activities = $state<Activity[]>([]);
-  let slotConfig = $state<RemoteSlotConfig>({});
-  let remoteMap = $state<RemoteSlotMap>({ activities: {}, devices: {}, layers: {} });
-
-  let scope = $state<MappingScope>('activity');
-  let activityId = $state('-1');
-  let deviceId = $state('');
-  let layer = $state('');
-
-  let loading = $state(true);
+  let config = $state<RemoteSlotConfig>({});
+  /** The map as the Hub stored it, as text: Revert parses it, the page compares the draft to it. */
+  let stored = $state<string | null>(null);
+  let draft = $state<RemoteSlotMap | null>(null);
+  let loadError = $state<string | null>(null);
   let saving = $state(false);
-  let errorMsg = $state('');
-  let statusMsg = $state('');
+  let busy = $state<'push' | 'copy' | null>(null);
+  let copyError = $state<string | null>(null);
+  let copying = $state(false);
+  /** Each read of the slot: an answer for an older one is dropped. */
+  let reads = 0;
 
-  /** The key in the editor: a key of the map, or a screen button or favourite of the activity. */
-  let editing = $state<{
-    title: string;
-    binding: RemoteKeyBinding;
-    key: string;
-    item?: { kind: ScreenListKind; index: number };
-  } | null>(null);
+  const dirty = $derived(draft !== null && stored !== null && JSON.stringify(draft) !== stored);
+  guardUnsavedChanges(() => dirty);
+  // svelte-ignore state_referenced_locally
+  inventory.follow();
 
-  const screenless = $derived(
-    bluetooth ||
-      Boolean(
-        slotConfig.no_screen ||
-        slotConfig.noScreen ||
-        slotConfig.model === 'companion' ||
-        slotConfig.model === 'smart_control',
-      ),
-  );
-  const at = $derived<MapContext>({ scope, activityId, deviceId, layer });
-  const layerNames = $derived(Object.keys(remoteMap.layers ?? {}));
-  const keyMap = $derived(keyMapOf(remoteMap, at));
-  const keyRows = $derived(
-    remoteKeys(bluetooth, screenless).map((key) => ({ title: key, binding: keyMap[key] })),
-  );
-  const screenRows = (kind: ScreenListKind) =>
-    screenListOf(remoteMap, at, kind, screenless).map((binding, index) => ({
-      title: binding.label || binding.command || `#${index + 1}`,
-      binding,
-    }));
-
-  /** Runs a call, then says what it did or why it failed. */
-  async function run(call: () => Promise<unknown>, done?: string): Promise<void> {
-    saving = true;
-    errorMsg = '';
-    statusMsg = '';
+  async function load(): Promise<void> {
+    const run = ++reads;
+    const asked = slot;
     try {
-      await call();
-      if (done) statusMsg = done;
+      const [map, list, settings] = await Promise.all([
+        getButtonMap(http, asked),
+        getActivities(http),
+        // Only the touch remotes have settings; a slot without them still has its map.
+        getRemoteConfig(http, asked).catch(() => ({})),
+      ]);
+      if (run !== reads) return;
+      activities = Array.isArray(list?.activities) ? list.activities : [];
+      config = settings as RemoteSlotConfig;
+      stored = JSON.stringify(map);
+      draft = map;
+      loadError = null;
     } catch (error) {
-      errorMsg = errorMessage(error);
+      if (run !== reads) return;
+      // Saving would replace the Hub's map with an empty one: the page keeps no map to save.
+      loadError = errorMessage(error);
+      draft = stored = null;
+      throw new Error(loadError, { cause: error });
+    }
+  }
+
+  // The shell keeps this page when only the slot changes: the next slot starts afresh.
+  $effect(() => {
+    if (!validSlot) return;
+    void slot;
+    untrack(() => {
+      draft = stored = null;
+      loadError = null;
+      void load().catch(() => undefined);
+      if (!status)
+        void getRfStatus(http).then(
+          (answer) => (readStatus = answer),
+          () => undefined,
+        );
+    });
+  });
+
+  // svelte-ignore state_referenced_locally
+  const changes = followConfigChanges({
+    files: ['remote_map', 'activities'],
+    dirty: () => dirty,
+    reload: load,
+    hub,
+  });
+
+  async function save(): Promise<void> {
+    if (!draft) return;
+    const sent = $state.snapshot(draft) as RemoteSlotMap;
+    saving = true;
+    try {
+      await saveButtonMap(http, slot, sent);
+      stored = JSON.stringify(sent);
+      snackbar.show(t('remotes.map_saved'));
+      // The Hub is the source of truth: show what it stored.
+      await load().catch(() => undefined);
+    } catch (error) {
+      showFailure(snackbar, t('remote_map.save_failed', { error: errorMessage(error) }));
     } finally {
       saving = false;
     }
   }
 
-  async function load(): Promise<void> {
+  async function push(): Promise<void> {
+    busy = 'push';
     try {
-      const [inventory, list, map, config] = await Promise.all([
-        getInventory(http),
-        http.get<ActivitiesResponse>('/api/activities'),
-        getButtonMap(http, slot),
-        // Only what a screen remote shows depends on it: a slot without one still has its map.
-        bluetooth ? {} : getRemoteConfig(http, Number(slot)).catch(() => ({})),
-      ]);
-      devices = Array.isArray(inventory?.devices) ? inventory.devices : [];
-      activities = Array.isArray(list?.activities) ? list.activities : [];
-      remoteMap = map;
-      slotConfig = config as RemoteSlotConfig;
-      if (!deviceId && devices.length > 0) deviceId = String(devices[0]!.id);
-      if (!layerNames.includes(layer)) layer = layerNames[0] ?? '';
+      await pushRemoteConfig(http);
+      snackbar.show(t('remotes.config_pushed'));
     } catch (error) {
-      errorMsg = errorMessage(error);
+      showFailure(snackbar, t('remote_map.push_failed', { error: errorMessage(error) }));
     } finally {
-      loading = false;
+      busy = null;
     }
   }
 
-  function createLayer(name: string): boolean {
-    if (!isValidLayerName(name)) {
-      errorMsg = t('remotes.layer_name_invalid');
-      return false;
+  async function copy(from: number, what: SlotCopy): Promise<void> {
+    busy = 'copy';
+    copyError = null;
+    try {
+      const reply = await copySlot(http, from, slot, what);
+      copying = false;
+      const settingsMissing = what.copySettings && reply.copiedSettings === false;
+      snackbar.show(
+        t(settingsMissing ? 'remote_map.copied_without_settings' : 'remote_map.copied', {
+          from,
+          to: slot,
+        }),
+      );
+      // The Hub wrote this slot's map: the page shows it, dropping the edits the sheet named.
+      await load().catch(() => undefined);
+    } catch (error) {
+      copyError = t('remote_map.copy_failed', { error: errorMessage(error) });
+    } finally {
+      busy = null;
     }
-    remoteMap = withLayer(remoteMap, name);
-    layer = name;
-    return true;
   }
-
-  function deleteLayer(): void {
-    if (!layer || !remoteMap.layers?.[layer]) return;
-    remoteMap = withoutLayer(remoteMap, layer);
-    layer = layerNames[0] ?? '';
-  }
-
-  function editKey(index: number): void {
-    const { title, binding } = keyRows[index]!;
-    editing = { title, key: title, binding: binding ? copyOf(binding) : {} };
-  }
-
-  function editScreenItem(kind: ScreenListKind, index: number): void {
-    const { title, binding } = screenRows(kind)[index]!;
-    editing = { title, key: title, binding: screenItemDraft(binding!), item: { kind, index } };
-  }
-
-  function apply(binding: RemoteKeyBinding): void {
-    const { key, item } = editing!;
-    remoteMap = item
-      ? withScreenItem(remoteMap, activityId, item.kind, item.index, binding)
-      : withBinding(remoteMap, at, key, binding);
-    editing = null;
-  }
-
-  onMount(() => {
-    void load();
-  });
 </script>
 
-<div class="page" data-slot={slot}>
-  <div class="header">
-    <div>
-      <h2>{bluetooth ? t('remotes.ble_slot_label') : t('remotes.slot_label', { slot })}</h2>
-      <p class="muted">{t('remotes.title')}</p>
-    </div>
-    <div class="actions">
-      <Button
-        size="small"
-        variant="tonal"
-        loading={saving}
-        onclick={() => void run(() => saveButtonMap(http, slot, remoteMap), t('remotes.map_saved'))}
-      >
-        {t('remotes.save_map')}
-      </Button>
-      {#if !bluetooth}
+{#if !validSlot}
+  <EmptyState message={t('remote_settings.no_remote', { slot: params['slot'] ?? '' })} />
+{:else}
+  <div class="page">
+    <div class="toolbar">
+      <SelectField
+        label={t('remote_map.slot')}
+        value={String(slot)}
+        options={slots.map((candidate) => ({
+          value: String(candidate.slot),
+          label: slotLabel(candidate),
+        }))}
+        onchange={(value) => void router.navigate(`/settings/remotes/${value}/buttons`)}
+      />
+      <div class="actions">
         <Button
           size="small"
-          loading={saving}
-          onclick={() => void run(() => pushRemoteConfig(http), t('remotes.config_pushed'))}
+          variant="outlined"
+          disabled={!draft || saving}
+          onclick={() => {
+            copyError = null;
+            copying = true;
+          }}
         >
-          {t('remotes.push_config')}
+          {t('remote_map.copy')}
         </Button>
-      {/if}
+        {#if pushable}
+          <Button
+            size="small"
+            variant="tonal"
+            loading={busy === 'push'}
+            disabled={dirty || rfActionsLocked(status) || busy !== null}
+            onclick={() => void push()}
+          >
+            {t('remotes.push_config')}
+          </Button>
+        {/if}
+      </div>
     </div>
+
+    {#if status && !slots.some(isRemote)}
+      <Banner tone="info" message={t('remote_map.no_remote_paired')} />
+    {:else if remote && !remote.active}
+      <p class="note">{t('remote_map.slot_empty', { slot })}</p>
+    {/if}
+    {#if dirty && pushable}
+      <p class="note">{t('remote_map.push_after_save')}</p>
+    {/if}
+    {#if changes.changedElsewhere}
+      <Banner
+        tone="warning"
+        message={t('remote_map.changed_elsewhere')}
+        action={{ label: t('remote_map.reload'), onclick: () => void changes.reload() }}
+      />
+    {/if}
+
+    {#if loadError}
+      <EmptyState message={t('remote_map.load_failed', { error: loadError })}>
+        {#snippet action()}
+          <Button onclick={() => void changes.reload().catch(() => undefined)}>
+            {t('actions.retry')}
+          </Button>
+        {/snippet}
+      </EmptyState>
+    {:else if draft}
+      <KeyMap
+        bind:map={draft}
+        {remote}
+        {config}
+        {activities}
+        devices={inventory.devices ?? []}
+        {http}
+        {loadRenderer}
+      />
+      <SaveBar
+        label={t('remote_map.save')}
+        {dirty}
+        {saving}
+        locked={busy !== null}
+        onsave={() => void save()}
+      >
+        {#snippet secondary(off)}
+          <Button
+            variant="text"
+            disabled={off}
+            onclick={() => (draft = JSON.parse(stored!) as RemoteSlotMap)}
+          >
+            {t('remote_map.revert')}
+          </Button>
+        {/snippet}
+      </SaveBar>
+    {:else}
+      <p class="note">{t('app.loading')}</p>
+    {/if}
   </div>
-
-  {#if errorMsg}
-    <Banner tone="error" message={errorMsg} />
-  {/if}
-  {#if statusMsg}
-    <Banner tone="info" message={statusMsg} />
-  {/if}
-
-  {#if loading}
-    <p class="muted">{t('app.loading')}</p>
-  {:else}
-    <ButtonMapContext
-      bind:scope
-      bind:activityId
-      bind:deviceId
-      bind:layer
-      activities={startableActivities(activities)}
-      {devices}
-      {layerNames}
-      {screenless}
-      {bluetooth}
-      oncreatelayer={createLayer}
-      ondeletelayer={deleteLayer}
+  {#if copying}
+    <CopySlotSheet
+      {slot}
+      {slots}
+      targetHasScreen={pushable}
+      {dirty}
+      busy={busy === 'copy'}
+      error={copyError}
+      onsubmit={(from, what) => void copy(from, what)}
+      onclose={() => (copying = false)}
     />
-    <BindingList
-      label={t('remotes.hard_keys_section')}
-      rows={keyRows}
-      {activities}
-      markMultiPress
-      onedit={editKey}
-    />
-    {#each [['screen_buttons', 'remotes.screen_buttons_section'], ['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
-      {@const rows = screenRows(kind)}
-      {#if rows.length > 0}
-        <BindingList
-          label={t(label)}
-          {rows}
-          {activities}
-          onedit={(index) => editScreenItem(kind, index)}
-        />
-      {/if}
-    {/each}
   {/if}
-</div>
-
-{#if editing}
-  <BindingEditor
-    title={editing.title}
-    binding={editing.binding}
-    screenItem={editing.item !== undefined}
-    {scope}
-    {bluetooth}
-    {screenless}
-    {devices}
-    {activities}
-    {layerNames}
-    onapply={apply}
-    onclose={() => (editing = null)}
-  />
 {/if}
 
 <style>
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--space-4);
   }
 
-  .header {
+  .toolbar {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: var(--space-3);
-  }
-
-  h2 {
-    margin: 0;
-    font-size: var(--size-title-lg, 1.25rem);
-    font-weight: 600;
   }
 
   .actions {
@@ -287,9 +328,9 @@
     gap: var(--space-2);
   }
 
-  .muted {
+  .note {
     margin: 0;
     color: var(--text-variant);
-    font-size: var(--size-body-sm);
+    font-size: var(--size-body-sm, var(--size-caption));
   }
 </style>

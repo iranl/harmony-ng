@@ -1075,7 +1075,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "fr": [
     "map_action_help",
@@ -2149,7 +2155,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "nl": [
     "map_action_help",
@@ -3226,7 +3238,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "es": [
     "map_action_help",
@@ -4303,7 +4321,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "it": [
     "map_action_help",
@@ -5380,7 +5404,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "nb": [
     "plg_upload_too_large",
@@ -7702,7 +7732,13 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ],
   "nn": [
     "plg_upload_too_large",
@@ -10024,6 +10060,12 @@
     "kpkg_update_required",
     "kpkg_update_btn",
     "kpkg_install_btn",
-    "kpkg_remove_btn"
+    "kpkg_remove_btn",
+    "wifi_country_lbl",
+    "wifi_country_default",
+    "wifi_country_apply",
+    "wifi_country_desc",
+    "wifi_country_saving",
+    "wifi_country_saved"
   ]
 }

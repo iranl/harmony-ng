@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { keepSnackbarAbove } from './snackbar.svelte.js';
   import WizardSteps, { type WizardStep } from './WizardSteps.svelte';
 
   /**
    * A wizard's page (docs/UI_DESIGN.md 10.2): its steps, the step's question (26 px asked, 24
    * the nearest type size) and line of help, the step, and a bar at the bottom with Back and a
-   * Next that says where it goes.
+   * Next that says where it goes, the app snackbar kept above it.
    */
   interface Props {
     /** Accessible name of the list of steps. */
@@ -54,7 +55,7 @@
 
   {@render children()}
 
-  <div class="bar">
+  <div class="bar" {@attach keepSnackbarAbove()}>
     {@render start?.()}
     <span class="spacer"></span>
     {@render actions()}
@@ -66,7 +67,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    padding-bottom: calc(var(--touch-min) + var(--space-6));
   }
 
   .question {
@@ -91,7 +91,8 @@
   /* Back and Next stay in reach at the bottom of the page. */
   .bar {
     position: sticky;
-    bottom: 0;
+    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
+    bottom: var(--shell-bottom-inset, 0px);
     display: flex;
     flex-wrap: wrap;
     align-items: center;

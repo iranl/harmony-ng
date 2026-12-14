@@ -127,7 +127,8 @@
   const busy = $derived(saving || installing !== null);
   const changed = $derived(fromTemplate || draftChanged(draft, initial));
 
-  guardUnsavedChanges(() => changed && stored === null);
+  // A new device goes to the remotes with the next Push: it waits until the device is created.
+  guardUnsavedChanges(() => changed && stored === null, { holdsPush: true });
 
   onMount(() => {
     getHaBridge(http).then(

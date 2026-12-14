@@ -336,6 +336,21 @@ describe('DeviceWizardScreen', () => {
     expect(hub.router.leavePending).toBe(true);
   });
 
+  it('holds Push back until the device is created', async () => {
+    const hub = open();
+    expect(hub.router.pushHeld).toBe(false);
+    await click(/^Infrared/);
+    expect(hub.router.pushHeld).toBe(true);
+
+    await userEvent.type(field('Name'), 'TV');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Next: Icon');
+    await click('Create device');
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalled());
+    expect(hub.router.pushHeld).toBe(false);
+  });
+
   it('opens on a plugin’s type from its card, with its settings and pairing', async () => {
     const hub = open({ plugin: 'demo-tv' });
 
