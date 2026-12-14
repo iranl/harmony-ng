@@ -277,9 +277,9 @@ if [ -n "$_sshd_bin" ] && [ -x "$_sshd_bin" ]; then
     # not with this script's ignored SIGHUP: SSH sessions would inherit it. The wrapper directly
     # when /usr/sbin/dropbear could not be written
     if [ -x /usr/sbin/dropbear ] && [ -s /usr/sbin/dropbear ]; then
-      (trap - HUP; /usr/sbin/dropbear)
+      (trap - HUP; /usr/sbin/dropbear -p 0.0.0.0:22)
     else
-      (trap - HUP; sh /data/harmony/hub_sshd)
+      (trap - HUP; sh /data/harmony/hub_sshd -p 0.0.0.0:22)
     fi
   fi
 fi
