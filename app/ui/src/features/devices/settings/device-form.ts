@@ -281,7 +281,7 @@ function powerSequences(
 ): { on: ActivityStep[]; off: ActivityStep[] } {
   if (form.powerMode === 'auto') return { on: [], off: [] };
   if (form.powerMode === 'custom') return { on: form.powerOnSequence, off: form.powerOffSequence };
-  // The stored steps of that mode keep the command id and transport they were saved with.
+  // The stored steps of that mode keep the command id, transport and plugin they were saved with.
   const on = powerSequence(device, device.powerOnSequence);
   const off = powerSequence(device, device.powerOffSequence);
   if (powerMode(device, on, off) === form.powerMode) return { on, off };

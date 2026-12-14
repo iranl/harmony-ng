@@ -152,9 +152,12 @@ describe('DeviceSettingsScreen', () => {
     expect(save()).toBeEnabled();
   });
 
-  it('asks before leaving with unsaved changes', async () => {
+  it('asks before leaving with unsaved changes, and holds a push to the remotes meanwhile', async () => {
     const { router } = setup('2001');
-    await userEvent.click(await screen.findByRole('switch', { name: /Keep powered on/ }));
+    const alwaysOn = await screen.findByRole('switch', { name: /Keep powered on/ });
+    expect(router.pushHeld).toBe(false);
+    await userEvent.click(alwaysOn);
+    expect(router.pushHeld).toBe(true);
 
     await router.navigate('/devices/2001');
 

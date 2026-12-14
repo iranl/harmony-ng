@@ -433,6 +433,14 @@ describe('power modes', () => {
     expect(deviceForm({ ...plugged, powerOffSequence: step('PowerOff', 'kodi') }).powerMode).toBe(
       'custom',
     );
+    // Steps as this app saves them name no plugin: they are the mode's steps still.
+    const plain = (command: string) => [{ type: 'Command', command, deviceId: '2004' }];
+    const saved = {
+      ...plugged,
+      powerOnSequence: plain('PowerOn'),
+      powerOffSequence: plain('PowerOff'),
+    };
+    expect(deviceForm(saved).powerMode).toBe('discrete');
   });
 
   it('sends nothing for the stored mode chosen again after its steps were edited as custom', () => {

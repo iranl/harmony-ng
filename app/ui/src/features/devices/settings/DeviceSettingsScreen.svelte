@@ -85,7 +85,8 @@
   const changes = $derived(base && form ? formChanges(base, form) : {});
   const dirty = $derived(Object.keys(changes).length > 0);
   const problem = $derived(base && form ? formProblem(base, form) : null);
-  guardUnsavedChanges(() => dirty);
+  // A push to the remotes carries this device's settings: it waits for them to be saved.
+  guardUnsavedChanges(() => dirty, { holdsPush: true });
 
   function show(next: Device): void {
     base = next;
