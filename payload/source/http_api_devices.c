@@ -1308,16 +1308,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON_AddItemToObject(resp, "reply", jrep);
             }
         } else if (rc != 0) {
-            http_code = rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
-                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500;
+            /* the Home Assistant refusals were answered above (hw_send_result_http) */
+            http_code = rc == HW_ERR_QUEUE_FULL ? 503 :
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500;
             cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
                                                               rc == -6 ? "The device has no command of that name" :
                                                               rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                               rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
-                                                              rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
-                                                              rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
-                                                              rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
                                                               "IR transmit failed");
         }
         cJSON_AddBoolToObject(resp, "ok", resp_ok);

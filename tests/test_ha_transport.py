@@ -414,6 +414,15 @@ def main():
         st, r = send(lights, "Fail", session)
         check(st == 502 and (r or {}).get("error") == "Entity light.living is unavailable" and (r or {}).get("ok") is False,
               "ok false: 502 with the integration's error", "%s %s" % (st, r))
+        # the plugin "wait" field (roadmap 1.4) does not change an ha tap: still the result, no
+        # plugin "reply" object, never 202 (past the 90 ms filter of the same command sent twice)
+        time.sleep(0.2)
+        st, r = send(lights, "Fail", session, wait=True)
+        check(st == 502 and "reply" not in (r or {}), "\"wait\": true: an ha tap still answers the result",
+              "%s %s" % (st, r))
+        st, r = send(lights, "PowerOn", session, wait=500)
+        check(st == 200 and (r or {}).get("ok") is True and "reply" not in (r or {}),
+              "\"wait\": 500: 200 with the result and no plugin reply", "%s %s" % (st, r))
         t0 = time.time()
         st, r = send(lights, "Slow1", session)
         el = time.time() - t0
