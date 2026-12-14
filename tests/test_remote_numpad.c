@@ -262,13 +262,37 @@ int main(void) {
     g_browse_dev = -1;
     handle_navigation_key(149, 1); /* Prev tab from the devices */
     CHECK(g_current_view == VIEW_NUMPAD, "Prev tab goes from the devices to the number pad");
-    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_numpad_enabled = false;
     g_current_view = VIEW_DEVICE_BROWSER;
-    handle_navigation_key(149, 1);
-    CHECK(g_current_view == VIEW_DEVICES, "without an activity Prev tab from the devices skips the pad");
-    g_current_view = VIEW_DEVICES;
+    g_browse_dev = -1;
+    handle_navigation_key(149, 1); /* Prev tab from devices with activity running and pad off */
+    CHECK(g_current_view == VIEW_DEVICES, "Prev tab from the devices with pad off goes to commands");
+    g_numpad_enabled = true;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    int saved_nav_acts = g_activity_count;
+    g_activity_count = 1;
+    snprintf(g_activities[0].id, sizeof(g_activities[0].id), "%s", "40001");
+    snprintf(g_activities[0].name, sizeof(g_activities[0].name), "Watch TV");
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
     handle_navigation_key(203, 1);
-    CHECK(g_current_view == VIEW_DEVICE_BROWSER, "without an activity Next tab skips the pad");
+    CHECK(g_current_view == VIEW_ACTIVITIES, "with configured activities Next tab from settings goes home");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    handle_navigation_key(149, 1);
+    CHECK(g_current_view == VIEW_ACTIVITIES, "without an activity Prev tab from the devices goes home");
+    handle_navigation_key(203, 1);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1,
+          "without an activity Next tab from home opens the devices");
+    g_activity_count = 0;
+    g_settings_subview = SETTINGS_VIEW_DISPLAY;
+    handle_navigation_key(149, 1);
+    CHECK(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES,
+          "without an activity or configured activities Prev tab from the devices resets settings to categories");
+    handle_navigation_key(203, 1);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1,
+          "without configured activities Next tab from settings goes to devices");
+    g_activity_count = saved_nav_acts;
     /* the pad left up with no activity (an activity report during a sync): its keys send nothing */
     g_current_view = VIEW_NUMPAD;
     numpad_press(1);

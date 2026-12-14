@@ -251,6 +251,14 @@ int main(void) {
     npages = ui_top_nav_pages(pages, 8, NULL);
     CHECK(npages == 6 && pages[3] == VIEW_FAVORITES, "VIEW_FAVORITES inserted into top-bar page dots");
     CHECK(favorites_open() && g_current_view == VIEW_FAVORITES, "favorites_open enters VIEW_FAVORITES");
+    drain_rf(NULL, 0, bp, 8);
+    g_browse_dev = 0;
+    g_touch_down_x = 200;
+    g_touch_down_y = 150;
+    handle_screen_touch_tap(60, 150);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1 && drain_rf(NULL, 0, bp, 8) == 0,
+          "a right-to-left swipe on VIEW_FAVORITES opens the Device Browser with no RF command sent");
+    favorites_open();
 
     /* Item 0 top-left, Item 13 on row 4 (requires scrolling past row 0..3) */
     CHECK(favorites_item_at(40, 75, 0) == 0 && favorites_item_at(120, 75, 0) == 1 && favorites_item_at(200, 75, 0) == 2,

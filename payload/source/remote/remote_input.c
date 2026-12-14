@@ -757,7 +757,15 @@ void handle_navigation_key(int code, int value) {
                 if (g_browse_dev >= 0) {
                     device_browser_back();
                 } else if (!favorites_open() && !numpad_open()) {
-                    g_current_view = VIEW_DEVICES;
+                    if (remote_activity_running()) {
+                        g_current_view = VIEW_DEVICES;
+                    } else if (has_configured_activities()) {
+                        g_current_view = VIEW_ACTIVITIES;
+                    } else {
+                        g_current_view = VIEW_SETTINGS;
+                        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+                        g_selected_sub_item = 0;
+                    }
                 }
             } else if (g_current_view == VIEW_PAIRING) {
                 g_current_view = VIEW_SETTINGS;
@@ -824,7 +832,7 @@ void handle_navigation_key(int code, int value) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
-                g_current_view = VIEW_DEVICES;
+                if (!ui_open_running_activity()) open_device_browser();
             } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
                 if (!numpad_open() && !favorites_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {
@@ -840,7 +848,8 @@ void handle_navigation_key(int code, int value) {
                     g_factory_reset_stage = 0;
                     g_suspend_countdown_start_ms = 0;
                 } else {
-                    g_current_view = VIEW_ACTIVITIES;
+                    if (has_configured_activities()) g_current_view = VIEW_ACTIVITIES;
+                    else open_device_browser();
                 }
             }
             render_screen();

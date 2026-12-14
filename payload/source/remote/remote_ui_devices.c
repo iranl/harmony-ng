@@ -388,7 +388,7 @@ void device_browser_back(void) {
     } else if (g_browse_dev >= 0) {
         g_browse_sel = g_browse_dev;
         g_browse_dev = -1;
-    } else if (g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0) {
+    } else if (remote_activity_running()) {
         g_current_view = VIEW_DEVICES;
     } else {
         g_current_view = VIEW_ACTIVITIES;
