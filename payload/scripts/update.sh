@@ -2462,11 +2462,14 @@ kpkg_adapter_on() {
 }
 
 # kpkg_wifi_24_fallback: 0 when an active stored SSID is visible on 2.4 GHz (2412-2484 MHz)
-# in the current wpa_cli scan, so built-in ath9k can connect after reboot while rc.sh installs usb-wifi
+# in a fresh wpa_cli scan, so built-in ath9k can connect after reboot while rc.sh installs usb-wifi
 kpkg_wifi_24_fallback() {
   _kwc=/etc/wpa_supplicant.conf
   [ -f "$_kwc" ] || _kwc=/etc/wpa_supplicant.ath0.conf
   [ -f "$_kwc" ] || return 1
+  if [ "$(wpa_cli -i ath0 scan 2>/dev/null)" = OK ]; then
+    sleep 3
+  fi
   {
     awk '
       /^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { in_net=1; ssid=""; dis=0; next }
@@ -2475,7 +2478,7 @@ kpkg_wifi_24_fallback() {
         in_net=0; next
       }
       in_net && /^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/ {
-        s=$0; sub(/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/, "", s); sub(/".*/, "", s); ssid=s
+        s=$0; sub(/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/, "", s); sub(/"[[:space:]]*$/, "", s); ssid=s
       }
       in_net && /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*1([[:space:]]|$)/ { dis=1 }
     ' "$_kwc" 2>/dev/null
@@ -2549,10 +2552,17 @@ kpkg_required() {
 }
 
 # kpkg_pre_reboot_required NAME: 0 when NAME must be on flash before the restart; usb-wifi can
-# wait when an active stored SSID is visible on 2.4 GHz right now (built-in ath9k + rc.sh)
+# wait when an active stored SSID is visible on 2.4 GHz right now (built-in ath9k + rc.sh).
+# Decided once per run (KPKG_WIFI_DEFER) so the required and optional passes never disagree.
+KPKG_WIFI_DEFER=""
 kpkg_pre_reboot_required() {
   kpkg_required "$1" || return 1
-  [ "$1" = usb-wifi ] && kpkg_wifi_24_fallback && return 1
+  if [ "$1" = usb-wifi ]; then
+    if [ -z "$KPKG_WIFI_DEFER" ]; then
+      if kpkg_wifi_24_fallback; then KPKG_WIFI_DEFER=1; else KPKG_WIFI_DEFER=0; fi
+    fi
+    [ "$KPKG_WIFI_DEFER" = 1 ] && return 1
+  fi
   return 0
 }
 

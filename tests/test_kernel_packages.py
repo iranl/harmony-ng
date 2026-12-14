@@ -351,7 +351,14 @@ verify_files() {{
         (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
         self.installed("usb-wifi")
         wpa_cli = self.root / "stub" / "wpa_cli"
-        wpa_cli.write_text("#!/bin/sh\ncat \"$(dirname \"$0\")/../scan_results\" 2>/dev/null\n")
+        wpa_cli.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "case \"$*\" in\n"
+            "  *scan_results*) cat \"$d/scan_results\" 2>/dev/null ;;\n"
+            "  *scan*) echo OK ;;\n"
+            "esac\n"
+        )
         wpa_cli.chmod(0o755)
         (self.root / "scan_results").write_text("bssid / frequency / signal level / flags / ssid\n")
 
@@ -384,6 +391,29 @@ verify_files() {{
         )
         self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
 
+        # SSID with embedded quote reads to the last quote (Bob"s != Bob)
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Bob"s"\n\tpsk="secret"\n}\n'
+        )
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:ff\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tBob\n"
+        )
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
+        # When both wpa_supplicant.conf and wpa_supplicant.ath0.conf exist, wpa_supplicant.conf wins (N16)
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Only5G"\n\tpsk="secret"\n}\n'
+        )
+        (self.root / "etc/wpa_supplicant.ath0.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tpsk="secret"\n}\n'
+        )
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:ff\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\n"
+        )
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+
         # Active stored SSID visible on 2.4 GHz in scan_results -> deferred (kpkg_pre_reboot_required != 0)
         # while kpkg_required remains 0 and kpkg_hint stays empty
         (self.root / "etc/wpa_supplicant.conf").write_text(
@@ -395,17 +425,49 @@ verify_files() {{
 
         # Also works via wpa_supplicant.ath0.conf when wpa_supplicant.conf is absent
         (self.root / "etc/wpa_supplicant.conf").unlink()
-        (self.root / "etc/wpa_supplicant.ath0.conf").write_text(
-            'network={\n\tssid="Home2G"\n\tpsk="secret"\n}\n'
-        )
         self.assertNotEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
 
-        # do_kpkg_sync with low flash (100 KB) succeeds without usb-wifi and logs the built-in Wi-Fi message
+        # do_kpkg_sync with low flash (100 KB) succeeds without usb-wifi and logs the built-in Wi-Fi message;
+        # optional usb-storage still logs the "Nothing uses it now" message (N7)
+        (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-storage\n")
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
         self.serve(NEW_BUILD)
         res = self.run_it("do_kpkg_sync", CACHE_FREE="100")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs it", res.stdout)
+        self.assertIn("No room for the usb-storage package of the new system", res.stdout)
+        self.assertIn("Nothing uses it now: install it again after the update if you need it.", res.stdout)
+        (self.root / "cache/kernel6/kpkg-wanted").unlink()
+
+        # do_kpkg_sync when deferred usb-wifi fetch fails logs the built-in Wi-Fi message, not "Nothing uses it now" (N9)
+        (self.root / "cache/kernel6/rootfs.sqfs.kpkg").unlink(missing_ok=True)
+        res = self.run_it("do_kpkg_sync", CACHE_FREE="4000", BAD_SIG="1")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("The new system will use built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs usb-wifi", res.stdout)
+        self.assertNotIn("Nothing uses it now", res.stdout)
+
+        # Race test (R1): scan_results returns 2437 on first call and only 5180 on any subsequent call;
+        # decision is cached once per run so optional pass still sees usb-wifi as deferred and stores it
+        (self.root / "scan_results_2").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:ff\t5180\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\n"
+        )
+        wpa_cli.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "case \"$*\" in\n"
+            "  *scan_results*)\n"
+            "    cat \"$d/scan_results\" 2>/dev/null\n"
+            "    [ -f \"$d/scan_results_2\" ] && mv -f \"$d/scan_results_2\" \"$d/scan_results\"\n"
+            "    ;;\n"
+            "  *scan*) echo OK ;;\n"
+            "esac\n"
+        )
+        wpa_cli.chmod(0o755)
+        (self.root / "cache/kernel6/rootfs.sqfs.kpkg").unlink(missing_ok=True)
+        res = self.run_it("do_kpkg_sync", CACHE_FREE="4000")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertTrue((self.pkg("usb-wifi", NEW_BUILD) / "PACKAGE").exists())
 
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)

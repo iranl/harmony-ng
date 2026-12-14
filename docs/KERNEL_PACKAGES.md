@@ -186,8 +186,9 @@ changed. `--force` goes on without them.
 
 The data partition is about 10 MB (JFFS2, zlib): `usb-storage` takes about 950 KB of it, `usb-wifi`
 about 790 KB (estimate as above; the tarballs are 741 and 608 KB). During an update the packages of
-both builds exist until the first boot of the new system removes the old ones. `install_room_check`
-refuses an install or update that would leave fewer than 4 free erase blocks.
+both builds exist until the first boot of the new system removes the old ones (except a deferred
+`usb-wifi`, which is installed after that boot). `install_room_check` refuses an install or update
+that would leave fewer than 4 free erase blocks.
 
 ## 10. RAM
 
