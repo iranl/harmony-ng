@@ -3424,7 +3424,8 @@ file, give the device another id in the file (and in the sections that name it),
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.
 - Every section is checked before anything is written: `devices` must be an object with a `devices`
-  array, and a device's `inputs` must follow the rules of a save (3.2): one that a save would
+  array, and the `inputs` of a device the import writes (not one it leaves out, such as a device of
+  type `HomeAssistant` without `ha.key`, 12.3) must follow the rules of a save (3.2): one that a save would
   refuse refuses the import (`400`, `"Import refused, nothing was changed: device 3: inputs[1]
   \"X\": command \"Nope\" is not a command of the device"`); a valid list is stored in its checked
   form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,

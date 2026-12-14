@@ -22,6 +22,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     (command-save by id, or a device-save commands list) leaves the entry where it was
   - a plugin device without a config object: its command datagram carries neither commands nor
     inputs (a long list made it outgrow the plugins' 4 KB buffer)
+  - POST /import checks the lists of the devices it writes: a device the import leaves out (type
+    HomeAssistant without ha.key) does not refuse it
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -49,6 +51,7 @@ PORT_PLUGIN = 9446
 PLUG = "inputs-plug"
 PORT_COMBINED = 9447
 PORT_DGRAM = 9448
+PORT_IMPORT = 9449
 BASE = "harmony/hub"
 failed = 0
 
@@ -522,6 +525,22 @@ def test_plugin_datagram_size():
               "%d bytes, %s" % (len(raw), sorted(cfg) if isinstance(cfg, dict) else cfg))
 
 
+def test_import_ignored():
+    print("[-] /import: the list of a device the import leaves out is not checked")
+    plain = {"id": "30", "name": "OldHA", "type": "HomeAssistant",
+             "commands": [{"id": "z1", "name": "Source", "keyCode": "x", "raw": "x"}],
+             "inputs": [{"name": "A", "command": "Nope"}]}
+    with HubHarness(port=PORT_IMPORT, extra_config_files={"devices.json": {"devices": [tv()]}}) as hub:
+        st, r = hub.http_post("/import", {"target": "devices", "payload": {"devices": [tv(), plain]}}, timeout=10)
+        ids = [str(d.get("id")) for d in json.loads(stored(hub)).get("devices", [])]
+        check(st == 200 and "30" not in ids and "3" in ids,
+              "a HomeAssistant-typed device without ha.key and a bad list: ignored, the import taken",
+              "%s %s %s" % (st, r, ids))
+        bad_tv = tv(inputs=[{"name": "A", "command": "Nope"}])
+        st, r = hub.http_post("/import", {"target": "devices", "payload": {"devices": [bad_tv]}}, timeout=10)
+        check(st == 400 and "device 3" in json.dumps(r), "a written device's bad list still refuses it", "%s %s" % (st, r))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -590,6 +609,7 @@ def main():
     test_plugin_report_input()
     test_combined()
     test_plugin_datagram_size()
+    test_import_ignored()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)

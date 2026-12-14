@@ -176,9 +176,6 @@ static void import_free(struct import_file *files, int n) {
  * refused (the reason in g_import_refusal), -2 too large. *took: the import takes Home Assistant
  * devices (a Hub without them); haNextId is raised above their ids before anything is written. */
 static int import_finish_devices(struct import_file *f, int *took) {
-    /* the devices' inputs (3.2): a list that a save would refuse refuses the import, naming the
-     * device and the entry; the others are stored in their checked form */
-    if (config_devices_check_inputs(f->devices_tree, g_import_refusal, sizeof(g_import_refusal)) != 0) return -1;
     cfg_snap_t *snap = NULL;
     const cJSON *stored = config_store_devices_acquire(&snap);
     cJSON *retired = ha_bridge_retired_copy();
@@ -191,6 +188,10 @@ static int import_finish_devices(struct import_file *f, int *took) {
     cJSON_Delete(retired);
     config_store_release(&snap);
     if (hrc != 0) return -1;
+    /* the devices' inputs (3.2), on the devices the import writes (after the merge, which leaves
+     * out the file's devices it ignores): a list that a save would refuse refuses the import,
+     * naming the device and the entry; the others are stored in their checked form */
+    if (config_devices_check_inputs(f->devices_tree, g_import_refusal, sizeof(g_import_refusal)) != 0) return -1;
     /* taken: the Hub had none and no instance, and the merged tree has some. Not from taken_max,
      * which only counts numeric ids: a file's "ha_a" is taken too. */
     int n_ha = 0;
