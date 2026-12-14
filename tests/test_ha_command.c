@@ -530,6 +530,43 @@ static void test_held_keys(void) {
     advance(300);
     CHECK(send_with(&down, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 9);
     CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 9); /* up's still waits */
+
+    /* a slider with class step (the catalog takes it): every tick carries the press's value, as
+     * a hold beat is not checked again and comes without one */
+    ha_cmd_t dim = mk("slider", "step");
+    snprintf(dim.command, sizeof(dim.command), "Dim");
+    snprintf(dim.command_key, sizeof(dim.command_key), "dim");
+    dim.has_value = 1;
+    dim.num = 0.3;
+    CHECK(send_with(&dim, HW_BTN_ACTION_PRESS, &ctx) == 0 && g_frames == f0 + 10);
+    ha_cmd_t beat = dim;
+    beat.has_value = 0;
+    beat.num = 0;
+    for (int k = 0; k < 2; k++) {
+        answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+        advance(300);
+        CHECK(send_with(&beat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 11 + k);
+        cJSON *f = last_frame();
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(f, "value");
+        CHECK(cJSON_IsNumber(v) && v->valuedouble == 0.3);
+        cJSON_Delete(f);
+    }
+    /* a select too: the press's option */
+    ha_cmd_t src = mk("select", "step");
+    snprintf(src.command_key, sizeof(src.command_key), "src");
+    src.has_value = 1;
+    snprintf(src.str, sizeof(src.str), "HDMI 2");
+    CHECK(send_with(&src, HW_BTN_ACTION_PRESS, &ctx) == 0);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    advance(300);
+    ha_cmd_t sbeat = src;
+    sbeat.has_value = 0;
+    sbeat.str[0] = '\0';
+    int fs = g_frames;
+    CHECK(send_with(&sbeat, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == fs + 1);
+    cJSON *fsel = last_frame();
+    CHECK(strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fsel, "value")) ?: "", "HDMI 2") == 0);
+    cJSON_Delete(fsel);
 }
 
 static void test_send_fails_and_dry_run(void) {

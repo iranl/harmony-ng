@@ -51,6 +51,11 @@ typedef struct {
     char key[72];
     uint64_t last_ms;        /* when its last ha_command went out */
     uint32_t pending;        /* seq of that ha_command while it waits for its result, 0 */
+    /* the press's value (a slider or select with class step): every tick carries it, as a hold
+     * beat is not checked again (12.4) */
+    int has_value;
+    double num;
+    char str[32];
 } held_t;
 static held_t g_held[HA_CMD_HELD_MAX];
 
@@ -426,6 +431,15 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
         h->last_ms = now;
         h->pending = e->seq;
         e->held = (int)(h - g_held);
+        if (action == HW_BTN_ACTION_PRESS) {
+            h->has_value = cmd->has_value;
+            h->num = cmd->num;
+            snprintf(h->str, sizeof(h->str), "%s", cmd->str);
+        } else if (h->has_value) {
+            e->cmd.has_value = 1;
+            e->cmd.num = h->num;
+            snprintf(e->cmd.str, sizeof(e->cmd.str), "%s", h->str);
+        }
     }
     char id[HA_CMD_ID_LEN + 1];
     snprintf(id, sizeof(id), "%s", e->id);
