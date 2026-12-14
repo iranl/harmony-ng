@@ -48,7 +48,8 @@ store. Feature-specific logic stays in `src/features/`.
 - `ir.ts` — the IR capture mode (docs/API.md 5.5); its presses come as `ir_received` in
   `hub.svelte.ts`.
 - `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
-  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
+  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts, and
+  `reconnectBtHost()`, the reconnect a device's delay measure times (docs/API.md 1.9).
 - `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
   and the map of its keys, saved as a whole.
 - `network.ts` — the network state, the Ethernet and IP settings, the Wi-Fi scan, test, save and
@@ -87,7 +88,9 @@ store. Feature-specific logic stays in `src/features/`.
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
   commands; `commandSlot()`, the id, transport and plugin that pick one command;
   `commandIndex()`, the command a binding names among a device's; `createDevice()`
-  (`POST /api/device-save` without an id, 3.2) and `mqttButtonTopic()`.
+  (`POST /api/device-save` without an id, 3.2) and `mqttButtonTopic()`; `saveDevice()` (3.2: the
+  settings that changed, a field left out keeps its value), `deleteDevice()` and
+  `deviceUsersOf()`, what still uses a device the Hub refused to delete (3.3).
 - `device-templates.ts` — the device templates of harmony-ng-plugins (`devices/`), downloaded by
   the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
   (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the

@@ -1,5 +1,14 @@
-import type { HubHttpClient } from './http';
-import type { Device, DeviceCommand, Inventory } from './types';
+import { isRecord } from '../util/guards';
+import { HubError, type HubHttpClient } from './http';
+import type {
+  ActivityStep,
+  Device,
+  DeviceCommand,
+  DeviceUser,
+  Inventory,
+  StateProbe,
+  StateSource,
+} from './types';
 
 /** docs/API.md 3.1: every device and its commands, as `devices.json` stores them. */
 export function getInventory(http: Pick<HubHttpClient, 'get'>): Promise<Inventory> {
@@ -13,6 +22,78 @@ export function getInventory(http: Pick<HubHttpClient, 'get'>): Promise<Inventor
 export function firstOfEachId(devices: readonly Device[]): Device[] {
   const seen = new Set<string>();
   return devices.filter((device) => !seen.has(device.id) && seen.add(device.id));
+}
+
+/**
+ * The settings a device save changes (docs/API.md 3.2, 3.10, 13): a field left out keeps what the
+ * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value.
+ */
+export interface DeviceChanges {
+  name?: string;
+  manufacturer?: string;
+  model?: string;
+  icon?: string;
+  /** Only `Combined`: a device of one transport becomes a combined one (3.10). */
+  type?: 'Combined';
+  transports?: string[];
+  plugin?: string;
+  plugins?: Record<string, Record<string, unknown>>;
+  config?: Record<string, unknown>;
+  controlPort?: number;
+  interDeviceDelay?: number;
+  interKeyDelay?: number;
+  holdInterKeyDelay?: number;
+  pressMinRepeats?: number | '';
+  powerOnDelay?: number;
+  isPowerAlwaysOn?: boolean;
+  powerOnSequence?: ActivityStep[];
+  powerOffSequence?: ActivityStep[];
+  hideOnRemote?: boolean;
+  hideInDevicesTab?: boolean;
+  btAutoReconnect?: 0 | 1;
+  btReconnectDurationSec?: number;
+  btReconnectDelaySec?: number;
+  btTriggerDeviceId?: string;
+  btTriggerCommandName?: string;
+  stateSource?: StateSource | null;
+  stateProbe?: StateProbe | null;
+}
+
+/** Saves settings of a device the Hub has (docs/API.md 3.2). */
+export async function saveDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  deviceId: string,
+  changes: DeviceChanges,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-save', {
+    deviceId,
+    ...changes,
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not save the device', { status: 200, data: reply });
+  }
+}
+
+/**
+ * Deletes a device nothing uses (docs/API.md 3.3). The Hub answers `200 {"ok": false}` for an id
+ * it does not have, which is no success either; a device still in use is refused with `409` and
+ * what uses it (`deviceUsersOf`).
+ */
+export async function deleteDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  deviceId: string,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-delete', { deviceId });
+  if (reply?.ok !== true) {
+    throw new HubError('http', 'The Hub has no such device', { status: 200, data: reply });
+  }
+}
+
+/** What uses a device whose delete the Hub refused, or null for any other failure. */
+export function deviceUsersOf(error: unknown): DeviceUser[] | null {
+  if (!(error instanceof HubError) || error.status !== 409 || !isRecord(error.data)) return null;
+  const { users } = error.data;
+  return Array.isArray(users) ? (users as DeviceUser[]) : null;
 }
 
 export type PowerAction = 'on' | 'off' | 'toggle';

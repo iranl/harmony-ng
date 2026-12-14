@@ -21,14 +21,22 @@ export function configFields(plugin: InstalledPlugin | undefined): PluginConfigF
   return (plugin?.device_definition?.config_fields ?? []).filter((field) => field?.key);
 }
 
+/** A device's stored settings as the form shows them: each field's value, else its default. */
+export function typedConfig(
+  plugin: InstalledPlugin,
+  stored: Readonly<Record<string, unknown>>,
+): Record<string, ConfigValue> {
+  return Object.fromEntries(
+    configFields(plugin).map((field) => {
+      const value = stored[field.key] ?? field.default;
+      return [field.key, isBooleanField(field) ? flagOn(value) : String(value ?? '')];
+    }),
+  );
+}
+
 /** A plugin's settings as the form opens them: each field's default. */
 export function defaultConfig(plugin: InstalledPlugin): Record<string, ConfigValue> {
-  return Object.fromEntries(
-    configFields(plugin).map((field) => [
-      field.key,
-      isBooleanField(field) ? flagOn(field.default) : String(field.default ?? ''),
-    ]),
-  );
+  return typedConfig(plugin, {});
 }
 
 /**
