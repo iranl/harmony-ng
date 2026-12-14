@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { pendingPushEvent } from './support/rf-status.ts';
+import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 interface Step {
   type: string;
@@ -45,8 +47,14 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
     ] as StoredActivity[],
     current: '-1',
     posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
+    socket: null as WebSocketRoute | null,
   };
-  await page.routeWebSocket('**/ws', () => undefined);
+  await page.routeWebSocket('**/ws', (socket) => {
+    hub.socket = socket;
+  });
+  await page.route('**/api/rf/push-config', (route) =>
+    route.fulfill({ json: { status: 'push_started' } }),
+  );
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
@@ -212,4 +220,29 @@ test('lets the user role run activities, and not edit them even by address', asy
     await page.goto(path);
     await expect(page.getByText('This page is for administrators', { exact: false })).toBeVisible();
   }
+});
+
+test("keeps a snackbar off the editor's bar, also at the end of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Music');
+  hub.socket!.send(pendingPushEvent(1));
+  await page.getByRole('button', { name: 'Push to remote' }).click();
+  await scrollToEnd(page);
+
+  const bar = page.locator('.bar').filter({ has: page.getByRole('button', { name: /^Next/ }) });
+  await expectSnackbarAbove(page, 'Settings sent to the remotes.', bar);
+});
+
+test("keeps the editor's bar above the bottom navigation of a medium window", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 520 });
+  await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+  const next = page.getByRole('button', { name: /^Next/ });
+  await expect(next).toBeVisible();
+
+  const { y, height } = (await next.boundingBox())!;
+  const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
+  expect(y + height).toBeLessThanOrEqual(navigation.y);
 });

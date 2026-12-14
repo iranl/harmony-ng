@@ -1,5 +1,5 @@
 import { t } from '../../../lib/i18n/index.svelte';
-import { commandOf } from '../../../lib/services/devices';
+import { commandIndex, commandOf, commandSlot } from '../../../lib/services/devices';
 import type {
   Activity,
   Device,
@@ -28,65 +28,6 @@ export type ActionKind =
   | 'sleep_timer'
   | 'layer_toggle'
   | 'script';
-
-const HARD_KEYS = [
-  'PowerOffActivity',
-  'WatchTVActivity',
-  'MovieActivity',
-  'MusicActivity',
-  'VolumeUp',
-  'VolumeDown',
-  'VolumeMute',
-  'ChannelUp',
-  'ChannelDown',
-  'DirectionUp',
-  'DirectionDown',
-  'DirectionLeft',
-  'DirectionRight',
-  'Select',
-  'Back',
-  'Exit',
-  'Menu',
-  'Guide',
-  'Info',
-  'Play',
-  'Pause',
-  'Stop',
-  'Rewind',
-  'FastForward',
-  'Record',
-  'Red',
-  'Green',
-  'Yellow',
-  'Blue',
-];
-const GESTURE_KEYS = ['SwipeUp', 'SwipeDown', 'SwipeLeft', 'SwipeRight', 'Tap'];
-const B25_KEYS = [
-  'power',
-  'back',
-  'home',
-  'live_tv',
-  'up',
-  'down',
-  'left',
-  'right',
-  'ok',
-  'vol_up',
-  'vol_down',
-  'mute',
-  'ch_up',
-  'ch_down',
-  'youtube',
-  'netflix',
-  'prime_video',
-  'google_play',
-];
-
-/** The keys of the remote: the B25's own, else the Harmony keys, with gestures on a screen. */
-export function remoteKeys(bluetooth: boolean, screenless: boolean): string[] {
-  if (bluetooth) return B25_KEYS;
-  return screenless ? HARD_KEYS : [...HARD_KEYS, ...GESTURE_KEYS];
-}
 
 /** The activity, device or layer whose bindings the page shows. */
 export interface MapContext {
@@ -142,37 +83,53 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
   return { ...map, layers };
 }
 
+/** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
+export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
+
+/** Ends the activity: what Off's press does with none of its own. */
+export const STOP_ACTIVITY: RemoteKeyBinding = { type: 'activity_stop', action: 'activity_stop' };
+
 const is = (a: RemoteBindingAction, kind: string) => a.action === kind || a.type === kind;
 
-function describeAction(
-  a: RemoteBindingAction | undefined,
-  activities: readonly Activity[],
-): string | null {
+/** The names the page shows activities and devices by. */
+export interface Names {
+  activities: readonly Activity[];
+  devices: readonly Device[];
+}
+
+function describeAction(a: RemoteBindingAction | undefined, names: Names): string | null {
   if (!a || is(a, 'none')) return null;
-  if (is(a, 'activity_start')) {
+  if (is(a, 'activity_start') || is(a, 'change_activity')) {
     const target = a.activityId ?? a.targetActivity ?? '';
-    const found = activities.find((x) => String(x.id) === String(target));
+    const found = names.activities.find((x) => String(x.id) === String(target));
     return `${t('remotes.action_activity_start')}: ${found?.name ?? target}`;
   }
-  if (is(a, 'activity_stop')) return t('remotes.action_activity_stop');
+  if (is(a, 'activity_stop') || is(a, 'poweroff')) return t('remotes.action_activity_stop');
   if (is(a, 'layer_toggle')) {
     return `${t('remotes.action_layer_toggle')}${a.layer ? ` (${a.layer})` : ''}`;
   }
   if (a.action === 'sleep_timer') return t('remotes.action_sleep_timer');
   if (is(a, 'help')) return t('remotes.action_help');
-  if (a.command) return a.command;
+  if (a.command) {
+    const device = deviceById(names.devices, a.deviceId ?? a.targetDevice ?? '');
+    return device ? `${device.name} › ${a.command}` : a.command;
+  }
   return a.action ?? a.type ?? null;
 }
 
-/** "Mute · Long press: Stop activity", or Unmapped. */
+/**
+ * "TV › Mute · Long press: Stop activity", or Unmapped. `tap` names what a press does when the
+ * binding has no press of its own (Off ends the activity).
+ */
 export function summarizeBinding(
-  binding: RemoteKeyBinding | undefined,
-  activities: readonly Activity[],
+  binding: RemoteKeyBinding | null | undefined,
+  names: Names,
+  tap: string | null = null,
 ): string {
-  if (!binding || typeof binding !== 'object') return t('remotes.unmapped');
-  const short = describeAction(binding, activities);
-  const long = describeAction(binding.longPress, activities);
-  const double = describeAction(binding.doublePress, activities);
+  if (!binding || typeof binding !== 'object') return tap ?? t('remotes.unmapped');
+  const short = describeAction(binding, names) ?? tap;
+  const long = describeAction(binding.longPress, names);
+  const double = describeAction(binding.doublePress, names);
   const parts = [
     short,
     long && `${t('remotes.stage_long')}: ${long}`,
@@ -201,9 +158,17 @@ const NAMED_KINDS: ActionKind[] = [
   'script',
 ];
 
+/** The older action names hub_rf still runs (rf_keymap.c), and the kind each one is. */
+const ALIAS_KINDS: Readonly<Record<string, ActionKind>> = {
+  change_activity: 'activity_start',
+  poweroff: 'activity_stop',
+};
+
 function actionKindOf(target: RemoteBindingAction | null): ActionKind {
   if (!target || is(target, 'none')) return 'none';
   if (target.action === 'sleep_timer') return 'sleep_timer';
+  const alias = Object.keys(ALIAS_KINDS).find((name) => is(target, name));
+  if (alias) return ALIAS_KINDS[alias]!;
   return NAMED_KINDS.find((kind) => is(target, kind)) ?? 'command';
 }
 
@@ -211,7 +176,11 @@ function actionKindOf(target: RemoteBindingAction | null): ActionKind {
 export interface ActionForm {
   action: ActionKind;
   deviceId: string;
-  command: string;
+  /**
+   * The command's place among the device's, as a string (a select's value): a combined device
+   * can have one name on several transports (docs/API.md 3.10). Empty for none.
+   */
+  commandIndex: string;
   activityId: string;
   sleepMinutes: string;
   layer: string;
@@ -232,11 +201,12 @@ export function formFor(
 ): ActionForm {
   const target = stageTarget(draft, stage);
   const deviceId = target?.deviceId ?? target?.targetDevice ?? String(devices[0]?.id ?? '');
-  const device = deviceById(devices, deviceId) ?? devices[0];
+  const commands = commandsOf(deviceById(devices, deviceId) ?? devices[0]);
+  const index = target?.command ? commandIndex(commands, target) : commands.length ? 0 : -1;
   return {
     action: actionKindOf(target),
     deviceId,
-    command: target?.command ?? commandsOf(device)[0]?.name ?? '',
+    commandIndex: index >= 0 ? String(index) : '',
     activityId:
       target?.activityId ??
       target?.targetActivity ??
@@ -253,34 +223,37 @@ export function formFor(
   };
 }
 
-/** The action the form describes; the B25 map names its targets its own way. */
+/** The action the form describes. */
 export function buildAction(
   form: ActionForm,
   {
-    bluetooth,
     devices,
     existing,
+    ignoreDefault = false,
+    nothing = NOTHING,
   }: {
-    bluetooth: boolean;
     devices: readonly Device[];
     /** The stage's action before the edit: a script binding is kept as it is. */
     existing: RemoteBindingAction | null;
+    /** None stores `nothing`, so the key does not take the fallback entry's press. */
+    ignoreDefault?: boolean;
+    /** What None means when it overrides that press: {@link NOTHING}, or Off's end of the activity. */
+    nothing?: RemoteBindingAction;
   },
 ): RemoteBindingAction | null {
   switch (form.action) {
+    case 'none':
+      return ignoreDefault ? { ...nothing } : null;
     case 'command': {
-      if (!form.deviceId || !form.command) return null;
       const device = deviceById(devices, form.deviceId) ?? devices[0];
-      const command = commandsOf(device).find((c) => c.name === form.command);
+      const command = form.commandIndex ? commandsOf(device)[Number(form.commandIndex)] : null;
+      if (!form.deviceId || !command) return null;
       return {
-        type: bluetooth ? 'device_cmd' : 'command',
+        type: 'command',
         action: 'device_cmd',
         deviceId: form.deviceId,
-        ...(bluetooth ? { targetDevice: form.deviceId } : {}),
-        command: form.command,
-        ...(command?.id !== undefined ? { commandId: String(command.id) } : {}),
-        ...(command?.transport ? { transport: command.transport } : {}),
-        ...(command?.plugin ? { plugin: command.plugin } : {}),
+        command: command.name,
+        ...commandSlot(command),
       };
     }
     case 'activity_start':
@@ -289,7 +262,6 @@ export function buildAction(
         type: 'activity_start',
         action: 'activity_start',
         activityId: form.activityId,
-        ...(bluetooth ? { targetActivity: form.activityId } : {}),
       };
     case 'activity_stop':
     case 'help':
@@ -317,6 +289,30 @@ export function buildAction(
     default:
       return null;
   }
+}
+
+/** The form fields that are the key's own settings rather than its action. */
+const KEY_SETTINGS: ReadonlySet<keyof ActionForm> = new Set(['confirm', 'longMs', 'doubleMs']);
+
+const sameFields = (a: ActionForm, b: ActionForm, skip?: ReadonlySet<keyof ActionForm>) =>
+  (Object.keys(a) as (keyof ActionForm)[]).every(
+    (field) => skip?.has(field) || a[field] === b[field],
+  );
+
+/** Whether two forms describe the same action, whatever the key's own settings. */
+export const sameAction = (a: ActionForm, b: ActionForm): boolean => sameFields(a, b, KEY_SETTINGS);
+
+/** Whether two forms are the same, the key's own settings included. */
+export const sameForm = (a: ActionForm, b: ActionForm): boolean => sameFields(a, b);
+
+/**
+ * A stage's stored action without the key's own settings (its other presses, timings and
+ * confirmation), so that an untouched stage is saved as it was stored.
+ */
+export function storedAction(target: RemoteBindingAction): RemoteBindingAction {
+  const action: RemoteKeyBinding = { ...target };
+  for (const field of [...MULTI_PRESS, 'confirm'] as const) delete action[field];
+  return action;
 }
 
 const inRange = (value: number, { min, max }: { min: number; max: number }) =>
@@ -386,40 +382,5 @@ export function withScreenItem(
   }
   list[index] = item;
   activities[activityId] = { ...entry, [kind]: list };
-  return { ...map, activities };
-}
-
-/** The map with the key bound to `draft`, or unbound when the draft binds nothing. */
-export function withBinding(
-  map: RemoteSlotMap,
-  at: MapContext,
-  key: string,
-  draft: RemoteKeyBinding,
-): RemoteSlotMap {
-  const empty =
-    !draft.action &&
-    !draft.type &&
-    !draft.command &&
-    !draft.activityId &&
-    !draft.longPress &&
-    !draft.doublePress;
-  const set = <T extends Record<string, unknown>>(keys: T): T => {
-    const next: Record<string, unknown> = { ...keys };
-    if (empty) delete next[key];
-    else next[key] = draft;
-    return next as T;
-  };
-  if (at.scope === 'device') {
-    const devices = { ...(map.devices ?? {}) };
-    devices[at.deviceId] = set(devices[at.deviceId] ?? {});
-    return { ...map, devices };
-  }
-  if (at.scope === 'layer') {
-    const layers = { ...(map.layers ?? {}) };
-    layers[at.layer] = set(layers[at.layer] ?? {});
-    return { ...map, layers };
-  }
-  const activities = { ...(map.activities ?? {}) };
-  activities[at.activityId] = set(activities[at.activityId] ?? {});
   return { ...map, activities };
 }

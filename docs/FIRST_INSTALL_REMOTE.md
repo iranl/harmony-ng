@@ -349,5 +349,5 @@ Other differences from the Elite 950:
 
 - **Skin 100.** Logitech's update service has no firmware entry for it; `setup_remote.py` looks up the remote firmware under skin 111 (the 4.15.330 remote bundle lists skin 100 among its intended devices).
 - **Touch controller.** The Synaptics ClearPad TM2176-003 reports `ABS_X` 0-782 and `ABS_Y` 0-1009 instead of screen pixels; `remote_ui` scales these to the 240x320 screen.
-- **Capacitive keys.** The star and home touch keys send `KEY_FAVORITES` (364) and `KEY_HOME` (102), like the Elite's capacitive buttons, and open **ACTIVITIES** and **DEVICES**. One touch can register as 2 or 3 presses.
+- **Capacitive keys.** The star and home touch keys send `KEY_FAVORITES` (364) and `KEY_HOME` (102), like the Elite's capacitive buttons. The star opens **ACTIVITIES**. Home opens **DEVICES** by default. To have Home open **ACTIVITIES**, choose **Settings → Touch → Home key → Activities**. One touch can register as 2 or 3 presses.
 - **No `tar`, `find` or `dd`** in the stock BusyBox (the same as on a stock Elite); `setup_remote.py` stages the project's own BusyBox in RAM for its backup, see section 3.

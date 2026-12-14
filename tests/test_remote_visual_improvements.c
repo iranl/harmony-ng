@@ -178,9 +178,9 @@ int main(void) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     g_current_view = VIEW_ACTIVITIES;
     npages = ui_top_nav_pages(pages, 8, &cur);
-    CHECK(npages == 4 && cur == 0 && pages[0] == VIEW_ACTIVITIES && pages[1] == VIEW_DEVICES &&
-          pages[2] == VIEW_DEVICE_BROWSER && pages[3] == VIEW_SETTINGS,
-          "when powered off with activities configured, all 4 primary views have navigation dots");
+    CHECK(npages == 3 && cur == 0 && pages[0] == VIEW_ACTIVITIES &&
+          pages[1] == VIEW_DEVICE_BROWSER && pages[2] == VIEW_SETTINGS,
+          "when powered off with activities configured, activities, devices and settings have navigation dots");
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1001");
 
     /* 3. Float-left resizable screen buttons + hit-testing */
@@ -251,6 +251,17 @@ int main(void) {
     npages = ui_top_nav_pages(pages, 8, NULL);
     CHECK(npages == 6 && pages[3] == VIEW_FAVORITES, "VIEW_FAVORITES inserted into top-bar page dots");
     CHECK(favorites_open() && g_current_view == VIEW_FAVORITES, "favorites_open enters VIEW_FAVORITES");
+    drain_rf(NULL, 0, bp, 8);
+    int saved_dc = g_rf_device_count;
+    if (g_rf_device_count < 1) g_rf_device_count = 1;
+    g_browse_dev = 0;
+    g_touch_down_x = 200;
+    g_touch_down_y = 150;
+    handle_screen_touch_tap(60, 150);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1 && drain_rf(NULL, 0, bp, 8) == 0,
+          "a right-to-left swipe on VIEW_FAVORITES opens the Device Browser with no RF command sent");
+    g_rf_device_count = saved_dc;
+    favorites_open();
 
     /* Item 0 top-left, Item 13 on row 4 (requires scrolling past row 0..3) */
     CHECK(favorites_item_at(40, 75, 0) == 0 && favorites_item_at(120, 75, 0) == 1 && favorites_item_at(200, 75, 0) == 2,

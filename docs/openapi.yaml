@@ -376,6 +376,7 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
+                wifi_country: DE
                 config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
                 wifi_usb_adapter: false
                 wifi_fallbacks: [OldNetwork]
@@ -4356,6 +4357,7 @@ paths:
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -4375,6 +4377,38 @@ paths:
               example:
                 ok: false
                 error: "Incorrect Wi-Fi password"
+
+  /api/wifi-country:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Set or clear the Wi-Fi regulatory country code
+      description: Admin only. Updates country=XX in both wpa_supplicant files. When wpa_supplicant is running and connected, verifies the link stays COMPLETED after reconfiguring and restores the previous country on failure. Returns 200 as a no-op without reconfiguring when the country is already stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                country: {type: string, description: "2-letter uppercase ISO code (e.g. DE, PT, US), or \"\" / \"00\" to reset to default world domain"}
+              required: [country]
+            example:
+              country: DE
+      responses:
+        '200':
+          description: Country updated
+          content:
+            application/json:
+              example:
+                ok: true
+                country: DE
+        '400':
+          description: Invalid country code, or Wi-Fi connection failed with the new country (previous country restored)
+        '409':
+          description: Another Wi-Fi test or save is running
+        '500':
+          description: Could not write wpa_supplicant files
 
   /api/wifi-forget:
     post:
@@ -4430,6 +4464,7 @@ paths:
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork

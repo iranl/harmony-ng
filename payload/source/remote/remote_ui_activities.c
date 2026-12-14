@@ -87,15 +87,28 @@ void trigger_activity_switch_external(const char *id, const char *name) {
     g_screen_dirty = true;
 }
 
+void ui_clear_activity_confirm(void) {
+    if (g_confirm_pending_idx < 0) return;
+    g_confirm_pending_idx = -1;
+    g_confirm_pending_deadline_ms = 0;
+    /* Confirm owns the notice line while active, so clear it here */
+    show_notice(NULL, 0);
+}
+
+bool ui_open_running_activity(void) {
+    if (!remote_activity_running()) return false;
+    ui_clear_activity_confirm();
+    g_current_view = VIEW_DEVICES;
+    g_selected_device_cmd = 0;
+    return true;
+}
+
 void request_activity_switch_with_confirm(int act_idx) {
     if (act_idx < 0 || act_idx >= g_activity_count) return;
     activity_item_t *sel = &g_activities[act_idx];
 
-    if (strcmp(g_active_activity_id, sel->id) == 0) {
+    if (strcmp(g_active_activity_id, sel->id) == 0 && ui_open_running_activity()) {
         /* Already running: open its screen, as after a switch */
-        g_confirm_pending_idx = -1;
-        g_current_view = VIEW_DEVICES;
-        g_selected_device_cmd = 0;
         render_screen();
         return;
     }

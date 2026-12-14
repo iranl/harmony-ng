@@ -7,27 +7,37 @@
 //! | Code | Meaning | Variant |
 //! |---:|---|---|
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
-//! | 2 | Invalid arguments | [`Error::InvalidArguments`] |
+//! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`] |
+//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
 //! | 8 | Device busy (reserved for M1) | none yet |
 //! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
 //! | 10 | Verification failed (reserved for M2 and M3) | none yet |
-//! | 11 | Interrupted, can resume (reserved for M3) | none yet |
+//! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
+//! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
 //!
-//! Codes 6 to 11 are reserved for the device flows of the later milestones so
+//! Codes 6 to 10 are reserved for the device flows of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
-//! it: reserving a code does not add dead code.
+//! it: reserving a code does not add dead code. Code 11 is the interrupted run
+//! (`docs/APP_TOOLS_CONTRACTS.md`, sections 2.2 and 4); the SSH calls return
+//! it when the user cancels them.
+//!
+//! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4
+//! and 7.4): the user has to look at the device before anything goes on. The
+//! other SSH errors share code 4 with [`Error::Io`] until they move to the
+//! codes 7.4 gives them; a script tells them apart by `kind`.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
+
+use std::fmt;
 
 use serde::Serialize;
 use thiserror::Error;
@@ -62,16 +72,146 @@ pub enum Error {
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// An SSH key file cannot be used: not an OpenSSH private key, not
+    /// Ed25519, or protected by a passphrase.
+    #[error("the SSH key {path} cannot be used: {reason}")]
+    InvalidKey {
+        /// The key file as the user gave it.
+        path: String,
+        /// Why it cannot be used.
+        reason: String,
+    },
+
+    /// The SSH connection to a device could not be opened, or broke.
+    #[error("SSH connection to {address} failed: {reason}")]
+    SshConnection {
+        /// The device's address and port.
+        address: String,
+        /// What failed, as the SSH library or the network reported it.
+        reason: String,
+    },
+
+    /// The device refused this tool's key.
+    #[error("the device at {address} refused the SSH key {fingerprint} for user {user}")]
+    SshAuthentication {
+        /// The device's address and port.
+        address: String,
+        /// The user the tool logged in as.
+        user: String,
+        /// The SHA-256 fingerprint of the refused public key.
+        fingerprint: String,
+    },
+
+    /// The device showed a host key other than the one recorded for it.
+    ///
+    /// Never accepted silently: a device that was rooted again, reset or
+    /// replaced has a new key, but so has another machine answering at its
+    /// address. The user decides: the fingerprint confirmation step shows
+    /// both fingerprints and, once the user confirms, replaces the recorded
+    /// key (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5).
+    #[error(
+        "the SSH host key of device {unit_id} is not the recorded one \
+         (recorded {recorded}, offered {offered}); if the device was rooted \
+         again, reset or replaced, confirm its new key with the fingerprint \
+         confirmation step (\"Confirm fingerprint\"), which replaces the \
+         recorded one; otherwise another machine may be answering at its address"
+    )]
+    HostKeyChanged {
+        /// The device's unit id, the name the key is recorded under.
+        unit_id: String,
+        /// The SHA-256 fingerprint of the recorded key.
+        recorded: String,
+        /// The SHA-256 fingerprint of the key the device showed.
+        offered: String,
+    },
+
+    /// The device has no recorded host key, and the step does not record new
+    /// ones: only a device's first access, its factory reset and the
+    /// fingerprint confirmation step do (`docs/APP_TOOLS_CONTRACTS.md`, 6.4
+    /// item 5), since any other step should meet a device it knows.
+    #[error(
+        "device {unit_id} has no recorded SSH host key (offered {offered}); \
+         check that the address is this device's, then record its key with \
+         the fingerprint confirmation step (\"Confirm fingerprint\"), or run \
+         its first access if it was never set up"
+    )]
+    HostKeyUnknown {
+        /// The device's unit id, the name the key would be recorded under.
+        unit_id: String,
+        /// The SHA-256 fingerprint of the key the device showed.
+        offered: String,
+    },
+
+    /// The device shows no host key this tool can check: the devices'
+    /// servers set up by this project's tools have an Ed25519 key, and the
+    /// tool takes no other kind (`docs/FIRST_INSTALL_HUB.md`, host keys).
+    #[error(
+        "the device at {address} shows no Ed25519 host key (it offers {offered}); \
+         let its SSH server create one (Harmony-NG's SSH server on a Hub and the \
+         remote's setup do), then connect again"
+    )]
+    HostKeyUnsupported {
+        /// The device's address and port.
+        address: String,
+        /// The host key algorithms the device offers.
+        offered: String,
+    },
+
+    /// A file transfer to or from a device failed: a command on the device
+    /// failed, or the device's checksum differs from this computer's.
+    #[error("transfer of {path} failed: {reason}")]
+    Transfer {
+        /// The file's path on the device, or on this computer for a
+        /// command's output.
+        path: String,
+        /// What failed.
+        reason: String,
+    },
+
+    /// An operation did not finish within its time limit.
+    #[error("{operation} did not finish within {limit:?}")]
+    Timeout {
+        /// What was running, without its secret parts.
+        operation: String,
+        /// The time limit.
+        limit: std::time::Duration,
+    },
+
+    /// The run stopped before its end and its journal allows a resume: a
+    /// cancellation at a safe point, a run that did not finish and waits for
+    /// a choice, or a device state the engine cannot tell.
+    #[error("interrupted: {reason}")]
+    Interrupted {
+        /// Why the run stopped and, when it applies, what to do next.
+        reason: String,
+    },
 }
 
 impl Error {
+    /// Builds an [`Error::Io`] that says what was being done, since a
+    /// `std::io::Error` names neither the file nor the action.
+    pub fn io(context: impl fmt::Display, error: std::io::Error) -> Self {
+        Self::Io(std::io::Error::new(
+            error.kind(),
+            format!("{context}: {error}"),
+        ))
+    }
+
     /// Returns the stable process exit code for this error.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::InvalidArguments { .. } => 2,
+            Self::InvalidArguments { .. } | Self::InvalidKey { .. } => 2,
             Self::NotImplemented { .. } => 3,
-            Self::Io(_) => 4,
+            Self::Io(_)
+            | Self::SshConnection { .. }
+            | Self::SshAuthentication { .. }
+            | Self::HostKeyUnsupported { .. }
+            | Self::Transfer { .. }
+            | Self::Timeout { .. } => 4,
             Self::Json(_) => 5,
+            Self::Interrupted { .. } => 11,
+            Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
         }
     }
 
@@ -82,6 +222,15 @@ impl Error {
             Self::NotImplemented { .. } => "not_implemented",
             Self::Io(_) => "io",
             Self::Json(_) => "json",
+            Self::InvalidKey { .. } => "invalid_key",
+            Self::SshConnection { .. } => "ssh_connection",
+            Self::SshAuthentication { .. } => "ssh_authentication",
+            Self::HostKeyChanged { .. } => "host_key_changed",
+            Self::HostKeyUnknown { .. } => "host_key_unknown",
+            Self::HostKeyUnsupported { .. } => "host_key_unsupported",
+            Self::Transfer { .. } => "transfer_failed",
+            Self::Timeout { .. } => "timeout",
+            Self::Interrupted { .. } => "interrupted",
         }
     }
 
@@ -96,13 +245,23 @@ impl Error {
 
     /// The human-readable detail without the kind prefix. Plain text keeps the
     /// prefix through `Display`; the JSON object carries the kind in its own
-    /// field.
+    /// field. The later variants have no prefix: their `Display` is a sentence
+    /// on its own.
     fn message(&self) -> String {
         match self {
             Self::InvalidArguments { message } => message.clone(),
             Self::NotImplemented { feature } => feature.clone(),
             Self::Io(error) => error.to_string(),
             Self::Json(error) => error.to_string(),
+            Self::InvalidKey { .. }
+            | Self::SshConnection { .. }
+            | Self::SshAuthentication { .. }
+            | Self::HostKeyChanged { .. }
+            | Self::HostKeyUnknown { .. }
+            | Self::HostKeyUnsupported { .. }
+            | Self::Transfer { .. }
+            | Self::Timeout { .. } => self.to_string(),
+            Self::Interrupted { reason } => reason.clone(),
         }
     }
 }
@@ -169,6 +328,96 @@ mod tests {
         assert_eq!(missing.kind(), "not_implemented");
         assert_eq!(io.kind(), "io");
         assert_eq!(json.kind(), "json");
+    }
+
+    #[test]
+    fn ssh_errors_have_stable_kinds_and_codes() {
+        let text = String::new;
+        let cases = [
+            (
+                Error::InvalidKey {
+                    path: text(),
+                    reason: text(),
+                },
+                "invalid_key",
+                2,
+            ),
+            (
+                Error::SshConnection {
+                    address: text(),
+                    reason: text(),
+                },
+                "ssh_connection",
+                4,
+            ),
+            (
+                Error::SshAuthentication {
+                    address: text(),
+                    user: text(),
+                    fingerprint: text(),
+                },
+                "ssh_authentication",
+                4,
+            ),
+            (
+                Error::HostKeyChanged {
+                    unit_id: text(),
+                    recorded: text(),
+                    offered: text(),
+                },
+                "host_key_changed",
+                16,
+            ),
+            (
+                Error::HostKeyUnknown {
+                    unit_id: text(),
+                    offered: text(),
+                },
+                "host_key_unknown",
+                16,
+            ),
+            (
+                Error::HostKeyUnsupported {
+                    address: text(),
+                    offered: text(),
+                },
+                "host_key_unsupported",
+                4,
+            ),
+            (
+                Error::Transfer {
+                    path: text(),
+                    reason: text(),
+                },
+                "transfer_failed",
+                4,
+            ),
+            (
+                Error::Timeout {
+                    operation: text(),
+                    limit: std::time::Duration::from_secs(1),
+                },
+                "timeout",
+                4,
+            ),
+            (Error::Interrupted { reason: text() }, "interrupted", 11),
+        ];
+
+        for (error, kind, code) in cases {
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.exit_code(), code, "{kind}");
+        }
+    }
+
+    #[test]
+    fn an_io_error_says_what_was_being_done() {
+        let error = Error::io(
+            "cannot read /tmp/key",
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no such file"),
+        );
+
+        assert_eq!(error.kind(), "io");
+        assert_eq!(error.message(), "cannot read /tmp/key: no such file");
     }
 
     #[test]

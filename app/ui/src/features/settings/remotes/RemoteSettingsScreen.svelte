@@ -10,6 +10,7 @@
   import Sheet from '../../../lib/components/Sheet.svelte';
   import {
     appSnackbar,
+    keepSnackbarAbove,
     showFailure,
     type SnackbarService,
   } from '../../../lib/components/snackbar.svelte.js';
@@ -103,7 +104,7 @@
     stored !== null && edited !== null && changedSettings(stored, edited).length > 0,
   );
   const locked = $derived(rfActionsLocked(status));
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { holdsPush: true });
 
   function show(answer: RfRemoteConfig): void {
     config = answer;
@@ -441,7 +442,7 @@
     </section>
   </fieldset>
 
-  <div class="save-bar">
+  <div class="save-bar" {@attach keepSnackbarAbove()}>
     {#if locked}
       <p>{t('rf.locked', { slot: status?.ota?.slot ?? '' })}</p>
     {/if}
@@ -525,7 +526,8 @@
   /* The Save bar of docs/UI_DESIGN.md 10.2, kept in view at the bottom of the page. */
   .save-bar {
     position: sticky;
-    bottom: 0;
+    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
+    bottom: var(--shell-bottom-inset, 0px);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
