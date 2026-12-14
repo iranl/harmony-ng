@@ -331,12 +331,12 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
                             f"(command '{names[-1]}' not migrated)")
             continue
-        if len(distinct) > 1:
-            warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
-                            f"(stock sends {', '.join(names)}; the commands before it are not kept)")
         if len(out) >= DEVICE_INPUTS_MAX:
             warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
             continue
+        if len(distinct) > 1:
+            warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
+                            f"(stock sends {', '.join(names)}; the commands before it are not kept)")
         seen[_fold(iname)] = stored
         out.append({"name": iname, "command": stored})
     return out

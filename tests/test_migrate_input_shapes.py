@@ -54,6 +54,20 @@ class MigrateInputShapes(unittest.TestCase):
         names = [c["name"] for c in out["devices"][0]["commands"]]
         self.assertEqual(names, ["PowerOn", "Mute"])
 
+    def test_stock_inputs_past_32_one_warning(self):
+        """A stock input past the 32nd is left out with one warning, also when it has several
+        commands (not the "takes its last command" warning as well)"""
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        inputs = [{"InputName": "In %02d" % i, "Actions": press("InputA")} for i in range(32)]
+        inputs.append({"InputName": "Extra", "Actions": press("Exit", "InputB")})
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
+        warnings = []
+        out = mig.stock_device_inputs(item, [{"name": "InputA"}, {"name": "InputB"}, {"name": "Exit"}], "TV", warnings)
+        self.assertEqual(len(out), 32)
+        extra = [w for w in warnings if "'Extra'" in w]
+        self.assertEqual(extra, ["device 'TV': input 'Extra' left out (at most 32 inputs)"], warnings)
+
     def test_device_inputs_kept_by_the_rules_of_the_hub(self):
         """A harmony-ng config migrated again keeps its input lists (docs/API.md 3.2): the entries
         the Hub would store, the command in its stored case; the others are left out"""
