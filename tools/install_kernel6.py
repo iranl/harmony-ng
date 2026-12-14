@@ -57,6 +57,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is: backups/ of the checkout or release bundle as before
+RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set,
+    the folder tools/backup_location.py picks"""
+    return backup_location.resolve(HERE.parent / "backups", in_place=RUNS_IN_PLACE)
+
 
 RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 # stock firmware the 6.18 system loads from /kernel6/firmware (data partition): the CSR8811
@@ -677,6 +688,7 @@ class Installer:
                       + (": " + ", ".join(older) if older else " (none found in this folder)") + ".")
             bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
             print(f"=== Backing up to {bk} ===")
+            backup_location.mkdir(self.backups)
             bk.mkdir(parents=True)
             for part in BACKUP_PARTS:
                 h.pull(h.mtd(part), bk / f"{part}.bin")
@@ -817,7 +829,9 @@ def main() -> None:
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)
 
@@ -827,7 +841,7 @@ def main() -> None:
     scripts = repo / "build" / "kernel6" if (repo / "build" / "kernel6").is_dir() else files
     stock_root = a.stock_root or repo / "background" / "hub_firmware_extracted" / "squashfs-root"
     inst = Installer(Hub(a.host, find_key(a.key)), files, scripts, stock_root if stock_root.is_dir() else None,
-                     repo / "backups", force=a.force)
+                     backup_folder(), force=a.force)
     inst.check_files()
 
     h = inst.hub
