@@ -1,6 +1,6 @@
 //! The ssh module against an SSH server in this process that runs every
 //! command with the local `sh`, as Dropbear does on a device. Unix only: the
-//! commands need a POSIX shell, `cat`, `wc`, `mv` and `sha256sum`.
+//! commands need a POSIX shell, `cat`, `ls`, `mv`, `md5sum` and `sha256sum`.
 #![cfg(unix)]
 
 use std::collections::HashMap;
@@ -14,7 +14,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hng_core::error::Error;
-use hng_core::ssh::{HostKeyStore, KeyPair, Limits, Progress, Session, Target};
+use hng_core::ssh::{
+    Checksum, ChecksumAlgorithm, Exit, HostKeyStore, KeyPair, Limits, Progress, Session, Target,
+};
+use md5::Md5;
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session as ServerSession, VerifiedPublicKey};
@@ -24,6 +27,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 
 const UNIT_ID: &str = "hub-test-1";
+
+/// A command the fake device answers by dropping the connection, as a device
+/// that restarts does.
+const DROP_CONNECTION: &[u8] = b"drop the connection";
 
 /// Generous for CI, short enough for a test that waits on purpose.
 fn limits() -> Limits<'static> {
@@ -132,6 +139,9 @@ impl server::Handler for Device {
         data: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        if data == DROP_CONNECTION {
+            return Err(russh::Error::Disconnect);
+        }
         let mut child = Command::new("sh")
             .arg("-c")
             .arg(String::from_utf8_lossy(data).as_ref())
@@ -234,11 +244,15 @@ fn sample(len: usize) -> Vec<u8> {
     (0..len).map(|index| (index * 31 % 251) as u8).collect()
 }
 
-fn sha256_of(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+fn checksum_of(algorithm: ChecksumAlgorithm, bytes: &[u8]) -> Checksum {
+    let digest = match algorithm {
+        ChecksumAlgorithm::Md5 => Md5::digest(bytes).to_vec(),
+        ChecksumAlgorithm::Sha256 => Sha256::digest(bytes).to_vec(),
+    };
+    Checksum {
+        algorithm,
+        hex: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+    }
 }
 
 #[test]
@@ -251,7 +265,7 @@ fn a_command_returns_its_status_and_both_outputs() {
         .exec("echo out; echo err >&2; exit 3", &limits())
         .expect("the command ran");
 
-    assert_eq!(output.status, Some(3));
+    assert_eq!(output.exit, Exit::Status(3));
     assert!(!output.success());
     assert_eq!(output.stdout, b"out\n");
     assert_eq!(output.stderr, b"err\n");
@@ -273,10 +287,35 @@ fn a_command_reads_an_empty_standard_input() {
 }
 
 #[test]
-fn an_upload_and_a_download_keep_every_byte() {
+fn a_command_that_drops_the_connection_ends_without_an_error() {
     let fixture = Fixture::new();
     let device = fixture.device(1);
     let session = fixture.connect(&device).expect("connected");
+    let command = String::from_utf8_lossy(DROP_CONNECTION);
+
+    let output = session.exec(&command, &limits()).expect("no error");
+
+    assert_eq!(output.exit, Exit::ConnectionLost);
+    assert!(!output.success());
+}
+
+#[test]
+fn an_upload_and_a_download_are_checked_with_md5_by_default() {
+    round_trip(ChecksumAlgorithm::Md5);
+}
+
+#[test]
+fn an_upload_and_a_download_can_be_checked_with_sha256() {
+    round_trip(ChecksumAlgorithm::Sha256);
+}
+
+fn round_trip(algorithm: ChecksumAlgorithm) {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let mut session = fixture.connect(&device).expect("connected");
+    if algorithm != ChecksumAlgorithm::Md5 {
+        session.set_checksum(algorithm, algorithm.applet());
+    }
     let bytes = sample(300_000);
     let local = fixture.folder.path().join("local.bin");
     fs::write(&local, &bytes).expect("the local file is written");
@@ -291,7 +330,7 @@ fn an_upload_and_a_download_keep_every_byte() {
         .expect("uploaded");
 
     assert_eq!(uploaded.bytes, bytes.len() as u64);
-    assert_eq!(uploaded.sha256, sha256_of(&bytes));
+    assert_eq!(uploaded.checksum, checksum_of(algorithm, &bytes));
     assert_eq!(fs::read(&remote).expect("the device file exists"), bytes);
     let mode = fs::metadata(&remote)
         .expect("the device file exists")
@@ -319,8 +358,10 @@ fn an_upload_and_a_download_keep_every_byte() {
 }
 
 fn check_progress(steps: &[Progress], total: u64) {
+    let total = Some(total);
     assert_eq!(steps.first(), Some(&Progress { done: 0, total }));
-    assert_eq!(steps.last(), Some(&Progress { done: total, total }));
+    assert_eq!(steps.last().map(|step| step.total), Some(total));
+    assert_eq!(steps.last().map(|step| Some(step.done)), Some(total));
     assert!(steps.windows(2).all(|pair| pair[0].done <= pair[1].done));
 }
 
@@ -334,7 +375,10 @@ fn an_upload_whose_checksum_differs_leaves_the_target_as_it_was() {
     let remote = fixture.path("target");
     fs::write(&remote, b"old content").expect("the device file exists");
     // Prints a checksum line of zeros for any file.
-    session.set_sha256sum(&format!("echo {} #", "0".repeat(64)));
+    session.set_checksum(
+        ChecksumAlgorithm::Md5,
+        &format!("echo {} #", "0".repeat(32)),
+    );
 
     let error = session
         .upload(&local, &remote, None, &limits(), &mut |_| {})
@@ -342,7 +386,9 @@ fn an_upload_whose_checksum_differs_leaves_the_target_as_it_was() {
 
     assert_eq!(error.kind(), "transfer_failed");
     assert!(
-        error.to_string().contains(&sha256_of(b"new content")),
+        error
+            .to_string()
+            .contains(&checksum_of(ChecksumAlgorithm::Md5, b"new content").hex),
         "{error}"
     );
     assert_eq!(
@@ -403,6 +449,73 @@ fn a_local_read_error_stops_the_upload_at_once() {
     assert!(
         !Path::new(&format!("{remote}.hng-new")).exists(),
         "the temporary file is removed"
+    );
+}
+
+#[test]
+fn a_command_output_is_saved_with_its_sha256() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let bytes = sample(200_000);
+    let source = fixture.path("source.bin");
+    fs::write(&source, &bytes).expect("the device file exists");
+    let local = fixture.folder.path().join("backup.bin");
+
+    let mut steps = Vec::new();
+    let saved = session
+        .download_output(
+            &format!("cat {}", hng_core::ssh::quote(&source)),
+            &local,
+            &limits(),
+            &mut |progress| steps.push(progress),
+        )
+        .expect("saved");
+
+    assert_eq!(saved.bytes, bytes.len() as u64);
+    assert_eq!(
+        saved.checksum,
+        checksum_of(ChecksumAlgorithm::Sha256, &bytes)
+    );
+    assert_eq!(fs::read(&local).expect("the copy exists"), bytes);
+    assert_eq!(
+        steps.first(),
+        Some(&Progress {
+            done: 0,
+            total: None
+        })
+    );
+    assert_eq!(
+        steps.last(),
+        Some(&Progress {
+            done: bytes.len() as u64,
+            total: None
+        })
+    );
+}
+
+#[test]
+fn a_failed_command_output_is_not_kept() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("backup.bin");
+    fs::write(&local, b"the last good backup").expect("the old file exists");
+
+    let error = session
+        .download_output(
+            "echo partial; echo broken >&2; exit 2",
+            &local,
+            &limits(),
+            &mut |_| {},
+        )
+        .expect_err("the command failed");
+
+    assert_eq!(error.kind(), "transfer_failed");
+    assert!(error.to_string().contains("status 2 (broken)"), "{error}");
+    assert_eq!(
+        fs::read(&local).expect("the old file is kept"),
+        b"the last good backup"
     );
 }
 

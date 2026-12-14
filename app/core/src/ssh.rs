@@ -6,8 +6,10 @@
 //! `tools/ssh_hostkeys.py` (`docs/APP_TOOLS_DESIGN.md`, section 6):
 //!
 //! - [`Session`]: connect with a time limit, log in with an Ed25519
-//!   [`KeyPair`], run commands, upload and download files with progress;
-//!   every call takes [`Limits`] (a time limit and a cancellation check).
+//!   [`KeyPair`], run commands, upload and download files and save a
+//!   command's output, with progress and a checksum check on the device
+//!   ([`ChecksumAlgorithm`]); every call takes [`Limits`] (a time limit and a
+//!   cancellation check).
 //! - [`HostKeyStore`]: the host key of each device, recorded on first contact
 //!   and checked on every later one.
 //! - [`quote`]: puts a value into a device shell command as one word.
@@ -15,14 +17,16 @@
 //! The SSH library is `russh`, in pure Rust: the tool needs no `ssh` or `scp`
 //! on the user's computer.
 
+mod checksum;
 mod host_keys;
 mod key;
 mod session;
 mod shell;
 mod transfer;
 
+pub use checksum::{Checksum, ChecksumAlgorithm};
 pub use host_keys::HostKeyStore;
 pub use key::KeyPair;
-pub use session::{CommandOutput, Limits, Session, Target};
+pub use session::{CommandOutput, Exit, Limits, Session, Target};
 pub use shell::quote;
 pub use transfer::{Progress, Transferred};

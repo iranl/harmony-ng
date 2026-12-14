@@ -17,23 +17,21 @@ use russh::keys::PublicKeyOrCertificate;
 use russh::{Channel, ChannelMsg, ChannelReadHalf, Disconnect};
 use tokio::runtime::Runtime;
 
+use super::checksum::DeviceChecksum;
 use super::host_keys::HostKeyStore;
 use super::key::KeyPair;
 use crate::error::Error;
 
 /// Seconds between the keepalive messages sent to the device, and how many
-/// may go unanswered before the connection counts as broken: a device that
-/// freezes in the middle of a command ends it after about 10 s, as the
-/// Python tools' `ServerAliveInterval=5` and `ServerAliveCountMax=2` do.
+/// may go unanswered before the connection counts as lost: a device that
+/// freezes in the middle of a command ends it after about 15 s, as
+/// `remote/deploy_remote.py` does (`ServerAliveInterval=5`,
+/// `ServerAliveCountMax=3`; `docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 3).
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
-const KEEPALIVE_MAX: usize = 2;
+const KEEPALIVE_MAX: usize = 3;
 
 /// How often a running operation checks whether it was cancelled.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
-
-/// The command that prints SHA-256 checksums until the caller names another
-/// (see [`Session::set_sha256sum`]).
-const DEFAULT_SHA256SUM: &str = "sha256sum";
 
 /// The device to connect to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,15 +57,28 @@ pub struct Limits<'a> {
     pub cancelled: &'a dyn Fn() -> bool,
 }
 
+/// How a command on the device ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// It exited with this status.
+    Status(u32),
+    /// Its channel closed without a status: it was killed by a signal, or the
+    /// device did not run it.
+    NoStatus,
+    /// The connection to the device was lost before the command ended. A
+    /// command that restarts the device (`(sleep 1; reboot -f) &`) may end
+    /// this way, which is then its success.
+    ConnectionLost,
+}
+
 /// What a command on the device returned.
 ///
 /// `Debug` prints the size of each output, not its bytes: a command may print
 /// a secret (a Wi-Fi configuration file, for example).
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CommandOutput {
-    /// The exit status, or `None` when the command ended without one (killed
-    /// by a signal, or the connection closed first).
-    pub status: Option<u32>,
+    /// How the command ended.
+    pub exit: Exit,
     /// Everything the command wrote to its standard output.
     pub stdout: Vec<u8>,
     /// Everything the command wrote to its standard error.
@@ -77,14 +88,14 @@ pub struct CommandOutput {
 impl CommandOutput {
     /// Whether the command ended with status 0.
     pub fn success(&self) -> bool {
-        self.status == Some(0)
+        self.exit == Exit::Status(0)
     }
 }
 
 impl fmt::Debug for CommandOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CommandOutput")
-            .field("status", &self.status)
+            .field("exit", &self.exit)
             .field("stdout_bytes", &self.stdout.len())
             .field("stderr_bytes", &self.stderr.len())
             .finish()
@@ -96,7 +107,7 @@ pub struct Session {
     runtime: Runtime,
     handle: Handle<Client>,
     address: String,
-    pub(super) sha256sum: String,
+    pub(super) checksum: DeviceChecksum,
 }
 
 impl Session {
@@ -131,17 +142,19 @@ impl Session {
             runtime,
             handle,
             address,
-            sha256sum: DEFAULT_SHA256SUM.to_owned(),
+            checksum: DeviceChecksum::default(),
         })
     }
 
     /// Runs `command` in the device's shell and returns its status and
     /// output. Its standard input is empty.
     ///
-    /// A command that fails is not an error: the caller reads its status. A
-    /// command stopped by the time limit or a cancellation may still run on
-    /// the device. Neither the command nor its output is kept in an error,
-    /// since they may hold a secret.
+    /// A command that fails is not an error: the caller reads how it ended.
+    /// Nor is a connection lost while it runs: it returns with
+    /// [`Exit::ConnectionLost`], as a command that restarts the device
+    /// expects. A command stopped by the time limit or a cancellation may
+    /// still run on the device. Neither the command nor its output is kept in
+    /// an error, since they may hold a secret.
     pub fn exec(&self, command: &str, limits: &Limits) -> Result<CommandOutput, Error> {
         self.run(
             format!("a command on {}", self.address),
@@ -169,7 +182,7 @@ impl Session {
 
     pub(super) async fn exec_async(&self, command: &str) -> Result<CommandOutput, Error> {
         let mut read = self.start(command).await?;
-        Ok(collect(&mut read).await)
+        collect(&mut read).await
     }
 
     /// Starts `command` with an empty standard input and returns the half of
@@ -199,38 +212,44 @@ impl Session {
     }
 }
 
-/// What a command sends back, as this module uses it.
-pub(super) enum Reply {
-    Stdout(Vec<u8>),
-    Stderr(Vec<u8>),
-    Exit(u32),
-}
-
-/// The next thing the command on `read` sends back, or `None` once its
-/// channel is closed.
-pub(super) async fn next_reply(read: &mut ChannelReadHalf) -> Option<Reply> {
+/// Reads what the command on `read` sends back until its channel closes or
+/// the connection is lost: each piece of its standard output goes to
+/// `stdout`, which may stop the reading with an error. Returns how the
+/// command ended and its standard error.
+pub(super) async fn drain(
+    read: &mut ChannelReadHalf,
+    mut stdout: impl AsyncFnMut(&[u8]) -> Result<(), Error>,
+) -> Result<(Exit, Vec<u8>), Error> {
+    let mut status = None;
+    let mut stderr = Vec::new();
     loop {
-        match read.wait().await? {
-            ChannelMsg::Data { data } => return Some(Reply::Stdout(data.to_vec())),
-            ChannelMsg::ExtendedData { data, ext: 1 } => return Some(Reply::Stderr(data.to_vec())),
-            ChannelMsg::ExitStatus { exit_status } => return Some(Reply::Exit(exit_status)),
-            ChannelMsg::Close => return None,
-            _ => {}
+        match read.wait().await {
+            Some(ChannelMsg::Data { data }) => stdout(&data).await?,
+            Some(ChannelMsg::ExtendedData { data, ext: 1 }) => stderr.extend_from_slice(&data),
+            Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+            Some(ChannelMsg::Close) => {
+                return Ok((status.map_or(Exit::NoStatus, Exit::Status), stderr))
+            }
+            // The connection ended without closing the channel first.
+            None => return Ok((status.map_or(Exit::ConnectionLost, Exit::Status), stderr)),
+            Some(_) => {}
         }
     }
 }
 
-/// Everything the command on `read` sends back until its channel closes.
-pub(super) async fn collect(read: &mut ChannelReadHalf) -> CommandOutput {
-    let mut output = CommandOutput::default();
-    while let Some(reply) = next_reply(read).await {
-        match reply {
-            Reply::Stdout(data) => output.stdout.extend(data),
-            Reply::Stderr(data) => output.stderr.extend(data),
-            Reply::Exit(status) => output.status = Some(status),
-        }
-    }
-    output
+/// Everything the command on `read` sends back.
+pub(super) async fn collect(read: &mut ChannelReadHalf) -> Result<CommandOutput, Error> {
+    let mut stdout = Vec::new();
+    let (exit, stderr) = drain(read, async |data: &[u8]| {
+        stdout.extend_from_slice(data);
+        Ok(())
+    })
+    .await?;
+    Ok(CommandOutput {
+        exit,
+        stdout,
+        stderr,
+    })
 }
 
 /// Runs `future` until it ends, its time limit passes or the user cancels.
@@ -344,14 +363,14 @@ mod tests {
     #[test]
     fn debug_shows_the_output_sizes_and_never_the_bytes() {
         let output = CommandOutput {
-            status: Some(0),
+            exit: Exit::Status(0),
             stdout: b"psk=\"secret\"\n".to_vec(),
             stderr: Vec::new(),
         };
 
         assert_eq!(
             format!("{output:?}"),
-            "CommandOutput { status: Some(0), stdout_bytes: 13, stderr_bytes: 0 }"
+            "CommandOutput { exit: Status(0), stdout_bytes: 13, stderr_bytes: 0 }"
         );
     }
 }

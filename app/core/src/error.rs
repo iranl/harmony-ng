@@ -121,10 +121,11 @@ pub enum Error {
     },
 
     /// A file transfer to or from a device failed: a command on the device
-    /// failed, or the device's checksum or size differs from this computer's.
+    /// failed, or the device's checksum differs from this computer's.
     #[error("transfer of {path} failed: {reason}")]
     Transfer {
-        /// The file's path on the device.
+        /// The file's path on the device, or on this computer for a
+        /// command's output.
         path: String,
         /// What failed.
         reason: String,
