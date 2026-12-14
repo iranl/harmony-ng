@@ -36,8 +36,8 @@ export class KeyPress {
   private holdPending = false;
   /** Counts the presses, each owning what it queues. */
   private presses = 0;
-  /** The press {@link leave} ended: its queued press and holds never go out after its release. */
-  private abandoned = 0;
+  /** The presses {@link leave} ended: their queued press and holds never go out after their release. */
+  private readonly abandoned = new Set<number>();
 
   constructor(
     private readonly send: KeySend,
@@ -76,7 +76,7 @@ export class KeyPress {
   leave(): void {
     if (!this.down) return;
     if (!this.end()) return;
-    this.abandoned = this.presses;
+    this.abandoned.add(this.presses);
     void this.send('release');
   }
 
@@ -100,7 +100,7 @@ export class KeyPress {
 
   private queue(action: KeyAction): Promise<void> {
     const owner = this.presses;
-    const stale = () => owner === this.abandoned && (action === 'press' || action === 'hold');
+    const stale = () => this.abandoned.has(owner) && (action === 'press' || action === 'hold');
     this.chain = this.chain.then(() => (stale() ? undefined : this.send(action)));
     return this.chain;
   }

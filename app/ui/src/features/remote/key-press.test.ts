@@ -173,6 +173,23 @@ describe('KeyPress', () => {
       expect(sent).toEqual(['tap', 'release', 'tap']);
     });
 
+    it('keeps every hold it ended dropped, when the page goes away again', async () => {
+      const { sent, press, drain } = slow();
+
+      press.press();
+      press.release();
+      // Hold A, ended by the page, then hold B, ended again before the delay, then hold C.
+      for (const wait of [REPEAT_DELAY_MS + HOLD_BEAT_MS, REPEAT_DELAY_MS - 1, REPEAT_DELAY_MS]) {
+        press.press();
+        await vi.advanceTimersByTimeAsync(wait);
+        press.leave();
+      }
+      await drain();
+
+      // The tap, then A's and C's releases: no press or hold of theirs after them.
+      expect(sent).toEqual(['tap', 'release', 'release']);
+    });
+
     it('drops only the press and holds of the hold it ended', async () => {
       const { sent, press, drain } = slow();
 
