@@ -1,0 +1,48 @@
+{
+  "device": {
+    "id": "desk-lamp",
+    "version": "1.0.0",
+    "plugin_api": 1,
+    "kind": "device",
+    "capabilities": [
+      "device.commands"
+    ],
+    "permissions": [],
+    "entrypoint": "bin/lamp",
+    "device_definition": {
+      "device_type": "lamp",
+      "display_name": "Demo lamp",
+      "default_commands": [
+        {
+          "name": "Warm",
+          "keyCode": "PLUGIN:desk-lamp:Warm"
+        }
+      ]
+    }
+  },
+  "remote": {
+    "id": "studio-keypad",
+    "version": "2.1.0",
+    "plugin_api": 1,
+    "kind": "remote",
+    "capabilities": [
+      "input.buttons"
+    ],
+    "permissions": [],
+    "remote_definition": {
+      "transport": "fixture-keys-v1",
+      "buttons": {
+        "01": "cue",
+        "02": "hold"
+      },
+      "mapper": {
+        "version": 1,
+        "image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "labels": {
+          "cue": "Cue",
+          "hold": "Hold"
+        }
+      }
+    }
+  }
+}

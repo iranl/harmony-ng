@@ -32,7 +32,7 @@ fn legacy_manifest_and_unknown_kind_do_not_depend_on_name() {
     };
     assert_eq!(
         (player.kind, keys.kind, future.kind),
-        (Kind::Device, Kind::Remote, Kind::Unknown)
+        (Kind::Device, Kind::Unknown, Kind::Unknown)
     );
     assert_eq!(keys.name, "keys-2");
     assert_eq!(player.size_bytes, Some(4096));
@@ -264,4 +264,28 @@ fn a_release_the_hub_would_refuse_gets_no_estimate() {
             "{id:?} {version:?}"
         );
     }
+}
+
+#[test]
+fn api_one_roles_and_the_device_default() {
+    let m: Value = serde_json::from_str(include_str!("fixtures/plugin-manifests-v1.json")).unwrap();
+    let response = json!({"ok":true, "plugins":[
+        {"id":"studio-keypad","version":"2.1.0","manifest":m["remote"],"running":true},
+        {"id":"desk-lamp","version":"1.0.0","manifest":m["device"],"running":true,"pid":7},
+        {"id":"desk-lamp-old","version":"9.9.9","manifest":m["device"]},
+        {"id":"plain","manifest":{"id":"plain","kind":"device"}},
+        {"id":"half-api","manifest":{"id":"half-api","plugin_api":1}}
+    ]});
+    let hub = Inventory::read(&response, None).unwrap();
+    let kinds: Vec<_> = hub.installed.iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            Kind::Remote,
+            Kind::Device,
+            Kind::Unknown,
+            Kind::Device,
+            Kind::Unknown
+        ]
+    );
 }

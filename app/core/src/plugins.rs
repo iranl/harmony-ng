@@ -3,6 +3,7 @@
 //! The caller owns transport, authorization and package selection. Discard the
 //! snapshot on a Hub or account change. Only the daemon can approve an install.
 
+use crate::plugin_contract::{inspect, valid_id, Role};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -76,14 +77,6 @@ pub struct Inventory<'a> {
     pub memory: Option<Capacity>,
 }
 
-fn valid_id(id: &str) -> bool {
-    // Same wire format as plugin_mgr_is_safe_id. Keep legacy entries visible.
-    (1..=63).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-}
-
 impl<'a> Inventory<'a> {
     /// Read GET /api/plugins and, if already available for this same connection,
     /// GET /api/system-info. Incomplete counters are unknown. Do not mix reports.
@@ -112,12 +105,22 @@ impl<'a> Inventory<'a> {
             if !seen.insert(id) {
                 return Err(DuplicateId);
             }
-            let kind = match manifest.get("kind") {
-                // The optional manifest `kind` of docs/PLUGINS.md. Plugins
-                // without it are device plugins.
-                None if manifest.is_null() || manifest.is_object() => Kind::Device,
-                Some(v) if v == "device" => Kind::Device,
-                Some(v) if v == "remote" => Kind::Remote,
+            // An API 1 manifest (app/core/PLUGIN_API.md) gives its role when its id
+            // and version match the row. A manifest with neither `kind` nor
+            // `plugin_api`, or with `kind: "device"` alone, is a device plugin
+            // (docs/PLUGINS.md). Contradictory or unrecognized ones stay unknown.
+            let kind = match inspect(manifest) {
+                Ok(p) if p.id == id && row["version"].as_str() == Some(p.version) => match p.role {
+                    Role::Device => Kind::Device,
+                    Role::Input => Kind::Remote,
+                },
+                _ if manifest.get("plugin_api").is_none()
+                    && (manifest.is_null()
+                        || manifest.is_object()
+                            && manifest.get("kind").is_none_or(|k| k == "device")) =>
+                {
+                    Kind::Device
+                }
                 _ => Kind::Unknown,
             };
             installed.push(Installed {
