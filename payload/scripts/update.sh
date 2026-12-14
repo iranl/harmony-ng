@@ -2428,11 +2428,11 @@ kpkg_manifest_sha() {
     "$TMPDIR/manifest.json" 2>/dev/null
 }
 
-# kpkg_flash_kb NAME: what the package of the release in $TMPDIR takes on JFFS2 (zlib per 4 KB
-# block: the size of its tarball and a quarter, as flash_bytes), plus node headers
+# kpkg_flash_kb NAME: what the package of the release in $TMPDIR takes on JFFS2 (solid .tar.gz
+# expands to per-4KB-page zlib + JFFS2 node/dirent headers, ~2.3-2.4x observed on flash)
 kpkg_flash_kb() {
   _kfk=$(kpkg_manifest_kb "kernel6/pkg/$1.tar.gz")
-  echo $(( ${_kfk:-1024} * 5 / 4 + 32 ))
+  echo $(( ${_kfk:-1024} * 5 / 2 + 64 ))
 }
 
 # The packages an update looks at: those installed for the running system, those asked for

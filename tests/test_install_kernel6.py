@@ -742,7 +742,7 @@ class KernelPackages(unittest.TestCase):
         kb = inst.plan_packages()
         self.assertEqual([n for n, _, _ in inst.kpkg_plan], ["usb-storage"])
         size = (self.root / "kpkg" / "usb-storage.tar.gz").stat().st_size
-        self.assertEqual(kb, size * 5 // 4 // 1024 + 32)
+        self.assertEqual(kb, size * 5 // 2 // 1024 + 64)
         inst.push_packages()
         self.assertEqual(hub.pushed, ["/tmp/kpkg-usb-storage.tar.gz"])
         unpack = next(c for c in hub.cmds if "tar -xzf" in c)

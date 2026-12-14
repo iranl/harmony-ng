@@ -490,7 +490,7 @@ class Installer:
                 raise SystemExit(f"Error: {local[name]} is for another kernel build ({info['build']}) than the images "
                                  f"or the other packages ({', '.join(sorted(builds - {info['build']}))}). Nothing was changed.")
             self.kpkg_plan.append((name, local[name], info["build"]))
-        return sum(p.stat().st_size * 5 // 4 // 1024 + 32 for _, p, _ in self.kpkg_plan)
+        return sum(p.stat().st_size * 5 // 2 // 1024 + 64 for _, p, _ in self.kpkg_plan)
 
     def push_packages(self) -> None:
         """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, which is

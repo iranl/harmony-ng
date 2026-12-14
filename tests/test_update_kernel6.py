@@ -422,7 +422,7 @@ class ApplyKernel6Packages(ApplyKernel6):
         self.assertLess(out.index("fetch=0"), out.index("[*] Kernel module package"))
         need = int(re.search(r"room=(\d+)", out).group(1))
         kb = [(self.root / "serve" / f"{n}.tar.gz").stat().st_size for n in ("usb-storage", "usb-wifi")]
-        self.assertEqual(need, 100 + (2 + 64) + sum((k + 1023) // 1024 * 5 // 4 + 32 for k in kb) + 256, out)
+        self.assertEqual(need, 100 + (2 + 64) + sum((k + 1023) // 1024 * 5 // 2 + 64 for k in kb) + 256, out)
         self.assertIn("rc=0", out)
         self.assertTrue((self.new_pkg("usb-wifi") / "PACKAGE").exists())
 
