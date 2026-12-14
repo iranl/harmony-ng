@@ -88,12 +88,12 @@ The icon sets and fonts the themes use:
 
 ## Synthetic Original-interface demonstration
 
-Build the renderer and the open-source `dark` theme package, then run:
+Build the renderer and the `original` theme package, then run:
 
 ```sh
 python3 tools/remote_render/demo_original.py \
   --renderer build/tmp/remote-render/remote_render \
-  --theme-package build/tmp/remote-themes/dark \
+  --theme-package build/tmp/remote-themes/original \
   --out /tmp/original-demo
 ```
 
@@ -102,5 +102,5 @@ a synthetic configuration. No personal recording, device configuration or Logite
 artwork is read. The frames use the firmware's actual screen/transition renderer;
 30 fps is an illustration setting, not a measured handset frame rate.
 
-`remote_render demo --root ROOT --theme dark --active ID -o FRAME_DIRECTORY` is
+`remote_render demo --root ROOT --theme original --active ID -o FRAME_DIRECTORY` is
 the lower-level frame generator.

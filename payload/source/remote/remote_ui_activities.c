@@ -253,8 +253,12 @@ static void render_activity_page(int page_start, int y_off) {
         uint16_t mark = is_confirm_pending ? RGB_YELLOW : (is_active ? RGB_GREEN : (is_sel ? RGB_TEAL : 0));
         uint16_t text_color = (is_sel || is_active || is_confirm_pending) ? RGB_WHITE : RGB_TEXT_MUTED;
 
-        fb_fill_rect(x, y, w, card_h, bg);
-        fb_draw_rect(x, y, w, card_h, border);
+        if (!grid && g_theme.flat_rows && !is_confirm_pending) {
+            fb_fill_rect(x, y + card_h - 1, w, 1, RGB_DIVIDER);
+        } else {
+            fb_fill_rect(x, y, w, card_h, bg);
+            fb_draw_rect(x, y, w, card_h, border);
+        }
 
         if (grid) {
             /* Tile: the state as a bar along the top, the icon, the name, then the state */
@@ -355,10 +359,13 @@ void render_activities_screen(void) {
             bool active=!strcmp(g_activities[i].id,g_active_activity_id);
             bool confirm=g_confirm_pending_idx==i;
             if(confirm)fb_fill_rect(0,y,240,STOCK_ROW_PITCH,g_theme.pal.warning_bg);
-            if(active)fb_fill_rect(9,y+12,48,48,0x1268);
+            else if (!g_theme.flat_rows)
+                fb_fill_rect(4, y + 2, FB_WIDTH - 8, STOCK_ROW_PITCH - 4,
+                             i == g_selected_activity ? RGB_CARD_SEL : RGB_CARD);
+            if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
             if(g_activities[i].icon_path[0])blit_png_file(12,y+15,42,42,g_activities[i].icon_path);
             stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
-            fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,0x5db4);
+            if (g_theme.flat_rows) fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,RGB_DIVIDER);
         }
         fb_clip_reset(); return;
     }

@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_stock_icons.h"
 #include "remote_fb.h"
+#include "remote_ui_scroll.h"
 
 /* Settings, the Hub config and the usage counts are rewritten as a whole: to <path>.tmp, flushed
  * to flash, then renamed over the old file and the directory flushed. Writing in place truncated
@@ -1045,12 +1046,20 @@ void record_activity_start(const char *id) {
 }
 
 static void apply_theme_visual(const char *name, bool scheduled) {
-    if (scheduled && name && strcmp(name, g_theme.name) == 0) return;
+    if (scheduled && name && !strcmp(name, g_theme.name)) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     bool footer = g_theme.footer_navigation;
+    bool telephone = g_theme.telephone_keypad;
     theme_load(name);
     /* Day/night changes must never remap navigation during use. */
-    if (scheduled) g_theme.footer_navigation = footer;
+    if (scheduled) {
+        g_theme.footer_navigation = footer;
+        g_theme.telephone_keypad = telephone;
+    } else if (footer != g_theme.footer_navigation || telephone != g_theme.telephone_keypad) {
+        home_scroll_cancel();
+        list_scroll_cancel();
+        g_numpad_sel = 0;
+    }
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();

@@ -1,28 +1,38 @@
-# Original-style interface
+# Original theme
 
-This opt-in handset interface follows the navigation demonstrated on a Harmony
-Touch running Logitech firmware. This experimental branch uses the Original
-theme package. Select Original under Display → Theme. Selecting Classic restores
-the normal layout. A scheduled palette change preserves manual navigation.
-The old prototype's stock_ux setting is ignored.
+Install the Original theme package and choose **Settings → Display → Theme → Manual → original**.
+Choose **classic** to return to standard navigation. The earlier draft’s
+`stock_ux` setting is ignored. Existing themes keep their defaults.
 
-## Theme feasibility experiment
+## Theme options
 
-A theme manifest can opt into the footer layout using `"navigation": "footer"`.
-Missing or unknown values select standard navigation. Build the example with
-`python3 tools/remote_render/build_theme.py original`. Use `--theme original`
-with the built package under the renderer root's data/themes directory.
+These independent, optional strings in `theme.json` select built-in behaviour.
+Missing, unknown and non-string values use the standard behaviour for that
+option. No theme name is special.
 
-This demonstrates selection and fallback only. The single profile still
-couples visual styling to behaviour across 14 remote files. Before proposing
-a replacement, separate style roles (including wallpaper and icon precedence)
-from a shared layout descriptor for content bounds, footer actions and pager
-order. Rendering and hit testing must consume the same geometry. Keep RF
-dispatch, confirmations and physical key preferences under firmware control.
-Check theme changes during open menus and drags, scheduled changes and hub
-settings pushes on a test device before deployment.
+| Field | Value | Effect |
+| --- | --- | --- |
+| `rows` | `flat` | Use separators for list rows, trailing icons on full-width commands and a light device browser. Grid tiles and confirmation prompts keep their frames. |
+| `navigation` | `footer` | Reserve a fixed footer, use continuous activity scrolling, a compact header and a sliding menu, and end the swipe sequence at the last activity page. This navigation uses a list even when the saved layout is a grid or carousel. |
+| `keypad` | `telephone` | Display digits with letter groups and a centred zero. The two empty cells are skipped for both touch and key navigation. |
 
-## Behaviour
+For example, add only `"rows": "flat"` to change row styling while keeping
+the usual swipe sequence and all twelve keys. The manual theme determines
+navigation and keypad geometry. Day/night scheduling can change colours,
+row styling and artwork without changing either control scheme. The Home
+key preference is stored separately for footer and standard navigation.
+
+The [Original manifest](../remote/themes/original/theme.json) uses all three
+options. Its gradient is a 240 × 320 PNG included by the theme builder.
+To supply your own background, put `wallpaper.png` next to `sources.json`
+and set `"wallpaper": "wallpaper.png"`. Existing theme icon overrides and
+configured activity artwork continue to use the normal lookup rules.
+
+Build the package with `python3 tools/remote_render/build_theme.py original`.
+To preview it, copy the built folder into `ROOT/data/themes/original`
+and run the host renderer with `render --root ROOT --theme original --view activities -o activities.png`.
+
+## Original navigation
 
 - Activities scroll continuously, with flat rows, left-hand icons and wrapped names.
 - A fixed footer toggles Devices/Activities, opens existing gestures, and opens Menu.
@@ -38,27 +48,9 @@ settings pushes on a test device before deployment.
   Help and Sleep Timer use the existing implementations. Fix It Myself opens manual
   device controls. Edit in WebUI explicitly refers to the hub editor; a full original-style
   activity editor is outside this implementation.
-- Devices use a light page; activity screens use a stock textured background when
-  present on the device. Those Logitech assets are referenced locally, not bundled.
-- Unobserved Star, Back, Exit and AV key semantics remain unchanged. Favorites are
-  reachable through Menu when configured; this mode's touch page sequence ends
-  at the keypad. No RF protocol changes are introduced.
+- The footer opens Devices, gestures and the menu. Configured Favorites are
+  available from the menu. RF mappings and long-press handling are unchanged.
 
-The host renderer accepts `--stock-ux` for reproducible previews with synthetic
-configuration. `test_remote_mock_ui` covers geometry, hit targets, free scrolling,
-menu restoration, Home, keypad codes, transition endpoints and mode persistence.
-
-Upstream research (13 December 2026): issue #463 requests Home → Activities;
-PR #497 concerns input lifecycle/macros rather than reproducing the stock UI;
-merged #421 provides favorites and rendering features already in the base. The
-proposal is rebased onto the merged Phase 2 input lifecycle implementation.
-No RF protocol changes are required by this mode.
-
-
-This proposal preserves configured activity and command artwork. It contains no
-household-specific activity names, icon assignments or stock image files. The
-six existing UI languages have labels for the interface, menu actions and hints.
-When stock wallpaper is unavailable a procedural green background is used.
-
-The demonstration uses synthetic activities and the project's open-source theme
-assets, without a device configuration, personal footage or Logitech image files.
+The headless UI suite exercises option defaults and combinations, day/night
+switching, scrolling, footer hit targets, menu restoration, Home, keypad codes
+and settings persistence. The synthetic walkthrough uses fictional activities.

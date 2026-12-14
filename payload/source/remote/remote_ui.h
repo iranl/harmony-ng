@@ -44,6 +44,10 @@ void stock_label(int x,int y,int w,int h,const char *label,uint16_t color);
 bool stock_footer_tap(int x, int y);
 #define STOCK_FOOTER_Y 292
 #define STOCK_ROW_PITCH 72
+
+static inline int ui_content_bottom(void) {
+    return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
+}
 void header_layout(header_layout_t *l);
 /* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
  * between (its commands, then its number pad), as the carousel home's dots */

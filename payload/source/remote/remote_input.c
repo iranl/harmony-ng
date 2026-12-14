@@ -690,7 +690,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
                 do { g_numpad_sel = (g_numpad_sel + NUMPAD_KEYS - 1) % NUMPAD_KEYS; }
-                while(g_theme.footer_navigation && (g_numpad_sel==9 || g_numpad_sel==11));
+                while(g_theme.telephone_keypad && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel > 0) ? g_fav_sel - 1 : count - 1;
@@ -724,7 +724,7 @@ void handle_navigation_key(int code, int value) {
                 list_scroll_reveal(get_monotonic_ms());
             } else if (g_current_view == VIEW_NUMPAD) {
                 do { g_numpad_sel = (g_numpad_sel + 1) % NUMPAD_KEYS; }
-                while(g_theme.footer_navigation && (g_numpad_sel==9 || g_numpad_sel==11));
+                while(g_theme.telephone_keypad && (g_numpad_sel==9 || g_numpad_sel==11));
             } else if (g_current_view == VIEW_FAVORITES) {
                 int count = get_active_btn_count(RF_CTYPE_FAVORITE);
                 if (count > 0) g_fav_sel = (g_fav_sel < count - 1) ? g_fav_sel + 1 : 0;

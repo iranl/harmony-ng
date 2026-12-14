@@ -269,9 +269,9 @@ void render_devices_screen(void) {
                             icon_key, sizeof(icon_key), &icon_id, &w_enum, &icon_only, &confirm);
         (void)bidx; (void)atype; (void)confirm;
 
-        if (g_theme.footer_navigation && !confirming) fb_fill_rect(x, y + h - 1, w, 1, 0x5db4);
+        if (g_theme.flat_rows && !confirming) fb_fill_rect(x, y + h - 1, w, 1, RGB_DIVIDER);
         else fb_fill_rect(x, y, w, h, bg);
-        if (!g_theme.footer_navigation || confirming) fb_draw_rect(x, y, w, h, border);
+        if (!g_theme.flat_rows || confirming) fb_draw_rect(x, y, w, h, border);
 
         char btn_icon_path[128] = {0};
         bool has_btn_icon = resolve_button_icon_id(icon_id, btn_icon_path, sizeof(btn_icon_path)) ||
@@ -282,7 +282,7 @@ void render_devices_screen(void) {
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : (is_sel ? RGB_WHITE : RGB_CYAN);
 
-        if(g_theme.footer_navigation && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
+        if(g_theme.flat_rows && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
             char fit[64];
             if(!confirming && has_btn_icon)blit_png_file(x+w-28,y+(h-22)/2,22,22,btn_icon_path);
             fb_draw_text_aa(x+5,y+(h-g_font_title.height)/2,
@@ -432,19 +432,20 @@ void device_browser_activate(int n) {
 /* Device-category line art must contrast with the light device page. */
 static bool browser_icon(int x, int y, int size, const char *path) {
     /* Uploaded artwork may be a photograph; retain it exactly as selected. */
-    if (g_theme.footer_navigation && !strstr(path, "/assets/custom/"))
+    if (g_theme.flat_rows && !strstr(path, "/assets/custom/"))
         return blit_png_file_tinted(x, y, size, size, path, 0x18e3);
     return blit_png_file(x, y, size, size, path);
 }
 
 /* Render the device list, or the browsed device's heading and commands */
 void render_device_browser_view(void) {
-    if(g_theme.footer_navigation)fb_fill_rect(0,UI_CONTENT_Y,240,STOCK_FOOTER_Y-UI_CONTENT_Y,0xef7d);
     if (g_browse_dev >= g_rf_device_count) g_browse_dev = -1;
     int start_y = browser_list_y();
     int card_h = ui_list_row_h();
     int pitch = ui_list_row_pitch();
     int total = browser_item_count();
+    if (g_theme.flat_rows && total > 0)
+        fb_fill_rect(0, UI_CONTENT_Y, FB_WIDTH, ui_content_bottom() - UI_CONTENT_Y, 0xef7d);
     if (g_browse_sel >= total) g_browse_sel = 0;
 
     if (g_browse_dev >= 0) {
@@ -474,9 +475,9 @@ void render_device_browser_view(void) {
         const rf_dev_cmd_t *c = (g_browse_dev >= 0) ? browser_cmd(idx) : NULL;
         const char *label = (g_browse_dev < 0) ? g_rf_devices[idx].name : (c ? c->name : "");
 
-        if(g_theme.footer_navigation)fb_fill_rect(8,y+card_h-1,224,1,0xbdf7);
+        if(g_theme.flat_rows)fb_fill_rect(8,y+card_h-1,224,1,0xbdf7);
         else fb_fill_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_CARD_SEL : RGB_CARD);
-        if(!g_theme.footer_navigation)fb_draw_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
+        if(!g_theme.flat_rows)fb_draw_rect(8, y, FB_WIDTH - 16, card_h, is_sel ? RGB_TEAL : g_theme.pal.outline);
 
         /* Device images are 45 px line art, drawn at 28 px; command glyphs stay at 22 px */
         int icon_size = g_browse_dev < 0 ? 28 : 22;
@@ -495,7 +496,7 @@ void render_device_browser_view(void) {
         int text_x = has_icon ? 14 + icon_size + 6 : 16;
         char fit[RF_NAME_SIZE];
         fb_fit_text_aa(fit, sizeof(fit), label, &g_font_main, FB_WIDTH - 30 - text_x);
-        if(g_theme.footer_navigation)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
+        if(g_theme.flat_rows)stock_label(text_x,y,FB_WIDTH-30-text_x,card_h,label,0x18e3);
         else fb_draw_text_aa(text_x, y + (card_h - g_font_main.height) / 2, fit, is_sel ? RGB_WHITE : RGB_CYAN, &g_font_main);
         if (g_browse_dev < 0) {
             fb_draw_text_aa(FB_WIDTH - 24, y + (card_h - g_font_title.height) / 2, ">", is_sel ? RGB_CYAN : RGB_TEXT_MUTED, &g_font_title);

@@ -1255,13 +1255,35 @@ int main(void) {
     {
         mkdir("/data/themes", 0755);
         mkdir("/data/themes/example", 0755);
-        FILE *manifest = fopen("/data/themes/example/theme.json", "w");
-        assert(manifest);
-        fputs("{\"navigation\":\"footer\"}", manifest);
-        fclose(manifest);
+        g_theme_auto = false;
+        const char *options[] = {
+            "{\"navigation\":true,\"rows\":[],\"keypad\":\"unknown\"}",
+            "{\"rows\":\"flat\"}",
+            "{\"keypad\":\"telephone\"}",
+            "{\"navigation\":\"footer\"}",
+            "{\"navigation\":\"footer\",\"rows\":\"flat\",\"keypad\":\"telephone\"}"
+        };
+        for (int i = 0; i < 5; ++i) {
+            apply_theme("classic");
+            FILE *manifest = fopen("/data/themes/example/theme.json", "w");
+            assert(manifest);
+            fputs(options[i], manifest);
+            fclose(manifest);
+            apply_theme("example");
+            assert(g_theme.flat_rows == (i == 1 || i == 4));
+            assert(g_theme.telephone_keypad == (i == 2 || i == 4));
+            assert(g_theme.footer_navigation == (i >= 3));
+            assert((numpad_key_at(40, 270) == -1) == g_theme.telephone_keypad);
+            if (i >= 3) assert(numpad_key_at(120, STOCK_FOOTER_Y) == -1);
+        }
+        snprintf(g_theme_day, sizeof(g_theme_day), "classic");
+        snprintf(g_theme_night, sizeof(g_theme_night), "classic");
+        g_screen_on = g_theme_auto = true;
+        theme_schedule_tick(time(NULL));
+        assert(!strcmp(g_theme.name, "classic") && !g_theme.flat_rows);
+        assert(g_theme.footer_navigation && g_theme.telephone_keypad);
         g_theme_auto = false;
         apply_theme("example");
-        assert(g_theme.footer_navigation);
         g_screen_on=true;g_touch_enabled=true;g_cap_buttons_enabled=true;
         g_pairing_state=2;g_initial_sync_received=true;g_rf_link_connected=true;
         g_is_switching_activity=g_is_syncing_config=g_is_ota_updating=false;

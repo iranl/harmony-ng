@@ -15,7 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--renderer', required=True, type=pathlib.Path)
     parser.add_argument('--theme-package', required=True, type=pathlib.Path,
-                        help='built open-source dark theme (fonts/icons/LICENSES.md)')
+                        help='built Original theme package')
     parser.add_argument('--out', required=True, type=pathlib.Path)
     args = parser.parse_args()
     out = args.out.resolve()
@@ -25,7 +25,7 @@ def main():
     frames = out / 'frames'
     frames.mkdir(parents=True, exist_ok=True)
     (data / 'themes').mkdir(parents=True, exist_ok=True)
-    shutil.copytree(args.theme_package, data / 'themes' / 'dark', dirs_exist_ok=True)
+    shutil.copytree(args.theme_package, data / 'themes' / 'original', dirs_exist_ok=True)
     activities = [('Watch TV', 'watchtv'), ('Play console', 'game'),
                   ('Listen to music', 'music'), ('Watch films', 'movie'),
                   ('Listen to radio', 'hifi'), ('Stream video', 'smarttv'),
@@ -45,7 +45,7 @@ def main():
     (data / 'remote_rf_config.json').write_text(json.dumps(config, indent=2) + '\n')
     with (out / 'render.log').open('w') as log:
         subprocess.run([str(args.renderer.resolve()), 'demo', '--root', str(data.parent),
-                        '--theme', 'dark', '--active', '2', '--time', '12:00',
+                        '--theme', 'original', '--active', '2', '--time', '12:00',
                         '-o', str(frames)], check=True, stdout=log, stderr=log)
     mp4, gif = out / 'original-interface-demo.mp4', out / 'original-interface-demo.gif'
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-framerate', '30',

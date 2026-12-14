@@ -235,7 +235,7 @@ bool list_geometry(list_geom_t *g) {
         *g=(list_geom_t){200,38,count,count,g_menu_sel,282,54,count*54};
     } else if(g_theme.footer_navigation && g_current_view==VIEW_ACTIVITIES) {
         *g=(list_geom_t){201,UI_CONTENT_Y,4,activity_list_count(),g_selected_activity,
-            STOCK_FOOTER_Y-UI_CONTENT_Y,STOCK_ROW_PITCH,activity_list_count()*STOCK_ROW_PITCH};
+            ui_content_bottom()-UI_CONTENT_Y,STOCK_ROW_PITCH,activity_list_count()*STOCK_ROW_PITCH};
     } else if (g_current_view == VIEW_DEVICES) {
         int total_h = 0;
         screen_btns_item_y(g_selected_device_cmd, NULL, NULL, &total_h);
@@ -248,7 +248,7 @@ bool list_geometry(list_geom_t *g) {
         int pitch = ui_list_row_pitch();
         int cnt = browser_item_count();
         *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
-                            g_theme.footer_navigation ? STOCK_FOOTER_Y-browser_list_y() : rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
+                            g_theme.footer_navigation ? ui_content_bottom()-browser_list_y() : rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
     } else if (g_current_view == VIEW_FAVORITES) {
         int total_h = 0;
         favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
