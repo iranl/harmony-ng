@@ -68,6 +68,7 @@ function setup({
   });
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
+  const router = createRouter();
   render(RemoteButtonsScreen, {
     props: {
       params: { slot },
@@ -77,9 +78,9 @@ function setup({
       snackbar,
       loadRenderer,
     },
-    context: routerContext(createRouter()),
+    context: routerContext(router),
   });
-  return { http, posts, hub, snackbar, loadRenderer, hubMap };
+  return { http, posts, hub, snackbar, loadRenderer, hubMap, router };
 }
 
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -679,6 +680,34 @@ describe('RemoteButtonsScreen', () => {
     expect(posts[0]!.body).toMatchObject({
       activities: { '-1': { VolumeMute: { ...ampMute, longPress: help, longPressMs: 900 } } },
     });
+  });
+
+  it('holds Push back while the map has unsaved changes, which the remote would not get', async () => {
+    const { router, http } = setup();
+    await ready();
+    expect(router.pushHeld).toBe(false);
+    const stopMute = async () => {
+      await userEvent.click(key('Mute'));
+      const editor = await screen.findByRole('dialog', { name: /Mute/ });
+      await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
+      await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    };
+
+    await stopMute();
+    expect(router.pushHeld).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(router.pushHeld).toBe(false);
+
+    // A save in flight still holds Push: the Hub has not stored the map yet.
+    let done = () => {};
+    http.post.mockImplementationOnce(
+      () => new Promise((resolve) => (done = () => resolve({ ok: true }))),
+    );
+    await stopMute();
+    await userEvent.click(save());
+    expect(router.pushHeld).toBe(true);
+    done();
+    await waitFor(() => expect(router.pushHeld).toBe(false));
   });
 
   it('offers no copy while a save runs, which the copy would race', async () => {

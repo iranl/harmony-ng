@@ -93,7 +93,7 @@
   let reads = 0;
 
   const dirty = $derived(draft !== null && stored !== null && JSON.stringify(draft) !== stored);
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { holdsPush: true });
   // svelte-ignore state_referenced_locally
   inventory.follow();
 
