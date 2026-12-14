@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.52 (2026-12-14). Status: proposal for review. It collects the
+Version 0.53 (2026-12-14). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 open |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `iranl/harmony-ng-plugins`) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (#489: reply datagrams on `HARMONY_HUB_SOCKET`, `"wait"` on `/api/ir-send`, the capability `plugin_reply`) |
@@ -349,3 +349,4 @@ state.
 | 0.50 | 2026-12-14 | Open pull requests recorded: 5.17 the step engine (#551) and the ssh module (#550); 5.17 stays in progress. 6.15: #542 closed without merge (the current flash size estimate of kernel module packages is right), #543 still open; 6.15 stays in progress |
 | 0.51 | 2026-12-14 | #546 merged: 5.6 records the device tools (IR lab, Send all, capture monitor), 5.7 USB storage on the System page; both stay in progress. Open pull requests recorded: 3.13 in progress, power one device (#556); 4.4 the `ha` transport (#553), stays in progress |
 | 0.52 | 2026-12-14 | Open pull requests recorded: 1.1 plugin updates staged with little free space (#561) and versioned corrections of plugin device settings (#563), 1.1 stays done; 5.14 the translation keys of today's interface shipped once (#560), 5.14 stays in progress |
+| 0.53 | 2026-12-14 | Open pull request recorded: 1.1 the optional `kind` of plugin manifests and `unpacked_bytes` of repository entries, documented, with the size of a promoted `next` release (#570); 1.1 stays done |
