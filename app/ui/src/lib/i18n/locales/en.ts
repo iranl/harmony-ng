@@ -163,6 +163,7 @@ const en = {
     installing: 'Installing {name}…',
     install_not_listed: 'The Hub does not list {name} after its install.',
     plugin_missing: 'The plugin {id} is not installed: pick a device type.',
+    plugin_gone: 'The plugin {id} is no longer installed on the Hub: the device was not sent.',
     plugin_not_offered: 'The plugin {id} is in none of the plugin repositories.',
     other_ways: 'Other ways',
     from_template: 'From a template',
@@ -198,6 +199,8 @@ const en = {
     field_invalid: 'Give a whole number in range.',
     hub_refused: 'The Hub refused the device: check the fields.',
     create_failed: 'The device was not created: {reason}',
+    create_unsure:
+      'The Hub did not confirm the device ({reason}). It may have been created: check the device list before trying again.',
     not_stored: 'the Hub does not list it.',
     created_unlisted:
       '{name} was created as device {id}, but the list could not be read again: {reason}',

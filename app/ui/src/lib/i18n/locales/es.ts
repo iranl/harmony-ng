@@ -153,6 +153,7 @@ const es: Catalog = {
     installing: 'Instalando {name}…',
     install_not_listed: 'El Hub no lista {name} tras su instalación.',
     plugin_missing: 'El plugin {id} no está instalado: elija un tipo de dispositivo.',
+    plugin_gone: 'El plugin {id} ya no está instalado en el Hub: no se envió el dispositivo.',
     plugin_not_offered: 'El plugin {id} no está en ningún repositorio de plugins.',
     other_ways: 'Otras formas',
     from_template: 'Desde una plantilla',
@@ -188,6 +189,8 @@ const es: Catalog = {
     field_invalid: 'Indique un número entero dentro del rango.',
     hub_refused: 'El Hub rechazó el dispositivo: revise los campos.',
     create_failed: 'No se creó el dispositivo: {reason}',
+    create_unsure:
+      'El Hub no confirmó el dispositivo ({reason}). Puede que se haya creado: revise la lista de dispositivos antes de volver a intentarlo.',
     not_stored: 'el Hub no lo lista.',
     created_unlisted:
       '{name} se creó como dispositivo {id}, pero no se pudo volver a leer la lista: {reason}',

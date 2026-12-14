@@ -84,6 +84,10 @@ interface HubOptions {
   forget?: boolean;
   /** Fails reading the device list once a device was saved, until `listing.fails` is cleared. */
   listFails?: boolean;
+  /** Stores the first device sent, then its answer is lost: `true`, or a save that stores nothing. */
+  loseReply?: 'stored' | 'not stored';
+  /** Installing a plugin removes the demo TV plugin, as from another window. */
+  dropTvOnInstall?: boolean;
 }
 
 /** A Hub that stores the devices it is sent and lists them back (docs/API.md 3.1, 3.2). */
@@ -107,14 +111,19 @@ function fakeHub(options: HubOptions = {}) {
     },
     async (path: string, body: NewDevice) => {
       if (path === '/api/plugins/install') {
+        if (options.dropTvOnInstall) installed = installed.filter((plugin) => plugin !== tvPlugin);
         installed = [...installed, receiverPlugin];
         return { ok: true };
       }
       if (path !== '/api/device-save') throw new Error(`unexpected POST ${path}`);
       saves.push(body);
       if (options.refuse) throw options.refuse;
-      const id = '7';
-      if (!options.forget) devices = [...devices, { ...body, id, commands: body.commands ?? [] }];
+      const id = String(6 + saves.length);
+      const lost = options.loseReply && saves.length === 1;
+      if (!options.forget && !(lost && options.loseReply === 'not stored')) {
+        devices = [...devices, { ...body, id, commands: body.commands ?? [] }];
+      }
+      if (lost) throw new HubError('timeout', 'The Hub did not answer within 12000 ms');
       return { ok: true, deviceId: id, id };
     },
   );
@@ -234,6 +243,37 @@ describe('DeviceWizardScreen', () => {
     expect(hub.saves).toHaveLength(1);
   });
 
+  it('opens the device the Hub stored when its answer was lost', async () => {
+    const hub = open({}, fakeHub({ loseReply: 'stored' }));
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'Demo AVR');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Next: Icon');
+    await click('Create device');
+
+    // Device 1 had that name already: device 7 is the one sent.
+    await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
+    expect(hub.saves).toHaveLength(1);
+  });
+
+  it('says the device may exist when its answer was lost and the Hub does not list it', async () => {
+    const hub = open({}, fakeHub({ loseReply: 'not stored' }));
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'TV');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Next: Icon');
+    await click('Create device');
+
+    expect(
+      await screen.findByText(
+        'The Hub did not confirm the device (The Hub did not answer within 12000 ms). It may have been created: check the device list before trying again.',
+      ),
+    ).toBeInTheDocument();
+    expect(hub.navigate).not.toHaveBeenCalled();
+  });
+
   it('asks before leaving once something was chosen', async () => {
     const hub = open();
     await click(/^Bluetooth/);
@@ -333,6 +373,31 @@ describe('DeviceWizardScreen', () => {
     });
   });
 
+  it('sends no device whose plugin was removed since it was ticked', async () => {
+    const hub = open({}, fakeHub({ dropTvOnInstall: true }));
+    await click(/^Combined/);
+    await userEvent.type(field('Name'), 'TV');
+    await userEvent.type(field('Manufacturer'), 'LG');
+    await userEvent.type(field('Model'), 'C2');
+    await click('Plugin');
+    await click('Demo TV');
+    await click('Find plugins in the repositories');
+    await click('Install Demo Receiver');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Install' }),
+    );
+    await screen.findByRole('button', { name: 'Demo Receiver', pressed: true });
+    await click('Next: Icon');
+    await click('Create device');
+
+    expect(
+      await screen.findByText(
+        'The plugin demo-tv is no longer installed on the Hub: the device was not sent.',
+      ),
+    ).toBeInTheDocument();
+    expect(hub.saves).toEqual([]);
+  });
+
   it('installs a plugin for a Combined device’s plugin transport, and ticks it', async () => {
     const hub = open();
     await click(/^Combined/);
@@ -383,6 +448,24 @@ describe('DeviceWizardScreen', () => {
       plugin: 'demo-receiver',
       config: { host: '10.0.0.5' },
     });
+  });
+
+  it('sends no template device when the plugin it needs is not installed', async () => {
+    const hub = open();
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'IP address (required)' }),
+      '10.0.0.5',
+    );
+    await click('Receiver plugin');
+    await click('Create device');
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+    );
+
+    expect(hub.http.post).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Create device' })).toBeEnabled();
   });
 
   it('points to Home Assistant for the devices its integration exports', async () => {

@@ -6,6 +6,7 @@ import {
   choosePlugin,
   deviceRequest,
   draftErrors,
+  missingPlugin,
   MQTT_COMMANDS,
   newDeviceDraft,
   togglePlugin,
@@ -93,6 +94,32 @@ describe('plugin settings', () => {
 
     expect(draft.plugins).toEqual(['demo-tv']);
     expect(draft.config['demo-tv'].host).toBe('10.0.0.9');
+  });
+
+  it('of a Combined device lose the plugin unticked, the others kept', () => {
+    const draft = typed({ kind: 'Combined', transports: ['plugin'] });
+    togglePlugin(draft, tvPlugin, true);
+    togglePlugin(draft, wakePlugin, true);
+    togglePlugin(draft, tvPlugin, false);
+
+    expect(draft.plugins).toEqual(['demo-wol']);
+  });
+});
+
+describe('missingPlugin', () => {
+  it('names a plugin the device would be sent with that is no longer installed', () => {
+    const device = typed({ kind: 'plugin', plugins: ['demo-tv'] });
+    expect(missingPlugin(device, [tvPlugin])).toBeUndefined();
+    expect(missingPlugin(device, [wakePlugin])).toBe('demo-tv');
+
+    const combined = typed({
+      kind: 'Combined',
+      transports: ['ir', 'plugin'],
+      plugins: ['demo-tv'],
+    });
+    expect(missingPlugin(combined, [wakePlugin])).toBe('demo-tv');
+    // Without its plugin transport, a Combined device is sent without its plugins.
+    expect(missingPlugin({ ...combined, transports: ['ir'] }, [wakePlugin])).toBeUndefined();
   });
 });
 

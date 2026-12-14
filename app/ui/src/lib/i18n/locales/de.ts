@@ -157,6 +157,8 @@ const de: Catalog = {
     installing: '{name} wird installiert…',
     install_not_listed: 'Der Hub listet {name} nach der Installation nicht.',
     plugin_missing: 'Das Plugin {id} ist nicht installiert: Wählen Sie einen Gerätetyp.',
+    plugin_gone:
+      'Das Plugin {id} ist auf dem Hub nicht mehr installiert: Das Gerät wurde nicht gesendet.',
     plugin_not_offered: 'Das Plugin {id} ist in keinem Plugin-Repository.',
     other_ways: 'Andere Wege',
     from_template: 'Aus einer Vorlage',
@@ -192,6 +194,8 @@ const de: Catalog = {
     field_invalid: 'Geben Sie eine ganze Zahl im Bereich an.',
     hub_refused: 'Der Hub hat das Gerät abgelehnt: Prüfen Sie die Felder.',
     create_failed: 'Das Gerät wurde nicht angelegt: {reason}',
+    create_unsure:
+      'Der Hub hat das Gerät nicht bestätigt ({reason}). Es wurde vielleicht angelegt: Prüfen Sie die Geräteliste, bevor Sie es erneut versuchen.',
     not_stored: 'der Hub listet es nicht.',
     created_unlisted:
       '{name} wurde als Gerät {id} angelegt, aber die Liste konnte nicht neu gelesen werden: {reason}',

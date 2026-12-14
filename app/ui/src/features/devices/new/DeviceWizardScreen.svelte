@@ -33,6 +33,7 @@
     deviceRequest,
     draftChanged,
     draftErrors,
+    missingPlugin,
     newDeviceDraft,
     togglePlugin,
     type DeviceDraft,
@@ -242,16 +243,37 @@
     return errorMessage(error);
   }
 
-  /** Creates the device, then opens it once the Hub lists it. */
+  /** Whether the Hub answered no; any other failure leaves the device perhaps stored. */
+  const refused = (error: unknown) =>
+    error instanceof HubError && (error.kind === 'http' || error.kind === 'unauthorized');
+
+  /**
+   * Creates the device, then opens it once the Hub lists it. When the answer is lost, the device
+   * the Hub lists since under its name is the one sent: sending it again would make a second.
+   */
   async function create(device: NewDevice): Promise<void> {
     failure = null;
+    const before = inventory.devices?.map((listed) => listed.id);
     try {
       stored = { id: await createDevice(http, device), name: device.name };
     } catch (error) {
-      failure = t('device_new.create_failed', { reason: refusal(error) });
-      return;
+      const saved = refused(error) ? undefined : await listedSince(device.name, before);
+      if (!saved) {
+        failure = t(refused(error) ? 'device_new.create_failed' : 'device_new.create_unsure', {
+          reason: refusal(error),
+        });
+        return;
+      }
+      stored = { id: saved.id, name: device.name };
     }
     await openStored();
+  }
+
+  /** The device the Hub lists under the name and not among `before`, the ids listed until then. */
+  async function listedSince(name: string, before: readonly string[] | undefined) {
+    if (!before) return undefined;
+    await inventory.load();
+    return inventory.devices?.find((listed) => listed.name === name && !before.includes(listed.id));
   }
 
   /** Reads the list again, the Hub being the only source of truth, and opens the new device. */
@@ -290,9 +312,13 @@
     saving = true;
     try {
       if (!fromTemplate) {
+        const installed = plugins.installed ?? [];
+        const missing = missingPlugin(draft, installed);
         // A field emptied after its step was left: back to it.
         if (Object.keys(draftErrors(draft)).length > 0) open(steps.indexOf('details'));
-        else await create(deviceRequest(draft, plugins.installed ?? []));
+        // A plugin removed since it was chosen, from another window.
+        else if (missing) failure = t('device_new.plugin_gone', { id: missing });
+        else await create(deviceRequest(draft, installed));
         return;
       }
       if (!template || hasSetupErrors(setupErrors(template, setup))) return;

@@ -13,6 +13,7 @@ const plugin: InstalledPlugin = {
       { key: 'port', label: 'Port', type: 'Number', default: 8002 },
       { key: 'use_ir', label: 'Use IR', type: 'Boolean', default: 'true' },
       { key: 'legacy', type: 'boolean', default: 0 },
+      { key: 'token', label: 'Token', type: 'Password' },
       { key: '', label: 'Broken' },
     ],
   },
@@ -25,6 +26,7 @@ describe('plugin settings', () => {
       'port',
       'use_ir',
       'legacy',
+      'token',
     ]);
     expect(configFields(undefined)).toEqual([]);
   });
@@ -35,15 +37,19 @@ describe('plugin settings', () => {
       port: '8002',
       use_ir: true,
       legacy: false,
+      token: '',
     });
   });
 
-  it('are saved typed, an empty one taking its default', () => {
-    expect(configValues(plugin, { host: ' 10.0.0.9 ', port: '', use_ir: false })).toEqual({
+  it('are saved typed, an empty one taking its default, a password with its spaces', () => {
+    expect(
+      configValues(plugin, { host: ' 10.0.0.9 ', port: '', use_ir: false, token: ' s3cret ' }),
+    ).toEqual({
       host: '10.0.0.9',
       port: 8002,
       use_ir: false,
       legacy: false,
+      token: ' s3cret ',
     });
     expect(configValues(plugin, { port: '55000' })).toMatchObject({ port: 55000, use_ir: true });
   });

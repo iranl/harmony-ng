@@ -153,6 +153,8 @@ const nl: Catalog = {
     installing: '{name} wordt geïnstalleerd…',
     install_not_listed: 'De Hub toont {name} niet na de installatie.',
     plugin_missing: 'De plug-in {id} is niet geïnstalleerd: kies een apparaattype.',
+    plugin_gone:
+      'De plug-in {id} is niet meer geïnstalleerd op de Hub: het apparaat is niet verzonden.',
     plugin_not_offered: 'De plug-in {id} staat in geen enkele plug-in-repository.',
     other_ways: 'Andere manieren',
     from_template: 'Vanuit een sjabloon',
@@ -188,6 +190,8 @@ const nl: Catalog = {
     field_invalid: 'Geef een geheel getal binnen het bereik.',
     hub_refused: 'De Hub weigerde het apparaat: controleer de velden.',
     create_failed: 'Het apparaat is niet aangemaakt: {reason}',
+    create_unsure:
+      'De Hub heeft het apparaat niet bevestigd ({reason}). Het is misschien aangemaakt: controleer de apparatenlijst voordat u het opnieuw probeert.',
     not_stored: 'de Hub toont het niet.',
     created_unlisted:
       '{name} is aangemaakt als apparaat {id}, maar de lijst kon niet opnieuw worden gelezen: {reason}',

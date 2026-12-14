@@ -96,6 +96,19 @@ export function draftErrors(draft: DeviceDraft): Partial<Record<DraftField, Mess
 }
 
 /**
+ * The first plugin the device would be sent with that `plugins`, the installed ones, lack: one
+ * removed since it was chosen. The Hub would store such a device without its plugin.
+ */
+export function missingPlugin(
+  draft: DeviceDraft,
+  plugins: readonly InstalledPlugin[],
+): string | undefined {
+  const sent =
+    draft.kind === 'plugin' || (draft.kind === 'Combined' && draft.transports.includes('plugin'));
+  return sent ? draft.plugins.find((id) => !plugins.some((plugin) => plugin.id === id)) : undefined;
+}
+
+/**
  * The commands a new Bluetooth device starts with, as HID usages (android-app, the legacy
  * wizard): the keys every Bluetooth TV box and console answers.
  */
