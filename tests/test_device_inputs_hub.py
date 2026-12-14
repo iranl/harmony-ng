@@ -19,7 +19,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
   - a reported input (13.4) must be one of the device's inputs, from ha and from a plugin's state
     datagram alike; a name equal without case is stored as the list spells it; another name is
     dropped: the entry is applied with input null and the answer names the device in
-    inputs_dropped (REST, the WebSocket ack), the plugin path logs it
+    inputs_dropped (REST, the WebSocket ack, the device_state action on MQTT <base>/cmd); the
+    paths without an answer log it (a plugin's state datagram, MQTT <base>/device_state/report)
   - a Combined device with two commands of one name: an entry means the first; renaming the second
     (command-save by id, or a device-save commands list) leaves the entry where it was
   - a plugin device without a config object: its command datagram carries neither commands nor
@@ -62,6 +63,7 @@ PORT_DGRAM = 9448
 PORT_IMPORT = 9449
 PORT_CFGKEY = 9450
 PORT_LOOPBACK = 9451
+PORT_REPORT_MQTT = 9452
 BASE = "harmony/hub"
 failed = 0
 
@@ -490,6 +492,71 @@ def test_plugin_report_input():
         shutil.rmtree(log_dir, ignore_errors=True)
 
 
+def test_report_input_mqtt():
+    print("[-] a dropped input over MQTT: <base>/cmd answers with inputs_dropped, device_state/report logs it")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "harmony-test", "haDiscovery": False}
+    dev = tv(inputs=[{"name": "HDMI 1", "command": "InputHdmi1"}], stateSource="ha")
+    log_dir = tempfile.mkdtemp(prefix="inputs_mqtt_log_")
+    log_path = os.path.join(log_dir, "hub.log")
+
+    def entry(hub):
+        st, r = hub.http_get("/api/device-state?device=3")
+        devs = (r or {}).get("devices", [])
+        return devs[0] if devs else {}
+
+    def wait_entry(hub, pred):
+        deadline = time.time() + 5
+        while time.time() < deadline and not pred(entry(hub)):
+            time.sleep(0.05)
+        return entry(hub)
+
+    def rep(seq, app):
+        return {"reporter": "ha", "session": 1, "seq": seq, "states": [
+            {"device": "3", "available": True, "power": "on", "input": "HDMI 9", "app": app}]}
+
+    try:
+        with HubHarness(port=PORT_REPORT_MQTT, log_path=log_path,
+                        env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_REPORT_GAP_MS": "50"},
+                        extra_data_files={"mqtt.json": mqtt_cfg},
+                        extra_config_files={"devices.json": {"devices": [dev]}}) as hub:
+            deadline = time.time() + 10
+            while time.time() < deadline and BASE + "/device_state" not in broker.retained:
+                time.sleep(0.1)
+            cli = MockClient("127.0.0.1", broker.port, "reporter")
+            try:
+                cli.publish(BASE + "/device_state/report", json.dumps(rep(1, "A")), qos=1)
+                e = wait_entry(hub, lambda x: x.get("app") == "A")
+                check(e.get("power") == "on" and e.get("input") is None and e.get("app") == "A",
+                      "device_state/report: the entry applied with input null", str(e))
+                deadline = time.time() + 3
+                text = ""
+                while time.time() < deadline and "input of 1 device(s) dropped" not in text:
+                    time.sleep(0.05)
+                    with open(log_path, "r", errors="replace") as fh:
+                        text = fh.read()
+                check("MQTT device_state/report: input of 1 device(s) dropped, input null (first 3: "
+                      "input is not one of the device's inputs)" in text,
+                      "device_state/report has no reply: the Hub logs the dropped input")
+                time.sleep(0.1)
+                cli.subscribe(BASE + "/cmd/response")
+                time.sleep(0.2)
+                msg = rep(2, "B")
+                msg.update({"id": "in1", "action": "device_state"})
+                cli.publish(BASE + "/cmd", json.dumps(msg), qos=1)
+                m = cli.wait_for(BASE + "/cmd/response", 5, lambda p: json.loads(p).get("id") == "in1")
+                r = json.loads(m[1]) if m else {}
+                check(r.get("ok") is True and r.get("accepted") == 1 and r.get("rejected") == []
+                      and r.get("inputs_dropped") == [{"device": "3", "error": "input is not one of the device's inputs"}],
+                      "<base>/cmd device_state: the reply carries inputs_dropped", str(r))
+            finally:
+                cli.close()
+    finally:
+        broker.close()
+        shutil.rmtree(log_dir, ignore_errors=True)
+
+
 def combo():
     return {"id": "7", "name": "Combo", "type": "Combined", "transports": ["ir", "http"], "controlPort": 7,
             "http": {"netHost": "192.0.2.9", "netPort": 80},
@@ -761,6 +828,7 @@ def main():
     test_mask_and_views()
     test_report_input()
     test_plugin_report_input()
+    test_report_input_mqtt()
     test_combined()
     test_plugin_datagram_size()
     test_import_ignored()

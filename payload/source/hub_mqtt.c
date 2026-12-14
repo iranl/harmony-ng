@@ -1076,6 +1076,25 @@ static void on_device_state_report(const char *topic, const char *payload, size_
         } else {
             HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
         }
+    } else {
+        /* an input outside a device's list is dropped, the entry applied with input null (13.4):
+         * this topic has no reply, so the log says it, a warning at most once a minute */
+        static uint64_t drop_warned_ms;
+        const cJSON *drop = ans ? cJSON_GetObjectItemCaseSensitive(ans, "inputs_dropped") : NULL;
+        if (cJSON_IsArray(drop) && cJSON_GetArraySize(drop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(drop, 0);
+            const char *dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device"));
+            const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error"));
+            uint64_t now = mono_ms();
+            if (!drop_warned_ms || now - drop_warned_ms >= 60000) {
+                HUB_LOG_WARN("MQTT device_state/report: input of %d device(s) dropped, input null (first %s: %s)",
+                             cJSON_GetArraySize(drop), dev ? dev : "?", why ? why : "?");
+                drop_warned_ms = now ? now : 1;
+            } else {
+                HUB_LOG_DEV("MQTT device_state/report: input of %d device(s) dropped, input null (first %s: %s)",
+                            cJSON_GetArraySize(drop), dev ? dev : "?", why ? why : "?");
+            }
+        }
     }
     cJSON_Delete(ans);
 }
