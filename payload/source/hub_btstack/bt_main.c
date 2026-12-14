@@ -24,71 +24,9 @@
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
+#include "bt_wake_send.h"
 
-/* A key for a host whose link is down is kept (g_pending_wake_btn) and used to be sent the instant
- * the HID channel opened. An Android TV box is not ready for input at that instant and drops it, so
- * the wake only happened on the next key, seconds later. The key now goes out once the host has
- * settled; a second key 1.75 s after the open was measured to wake the box at once. */
-#define WAKE_KEY_SETTLE_MS 1500
-static btstack_timer_source_t s_wake_key_timer;
-static char s_wake_key_btn[64];
-static uint16_t s_wake_key_cid;
-
-static bool host_cid_connected(uint16_t cid) {
-    for (int i = 0; i < MAX_HOST_CONNS; i++) {
-        if (g_hosts[i].connected && g_hosts[i].hid_cid == cid) return true;
-    }
-    return false;
-}
-
-static void wake_key_timer_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    char pbtn[64];
-    strncpy(pbtn, s_wake_key_btn, sizeof(pbtn) - 1);
-    pbtn[sizeof(pbtn) - 1] = 0;
-    s_wake_key_btn[0] = 0;
-    if (!pbtn[0]) return;
-    if (!host_cid_connected(s_wake_key_cid)) {
-        log_msg("Buffered wake report dropped: the host disconnected before it settled");
-        return;
-    }
-    /* Sent to the host that opened (the one it was kept for), not to whatever host is the
-     * target by now: a key for another host may have come in the meantime */
-    int saved_idx = g_active_host_idx;
-    for (int i = 0; i < MAX_HOST_CONNS; i++) {
-        if (g_hosts[i].connected && g_hosts[i].hid_cid == s_wake_key_cid) g_active_host_idx = i;
-    }
-    uint8_t mod = 0, kc = 0;
-    unsigned int ps3 = 0;
-    if (sscanf(pbtn, "KEY %hhx %hhx", &mod, &kc) == 2) {
-        send_host_keyboard_report(mod, kc);
-        log_msg("Dispatched buffered wake keyboard report to host");
-    } else if (sscanf(pbtn, "PS3 %x", &ps3) == 1) {
-        if (send_host_ps3_code(ps3)) log_msg("Dispatched buffered wake BD Remote key to host");
-    } else if (strncmp(pbtn, "CONSUMER ", 9) == 0) {
-        unsigned int usage = 0;
-        if (sscanf(pbtn + 9, "%x", &usage) == 1) {
-            send_host_consumer_report((uint16_t)usage);
-            log_msg("Dispatched buffered wake consumer report to host");
-        }
-    }
-    g_active_host_idx = saved_idx;
-}
-
-/* Called when the HID channel of host addr opened: the key kept for that host (if fresh) goes out
- * after WAKE_KEY_SETTLE_MS; a key kept for another host stays for that host's own open */
-static void wake_key_schedule(uint16_t cid, const bd_addr_t addr) {
-    if (wake_key_take(addr, s_wake_key_btn, sizeof(s_wake_key_btn))) {
-        s_wake_key_cid = cid;
-        btstack_run_loop_remove_timer(&s_wake_key_timer);
-        btstack_run_loop_set_timer_handler(&s_wake_key_timer, wake_key_timer_handler);
-        btstack_run_loop_set_timer(&s_wake_key_timer, WAKE_KEY_SETTLE_MS);
-        btstack_run_loop_add_timer(&s_wake_key_timer);
-        char msg[96];
-        snprintf(msg, sizeof(msg), "Buffered wake report queued, sent in %d ms once the host has settled", WAKE_KEY_SETTLE_MS);
-        log_msg(msg);
-    }
-}
 #include "bt_cmd.h"
 
 /* ---- What the Hub pairs as: the keyboard (with the chosen HID pages, bt_pages.h), or the BD
@@ -205,6 +143,34 @@ void bt_set_pairing_profile(uint8_t profile) {
     bt_serve_sdp(profile, g_pairing_pages);
 }
 
+/* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
+void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm));
+
+/* A PlayStation 3 registers its BD Remote (Settings > Accessory Settings > Register BD Remote
+ * Control) by opening the HID channels without authentication, and keeps no link key. So the HID
+ * channels of a PS3 host, and of any host while the Hub pairs as the BD Remote, are opened in both
+ * directions without it: at the default (authenticated) level the PS3 refuses the interrupt
+ * channel (0x66) and never connects again. Every other host keeps the stack's level. */
+static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
+    if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
+    if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
+    return host_profile_load(addr) == BT_PROFILE_PS3;
+}
+
+/* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
+ * only the general one (GIAC). A PlayStation 3 looks for a BD Remote with a limited inquiry: a
+ * device that answers only the general one is never listed. Set once the controller works. */
+#define IAC_LAP_LIAC 0x9E8B00
+#define IAC_LAP_GIAC 0x9E8B33
+static bool s_iac_pending = false;
+
+static void iac_send_if_pending(void) {
+    if (!s_iac_pending || !hci_can_send_command_packet_now()) return;
+    s_iac_pending = false;
+    hci_send_cmd(&hci_write_current_iac_lap_two_iacs, 2, IAC_LAP_LIAC, IAC_LAP_GIAC);
+    log_msg("Classic GAP: answering limited (LIAC) and general (GIAC) inquiries");
+}
+
 #include "bt_remote.h"
 #include "bt_listen.h"
 
@@ -213,11 +179,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     UNUSED(size);
     if (packet_type != HCI_EVENT_PACKET) return;
 
+    /* the IAC write waits for a free command slot; any event may bring one */
+    iac_send_if_pending();
+
     uint8_t event = hci_event_packet_get_type(packet);
     switch (event) {
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
+                s_iac_pending = true;
 
                 // Classic GAP configuration: the served records' name and class (keyboard +
                 // pointing device with every page), set again on a controller that (re)started
@@ -511,7 +481,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (g_host_pairing) {
+            if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
+                /* a PS3 authenticates its BD Remote with the remote's fixed legacy PIN */
+                log_msg("Classic BT: the PS3 asks for the BD Remote PIN, answering 0000");
+                gap_pin_code_response(pin_addr, "0000");
+            } else if (g_host_pairing) {
                 bt_pin_request(pin_addr);
             } else {
                 log_msg("Classic BT: PIN code requested but pairing mode is disabled -> rejecting");
@@ -618,6 +592,16 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                      * used to end pairing mode and take the pending device link. */
                     bool new_pairing = g_host_pairing && g_pairing_new_key_valid &&
                                        memcmp(g_pairing_new_key_addr, conn_addr, 6) == 0;
+                    /* A PlayStation 3 registers the BD Remote without a link key: during BD Remote
+                     * pairing, a host that opens the HID channels and has no link key with the
+                     * Hub (a known keyboard host has one) is the new pairing. A PS3 registered
+                     * before has no link key either, so one that reconnects meanwhile is not. */
+                    if (!new_pairing && g_host_pairing && g_pairing_profile == BT_PROFILE_PS3 &&
+                        host_profile_load(conn_addr) != BT_PROFILE_PS3) {
+                        link_key_t ps3_lk;
+                        link_key_type_t ps3_lkt;
+                        new_pairing = !gap_get_link_key_for_bd_addr(conn_addr, ps3_lk, &ps3_lkt);
+                    }
                     uint8_t paired_profile = g_pairing_profile;
                     uint8_t paired_pages = g_pairing_pages;
                     if (new_pairing) {
@@ -712,11 +696,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_connecting = false;
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
                     bt_hid_link_closed(cid);
-                    if (cid != 0 && cid == s_wake_key_cid) {
-                        /* the buffered wake key was meant for this channel: never send it on a later one */
-                        btstack_run_loop_remove_timer(&s_wake_key_timer);
-                        s_wake_key_btn[0] = '\0';
-                    }
+                    wake_key_link_closed(cid);
                     char msg[64];
                     snprintf(msg, sizeof(msg), "Classic HID Host DISCONNECTED (cid=0x%04x)", cid);
                     log_msg(msg);
@@ -1031,6 +1011,7 @@ int main(int argc, const char *argv[]) {
     // 8. Classic HID Device service
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
+    l2cap_set_security_exempt_handler(ps3_security_exempt);
     bt_hid_queue_init();
 
     // 9. BLE HID Service Host (for physical remote)
@@ -1043,7 +1024,13 @@ int main(int argc, const char *argv[]) {
     sm_event_callback_registration.callback = &sm_packet_handler;
     sm_add_event_handler(&sm_event_callback_registration);
 
-    // 11. Command & FIFO polling timer (100ms) and IPC socket
+    // 11. IPC socket, command & FIFO polling timer (100ms). The socket first: a hub_daemon that
+    // gets the HELLO below may answer it with link_sync at once. The HELLO (bt_reply.h) makes
+    // hub_daemon forget the links of the hub_btstack before and ask for replies from now on; the
+    // hosts are loaded once the controller is up, and the status written then sends their links.
+    init_cmd_socket();
+    bt_reply_log = log_msg;
+    bt_reply_init();
     poll_bthid_fifo();
     update_status("initializing");
     update_bthid_status();
@@ -1051,7 +1038,6 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_set_timer_handler(&cmd_poll_timer, &cmd_poll_timeout);
     btstack_run_loop_add_timer(&cmd_poll_timer);
 
-    init_cmd_socket();
     signal(SIGTERM, sig_handler);
     signal(SIGINT, sig_handler);
 

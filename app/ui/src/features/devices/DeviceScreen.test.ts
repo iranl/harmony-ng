@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from '../../lib/router/router.svelte';
+import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
@@ -22,6 +23,7 @@ function renderDevice(
     hub: tab.hub,
     session: { role },
     sender: tab.sender,
+    http: tab.http as unknown as HubHttpClient,
   });
   return { ...tab, rerender };
 }
@@ -278,6 +280,26 @@ describe('DeviceScreen', () => {
     await screen.findByRole('heading', { name: 'TV' });
 
     expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
+  });
+
+  it('sends every command of the device from Send all, and stops when the sheet closes', async () => {
+    const { http } = renderDevice('#/devices/2001/commands');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Send all' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/ir-send',
+        { deviceId: '2001', command: 'PowerOn' },
+        { timeoutMs: 30000 },
+      ),
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(http.post).toHaveBeenCalledTimes(1);
   });
 
   describe('command editors', () => {

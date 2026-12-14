@@ -36,6 +36,11 @@ export class HubError extends Error {
   }
 }
 
+/** The request never got an answer: the Hub is out of reach, or restarting. */
+export function hubUnreachable(error: unknown): boolean {
+  return error instanceof HubError && (error.kind === 'network' || error.kind === 'timeout');
+}
+
 /** The part of `fetch` the client uses, so a test or a Tauri host can supply its own. */
 export type HubFetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -70,6 +75,8 @@ export interface HubRequestOptions {
   timeoutMs?: number;
   /** Set to false for `/health`, which needs no credentials (docs/API.md 1.1). */
   auth?: boolean;
+  /** Lets the request finish after the page is closed, for a last word to the Hub. */
+  keepalive?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 12000;
@@ -208,6 +215,7 @@ export class HubHttpClient {
         headers,
         body,
         signal: controller.signal,
+        ...(options.keepalive && { keepalive: true }),
       });
       // Keep the timeout armed while reading the body: a Hub that sends headers then stalls must
       // fail the same way as one that never answers.

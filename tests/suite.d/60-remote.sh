@@ -128,3 +128,13 @@ printf '{"name":"Light"}' > "$THEME_SCHEDULE_DIR/data/themes/light/theme.json"
 printf '{"name":"Dark"}' > "$THEME_SCHEDULE_DIR/data/themes/dark/theme.json"
 HARMONY_MOCK_DIR="$THEME_SCHEDULE_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_theme_schedule"
 rm -rf "$THEME_SCHEDULE_DIR"
+
+# Battery icon or percentage in the same slot, including each theme/font/language.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_battery_header" \
+    "$SCRIPT_DIR/test_remote_battery_header.c" "${REMOTE_TEST_SRCS[@]}" \
+    -Wl,--wrap=read_remote_battery,--wrap=link_quality,--wrap=ui_sleep_timer_running,--wrap=blit_png_file,--wrap=fb_draw_text_aa,--wrap=fb_draw_text,--wrap=fb_draw_rect,--wrap=fb_fill_rect,--wrap=ui_wall_time -lpthread -lm
+BATTERY_HEADER_DIR="$(mktemp -d /tmp/hng_battery_header.XXXXXX)"
+mkdir -p "$BATTERY_HEADER_DIR/data/themes"
+cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
+HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
+rm -rf "$BATTERY_HEADER_DIR"
