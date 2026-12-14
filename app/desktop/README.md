@@ -46,3 +46,34 @@ access. Re-evaluate with the current clock on display or refresh and clear
 expired snapshots. A change in measured memory cannot predict an update's
 RAM requirement. Existing release estimates alone cannot establish measured
 coverage. No network transport, installer or Hub controls ship in this example.
+
+## Connect another app
+
+Try the Pebble guide in the same preview workspace.
+
+```sh
+cargo run --manifest-path app/desktop/Cargo.toml --example pebble
+```
+
+The guide explains how to install your own trusted watch app file using a
+paired phone. It includes no download, installer or watch app. **Try demo**
+runs on a watch with the app installed. The desktop example simulates the Hub
+selection only. **Copy address** writes the fictional host and port to the
+desktop clipboard after a second check.
+
+The default demo Hub requires sign-in. Keep sign-in enabled. The phone
+connection uses plain HTTP, so the guide never collects or sends credentials.
+Try these independent fixture states by appending one argument to the command.
+
+| Argument | What to check |
+| --- | --- |
+| `-- --open-hub` | Guidance for a fixture that already has sign-in off |
+| `-- --unavailable` | File and offline steps still work without a verified Hub |
+| `-- --changed` | A different unit at confirmation hides the address |
+| `-- --changed-on-copy` | A different unit on the second check leaves the clipboard untouched |
+
+A real host must implement `HubCheck`, confirm a single private IPv4 address
+(or a single-label `.local` name resolving to it) on port 8089 and recheck
+identity across the status read. Return no selection for unsupported Hubs or
+lost access. Advance the generation and reset the view on a Hub, account or
+connection change. No live adapter or background polling ships here.
