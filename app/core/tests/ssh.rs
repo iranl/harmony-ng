@@ -1012,17 +1012,31 @@ fn a_confirmed_change_replaces_only_the_key_the_user_saw() {
             .expect("not replaced");
         assert_eq!(error.kind(), "host_key_changed");
     }
+    // The confirmed device refuses the user's key: nothing is replaced.
+    let refusing = FakeDevice::start(2, &KeyPair::generate("other").expect("a key is made"));
+    let error = fixture
+        .connect_as(&refusing, replace.clone())
+        .err()
+        .expect("the login is refused");
+    assert_eq!(error.kind(), "ssh_authentication");
+    // The old device answers: accepted, as any connection, with nothing
+    // replaced, and the session says which key answered.
+    let session = fixture
+        .connect_as(&old, replace.clone())
+        .expect("the recorded key");
+    assert_eq!(session.host_key(), fingerprint_of(1));
+    session.close().expect("closed");
     fixture
         .connect_as(&old, NewHostKey::Refuse)
         .expect("the old key is still recorded")
         .close()
         .expect("closed");
 
-    fixture
+    let session = fixture
         .connect_as(&new, replace)
-        .expect("the confirmed key replaces the old one")
-        .close()
-        .expect("closed");
+        .expect("the confirmed key replaces the old one");
+    assert_eq!(session.host_key(), fingerprint_of(2));
+    session.close().expect("closed");
     fixture
         .connect_as(&new, NewHostKey::Refuse)
         .expect("the new key is recorded")

@@ -1,10 +1,11 @@
 //! Host keys pinned per device, ported from `tools/ssh_hostkeys.py`.
 //!
 //! A device's key is recorded, once a login with it succeeded, by the only
-//! steps that ask for it ([`NewHostKey::Record`](super::NewHostKey::Record)):
-//! its first access, its factory reset, and the fingerprint confirmation step
-//! for a device set up before the app or on another computer
-//! (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5). Any other connection refuses a
+//! steps that ask for it (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5): its
+//! first access and its factory reset
+//! ([`NewHostKey::Record`](super::NewHostKey::Record)), and the fingerprint
+//! confirmation step for a device set up before the app or on another
+//! computer ([`NewHostKey::Confirmed`](super::NewHostKey::Confirmed)). Any other connection refuses a
 //! device without a recorded key ([`Error::HostKeyUnknown`]), and every
 //! connection refuses a key other than the recorded one, with both
 //! fingerprints ([`Error::HostKeyChanged`]), before the login: a key is never
@@ -328,6 +329,25 @@ mod tests {
             store.lookup("hub-1234", &host_key(2)).expect("another key"),
             Recorded::Other(fingerprint(&host_key(1)))
         );
+    }
+
+    #[test]
+    fn a_replace_ends_a_file_without_a_final_newline_first() {
+        let (_folder, store) = store();
+        fs::create_dir_all(store.folder()).expect("the folder");
+        let other = format!("hub-2 {}", host_key(2).to_openssh().expect("encodes"));
+        let first = format!("hub-1 {}", host_key(1).to_openssh().expect("encodes"));
+        // A hand-edited file whose last line has no newline.
+        fs::write(&store.path, format!("{first}\n{other}")).expect("the file");
+
+        store
+            .replace("hub-1", &fingerprint(&host_key(1)), &host_key(3))
+            .expect("replaced");
+
+        let text = records(&store);
+        assert!(text.starts_with(&format!("{other}\nhub-1 ")), "{text}");
+        assert!(text.ends_with('\n'));
+        assert_eq!(text.lines().count(), 2);
     }
 
     #[test]
