@@ -219,6 +219,7 @@ int main(void) {
 
 #ifdef PLUGIN_UPDATE_TESTS
     test_space_updates();
+    test_update_rules();
 #ifdef PLUGIN_UPDATE_TESTS_ONLY
     return 0;
 #endif

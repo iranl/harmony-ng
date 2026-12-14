@@ -37,9 +37,50 @@ static uint64_t free_bytes_at(const char *path) {
  * budget a compression ratio or count any part of the installed tree as free.
  * Normal installs and updates that already fit avoid the extra syncs. */
 #define STAGE_WINDOW (64U * 1024)
+#ifndef OVERLAYFS_SUPER_MAGIC
+#define OVERLAYFS_SUPER_MAGIC 0x794c7630
+#endif
+#ifndef PLUGIN_MOUNTINFO_PATH
+#define PLUGIN_MOUNTINFO_PATH "/proc/self/mountinfo"
+#endif
+
+/* The upper layer of the overlay mount that holds dir, from the mount table: the overlay
+ * reports its own f_type, not the upper layer's. On the 6.18 Hub / is an overlay over the
+ * JFFS2 data partition (build/kernel6/init.c) and /data is a folder of it. */
+static int stage_overlay_upper(const char *dir, char *upper, size_t cap) {
+    FILE *f = fopen(PLUGIN_MOUNTINFO_PATH, "r");
+    if (!f) return -1;
+    char line[1024];
+    size_t best = 0;
+    int found = -1;
+    while (fgets(line, sizeof(line), f)) {
+        char mnt[256], type[32];
+        const char *sep = strstr(line, " - ");
+        if (!sep || sscanf(line, "%*s %*s %*s %*s %255s", mnt) != 1 ||
+            sscanf(sep + 3, "%31s", type) != 1 || strcmp(type, "overlay")) continue;
+        size_t n = strlen(mnt);
+        int under = !strcmp(mnt, "/") || (!strncmp(dir, mnt, n) && (dir[n] == '/' || !dir[n]));
+        const char *opt = strstr(sep, "upperdir=");
+        if (!under || (n <= best && found == 0) || !opt) continue;
+        opt += 9;
+        size_t len = strcspn(opt, ", \n");
+        if (!len || len >= cap) continue;
+        memcpy(upper, opt, len);
+        upper[len] = '\0';
+        best = n;
+        found = 0;
+    }
+    fclose(f);
+    return found;
+}
+
 static int stage_window_available(const char *dir) {
     struct statfs fs;
-    return !statfs(dir, &fs) && fs.f_type == JFFS2_SUPER_MAGIC;
+    char upper[256];
+    if (statfs(dir, &fs)) return 0;
+    if (fs.f_type == OVERLAYFS_SUPER_MAGIC &&
+        (stage_overlay_upper(dir, upper, sizeof(upper)) || statfs(upper, &fs))) return 0;
+    return fs.f_type == JFFS2_SUPER_MAGIC;
 }
 
 static int stage_same_bytes(const char *a, const char *b) {
@@ -145,7 +186,13 @@ static int stage_tree(struct plugin_stage *s, enum stage_pass pass, int reuse, u
         struct dirent *de = readdir(d);
         if (!de) { if (errno) rc = -1; break; }
         const char *name = de->d_name;
-        if (*name == '.' || (!depth && !strcmp(name, "disabled"))) continue;
+        if (*name == '.') {
+            if (pass == STAGE_LINK && strcmp(name, ".") && strcmp(name, ".."))
+                printf("[!] Plugin file %s/%s not installed: names starting with a dot are skipped\n",
+                       s->src, name);
+            continue;
+        }
+        if (!depth && !strcmp(name, "disabled")) continue;
         if (stage_append(s->src, a, name) || stage_append(s->dst, b, name) ||
             (reuse && stage_append(s->old, c, name)) || lstat(s->src, &st)) {
             rc = -1;
