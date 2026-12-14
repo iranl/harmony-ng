@@ -4,12 +4,15 @@ import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixt
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import {
   commandBadge,
+  commandDetails,
   commandKey,
   commandPlugin,
   commandsEditable,
   commandTransport,
   deviceCommands,
   deviceSubtitle,
+  irAlternative,
+  onTransport,
   isLockedCommand,
   nameTaken,
   sendsByCode,
@@ -18,6 +21,8 @@ import {
   powerState,
   stateDetails,
   transportBadge,
+  transportChoices,
+  type TransportChoice,
 } from './devices';
 
 const devices: readonly Device[] = inventoryFixture.devices;
@@ -310,5 +315,66 @@ describe('command rules', () => {
       expect(commandsEditable({ ...irTv, type: 'HomeAssistant' })).toBe(false);
       expect(commandsEditable(receiver)).toBe(true);
     });
+  });
+});
+
+describe('combined transports', () => {
+  const tvBox: Device = {
+    id: '4',
+    name: 'TV',
+    type: 'Combined',
+    transports: ['plugin', 'ir', 'ha'],
+    plugin: 'kodi',
+    plugins: { kodi: { cec: '1' }, lgtv: { cec: false } },
+    commands: [],
+  };
+  const choice = (transport: TransportChoice['transport'], plugin?: string): TransportChoice => ({
+    transport,
+    ...(plugin && { plugin }),
+    label: '',
+  });
+
+  it('lists the device’s transports in its order, each plugin apart', () => {
+    expect(transportChoices(tvBox)).toEqual([
+      { transport: 'plugin', plugin: 'kodi', label: 'Plugin kodi' },
+      { transport: 'plugin', plugin: 'lgtv', label: 'Plugin lgtv' },
+      { transport: 'ir', label: 'IR' },
+    ]);
+    expect(transportChoices({ ...tvBox, plugins: undefined })[0]).toEqual({
+      transport: 'plugin',
+      label: 'Plugin',
+    });
+    expect(transportChoices(tv)).toEqual([]);
+  });
+
+  it('puts a command on its own transport and plugin, or on the device’s first', () => {
+    const play = { name: 'Play', transport: 'plugin', keyCode: 'PLUGIN:lgtv:play' };
+
+    expect(commandPlugin(tvBox, play)).toBe('lgtv');
+    expect(onTransport(tvBox, play, choice('plugin', 'lgtv'))).toBe(true);
+    expect(onTransport(tvBox, play, choice('plugin', 'kodi'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Mute' }, choice('plugin'))).toBe(true);
+    expect(onTransport(tvBox, { name: 'Movie', transport: 'macro' }, choice('plugin'))).toBe(false);
+  });
+
+  it('reads an infrared alternative against its own plugin’s settings', () => {
+    const input = {
+      name: 'Input',
+      transport: 'plugin',
+      irKeyCode: 'G:NEC1:(5)()():3',
+      irWhen: 'cec',
+    };
+
+    expect(irAlternative(tvBox, { ...input, plugin: 'kodi' })).toEqual({
+      code: 'G:NEC1:(5)()():3',
+      field: 'cec',
+      on: true,
+    });
+    expect(irAlternative(tvBox, { ...input, plugin: 'lgtv' })?.on).toBe(false);
+    expect(irAlternative({ ...tv, config: { cec: true } }, input)?.on).toBe(true);
+    expect(irAlternative(tv, { ...input, irWhen: '' })).toBeNull();
+    expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
+      'Sent as infrared: cec is on',
+    ]);
   });
 });

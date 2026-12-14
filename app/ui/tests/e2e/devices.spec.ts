@@ -9,7 +9,17 @@ interface Device {
   icon?: string;
   hideInDevicesTab?: boolean;
   pressMinRepeats?: number;
-  commands: { name: string; keyCode: string; id?: string }[];
+  transports?: string[];
+  plugin?: string;
+  config?: Record<string, unknown>;
+  commands: {
+    name: string;
+    keyCode: string;
+    id?: string;
+    transport?: string;
+    irKeyCode?: string;
+    irWhen?: string;
+  }[];
 }
 
 const command = (name: string) => ({ name, keyCode: '0000 006d ...' });
@@ -319,6 +329,82 @@ test('filters a device of several hundred commands at once', async ({ page }) =>
   await expect(search).toHaveAccessibleDescription('11 of 600 commands');
   // A search answers while typing: well under a second, even on a slow runner.
   expect(Date.now() - started).toBeLessThan(1000);
+});
+
+test('edits a combined device’s command on the transport picked', async ({ page }) => {
+  const av: Device = {
+    id: '2020',
+    name: 'Receiver',
+    type: 'Combined',
+    transports: ['ir', 'bt'],
+    commands: [
+      { id: 'c_1', name: 'Home', transport: 'ir', keyCode: 'G:NEC1:(1)()():3' },
+      { id: 'c_2', name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' },
+      { id: 'c_3', name: 'PowerOn', transport: 'ir', keyCode: 'G:NEC1:(2)()():3' },
+    ],
+  };
+  const hub = await fakeHub(page, () => [av]);
+  await page.goto('/#/devices/2020/commands');
+
+  await page
+    .getByRole('group', { name: 'Transport' })
+    .getByRole('button', { name: 'Bluetooth' })
+    .click();
+  const rows = page.getByRole('list', { name: 'Commands' }).getByRole('button', { name: /^Home/ });
+  await expect(rows).toHaveText([/Home\s+Bluetooth/]);
+  await page.getByRole('button', { name: 'Edit Home' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit Home' });
+  await expect(editor.getByLabel('Bluetooth HID code')).toHaveValue('HID:0C:0223');
+  await editor.getByLabel('Bluetooth HID code').fill('HID:0C:0040');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+
+  expect(hub.saved).toEqual([
+    {
+      deviceId: '2020',
+      name: 'Home',
+      raw: 'HID:0C:0040',
+      commandClass: 'auto',
+      oldName: 'Home',
+      commandId: 'c_2',
+      transport: 'bt',
+    },
+  ]);
+});
+
+test('lights the IR badge of a plugin command whose alternative is on, and tests it', async ({
+  page,
+}) => {
+  const smartTv: Device = {
+    id: '2030',
+    name: 'Smart TV',
+    type: 'plugin:lgtv',
+    plugin: 'lgtv',
+    config: { useIr: true },
+    commands: [
+      {
+        name: 'HDMI 1',
+        keyCode: 'PLUGIN:lgtv:hdmi1',
+        irKeyCode: 'G:NEC1:(1)()():3',
+        irWhen: 'useIr',
+      },
+    ],
+  };
+  const hub = await fakeHub(page, () => [smartTv]);
+  await page.goto('/#/devices/2030/commands');
+
+  await expect(page.getByRole('button', { name: /^HDMI 1/ })).toHaveText(
+    /HDMI 1\s+Sent as infrared: useIr is on\s+IR/,
+  );
+  await page.getByRole('button', { name: 'Edit HDMI 1' }).click();
+  await page
+    .getByRole('dialog', { name: 'Edit HDMI 1' })
+    .getByRole('button', { name: 'Test infrared' })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Edit HDMI 1' }).getByRole('status')).toHaveText(
+    'Code sent.',
+  );
+  expect(hub.sent).toEqual([{ pronto: 'G:NEC1:(1)()():3', port: 7 }]);
 });
 
 test('reads the list again when the Hub changes its devices', async ({ page }) => {

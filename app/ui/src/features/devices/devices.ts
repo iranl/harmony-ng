@@ -10,6 +10,8 @@ import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
 import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import { isRecord } from '../../lib/util/guards';
+import { flagOn } from './plugin-config';
 import type {
   CommandClass,
   Device,
@@ -45,6 +47,98 @@ const COMBINED_TRANSPORT_LABELS: Readonly<Record<CombinedTransport, MessageKey>>
 
 export function combinedTransportLabel(transport: CombinedTransport): string {
   return t(COMBINED_TRANSPORT_LABELS[transport]);
+}
+
+function isCombinedTransport(name: string): name is CombinedTransport {
+  return (COMBINED_TRANSPORTS as readonly string[]).includes(name);
+}
+
+/** The plugins of a combined device: its `plugins` map, else its one `plugin` (docs/API.md 3.10). */
+function devicePlugins(device: Device): string[] {
+  if (isRecord(device.plugins) && Object.keys(device.plugins).length > 0) {
+    return Object.keys(device.plugins);
+  }
+  return typeof device.plugin === 'string' && device.plugin ? [device.plugin] : [];
+}
+
+/** The plugin a command goes to: its own, the one its code names, else the device's. */
+export function commandPlugin(device: Device, command: DeviceCommand): string {
+  if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
+  const named = /^PLUGIN:([^:]+):/i.exec(command.keyCode || command.raw || '');
+  return named?.[1] ?? (typeof device.plugin === 'string' ? device.plugin : '');
+}
+
+/**
+ * One transport of a combined device, the list and the editors work on (legacy
+ * `#combinedTransportRow`): each plugin apart when it has several. Its `transport` and `plugin`
+ * are what a new command is saved with.
+ */
+export interface TransportChoice {
+  readonly transport: CombinedTransport;
+  readonly plugin?: string;
+  readonly label: string;
+}
+
+/** The transports a combined device lists, in its order; none for another device. */
+export function transportChoices(device: Device): TransportChoice[] {
+  if (device.type !== 'Combined') return [];
+  const plugins = devicePlugins(device);
+  return (device.transports ?? []).filter(isCombinedTransport).flatMap((transport) =>
+    transport === 'plugin' && plugins.length > 1
+      ? plugins.map((plugin) => ({
+          transport,
+          plugin,
+          label: t('commands.plugin_transport', { plugin }),
+        }))
+      : [{ transport, label: combinedTransportLabel(transport) }],
+  );
+}
+
+export function choiceKey({ transport, plugin }: TransportChoice): string {
+  return plugin ? `${transport}:${plugin}` : transport;
+}
+
+/**
+ * Whether a combined device's command goes over that transport: its own, or the device's first
+ * for one that names none (3.10). A sequence goes over none.
+ */
+export function onTransport(
+  device: Device,
+  command: DeviceCommand,
+  choice: TransportChoice,
+): boolean {
+  if (isMacro(command)) return false;
+  const own =
+    typeof command.transport === 'string' && combinedTransport(command.transport)
+      ? command.transport
+      : device.transports?.[0];
+  return (
+    own === choice.transport &&
+    (choice.plugin === undefined || commandPlugin(device, command) === choice.plugin)
+  );
+}
+
+/** A plugin command's infrared alternative (docs/API.md 3.5): its code, and the setting that turns it on. */
+export interface IrAlternative {
+  readonly code: string;
+  readonly field: string;
+  /** The setting is on: the command goes out as infrared. */
+  readonly on: boolean;
+}
+
+/**
+ * The infrared alternative of a command, read against the settings of its plugin: on a combined
+ * device its own plugin's, else the device's (legacy `plugin_fields.js`, `irAltBadgeHtml`).
+ */
+export function irAlternative(device: Device, command: DeviceCommand): IrAlternative | null {
+  const { irKeyCode: code, irWhen: field } = command;
+  if (typeof code !== 'string' || !code || typeof field !== 'string' || !field) return null;
+  const own =
+    command.transport === 'plugin' && isRecord(device.plugins)
+      ? device.plugins[commandPlugin(device, command)]
+      : undefined;
+  const config = isRecord(own) ? own : device.config;
+  return { code, field, on: isRecord(config) && flagOn(config[field]) };
 }
 
 /** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
@@ -195,14 +289,19 @@ export function holdClassOptions(): RadioOption[] {
   }));
 }
 
-/** Under a command: its steps when it is a sequence, and its hold behaviour when overridden. */
-export function commandDetails(command: DeviceCommand): string[] {
+/**
+ * Under a command: its steps when it is a sequence, its hold behaviour when overridden, and
+ * whether its infrared alternative is in use, which its lit badge also shows.
+ */
+export function commandDetails(device: Device, command: DeviceCommand): string[] {
   const holdClass = holdClassOf(command);
+  const ir = irAlternative(device, command);
   return [
     ...(isMacro(command)
       ? [t('commands.macro_steps_count', { count: command.macroSteps?.length ?? 0 })]
       : []),
     ...(holdClass === 'auto' ? [] : [t(HOLD_CLASSES[holdClass])]),
+    ...(ir ? [t(ir.on ? 'commands.ir_alt_on' : 'commands.ir_alt_off', { field: ir.field })] : []),
   ];
 }
 

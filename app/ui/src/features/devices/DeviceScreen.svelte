@@ -34,12 +34,16 @@
   import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
   import {
+    choiceKey,
     commandsEditable,
     deviceCommands,
+    onTransport,
     matcher,
     powerState,
     shownState,
     stateDetails,
+    transportChoices,
+    type TransportChoice,
   } from './devices';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
@@ -99,6 +103,9 @@
   );
 
   let query = $state('');
+  // A combined device's commands of one transport, picked with the chips; all without a pick. The
+  // pick is also what the editors that add a command (lots 15 and 16) save the command over.
+  let picked = $state<TransportChoice | null>(null);
   const admin = $derived(session.role === 'admin');
   // The command editors: a command, or a sequence (new while `macro` is null).
   let editing = $state<DeviceCommand | null>(null);
@@ -122,6 +129,7 @@
     void id;
     untrack(() => {
       query = '';
+      picked = null;
       sender.status = '';
       editing = null;
       macroOpen = false;
@@ -129,13 +137,17 @@
     });
   });
   const commands = $derived(device ? deviceCommands(device) : []);
+  const choices = $derived(device ? transportChoices(device) : []);
   const found = $derived.by(() => {
     const matches = matcher(query);
-    return commands.filter(({ command }) => matches(command.name));
+    return commands.filter(
+      ({ device, command }) =>
+        matches(command.name) && (picked === null || onTransport(device, command, picked)),
+    );
   });
   // How many commands the search keeps: the list itself may run to several hundred.
   const countHint = $derived(
-    query.trim() === ''
+    query.trim() === '' && picked === null
       ? t('counts.commands', { count: commands.length })
       : t('devices.commands_matching', {
           shown: formatNumber(found.length),
@@ -253,6 +265,18 @@
           </Button>
         {/if}
       </div>
+      {#if choices.length > 1}
+        <div class="transports" role="group" aria-label={t('commands.transport_filter')}>
+          {#each choices as choice (choiceKey(choice))}
+            <Chip
+              variant="filter"
+              label={choice.label}
+              selected={picked !== null && choiceKey(picked) === choiceKey(choice)}
+              onchange={(on) => (picked = on ? choice : null)}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if found.length > 0}
         <section>
           <SectionLabel label={t('devices.commands')} id="device-commands-label" />
@@ -265,7 +289,11 @@
           />
         </section>
       {:else}
-        <EmptyState message={t('devices.no_command_match', { query: query.trim() })}>
+        <EmptyState
+          message={query.trim() === ''
+            ? t('commands.none_on_transport')
+            : t('devices.no_command_match', { query: query.trim() })}
+        >
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
       {/if}
@@ -336,6 +364,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .transports {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 

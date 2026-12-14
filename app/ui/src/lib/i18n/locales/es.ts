@@ -487,6 +487,14 @@ const es: Catalog = {
     locked_hint:
       'Connect y Disconnect gestionan el enlace Bluetooth: no se pueden renombrar ni eliminar.',
     port_0: 'Predeterminado (ajuste del dispositivo)',
+    transport_filter: 'Transporte',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Este dispositivo aún no tiene comandos en este transporte.',
+    ir_alt_on: 'Se envía por infrarrojos: {field} está activado',
+    ir_alt_off: 'Por infrarrojos cuando {field} esté activado',
+    ir_alt_note:
+      'Alternativa infrarroja: {code}, enviada en su lugar mientras {field} esté activado.',
+    test_ir_alt: 'Probar infrarrojo',
   },
   remotes: {
     input_settings: 'Entrada y fiabilidad RF',
