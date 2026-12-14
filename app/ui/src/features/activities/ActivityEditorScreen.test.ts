@@ -430,7 +430,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
   it('says the delete failed when the Hub refuses it, on the editor the user is on', async () => {
     const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
-    await screen.findByDisplayValue('Music');
+    // A rename not saved yet: the banner still names the activity the Hub has.
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
