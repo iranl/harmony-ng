@@ -230,6 +230,10 @@ echo 32768 > /proc/sys/net/core/rmem_default 2>/dev/null || true
 echo 32768 > /proc/sys/net/core/wmem_default 2>/dev/null || true
 echo "4096 32768 131072" > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null || true
 echo "4096 16384 131072" > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
+# Local datagram sockets (hub_btstack's replies to hub_daemon, hub_rf's key channel) hold 11 unread
+# lines by default: a burst lost the rest. 64 (about 43 short lines with the 32 KB buffers above).
+# Set before the daemons start: a socket takes the value it finds when it is made.
+echo 64 > /proc/sys/net/unix/max_dgram_qlen 2>/dev/null || true
 
 [ -f /data/harmony/bin/safe_reboot.sh ] && chmod +x /data/harmony/bin/safe_reboot.sh 2>/dev/null || true
 [ -f /data/harmony/safe_reboot.sh ] && link_if_changed /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true

@@ -25,8 +25,16 @@ typedef void (*hidq_log_fn)(const char *line);
 
 void hidq_init(hidq_send_fn send, hidq_request_fn request, hidq_log_fn log);
 
+/* What became of a tagged report (hidq_send_tagged): ok 1 when the stack took it, else 0 with
+ * why ("queue_full", "link_closed", "refused"). Called from inside the queue calls below; the
+ * callback must not send on the same host. hub_btstack answers hub_daemon from it (bt_reply.c). */
+typedef void (*hidq_done_fn)(uint32_t tag, int ok, const char *why);
+void hidq_set_done(hidq_done_fn done);
+
 /* Sends the report, or queues it when the stack refuses it or reports are already waiting */
 void hidq_send(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_ms);
+/* The same, with a tag (0: none) that the done callback gets when the report is sent or dropped */
+void hidq_send_tagged(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_ms, uint32_t tag);
 
 /* Sends what waits for this host, in order, as far as the stack takes it: on the stack's
  * "can send now" notice, and from a short timer while anything waits (a notice can be taken by a
