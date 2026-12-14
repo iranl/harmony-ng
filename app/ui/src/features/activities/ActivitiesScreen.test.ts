@@ -229,6 +229,31 @@ describe('ActivitiesScreen', () => {
     expect(http.get.mock.calls.filter(([path]) => path === '/api/activities')).toHaveLength(2);
   });
 
+  it('saves what the Hub stores now when Retry resends a reorder', async () => {
+    const { posts, http, snackbar } = renderScreen();
+    await screen.findByRole('button', { name: 'More for Watch TV' });
+    // Meanwhile another client renamed Music: the list read back after the failure has it.
+    const renamed = list();
+    renamed.activities = renamed.activities.map((activity) =>
+      activity.id === '2' ? { ...activity, name: 'Music room' } : activity,
+    );
+    http.get.mockImplementation(async (path: string) =>
+      path === '/api/inventory' ? inventory : renamed,
+    );
+    http.post.mockRejectedValueOnce(new HubError('network', 'Cannot reach the Hub'));
+    await userEvent.click(screen.getByRole('button', { name: 'More for Watch TV' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await vi.waitFor(() => expect(snackbar.current?.message).toContain('Cannot reach the Hub'));
+
+    const retry = snackbar.current?.action;
+    snackbar.dismiss();
+    posts.length = 0;
+    retry?.onclick();
+
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[0].body).toMatchObject({ id: '2', name: 'Music room', order: 1 });
+  });
+
   it('changes the icon from the list, saved at once', async () => {
     const { posts, snackbar } = renderScreen();
 

@@ -168,7 +168,9 @@
       async () => {
         try {
           for (const { activity, patch } of changes) {
-            await saveActivity(http, { ...saveRequest(draftFromActivity(activity)), ...patch });
+            // A Retry runs after the list was read back: it saves what the Hub stores now.
+            const stored = activities?.find((each) => each.id === activity.id) ?? activity;
+            await saveActivity(http, { ...saveRequest(draftFromActivity(stored)), ...patch });
           }
         } finally {
           // Read back what the Hub stored, also after a failure half-way through a reorder.
