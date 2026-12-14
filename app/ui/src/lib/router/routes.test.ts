@@ -31,8 +31,10 @@ describe('route table', () => {
       'activity-copy',
       'activity-editor',
       'activity-new',
+      'bt-remote',
       'remote-buttons',
       'remote-settings',
+      'settings-bluetooth',
       'settings-hub',
       'settings-integrations',
       'settings-network',
@@ -64,6 +66,8 @@ describe('route table', () => {
       ['/settings/app', 'settings-app', {}],
       ['/settings/remotes', 'settings-remotes', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/bluetooth', 'settings-bluetooth', {}],
+      ['/settings/remotes/b25', 'bt-remote', {}],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
     ] as const;
 
@@ -118,7 +122,7 @@ describe('legacy android-app views', () => {
     ['network', '/settings/network'],
     ['overview', '/settings/system'],
     ['plugins', '/settings/plugins'],
-    ['remotes', '/settings/remotes'],
+    ['remotes', '/settings/remotes/b25'],
     ['rf-remote', '/settings/remotes'],
     ['system', '/settings/system'],
   ] as const;
@@ -161,7 +165,7 @@ describe('legacy redirects', () => {
     ['/setup/harmony-search', '/devices'],
     ['/setup/ir-lab', '/devices'],
     ['/setup/rf-remote', '/settings/remotes'],
-    ['/setup/b25-remote', '/settings/remotes'],
+    ['/setup/b25-remote', '/settings/remotes/b25'],
     ['/setup/bt-hosts', '/settings/bluetooth'],
     ['/setup/network', '/settings/network'],
     ['/setup/backup', '/settings/backup'],

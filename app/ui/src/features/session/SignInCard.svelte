@@ -8,6 +8,7 @@
     type SessionStore,
     type SignInFailure,
   } from '../../lib/services/session.svelte';
+  import { failureText } from './sign-in-failure';
 
   /** The sign-in card of docs/UI_DESIGN.md 7.7: a wrong password is an inline error. */
   let { session }: { session: Pick<SessionStore, 'signIn'> } = $props();
@@ -16,19 +17,6 @@
   let password = $state('');
   let busy = $state(false);
   let failure = $state<SignInFailure | null>(null);
-
-  function failureText(value: SignInFailure): string {
-    switch (value.reason) {
-      case 'invalid':
-        return t('session.invalid');
-      case 'locked':
-        return t('session.locked', { count: value.retryAfter });
-      case 'unreachable':
-        return t('session.unreachable');
-      case 'failed':
-        return t('errors.generic', { error: value.message });
-    }
-  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
