@@ -5236,7 +5236,7 @@ the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a val
 or missing (`available` and `power`), or `input` or `app` is not UTF-8 text without control
 characters; the other entries are applied. The first reason found is given. A device of the
 reporter whose entry is rejected is not applied: like a device left out it goes to `unknown`
-(rule 1).
+(rule 1). `age` (13.5) counts from the last report that applied an entry of that device.
 
 An entry whose `input` is not one of the names of a device that has an input list (see the
 `input` row above) is not rejected: it is applied with `input` null and counted in `accepted`,
@@ -5245,9 +5245,10 @@ and the answer lists the device in `inputs_dropped`, left out when no input was 
 The input is checked only for an entry the reporter owns: a device whose `stateSource` does not
 match is rejected with that reason and is never in `inputs_dropped`. The WebSocket `ack` and the
 reply of the `device_state` action on `<base>/cmd` carry the list like the REST answer;
-`<base>/device_state/report` has no reply, and a plugin's state datagram gets no answer: the Hub
-logs a dropped input of a plugin report. `age` (13.5) counts from the last report that applied an entry of
-that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
+`<base>/device_state/report` has no reply and a plugin's state datagram gets no answer: for
+those the Hub logs the dropped input (on MQTT a warning at most once a minute).
+
+Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in
 `rejected`.
 
