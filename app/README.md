@@ -18,7 +18,7 @@ will come later; this workspace only contains the library and the CLI.
 
 ## Requirements
 
-Stable Rust, version 1.85 or newer (`rust-version` in `Cargo.toml`).
+Stable Rust, version 1.89 or newer (`rust-version` in `Cargo.toml`).
 
 ## Build and test
 
@@ -124,7 +124,7 @@ contract.
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
 build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.85) with `cargo check --locked`, and
+the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
 uploads the binary as an artifact.
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the
