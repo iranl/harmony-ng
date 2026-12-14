@@ -644,12 +644,7 @@ fn the_first_host_key_is_recorded_and_a_changed_one_is_refused() {
     // Another machine answering for the same unit id: refused even when
     // the caller records new keys.
     let other = fixture.device(2);
-    let fingerprints = [1, 2].map(|seed| {
-        host_key(seed)
-            .public_key()
-            .fingerprint(HashAlg::Sha256)
-            .to_string()
-    });
+    let fingerprints = [1, 2].map(fingerprint_of);
     for new_host_key in [NewHostKey::Refuse, NewHostKey::Record] {
         let error = fixture
             .connect_as(&other, new_host_key)
@@ -685,8 +680,7 @@ fn an_unknown_host_key_is_refused_unless_the_caller_records_it() {
     assert_eq!(error.kind(), "host_key_unknown");
     assert!(error.to_string().contains(UNIT_ID), "{error}");
     // The user compares it with the device's own.
-    let offered = host_key(1).public_key().fingerprint(HashAlg::Sha256);
-    assert!(error.to_string().contains(&offered.to_string()), "{error}");
+    assert!(error.to_string().contains(&fingerprint_of(1)), "{error}");
     assert!(error.to_string().contains("Confirm fingerprint"), "{error}");
     assert_eq!(error.exit_code(), 16);
     assert!(!records.exists(), "nothing is recorded");
@@ -948,4 +942,95 @@ fn connecting_from_inside_an_async_runtime_is_an_error_not_a_panic() {
 
     assert_eq!(error.kind(), "io");
     assert!(error.to_string().contains("async runtime"), "{error}");
+}
+
+/// The SHA-256 fingerprint of a fake device's host key, as the errors give it.
+fn fingerprint_of(host_seed: u8) -> String {
+    host_key(host_seed)
+        .public_key()
+        .fingerprint(HashAlg::Sha256)
+        .to_string()
+}
+
+#[test]
+fn a_confirmed_unknown_key_is_recorded_only_from_that_device() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let stranger = fixture.device(3);
+    let records = fixture.folder.path().join("ssh").join("known_hosts");
+    let confirmed = NewHostKey::Confirmed {
+        fingerprint: fingerprint_of(1),
+        replaces: None,
+    };
+
+    // Another machine answers once the user confirmed the device's key.
+    let error = fixture
+        .connect_as(&stranger, confirmed.clone())
+        .err()
+        .expect("not the confirmed key");
+    assert_eq!(error.kind(), "host_key_unknown");
+    assert!(!records.exists(), "nothing is recorded");
+
+    fixture
+        .connect_as(&device, confirmed)
+        .expect("the confirmed key")
+        .close()
+        .expect("closed");
+    fixture
+        .connect_as(&device, NewHostKey::Refuse)
+        .expect("the key is now known")
+        .close()
+        .expect("closed");
+}
+
+#[test]
+fn a_confirmed_change_replaces_only_the_key_the_user_saw() {
+    let fixture = Fixture::new();
+    let old = fixture.device(1);
+    let new = fixture.device(2);
+    let stranger = fixture.device(3);
+    fixture
+        .connect(&old)
+        .expect("first access")
+        .close()
+        .expect("closed");
+    let replace = NewHostKey::Confirmed {
+        fingerprint: fingerprint_of(2),
+        replaces: Some(fingerprint_of(1)),
+    };
+
+    // A confirmation without the recorded key the user saw replaces nothing,
+    // nor does one that another machine answers.
+    let unseen = NewHostKey::Confirmed {
+        fingerprint: fingerprint_of(2),
+        replaces: None,
+    };
+    for (device, new_host_key) in [(&new, unseen), (&stranger, replace.clone())] {
+        let error = fixture
+            .connect_as(device, new_host_key)
+            .err()
+            .expect("not replaced");
+        assert_eq!(error.kind(), "host_key_changed");
+    }
+    fixture
+        .connect_as(&old, NewHostKey::Refuse)
+        .expect("the old key is still recorded")
+        .close()
+        .expect("closed");
+
+    fixture
+        .connect_as(&new, replace)
+        .expect("the confirmed key replaces the old one")
+        .close()
+        .expect("closed");
+    fixture
+        .connect_as(&new, NewHostKey::Refuse)
+        .expect("the new key is recorded")
+        .close()
+        .expect("closed");
+    let error = fixture
+        .connect_as(&old, NewHostKey::Refuse)
+        .err()
+        .expect("the old key is replaced");
+    assert_eq!(error.kind(), "host_key_changed");
 }

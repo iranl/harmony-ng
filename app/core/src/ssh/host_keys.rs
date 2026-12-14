@@ -8,11 +8,12 @@
 //! device without a recorded key ([`Error::HostKeyUnknown`]), and every
 //! connection refuses a key other than the recorded one, with both
 //! fingerprints ([`Error::HostKeyChanged`]), before the login: a key is never
-//! accepted silently. After a device was rooted again, reset or replaced, its
-//! factory reset or the fingerprint confirmation step (both fingerprints, one
-//! confirmation by the user) replaces the key: the caller forgets the
-//! recorded one ([`HostKeyStore::forget`], the Python tools'
-//! `--reset-host-key`), then connects recording the new one.
+//! accepted silently. After a device was rooted again, reset or replaced, the
+//! fingerprint confirmation step shows both fingerprints and, once the user
+//! confirms, replaces the key with exactly the one confirmed
+//! ([`NewHostKey::Confirmed`](super::NewHostKey::Confirmed)); a factory reset
+//! forgets the old key ([`HostKeyStore::forget`], the Python tools'
+//! `--reset-host-key`) and records the new one.
 //!
 //! Such a step records the key of whatever device takes the user's key at
 //! the address it was given, under the unit id the caller gave: another of
@@ -58,10 +59,9 @@ impl HostKeyStore {
         }
     }
 
-    /// Whether `offered` is the recorded host key of device `unit_id`:
-    /// `false` when the device has no recorded key, and
-    /// [`Error::HostKeyChanged`] when the recorded key is another one.
-    pub(crate) fn is_recorded(&self, unit_id: &str, offered: &PublicKey) -> Result<bool, Error> {
+    /// What the records say of `offered` as the host key of device
+    /// `unit_id`.
+    pub(crate) fn lookup(&self, unit_id: &str, offered: &PublicKey) -> Result<Recorded, Error> {
         check_unit_id(unit_id)?;
         let text = self.read()?;
 
@@ -81,19 +81,11 @@ impl HostKeyStore {
                 )
             })?;
             if key.key_data() == offered.key_data() {
-                return Ok(true);
+                return Ok(Recorded::Same);
             }
             recorded.get_or_insert(key);
         }
-
-        match recorded {
-            Some(key) => Err(Error::HostKeyChanged {
-                unit_id: unit_id.to_owned(),
-                recorded: fingerprint(&key),
-                offered: fingerprint(offered),
-            }),
-            None => Ok(false),
-        }
+        Ok(recorded.map_or(Recorded::Nothing, |key| Recorded::Other(fingerprint(&key))))
     }
 
     /// Records `key` as the host key of device `unit_id`, unless it is
@@ -101,16 +93,41 @@ impl HostKeyStore {
     /// calls it only after a login succeeded with the key, so a machine that
     /// answers at a wrong address and refuses the login leaves no record.
     pub(crate) fn record(&self, unit_id: &str, key: &PublicKey) -> Result<(), Error> {
-        if self.is_recorded(unit_id, key)? {
-            return Ok(());
+        match self.lookup(unit_id, key)? {
+            Recorded::Same => Ok(()),
+            Recorded::Nothing => self.append(unit_id, key, &self.read()?),
+            Recorded::Other(recorded) => Err(changed(unit_id, recorded, key)),
         }
-        self.append(unit_id, key, &self.read()?)
     }
 
-    /// Removes the recorded host key of device `unit_id`, so that the
-    /// device's next first access, factory reset or fingerprint confirmation
-    /// records the key it shows; any other step refuses it until then.
-    /// Returns whether a key was recorded.
+    /// Replaces the recorded host key of device `unit_id` with `key`, only
+    /// while the record still holds the key whose fingerprint is `replaced`,
+    /// the one the user saw when confirming `key`. Like [`Self::record`],
+    /// the session calls it after a login succeeded with `key`.
+    pub(crate) fn replace(
+        &self,
+        unit_id: &str,
+        replaced: &str,
+        key: &PublicKey,
+    ) -> Result<(), Error> {
+        match self.lookup(unit_id, key)? {
+            Recorded::Same => Ok(()),
+            Recorded::Other(recorded) if recorded == replaced => {
+                let line = record_line(unit_id, key).map_err(|error| self.unwritable(error))?;
+                self.rewrite(unit_id, Some(&line)).map(drop)
+            }
+            Recorded::Other(recorded) => Err(changed(unit_id, recorded, key)),
+            Recorded::Nothing => Err(Error::HostKeyUnknown {
+                unit_id: unit_id.to_owned(),
+                offered: fingerprint(key),
+            }),
+        }
+    }
+
+    /// Removes the recorded host key of device `unit_id`, the Python tools'
+    /// `--reset-host-key`: the device's next first access, factory reset or
+    /// fingerprint confirmation records the key it shows, and any other step
+    /// refuses it until then. Returns whether a key was recorded.
     ///
     /// The file is rewritten under a temporary name in its folder and then
     /// renamed, so a failure leaves the records as they were. A record that
@@ -119,14 +136,28 @@ impl HostKeyStore {
     /// item 4 will keep two processes off the same device.
     pub fn forget(&self, unit_id: &str) -> Result<bool, Error> {
         check_unit_id(unit_id)?;
-        let text = self.read()?;
+        self.rewrite(unit_id, None)
+    }
 
-        let kept: String = text
+    /// Rewrites the file without the records of `unit_id`, with `record`
+    /// appended when given, under a temporary name in its folder and then
+    /// renamed. Returns whether `unit_id` had a record; without one and
+    /// without `record`, leaves the file as it is.
+    fn rewrite(&self, unit_id: &str, record: Option<&str>) -> Result<bool, Error> {
+        let text = self.read()?;
+        let mut kept: String = text
             .split_inclusive('\n')
             .filter(|line| record_of(line, unit_id).is_none())
             .collect();
-        if kept.len() == text.len() {
+        let had_record = kept.len() != text.len();
+        if !had_record && record.is_none() {
             return Ok(false);
+        }
+        if let Some(record) = record {
+            if !kept.is_empty() && !kept.ends_with('\n') {
+                kept.push('\n');
+            }
+            kept.push_str(record);
         }
 
         let failed = |error| Error::io(format!("cannot rewrite {}", self.path.display()), error);
@@ -135,7 +166,7 @@ impl HostKeyStore {
         file.as_file().sync_all().map_err(failed)?;
         file.persist(&self.path)
             .map_err(|error| failed(error.error))?;
-        Ok(true)
+        Ok(had_record)
     }
 
     fn folder(&self) -> &Path {
@@ -157,17 +188,8 @@ impl HostKeyStore {
     /// Appends the record of `unit_id` to the file whose current content is
     /// `text`, creating the folder and the file when needed.
     fn append(&self, unit_id: &str, key: &PublicKey, text: &str) -> Result<(), Error> {
-        let failed = |error| {
-            Error::io(
-                format!("cannot record a host key in {}", self.path.display()),
-                error,
-            )
-        };
-
-        // Without the device's comment, which says nothing about the key.
-        let line = PublicKey::from(key.key_data().clone())
-            .to_openssh()
-            .map_err(|error| failed(io::Error::other(error)))?;
+        let failed = |error| self.unwritable(error);
+        let line = record_line(unit_id, key).map_err(failed)?;
         let separator = if text.is_empty() || text.ends_with('\n') {
             ""
         } else {
@@ -180,9 +202,44 @@ impl HostKeyStore {
             .append(true)
             .open(&self.path)
             .map_err(failed)?;
-        file.write_all(format!("{separator}{unit_id} {line}\n").as_bytes())
+        file.write_all(format!("{separator}{line}").as_bytes())
             .map_err(failed)?;
         file.sync_all().map_err(failed)
+    }
+
+    fn unwritable(&self, error: io::Error) -> Error {
+        Error::io(
+            format!("cannot record a host key in {}", self.path.display()),
+            error,
+        )
+    }
+}
+
+/// The record line of `key` for device `unit_id`, without the device's
+/// comment, which says nothing about the key.
+fn record_line(unit_id: &str, key: &PublicKey) -> io::Result<String> {
+    let key = PublicKey::from(key.key_data().clone())
+        .to_openssh()
+        .map_err(io::Error::other)?;
+    Ok(format!("{unit_id} {key}\n"))
+}
+
+/// What the records hold for a device, against the key it shows.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Recorded {
+    /// The key it shows.
+    Same,
+    /// No key.
+    Nothing,
+    /// Another key, with its SHA-256 fingerprint.
+    Other(String),
+}
+
+fn changed(unit_id: &str, recorded: String, offered: &PublicKey) -> Error {
+    Error::HostKeyChanged {
+        unit_id: unit_id.to_owned(),
+        recorded,
+        offered: fingerprint(offered),
     }
 }
 
@@ -247,9 +304,12 @@ mod tests {
     fn checking_an_unknown_key_records_nothing() {
         let (_folder, store) = store();
 
-        assert!(!store
-            .is_recorded("hub-1234", &host_key(1))
-            .expect("no record yet"));
+        assert_eq!(
+            store
+                .lookup("hub-1234", &host_key(1))
+                .expect("no record yet"),
+            Recorded::Nothing
+        );
         assert!(!store.path.exists());
     }
 
@@ -260,11 +320,43 @@ mod tests {
             .record("hub-1234", &host_key(1))
             .expect("first contact");
 
-        assert!(store.is_recorded("hub-1234", &host_key(1)).expect("known"));
+        assert_eq!(
+            store.lookup("hub-1234", &host_key(1)).expect("known"),
+            Recorded::Same
+        );
+        assert_eq!(
+            store.lookup("hub-1234", &host_key(2)).expect("another key"),
+            Recorded::Other(fingerprint(&host_key(1)))
+        );
+    }
+
+    #[test]
+    fn a_replace_needs_the_key_the_user_saw_and_keeps_other_devices() {
+        let (_folder, store) = store();
+        store.record("hub-1", &host_key(1)).expect("first hub");
+        store.record("hub-2", &host_key(2)).expect("second hub");
+
         let error = store
-            .is_recorded("hub-1234", &host_key(2))
-            .expect_err("another key");
+            .replace("hub-1", &fingerprint(&host_key(9)), &host_key(3))
+            .expect_err("the record holds another key");
         assert_eq!(error.kind(), "host_key_changed");
+        store
+            .replace("hub-1", &fingerprint(&host_key(1)), &host_key(3))
+            .expect("replaced");
+
+        assert_eq!(
+            store.lookup("hub-1", &host_key(3)).expect("the new key"),
+            Recorded::Same
+        );
+        assert_eq!(
+            store.lookup("hub-2", &host_key(2)).expect("the other hub"),
+            Recorded::Same
+        );
+        assert_eq!(records(&store).lines().count(), 2);
+        let error = store
+            .replace("hub-3", &fingerprint(&host_key(1)), &host_key(3))
+            .expect_err("nothing to replace");
+        assert_eq!(error.kind(), "host_key_unknown");
     }
 
     #[test]

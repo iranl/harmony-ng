@@ -21,7 +21,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::checksum::DeviceChecksum;
-use super::host_keys::HostKeyStore;
+use super::host_keys::{HostKeyStore, Recorded};
 use super::key::{fingerprint, KeyPair};
 use crate::error::Error;
 
@@ -148,23 +148,45 @@ impl fmt::Debug for CommandOutput {
     }
 }
 
-/// What a connection does with a device whose host key is not recorded yet.
+/// What a connection does with a host key the records do not hold.
 ///
 /// Recording one is the caller's explicit choice: only the device's first
 /// access, its factory reset (after which the device has a new key) and the
-/// fingerprint confirmation step, where the user checks the key of a device
-/// set up before the app or elsewhere, or a changed key, ask for it
-/// (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5). Any other step meets a device
-/// it should already know, so an unknown key there means the wrong machine,
-/// or records that were lost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// fingerprint confirmation step ask for it (`docs/APP_TOOLS_CONTRACTS.md`,
+/// 6.4 item 5). Any other step meets a device it should already know, so an
+/// unknown key there means the wrong machine, or records that were lost.
+///
+/// Whatever the choice, a key is written only once the login with the
+/// user's key succeeded, and a key other than the recorded one is refused
+/// with [`Error::HostKeyChanged`] unless the user confirmed that very change.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewHostKey {
-    /// Stops with [`Error::HostKeyUnknown`] before the login.
+    /// Refuses a device without a recorded key with [`Error::HostKeyUnknown`]
+    /// before the login.
     Refuse,
-    /// Records the key once the login with the user's key succeeded. A key
-    /// other than the recorded one is still refused: a step that replaces a
-    /// key forgets the recorded one first ([`HostKeyStore::forget`]).
+    /// Records the key of a device without a recorded key: its first access,
+    /// and its factory reset once the caller forgot the old key
+    /// ([`HostKeyStore::forget`]).
     Record,
+    /// The fingerprint confirmation step: accepts only the key the user
+    /// confirmed, so that a machine answering in between is never recorded
+    /// in its place. Both fingerprints are SHA-256, as the errors give them.
+    Confirmed {
+        /// The fingerprint of the key the user confirmed, the `offered` of
+        /// the [`Error::HostKeyUnknown`] or [`Error::HostKeyChanged`] shown.
+        fingerprint: String,
+        /// For a changed key, the fingerprint of the recorded key the user
+        /// saw beside it (the error's `recorded`): the key is replaced only
+        /// while the records still hold that one. `None` for a device
+        /// without a recorded key.
+        replaces: Option<String>,
+    },
+}
+
+/// What [`log_in`] writes once the login succeeded.
+enum NewRecord {
+    Add(PublicKey),
+    Replace { replaced: String, key: PublicKey },
 }
 
 /// A logged-in SSH connection to one device.
@@ -405,12 +427,12 @@ async fn log_in(
         nodelay: true,
         ..Default::default()
     });
-    let (first_contact, mut new_key) = oneshot::channel();
+    let (new_record, mut to_write) = oneshot::channel();
     let client = Client {
         unit_id: target.unit_id.clone(),
         host_keys: host_keys.clone(),
         new_host_key,
-        first_contact: Some(first_contact),
+        new_record: Some(new_record),
     };
 
     let mut handle = client::connect(config, (target.host.as_str(), target.port), client)
@@ -431,9 +453,13 @@ async fn log_in(
             fingerprint: key.fingerprint(),
         });
     }
-    // The handler sent the key during the connection, before this point.
-    if let Ok(new_key) = new_key.try_recv() {
-        host_keys.record(&target.unit_id, &new_key)?;
+    // The handler sent it during the connection, before this point.
+    match to_write.try_recv() {
+        Ok(NewRecord::Add(key)) => host_keys.record(&target.unit_id, &key)?,
+        Ok(NewRecord::Replace { replaced, key }) => {
+            host_keys.replace(&target.unit_id, &replaced, &key)?
+        }
+        Err(_) => {}
     }
     Ok(handle)
 }
@@ -462,9 +488,9 @@ struct Client {
     unit_id: String,
     host_keys: HostKeyStore,
     new_host_key: NewHostKey,
-    /// Hands a key seen for the first time to [`log_in`], which records it
-    /// once the login succeeded.
-    first_contact: Option<oneshot::Sender<PublicKey>>,
+    /// Hands the record to write to [`log_in`], which writes it once the
+    /// login succeeded.
+    new_record: Option<oneshot::Sender<NewRecord>>,
 }
 
 /// Carries a refused host key out of russh with its fingerprints, instead of
@@ -492,26 +518,46 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
             return Ok(false);
         };
-        let recorded = self
+        let offered = fingerprint(key);
+        let confirmed = |replaced: Option<&String>| match &self.new_host_key {
+            NewHostKey::Confirmed {
+                fingerprint,
+                replaces,
+            } => *fingerprint == offered && replaces.as_ref() == replaced,
+            NewHostKey::Refuse | NewHostKey::Record => false,
+        };
+        let record = match self
             .host_keys
-            .is_recorded(&self.unit_id, key)
-            .map_err(ClientError::HostKey)?;
-        if recorded {
-            return Ok(true);
-        }
-        match self.new_host_key {
-            NewHostKey::Refuse => Err(ClientError::HostKey(Error::HostKeyUnknown {
-                unit_id: self.unit_id.clone(),
-                offered: fingerprint(key),
-            })),
-            NewHostKey::Record => {
-                if let Some(first_contact) = self.first_contact.take() {
-                    // The receiver only goes away with a connection that failed.
-                    let _ = first_contact.send(key.clone());
-                }
-                Ok(true)
+            .lookup(&self.unit_id, key)
+            .map_err(ClientError::HostKey)?
+        {
+            Recorded::Same => return Ok(true),
+            Recorded::Nothing if self.new_host_key == NewHostKey::Record || confirmed(None) => {
+                NewRecord::Add(key.clone())
             }
+            Recorded::Nothing => {
+                return Err(ClientError::HostKey(Error::HostKeyUnknown {
+                    unit_id: self.unit_id.clone(),
+                    offered,
+                }))
+            }
+            Recorded::Other(recorded) if confirmed(Some(&recorded)) => NewRecord::Replace {
+                replaced: recorded,
+                key: key.clone(),
+            },
+            Recorded::Other(recorded) => {
+                return Err(ClientError::HostKey(Error::HostKeyChanged {
+                    unit_id: self.unit_id.clone(),
+                    recorded,
+                    offered,
+                }))
+            }
+        };
+        if let Some(new_record) = self.new_record.take() {
+            // The receiver only goes away with a connection that failed.
+            let _ = new_record.send(record);
         }
+        Ok(true)
     }
 }
 
@@ -558,6 +604,11 @@ mod tests {
         );
 
         assert_eq!(error.kind(), "host_key_unsupported");
+        // What to do: the device's server makes the key, not a first access,
+        // which refuses a device that is no longer stock.
+        let message = error.to_string();
+        assert!(message.contains("connect again"), "{message}");
+        assert!(!message.contains("first access"), "{message}");
         assert!(
             error.to_string().contains("rsa-sha2-512, rsa-sha2-256"),
             "{error}"
