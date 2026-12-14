@@ -151,6 +151,7 @@ The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a
 | 14 | `device_refused` | the device answered no (a HID refusal frame, a refused key) | device steps, new |
 | 15 | `network_unreachable` | this computer cannot reach the device's address | device steps, new |
 | 16 | `host_key_changed` | the device's SSH host key differs from the one recorded for its unit id | device steps, new |
+| 16 | `host_key_unknown` | no host key is recorded for the unit id, at a step that may not record one (6.4 item 5); the message names the fingerprint confirmation step | device steps, new |
 | 17 | `cancelled` | the user declined a prompt; the run ends with `run_finished` result `cancelled` (3) | engine and device steps, new |
 
 Codes 6 to 8 keep their M0 numbers, two of them with a wider meaning (7.4); codes 12 to 17 are new, agreed on #547 with the kinds of 6 to 8 (7.7.7). As `error.rs` says, each variant is added with the first call site that returns it. A step error adds one field to the JSON error report, `step`, the id of the step that failed; `kind` and `exit_code` stay the stable fields.
@@ -224,7 +225,7 @@ Section 1 offers exec, file transfer over `exec` channels, Ed25519 and host keys
 2. **The exit status apart from a lost connection**: the exit code of the remote command, and a separate "no connection" or "connection lost" result (the Python tools read ssh's 255, `build/deploy_hub.py:677-701`).
 3. **Time limits**: a connect limit (8 s today), a limit for the whole call that also covers a stalled stdin write (the reason for `run_with_input`, `tools/ssh_hostkeys.py:274-282`), and keepalive (5 s interval, 3 misses, as `remote/deploy_remote.py:364`).
 4. **A call expected to lose the connection**: restarts are sent detached (`(sleep 1; reboot -f) &`) and the session may drop before the reply; that is success when asked for.
-5. **Host keys pinned per unit id**: every remote answers at 192.168.2.1, so the address cannot be the key. A changed key is an error the user sees (exit code 16, 7.4), never a silent replace; only the first-access steps and a factory reset path may forget a key (`docs/FIRST_INSTALL_HUB.md:257-267`).
+5. **Host keys pinned per unit id**: every remote answers at 192.168.2.1, so the address cannot be the key. A changed key is an error the user sees (exit code 16, 7.4), never a silent replace; only the first-access steps and a factory reset path may forget a key (`docs/FIRST_INSTALL_HUB.md:257-267`). **Agreed, with the ssh review of #550:** only three kinds of step may record a key (`NewHostKey::Record`): the first-access steps, the factory reset path, and the fingerprint confirmation step below; every other step refuses an unknown key with `host_key_unknown`, exit code 16, whose message names that step. A device rooted before the app (the Python tools) or set up on another computer gets its key recorded by the fingerprint confirmation step, which shows the fingerprint and asks a `confirm` ("Confirm fingerprint"). The Python tools' `known_hosts` record is not imported: every remote answers at 192.168.2.1, so a record per address can belong to another unit.
 6. **Ed25519 user keys only**, no password authentication, no agent forwarding, no prompts: the Hub's and the remote's Dropbear take Ed25519 keys only (`docs/FIRST_INSTALL_HUB.md:119`).
 7. **A fresh connection on request**: checking that a new key logs in must not reuse an open connection (issue #267, `docs/FIRST_INSTALL_HUB.md:279`).
 8. **Several exec channels on one connection** for speed, within Dropbear's limits; the device modules never rely on a channel staying open across a restart.
@@ -805,7 +806,7 @@ How the module errors map:
 | 13 | `UsbError::NoAnswer` (7.5 state C), `HubError::NotAnswering`, `NotBack` (no return after a restart in time) |
 | 14 | `UsbError::Refused` (the HID refusal frame with its code), `HubError::Refused`, `SshRefused` |
 | 15 | `HubError::Unreachable`, `NoUsbNetwork`, the remote's adapter without its address |
-| 16 | `HubError::HostKeyChanged`: the user is told how to confirm it is their device |
+| 16 | `HubError::HostKeyChanged`: the user is told how to confirm it is their device; an unknown key at a step that may not record one (`host_key_unknown`, 6.4 item 5): the message names the fingerprint confirmation step |
 | 17 | `Declined` (power risk, import preview, firmware flash) |
 
 `HubError::Ssh(..)` maps to 13 when the connection was made and then lost or silent, and to 15 when no connection could be made. `UsbError::Gone` (the device left the bus) and `WriteFailed` during a step are a cut run: 11.
