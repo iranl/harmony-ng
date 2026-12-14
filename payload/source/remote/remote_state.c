@@ -288,8 +288,12 @@ bool has_configured_activities(void) {
     return false;
 }
 
+bool remote_activity_running(void) {
+    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+}
+
 static const rf_activity_t *active_rf_act(void) {
-    if (!g_active_activity_id[0] || strcmp(g_active_activity_id, "-1") == 0) return NULL;
+    if (!remote_activity_running()) return NULL;
     for (int i = 0; i < g_rf_activity_count; i++) {
         if (strcmp(g_rf_activities[i].id, g_active_activity_id) == 0) return &g_rf_activities[i];
     }
@@ -327,7 +331,7 @@ bool rf_key_requires_confirm(uint16_t rf_code) {
 }
 
 bool activity_numpad_enabled(void) {
-    if (!g_numpad_enabled || !g_active_activity_id[0] || strcmp(g_active_activity_id, "-1") == 0) return false;
+    if (!g_numpad_enabled || !remote_activity_running()) return false;
     const rf_activity_t *a = active_rf_act();
     return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
 }

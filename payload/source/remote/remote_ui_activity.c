@@ -92,8 +92,8 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
 
 /* Returns false when no activity is running, so the caller can show its empty state */
 bool render_activity_hero(void) {
-    const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-    if (!act || strcmp(g_active_activity_id, "-1") == 0) return false;
+    const rf_activity_t *act = remote_activity_running() ? rf_activity_by_id(g_active_activity_id) : NULL;
+    if (!act) return false;
     draw_activity_card(act, 0, activity_screen_bottom(), tr(STR_ACTIVE), RGB_GREEN);
     return true;
 }
