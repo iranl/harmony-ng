@@ -29,7 +29,7 @@
  *         3 (90 s of silence: unknown, session forgotten), states []; input moves since, a
  *         display field only sends an event; each entry rejection and whole-report 400; the 403
  *         of a sender that is not the bridge (a test hook: no bridge on main yet); a reported
- *         input follows the device's list (a respelling keeps since)
+ *         input follows the device's list (a respelling keeps since), also for a read before the tick
  *
  * Build: see tests/suite.d/18-device-state.sh
  */
@@ -1192,7 +1192,8 @@ static void test_report_rejections(void) {
 }
 
 /* A reported input after a save of the device's list (13.4): a respelling is not a change of
- * value (since stays) */
+ * value (since stays), a name the list lost is (input null, since moves); a read right after the
+ * save (GET, the snapshot, the MQTT list) already sees the new list, before any tick */
 #define FOLLOW_DEV(a, b) "{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\", \"commands\": [" \
     "{\"id\": \"c1\", \"name\": \"InputHdmi1\"}, {\"id\": \"c2\", \"name\": \"InputTv\"}], \"inputs\": [" \
     "{\"name\": \"" a "\", \"command\": \"InputHdmi1\"}, {\"name\": \"" b "\", \"command\": \"InputTv\"}]}]}"
@@ -1209,6 +1210,17 @@ static void test_input_follow_list(void) {
     load(FOLLOW_DEV("Hdmi 1", "TV"), now + 5000);
     CHECK(strcmp(ent("1")->rep.input, "Hdmi 1") == 0 && ent("1")->dirty, "a list that spells it otherwise: given out as the list spells it, in the next event");
     CHECK(ent("1")->since_ms == now, "a respelling is no change of value: since stays (%lld, was %lld)", ent("1")->since_ms, now);
+    take(now + 5000, WALL);
+    /* a save that drops the name, read before the main loop's tick */
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse(FOLLOW_DEV("HDMI One", "TV"));
+    device_state_config_changed();
+    cJSON *arr = device_state_entries("1");
+    const cJSON *o = cJSON_GetArrayItem(arr, 0);
+    CHECK(o && cJSON_IsNull(cJSON_GetObjectItem(o, "input")) && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(o, "power")), "on") == 0,
+          "a read right after a save that dropped the name: input null, the rest kept, before any tick");
+    cJSON_Delete(arr);
+    CHECK(ent("1")->since_ms != now, "a name the list lost is a change of value: since moves");
     reset_reporter();
 }
 

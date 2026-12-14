@@ -1058,7 +1058,11 @@ void device_state_feed_bt_links(const bt_ack_link_t *links, int n, int alive) {
     pthread_mutex_unlock(&g_lock);
 }
 
+/* Every reader (GET /api/device-state, the snapshot, the retained MQTT list) follows a save
+ * already made: a pending change of the device list is applied first, as a report does, so a
+ * read right after a save of a list sees its inputs as the list now spells them */
 cJSON *device_state_entries(const char *device) {
+    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
     long long now = mono_ms();
     long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
