@@ -869,6 +869,7 @@ const fr: Catalog = {
     turn_off_failed: 'Impossible d’éteindre : {reason}',
     save_failed: 'Impossible d’enregistrer la modification : {reason}',
     delete_failed: 'Impossible de supprimer {name} : {reason}',
+    save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
     copy_name: '{name} (copie)',
   },
   activity_icons: {

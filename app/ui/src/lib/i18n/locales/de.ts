@@ -879,6 +879,7 @@ const de: Catalog = {
     turn_off_failed: 'Ausschalten nicht möglich: {reason}',
     save_failed: 'Die Änderung konnte nicht gespeichert werden: {reason}',
     delete_failed: '{name} konnte nicht gelöscht werden: {reason}',
+    save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
     copy_name: '{name} (Kopie)',
   },
   activity_icons: {

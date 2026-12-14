@@ -385,15 +385,22 @@ describe('ActivityEditorScreen, an existing activity', () => {
   const movie: Activity = { ...music, id: '4', name: 'Movie night', order: 3 };
 
   /**
-   * Opens Music, renames it and saves or deletes it, with the Hub's answer held until `answer()`.
-   * The Hub also has Movie night, for an address that changes meanwhile.
+   * Opens Music, renames it and saves or deletes it, with the Hub's answers held until `answer()`
+   * (or `refuse()`) lets the oldest go. The Hub also has Movie night, for an address that changes
+   * meanwhile.
    */
   async function held(action: 'save' | 'delete' = 'save') {
     const hub = fakeHub([music, movie]);
     const store = hub.http.post.getMockImplementation()!;
-    let answer = () => {};
+    const waiting: { answer: () => void; refuse: () => void }[] = [];
     hub.http.post.mockImplementation(
-      (path, body) => new Promise((done) => (answer = () => done(store(path, body)))),
+      (path, body) =>
+        new Promise((done, fail) =>
+          waiting.push({
+            answer: () => done(store(path, body)),
+            refuse: () => fail(new HubError('http', 'flash full')),
+          }),
+        ),
     );
     const opened = open({ id: '2' }, hub);
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
@@ -405,7 +412,11 @@ describe('ActivityEditorScreen, an existing activity', () => {
       const confirm = screen.getByRole('alertdialog', { name: 'Delete Music room?' });
       await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
     }
-    return { ...opened, answer: () => answer() };
+    return {
+      ...opened,
+      answer: () => waiting.shift()!.answer(),
+      refuse: () => waiting.shift()!.refuse(),
+    };
   }
 
   it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
@@ -451,6 +462,33 @@ describe('ActivityEditorScreen, an existing activity', () => {
       await vi.waitFor(() => expect(snackbar.current?.message).toMatch(/^Music room/));
       expect(back).not.toHaveBeenCalled();
       expect(screen.getByDisplayValue('Movie night')).toBeInTheDocument();
+    });
+
+    it(`says in a snackbar that the ${action} failed, once another activity is open`, async () => {
+      const { rerender, refuse, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      await screen.findByDisplayValue('Movie night');
+
+      refuse();
+      await vi.waitFor(() =>
+        expect(snackbar.current?.message).toBe(`Could not ${action} Music room: flash full`),
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it(`keeps the next activity's own save running when the ${action} answers`, async () => {
+      const { rerender, refuse, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      await userEvent.type(await screen.findByDisplayValue('Movie night'), ' in');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await next('Save activity');
+
+      refuse();
+      await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
+      expect(screen.getByRole('button', { name: 'Save activity' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
     });
   }
 

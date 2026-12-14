@@ -7,6 +7,7 @@
   import {
     appSnackbar,
     keepSnackbarAbove,
+    showFailure,
     type SnackbarService,
   } from '../../lib/components/snackbar.svelte.js';
   import WizardSteps from '../../lib/components/WizardSteps.svelte';
@@ -80,7 +81,10 @@
   /** The turn-on steps from before inputs were proposed, for Undo; null when none were. */
   let beforeProposal = $state<ActivityStep[] | null>(null);
   let proposedFor: string | null = null;
-  /** Counts the addresses opened, so a read started for an earlier one is dropped. */
+  /**
+   * Counts the addresses opened, and the editor's end: a read started for an earlier one is
+   * dropped, and a save or delete answers in a snackbar only (see write()).
+   */
   let opening = 0;
 
   const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
@@ -187,12 +191,14 @@
   /**
    * Saves or deletes the activity of the current address. The answer edits this editor and leaves
    * it only while it still shows that address: the user may have gone elsewhere by Discard
-   * meanwhile (another page, or another activity's editor). Leaving goes where the user asked
-   * while it ran (nothing is left to discard, so the dialog closes on it), else back to the list.
+   * meanwhile (another page, or another activity's editor), and is then told in a snackbar only,
+   * a failure too. Leaving goes where the user asked while it ran (nothing is left to discard, so
+   * the dialog closes on it), else back to the list.
    */
   async function write(
     request: () => Promise<ActivityDraft>,
     done: (stored: ActivityDraft) => string,
+    failed: (reason: string) => string,
   ): Promise<void> {
     const address = opening;
     saving = true;
@@ -206,6 +212,7 @@
       else router.back('/activities');
     } catch (error) {
       if (address === opening) saveError = reason(error);
+      else showFailure(snackbar, failed(reason(error)));
     } finally {
       if (address === opening) saving = false;
     }
@@ -218,6 +225,7 @@
     await write(
       async () => draftFromActivity(await saveDraft(http, changes)),
       (stored) => t('activity_editor.saved', { name: stored.name }),
+      (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
     );
   }
 
@@ -232,6 +240,7 @@
         return deleted;
       },
       (stored) => t('activities.deleted', { name: stored.name }),
+      (why) => t('activities.delete_failed', { name: deleted.name, reason: why }),
     );
   }
 

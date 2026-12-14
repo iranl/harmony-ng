@@ -866,6 +866,7 @@ const nl: Catalog = {
     turn_off_failed: 'Uitschakelen mislukt: {reason}',
     save_failed: 'De wijziging kon niet worden opgeslagen: {reason}',
     delete_failed: '{name} kon niet worden verwijderd: {reason}',
+    save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
     copy_name: '{name} (kopie)',
   },
   activity_icons: {

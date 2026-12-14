@@ -857,6 +857,7 @@ const en = {
     turn_off_failed: 'Could not turn off: {reason}',
     save_failed: 'Could not save the change: {reason}',
     delete_failed: 'Could not delete {name}: {reason}',
+    save_failed_named: 'Could not save {name}: {reason}',
     copy_name: '{name} (copy)',
   },
   activity_icons: {

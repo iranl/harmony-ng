@@ -861,6 +861,7 @@ const es: Catalog = {
     turn_off_failed: 'No se pudo apagar: {reason}',
     save_failed: 'No se pudo guardar el cambio: {reason}',
     delete_failed: 'No se pudo eliminar {name}: {reason}',
+    save_failed_named: 'No se pudo guardar {name}: {reason}',
     copy_name: '{name} (copia)',
   },
   activity_icons: {
