@@ -84,6 +84,7 @@ void hub_bt_log_debug(const char *msg) { UNUSED(msg); }
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 
 static void fire(btstack_timer_source_t *ts) {
     if (!ts->armed) return;

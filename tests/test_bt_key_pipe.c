@@ -240,6 +240,7 @@ void bt_pin_pairing_end(void) {}
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
+#include "../payload/source/hub_btstack/bt_reply.c"
 
 static int s_fail;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } } while (0)

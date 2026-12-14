@@ -6,6 +6,7 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
 #include "bt_cmd.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
@@ -419,6 +420,16 @@ void update_status(const char *state_str) {
         h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;
     }
+    /* The links, also as events to hub_daemon (bt_reply.h), at the moments the file changes: its
+     * device state sees the same thing from either */
+    bt_reply_link_t links[BT_STATUS_MAX_HOSTS];
+    for (int i = 0; i < v.nhosts; i++) {
+        snprintf(links[i].addr, sizeof(links[i].addr), "%s", v.hosts[i].addr);
+        links[i].connected = v.hosts[i].connected;
+        links[i].end = v.hosts[i].link_end;
+        links[i].ms = v.hosts[i].link_ms;
+    }
+    bt_reply_links(links, v.nhosts);
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
     FILE *f = fopen(STATUS_FILE ".new", "w");

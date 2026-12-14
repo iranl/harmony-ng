@@ -8,7 +8,7 @@
         "device": "1",
         "available": true,
         "power": "on",
-        "input": "HDMI 1",
+        "input": "HDMI 2",
         "volume": 0.35,
         "muted": false,
         "playing": "playing",
@@ -39,13 +39,13 @@
         "source": "ha",
         "available": true,
         "power": "on",
-        "input": "HDMI 1",
+        "input": "HDMI 2",
         "volume": 0.35,
         "muted": false,
         "playing": "playing",
         "app": "Netflix",
         "level": null,
-        "since": 1797243635,
+        "since": 1797241627,
         "age": 0
       }
     ]
@@ -59,7 +59,7 @@
         "device": "1",
         "available": true,
         "power": "off",
-        "input": "HDMI 1",
+        "input": "HDMI 2",
         "volume": 0.35,
         "muted": false,
         "playing": "idle",
