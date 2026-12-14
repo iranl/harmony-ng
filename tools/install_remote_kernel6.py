@@ -55,6 +55,17 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
 from install_kernel6 import Hub, find_key, md5_file  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is: backups/ of the checkout or release bundle as before
+RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set,
+    the folder tools/backup_location.py picks"""
+    return backup_location.resolve(HERE.parent / "backups", in_place=RUNS_IN_PLACE)
+
 
 DEFAULT_HOST = "192.168.2.1"
 STOCK, CURRENT = "stock", "current"
@@ -243,7 +254,7 @@ class Installer:
             found = sorted(bk.glob("ubi0_*-kernel.img"))
             if len(found) == 1:
                 return found[0].read_bytes()
-        self.backups.mkdir(parents=True, exist_ok=True)
+        backup_location.mkdir(self.backups)
         local = self.backups / "stock-kernel.tmp"
         try:
             self.r.pull(self.vols["kernel"][0], local)
@@ -341,6 +352,7 @@ class Installer:
         kernel is the stock kernel kept on the remote instead of a read of that volume."""
         bk = self.backups / f"remote-{datetime.datetime.now():%Y%m%d-%H%M%S}"
         print(f"=== Backing up the UBI volumes to {bk} (about 120 MB) ===")
+        backup_location.mkdir(self.backups)
         bk.mkdir(parents=True)
         mounted = self.r.run("cat /proc/mounts")
         for name, (dev, _) in sorted(self.vols.items(), key=lambda v: v[1][0]):
@@ -383,6 +395,12 @@ class Installer:
         have = self.r.run(f"{self.bb}md5sum '{k6}/rootfs.sqfs' 2>/dev/null; true").split()[:1]
         current = have == [md5_file(self.rootfs)]
         if self.mode == STOCK:
+            # The retained 3.x UI still uses stock-only sysfs paths. Starting it on
+            # 6.18 can misread USB as unplugged and stop the gadget and SSH before
+            # wait_back() can confirm this boot. deploy_remote.py releases this
+            # separate hold only after installing the compatible runtime.
+            self.push_bytes(b"Deploy the 6.18 remote runtime before starting the UI.\n",
+                            f"{k6}/ui-upgrade-pending")
             # a switch starts clean, also after a revert or a rollback that left the image there: no
             # .old, and the image always staged as .new, so init promotes it, sets the unconfirmed
             # mark, and an unconfirmed first boot goes back to the stock kernel
@@ -467,7 +485,11 @@ def main() -> None:
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
     ssh_hostkeys.add_reset_option(ap, "the remote")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
+    if a.stock_from:
+        a.stock_from = backup_location.find(a.stock_from, backup_folder(), HERE.parent / "backups")
     ssh_hostkeys.require_known_hosts()
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)
@@ -478,7 +500,7 @@ def main() -> None:
     else:
         files, src, bins = repo / "build" / "output" / "kernel6_remote", repo / "build" / "kernel6_remote", repo / "remote" / "bin"
         scripts = repo / "remote"
-    inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, repo / "backups", scripts)
+    inst = Installer(Remote(a.host, find_key(a.key)), a.files or files, src, bins, backup_folder(), scripts)
     inst.check_files()
     if not inst.r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")

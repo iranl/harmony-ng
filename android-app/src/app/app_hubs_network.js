@@ -1,3 +1,4 @@
+import { parseHubAddress } from '../hub_address.js';
 import { HarmonyClient } from '../api.js';
 import { setOtaSource, otaSource, officialSource, isOfficialSource } from '../update_source.js';
 import { devInvolved, noWayBackText } from '../dev_builds.js';
@@ -705,32 +706,50 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     const close = () => { modal.style.display = 'none'; };
     modal.querySelector('#btnHubCancel').onclick = close;
 
+    const readAddress = () => {
+      const host = modal.querySelector('#hubFormHost');
+      const port = modal.querySelector('#hubFormPort');
+      const endpoint = parseHubAddress(host.value, port.value);
+      if (!endpoint) {
+        modal.querySelector('#hubTestStatus').textContent = tf('tpl_field_invalid', {
+          field: t('ip_address_host_lbl') + ' / ' + t('http_port_lbl')
+        });
+        return null;
+      }
+      host.value = endpoint.host;
+      port.value = String(endpoint.port);
+      return endpoint;
+    };
+
     modal.querySelector('#btnHubTest').onclick = async () => {
+      const address = readAddress();
+      if (!address) return;
       const stat = modal.querySelector('#hubTestStatus');
       stat.textContent = t('testing_connection');
       const c = new HarmonyClient({
-        host: modal.querySelector('#hubFormHost').value.trim(),
-        port: Number(modal.querySelector('#hubFormPort').value) || 8089,
+        ...address,
         username: modal.querySelector('#hubFormUser').value.trim(),
         password: modal.querySelector('#hubFormPass').value.trim()
       });
       // the app sends no password with requests: a typed one is checked with one login that is
       // ended at once (nothing is kept)
       c.testConnection = withLoginCheck(c, modal.querySelector('#hubFormUser').value.trim(), modal.querySelector('#hubFormPass').value);
-      const res = await c.testConnection();
+      const res = await c.testConnection().finally(() => c.disconnectWebSocket());
       if (res.ok) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('connected_excl')}</span>`;
       else stat.innerHTML = `<span style="color:var(--danger)">✗ ${escapeHtml(res.error)}</span>`;
     };
 
     modal.querySelector('#btnHubSave').onclick = async () => {
+      const address = readAddress();
+      if (!address) return;
       const stat = modal.querySelector('#hubTestStatus');
       const next = {
         ...h,
         name: modal.querySelector('#hubFormName').value.trim() || 'Harmony Hub',
-        host: modal.querySelector('#hubFormHost').value.trim() || '127.0.0.1',
-        port: Number(modal.querySelector('#hubFormPort').value) || 8089,
+        ...address,
         username: modal.querySelector('#hubFormUser').value.trim()
       };
+      if (!h.wsPort || h.wsPort === h.port) next.wsPort = address.port;
       delete next.password;
       // The login as stored now, in the profile this save replaces (the same id, or the same
       // address, as saveHub() matches): the dialog's copy can be older than a login made since

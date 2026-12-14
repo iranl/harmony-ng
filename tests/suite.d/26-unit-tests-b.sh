@@ -173,3 +173,12 @@ python3 "$SCRIPT_DIR/test_update_repo_setting.py"
 # Hub boot scripts in a host sandbox (reboot counter, emergency recovery mode)
 python3 "$SCRIPT_DIR/test_hub_boot_counter.py"
 python3 "$SCRIPT_DIR/test_harmony_i2s_dma_uaf.py"
+
+# UTF-8 label fragments, capability gating and language settings on the real Hub push path.
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_hebrew_labels" "$SCRIPT_DIR/test_rf_push_hebrew_labels.c" \
+    $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+PUSH_HEBREW_DIR="$(mktemp -d /tmp/hng_push_hebrew.XXXXXX)"
+mkdir -p "$PUSH_HEBREW_DIR/data/harmony/config"
+HARMONY_MOCK_DIR="$PUSH_HEBREW_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_push_hebrew_labels" \
+    || { rm -rf "$PUSH_HEBREW_DIR"; exit 1; }
+rm -rf "$PUSH_HEBREW_DIR"

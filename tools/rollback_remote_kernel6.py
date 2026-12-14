@@ -46,9 +46,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
 from install_kernel6 import find_key  # noqa: E402
 from install_remote_kernel6 import (CURRENT, DEFAULT_HOST, MKNODS_CMD, STOCK, UNMKNODS_CMD,  # noqa: E402
-                                    VOLUMES_CMD, Remote, detect_mode, parse_volumes, uimage_name)
+                                    VOLUMES_CMD, Remote, backup_folder, detect_mode, parse_volumes,
+                                    uimage_name)
 
 
 def stock_image(img: bytes, where: str) -> bytes:
@@ -171,7 +173,11 @@ def main() -> None:
     ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
     ssh_hostkeys.add_reset_option(ap, "the remote")
+    backup_location.add_option(ap)
     a = ap.parse_args()
+    backup_location.use_option(a.backup_dir)
+    if a.backup:   # where tools/install_remote_kernel6.py wrote it
+        a.backup = backup_location.find(a.backup, backup_folder(), HERE.parent / "backups")
     ssh_hostkeys.require_known_hosts()
     if getattr(a, "reset_host_key", False):
         ssh_hostkeys.reset_host(a.host)

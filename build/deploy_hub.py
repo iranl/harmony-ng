@@ -1418,8 +1418,11 @@ def main() -> None:
     parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
     parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    import backup_location  # tools/, found with ssh_hostkeys: where backup_hub.py saves the backup
+    backup_location.add_option(parser)
 
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
     target_host = args.flag_host or args.host
     if not target_host:
         parser.error("HUB_ADDRESS is required (pass as first argument or --host=IP)")
