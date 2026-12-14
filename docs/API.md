@@ -5199,6 +5199,12 @@ or failed.
 | `reason` | a text for people, up to 127 bytes: why it was skipped or failed, or what is known beyond the result; absent when there is nothing to add |
 | `heldMs` | on a `release` only: milliseconds from the arrival of the press of that device and command to the arrival of the release, when the Hub had the press; absent otherwise |
 
+Every cut (names to 63 bytes, `reason` to 127, `requestId` to 64) is made on a UTF-8 character
+boundary: a character that does not fit whole is left out, never split. A cut inside a
+character would make the event invalid UTF-8, and a browser closes a WebSocket that gets a text
+frame that is not valid UTF-8 (13.4): one device with a long name with accents would then
+disconnect the web UIs at every key.
+
 The event names a command by its name, never by the code itself (an infrared code, an HTTP URL
 or body, a TCP payload, a Bluetooth address, a plugin's settings), nor the account or token that
 sent it: every client receives every event (14.6).
@@ -5227,9 +5233,11 @@ both with one list.
   keeps the origin and `requestId` of its request: every command of the job carries them.
 - `requestId` lets a client tell its own commands from others': every client gets every event.
   Only a text `id` is carried, and the client that sends it makes it unique among all clients,
-  for example with a random prefix chosen at its start. A `msgId` is a small counter of each
-  connection (both web UIs start it at 1), so two clients send the same numbers: it stays in the
-  `ack` and is never in the event.
+  for example with a random prefix chosen at its start, and keeps it to at most 64 bytes: the
+  reply on `<base>/cmd/response` (8.1) echoes a longer `id` whole, while the event cuts it to 64
+  bytes (14.1), so the client would not recognise its own command. A `msgId` is a small counter
+  of each connection (both web UIs start it at 1), so two clients send the same numbers: it
+  stays in the `ack` and is never in the event.
 - The check of the caller's address keeps LAN clients from posing as a remote. A program that
   runs on the Hub itself, such as a plugin, also calls from `127.0.0.1` and could send those
   fields: plugins are installed by an admin and are trusted as the Hub's own programs.
@@ -5266,10 +5274,10 @@ changes after it: no second event for the same command.
 
 | `result` | Meaning | Given in 3.7 by |
 |---|---|---|
-| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `bt`, `ble`, `plugin`, `mqtt`, `tcp`; `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4); the `release` of a key whose transport sends nothing on release (below) |
-| `acked` | the device or the integration answered that it took the command | `http` (an answer from 200 to 299), `ha` (`ok: true`, 12.4). Later also `bt` (roadmap 3.3: `hub_btstack`'s reply) |
+| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `ble`, `plugin`, `mqtt`, `tcp`; `bt` when no reply says more (below); `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4); the `release` of a key whose transport sends nothing on release (below) |
+| `acked` | the device or the integration answered that it took the command | `http` (an answer from 200 to 299), `ha` (`ok: true`, 12.4), `bt` (`hub_btstack`'s `ACK`, 6.9) |
 | `verified` | the device's state (section 13) shows the command took effect | not yet: verified steps of the activity engine (roadmap 3.6) |
-| `skipped` | not sent, on purpose: something the user asked for did not happen | a key that came too late, a Bluetooth device without a host (below). Later (3.6) also a step whose state already matches |
+| `skipped` | not sent, on purpose: something the user asked for did not happen | a key that came too late, a Bluetooth device without a host or whose host's link is down (below). Later (3.6) also a step whose state already matches |
 | `failed` | the Hub tried and could not send it | the errors below |
 
 What `sent` and `acked` mean per transport, and when the event comes:
@@ -5277,18 +5285,18 @@ What `sent` and `acked` mean per transport, and when the event comes:
 | `transport` | Result | Event |
 |---|---|---|
 | `ir` | `sent`: the frames went to the infrared driver. A `press` starts the held key (5.1), a `release` ends it after the frame on air | when the send returns |
-| `bt` | `sent`: `hub_btstack`'s key pipe took the key or the `Connect` / `Disconnect` command | when the send returns |
+| `bt` | `hub_btstack`'s reply (6.9): `ACK` gives `acked` (the key's reports went to the controller on the host's open link; for a tap, its press). `NACK` `no_link` (the link is down and the key was not kept, or a kept key was dropped) gives `skipped` "host not connected", as for a key of the Bluetooth remote. `NACK` `no_host`, `link_closed`, `queue_full`, `refused` and `not_sent` give `failed`, with the text and reason word of 6.9's log line, for example "the host's link closed before it went out (link_closed)". `NACK` `timeout` and `too_many` give `sent` with that text: 6.9 says the key may still go out. No reply gives `sent` "no reply from hub_btstack". `sent` without waiting: a command that gets no request id (before `hub_btstack`'s first `HELLO`, or an older `hub_btstack`), and `Connect` and `Disconnect`, which go to its command socket | when the reply comes: at once on an open link, up to 5 s for reports that wait in a full queue (`timeout`), up to 12.5 s for a key kept for a sleeping host (it goes out 1.5 s after the link opens, else `no_link` 12.5 s after the command, 6.9). With no reply 13 s after the send (the 12.5 s plus a margin), or at once when `hub_btstack` stopped or restarted (a `HELLO` with another process id, or its process gone, 6.9): `sent` with "no reply from hub_btstack". Without a request id: when the send returns |
 | `ble` | `sent`: `hub_btstack` took the broadcast | when the send returns |
-| `plugin` | `sent`: the plugin's socket took the datagram (plugins send no reply yet, roadmap 1.4) | when the send returns |
+| `plugin` | `sent`: the plugin's socket took the datagram. A plugin may answer with a reply datagram (capability `plugin_reply`, 5.1, `docs/PLUGINS.md`), but it need not, and the Hub cannot tell which plugins do, so the event does not wait for one | when the send returns |
 | `mqtt` | `sent`: the pulse went to the broker; `failed` "MQTT broker not connected" while it is down (today the send counts as done even then) | when the send returns |
 | `tcp` | `sent`: the payload was written | when the send worker is done: at most 2 s in the queue plus `netTimeoutMs` (3.9, at most 15 s) |
 | `http` | `acked` for a status from 200 to 299; `failed` "HTTP <status>" for any other, or the error (timed out, refused) | as `tcp` |
 | `ha` | as 12.4: `acked`, `failed` with the integration's error or "Home Assistant not connected", `sent` when no answer came in 2 s | when the result comes, at most 2 s after the send |
 
-So events follow the order in which results are known: a command to an HTTP device can come
-after a later command to an infrared device. `ts` is when the result was known. Later results
-(`acked` for `bt`, `verified`) can only make an event come later, within the time the step or
-the transport allows; the event stays one per command.
+So events follow the order in which results are known: a command to an HTTP device, or the
+first key to a sleeping Bluetooth host, can come after a later command to an infrared device.
+`ts` is when the result was known. A later result (`verified`) can only make an event come
+later, within the time the step or the transport allows; the event stays one per command.
 
 **The daemon's `dry_run` setting (1.9).** While it is on, nothing goes out, and every send gives
 its event as a real one would, with the result the simulated send gives and `reason` "dry run,
@@ -5309,8 +5317,10 @@ may change.
 - "device timed out": a live key for an HTTP or TCP device that timed out in the last 10 s
   (3.9);
 - "no Bluetooth host paired": a Bluetooth command of a device without a host;
-- "host not connected": a key the Bluetooth remote sent through `hub_btstack` while the host's
-  link was down.
+- "host not connected": a Bluetooth key answered `NACK` `no_link` (6.9), and a key the
+  Bluetooth remote sent through `hub_btstack` while the host's link was down. The `release` of
+  a Bluetooth key answered `no_link` or `link_closed` is an exception: the host released the key
+  itself when its link closed (6.9), so the release gives `sent` with that text.
 
 The `release` of a key whose transport sends one command per press and nothing on release
 (`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`) gives `sent` with `reason`
@@ -5322,8 +5332,10 @@ range", "value required (the command has a range)", "send queue full", "the comm
 is not on the device's list", "Multiple commands match that name; specify commandId or
 transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
 devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
-integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", "plugin not
-running", "plugin busy", "MQTT broker not connected", "HTTP <status>", "timed out".
+integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
+`refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
+"HTTP <status>", "timed out".
 
 ### 14.4 Taps, presses, releases and held keys
 
@@ -5342,7 +5354,9 @@ running", "plugin busy", "MQTT broker not connected", "HTTP <status>", "timed ou
   repeat sequence, 5.1), with no event. A release can also come without a press event: its
   press was dropped as late (14.3) or by the duplicate filter (14.5), while a release is never
   dropped. And it can come before its press event: for `http`, `tcp` and `ha` the press's event
-  waits for the answer (14.3), while the release, which sends nothing, gives its event at once.
+  waits for the answer (14.3), while the release, which sends nothing, gives its event at once;
+  for `bt` both wait for `hub_btstack`'s reply, and a press kept for a sleeping host is answered
+  up to 12.5 s later, after its release.
   `heldMs` does not depend on that order (14.1).
 - Presses and taps are not merged: each one is a command, and an automation may count them.
   Their rate is a person's pace for keys, and for sequences the gaps between commands
@@ -5411,8 +5425,9 @@ Changed with this proposal: 8.1 (the topic, marked proposed), 10.13 (a pointer f
 10.13g (a pointer to this section), 12.4 (the `legacy` origin, a remote key's failure).
 
 Still to change with 3.7: 1.2 and 10.14 (the capability `device_command`), 10.9 (at most 16
-background steps per main-loop pass), 5.1 (`origin`, `slot`
-and `button` taken from callers on the Hub itself), 6.6 (the keys `hub_btstack` sends to a host
-itself are reported to `hub_daemon`), 8.1 (the topic's final row; a command of an MQTT-type
-device while the broker is down fails), 10.13g (the final text), and `docs/openapi.yaml` (the
-event and the capability).
+background steps per main-loop pass), 5.1 (`origin`, `slot` and `button` taken from callers on
+the Hub itself), 6.6 (the keys `hub_btstack` sends to a host itself are reported to
+`hub_daemon`), 6.9 (the event among what uses the replies; a command's request is kept until its
+reply, at most 13 s, 14.3), 8.1 (the topic's final row; a command of an MQTT-type device while
+the broker is down fails), 10.13g (the final text), and `docs/openapi.yaml` (the event and the
+capability).
