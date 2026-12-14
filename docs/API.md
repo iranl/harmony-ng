@@ -5070,7 +5070,8 @@ or missing (`available` and `power`), or `input` or `app` is not UTF-8 text with
 characters, or `input` is not one of the names of a device that has an input list
 (`"input is not one of the device's inputs"`, see the `input` row above); the other entries are
 applied. The first reason found is
-given. A device of the reporter whose entry is rejected is not applied: like a device left out it
+given; the input check comes after the `stateSource` rule, so a device the reporter does not own
+gives that reason. A device of the reporter whose entry is rejected is not applied: like a device left out it
 goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
 that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in

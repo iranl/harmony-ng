@@ -323,6 +323,8 @@ def test_report_input():
            "commands": [{"id": "b1", "name": "PowerOn", "keyCode": "x", "raw": "x"}]}
     ha = ha_device()
     ha["stateSource"] = "ha"
+    plain = tv(inputs=[{"name": "HDMI 1", "command": "InputHdmi1"}])
+    plain["id"] = "6"
     seq = [0]
 
     def send(states):
@@ -337,7 +339,7 @@ def test_report_input():
         return {"device": dev, "available": True, "power": "on", "input": inp}
 
     with HubHarness(port=PORT_REPORT, env={"HARMONY_TEST_REPORT_GAP_MS": "50"},
-                    extra_config_files={"devices.json": {"devices": [tv_dev, box, ha]}}) as hub:
+                    extra_config_files={"devices.json": {"devices": [tv_dev, box, ha, plain]}}) as hub:
         st, r = send([state("3", "HDMI 1"), state("4", "Anything at all"), state("21", "Netflix")])
         check(st == 200 and r.get("accepted") == 3 and r.get("rejected") == [],
               "names from the lists, and any text for a device without a list: all taken", "%s %s" % (st, r))
@@ -362,6 +364,12 @@ def test_report_input():
         time.sleep(0.1)
         st, r = send([{"device": "3", "available": True, "power": "on", "input": None}])
         check(st == 200 and r.get("accepted") == 1, "an input of null is not checked", "%s %s" % (st, r))
+        time.sleep(0.1)
+        st, r = send([state("6", "HDMI 9")])
+        rej = {e.get("device"): e.get("error") for e in (r or {}).get("rejected", [])}
+        check(st == 200 and rej.get("6") == "state source is assumed",
+              "a device the reporter does not own gives its state source reason, not the input one",
+              "%s %s" % (st, r))
 
 
 def test_plugin_report_input():

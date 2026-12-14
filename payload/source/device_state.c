@@ -507,6 +507,8 @@ static void ds_report_expire_locked(long long now) {
 typedef struct {
     char device[DS_ID_LEN];
     const char *error;        /* a value out of range or a device that does not exist; NULL: none */
+    const char *input_error;  /* input not one of the device's names (13.4): given only when the
+                               * state source takes the entry, so that reason comes first */
     int available, power;
     ds_fields_t f;
 } ds_rep_entry_t;
@@ -727,6 +729,7 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
         } else if (!err && is_plugin && strcmp(e->plugin, r->reporter) != 0) {
             err = "state source belongs to another plugin";
         }
+        if (!err) err = re->input_error; /* after the source rule: the more basic reason first */
         if (err) {
             cJSON *o = cJSON_CreateObject();
             if (o) {
@@ -1059,7 +1062,7 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
         ds_fields_t *f = &r->ent[k].f;
         if ((f->set & DS_F_INPUT) && device_inputs_present(dev)) {
             const char *name = device_inputs_find(dev, f->input);
-            if (!name) r->ent[k].error = "input is not one of the device's inputs";
+            if (!name) r->ent[k].input_error = "input is not one of the device's inputs";
             else snprintf(f->input, sizeof(f->input), "%s", name);
         }
     }
