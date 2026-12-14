@@ -42,16 +42,20 @@ export function openDraft(activities: Activity[], route: EditorRoute): ActivityD
 /**
  * Saves the draft and reads back what the Hub stored, the only source of truth
  * (docs/UI_DESIGN.md 10.2): the stored activity, or an error when the Hub did not keep it as sent.
- * The Hub answers a new activity without its id, so it is the one the list did not have before.
+ * The Hub answers a new activity without its id, so it is the one the list did not have before;
+ * when another client created one meanwhile, the one with the name sent.
  */
 export async function saveDraft(http: ActivitiesHttp, draft: ActivityDraft): Promise<Activity> {
   const before = (await getActivities(http)).activities.map((activity) => activity.id);
-  await saveActivity(http, saveRequest(draft));
+  const request = saveRequest(draft);
+  await saveActivity(http, request);
   const after = (await getActivities(http)).activities;
+  const created = after.filter((activity) => !before.includes(activity.id));
   const stored =
     draft.id !== undefined
       ? after.find((activity) => activity.id === draft.id)
-      : after.find((activity) => !before.includes(activity.id));
+      : (created.find((activity) => activity.name === request.name) ??
+        (created.length === 1 ? created[0] : undefined));
   if (
     !stored ||
     readSequence(stored.startSequence).length !== draft.startSequence.length ||
