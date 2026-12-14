@@ -105,8 +105,9 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
       card.appendChild(heading);
 
       if (!realActs.length) {
-        // Say there are none only when the list was read; after a failed load (sign-in, offline)
-        // the banner and the sign-in dialog already say what is wrong.
+        // Say there are none only when the list was read. After a failed load the heading stands
+        // alone: a sign-in failure opens the dialog and a lost Hub gets its own card, but one
+        // other failure (a 500, a timeout) says nothing until the next read.
         if (this.activitiesRead) {
           const empty = document.createElement('p');
           empty.className = 'muted';

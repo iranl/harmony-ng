@@ -5,6 +5,8 @@ import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.
 const { body } = installFakeDom();
 await allowJsonImports();
 const { HarmonyAppActivitiesView } = await import('../android-app/src/app/app_activities_view.js');
+const { HarmonyAppActivitiesState } = await import('../android-app/src/app/app_activities_state.js');
+const { HarmonyAppCore } = await import('../android-app/src/app/app_core.js');
 const { t, tf } = await import('../android-app/src/i18n.js');
 const test = makeChecker('Idle activity remote');
 const container = document.createElement('div');
@@ -66,6 +68,50 @@ await test.check('a running activity still opens its remote', async () => {
   app.remoteEngine = { render: (root, options) => { rendered = options.target; } };
   await app.renderActivityRemote();
   assert.equal(rendered, tv);
+});
+
+const noneLine = () => container.textContent.includes(t('no_activities_found'));
+
+await test.check('a new app, before its first read, does not say there are none', async () => {
+  window.location = { ...window.location, hash: '' };
+  const fresh = Object.assign(Object.create(HarmonyAppActivitiesView.prototype), new HarmonyAppCore(),
+    { activeHub: { host: 'localhost' }, isHubOnline: true });
+  await fresh.renderActivityRemote();
+  assert.ok(container.querySelector('h3'));
+  assert.ok(!noneLine(), container.textContent);
+});
+
+await test.check('each read of the list sets whether the card may say there are none', async () => {
+  let failure = null;
+  const { refreshData, refreshActivityState } = HarmonyAppActivitiesState.prototype;
+  const live = Object.create(HarmonyAppActivitiesView.prototype);
+  Object.assign(live, {
+    refreshData, refreshActivityState,
+    activeHub: { host: 'localhost' }, isHubOnline: true, sleepTimerUnsupported: true,
+    client: {
+      getInventory: async () => ({ devices: [] }),
+      getStatus: async () => null,
+      getActivities: async () => {
+        if (failure) throw failure;
+        return { currentId: '-1', activities: [off] };
+      }
+    }
+  });
+  for (const stub of ['recordSuccess', 'recordFailure', 'updateActivityBanner', 'checkBanners',
+    'redrawDataView', 'applyRoleRestrictions', 'updateIconCacheUI']) live[stub] = () => {};
+  const shows = async () => {
+    await live.renderActivityRemote();
+    return noneLine();
+  };
+
+  await live.refreshData();
+  assert.ok(await shows(), 'a read list with only PowerOff');
+  failure = Object.assign(new Error('Authentication required'), { status: 401 });
+  await live.refreshData();
+  assert.ok(!(await shows()), 'after a refused load');
+  failure = null;
+  await live.refreshActivityState();
+  assert.ok(await shows(), 'after the list is read again');
 });
 
 test.finish();
