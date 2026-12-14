@@ -1204,7 +1204,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
   list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
   to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
-  and `>` are text, a client escapes them), does not start or end with a space, and is unique
+  and `>` are allowed, unlike in device and command names: they are text, and every client that
+  shows a name escapes them), does not start or end with a space, and is unique
   without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
   case) and is stored as that command's saved name. The list is checked against the device as it
   is after the save, so it may name a command the same save adds. The `Connect` and
@@ -1222,7 +1223,10 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
   and logs one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
-  the file loads. A `HomeAssistant` device stores no list (below). A command an entry names fires
+  the file loads. Firmware older than this field (no capability `device_inputs`) keeps only the
+  device fields it knows: after a downgrade the lists are lost the next time it writes the
+  devices file, and come back only by setting them again (or by importing a bundle made before).
+  A `HomeAssistant` device stores no list (below). A command an entry names fires
   once while its key is held when its `commandClass` is `auto` (or not set), as `Input*` and
   `Source*` commands do (design section 6, `docs/INPUT_MODEL.md` section 4); an explicit
   `repeatable` still repeats.
@@ -4007,7 +4011,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_inputs"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "device_inputs"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
