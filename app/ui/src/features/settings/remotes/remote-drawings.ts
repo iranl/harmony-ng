@@ -356,77 +356,73 @@ export const GESTURE_PAD: RemoteDrawing = {
   ],
 };
 
-/** Keys side by side across `width`, all as wide: the rows of the Smart Keyboard's remote keys. */
-const row = (
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  keys: readonly Omit<KeyShape, 'rect'>[],
-): KeyShape[] => {
-  const w = (width - 10 * (keys.length - 1)) / keys.length;
-  return keys.map((key, index) => ({ ...key, ...pad(x + index * (w + 10), y, w, height, 10) }));
+/** Keys side by side across the Smart Keyboard's width, all as wide and 60 high. */
+const row = (y: number, keys: readonly Omit<KeyShape, 'rect'>[]): KeyShape[] => {
+  const w = (340 - 10 * (keys.length - 1)) / keys.length;
+  return keys.map((key, index) => ({ ...key, ...pad(30 + index * (w + 10), y, w, 60, 10) }));
 };
 
 /**
  * The Harmony Smart Keyboard's remote keys, in the order of #505's web pages: the activity and
  * navigation keys, the media and volume keys, the transport keys, then the arrows, channel, colour
- * and Off keys. Its typing keys are {@link KEYBOARD}.
+ * and Off keys. No more than four keys a row, so that each one is 48 px or more on a phone. Its
+ * typing keys are {@link KEYBOARD}.
  */
 export const SMART_KEYBOARD: RemoteDrawing = {
-  view: [0, 0, 600, 500],
-  body: [10, 10, 580, 480, 40],
+  view: [0, 0, 400, 910],
+  body: [10, 10, 380, 890, 60],
   keys: [
-    ...row(30, 30, 540, 52, [
+    ...row(30, [
       { id: 'Media', text: 'Media' },
       { id: 'Home', text: 'Home' },
       { id: 'MusicActivity', text: 'Music' },
+    ]),
+    ...row(100, [
       { id: 'Dvr', text: 'DVR' },
       { id: 'Back', glyph: 'back' },
-    ]),
-    ...row(30, 92, 540, 52, [
       { id: 'Search', text: 'Search' },
+    ]),
+    ...row(170, [
       { id: 'Guide', text: 'Guide' },
       { id: 'Menu', text: 'Menu' },
       { id: 'Info', text: 'Info' },
     ]),
-    ...row(30, 154, 540, 52, [
+    ...row(240, [
       { id: 'SkipBackward', glyph: 'prev' },
       { id: 'PlayPause', glyph: 'playpause' },
       { id: 'SkipForward', glyph: 'next' },
-      { id: 'VolumeMute', glyph: 'mute' },
-      { id: 'VolumeDown', text: 'Vol −', size: 18 },
-      { id: 'VolumeUp', text: 'Vol +', size: 18 },
-      { id: 'Exit', text: 'Exit', size: 18 },
     ]),
-    ...row(30, 216, 540, 52, [
+    ...row(310, [
+      { id: 'VolumeMute', glyph: 'mute' },
+      { id: 'VolumeDown', text: 'Vol −' },
+      { id: 'VolumeUp', text: 'Vol +' },
+      { id: 'Exit', text: 'Exit' },
+    ]),
+    ...row(380, [
       { id: 'Record', glyph: 'rec' },
       { id: 'Rewind', glyph: 'rew' },
       { id: 'Play', glyph: 'play' },
+    ]),
+    ...row(450, [
       { id: 'FastForward', glyph: 'ff' },
       { id: 'Pause', glyph: 'pause' },
       { id: 'Stop', glyph: 'stop' },
     ]),
-    { id: 'DirectionUp', ...pad(100, 290, 70, 54), glyph: 'up' },
-    { id: 'DirectionLeft', ...pad(30, 350, 64, 60), glyph: 'left' },
-    { id: 'Select', ...pad(100, 350, 70, 60), text: 'OK', size: 22 },
-    { id: 'DirectionRight', ...pad(176, 350, 64, 60), glyph: 'right' },
-    { id: 'DirectionDown', ...pad(100, 416, 70, 54), glyph: 'down' },
+    { id: 'DirectionUp', ...pad(100, 530, 70, 60), glyph: 'up' },
+    { id: 'DirectionLeft', ...pad(30, 600, 64, 60), glyph: 'left' },
+    { id: 'Select', ...pad(100, 600, 70, 60), text: 'OK', size: 22 },
+    { id: 'DirectionRight', ...pad(176, 600, 64, 60), glyph: 'right' },
+    { id: 'DirectionDown', ...pad(100, 670, 70, 60), glyph: 'down' },
+    { id: 'ChannelUp', ...pad(260, 530, 110, 95), text: 'Ch +' },
+    { id: 'ChannelDown', ...pad(260, 635, 110, 95), text: 'Ch −' },
     ...row(
-      270,
-      290,
-      300,
-      40,
+      750,
       (['red', 'green', 'yellow', 'blue'] as const).map((colour) => ({
         id: colour[0]!.toUpperCase() + colour.slice(1),
         colour,
       })),
     ),
-    ...row(270, 342, 300, 56, [
-      { id: 'ChannelUp', text: 'Ch +' },
-      { id: 'ChannelDown', text: 'Ch −' },
-    ]),
-    { id: 'PowerOffActivity', ...pad(270, 410, 300, 60), text: 'Off' },
+    { id: 'PowerOffActivity', ...pad(30, 820, 340, 60), text: 'Off' },
   ],
 };
 

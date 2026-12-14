@@ -144,3 +144,60 @@ test('loads the screen renderer only when the preview opens, and once', async ({
   await expect(page.getByRole('img', { name: /The remote's screen/ })).toBeVisible();
   expect(hub.previews).toHaveLength(1);
 });
+
+test("keeps a Smart Keyboard's keys 48 px on a phone, its typing keys scrolling sideways", async ({
+  page,
+}) => {
+  const keyboard = { ...companion, model: 'smart_keyboard' };
+  await page.setViewportSize({ width: 360, height: 780 });
+  await fakeHub(page, {
+    status: rfStatus({ slots: [elite, keyboard, empty(3), empty(4), empty(5), empty(6)] }),
+  });
+  await page.goto('/#/settings/remotes/2/buttons');
+  const remote = page.getByRole('group', { name: 'Remote keys' });
+  const typing = page.getByRole('group', { name: 'Keyboard' });
+  const frame = page.locator('section', { has: typing }).locator('.frame');
+  await expect(typing).toBeVisible();
+
+  for (const picture of [remote, typing]) {
+    const sides = await picture
+      .locator('[data-key]')
+      .evaluateAll((keys) =>
+        keys.map((one) =>
+          Math.min(one.getBoundingClientRect().width, one.getBoundingClientRect().height),
+        ),
+      );
+    expect(Math.min(...sides)).toBeGreaterThanOrEqual(47.9);
+  }
+
+  // The keys past the edge fade out, and the page itself does not scroll sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await expect(frame).toHaveCSS('mask-image', /linear-gradient/);
+  const inFrame = async (name: string) => {
+    const [box, one] = await Promise.all([frame.boundingBox(), key(page, name).boundingBox()]);
+    return one!.x >= box!.x && one!.x + one!.width <= box!.x + box!.width;
+  };
+
+  // A tap on a key cut by the edge brings it whole into the frame.
+  expect(await inFrame('Function key 5')).toBe(false);
+  await key(page, 'Function key 5').dispatchEvent('click');
+  await page
+    .getByRole('dialog', { name: /Function key 5/ })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  expect(await inFrame('Function key 5')).toBe(true);
+
+  // A key reached with the keyboard scrolls in and opens as well.
+  await key(page, 'Delete').focus();
+  await page.keyboard.press('Enter');
+  await page
+    .getByRole('dialog', { name: /Delete/ })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  expect(await inFrame('Delete')).toBe(true);
+
+  // On a wide screen the whole keyboard fits.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(frame).toHaveCSS('mask-image', 'none');
+  expect(await frame.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
