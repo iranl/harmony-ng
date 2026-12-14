@@ -1,0 +1,7 @@
+Start movie night from your wrist. Pick a Harmony-NG activity, then use the three buttons on your Pebble to change the volume, pause playback or navigate your TV. Hold a button for the extra action printed below it.
+
+If several devices support a control, choose the one you want. The available buttons depend on the commands configured for your devices. Starting an activity and powering off both ask for confirmation.
+
+Requires a hub running Harmony-NG and a paired phone on the same trusted network. In the Pebble phone app, open the watchapp settings and enter your hub address and a dedicated User token if authentication is enabled. The built-in demo works without a hub.
+
+Independent community app. Stock Logitech Harmony firmware is unsupported.

@@ -1,0 +1,1 @@
+First release. Browse and switch activities, power off, control volume and playback, and navigate menus. Includes device selection, an offline demo and layouts for seven Pebble platforms.

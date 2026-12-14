@@ -1,0 +1,60 @@
+{
+  "name": "harmony-ng-remote",
+  "author": "avias8",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {},
+  "keywords": [
+    "pebble-app"
+  ],
+  "pebble": {
+    "displayName": "Harmony-NG",
+    "uuid": "3d055cc8-fff1-41c5-a0e3-8db8b54cb464",
+    "sdkVersion": "3",
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "To list activities and send commands to your Harmony-NG hub on Wi-Fi",
+        "required": true
+      }
+    ],
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "enableMultiJS": true,
+    "messageKeys": [
+      "Rev",
+      "Kind",
+      "Title",
+      "Lines",
+      "Holds",
+      "Hint",
+      "Pick",
+      "Event",
+      "Flash",
+      "Root"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "MENU_ICON",
+          "file": "images/menu.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}
