@@ -1017,6 +1017,11 @@ int main(void) {
     assert(rc == -1 && strstr(err, "reserved") && access(ROOT "/plugins/ha", F_OK) != 0);
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
+    /* A development source may have switched to a different project. */
+    write_file("/tmp/test_dev_src/manifest.json",
+               "{\"id\":\"other-dev\",\"version\":\"2.0.1\",\"entrypoint\":\"bin/drv\"}", 0);
+    assert(plugin_mgr_pull("test-dev-plug", err, sizeof(err)) < 0 && strstr(err, "ID"));
+    assert(access(ROOT "/plugins/other-dev", F_OK) && manifest_has("test-dev-plug", "2.0.0"));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
     if (rc != 0 || rc_pull != 0) fprintf(stderr, "dev: rc=%d pull=%d err=%s\n", rc, rc_pull, err);
     assert(rc == 0 && rc_pull == 0);
@@ -1056,7 +1061,50 @@ int main(void) {
     assert(wait_port(9990));
     int rc_twin = plugin_mgr_install_from_url("http://127.0.0.1:9990/b.tar.gz", NULL, err, sizeof(err));
     int had_b = manifest_has("twin", "1.0.0");
+    /* The Update action uses install_from_url, not pull. A matching id
+     * alone must not let the other repository replace the plugin. */
+    assert(plugin_mgr_install_from_url("http://127.0.0.1:9990/a.tar.gz", NULL, err, sizeof(err)) == -1);
+    assert(strstr(err, "source") && manifest_has("twin", "1.0.0"));
+    char proxy_sha[65];
+    file_sha("/tmp/test_repo_srv/b.tar.gz", proxy_sha);
+    assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
+    /* Two mirrors point at the same archive. A URL or digest alone does not
+     * select one of them. Preserve the previous binding on both paths. */
+    {
+        char catalog[832];
+        const char *url = "http://127.0.0.1:9990/b.tar.gz";
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/b.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        int pid = installed_field("twin", "pid");
+        assert(pid > 1);
+        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) < 0);
+        assert(strstr(err, "selected release") && installed_field("twin", "pid") == pid);
+        assert(!plugin_mgr_pull("twin", err, sizeof(err)));
+    }
+    /* A correct digest alone does not prove that the catalog describes the
+     * downloaded package. Check pulls, the Update button and browser proxy. */
+    for (int wrong_id = 0; wrong_id <= 1; ++wrong_id) {
+        char digest[65], catalog[512];
+        make_src(wrong_id ? "other-audio" : "twin", "2.0.0", "exec sleep 309");
+        pack("/tmp/test_repo_srv/change.tar.gz");
+        file_sha("/tmp/test_repo_srv/change.tar.gz", digest);
+        const char *url = "http://127.0.0.1:9990/change.tar.gz";
+        snprintf(catalog, sizeof(catalog), "[{\"id\":\"twin\",\"version\":\"%s\","
+                 "\"repository\":\"http://127.0.0.1:9990/b.json\",\"download_url\":\"%s\","
+                 "\"sha256\":\"%s\"}]", wrong_id ? "2.0.0" : "2.1.0", url, digest);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_from_url(url, digest, err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/change.tar.gz", digest, err, sizeof(err)) < 0);
+        assert(strstr(err, "selected release") && access(ROOT "/plugins/other-audio", F_OK));
+        assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
+    }
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_repo_srv");
     if (rc_twin != 0 || rc_twin_pull != 0) fprintf(stderr, "twin: %d %d %s\n", rc_twin, rc_twin_pull, err);
     assert(rc_twin == 0 && had_b && rc_twin_pull == 0);

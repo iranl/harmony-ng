@@ -79,6 +79,10 @@ The Plugins view has three tabs:
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
 - **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
 
+#### Which release gets installed
+
+The Hub matches a marketplace download to its repository, plugin ID, version and SHA-256. A pull uses the installed plugin's repository. If the same archive appears under two repositories and the Hub cannot identify the right one, it stops before switching versions. Check the selected repository and refresh its catalog. A browser upload with only a checksum can recover its source only from an unambiguous match in the cached catalog. Development pulls keep the original plugin ID.
+
 #### Updating a plugin with little free space
 
 Use **Update** to keep the plugin's data, including its pairings. Uninstalling first deletes that data. An update keeps a disabled plugin disabled and a manually stopped plugin stopped. If space runs out during staging, the installed plugin stays in place. Free space elsewhere and try again.
