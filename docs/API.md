@@ -642,7 +642,7 @@ integration is needed.
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
   | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
-  | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one |
+  | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one; `403` when a digit is an `ha` command of that device (a Combined device, 12.1), nothing sent |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, and the other stock fields |
   | `connect.discoveryinfo?get` | `friendlyName`, `remoteId`, `hubId`, `current_fw_version`, `protocolVersion` |
@@ -1792,7 +1792,11 @@ Saves activity configuration with start and stop sequence steps.
     command that starts with `HID:` or `BT:`), `Delay` (`delay` in ms; 1000 when left out) and
     `Switched` (the point from which the activity counts as switched, see 4.2 `busy`; the steps
     after it are sent in the background). `delay` is 0 to 120000 ms (a larger value is lowered to
-    120000). A step without a command and without a delay is dropped.
+    120000). A step without a command and without a delay is dropped. A `Command` step that names a
+    Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in
+    bindings"): the save refuses such a step without a valid value (`400` "value required" or
+    "value out of range"), as does `POST /api/activity-test-sequence` (4.8) and a device's power
+    sequences (3.2).
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
     (`hold` optional).
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
@@ -2499,7 +2503,7 @@ Returns physical key bindings for BLE remote: the stored `bt_remote_map.json`. W
 the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}`.
 
 #### `POST /api/remote-mapping-save`
-Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept.
+Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); without a valid one the save answers `400` "value required" or "value out of range".
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
 ### 6.8 Bluetooth Mouse
@@ -3011,7 +3015,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
-Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
+Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command (a key, its long or double press, a layer, a screen button, a favourite, at any depth) carries its fixed `value` next to the command (12.4 "Fixed values in bindings"): `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}`. Without a valid one the save answers `400` "value required" or "value out of range".
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
 #### Key layers: other keys within one activity
@@ -3240,7 +3244,7 @@ These are aliases of the command channel for existing automations and for the di
 | --- | --- | --- |
 | `<base>/activity/set` | an activity name, an activity id, `PowerOff` or `-1` | `start_activity` / `stop_activity` |
 | `<base>/send_command` | `{"device": "<name>"` or `"deviceId": "<id>", "command": "<cmd>"` or `"commands": [...]`, optional `repeats`, `delay` (s) or `delay_ms`, `hold` (s) or `hold_ms`, `action`}` (no `value`: use `<base>/cmd` with the `send_command` action, 10.3, for a plugin command that takes one) | the commands in order, `repeats` times, `delay` apart (0.25 s default for more than one) |
-| `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
+| `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands); for a Home Assistant `slider` the payload is its number and for a `select` the option's text (quoted or not, a number-looking option such as `1080` too), checked as in 12.4; any other command takes no value from the payload |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
 | `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
@@ -4450,10 +4454,9 @@ catalog (12.2), the exported devices with the rules for the other writers and th
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
 `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none announces the
-capability yet), and a change of them alone starts no remote sync. Not yet: the remote capability
-filter (12.3 "Remotes"); the fixed `value` of 4.6 and the key maps (12.4 "Fixed values in
-bindings": a binding or step that names a `slider` or `select` command sends nothing and is logged
-"value required"). The capability is not announced yet. A Hub that implements all of it announces
+capability yet), and a change of them alone starts no remote sync. The fixed `value` of 4.6 and
+the key maps (12.4 "Fixed values in bindings") is implemented too. Not yet: the remote capability
+filter (12.3 "Remotes"). The capability is not announced yet. A Hub that implements all of it announces
 the capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
@@ -4911,8 +4914,7 @@ on the main loop blocks at all:
   an input kept as a `select` with class `input` and `stateField` `input` can be an activity's
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
-  instead. Not in this firmware yet (status above): such a binding or step sends nothing and is
-  logged "value required".
+  instead.
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
   has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
@@ -4973,6 +4975,17 @@ on the main loop blocks at all:
 - An activity's Home Assistant steps go out with origin `activity` whoever started it (decided,
   12.1): port 8088 (`runactivity`) and MQTT `<base>/activity/set` without a broker login start
   activities, as a remote key does. Help's answer is a device command and is refused there.
+- Fixed values: the value is checked when a key map (6.7, 7.6, the screen layout), an activity
+  (4.6, in JSON; a text line names no value), a test sequence (4.8) or a device's power sequences
+  (3.2, against the device's own commands) are saved, and again at every send. A power sequence
+  step is checked against the commands stored before the save: a command added in the same
+  device save is not checked then, only at the send. Every save of a key map, an activity or a
+  device checks all of its bindings, so a binding whose option a later catalog removed refuses
+  that save (`400` "value out of range") until it is changed. A `hold` beat carries the value of
+  its press and is not checked again. hub_rf sends a binding's value with the key (the key
+  channel datagram's `value`, the fallback request's body), the Bluetooth remote with its
+  binding; the remote's slot goes with the device page, screen buttons and favourites. A stored
+  step keeps its value in 33 bytes (a number, or an option of at most 32 bytes).
 - A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
   `requestId`, origin, code and the integration's error. Ignored results are logged at most once
   a second, with the number ignored since.
@@ -5048,8 +5061,10 @@ Done with 12.4: 1.12 (`holdAction` `403`), 3.10 (an `ha` command is sent), 4.11 
 
 Done with 12.5: section 13 (the reports of the `ha` source).
 
-Still to change with the bindings: 10.14 (the capability), 4.6 and the key map format (the fixed
-`value` of a step or binding).
+Done with the fixed values of 12.4: 4.6 and 4.8 (the steps), 6.7 and 7.6 (the bindings), 8.1
+(the alias topic's payload), 1.12 (`changeChannel` `403`).
+
+Still to change: 10.14 (the capability, once announced).
 
 ## 13. Device state (roadmap 3.4 and 3.5)
 
