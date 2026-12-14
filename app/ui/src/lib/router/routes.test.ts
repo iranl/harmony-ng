@@ -32,6 +32,8 @@ describe('route table', () => {
       'activity-editor',
       'activity-new',
       'bt-remote',
+      'device-new',
+      'device-new-plugin',
       'remote-buttons',
       'remote-settings',
       'settings-backup',
@@ -57,6 +59,8 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/activities/new', 'activity-new', {}],
       ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
+      ['/devices/new', 'device-new', {}],
+      ['/devices/new/plugin/demo-tv', 'device-new-plugin', { plugin: 'demo-tv' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/settings/later', 'settings-section', { section: 'later' }],
@@ -224,6 +228,17 @@ describe('lazy loading', () => {
 
     expect(commands).toBe(device);
     expect(routeNamed('device-commands').parent).toBe('/devices');
+  });
+
+  it('opens the device wizard with one screen, from Devices or from a plugin', async () => {
+    const [wizard, forPlugin] = await Promise.all(
+      ['device-new', 'device-new-plugin'].map(
+        async (name) => (await routeNamed(name).load()).default,
+      ),
+    );
+
+    expect(forPlugin).toBe(wizard);
+    expect(routeNamed('device-new-plugin').adminOnly).toBe(true);
   });
 
   it('gives each tab its own component', async () => {

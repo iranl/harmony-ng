@@ -1176,6 +1176,8 @@ export interface PluginPairing {
   requires_host?: boolean;
   timeout_s?: number;
   title?: string;
+  /** What the pairing is for, under the device's settings. */
+  description?: string;
   button_label?: string;
   instructions?: string;
   host_label?: string;
@@ -1183,11 +1185,32 @@ export interface PluginPairing {
   pin_length?: number;
 }
 
+/** One setting of a plugin's device (docs/PLUGINS.md, `config_fields`). */
+export interface PluginConfigField {
+  key: string;
+  label?: string;
+  /** `string` when left out; also `number`, `password` and `boolean`. */
+  type?: string;
+  placeholder?: string;
+  default?: string | number | boolean;
+}
+
+/** A command a plugin's device starts with (docs/PLUGINS.md, `default_commands`). */
+export interface PluginDefaultCommand {
+  name: string;
+  keyCode?: string;
+  raw?: string;
+  range?: number[];
+  irKeyCode?: string;
+  irWhen?: string;
+}
+
 /** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */
 export interface PluginDeviceDefinition {
   device_type: string;
   display_name?: string;
-  config_fields?: { key: string; label?: string; type?: string }[];
+  config_fields?: PluginConfigField[];
+  default_commands?: PluginDefaultCommand[];
 }
 
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
@@ -1207,7 +1230,7 @@ export interface InstalledPlugin {
   incompatible_reason?: string;
   pid?: number;
   device_definition?: PluginDeviceDefinition;
-  manifest?: { pairing?: PluginPairing; homepage?: string };
+  manifest?: { pairing?: PluginPairing; homepage?: string; author?: string };
   size_formatted?: string;
 }
 
