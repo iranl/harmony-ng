@@ -8,12 +8,12 @@
   import Sheet from '../../../lib/components/Sheet.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
-  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import type { Device, InstalledPlugin } from '../../../lib/services/types';
   import { deviceIconChoices, deviceIconName } from '../device-icons';
-  import { transportBadge } from '../devices';
-  import { COMBINED_TRANSPORTS, type DeviceForm, type DeviceKinds } from './device-form';
+  import { COMBINED_TRANSPORTS, combinedTransportLabel, transportBadge } from '../devices';
+  import type { DeviceForm, DeviceKinds } from './device-form';
 
   /**
    * What the device is (docs/UI_INVENTORY.md 7.2.03 to 7.2.05): its name, maker, model and
@@ -34,15 +34,6 @@
   let { device, kinds, form = $bindable(), plugins, dirty, onconvert }: Props = $props();
 
   let choosingIcon = $state(false);
-
-  const TRANSPORT_NAMES: Record<(typeof COMBINED_TRANSPORTS)[number], MessageKey> = {
-    ir: 'devices.transport_ir',
-    bt: 'devices.transport_bluetooth',
-    http: 'device_settings.transport_http',
-    tcp: 'device_settings.transport_tcp',
-    mqtt: 'devices.transport_mqtt',
-    plugin: 'devices.transport_plugin',
-  };
 
   // A plugin the device names stays listed when it is no longer installed.
   const pluginChoices = $derived([
@@ -103,7 +94,7 @@
       {#each COMBINED_TRANSPORTS as name (name)}
         <li>
           <SwitchRow
-            label={t(TRANSPORT_NAMES[name])}
+            label={combinedTransportLabel(name)}
             checked={form.transports.includes(name)}
             onchange={(on) => (form.transports = toggled(form.transports, name, on))}
           />

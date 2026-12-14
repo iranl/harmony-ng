@@ -41,9 +41,6 @@ export const BT_DELAY_S = { min: 0, max: 60, hubDefault: 2 } as const;
 /** The blasters a port mask drives (docs/API.md 3.1), in the legacy list's order. */
 export const CONTROL_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
 
-/** The transports a combined device can list here (docs/API.md 3.10); `ha` comes from its catalog. */
-export const COMBINED_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'] as const;
-
 /**
  * How the Hub turns the device on and off when an activity needs it (orchestrator_queue.c):
  * `auto` with no steps of its own (PowerOn / PowerOff, else the toggle), the device's discrete

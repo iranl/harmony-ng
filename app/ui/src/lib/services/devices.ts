@@ -231,3 +231,65 @@ export function deviceTransports(device: Device): DeviceTransport[] {
   if (type === 'BT' || type === 'BTHID' || type.includes('Bluetooth')) return ['bluetooth'];
   return ['ir'];
 }
+
+/**
+ * A device the Hub does not have yet, as `POST /api/device-save` takes it (docs/API.md 3.2, 3.9,
+ * 3.10): no id, so the Hub gives it the lowest free one.
+ */
+export interface NewDevice {
+  name: string;
+  type: string;
+  manufacturer: string;
+  model: string;
+  icon: string;
+  transports?: string[];
+  plugin?: string;
+  config?: Record<string, unknown>;
+  plugins?: Record<string, Record<string, unknown>>;
+  http?: Record<string, unknown>;
+  tcp?: Record<string, unknown>;
+  mqttEnabled?: boolean;
+  mqttTopic?: string;
+  mqttPulseMs?: number;
+  commands?: DeviceCommand[];
+}
+
+/** Creates a device in one write, its commands included; resolves with the id the Hub gave it. */
+export async function createDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  device: NewDevice,
+): Promise<string> {
+  const reply = await http.post<{ deviceId?: string | number; id?: string | number }>(
+    '/api/device-save',
+    device,
+  );
+  return String(reply.deviceId ?? reply.id ?? '');
+}
+
+/**
+ * Whether the Hub would cut the device name: it keeps 255 bytes (payload/source/config_sanitize.c,
+ * `clean_display_name`), even inside a character.
+ */
+export const deviceNameTooLong = (name: string) => new TextEncoder().encode(name).length > 255;
+
+/**
+ * A device name as the Hub stores it (`clean_display_name`): without "<", ">" and control
+ * characters, "Device" when nothing is left. The name fits: see `deviceNameTooLong`.
+ */
+export function storedName(name: string): string {
+  return [...name].filter((char) => !'<>\u007f'.includes(char) && char >= ' ').join('') || 'Device';
+}
+
+/**
+ * The MQTT topic of a new device's commands (docs/API.md 8.1): one topic level from its name,
+ * letters and digits of any script kept and "_" for the rest ("Den / AVR" is den_avr), "device"
+ * when nothing is left.
+ */
+export function mqttButtonTopic(name: string): string {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+      .replace(/^_+|_+$/g, '') || 'device';
+  return `{base_topic}/button/${slug}/{command}`;
+}
