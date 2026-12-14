@@ -1,11 +1,6 @@
 import type { MessageKey } from '../../lib/i18n/index.svelte';
 import type { CommandFields } from '../../lib/services/commands';
-import {
-  combinedTransport,
-  deviceTransports,
-  type CodePress,
-  type DeviceTransport,
-} from '../../lib/services/devices';
+import type { CodePress, DeviceTransport } from '../../lib/services/devices';
 import type { CommandClass, Device, DeviceCommand } from '../../lib/services/types';
 import { holdClassOf } from './devices';
 
@@ -18,9 +13,6 @@ export const COMMAND_REPEATS = { min: 1, max: 10, hubDefault: 3 } as const;
 /** A command's own port mask (docs/API.md 3.5): 0 sends it on the device's port. */
 export const COMMAND_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
 
-/** The commands the Hub adds to a Bluetooth device for its link: kept, as the legacy list keeps them. */
-const LOCKED_NAMES: readonly string[] = ['Connect', 'Disconnect'];
-
 /** The transports whose code the editor shows: the others' are made by their own creators. */
 const CODE_TRANSPORTS = ['ir', 'bluetooth', 'plugin'] as const;
 export type CodeTransport = (typeof CODE_TRANSPORTS)[number];
@@ -32,28 +24,6 @@ export interface CommandForm {
   repeats: number;
   port: number;
   commandClass: CommandClass;
-}
-
-/**
- * The transport a command goes over: on a combined device its own, or the device's first for
- * one that names none or one the app does not know (docs/API.md 3.10).
- */
-export function commandTransport(device: Device, command: DeviceCommand): DeviceTransport {
-  const own =
-    device.type === 'Combined' && typeof command.transport === 'string'
-      ? combinedTransport(command.transport)
-      : undefined;
-  return own ?? deviceTransports(device)[0];
-}
-
-/** Connect and Disconnect of a Bluetooth link cannot be deleted (legacy `renderStudioCommandsList`). */
-export function isLockedCommand(device: Device, command: DeviceCommand): boolean {
-  return LOCKED_NAMES.includes(command.name) && commandTransport(device, command) === 'bluetooth';
-}
-
-/** The Hub refuses to change a Home Assistant device's commands: they come from its catalog (12.3). */
-export function commandsEditable(device: Device): boolean {
-  return device.type !== 'HomeAssistant';
 }
 
 /** Whether the editor shows the command's code. */

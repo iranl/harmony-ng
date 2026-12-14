@@ -23,14 +23,12 @@
     commandFields,
     commandForm,
     commandProblem,
-    commandTransport,
     editsCode,
-    isLockedCommand,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
-  import { holdClassOptions } from './devices';
+  import { commandTransport, holdClassOptions, isLockedCommand } from './devices';
 
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for

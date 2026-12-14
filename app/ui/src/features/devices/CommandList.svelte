@@ -10,8 +10,13 @@
   import type { CommandSender } from './command-sender.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
-  import { isLockedCommand } from './command-form';
-  import { commandBadge, commandDetails, commandKey, type CommandMatch } from './devices';
+  import {
+    commandBadge,
+    commandDetails,
+    commandKey,
+    isLockedCommand,
+    type CommandMatch,
+  } from './devices';
 
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {

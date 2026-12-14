@@ -43,6 +43,31 @@ export function commandBadge(device: Device, command: DeviceCommand): string | u
   return transport && t(TRANSPORT_LABELS[transport]);
 }
 
+/** The commands the Hub adds to a Bluetooth device for its link: kept, as the legacy list keeps them. */
+const LOCKED_NAMES: readonly string[] = ['Connect', 'Disconnect'];
+
+/**
+ * The transport a command goes over: on a combined device its own, or the device's first for
+ * one that names none or one the app does not know (docs/API.md 3.10).
+ */
+export function commandTransport(device: Device, command: DeviceCommand): DeviceTransport {
+  const own =
+    device.type === 'Combined' && typeof command.transport === 'string'
+      ? combinedTransport(command.transport)
+      : undefined;
+  return own ?? deviceTransports(device)[0];
+}
+
+/** Connect and Disconnect of a Bluetooth link cannot be deleted (legacy `renderStudioCommandsList`). */
+export function isLockedCommand(device: Device, command: DeviceCommand): boolean {
+  return LOCKED_NAMES.includes(command.name) && commandTransport(device, command) === 'bluetooth';
+}
+
+/** The Hub refuses to change a Home Assistant device's commands: they come from its catalog (12.3). */
+export function commandsEditable(device: Device): boolean {
+  return device.type !== 'HomeAssistant';
+}
+
 const HOLD_CLASSES: Readonly<Record<CommandClass, MessageKey>> = {
   auto: 'commands.hold_class_auto',
   repeatable: 'commands.hold_class_repeatable',

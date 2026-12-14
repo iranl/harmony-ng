@@ -30,10 +30,16 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import CommandEditor from './CommandEditor.svelte';
   import CommandList from './CommandList.svelte';
-  import { commandsEditable } from './command-form';
   import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
-  import { deviceCommands, matcher, powerState, shownState, stateDetails } from './devices';
+  import {
+    commandsEditable,
+    deviceCommands,
+    matcher,
+    powerState,
+    shownState,
+    stateDetails,
+  } from './devices';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
 
