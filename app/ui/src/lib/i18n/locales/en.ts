@@ -176,6 +176,7 @@ const en = {
     manufacturer: 'Manufacturer',
     model: 'Model',
     name_required: 'Give the device a name.',
+    name_too_long: 'Shorten the name: the Hub keeps up to 255 bytes.',
     manufacturer_required: 'Give the manufacturer.',
     model_required: 'Give the model.',
     plugin_default_hint: 'Left empty, the plugin’s own is used.',

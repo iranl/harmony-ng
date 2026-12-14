@@ -266,6 +266,7 @@ describe('DeviceWizardScreen', () => {
 
     await waitFor(() => expect(hub.navigate).toHaveBeenCalledWith('/devices/7', { replace: true }));
     expect(hub.saves).toHaveLength(1);
+    expect(hub.snackbar.current?.message).toBe('Demo AVR created');
   });
 
   it('says the device may exist when its answer was lost, and sends it again once it is not listed', async () => {
@@ -505,6 +506,22 @@ describe('DeviceWizardScreen', () => {
       plugin: 'demo-receiver',
       config: { host: '10.0.0.5' },
     });
+  });
+
+  it('refuses a template device’s name the Hub would cut', async () => {
+    const hub = open();
+    await click(/^From a template/);
+    await click(/^Demo AVR/);
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'Name' }));
+    await userEvent.click(field('Name'));
+    await userEvent.paste('a'.repeat(256));
+    await userEvent.type(field('IP address (required)'), '10.0.0.5');
+    await click('Create device');
+
+    expect(field('Name')).toHaveAccessibleDescription(
+      'Shorten the name: the Hub keeps up to 255 bytes.',
+    );
+    expect(hub.saves).toEqual([]);
   });
 
   it('sends no template device when the plugin it needs is not installed', async () => {

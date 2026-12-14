@@ -171,6 +171,7 @@ const de: Catalog = {
     manufacturer: 'Hersteller',
     model: 'Modell',
     name_required: 'Geben Sie dem Gerät einen Namen.',
+    name_too_long: 'Kürzen Sie den Namen: Der Hub speichert höchstens 255 Byte.',
     manufacturer_required: 'Geben Sie den Hersteller an.',
     model_required: 'Geben Sie das Modell an.',
     plugin_default_hint: 'Leer gelassen, wird der des Plugins verwendet.',

@@ -167,6 +167,7 @@ const nl: Catalog = {
     manufacturer: 'Fabrikant',
     model: 'Model',
     name_required: 'Geef het apparaat een naam.',
+    name_too_long: 'Maak de naam korter: de Hub bewaart hooguit 255 bytes.',
     manufacturer_required: 'Geef de fabrikant op.',
     model_required: 'Geef het model op.',
     plugin_default_hint: 'Leeg gelaten wordt die van de plug-in gebruikt.',

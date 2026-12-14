@@ -9,6 +9,7 @@ import {
   getInventory,
   mqttButtonTopic,
   storedName,
+  deviceNameTooLong,
   powerCommands,
   sendDeviceCommand,
 } from './devices';
@@ -203,8 +204,15 @@ describe('storedName', () => {
     ['TV <Living>', 'TV Living'],
     ['Den\tAVR\u007f', 'DenAVR'],
     ['<>', 'Device'],
-    ['é'.repeat(130), 'é'.repeat(127)],
   ])('keeps of %j what the Hub stores', (name, stored) => {
     expect(storedName(name)).toBe(stored);
+  });
+});
+
+describe('deviceNameTooLong', () => {
+  it('counts the bytes the Hub keeps, not the characters', () => {
+    expect(deviceNameTooLong('a'.repeat(255))).toBe(false);
+    expect(deviceNameTooLong('é'.repeat(127))).toBe(false);
+    expect(deviceNameTooLong('a'.repeat(254) + 'é')).toBe(true);
   });
 });

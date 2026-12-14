@@ -8,6 +8,7 @@ import {
   uniqueDeviceName,
   type DeviceTemplate,
 } from '../../../lib/services/device-templates';
+import { deviceNameTooLong } from '../../../lib/services/devices';
 
 /** What the user fills in to finish a template (docs/UI_INVENTORY.md 7.1.05). */
 export interface TemplateSetup {
@@ -37,12 +38,16 @@ export function openSetup(template: DeviceTemplate, taken: readonly string[]): T
 }
 
 export interface SetupErrors {
+  name?: MessageKey;
   transports?: MessageKey;
   /** By field key. */
   fields: Record<string, MessageKey>;
 }
 
-/** What keeps the template from being created: no transport, a required or invalid field. */
+/**
+ * What keeps the template from being created: a name too long, no transport, a required or
+ * invalid field.
+ */
 export function setupErrors(template: DeviceTemplate, setup: TemplateSetup): SetupErrors {
   const values = setupValues(template, setup.typed);
   const fields: Record<string, MessageKey> = {};
@@ -53,11 +58,16 @@ export function setupErrors(template: DeviceTemplate, setup: TemplateSetup): Set
     fields[field.key] = 'device_new.field_invalid';
   }
   return {
+    ...(deviceNameTooLong(setup.name.trim()) && { name: 'device_new.name_too_long' }),
     ...(setup.transports.length === 0 && { transports: 'device_new.transports_required' }),
     fields,
   };
 }
 
 export function hasSetupErrors(errors: SetupErrors): boolean {
-  return errors.transports !== undefined || Object.keys(errors.fields).length > 0;
+  return (
+    errors.name !== undefined ||
+    errors.transports !== undefined ||
+    Object.keys(errors.fields).length > 0
+  );
 }

@@ -40,4 +40,14 @@ describe('template setup', () => {
       hasSetupErrors(setupErrors(template, { ...openSetup(template, []), typed: { host: 'h' } })),
     ).toBe(false);
   });
+
+  it('refuse a name the Hub would cut', () => {
+    const errors = setupErrors(template, { ...openSetup(template, []), name: 'é'.repeat(128) });
+
+    expect(errors).toEqual({
+      name: 'device_new.name_too_long',
+      fields: { host: 'device_new.field_required' },
+    });
+    expect(hasSetupErrors({ ...errors, fields: {} })).toBe(true);
+  });
 });

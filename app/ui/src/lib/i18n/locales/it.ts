@@ -167,6 +167,7 @@ const it: Catalog = {
     manufacturer: 'Produttore',
     model: 'Modello',
     name_required: 'Dai un nome al dispositivo.',
+    name_too_long: 'Accorcia il nome: l’Hub ne conserva al massimo 255 byte.',
     manufacturer_required: 'Indica il produttore.',
     model_required: 'Indica il modello.',
     plugin_default_hint: 'Se vuoto, si usa quello del plugin.',

@@ -1,5 +1,5 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
-import { mqttButtonTopic, type NewDevice } from '../../../lib/services/devices';
+import { deviceNameTooLong, mqttButtonTopic, type NewDevice } from '../../../lib/services/devices';
 import { pluginDefaultCommands } from '../../../lib/services/plugins';
 import type { DeviceCommand, InstalledPlugin } from '../../../lib/services/types';
 import type { CombinedTransport } from '../devices';
@@ -81,6 +81,7 @@ export type DraftField = 'name' | 'manufacturer' | 'model' | 'transports' | 'plu
 export function draftErrors(draft: DeviceDraft): Partial<Record<DraftField, MessageKey>> {
   const errors: Partial<Record<DraftField, MessageKey>> = {};
   if (draft.name.trim() === '') errors.name = 'device_new.name_required';
+  else if (deviceNameTooLong(draft.name.trim())) errors.name = 'device_new.name_too_long';
   // A plugin device takes the plugin's maker and type when they are left empty.
   if (draft.kind !== 'plugin') {
     if (draft.manufacturer.trim() === '') errors.manufacturer = 'device_new.manufacturer_required';

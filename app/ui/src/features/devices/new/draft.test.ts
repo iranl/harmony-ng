@@ -59,6 +59,12 @@ describe('draftErrors', () => {
     expect(draftErrors(typed({ kind: 'IR' }))).toEqual({});
   });
 
+  it('refuses a name the Hub would cut', () => {
+    expect(draftErrors(typed({ kind: 'IR', name: 'a'.repeat(254) + 'é' }))).toEqual({
+      name: 'device_new.name_too_long',
+    });
+  });
+
   it('lets a plugin device take its plugin’s maker and model', () => {
     expect(draftErrors({ ...newDeviceDraft(), kind: 'plugin', name: 'TV' })).toEqual({});
   });

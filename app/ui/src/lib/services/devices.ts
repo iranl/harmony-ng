@@ -150,20 +150,17 @@ export async function createDevice(
 }
 
 /**
- * A device name as the Hub stores it (payload/source/config_sanitize.c, `clean_display_name`):
- * without "<", ">" and control characters, cut at 255 bytes, "Device" when nothing is left.
+ * Whether the Hub would cut the device name: it keeps 255 bytes (payload/source/config_sanitize.c,
+ * `clean_display_name`), even inside a character.
+ */
+export const deviceNameTooLong = (name: string) => new TextEncoder().encode(name).length > 255;
+
+/**
+ * A device name as the Hub stores it (`clean_display_name`): without "<", ">" and control
+ * characters, "Device" when nothing is left. The name fits: see `deviceNameTooLong`.
  */
 export function storedName(name: string): string {
-  const encoder = new TextEncoder();
-  let kept = '';
-  let bytes = 0;
-  for (const char of name) {
-    if (char === '<' || char === '>' || char < ' ' || char === '\u007f') continue;
-    bytes += encoder.encode(char).length;
-    if (bytes > 255) break;
-    kept += char;
-  }
-  return kept || 'Device';
+  return [...name].filter((char) => !'<>\u007f'.includes(char) && char >= ' ').join('') || 'Device';
 }
 
 /**

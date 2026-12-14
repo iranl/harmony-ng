@@ -167,6 +167,7 @@ const fr: Catalog = {
     manufacturer: 'Fabricant',
     model: 'Modèle',
     name_required: 'Donnez un nom à l’appareil.',
+    name_too_long: 'Raccourcissez le nom : le Hub garde au plus 255 octets.',
     manufacturer_required: 'Indiquez le fabricant.',
     model_required: 'Indiquez le modèle.',
     plugin_default_hint: 'Laissé vide, celui du plugin est utilisé.',

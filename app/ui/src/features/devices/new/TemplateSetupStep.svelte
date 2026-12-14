@@ -45,7 +45,12 @@
   <p class="title">{[template.name, template.model].filter(Boolean).join(' — ')}</p>
   {#if message}<p class="message">{message}</p>{/if}
 
-  <TextField label={t('device_new.name')} bind:value={setup.name} autocomplete="off" />
+  <TextField
+    label={t('device_new.name')}
+    bind:value={setup.name}
+    autocomplete="off"
+    error={errors.name && t(errors.name)}
+  />
 
   <section class="section">
     <SectionLabel id="template-transports-label" label={t('device_new.transports')} level={3} />
