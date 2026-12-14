@@ -1,0 +1,334 @@
+import { describe, expect, it } from 'vitest';
+import type { Device } from '../../../lib/services/types';
+import { inventoryFixture } from '../../../test/fixtures/inventory';
+import {
+  autoPower,
+  deviceForm,
+  deviceKinds,
+  formChanges,
+  formProblem,
+  orderedTransports,
+  powerMode,
+  powerModeSteps,
+} from './device-form';
+
+const [tv, player, projector, receiver, lamp] = inventoryFixture.devices as Device[];
+
+const plugged: Device = {
+  id: '2006',
+  name: 'Streamer',
+  type: 'plugin:roku-ecp',
+  plugin: 'roku-ecp',
+  config: { ip_address: '192.0.2.20', port: 8060 },
+  commands: [{ name: 'Home', keyCode: 'PLUGIN:roku-ecp:Home' }],
+};
+
+/** The form of `device` with `edit` applied, and what a save of it sends. */
+function edited(device: Device, edit: (form: ReturnType<typeof deviceForm>) => void) {
+  const form = deviceForm(device);
+  edit(form);
+  return formChanges(device, form);
+}
+
+describe('deviceForm', () => {
+  it('shows the values the Hub uses when it stores none', () => {
+    const form = deviceForm(player);
+
+    expect(form.pressMinRepeats).toBe(3);
+    expect(form.btReconnectDelaySec).toBe(2);
+    expect(form.btReconnectDurationSec).toBe(60);
+    expect(form.btAutoReconnect).toBe(true);
+    expect(form.controlPort).toBe(7);
+    expect(form.stateSource).toBe('assumed');
+  });
+
+  it('reads a Bluetooth trigger stored in two fields, or in the older one-field form', () => {
+    expect(
+      deviceForm({ ...player, btTriggerDeviceId: '2001', btTriggerCommandName: 'PowerOn' })
+        .btTrigger,
+    ).toBe('2001:PowerOn');
+    expect(deviceForm({ ...player, btTriggerCommandName: '2001:PowerOn' }).btTrigger).toBe(
+      '2001:PowerOn',
+    );
+  });
+
+  it('reads the settings of a plugin device and of each plugin of a combined device', () => {
+    expect(deviceForm(plugged).pluginConfigs).toEqual({
+      'roku-ecp': { ip_address: '192.0.2.20', port: 8060 },
+    });
+    const both = deviceForm({
+      ...receiver,
+      plugin: 'kodi',
+      plugins: { kodi: { host: 'a' }, sonos: { host: 'b' } },
+    });
+    expect(both.plugins).toEqual(['kodi', 'sonos']);
+    expect(both.pluginConfigs).toEqual({ kodi: { host: 'a' }, sonos: { host: 'b' } });
+  });
+});
+
+describe('formChanges', () => {
+  it.each([tv, player, projector, receiver, lamp, plugged])(
+    'sends nothing for an untouched form of $name',
+    (device) => {
+      expect(formChanges(device, deviceForm(device))).toEqual({});
+    },
+  );
+
+  it('sends only what changed, names trimmed', () => {
+    expect(
+      edited(tv, (form) => {
+        form.name = ' Living TV ';
+        form.interKeyDelay = 150;
+        form.pressMinRepeats = 0;
+        form.controlPort = 2;
+        form.hideOnRemote = true;
+      }),
+    ).toEqual({
+      name: 'Living TV',
+      interKeyDelay: 150,
+      pressMinRepeats: 0,
+      controlPort: 2,
+      hideOnRemote: true,
+    });
+  });
+
+  it('leaves out what the Hub refuses or ignores for the kind of device', () => {
+    expect(
+      edited(player, (form) => {
+        form.controlPort = 2;
+        form.pressMinRepeats = 5;
+      }),
+    ).toEqual({});
+    // A Home Assistant device takes none of its catalog fields (docs/API.md 3.2).
+    expect(
+      edited(lamp, (form) => {
+        form.name = 'Lamp 2';
+        form.holdInterKeyDelay = 300;
+        form.stateSource = 'probe';
+        form.icon = 'fan';
+      }),
+    ).toEqual({ icon: 'fan' });
+  });
+
+  it('stores the steps of the power mode chosen, and none for Automatic', () => {
+    expect(edited(tv, (form) => (form.powerMode = 'discrete'))).toEqual({
+      powerOnSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOn' }],
+      powerOffSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOff' }],
+    });
+    const toggled = { ...tv, powerOnSequence: [], commands: [{ name: 'Power' }] };
+    expect(edited(toggled, (form) => (form.powerMode = 'toggle'))).toEqual({
+      powerOnSequence: [{ type: 'Command', deviceId: '2001', command: 'Power' }],
+      powerOffSequence: [{ type: 'Command', deviceId: '2001', command: 'Power' }],
+    });
+    const discrete = {
+      ...tv,
+      powerOnSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOn' }],
+      powerOffSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOff' }],
+    };
+    expect(edited(discrete, (form) => (form.powerMode = 'auto'))).toEqual({
+      powerOnSequence: [],
+      powerOffSequence: [],
+    });
+  });
+
+  it('keeps the custom steps while another mode is tried, and sends them again', () => {
+    const steps = [{ type: 'Command', deviceId: '2002', command: 'PowerToggle', hold: 2000 }];
+    const custom = { ...player, powerOnSequence: steps, powerOffSequence: steps };
+
+    expect(
+      edited(custom, (form) => {
+        form.powerMode = 'auto';
+        form.powerMode = 'custom';
+      }),
+    ).toEqual({});
+    expect(
+      edited(custom, (form) => {
+        form.powerOffSequence = [...form.powerOffSequence, { type: 'Delay', delay: 500 }];
+      }),
+    ).toEqual({
+      powerOnSequence: steps,
+      powerOffSequence: [...steps, { type: 'Delay', delay: 500 }],
+    });
+  });
+
+  it('splits the Bluetooth trigger into its device and command, and clears it', () => {
+    expect(
+      edited(player, (form) => {
+        form.btTrigger = '2001:Power:On';
+        form.btReconnectDelaySec = 6;
+        form.btAutoReconnect = false;
+      }),
+    ).toEqual({
+      btTriggerDeviceId: '2001',
+      btTriggerCommandName: 'Power:On',
+      btReconnectDelaySec: 6,
+      btAutoReconnect: 0,
+    });
+    const triggered = { ...player, btTriggerDeviceId: '2001', btTriggerCommandName: 'PowerOn' };
+    expect(edited(triggered, (form) => (form.btTrigger = ''))).toEqual({
+      btTriggerDeviceId: '',
+      btTriggerCommandName: '',
+    });
+  });
+
+  it('keeps the order of the stored transports and the plugins of a combined device', () => {
+    expect(orderedTransports(['tcp', 'ir'], ['ir', 'mqtt', 'tcp'])).toEqual(['tcp', 'ir', 'mqtt']);
+    expect(
+      edited(receiver, (form) => {
+        form.transports = ['ir', 'plugin', 'tcp'];
+        form.plugins = ['kodi'];
+        form.pluginConfigs = { kodi: { host: 'a' } };
+      }),
+    ).toEqual({
+      transports: ['tcp', 'ir', 'plugin'],
+      plugin: 'kodi',
+      plugins: { kodi: { host: 'a' } },
+    });
+  });
+
+  it('takes a plugin transport off the list without dropping its plugins', () => {
+    const withPlugin = {
+      ...receiver,
+      transports: ['tcp', 'plugin'],
+      plugin: 'kodi',
+      plugins: { kodi: { host: 'a' } },
+    };
+    expect(edited(withPlugin, (form) => (form.transports = ['tcp']))).toEqual({
+      transports: ['tcp'],
+    });
+  });
+
+  it("sends a plugin device's whole config when a setting changed", () => {
+    expect(edited(plugged, (form) => (form.pluginConfigs['roku-ecp'].port = 8061))).toEqual({
+      config: { ip_address: '192.0.2.20', port: 8061 },
+    });
+  });
+
+  it('sends the state source with its probe target, and removes a target no longer used', () => {
+    expect(
+      edited(tv, (form) => {
+        form.stateSource = 'probe';
+        form.probeKind = 'tcp';
+        form.probeHost = ' tv.local ';
+        form.probePort = 8009;
+      }),
+    ).toEqual({ stateSource: 'probe', stateProbe: { host: 'tv.local', port: 8009 } });
+    const probed: Device = {
+      ...tv,
+      stateSource: 'probe',
+      stateProbe: { url: 'http://192.0.2.5/' },
+    };
+    expect(edited(probed, (form) => (form.stateSource = 'assumed'))).toEqual({
+      stateSource: 'assumed',
+      stateProbe: null,
+    });
+    // The receiver's own TCP connection is the default target: no stateProbe is stored.
+    expect(edited(receiver, (form) => (form.stateSource = 'probe'))).toEqual({
+      stateSource: 'probe',
+    });
+  });
+});
+
+describe('formProblem', () => {
+  const problem = (device: Device, edit: (form: ReturnType<typeof deviceForm>) => void) => {
+    const form = deviceForm(device);
+    edit(form);
+    return formProblem(device, form);
+  };
+
+  it('has none for a device as the Hub stores it', () => {
+    for (const device of [tv, player, receiver, lamp, plugged]) {
+      expect(formProblem(device, deviceForm(device))).toBeNull();
+    }
+  });
+
+  it('names what keeps the form from being saved', () => {
+    expect(problem(tv, (form) => (form.name = '  '))).toBe('device_settings.name_required');
+    expect(problem(receiver, (form) => (form.transports = []))).toBe(
+      'device_settings.transport_required',
+    );
+    expect(problem(receiver, (form) => (form.transports = ['plugin']))).toBe(
+      'device_settings.plugin_required',
+    );
+    expect(
+      problem(tv, (form) => {
+        form.powerMode = 'custom';
+        form.powerOnSequence = [{ type: 'Command', deviceId: '2001', command: '' }];
+      }),
+    ).toBe('device_settings.step_command_required');
+  });
+
+  it('checks the probe target', () => {
+    const probe = (edit: (form: ReturnType<typeof deviceForm>) => void) =>
+      problem(tv, (form) => {
+        form.stateSource = 'probe';
+        edit(form);
+      });
+
+    expect(probe((form) => (form.probeKind = 'device'))).toBe(
+      'device_settings.probe_target_required',
+    );
+    expect(
+      probe((form) => {
+        form.probeKind = 'tcp';
+        form.probeHost = 'fe80::1';
+      }),
+    ).toBe('device_settings.probe_host_invalid');
+    expect(
+      probe((form) => {
+        form.probeKind = 'tcp';
+        form.probeHost = '192.0.2.5';
+        form.probePort = 0;
+      }),
+    ).toBe('device_settings.probe_port_invalid');
+    expect(
+      probe((form) => {
+        form.probeKind = 'url';
+        form.probeUrl = 'https://tv.local/';
+      }),
+    ).toBe('device_settings.probe_url_invalid');
+    expect(
+      probe((form) => {
+        form.probeKind = 'url';
+        form.probeUrl = 'http://tv.local:8080/status';
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('power modes', () => {
+  it('names what the Hub sends with no steps of the device', () => {
+    expect(autoPower(tv)).toBe('discrete');
+    expect(autoPower(player)).toBe('toggle');
+    expect(autoPower(lamp)).toBe('none');
+  });
+
+  it('reads the mode the stored steps are', () => {
+    const on = (command: string, extra = {}) => [
+      { type: 'Command', deviceId: '2001', command, ...extra },
+    ];
+    expect(powerMode(tv, [], [])).toBe('auto');
+    expect(powerMode(tv, on('PowerOn'), on('PowerOff'))).toBe('discrete');
+    // A step held, or one naming another device (older files have "0"), is a custom step.
+    expect(powerMode(tv, on('PowerOn', { hold: 500 }), on('PowerOff'))).toBe('custom');
+    expect(powerMode(tv, on('PowerOn', { deviceId: '0' }), on('PowerOff'))).toBe('custom');
+  });
+
+  it('offers a mode only with the commands it sends', () => {
+    expect(powerModeSteps(tv, 'toggle')).toBeNull();
+    expect(powerModeSteps(player, 'discrete')).toBeNull();
+    expect(powerModeSteps(player, 'toggle')).toEqual({
+      on: [{ type: 'Command', deviceId: '2002', command: 'PowerToggle' }],
+      off: [{ type: 'Command', deviceId: '2002', command: 'PowerToggle' }],
+    });
+  });
+});
+
+describe('deviceKinds', () => {
+  it('tells what the page shows for each kind of device', () => {
+    expect(deviceKinds(tv)).toMatchObject({ ir: true, bluetooth: false, network: false });
+    expect(deviceKinds(player)).toMatchObject({ ir: false, bluetooth: true });
+    expect(deviceKinds(receiver)).toMatchObject({ combined: true, ir: true, network: true });
+    expect(deviceKinds(lamp)).toMatchObject({ ha: true, ir: false });
+  });
+});

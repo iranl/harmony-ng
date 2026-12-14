@@ -20,6 +20,16 @@ export function linkedDevices(addr: string, devices: readonly Device[]): Device[
   return devices.filter((device) => sameAddress(device.bdaddr ?? device.btHost, addr));
 }
 
+/** Whether the Hub is connected to the host at `addr` now. */
+export function hostConnected(status: BtStatus | null, addr: string): boolean {
+  if (!status || !hasAddress(addr)) return false;
+  const host = status.hosts.find((each) => sameAddress(each.addr, addr));
+  return (
+    Boolean(host?.connected) ||
+    (status.host?.connected === true && sameAddress(status.host.addr, addr))
+  );
+}
+
 export type HostState = 'connected' | 'paired' | 'no_key';
 
 /** `paired` false: the host is only named in `devices.json`, the Hub has no link key for it. */

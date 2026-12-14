@@ -32,6 +32,7 @@ describe('route table', () => {
       'activity-editor',
       'activity-new',
       'bt-remote',
+      'device-settings',
       'remote-buttons',
       'remote-settings',
       'settings-backup',
@@ -224,6 +225,17 @@ describe('lazy loading', () => {
 
     expect(commands).toBe(device);
     expect(routeNamed('device-commands').parent).toBe('/devices');
+  });
+
+  it("opens a device's settings, Back going to the device", () => {
+    const route = routeNamed('device-settings');
+
+    expect(resolvePath('/devices/7/settings')).toMatchObject({
+      kind: 'route',
+      route,
+      params: { id: '7' },
+    });
+    expect(route.parent).toBe('/devices/:id');
   });
 
   it('gives each tab its own component', async () => {

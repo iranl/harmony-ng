@@ -265,6 +265,21 @@ describe('DeviceScreen', () => {
     expect(screen.getByRole('menuitem', { name: 'Turn on' })).toBeDisabled();
   });
 
+  it("opens the device's settings for an administrator only", async () => {
+    renderDevice('#/devices/2001', { role: 'admin' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Device settings' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/settings'));
+  });
+
+  it('shows no settings to the user role', async () => {
+    renderDevice('#/devices/2001');
+    await screen.findByRole('heading', { name: 'TV' });
+
+    expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
+  });
+
   describe('command editors', () => {
     const livingTv: Device = {
       id: '3001',
