@@ -2545,7 +2545,7 @@ requests ten times a second, and answers one still waiting after 5 s `timeout`, 
 | `link_closed` | the link closed while the report waited in the queue, or before a kept key went out |
 | `queue_full` | the host's report queue (16 reports) was full and the report was dropped for a newer one |
 | `refused` | the stack refused a report that could not be queued |
-| `not_sent` | the command produced nothing to send (an unknown key name, a text with no character that has a key, a `TARGET` line with no command after it) |
+| `not_sent` | the command produced nothing to send (an unknown key name; a text with no character its host takes, such as no character with a key, or only letters for a host without the keyboard page; a `TARGET` line with no command after it) |
 | `timeout` | reports still waiting 5 s after the command; they may still go out later |
 | `too_many` | 32 requests were waiting for their reports and a new one came: the one waiting longest is given up (its reports may still go out) |
 

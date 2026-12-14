@@ -732,7 +732,19 @@ static bool text_char_key(unsigned char c, uint8_t *mod, uint8_t *keycode) {
     return *keycode != 0;
 }
 
-/* Types the next character that has a key; true when one was sent */
+/* Whether a keyboard key reaches the target host (g_active_host_idx) as some report: a PS3 host
+ * only by its remote's key of the same meaning, a host without the keyboard page only by the
+ * media key of the same meaning (send_host_keyboard_report() drops the rest) */
+static bool text_key_goes_out(uint8_t keycode) {
+    if (target_host_profile() == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    uint8_t pages = target_host_pages();
+    if (pages & BT_PAGE_KBD) return true;
+    return (pages & BT_PAGE_MEDIA) && bt_pages_kbd_to_consumer(keycode) != 0;
+}
+
+/* Types the next character that goes out to its host; true when one was sent. A character the
+ * host cannot take (a letter for a media-only host) is passed over at once, with the drop
+ * logged, so it costs no timer tick and the first one that goes out answers the request. */
 static bool text_type_next(void) {
     while (s_text_pos < s_text_len) {
         uint8_t mod, keycode;
@@ -744,9 +756,10 @@ static bool text_type_next(void) {
         int saved = g_active_host_idx;
         g_active_host_idx = host;
         bool up = get_target_host_hid_cid() != 0;
+        bool out = up && text_key_goes_out(keycode);
         if (up) send_host_keyboard_report(mod, keycode);
         g_active_host_idx = saved;
-        if (up) return true;
+        if (out) return true;
     }
     return false;
 }
@@ -778,14 +791,15 @@ void send_host_text(const char *text) {
     bool typable = false;
     while (added < n && s_text_len < HOST_TEXT_MAX) {
         uint8_t mod, keycode;
-        if (text_char_key((unsigned char)text[added], &mod, &keycode)) typable = true;
+        if (text_char_key((unsigned char)text[added], &mod, &keycode) && text_key_goes_out(keycode)) typable = true;
         s_text_chars[s_text_len] = text[added++];
         s_text_host[s_text_len++] = (int8_t)g_active_host_idx;
     }
     if (added < n) hub_bt_log_debug("Host text: too much text waiting to be typed, the rest is dropped");
     /* the command's request: answered when its first character goes out, or now when it waits
      * behind earlier text (it is typed from the timer). A text with no character that has a key
-     * types nothing: not taken, so it is answered not_sent. */
+     * the target host takes (no key at all, or only letters for a host without the keyboard
+     * page) types nothing: not taken, so it is answered not_sent. */
     if (typable) bt_req_note_taken();
     if (busy) return; /* the timer types it after the text before */
     text_timer_handler(&s_text_timer);

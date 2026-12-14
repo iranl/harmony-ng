@@ -320,6 +320,27 @@ static void test_replies(void) {
     rx_all(got, sizeof(got));
     CHECK(strcmp(got, "NACK 36 not_sent\n") == 0, "a text with no character that has a key: not_sent (got '%s')", got);
 
+    /* a host without the keyboard page (media only) takes no letter: the text types nothing */
+    setup_hosts();
+    btstack_run_loop_remove_timer(&s_text_timer);
+    s_text_len = s_text_pos = 0;
+    g_hosts[0].pages = BT_PAGE_MEDIA;
+    fifo_lines("TARGET " A_STR " req=90\nTEXT ab\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 90 not_sent\n") == 0, "letters for a media-only host: not_sent, not ACK - (got '%s')", got);
+    CHECK(s_reports[0] == 0, "and no report went to it");
+    CHECK(s_text_pos == s_text_len, "and nothing is left to type");
+    /* the same text with the keyboard page: typed */
+    setup_hosts();
+    btstack_run_loop_remove_timer(&s_text_timer);
+    s_text_len = s_text_pos = 0;
+    g_hosts[0].pages = BT_PAGE_KBD | BT_PAGE_MEDIA;
+    fifo_lines("TARGET " A_STR " req=91\nTEXT ab\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "ACK 91 " A_STR "\n") == 0, "with the keyboard page: its first letter goes out (got '%s')", got);
+    btstack_run_loop_remove_timer(&s_text_timer);
+    s_text_len = s_text_pos = 0;
+
     printf("[-] a kept key replaced by a key for another host\n");
     setup_hosts();
     g_hosts[0].connected = false;
