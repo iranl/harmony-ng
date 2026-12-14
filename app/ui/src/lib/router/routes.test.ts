@@ -30,8 +30,8 @@ describe('route table', () => {
     expect(adminOnly.sort()).toEqual([
       'activity-copy',
       'activity-editor',
-      'bt-remote',
       'activity-new',
+      'bt-remote',
       'remote-settings',
       'settings-bluetooth',
       'settings-hub',
