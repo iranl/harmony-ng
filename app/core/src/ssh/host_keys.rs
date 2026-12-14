@@ -103,8 +103,9 @@ impl HostKeyStore {
         self.append(unit_id, key, &self.read()?)
     }
 
-    /// Removes the recorded host key of device `unit_id`, so the next
-    /// connection records the key it shows. Returns whether a key was
+    /// Removes the recorded host key of device `unit_id`, so that the
+    /// device's next first access (or its factory reset) records the key it
+    /// shows; any other step refuses it until then. Returns whether a key was
     /// recorded.
     ///
     /// The file is rewritten under a temporary name in its folder and then

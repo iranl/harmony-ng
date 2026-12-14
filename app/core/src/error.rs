@@ -104,12 +104,13 @@ pub enum Error {
     ///
     /// Never accepted silently: a device that was rooted again, reset or
     /// replaced has a new key, but so has another machine answering at its
-    /// address. The user decides, then forgets the recorded key.
+    /// address. The user decides, then forgets the recorded key and runs the
+    /// device's first access again, which records the new one.
     #[error(
         "the SSH host key of device {unit_id} is not the recorded one \
          (recorded {recorded}, offered {offered}); if the device was rooted \
-         again, reset or replaced, forget its recorded key, otherwise another \
-         machine may be answering at its address"
+         again, reset or replaced, forget its recorded key, then run its first \
+         access again; otherwise another machine may be answering at its address"
     )]
     HostKeyChanged {
         /// The device's unit id, the name the key is recorded under.

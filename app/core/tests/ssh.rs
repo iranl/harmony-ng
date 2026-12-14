@@ -22,7 +22,7 @@ use hng_core::ssh::{
 };
 use md5::Md5;
 use russh::keys::ssh_key::private::Ed25519Keypair;
-use russh::keys::{PrivateKey, PublicKey};
+use russh::keys::{HashAlg, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session as ServerSession, VerifiedPublicKey};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
 use sha2::{Digest, Sha256};
@@ -60,6 +60,11 @@ struct FakeDevice {
     running: Arc<AtomicUsize>,
 }
 
+/// The host key of a fake device started with `host_seed`.
+fn host_key(host_seed: u8) -> PrivateKey {
+    PrivateKey::from(Ed25519Keypair::from_seed(&[host_seed; 32]))
+}
+
 impl FakeDevice {
     /// Starts a device whose host key comes from `host_seed` and that lets
     /// in `authorized` only.
@@ -68,9 +73,7 @@ impl FakeDevice {
             PublicKey::from_openssh(&authorized.public_line().expect("the key encodes"))
                 .expect("the public line parses");
         let config = Arc::new(server::Config {
-            keys: vec![PrivateKey::from(Ed25519Keypair::from_seed(
-                &[host_seed; 32],
-            ))],
+            keys: vec![host_key(host_seed)],
             methods: MethodSet::from(&[MethodKind::PublicKey][..]),
             auth_rejection_time: Duration::from_millis(10),
             auth_rejection_time_initial: Some(Duration::ZERO),
@@ -667,6 +670,9 @@ fn an_unknown_host_key_is_refused_unless_the_caller_records_it() {
 
     assert_eq!(error.kind(), "host_key_unknown");
     assert!(error.to_string().contains(UNIT_ID), "{error}");
+    // The user compares it with the device's own.
+    let offered = host_key(1).public_key().fingerprint(HashAlg::Sha256);
+    assert!(error.to_string().contains(&offered.to_string()), "{error}");
     assert!(!records.exists(), "nothing is recorded");
 
     fixture

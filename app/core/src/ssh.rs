@@ -10,8 +10,8 @@
 //!   command's output, with progress and a checksum check on the device
 //!   ([`ChecksumAlgorithm`]); every call takes [`Limits`] (a time limit and a
 //!   cancellation check).
-//! - [`HostKeyStore`]: the host key of each device, recorded on first contact
-//!   and checked on every later one.
+//! - [`HostKeyStore`]: the host key of each device, recorded at a device's
+//!   first access ([`NewHostKey`]) and checked on every later connection.
 //! - [`quote`]: puts a value into a device shell command as one word.
 //!
 //! The SSH library is `russh`, in pure Rust: the tool needs no `ssh` or `scp`
