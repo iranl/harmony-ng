@@ -76,6 +76,19 @@ describe('sendDeviceCommand', () => {
       live: true,
     });
   });
+
+  it('sends a program command without live, naming it by its id, with time for its gap', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '1', { id: 7, name: 'Mute', keyCode: '0000' }, { live: false });
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/ir-send',
+      { deviceId: '1', command: 'Mute', commandId: '7' },
+      { timeoutMs: 30000 },
+    );
+  });
 });
 
 describe('firstOfEachId', () => {

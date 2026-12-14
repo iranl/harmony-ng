@@ -1,5 +1,7 @@
 <script lang="ts">
+  import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
+  import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
   import devicesIcon from '@phosphor-icons/core/assets/regular/television.svg?raw';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -13,9 +15,10 @@
   import { deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { fillPattern } from '../../lib/router/match';
-  import { appInventory } from '../../lib/services/app-hub';
+  import { appInventory, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
+  import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Device } from '../../lib/services/types';
   import { CommandSender } from './command-sender.svelte';
   import CommandList from './CommandList.svelte';
@@ -32,18 +35,20 @@
   /**
    * The Devices tab (docs/UI_DESIGN.md 7.5): every device the Hub has, but those set to "Hide in
    * Devices tab", and one search over the devices and their commands. A command found is sent
-   * from here, without opening its device.
+   * from here, without opening its device. The device tools follow the list.
    */
   interface Props {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     sender?: Pick<CommandSender, 'send' | 'status'>;
+    session?: Pick<SessionStore, 'role'>;
   }
 
   let {
     inventory = appInventory(),
     hub = getHub(),
     sender = new CommandSender(),
+    session = appSession(),
   }: Props = $props();
 
   // The screen follows the list it opened with: the shell never passes another one.
@@ -57,6 +62,8 @@
   const unreachable = $derived(hub.connection === 'unreachable');
   const devicesPaths = phosphorPaths(devicesIcon);
   const searchPaths = phosphorPaths(searchIcon);
+  const labPaths = phosphorPaths(flaskIcon);
+  const capturePaths = phosphorPaths(waveformIcon);
 </script>
 
 <div class="screen">
@@ -108,7 +115,40 @@
       <SendStatus {sender} />
     {/if}
   </InventoryGate>
+
+  {#if !searching}
+    <section>
+      <SectionLabel label={t('ir_tools.title')} id="tools-label" />
+      <ListGroup labelledby="tools-label">
+        {@render toolRow(
+          t('screen.ir_lab'),
+          t('ir_tools.lab_subtitle'),
+          '/devices/tools/ir-lab',
+          labPaths,
+        )}
+        <!-- The capture mode is admin only (docs/API.md 5.5). -->
+        {#if session.role === 'admin'}
+          {@render toolRow(
+            t('screen.capture_monitor'),
+            t('ir_tools.capture_subtitle'),
+            '/devices/tools/capture',
+            capturePaths,
+          )}
+        {/if}
+      </ListGroup>
+    </section>
+  {/if}
 </div>
+
+{#snippet toolRow(title: string, subtitle: string, path: string, paths: readonly string[])}
+  <ListRow {title} {subtitle} href={`#${path}`} chevron>
+    {#snippet leading()}
+      <IconTile>
+        {#snippet icon()}<Icon {paths} />{/snippet}
+      </IconTile>
+    {/snippet}
+  </ListRow>
+{/snippet}
 
 {#snippet deviceRow(device: Device)}
   <ListRow

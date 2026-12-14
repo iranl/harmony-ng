@@ -178,7 +178,7 @@ for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
 test('redirects the old Setup sections of the previous web UI', async ({ page }) => {
   for (const [from, to] of [
     ['/setup/menu', '/settings'],
-    ['/setup/ir-lab', '/devices'],
+    ['/setup/ir-lab', '/devices/tools/ir-lab'],
     ['/setup/users', '/settings/users'],
   ]) {
     await page.goto(`/#${from}`);

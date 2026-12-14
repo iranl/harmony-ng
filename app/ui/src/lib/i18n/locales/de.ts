@@ -36,6 +36,8 @@ const de: Catalog = {
     bt_remote: 'Bluetooth-Fernbedienung',
     gallery: 'Komponentengalerie',
     placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
+    ir_lab: 'IR-Labor',
+    capture_monitor: 'Empfangsmonitor',
   },
   actions: {
     save: 'Speichern',
@@ -1725,6 +1727,98 @@ const de: Catalog = {
     cleared: 'Belegung im Editor geleert: Speichern Sie, um sie auf dem Hub anzuwenden.',
     save: 'Belegung speichern',
     saved: 'Belegung auf dem Hub gespeichert.',
+  },
+  ir_tools: {
+    title: 'Werkzeuge',
+    lab_subtitle: 'Einige Befehle eines Geräts nacheinander senden',
+    capture_subtitle: 'Die Infrarotcodes sehen, die der Hub empfängt',
+    lab_intro:
+      'Befehle eines Geräts ankreuzen und nacheinander senden, während Sie es beobachten, um die Codes zu finden, auf die es reagiert: Ein/Aus, Eingänge, Bildmodi.',
+    no_devices: 'Kein Gerät hat Befehle zum Senden.',
+    commands: 'Zu sendende Befehle',
+    select_all: 'Alle auswählen',
+    clear: 'Leeren',
+    gap: 'Pause zwischen Befehlen (ms)',
+    gap_less: 'Kürzere Pause',
+    gap_more: 'Längere Pause',
+    gap_hint: 'Von 0 bis 10 s',
+    start: {
+      one: '{count} Befehl senden',
+      other: '{count} Befehle senden',
+    },
+    stop: 'Stoppen',
+    progress: 'Gesendete Befehle',
+    sending: '{command} wird gesendet ({done} von {total} erledigt)',
+    stopped: 'Nach {done} von {total} gestoppt',
+    finished: {
+      one: 'Fertig: {count} Befehl',
+      other: 'Fertig: alle {count} Befehle',
+    },
+    failed_count: {
+      one: '{count} Befehl fehlgeschlagen:',
+      other: '{count} Befehle fehlgeschlagen:',
+    },
+    failure: '{command}: {error}',
+    send_all: 'Alle senden',
+    send_all_title: 'Alle senden: {device}',
+    send_all_intro:
+      'Sendet jeden Befehl des Geräts in seiner Reihenfolge mit einer Pause, um die zu finden, auf die es reagiert. Seine Sequenzen werden ausgelassen. Schließen dieses Fensters stoppt den Lauf.',
+    capture_intro:
+      'Schaltet den Infrarotempfänger des Hubs ein und listet jeden Tastendruck, den er sieht. Halten Sie die Fernbedienung 5 bis 8 cm über den Hub. Hat dieser Bildschirm ihn eingeschaltet, schaltet das Verlassen des Bildschirms ihn aus.',
+    capture_unsupported:
+      'Dieser Hub hat keinen Infrarot-Empfangsmodus: Aktualisieren Sie ihn, um den Monitor zu nutzen.',
+    capture_mode: 'Infrarot-Empfangsmodus',
+    capture_on: 'Ein',
+    capture_off: 'Aus',
+    capture_start: 'Starten',
+    capture_stop: 'Stoppen',
+    capture_held_elsewhere:
+      'Ein anderer Client hat den Empfangsmodus eingeschaltet: Stoppen schaltet ihn für alle Clients aus, Home Assistant eingeschlossen.',
+    capture_failed: 'Der Hub konnte den Empfangsmodus nicht ändern: {error}',
+    receiver_error:
+      'Der Infrarotempfänger hat ein Problem ({error}). Der Hub öffnet ihn alle 5 s neu; ein Neustart behebt es.',
+    signals: 'Empfangen ({count})',
+    press_a_key: 'Drücken Sie eine Taste einer Fernbedienung nahe am Hub.',
+    start_to_listen:
+      'Starten Sie den Empfangsmodus und drücken Sie dann Tasten einer Fernbedienung.',
+    signal: 'Signal {number}',
+    signal_timings: 'Zeiten von Signal {number}',
+    carrier: 'Träger {khz} kHz',
+    carrier_unknown: 'Träger nicht gemessen',
+    timings: {
+      one: '{count} Zeitwert',
+      other: '{count} Zeitwerte',
+    },
+    duration: '{ms} ms',
+    copy: 'Kopieren',
+    copied: 'Zeiten kopiert',
+    copy_failed: 'Die Zeiten konnten nicht kopiert werden',
+  },
+  usb: {
+    title: 'USB-Speicher',
+    data_on: 'Daten, Symbole und Plugins',
+    busy: 'Auf dem Hub läuft eine Aktion…',
+    on_stick: 'Auf dem USB-Stick {device}: {free} frei von {total}',
+    stick_missing:
+      'Auf einem USB-Stick eingerichtet, der beim Start fehlte: Der Hub läuft im Rettungsmodus',
+    on_flash: 'Im Flash-Speicher des Hubs',
+    scan: 'Suchen',
+    scan_title: 'Nach USB-Sticks suchen?',
+    scan_message:
+      'Der USB-Anschluss wechselt bis zum nächsten Neustart in den Host-Modus: Ein USB-Netzwerk zu einem Computer endet.',
+    scan_note:
+      'Ein Stick am USB-Anschluss des Hubs, über ein USB-Hub-Kabel, erscheint hier nach einer Suche.',
+    drivers_missing: 'Die USB-Speichertreiber werden zuerst heruntergeladen.',
+    setup: 'Einrichten',
+    setup_title: '{device} ({size}) löschen?',
+    setup_message:
+      'Alles auf dem Datenträger wird gelöscht. Der Hub stoppt seine Dienste, formatiert den Datenträger, kopiert seine Daten und seinen Cache darauf und startet davon neu. Ohne den Stick beim Start läuft er im Rettungsmodus.',
+    disable: 'Flash verwenden',
+    disable_title: 'Zurück zum Flash-Speicher?',
+    disable_message:
+      'Ab dem nächsten Neustart nutzt der Hub wieder seinen Flash-Speicher, mit den Daten vom Zeitpunkt der Einrichtung. Spätere Änderungen bleiben auf dem Stick.',
+    load_failed: 'Der USB-Speicher konnte nicht gelesen werden: {error}',
+    action_failed: 'Der Hub hat abgelehnt: {error}',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

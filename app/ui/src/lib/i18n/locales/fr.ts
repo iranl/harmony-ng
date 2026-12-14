@@ -36,6 +36,8 @@ const fr: Catalog = {
     bt_remote: 'Télécommande Bluetooth',
     gallery: 'Galerie de composants',
     placeholder: "Cet écran n'est pas encore disponible.",
+    ir_lab: 'Labo IR',
+    capture_monitor: 'Moniteur de capture',
   },
   actions: {
     save: 'Enregistrer',
@@ -1708,6 +1710,97 @@ const fr: Catalog = {
     cleared: 'Affectation effacée dans l’éditeur : enregistrez pour l’appliquer sur le Hub.',
     save: 'Enregistrer l’affectation',
     saved: 'Affectation enregistrée sur le Hub.',
+  },
+  ir_tools: {
+    title: 'Outils',
+    lab_subtitle: "Envoyer des commandes d'un appareil l'une après l'autre",
+    capture_subtitle: 'Voir les codes infrarouges que le Hub reçoit',
+    lab_intro:
+      "Cochez des commandes d'un appareil et envoyez-les l'une après l'autre en le regardant, pour trouver les codes auxquels il répond : alimentation, entrées, modes d'image.",
+    no_devices: "Aucun appareil n'a de commande à envoyer.",
+    commands: 'Commandes à envoyer',
+    select_all: 'Tout cocher',
+    clear: 'Effacer',
+    gap: 'Pause entre les commandes (ms)',
+    gap_less: 'Pause plus courte',
+    gap_more: 'Pause plus longue',
+    gap_hint: 'De 0 à 10 s',
+    start: {
+      one: 'Envoyer {count} commande',
+      other: 'Envoyer {count} commandes',
+    },
+    stop: 'Arrêter',
+    progress: 'Commandes envoyées',
+    sending: 'Envoi de {command} ({done} sur {total} faites)',
+    stopped: 'Arrêté après {done} sur {total}',
+    finished: {
+      one: 'Terminé : {count} commande',
+      other: 'Terminé : les {count} commandes',
+    },
+    failed_count: {
+      one: '{count} commande a échoué :',
+      other: '{count} commandes ont échoué :',
+    },
+    failure: '{command} : {error}',
+    send_all: 'Tout envoyer',
+    send_all_title: 'Tout envoyer : {device}',
+    send_all_intro:
+      "Envoie chaque commande de l'appareil dans son ordre, avec une pause, pour trouver celles auxquelles il répond. Ses séquences sont laissées de côté. Fermer ce panneau arrête l'envoi.",
+    capture_intro:
+      "Allume le récepteur infrarouge du Hub et liste chaque appui qu'il voit. Tenez la télécommande à 5 à 8 cm au-dessus du Hub. Si cet écran l'a allumé, quitter l'écran l'éteint.",
+    capture_unsupported:
+      "Ce Hub n'a pas de mode de capture infrarouge : mettez-le à jour pour utiliser le moniteur.",
+    capture_mode: 'Mode de capture infrarouge',
+    capture_on: 'Activé',
+    capture_off: 'Désactivé',
+    capture_start: 'Démarrer',
+    capture_stop: 'Arrêter',
+    capture_held_elsewhere:
+      "Un autre client a activé le mode capture : Arrêter l'éteint pour tous les clients, Home Assistant compris.",
+    capture_failed: "Le Hub n'a pas pu changer le mode de capture : {error}",
+    receiver_error:
+      'Le récepteur infrarouge a un problème ({error}). Le Hub le rouvre toutes les 5 s ; un redémarrage le règle.',
+    signals: 'Reçus ({count})',
+    press_a_key: "Appuyez sur une touche d'une télécommande près du Hub.",
+    start_to_listen:
+      "Démarrez le mode de capture, puis appuyez sur des touches d'une télécommande.",
+    signal: 'Signal {number}',
+    signal_timings: 'Durées du signal {number}',
+    carrier: 'Porteuse {khz} kHz',
+    carrier_unknown: 'Porteuse non mesurée',
+    timings: {
+      one: '{count} durée',
+      other: '{count} durées',
+    },
+    duration: '{ms} ms',
+    copy: 'Copier',
+    copied: 'Durées copiées',
+    copy_failed: 'Impossible de copier les durées',
+  },
+  usb: {
+    title: 'Stockage USB',
+    data_on: 'Données, icônes et plugins',
+    busy: 'Une action est en cours sur le Hub…',
+    on_stick: 'Sur la clé USB {device} : {free} libres sur {total}',
+    stick_missing: 'Installé sur une clé USB absente au démarrage : le Hub tourne en mode secours',
+    on_flash: 'Sur la mémoire flash du Hub',
+    scan: 'Rechercher',
+    scan_title: 'Rechercher des clés USB ?',
+    scan_message:
+      "Le port USB passe en mode hôte jusqu'au prochain redémarrage : un réseau USB vers un ordinateur s'arrête.",
+    scan_note:
+      'Une clé sur le port USB du Hub, branchée par un câble hub USB, apparaît ici après une recherche.',
+    drivers_missing: "Les pilotes de stockage USB sont d'abord téléchargés.",
+    setup: 'Installer',
+    setup_title: 'Effacer {device} ({size}) ?',
+    setup_message:
+      'Tout le contenu du disque est effacé. Le Hub arrête ses services, formate le disque, y copie ses données et son cache et redémarre dessus. Sans la clé au démarrage, il tourne en mode secours.',
+    disable: 'Revenir à la flash',
+    disable_title: 'Revenir à la mémoire flash ?',
+    disable_message:
+      "Dès le prochain redémarrage, le Hub utilise de nouveau sa mémoire flash, avec les données telles qu'elles étaient à l'installation. Les changements faits depuis restent sur la clé.",
+    load_failed: 'Impossible de lire le stockage USB : {error}',
+    action_failed: 'Le Hub a refusé : {error}',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',
