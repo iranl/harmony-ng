@@ -24,7 +24,8 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       output: {
-        codeSplitting: { groups: [{ name: 'languages', test: /\/src\/i18n\/[a-z]{2}\.js$/ }] },
+        // web-*: an OTA update (update.sh step E, prune_www) removes the old chunk by that name
+        codeSplitting: { groups: [{ name: 'web-languages', test: /\/src\/i18n\/[a-z]{2}\.js$/ }] },
       },
     },
     chunkSizeWarningLimit: 1000,

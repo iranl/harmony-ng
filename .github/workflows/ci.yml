@@ -87,6 +87,8 @@ jobs:
       - name: Compile frontend bundle
         working-directory: android-app
         run: npm run build
+      - name: Check the packed translations in a real build
+        run: node tests/test_webui_packed_locales.mjs
       - name: Verify WebUI build output
         run: |
           test -f android-app/dist/index.html

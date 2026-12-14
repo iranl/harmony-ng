@@ -605,18 +605,20 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual(self.leftovers(), [])
 
     def test_old_bundles_and_styles_are_replaced(self):
-        """Step E removes the installed hashed bundles (index-*.js, web-*.js) and style sheets
-        (index-*.css: before, old ones stayed) before it copies the package's web UI"""
-        old = ("index-old.js.gz", "web-old.js.gz", "index-old.css.gz")
+        """Step E removes the installed hashed bundles (index-*.js, web-*.js, among them the
+        language chunk web-languages-*.js) and style sheets (index-*.css: before, old ones stayed)
+        before it copies the package's web UI"""
+        old = ("index-old.js.gz", "web-old.js.gz", "web-languages-old.js.gz", "index-old.css.gz")
         for name in old:
             self.write(self.root / "cache/www/assets" / name, "old\n")
         self.new_files["www/assets/index-new.css.gz"] = "new css\n"
+        self.new_files["www/assets/web-languages-new.js.gz"] = "new languages\n"
         self.serve_bundle()
         r = self.run_apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for name in old:
             self.assertFalse((self.root / "cache/www/assets" / name).exists(), name)
-        for name in ("index-new.js.gz", "index-new.css.gz"):
+        for name in ("index-new.js.gz", "index-new.css.gz", "web-languages-new.js.gz"):
             self.assertTrue((self.root / "cache/www/assets" / name).exists(), name)
 
     def test_full_cache_package_without_busybox(self):
