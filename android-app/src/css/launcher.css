@@ -1,0 +1,148 @@
+/* Activity picker and device remotes */
+.launcher { max-width: 1120px; margin: 8px auto; }
+.launcher-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+.launcher-heading:not(:first-child) { margin-top: 36px; }
+.launcher-heading h2, .section-head h2 {
+  font-size: clamp(22px, 3vw, 30px);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+.launcher-heading:not(:first-child) h2 { font-size: 22px; }
+.launcher button {
+  font-family: inherit;
+  cursor: pointer;
+  color: var(--text-main);
+  text-align: left;
+}
+.launcher-heading button {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font-size: 14px;
+  padding: 10px 0 10px 8px;
+}
+.launcher-heading button:hover { text-decoration: underline; }
+.activity-tiles, .device-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+.btn-start-act-idle {
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.btn-start-act-idle:disabled { opacity: .6; cursor: wait; }
+.activity-art {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  height: clamp(112px, 12vw, 150px);
+  background: radial-gradient(ellipse at 45% 110%, var(--tint, #16669b), transparent 78%), var(--ink, #133451);
+  color: var(--light, #95e1ff);
+  position: relative;
+  overflow: hidden;
+}
+.activity-art.film { --ink: #29224a; --tint: #6d4aaf; --light: #decaff; }
+.activity-art.game { --ink: #12353d; --tint: #13776d; --light: #8cf4e5; }
+.activity-art.music { --ink: #492536; --tint: #ac5045; --light: #ffd0ac; }
+.activity-art::before, .activity-art::after {
+  content: "";
+  position: absolute;
+  width: 130%;
+  height: 88%;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  transform: rotate(-24deg);
+  opacity: .12;
+  top: 22%;
+}
+.activity-art::after { transform: rotate(23deg); top: 28%; }
+.activity-art > * { z-index: 1; }
+.activity-caption {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 18px 20px;
+  gap: 8px;
+}
+.activity-caption strong { font-size: 17px; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.activity-caption small { display: block; color: var(--text-muted); font-size: 13px; margin-top: 5px; }
+.activity-caption i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--bg-btn);
+}
+.activity-caption i::after {
+  content: "";
+  margin-left: 3px;
+  border: 6px solid transparent;
+  border-left: 9px solid currentColor;
+  border-right: 0;
+}
+.device-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+.device-shortcuts button {
+  padding: 15px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.device-shortcuts span {
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  width: 42px;
+  height: 42px;
+  background: var(--bg-btn);
+  color: #b3d4ed;
+  flex: none;
+}
+.device-shortcuts span svg { margin: 0 !important; }
+.device-shortcuts strong { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
+.device-shortcuts button > svg { margin-left: auto; flex: none; color: var(--text-dim); }
+.btn-start-act-idle:is(:hover,:focus-visible), .device-shortcuts button:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--accent);
+}
+.btn-start-act-idle:is(:hover,:focus-visible) i { color: var(--bg-main); background: var(--accent); }
+@media (max-width: 940px) {
+  .activity-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 660px) {
+  .launcher { padding: 0 4px; }
+  .launcher-heading { margin-bottom: 10px; }
+  .launcher-heading:not(:first-child) { margin-top: 20px; }
+  .activity-tiles, .device-shortcuts { gap: 12px; }
+  .btn-start-act-idle { border-radius: 15px; }
+  .activity-art { height: 94px; }
+  .activity-art > svg { width: 64px; height: 54px; }
+  .activity-caption { padding: 13px 12px; }
+  .activity-caption strong { font-size: 15px; }
+  .activity-caption small { font-size: 12px; }
+  .activity-caption i { width: 26px; height: 26px; }
+  .device-shortcuts { grid-template-columns: 1fr; gap: 9px; }
+  .device-shortcuts button { padding: 10px 14px; }
+  .device-shortcuts span { height: 36px; width: 36px; }
+}
+@media (max-width: 420px) {
+  .activity-caption i { display: none; }
+}

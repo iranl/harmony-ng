@@ -320,51 +320,67 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
     const btnSession = document.getElementById('btnAuthSession');
     const errBox = document.getElementById('loginErrorMsg');
 
+    const password = document.getElementById('loginPassword');
+    const submit = document.getElementById('btnLoginSubmit');
     window.addEventListener('harmony:unauthorized', () => {
+      this.authEnabled = true;
+      if (this.client?.loginRequired) {
+        this.userRole = 'user';
+        this.currentUser = '';
+        this.applyRoleRestrictions();
+        const label = document.getElementById('authUserDisplay');
+        const action = document.getElementById('btnAuthAction');
+        if (label) label.textContent = t('auth_required_short');
+        if (action) action.textContent = t('login_action');
+      }
+      if (btnSession) btnSession.style.display = 'inline-flex';
       this.showLoginModal();
     });
 
-    if (btnClose) {
-      btnClose.addEventListener('click', () => {
-        if (modal) modal.style.display = 'none';
-      });
-    }
-
-    modal?.addEventListener('click', (e) => {
-      if (e.target === modal) {
-        modal.style.display = 'none';
-      }
+    btnClose?.addEventListener('click', () => this.closeLoginModal());
+    modal?.addEventListener('cancel', e => {
+      e.preventDefault();
+      this.closeLoginModal();
     });
 
-    if (form) {
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const u = document.getElementById('loginUsername')?.value.trim();
-        const p = document.getElementById('loginPassword')?.value;
-        if (errBox) errBox.style.display = 'none';
-        try {
-          const res = await this.client.login(u, p);
-          if (this.client.isNativeApp && this.client.hub && this.client.hub.id) this.activeHub = this.client.hub;
-          if (res && res.old_token_kept) showToast(t('app_token_not_deleted', 'The previous login could not be deleted on the Hub: an admin can delete it in the token list.'), 'warning', 6000);
-          if (modal) modal.style.display = 'none';
-          const pInp = document.getElementById('loginPassword');
-          if (pInp) pInp.value = '';
-          this.recordSuccess();
-          this.setHubStatus(true);
-          await this.checkAuthStatus();
-          await this.showSwitchCheck();
-          await this.refreshData();
-          if (this.currentTab === 'system') {
-            await this.loadUserAccounts();
-          }
-        } catch (err) {
-          if (errBox) {
-            errBox.textContent = err.message || t('invalid_username_password');
-            errBox.style.display = 'block';
-          }
+    form?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const username = document.getElementById('loginUsername').value.trim();
+      if (!username || !password.value || this.loginAttempt) return;
+      const attempt = this.loginAttempt = new AbortController();
+      submit.disabled = true;
+      errBox.textContent = '';
+      const timeout = setTimeout(() => attempt.abort(), 12000);
+      try {
+        const res = await this.client.login(username, password.value, attempt.signal);
+        if (this.loginAttempt !== attempt) return;
+        if (this.client.isNativeApp && this.client.hub?.id) this.activeHub = this.client.hub;
+        if (res?.old_token_kept) showToast(t('app_token_not_deleted'), 'warning', 6000);
+        this.closeLoginModal();
+        this.recordSuccess();
+        this.setHubStatus(true);
+        await this.checkAuthStatus();
+        if (this.client.loginRequired) return;
+        await this.showSwitchCheck();
+        await this.refreshData();
+        if (this.client.loginRequired) return;
+        if (this.currentTab === 'system') await this.loadUserAccounts();
+      } catch (err) {
+        if (this.loginAttempt !== attempt) return;
+        password.value = '';
+        errBox.style.display = 'block';
+        errBox.textContent = err instanceof TypeError || attempt.signal.aborted
+          ? t('hub_is_offline') : err.message === t('invalid_username_password')
+            ? err.message : t('login_failed');
+        password.focus();
+      } finally {
+        clearTimeout(timeout);
+        if (this.loginAttempt === attempt) {
+          this.loginAttempt = null;
+          submit.disabled = false;
         }
-      });
-    }
+      }
+    });
 
     if (btnSession) {
       btnSession.addEventListener('click', async () => {
@@ -407,20 +423,28 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
     this.checkAuthStatus();
   }
 
+  closeLoginModal() {
+    const modal = document.getElementById('loginModalOverlay');
+    if (!modal?.open) return;
+    this.loginAttempt?.abort();
+    this.loginAttempt = null;
+    document.getElementById('btnLoginSubmit').disabled = false;
+    document.getElementById('loginPassword').value = '';
+    modal.close();
+  }
+
   showLoginModal() {
     const modal = document.getElementById('loginModalOverlay');
-    const errBox = document.getElementById('loginErrorMsg');
-    if (errBox) errBox.style.display = 'none';
-    if (modal) {
-      modal.style.display = 'flex';
-      const u = document.getElementById('loginUsername');
-      if (u && !u.value) {
-        setTimeout(() => u.focus(), 60);
-      } else {
-        const p = document.getElementById('loginPassword');
-        if (p) setTimeout(() => p.focus(), 60);
-      }
-    }
+    if (!modal || modal.open) return;
+    const error = document.getElementById('loginErrorMsg');
+    error.style.display = 'none';
+    error.textContent = '';
+    document.getElementById('loginHost').textContent = this.client.baseUrl || location.origin;
+    const username = document.getElementById('loginUsername');
+    const password = document.getElementById('loginPassword');
+    password.value = '';
+    modal.showModal();
+    (username.value ? password : username).focus();
   }
 
   async checkAuthStatus() {
@@ -431,28 +455,27 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
 
     try {
       const me = await this.client.getAuthMe();
+      if (typeof me?.auth_enabled !== 'boolean') return;
       if (me && me.auth_enabled) {
         this.authEnabled = true;
         if (btnSession) btnSession.style.display = 'inline-flex';
         if (userDisplay) userDisplay.textContent = me.username || t('role_user');
         if (btnAction) btnAction.textContent = this.client.token ? t('logout') : t('login_action');
-        const hasToken = Boolean(this.client.token);
+        const hasToken = Boolean(this.client.token) && me.authenticated !== false;
         // the app's token reports itself as "pat:<token name>": show the account it belongs to
         if (userDisplay && hasToken && (me.username || '').startsWith('pat:') && this.client.hub?.username) userDisplay.textContent = this.client.hub.username;
         if (!hasToken) {
           this.showLoginModal();
         } else {
-          const modal = document.getElementById('loginModalOverlay');
-          if (modal) modal.style.display = 'none';
+          this.closeLoginModal();
         }
       } else {
         this.authEnabled = false;
         if (btnSession) btnSession.style.display = 'none';
-        const modal = document.getElementById('loginModalOverlay');
-        if (modal) modal.style.display = 'none';
+        this.closeLoginModal();
       }
     } catch (e) {
-      if (e?.status === 401 || (e?.message && (e.message.includes('Authentication') || e.message.includes('401')))) {
+      if (e?.status === 401 && (this.client.loginRequired || this.client.isNativeApp)) {
         this.authEnabled = true;
         if (btnSession) btnSession.style.display = 'inline-flex';
         if (userDisplay) userDisplay.textContent = t('auth_required_short');

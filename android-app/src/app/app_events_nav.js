@@ -144,6 +144,14 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
 
     // Settings Navigation Cards & data-view-target shortcuts
     document.querySelectorAll('[data-view-target], .settings-nav-card').forEach(btn => {
+      if (btn.classList.contains('settings-nav-card')) {
+        btn.addEventListener('keydown', e => {
+          if (e.target === btn && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            btn.click();
+          }
+        });
+      }
       btn.addEventListener('click', (e) => {
         if (e.target.tagName === 'BUTTON' && !btn.classList.contains('btn') && !btn.classList.contains('nav-tab-btn')) return;
         const target = btn.getAttribute('data-view-target');
@@ -328,6 +336,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
     });
 
     // IR Studio Actions
+    document.getElementById('btnStudioNetPair')?.addEventListener('click', () => this.openNetworkPairing());
     document.getElementById('btnStudioAddDevice')?.addEventListener('click', () => {
       const box = document.getElementById('studioNewDeviceBox');
       if (box) {

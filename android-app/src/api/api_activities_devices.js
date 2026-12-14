@@ -145,10 +145,10 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return { devices: normalized };
   }
 
-  async getActivities(options = {}) {
+  async getActivities(options = {}, pendingStatus = null) {
     const [data, status] = await Promise.all([
       this.request('/api/activities', options),
-      this.request('/api/status', options).catch(() => null)
+      pendingStatus ?? this.request('/api/status', options).catch(() => null)
     ]);
     if (!data) return { activities: [], currentId: '-1', currentName: 'PowerOff' };
     const rawActs = data.activities || (Array.isArray(data) ? data : []);
@@ -195,6 +195,8 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     };
   }
 
+  // Only an explicitly unsupported action is safe to retry over HTTP.
+  // A lost reply may mean the Hub already acted.
   async startActivity(activityId) {
     if (this.isWsConnected()) {
       try {
@@ -204,10 +206,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
-        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
-          throw err;
-        }
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-start', { id: String(activityId) });
@@ -222,10 +221,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return j;
       } catch (err) {
-        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        if (err.message && (err.message.includes('busy') || err.message.includes('Interlock'))) {
-          throw err;
-        }
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-stop', {});
@@ -243,10 +239,9 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
   async cancelActivity() {
     if (this.isWsConnected()) {
       try {
-        const j = await this.sendWsCommand('cancel_activity', {});
-        if (j.ok) return j;
+        return await this.sendWsCommand('cancel_activity', {});
       } catch (err) {
-        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/activity-cancel', {});
@@ -302,11 +297,7 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         }
         return { ok: true, ws: true };
       } catch (err) {
-        if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        /* If WS socket is still connected, don't duplicate request over HTTP unless WS rejected */
-        if (this.isWsConnected() && !err?.message?.includes('failed') && !err?.message?.includes('Unknown action')) {
-          throw err;
-        }
+        if (!err.unsupported || err.originVersion !== this.sessionVersion) throw err;
       }
     }
     return this.postJson('/api/ir-send', {

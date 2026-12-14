@@ -1,13 +1,13 @@
 {
   "name": "harmony-remote-android",
-  "version": "4.0.0",
+  "version": "4.0.3",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "sync": "cap sync android",
-    "build:apk": "vite build && cap sync android && cd android && gradlew.bat assembleDebug",
+    "build:apk": "node check-renderer.mjs && vite build && cap sync android && cd android && gradlew.bat assembleDebug",
     "preview": "vite preview"
   },
   "dependencies": {

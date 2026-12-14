@@ -1,6 +1,16 @@
+@import '../../web-shared/plugin-library.css';
 /* Harmony-NG Stylesheet - Modular Index */
 @import './css/theme.css';
 @import './css/components.css';
 @import './css/panels.css';
 @import './css/remotes.css';
 @import './css/overlays.css';
+@import './css/launcher.css';
+
+/* Keep the standby activities scrollable beside Power Off on small library screens. */
+@media (max-width: 500px) {
+  body:has(#view-plugins.active) .activity-banner.standby:not(.switching) .banner-activities-scroll {
+    min-width: 0;
+    flex-basis: 0 !important;
+  }
+}

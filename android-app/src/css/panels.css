@@ -343,7 +343,7 @@
 /* Dashboard Styles */
 .dashboard-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -360,9 +360,10 @@
   color: var(--text-muted);
 }
 .stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
 }
 .quick-actions-title {
   font-size: 13px;
@@ -409,7 +410,7 @@
   border-radius: var(--radius-md);
   padding: 14px 16px;
   margin-bottom: 12px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+
   max-width: 100%;
   box-sizing: border-box;
   min-width: 0;
@@ -654,3 +655,25 @@ pre {
   transition: width 0.2s ease;
 }
 
+
+.settings-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 318px), 1fr));
+  gap: 14px;
+}
+.settings-links .settings-nav-card { margin: 0; }
+.settings-links .settings-nav-card strong { color: var(--text-main) !important; }
+.settings-links .mini { font-size: 13px; }
+.settings-links .badge { max-width: 42%; flex: none; overflow-wrap: anywhere; }
+.settings-links .badge:not([id]) { display: none; }
+.settings-links .settings-nav-card > div { gap: 12px; }
+#view-overview .settings-links { margin-top: 14px; }
+#view-overview .stat-value .badge { max-width: 100%; white-space: normal; }
+#view-overview .stat-card { min-width: 0; overflow-wrap: anywhere; }
+#view-overview .stat-card .mini { margin-top: 6px; }
+#view-overview .stat-label { font-weight: 600; }
+@media (max-width: 430px) {
+  .dashboard-cards-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+#view-overview .section-head { margin-bottom: 22px; }
+button:focus-visible, select:focus-visible, .settings-nav-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
