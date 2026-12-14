@@ -596,7 +596,7 @@ Steps that only read or only ask (`usb_find`, `hub_usb_status`, `stock_fw_check`
 - Preconditions: the user gave the network name (`text` or `choice` prompt) and the password (`secret` prompt, 2.6); encryption one of the three; no CR, LF or NUL.
 - Run: write `/sys/wifi/connect` once; then read the status every 2 s for up to 40 s.
 - Verify: `connected` with an address that is not 0.0.0.0. `failed` ends the step with the Hub's reason ("check the name and password, 2.4 GHz networks only").
-- Writes: `device`; the journal says the Wi-Fi was set, never the password, and the network name only as open question 7.7.6 decides.
+- Writes: `device`; the journal says the Wi-Fi was set, never the password; the network name is a `Personal` value (5.1), hashed in the report by default (5.3).
 - Observe: the Wi-Fi status is `connected` with an address.
 - Way back: a Harmony-NG Hub keeps its previous settings by itself when the test fails. On a stock Hub it is manual: set them again over USB, or the hardware factory reset.
 
@@ -806,6 +806,7 @@ The step of 6.4 item 5 that records a device's SSH host key, or replaces a chang
 - Observe: a connection with `NewHostKey::Refuse` under the unit id logs in: `done`; it stops with code 16: `not_done`; no connection or no login: `unknown`.
 - Way back: a key that was added: automatic, `HostKeyStore::forget`. A replaced key: manual: the old key is not kept (one key per device in the records, only fingerprints in the journal); run the step again for the key the device shows.
 - What the user can compare with: for a changed key, the recorded fingerprint shown beside it. For a device rooted with the Python tools, their record: `ssh-keygen -l -F <address> -f ~/.ssh/harmony_ng_known_hosts` prints its fingerprint in the same form (the `ED25519` line: the file may also hold an RSA line for that address); the user reads it, the step never imports it (a record per address, 6.4 item 5). For a device set up on another computer, the app's records there (`ssh-keygen -l -f <data folder>/known_hosts`, one line per unit id). Over a session the user already trusts (the Python tools' pinned `ssh`), `dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key` on the device prints the key line (through `dropbearmulti` where no `dropbearkey` link exists), and `ssh-keygen -l -f -` on that line gives its fingerprint. Without any of these, the trust is the way in: a remote reached through its own USB cable is a strong one; a Hub on the LAN is as strong as the user's network (the identity check makes sure the key goes to the right unit, not that no other machine imitates it).
+- Lock and dry run: the step runs under the device lock (2.2 rule 4), the unit id's or the provisional key's. `intends` is journaled before the connection of Run 5, the one that records (2.2 rule 2). In a dry run it connects only with `NewHostKey::Refuse` (Run 2, Observe): a `Confirmed` connection writes its record inside `Session::connect`, so Runs 4 and 5 become a `would`.
 - While the device has an open run, 2.4 as written refuses this flow, since it writes `computer` (7.7.10).
 
 ### 7.4 Errors and exit codes
@@ -814,9 +815,9 @@ The table of section 4 holds every code. The device steps return:
 
 - **6 to 8**, reserved by M0 (`app/core/src/error.rs`). We keep their numbers and widen two meanings: 6 covers any Harmony device of the asked kind (a remote too, not only a Hub), and 8 also covers a Hub that runs an update or a restart.
 - **9 to 11** as section 4 defines them; our steps name the failed check in `check`.
-- **12 to 17**, new: free numbers in the M0 contract, proposed here and to be agreed before M1 lands (open question 7.7.7).
+- **12 to 17**, new: free numbers in the M0 contract, agreed on #547 (7.7.7).
 
-A step's error keeps its own code; whether the run can be resumed or rolled back is in the journal (2.4), not in the exit code, and 11 stays for a run that was cancelled or cut. Code 17 is the exit code of a run whose `run_finished` result is `cancelled` (3): the user declined a `confirm` or cancelled an `action` prompt; a cancel at a checkpoint stays 11 (2.2 rule 6). A prompt can be declined after earlier steps wrote (`power_confirm` after `hub_root`, `import_preview` after the kernel write): whether 2.4 then offers Continue and Roll back is open question 7.7.7. Section 4 adds the field `step`; the device steps add the optional fields `device` (kind and unit id, hashed as 7.7.6 decides), `check`, `os_code` and `report` (the path of a saved report), which the M0 contract allows ("new fields may appear").
+A step's error keeps its own code; whether the run can be resumed or rolled back is in the journal (2.4), not in the exit code, and 11 stays for a run that was cancelled or cut. Code 17 is the exit code of a run whose `run_finished` result is `cancelled` (3): the user declined a `confirm` or cancelled an `action` prompt; a cancel at a checkpoint stays 11 (2.2 rule 6). A prompt can be declined after earlier steps wrote (`power_confirm` after `hub_root`, `import_preview` after the kernel write): such a run ends with `run_stopped` and stays open, so 2.4 offers Continue and Roll back (2.3, agreed on #547). Section 4 adds the field `step`; the device steps add the optional fields `device` (kind and unit id, hashed in the report as 5.3 says), `check`, `os_code` and `report` (the path of a saved report), which the M0 contract allows ("new fields may appear").
 
 How the module errors map:
 
@@ -914,7 +915,7 @@ Kept locally in the run's journal folder, included in the report file (5.3):
 - The HID layer: paths found, open results with OS codes, the requests and their results with times, reopen attempts.
 - On Linux: node permissions, errno values, udev rule present or not, readable kernel lines about the device.
 - Skin, firmware, Wi-Fi state (connected or not, address present or not).
-- Not included: Wi-Fi network name and password, keys, tokens; device serial numbers and unit ids only as a short hash (7.7.6).
+- Not included: Wi-Fi network name and password, keys, tokens; device serial numbers and unit ids only as a hash, unless the user keeps personal values (5.3).
 
 ### 7.6 Tests: the fake Hub and fake remote
 
@@ -970,10 +971,10 @@ Each fake takes a scenario (a list of events at steps or byte counts), so that e
 3. **Unit id before SSH**: does `/sys/sysinfo` on a stock Hub or remote carry the unit id, or must the first-access step return it? Until known, the journal starts under a provisional key (6.3 item 4) and is merged when the unit id is read over SSH. `host_key_confirm` (7.3.6) reads it over a login against a temporary record folder, before anything is recorded.
 4. **What "the screen UI answers" means for M5.6's check** (a `remote_ui` PID, a socket, a framebuffer change).
 5. **Stock firmware step**: decided 2026-12-14: no local `.hfw2` file is required. When the newest firmware cannot be had (Logitech's service no longer answers), the app warns and goes on (M2.2); updating the stock firmware first stays optional.
-6. **Personal data in reports**: network names, unit ids, MAC addresses: hashed, dropped, or kept with consent? Design goal 5 names passwords, keys and tokens only (6.2 item 7).
-7. **Exit codes** (7.4): the new codes 12 to 17; the wider meanings of 6 and 8; the `kind` strings of 6 to 8, which are new too (`error.rs` names them in prose only); and whether 2.4 offers Continue and Roll back for a run that ended `cancelled` after steps that wrote. To agree before M1 lands, since 6 to 8 are used from M1.
-8. **The exceptions of 6.3**: a `flash` step with a manual way back, a backup from an earlier run, a run that touches two devices, a provisional journal key.
-9. **Checksums on the device** (6.4 item 9): section 1 names `sha256sum`, which the stock Hub's BusyBox does not have. We propose `md5sum` for transfer checks on every system, with integrity from the release signature.
+6. **Personal data in reports**: decided on #547: network names, unit ids, MAC addresses and addresses are `Personal` values (5.1), hashed in the report with a salt drawn per report, and kept as they are only when the user ticks the box (5.3).
+7. **Exit codes** (7.4): decided on #547: the new codes 12 to 17, the wider meanings of 6 and 8, and the `kind` strings of section 4; a run cancelled after steps that wrote ends with `run_stopped` and stays open for Continue and Roll back (2.3). Still open: the code of a refused login (7.7.13).
+8. **The exceptions of 6.3**: decided on #547, each as 6.3 says: a `flash` step with a manual way back, a backup from an earlier run, a run that touches two devices, a provisional journal key.
+9. **Checksums on the device** (6.4 item 9): decided on #547: `md5sum` by default for transfer checks on every system (the stock Hub's BusyBox has no `sha256sum`), `sha256sum` on request, integrity from the release signature (section 1).
 10. **`host_key_confirm` beside an open run**: 2.4 lets only a flow that writes nothing run beside an open run, and `Runner::start` in #551 refuses any other as interrupted (11). A run cut after it changed the device, whose Continue then meets code 16 (a Hub that came back on stock after a cut switch, with the stock key), cannot get past it. Proposal: the engine lets a flow whose only write is the app's host key records run beside an open run, or runs `host_key_confirm` inside the open run before Continue. Sections 2.4 and 2.5 decide.
 11. **The user's key on a device set up elsewhere**: `host_key_confirm` needs a key the device already takes. On a new computer or after the app's data was lost, this computer's key may not be on the device, and a Harmony-NG Hub's USB key setup (`/sys/ssh/authorized_keys`) refuses once any key is installed. Today: add the key from a computer that still has access, or name that computer's key; else the hardware factory reset and the first access again. Should the app take a user key from a file the user picks (Ed25519 only)?
 12. **A device-side way to read the host key fingerprint**: none exists (7.3.6). Firmware proposals: a Harmony-NG Hub's USB service answers a read of a new file, `/sys/ssh/host_key`, with the fingerprint (the cable is the trusted path, as for the key setup); the remote shows it under Settings, SYSTEM; the Hub's web UI shows it (only as strong as a web login over HTTP). Until then the comparisons listed in 7.3.6.
