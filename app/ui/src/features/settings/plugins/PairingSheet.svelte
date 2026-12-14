@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Sheet from '../../../lib/components/Sheet.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
@@ -9,9 +10,10 @@
   import { errorMessage } from '../../../lib/util/errors';
 
   /**
-   * "Pair with TV" from a plugin card (docs/UI_INVENTORY.md 15.03; docs/PLUGINS.md, Pairing
-   * Protocol). A `pin_display` pairing asks for the code the device shows; `confirm` (accept on
-   * the device) and `listen` (the plugin finds its device) run on the Hub while this polls.
+   * "Pair with TV" from a plugin card or the device wizard (docs/UI_INVENTORY.md 7.1.04, 15.03;
+   * docs/PLUGINS.md, Pairing Protocol). A `pin_display` pairing asks for the code the device
+   * shows; `confirm` (accept on the device) and `listen` (the plugin finds its device) run on the
+   * Hub while this polls.
    */
   interface Props {
     http: HubHttpClient;
@@ -20,11 +22,25 @@
     name: string;
     pairing: PluginPairing;
     onclose: () => void;
+    /** The address the host field opens with, such as the one typed in the device's settings. */
+    initialHost?: string;
+    /** Gets what the plugin learned (an address, a key) for the device's settings. */
+    onpaired?: (config: Record<string, string | number | boolean>) => void;
     /** The wait between two status reads of a `confirm` or `listen` pairing. */
     pollMs?: number;
   }
 
-  let { http, open, pluginId, name, pairing, onclose, pollMs = 1000 }: Props = $props();
+  let {
+    http,
+    open,
+    pluginId,
+    name,
+    pairing,
+    onclose,
+    initialHost = '',
+    onpaired,
+    pollMs = 1000,
+  }: Props = $props();
 
   type Step = 'start' | 'pin' | 'waiting' | 'done';
   let step = $state<Step>('start');
@@ -44,6 +60,9 @@
   $effect(() => {
     if (!open) return;
     step = 'start';
+    // The address typed in the device's settings, when there is one; else the last one typed.
+    const typed = untrack(() => initialHost);
+    if (typed) host = typed;
     pin = '';
     error = '';
     status = null;
@@ -124,6 +143,7 @@
   function finish(reply: PluginPairStatus): void {
     status = reply;
     step = 'done';
+    if (reply.config) onpaired?.(reply.config);
   }
 </script>
 
