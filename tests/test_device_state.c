@@ -28,7 +28,8 @@
  *         (a device left out or rejected goes to unknown), 2 (available false stores unknown),
  *         3 (90 s of silence: unknown, session forgotten), states []; input moves since, a
  *         display field only sends an event; each entry rejection and whole-report 400; the 403
- *         of a sender that is not the bridge (a test hook: no bridge on main yet)
+ *         of a sender that is not the bridge (a test hook: no bridge on main yet); a reported
+ *         input follows the device's list (a respelling keeps since)
  *
  * Build: see tests/suite.d/18-device-state.sh
  */
@@ -1190,6 +1191,27 @@ static void test_report_rejections(void) {
     s_have_instance = 0;
 }
 
+/* A reported input after a save of the device's list (13.4): a respelling is not a change of
+ * value (since stays) */
+#define FOLLOW_DEV(a, b) "{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\", \"commands\": [" \
+    "{\"id\": \"c1\", \"name\": \"InputHdmi1\"}, {\"id\": \"c2\", \"name\": \"InputTv\"}], \"inputs\": [" \
+    "{\"name\": \"" a "\", \"command\": \"InputHdmi1\"}, {\"name\": \"" b "\", \"command\": \"InputTv\"}]}]}"
+
+static void test_input_follow_list(void) {
+    printf("[-] 13.4 a reported input follows the device's list\n");
+    reset_reporter();
+    long long now = 95000000;
+    load(FOLLOW_DEV("HDMI 1", "TV"), now);
+    take(now, WALL);
+    CHECK(rep(200, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", now) == 200 &&
+          strcmp(ent("1")->rep.input, "HDMI 1") == 0 && ent("1")->since_ms == now, "HDMI 1 reported (%s)", s_ans);
+    take(now, WALL);
+    load(FOLLOW_DEV("Hdmi 1", "TV"), now + 5000);
+    CHECK(strcmp(ent("1")->rep.input, "Hdmi 1") == 0 && ent("1")->dirty, "a list that spells it otherwise: given out as the list spells it, in the next event");
+    CHECK(ent("1")->since_ms == now, "a respelling is no change of value: since stays (%lld, was %lld)", ent("1")->since_ms, now);
+    reset_reporter();
+}
+
 static void test_plugin_reports(void) {
     printf("[-] 13.4 / 1.5 plugin state reports\n");
     long long now = 90000000;
@@ -1272,6 +1294,7 @@ int main(void) {
     test_report_text();
     test_report_order_and_bounds();
     test_plugin_reports();
+    test_input_follow_list();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");
