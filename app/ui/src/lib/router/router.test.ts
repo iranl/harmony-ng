@@ -96,8 +96,8 @@ describe('Router', () => {
     await app.navigate('/setup/mqtt');
 
     expect(app.path).toBe('/settings/integrations');
-    expect(app.route?.name).toBe('settings-section');
-    expect(app.params).toEqual({ section: 'integrations' });
+    expect(app.route?.name).toBe('settings-integrations');
+    expect(app.params).toEqual({});
     expect(window.location.hash).toBe('#/settings/integrations');
   });
 
