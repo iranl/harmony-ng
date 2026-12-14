@@ -204,6 +204,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Deep Standby", "Tiefschlaf", "Veille profonde", "Diepe slaapstand", "Suspension profunda", "Sospensione profonda", "שינה עמוקה" },
     /* STR_BATTERY_LEVEL */
     { "Battery Level", "Akkustand", "Niveau batterie", "Batterijniveau", "Nivel de bateria", "Livello batteria", "רמת סוללה" },
+    /* STR_BATTERY_DISPLAY */
+    { "Battery display", "Batterieanzeige", "Affichage pile", "Batterijweergave", "Vista bateria", "Vista batteria", "תצוגת סוללה" },
+    /* STR_BATTERY_ICON */
+    { "Icon", "Symbol", "Icone", "Icoon", "Icono", "Icona", "סמל" },
+    /* STR_BATTERY_PERCENT */
+    { "Percent", "Prozent", "Pourcent", "Procent", "Porcentaje", "Percentuale", "אחוזים" },
     /* STR_BATTERY_VOLTAGE */
     { "Battery Voltage", "Akkuspannung", "Tension batterie", "Batterijspanning", "Voltaje de bateria", "Tensione batteria", "מתח סוללה" },
     /* STR_SUSPEND_RAM */

@@ -36,6 +36,8 @@ const it: Catalog = {
     bt_remote: 'Telecomando Bluetooth',
     gallery: 'Galleria dei componenti',
     placeholder: 'Questa schermata non è ancora disponibile.',
+    ir_lab: 'Laboratorio IR',
+    capture_monitor: 'Monitor di cattura',
   },
   actions: {
     save: 'Salva',
@@ -1693,6 +1695,97 @@ const it: Catalog = {
     cleared: 'Assegnazione cancellata nell’editor: salva per applicarla sull’Hub.',
     save: 'Salva assegnazione',
     saved: 'Assegnazione salvata sull’Hub.',
+  },
+  ir_tools: {
+    title: 'Strumenti',
+    lab_subtitle: 'Inviare alcuni comandi di un dispositivo uno dopo l’altro',
+    capture_subtitle: 'Vedere i codici infrarossi che l’Hub riceve',
+    lab_intro:
+      'Spunta i comandi di un dispositivo e inviali uno dopo l’altro mentre lo osservi, per trovare i codici a cui risponde: accensione, ingressi, modalità immagine.',
+    no_devices: 'Nessun dispositivo ha comandi da inviare.',
+    commands: 'Comandi da inviare',
+    select_all: 'Seleziona tutto',
+    clear: 'Cancella',
+    gap: 'Pausa tra i comandi (ms)',
+    gap_less: 'Pausa più breve',
+    gap_more: 'Pausa più lunga',
+    gap_hint: 'Da 0 a 10 s',
+    start: {
+      one: 'Invia {count} comando',
+      other: 'Invia {count} comandi',
+    },
+    stop: 'Ferma',
+    progress: 'Comandi inviati',
+    sending: 'Invio di {command} ({done} di {total} fatti)',
+    stopped: 'Fermato dopo {done} di {total}',
+    finished: {
+      one: 'Finito: {count} comando',
+      other: 'Finito: tutti i {count} comandi',
+    },
+    failed_count: {
+      one: '{count} comando non riuscito:',
+      other: '{count} comandi non riusciti:',
+    },
+    failure: '{command}: {error}',
+    send_all: 'Invia tutti',
+    send_all_title: 'Invia tutti: {device}',
+    send_all_intro:
+      'Invia ogni comando del dispositivo nel suo ordine, con una pausa, per trovare quelli a cui risponde. Le sue sequenze sono escluse. Chiudere questo pannello ferma l’invio.',
+    capture_intro:
+      'Accende il ricevitore infrarossi dell’Hub ed elenca ogni pressione che vede. Tieni il telecomando a 5-8 cm sopra l’Hub. Se l’ha acceso questa schermata, uscirne lo spegne.',
+    capture_unsupported:
+      'Questo Hub non ha la modalità di cattura infrarossi: aggiornalo per usare il monitor.',
+    capture_mode: 'Modalità di cattura infrarossi',
+    capture_on: 'Attivo',
+    capture_off: 'Spento',
+    capture_start: 'Avvia',
+    capture_stop: 'Ferma',
+    capture_held_elsewhere:
+      'Un altro client ha attivato la modalità di cattura: Ferma la spegne per tutti i client, Home Assistant compreso.',
+    capture_failed: 'L’Hub non ha potuto cambiare la modalità di cattura: {error}',
+    receiver_error:
+      'Il ricevitore infrarossi ha un problema ({error}). L’Hub lo riapre ogni 5 s; un riavvio lo risolve.',
+    signals: 'Ricevuti ({count})',
+    press_a_key: 'Premi un tasto di un telecomando vicino all’Hub.',
+    start_to_listen: 'Avvia la modalità di cattura, poi premi i tasti di un telecomando.',
+    signal: 'Segnale {number}',
+    signal_timings: 'Tempi del segnale {number}',
+    carrier: 'Portante {khz} kHz',
+    carrier_unknown: 'Portante non misurata',
+    timings: {
+      one: '{count} tempo',
+      other: '{count} tempi',
+    },
+    duration: '{ms} ms',
+    copy: 'Copia',
+    copied: 'Tempi copiati',
+    copy_failed: 'Impossibile copiare i tempi',
+  },
+  usb: {
+    title: 'Archiviazione USB',
+    data_on: 'Dati, icone e plugin',
+    busy: 'Un’azione è in corso sull’Hub…',
+    on_stick: 'Sulla chiavetta USB {device}: {free} liberi su {total}',
+    stick_missing:
+      'Configurato su una chiavetta USB assente all’avvio: l’Hub funziona in modalità di ripristino',
+    on_flash: 'Sulla memoria flash dell’Hub',
+    scan: 'Cerca',
+    scan_title: 'Cercare chiavette USB?',
+    scan_message:
+      'La porta USB passa in modalità host fino al prossimo riavvio: una rete USB verso un computer si interrompe.',
+    scan_note:
+      'Una chiavetta sulla porta USB dell’Hub, tramite un cavo hub USB, compare qui dopo una ricerca.',
+    drivers_missing: 'I driver di archiviazione USB vengono scaricati prima.',
+    setup: 'Configura',
+    setup_title: 'Cancellare {device} ({size})?',
+    setup_message:
+      'Tutto ciò che è sul disco viene cancellato. L’Hub ferma i suoi servizi, formatta il disco, vi copia dati e cache e si riavvia da esso. Senza la chiavetta all’avvio, funziona in modalità di ripristino.',
+    disable: 'Usa la flash',
+    disable_title: 'Tornare alla memoria flash?',
+    disable_message:
+      'Dal prossimo riavvio l’Hub usa di nuovo la sua memoria flash, con i dati com’erano alla configurazione. Le modifiche successive restano sulla chiavetta.',
+    load_failed: 'Impossibile leggere l’archiviazione USB: {error}',
+    action_failed: 'L’Hub ha rifiutato: {error}',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

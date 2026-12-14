@@ -36,6 +36,8 @@ const nl: Catalog = {
     bt_remote: 'Bluetooth-afstandsbediening',
     gallery: 'Componentengalerij',
     placeholder: 'Dit scherm is nog niet beschikbaar.',
+    ir_lab: 'IR-lab',
+    capture_monitor: 'Ontvangstmonitor',
   },
   actions: {
     save: 'Opslaan',
@@ -1705,6 +1707,97 @@ const nl: Catalog = {
     cleared: 'Toewijzing gewist in de editor: sla op om ze op de Hub toe te passen.',
     save: 'Toewijzing opslaan',
     saved: 'Toewijzing opgeslagen op de Hub.',
+  },
+  ir_tools: {
+    title: 'Hulpmiddelen',
+    lab_subtitle: 'Enkele commando’s van een apparaat na elkaar versturen',
+    capture_subtitle: 'De infraroodcodes zien die de Hub ontvangt',
+    lab_intro:
+      'Vink commando’s van een apparaat aan en verstuur ze na elkaar terwijl u ernaar kijkt, om de codes te vinden waarop het reageert: aan/uit, ingangen, beeldmodi.',
+    no_devices: 'Geen enkel apparaat heeft commando’s om te versturen.',
+    commands: 'Te versturen commando’s',
+    select_all: 'Alles selecteren',
+    clear: 'Wissen',
+    gap: 'Pauze tussen commando’s (ms)',
+    gap_less: 'Kortere pauze',
+    gap_more: 'Langere pauze',
+    gap_hint: 'Van 0 tot 10 s',
+    start: {
+      one: '{count} commando versturen',
+      other: '{count} commando’s versturen',
+    },
+    stop: 'Stoppen',
+    progress: 'Verstuurde commando’s',
+    sending: '{command} wordt verstuurd ({done} van {total} klaar)',
+    stopped: 'Gestopt na {done} van {total}',
+    finished: {
+      one: 'Klaar: {count} commando',
+      other: 'Klaar: alle {count} commando’s',
+    },
+    failed_count: {
+      one: '{count} commando mislukt:',
+      other: '{count} commando’s mislukt:',
+    },
+    failure: '{command}: {error}',
+    send_all: 'Alles versturen',
+    send_all_title: 'Alles versturen: {device}',
+    send_all_intro:
+      'Verstuurt elk commando van het apparaat in volgorde, met een pauze, om te vinden waarop het reageert. Zijn reeksen worden overgeslagen. Dit venster sluiten stopt het versturen.',
+    capture_intro:
+      'Zet de infraroodontvanger van de Hub aan en toont elke toetsdruk die hij ziet. Houd de afstandsbediening 5 tot 8 cm boven de Hub. Als dit scherm hem aanzette, zet het verlaten van het scherm hem uit.',
+    capture_unsupported:
+      'Deze Hub heeft geen infrarood-ontvangstmodus: werk hem bij om de monitor te gebruiken.',
+    capture_mode: 'Infrarood-ontvangstmodus',
+    capture_on: 'Aan',
+    capture_off: 'Uit',
+    capture_start: 'Starten',
+    capture_stop: 'Stoppen',
+    capture_held_elsewhere:
+      'Een andere client zette de ontvangstmodus aan: Stoppen zet hem uit voor alle clients, Home Assistant inbegrepen.',
+    capture_failed: 'De Hub kon de ontvangstmodus niet wijzigen: {error}',
+    receiver_error:
+      'De infraroodontvanger heeft een probleem ({error}). De Hub opent hem elke 5 s opnieuw; een herstart lost het op.',
+    signals: 'Ontvangen ({count})',
+    press_a_key: 'Druk op een toets van een afstandsbediening dicht bij de Hub.',
+    start_to_listen: 'Start de ontvangstmodus en druk dan op toetsen van een afstandsbediening.',
+    signal: 'Signaal {number}',
+    signal_timings: 'Tijden van signaal {number}',
+    carrier: 'Draaggolf {khz} kHz',
+    carrier_unknown: 'Draaggolf niet gemeten',
+    timings: {
+      one: '{count} tijd',
+      other: '{count} tijden',
+    },
+    duration: '{ms} ms',
+    copy: 'Kopiëren',
+    copied: 'Tijden gekopieerd',
+    copy_failed: 'De tijden konden niet worden gekopieerd',
+  },
+  usb: {
+    title: 'USB-opslag',
+    data_on: 'Gegevens, pictogrammen en plug-ins',
+    busy: 'Er loopt een actie op de Hub…',
+    on_stick: 'Op de USB-stick {device}: {free} vrij van {total}',
+    stick_missing:
+      'Ingesteld op een USB-stick die bij het starten ontbrak: de Hub draait in herstelmodus',
+    on_flash: 'In het flashgeheugen van de Hub',
+    scan: 'Zoeken',
+    scan_title: 'Naar USB-sticks zoeken?',
+    scan_message:
+      'De USB-poort schakelt tot de volgende herstart naar hostmodus: een USB-netwerk naar een computer stopt.',
+    scan_note:
+      'Een stick op de USB-poort van de Hub, via een USB-hubkabel, verschijnt hier na een zoekactie.',
+    drivers_missing: 'De USB-opslagstuurprogramma’s worden eerst gedownload.',
+    setup: 'Instellen',
+    setup_title: '{device} ({size}) wissen?',
+    setup_message:
+      'Alles op de schijf wordt gewist. De Hub stopt zijn diensten, formatteert de schijf, kopieert zijn gegevens en cache erop en herstart ervan. Zonder de stick bij het starten draait hij in herstelmodus.',
+    disable: 'Flash gebruiken',
+    disable_title: 'Terug naar het flashgeheugen?',
+    disable_message:
+      'Vanaf de volgende herstart gebruikt de Hub weer zijn flashgeheugen, met de gegevens zoals ze bij het instellen waren. Latere wijzigingen blijven op de stick.',
+    load_failed: 'De USB-opslag kon niet worden gelezen: {error}',
+    action_failed: 'De Hub weigerde: {error}',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',

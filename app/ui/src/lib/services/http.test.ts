@@ -236,6 +236,27 @@ describe('HubHttpClient', () => {
     await assertion;
   });
 
+  it('lets one request wait longer than the client default', async () => {
+    vi.useFakeTimers();
+    const client = new HubHttpClient({
+      timeoutMs: 50,
+      // Answers after 100 ms, unless the request is aborted first, as fetch does.
+      fetch: (_url, init) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve(hubResponse('{"ok":true}')), 100);
+          init.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+
+    const answer = client.get('/api/status', { timeoutMs: 200 });
+    const settled = expect(answer).resolves.toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(100);
+    await settled;
+  });
+
   it('reports caller cancellation as a cancelled request', async () => {
     const controller = new AbortController();
     const client = new HubHttpClient({
@@ -281,6 +302,16 @@ describe('HubHttpClient', () => {
       kind: 'network',
       message: 'Cannot reach the Hub',
     });
+  });
+
+  it('lets a request outlive the page when asked', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.post('/api/ir-capture', { enabled: false }, { keepalive: true });
+    await client.post('/api/ir-capture', { enabled: false });
+
+    expect(calls.map(({ init }) => init.keepalive)).toEqual([true, undefined]);
   });
 
   it('checks /health without credentials and reports a reachable Hub', async () => {

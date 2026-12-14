@@ -36,6 +36,8 @@ const es: Catalog = {
     bt_remote: 'Mando Bluetooth',
     gallery: 'Galería de componentes',
     placeholder: 'Esta pantalla aún no está disponible.',
+    ir_lab: 'Laboratorio IR',
+    capture_monitor: 'Monitor de captura',
   },
   actions: {
     save: 'Guardar',
@@ -1697,6 +1699,97 @@ const es: Catalog = {
     cleared: 'Asignación borrada en el editor: guarde para aplicarla en el Hub.',
     save: 'Guardar asignación',
     saved: 'Asignación guardada en el Hub.',
+  },
+  ir_tools: {
+    title: 'Herramientas',
+    lab_subtitle: 'Enviar algunos comandos de un dispositivo uno tras otro',
+    capture_subtitle: 'Ver los códigos infrarrojos que recibe el Hub',
+    lab_intro:
+      'Marque comandos de un dispositivo y envíelos uno tras otro mientras lo observa, para encontrar los códigos a los que responde: encendido, entradas, modos de imagen.',
+    no_devices: 'Ningún dispositivo tiene comandos para enviar.',
+    commands: 'Comandos que enviar',
+    select_all: 'Seleccionar todo',
+    clear: 'Borrar',
+    gap: 'Pausa entre comandos (ms)',
+    gap_less: 'Pausa más corta',
+    gap_more: 'Pausa más larga',
+    gap_hint: 'De 0 a 10 s',
+    start: {
+      one: 'Enviar {count} comando',
+      other: 'Enviar {count} comandos',
+    },
+    stop: 'Detener',
+    progress: 'Comandos enviados',
+    sending: 'Enviando {command} ({done} de {total} hechos)',
+    stopped: 'Detenido tras {done} de {total}',
+    finished: {
+      one: 'Terminado: {count} comando',
+      other: 'Terminado: los {count} comandos',
+    },
+    failed_count: {
+      one: '{count} comando falló:',
+      other: '{count} comandos fallaron:',
+    },
+    failure: '{command}: {error}',
+    send_all: 'Enviar todos',
+    send_all_title: 'Enviar todos: {device}',
+    send_all_intro:
+      'Envía cada comando del dispositivo en su orden, con una pausa, para encontrar los que responde. Sus secuencias se omiten. Cerrar esta hoja detiene el envío.',
+    capture_intro:
+      'Enciende el receptor infrarrojo del Hub y lista cada pulsación que ve. Sostenga el mando a 5 a 8 cm sobre el Hub. Si esta pantalla lo encendió, salir de ella lo apaga.',
+    capture_unsupported:
+      'Este Hub no tiene modo de captura infrarroja: actualícelo para usar el monitor.',
+    capture_mode: 'Modo de captura infrarroja',
+    capture_on: 'Activado',
+    capture_off: 'Desactivado',
+    capture_start: 'Iniciar',
+    capture_stop: 'Detener',
+    capture_held_elsewhere:
+      'Otro cliente activó el modo de captura: Detener lo apaga para todos los clientes, Home Assistant incluido.',
+    capture_failed: 'El Hub no pudo cambiar el modo de captura: {error}',
+    receiver_error:
+      'El receptor infrarrojo tiene un problema ({error}). El Hub lo vuelve a abrir cada 5 s; un reinicio lo resuelve.',
+    signals: 'Recibidas ({count})',
+    press_a_key: 'Pulse una tecla de un mando cerca del Hub.',
+    start_to_listen: 'Inicie el modo de captura y luego pulse teclas de un mando.',
+    signal: 'Señal {number}',
+    signal_timings: 'Tiempos de la señal {number}',
+    carrier: 'Portadora de {khz} kHz',
+    carrier_unknown: 'Portadora sin medir',
+    timings: {
+      one: '{count} tiempo',
+      other: '{count} tiempos',
+    },
+    duration: '{ms} ms',
+    copy: 'Copiar',
+    copied: 'Tiempos copiados',
+    copy_failed: 'No se pudieron copiar los tiempos',
+  },
+  usb: {
+    title: 'Almacenamiento USB',
+    data_on: 'Datos, iconos y plugins',
+    busy: 'Hay una acción en curso en el Hub…',
+    on_stick: 'En la memoria USB {device}: {free} libres de {total}',
+    stick_missing:
+      'Configurado en una memoria USB que faltaba al arrancar: el Hub funciona en modo de rescate',
+    on_flash: 'En la memoria flash del Hub',
+    scan: 'Buscar',
+    scan_title: '¿Buscar memorias USB?',
+    scan_message:
+      'El puerto USB pasa a modo host hasta el próximo reinicio: una red USB con un ordenador se detiene.',
+    scan_note:
+      'Una memoria en el puerto USB del Hub, mediante un cable concentrador USB, aparece aquí tras una búsqueda.',
+    drivers_missing: 'Primero se descargan los controladores de almacenamiento USB.',
+    setup: 'Configurar',
+    setup_title: '¿Borrar {device} ({size})?',
+    setup_message:
+      'Todo lo que hay en el disco se borra. El Hub detiene sus servicios, formatea el disco, copia en él sus datos y su caché y se reinicia desde él. Sin la memoria al arrancar, funciona en modo de rescate.',
+    disable: 'Usar la flash',
+    disable_title: '¿Volver a la memoria flash?',
+    disable_message:
+      'Desde el próximo reinicio el Hub vuelve a usar su memoria flash, con los datos tal como estaban al configurarlo. Los cambios posteriores quedan en la memoria USB.',
+    load_failed: 'No se pudo leer el almacenamiento USB: {error}',
+    action_failed: 'El Hub lo rechazó: {error}',
   },
   errors: {
     generic: 'Algo ha ido mal: {error}',
