@@ -814,6 +814,22 @@ def test_mqtt():
             check(st2 == 200 and st3 == 200 and all(t in broker.retained for t in parts) and whole_t not in broker.retained,
                   "back to parts after a pass whose clear failed: the whole topic it published is cleared",
                   str(sorted(t for t in broker.retained if "/inventory/9" in t)))
+            # A device removed while one clear fails (part 2), then restored unchanged (iranl on
+            # #549): the kept record must not keep the old hash, or the restored device matches it
+            # and part 1, already cleared, stays missing until a reconnect or a sync
+            saved = json.loads(stored(hub))
+            fail_only(BASE + "/inventory/9/2")
+            st, r = hub.http_post("/api/device-delete", {"deviceId": "9"})
+            wait_for(lambda: parts[0] not in broker.retained)
+            time.sleep(0.5)  # the failed clear of part 2 is done
+            removed = sorted(t for t in broker.retained if "/inventory/9" in t)
+            os.unlink(fail_file)
+            st2, r = hub.http_post("/import", {"target": "devices", "payload": saved}, timeout=10)
+            wait_for(lambda: all(t in broker.retained for t in parts))
+            check(st == 200 and removed == [parts[1]] and st2 == 200 and all(t in broker.retained for t in parts)
+                  and whole_t not in broker.retained,
+                  "a device removed while a clear failed, then restored unchanged: published again at once",
+                  "%s %s %s %s" % (st, removed, st2, sorted(t for t in broker.retained if "/inventory/9" in t)))
     finally:
         broker.close()
         if os.path.exists(fail_file):

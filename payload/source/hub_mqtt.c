@@ -416,7 +416,13 @@ static void publish_inventory(int force) {
             snprintf(topic, sizeof(topic), "%s/inventory/%s", g_mqtt_base_topic, g_inv_pub[i].id);
             int rc = pub_clear(topic);
             if (clear_device_parts(g_inv_pub[i].id, 1, g_inv_pub[i].parts) != 0) rc = -1;
-            if (rc != 0) continue; /* kept: the next republish clears it again */
+            if (rc != 0) {
+                /* kept: the next republish clears it again. Some of its topics may be gone: a
+                 * device restored unchanged meanwhile must not match the old hash and stay
+                 * unpublished */
+                g_inv_pub[i].hash[0] = '\0';
+                continue;
+            }
             g_inv_pub[i] = g_inv_pub[g_inv_pub_count - 1];
             g_inv_pub_count--;
             i--;
