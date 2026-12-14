@@ -87,7 +87,7 @@ The Hub can share identical regular files at the same path between the two versi
 
 If the new version of an update cannot start, the Hub puts the installed version back and starts it again, and the update answers an error. A first install that cannot start stays installed and not running; the watchdog tries again, as before.
 
-An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin (and uninstall removes those leftovers too), so installing again is enough. Non-directory leftovers are removed automatically; if a leftover folder still cannot be recovered, the install answers "A previous plugin update could not be recovered; check the plugin folder and try again".
+An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin (and uninstall removes those leftovers too), so installing again is enough. Non-directory leftovers are removed automatically; if a recovery rename still fails or the `<id>` entry is not a directory (for which uninstall answers 404), the install answers "A previous plugin update could not be recovered; check the plugin folder and try again".
 
 The existing admin-only `GET /api/plugins` response adds optional fields under `storage` for clients that show space estimates.
 

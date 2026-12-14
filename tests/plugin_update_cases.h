@@ -294,9 +294,10 @@ static void test_update_rules(void) {
     /* A non-directory .old leftover is cleared automatically before a first install whose start
      * fails stays installed and not running. */
     write_file(UPDATE_OLD, "not a folder", 0);
+    write_file(UPDATE_NEW, "not a folder", 0);
     fail_forks = 1;
     assert(!plugin_mgr_install_archive(UPDATE_TGZ, NULL, err, sizeof(err)));
-    assert(access(UPDATE_OLD, F_OK) && !fail_forks && !plugin_mgr_is_running(UPDATE_ID));
+    assert(access(UPDATE_OLD, F_OK) && access(UPDATE_NEW, F_OK) && !fail_forks && !plugin_mgr_is_running(UPDATE_ID));
     check_installed_version_no_state("1");
     assert(!plugin_mgr_start(UPDATE_ID) && pid_of_update() > 1);
     write_file(UPDATE_DATA "/fixture-state", "synthetic", 0);
@@ -397,6 +398,7 @@ static void test_update_rules(void) {
     sh("cp -a " UPDATE_OLD " " UPDATE_DIR);
     set_version(UPDATE_DIR, "7");
     write_file(UPDATE_DIR "/" START_FAILED_MARK, "", 0);
+    assert(!mkdir(UPDATE_NEW, 0755));
     assert(!plugin_mgr_init());
     check_installed_version("6");
     no_leftovers();

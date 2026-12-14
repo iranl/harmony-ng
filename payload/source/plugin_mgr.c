@@ -1046,13 +1046,6 @@ static uint64_t tmp_free_bytes(void) {
  * same directory */
 static pthread_mutex_t s_install_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void remove_leftover(const char *path) {
-    struct stat st;
-    if (lstat(path, &st) != 0) return;
-    if (S_ISDIR(st.st_mode)) delete_dir_recursive(path);
-    else unlink(path);
-}
-
 int plugin_mgr_uninstall(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return -1;
     char plug_dir[256];
@@ -1067,14 +1060,14 @@ int plugin_mgr_uninstall(const char *plugin_id) {
     }
 
     do_stop(plugin_id);
-    delete_dir_recursive(plug_dir);
     {
         char leftover[300];
         snprintf(leftover, sizeof(leftover), "%s/.%s.new", HARMONY_PLUGINS_DIR, plugin_id);
-        remove_leftover(leftover);
+        delete_dir_recursive(leftover);
         snprintf(leftover, sizeof(leftover), "%s/.%s.old", HARMONY_PLUGINS_DIR, plugin_id);
-        remove_leftover(leftover);
+        delete_dir_recursive(leftover);
     }
+    delete_dir_recursive(plug_dir);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
 
@@ -1256,7 +1249,7 @@ static void recover_replaced_dir(const char *id) {
         if (!lstat(old, &st)) {
             if (!S_ISDIR(st.st_mode)) {
                 unlink(old);
-                remove_leftover(nw);
+                delete_dir_recursive(nw);
                 return;
             }
             /* a marked .new is a version that did not start: the installed one goes back */
@@ -1265,20 +1258,20 @@ static void recover_replaced_dir(const char *id) {
             atomic_file_sync_dir(dest);
             printf("[*] Plugin '%s' put back in place after an interrupted install\n", id);
         } else {
-            if (errno == ENOENT) remove_leftover(nw);
+            if (errno == ENOENT) delete_dir_recursive(nw);
             return;
         }
     } else if (!S_ISDIR(st.st_mode)) {
         return;
     } else if (start_failed(dest) && !lstat(old, &st) && S_ISDIR(st.st_mode)) {
         /* cut after the mark, before the version that did not start left <id> */
-        remove_leftover(nw);
+        delete_dir_recursive(nw);
         if (rename(dest, nw) || rename(old, dest)) return;
         atomic_file_sync_dir(dest);
         printf("[*] Plugin '%s': the installed version put back after a failed update\n", id);
     }
-    remove_leftover(nw);
-    remove_leftover(old);
+    delete_dir_recursive(nw);
+    delete_dir_recursive(old);
 }
 
 static void recover_replaced_dirs(void) {
