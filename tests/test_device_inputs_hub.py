@@ -16,6 +16,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     options of its input select as "inputs"; a save may send them back unchanged, not change them
   - POST /import refuses a file with a list a save would refuse, naming the device and the entry,
     and changes nothing; a valid one is restored
+  - a reported input (13.4) must be one of the device's inputs, from ha and from a plugin's state
+    datagram alike; a name equal without case is stored as the list spells it
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -23,13 +25,14 @@ Everything is local: no LAN, no device.
 
 import json
 import os
+import socket
 import sys
 import tempfile
 import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness  # noqa: E402
+from hub_harness import HubHarness, PLUGIN_RUN_DIR  # noqa: E402
 from mock_mqtt import MockBroker  # noqa: E402
 
 PORT = 9440
@@ -38,6 +41,8 @@ PORT_HA = 9442
 PORT_MQTT = 9443
 PORT_MASK = 9444
 PORT_REPORT = 9445
+PORT_PLUGIN = 9446
+PLUG = "inputs-plug"
 BASE = "harmony/hub"
 failed = 0
 
@@ -353,6 +358,52 @@ def test_report_input():
         check(st == 200 and r.get("accepted") == 1, "an input of null is not checked", "%s %s" % (st, r))
 
 
+def test_plugin_report_input():
+    print("[-] a plugin's state datagram (13.4, capability plugin_state) gets the same input check")
+    dev = {"id": "5", "name": "Plugin TV", "type": "plugin:" + PLUG, "plugin": PLUG, "stateSource": "plugin",
+           "commands": [{"id": "p1", "name": "InputHdmi1", "keyCode": "PLUGIN:%s:InputHdmi1" % PLUG},
+                        {"id": "p2", "name": "InputTv", "keyCode": "PLUGIN:%s:InputTv" % PLUG}],
+           "inputs": [{"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "TV", "command": "InputTv"}]}
+    seq = [0]
+    out = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    hub_sock = os.path.join(PLUGIN_RUN_DIR, "hub.sock")
+
+    def entry(hub):
+        st, r = hub.http_get("/api/device-state?device=5")
+        devs = (r or {}).get("devices", [])
+        return devs[0] if devs else {}
+
+    def report(hub, inp):
+        seq[0] += 1
+        out.sendto(json.dumps({"reporter": PLUG, "session": 1, "seq": seq[0], "states": [
+            {"device": "5", "available": True, "power": "on", "input": inp}]}).encode("utf-8"), hub_sock)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            e = entry(hub)
+            if e.get("power") != "on" or e.get("input") != last[0]:
+                return e
+            time.sleep(0.05)
+        return entry(hub)
+
+    last = [None]
+    try:
+        with HubHarness(port=PORT_PLUGIN, env={"HARMONY_TEST_REPORT_GAP_MS": "50"},
+                        extra_config_files={"devices.json": {"devices": [dev]}}) as hub:
+            deadline = time.time() + 5
+            while time.time() < deadline and not os.path.exists(hub_sock):
+                time.sleep(0.05)
+            e = report(hub, "tv")
+            last[0] = e.get("input")
+            check(e.get("source") == "plugin" and e.get("power") == "on" and e.get("input") == "TV",
+                  "a name equal without case is taken and stored as the list spells it", str(e))
+            time.sleep(0.1)
+            e = report(hub, "HDMI 9")
+            check(e.get("available") is False and e.get("power") == "unknown" and e.get("input") is None,
+                  "a name not in the list refuses the entry: the device goes to unknown", str(e))
+    finally:
+        out.close()
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -381,6 +432,7 @@ def main():
     test_ha()
     test_mask_and_views()
     test_report_input()
+    test_plugin_report_input()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)
