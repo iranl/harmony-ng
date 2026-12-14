@@ -24,7 +24,9 @@ describe('Router', () => {
     const app = create();
     app.start();
 
-    await vi.waitFor(() => expect(app.status).toBe('ready'));
+    // The first load of the Remote screen's module in this worker may take more than the default
+    // second on a loaded machine: the test is about the route, not that load time.
+    await vi.waitFor(() => expect(app.status).toBe('ready'), { timeout: 5000 });
     expect(app.path).toBe('/remote');
     expect(app.route?.name).toBe('remote');
   });
