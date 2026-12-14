@@ -1,30 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../../lib/services/types';
-import { commandFields, commandForm, commandProblem, irProtocol, testPress } from './command-form';
+import { codeProblem, commandFields, commandForm, testPress } from './command-form';
 
 const PRONTO = '0000 006D 0000 0002 0010 0020';
 const tv: Device = { id: '1', name: 'TV', type: 'IR', commands: [] };
-
-describe('irProtocol', () => {
-  it('tells the infrared codes as the Hub does', () => {
-    expect(irProtocol(PRONTO)).toBe('raw');
-    expect(irProtocol('F9600P15ES1A0P15E')).toBe('raw');
-    expect(irProtocol('G:NEC1:(1)()():3')).toBe('keycode');
-  });
-
-  it('refuses what the Hub would not send as infrared', () => {
-    for (const code of [
-      '0000 006D 0000',
-      'FADE_UP',
-      'F96P10',
-      'G:MQTT:Play',
-      'G:HID:x',
-      'KEY_OK',
-    ]) {
-      expect(irProtocol(code)).toBeUndefined();
-    }
-  });
-});
 
 describe('commandForm', () => {
   it('opens a command with its code, protocol, repeats, port and hold behaviour', () => {
@@ -40,7 +19,7 @@ describe('commandForm', () => {
       name: 'Mute',
       protocol: 'keycode',
       code: 'G:NEC1:(1)()():3',
-      repeats: 10,
+      repeats: 15,
       port: 4,
       commandClass: 'repeatable',
     });
@@ -56,37 +35,71 @@ describe('commandForm', () => {
   });
 });
 
-describe('commandProblem', () => {
-  const form = commandForm({ name: 'PowerOn', raw: PRONTO });
+describe('codeProblem', () => {
+  const opened = commandForm({ name: 'PowerOn', raw: PRONTO });
 
-  it('needs a name, and a code where the editor shows one', () => {
-    expect(commandProblem('ir', { ...form, name: ' ' })).toBe('commands.name_required');
-    expect(commandProblem('bluetooth', { ...form, code: '' })).toBe('commands.code_required');
-    expect(commandProblem('network', { ...form, code: '' })).toBeNull();
+  it('keeps a stored code as it is, whatever it holds', () => {
+    for (const code of ['HID:07:0052', 'KEY_OK', '']) {
+      const stored = commandForm({ name: 'OK', raw: code });
+      expect(codeProblem('ir', { ...stored, protocol: 'keycode' }, stored)).toBeNull();
+    }
+    expect(codeProblem('ir', { ...opened, code: ` ${PRONTO}\n` }, opened)).toBeNull();
   });
 
-  it('needs an infrared code of the protocol picked', () => {
-    expect(commandProblem('ir', form)).toBeNull();
-    expect(commandProblem('ir', { ...form, protocol: 'keycode' })).toBe(
-      'commands.code_not_keycode',
+  it('needs a new code where the editor shows one', () => {
+    expect(codeProblem('bluetooth', { ...opened, code: ' ' }, opened)).toBe(
+      'commands.code_required',
     );
-    expect(commandProblem('ir', { ...form, code: 'HID:07:0028' })).toBe('commands.code_not_raw');
+    expect(codeProblem('network', { ...opened, code: '' }, opened)).toBeNull();
+  });
+
+  it('needs a new infrared code of the protocol picked', () => {
+    const keycode = { ...opened, code: 'G:NEC1:(1)()():3' };
+    expect(codeProblem('ir', { ...keycode, protocol: 'keycode' }, opened)).toBeNull();
+    expect(codeProblem('ir', keycode, opened)).toBe('commands.code_not_raw');
+    expect(codeProblem('ir', { ...opened, code: 'HID:07:0028' }, opened)).toBe(
+      'commands.code_not_raw',
+    );
+  });
+
+  it('refuses a new code that plainly belongs to another transport', () => {
+    expect(codeProblem('bluetooth', { ...opened, code: `${PRONTO} 0010` }, opened)).toBe(
+      'commands.code_not_bluetooth',
+    );
+    expect(codeProblem('bluetooth', { ...opened, code: 'BLEADV:01' }, opened)).toBeNull();
+    expect(codeProblem('plugin', { ...opened, code: 'HID:07:0028' }, opened)).toBe(
+      'commands.code_not_plugin',
+    );
+    expect(codeProblem('plugin', { ...opened, code: 'volume_up' }, opened)).toBeNull();
   });
 });
 
 describe('commandFields', () => {
-  const form = commandForm({ name: ' Home ', raw: ` ${PRONTO}\n`, port: 2, repeats: 5 });
+  const opened = commandForm({ name: ' Home ', raw: ` ${PRONTO}\n`, port: 2, repeats: 5 });
 
   it('sends the fields of the command’s transport only', () => {
-    expect(commandFields('ir', form)).toEqual({
+    const form = { ...opened, code: 'G:NEC1:(1)()():3' };
+    expect(commandFields('ir', form, opened)).toEqual({
       name: 'Home',
-      raw: PRONTO,
+      raw: 'G:NEC1:(1)()():3',
       repeats: 5,
       port: 2,
       commandClass: 'auto',
     });
-    expect(commandFields('mqtt', form)).toEqual({ name: 'Home', commandClass: 'auto' });
-    expect(commandFields('ha', form)).toEqual({ name: 'Home' });
+    expect(commandFields('mqtt', form, opened)).toEqual({ name: 'Home', commandClass: 'auto' });
+    expect(commandFields('ha', form, opened)).toEqual({ name: 'Home' });
+  });
+
+  it('leaves out a code that did not change, so the Hub keeps it', () => {
+    expect(commandFields('bluetooth', opened, opened)).toEqual({
+      name: 'Home',
+      commandClass: 'auto',
+    });
+  });
+
+  it('keeps repeats above the legacy editor’s 10', () => {
+    const stored = commandForm({ name: 'Mute', raw: PRONTO, repeats: 15 });
+    expect(commandFields('ir', stored, stored)).toMatchObject({ repeats: 15 });
   });
 });
 

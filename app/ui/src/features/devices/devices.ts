@@ -8,6 +8,7 @@ import {
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
+import { sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type {
   CommandClass,
@@ -43,24 +44,55 @@ export function commandBadge(device: Device, command: DeviceCommand): string | u
   return transport && t(TRANSPORT_LABELS[transport]);
 }
 
-/** The commands the Hub adds to a Bluetooth device for its link: kept, as the legacy list keeps them. */
-const LOCKED_NAMES: readonly string[] = ['Connect', 'Disconnect'];
+/** The commands the Hub adds to a Bluetooth device for its link, by name with case ignored. */
+const LOCKED_NAMES: readonly string[] = ['connect', 'disconnect'];
 
 /**
  * The transport a command goes over: on a combined device its own, or the device's first for
- * one that names none or one the app does not know (docs/API.md 3.10).
+ * one that names none or one the app does not know (docs/API.md 3.10); on an infrared device,
+ * Bluetooth for a command the Hub sends that way by its code or name.
  */
 export function commandTransport(device: Device, command: DeviceCommand): DeviceTransport {
-  const own =
-    device.type === 'Combined' && typeof command.transport === 'string'
-      ? combinedTransport(command.transport)
-      : undefined;
-  return own ?? deviceTransports(device)[0];
+  const primary = deviceTransports(device)[0];
+  if (device.type === 'Combined') {
+    const own = typeof command.transport === 'string' && combinedTransport(command.transport);
+    return own || primary;
+  }
+  return primary === 'ir' && sentOverBluetooth(command) ? 'bluetooth' : primary;
 }
 
-/** Connect and Disconnect of a Bluetooth link cannot be deleted (legacy `renderStudioCommandsList`). */
+/**
+ * Connect and Disconnect of a Bluetooth device's link can be neither deleted nor renamed (legacy
+ * `renderStudioCommandsList`): the Hub knows them by name and adds a missing one back, which it
+ * does not for an infrared device's own (config_sanitize.c).
+ */
 export function isLockedCommand(device: Device, command: DeviceCommand): boolean {
-  return LOCKED_NAMES.includes(command.name) && commandTransport(device, command) === 'bluetooth';
+  const link =
+    device.type === 'Combined' ? commandTransport(device, command) : deviceTransports(device)[0];
+  return LOCKED_NAMES.includes(command.name.toLowerCase()) && link === 'bluetooth';
+}
+
+/**
+ * Whether another command of the device already has this name: a send by name would find only
+ * one of them. On a combined device names may repeat across transports and plugins, and case is
+ * ignored within one, as the Hub's own check (config_sanitize.c, `command_names_same`).
+ */
+export function nameTaken(device: Device, command: DeviceCommand, name: string): boolean {
+  const wanted = name.trim();
+  const combined = device.type === 'Combined';
+  const transport = commandTransport(device, command);
+  // Without an id, a command is known by its stored name, as the Hub finds it.
+  const isSelf = (other: DeviceCommand) =>
+    command.id === undefined ? other.name === command.name : other.id === command.id;
+  return device.commands.map(commandOf).some((other) => {
+    if (isSelf(other)) return false;
+    if (!combined) return other.name.trim() === wanted;
+    return (
+      other.name.trim().toLowerCase() === wanted.toLowerCase() &&
+      commandTransport(device, other) === transport &&
+      (other.plugin ?? '') === (command.plugin ?? '')
+    );
+  });
 }
 
 /** The Hub refuses to change a Home Assistant device's commands: they come from its catalog (12.3). */

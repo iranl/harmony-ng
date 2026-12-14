@@ -2,13 +2,20 @@ import type { MessageKey } from '../../lib/i18n/index.svelte';
 import type { CommandFields } from '../../lib/services/commands';
 import type { CodePress, DeviceTransport } from '../../lib/services/devices';
 import type { CommandClass, Device, DeviceCommand } from '../../lib/services/types';
+import {
+  cleanCode,
+  codeTransport,
+  commandCode,
+  irProtocol,
+  type IrProtocol,
+} from './command-codes';
 import { holdClassOf } from './devices';
 
-/** How an infrared code is written: raw timings, or a Harmony keycode (`G:<protocol>:…`). */
-export type IrProtocol = 'raw' | 'keycode';
-
-/** The legacy editor's bounds; the Hub stores up to 20 and sends a press by `pressMinRepeats`. */
-export const COMMAND_REPEATS = { min: 1, max: 10, hubDefault: 3 } as const;
+/**
+ * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
+ * a save must not lower one either. A press is sent by the device's `pressMinRepeats`.
+ */
+export const COMMAND_REPEATS = { min: 1, max: 20, hubDefault: 3 } as const;
 
 /** A command's own port mask (docs/API.md 3.5): 0 sends it on the device's port. */
 export const COMMAND_PORTS = [0, 7, 1, 2, 4, 3, 5, 6] as const;
@@ -31,30 +38,9 @@ export function editsCode(transport: DeviceTransport): transport is CodeTranspor
   return (CODE_TRANSPORTS as readonly DeviceTransport[]).includes(transport);
 }
 
-/** A code as the Hub reads it: one space between words, so a Pronto pasted over lines is kept. */
-export function cleanCode(code: string): string {
-  return code.trim().replace(/\s+/g, ' ');
-}
-
-/**
- * How an infrared code is written, by the rules the Hub uses to tell one (http_api_commands.c,
- * `code_is_ir`); undefined for a code that is not infrared.
- */
-export function irProtocol(code: string): IrProtocol | undefined {
-  if (code.startsWith('G:')) return /^G:(MQTT|HID)/i.test(code) ? undefined : 'keycode';
-  // Learned timings: F<carrier>, then marks P<µs> and spaces S<µs>, at least one of each.
-  if (/^f/i.test(code)) {
-    return /^F[0-9a-f]+(?:[PS][0-9a-f]+)+$/i.test(code) && /P/i.test(code) && /S/i.test(code)
-      ? 'raw'
-      : undefined;
-  }
-  // Pronto hex: six or more words of four hex digits.
-  return /^[0-9a-f]{4}(?: [0-9a-f]{4}){5,}$/i.test(code) ? 'raw' : undefined;
-}
-
 /** A command as the editor opens it. */
 export function commandForm(command: DeviceCommand): CommandForm {
-  const code = command.raw || command.keyCode || '';
+  const code = commandCode(command);
   const port = Number(command.port);
   return {
     name: command.name,
@@ -66,24 +52,42 @@ export function commandForm(command: DeviceCommand): CommandForm {
   };
 }
 
-/** Why the form cannot be saved yet; null when it can. */
-export function commandProblem(transport: DeviceTransport, form: CommandForm): MessageKey | null {
-  if (form.name.trim() === '') return 'commands.name_required';
-  if (!editsCode(transport)) return null;
+const NOT_OF_TRANSPORT: Readonly<Partial<Record<DeviceTransport, MessageKey>>> = {
+  bluetooth: 'commands.code_not_bluetooth',
+  plugin: 'commands.code_not_plugin',
+};
+
+/**
+ * Why the code typed cannot be saved; null when it can. A stored code is kept as it is, whatever
+ * it holds: only a new one must be of the command's kind, by the Hub's own rules.
+ */
+export function codeProblem(
+  transport: DeviceTransport,
+  form: CommandForm,
+  opened: CommandForm,
+): MessageKey | null {
   const code = cleanCode(form.code);
+  if (!editsCode(transport) || code === cleanCode(opened.code)) return null;
   if (code === '') return 'commands.code_required';
-  // A code of another kind would also move a combined device's command to another transport.
-  if (transport === 'ir' && irProtocol(code) !== form.protocol) {
+  if (transport === 'ir') {
+    if (irProtocol(code) === form.protocol) return null;
     return form.protocol === 'keycode' ? 'commands.code_not_keycode' : 'commands.code_not_raw';
   }
-  return null;
+  const plain = codeTransport(code);
+  return plain && plain !== transport ? (NOT_OF_TRANSPORT[transport] ?? null) : null;
 }
 
-/** What a save sends: the fields of the command's transport only (docs/API.md 3.5). */
-export function commandFields(transport: DeviceTransport, form: CommandForm): CommandFields {
+/** What a save sends: the fields of the command's transport only, the code when it changed. */
+export function commandFields(
+  transport: DeviceTransport,
+  form: CommandForm,
+  opened: CommandForm,
+): CommandFields {
+  const code = cleanCode(form.code);
   return {
     name: form.name.trim(),
-    ...(editsCode(transport) && { raw: cleanCode(form.code) }),
+    // Left out, the Hub keeps the stored code (http_api_commands.c).
+    ...(editsCode(transport) && code !== cleanCode(opened.code) && { raw: code }),
     ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
     // The Hub keeps only the name of a command that points at Home Assistant (12.3).
     ...(transport !== 'ha' && { commandClass: form.commandClass }),

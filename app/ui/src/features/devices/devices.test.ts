@@ -10,6 +10,7 @@ import {
   deviceCommands,
   deviceSubtitle,
   isLockedCommand,
+  nameTaken,
   searchDevices,
   shownDevices,
   powerState,
@@ -136,6 +137,7 @@ describe('commandKey', () => {
 });
 
 describe('command rules', () => {
+  const PRONTO = '0000 006D 0000 0002 0010 0020';
   const irTv: Device = { id: '1', name: 'TV', type: 'IR', commands: [] };
   const stick: Device = { id: '2', name: 'Stick', type: 'BT', commands: [] };
   const combined: Device = {
@@ -155,6 +157,14 @@ describe('command rules', () => {
 
     it('takes the device’s transport otherwise, whatever the command says', () => {
       expect(commandTransport(stick, { name: 'Home', transport: 'ir' })).toBe('bluetooth');
+      expect(commandTransport(stick, { name: 'Mute', raw: PRONTO })).toBe('bluetooth');
+    });
+
+    it('takes Bluetooth for an infrared device’s keyboard, PS3 and broadcast commands', () => {
+      expect(commandTransport(irTv, { name: 'OK', keyCode: 'HID:07:0052' })).toBe('bluetooth');
+      expect(commandTransport(irTv, { name: 'Beacon', raw: 'BLEADV:0201' })).toBe('bluetooth');
+      expect(commandTransport(irTv, { name: 'Mute', raw: PRONTO })).toBe('ir');
+      expect(commandTransport(combined, { name: 'OK', raw: 'HID:07:0052' })).toBe('network');
     });
   });
 
@@ -164,6 +174,30 @@ describe('command rules', () => {
       expect(isLockedCommand(combined, { name: 'Disconnect', transport: 'bt' })).toBe(true);
       expect(isLockedCommand(combined, { name: 'Connect', transport: 'tcp' })).toBe(false);
       expect(isLockedCommand(irTv, { name: 'Connect' })).toBe(false);
+    });
+
+    it('ignores case, as the Hub does', () => {
+      expect(isLockedCommand(stick, { name: 'connect' })).toBe(true);
+    });
+  });
+
+  describe('nameTaken', () => {
+    const mute = { id: 'c_1', name: 'Mute' };
+    const power = { id: 'c_2', name: 'Power' };
+
+    it('finds another command of a device with the name', () => {
+      const tv = { ...irTv, commands: [mute, power] };
+      expect(nameTaken(tv, mute, ' Power ')).toBe(true);
+      expect(nameTaken(tv, mute, 'power')).toBe(false);
+      expect(nameTaken(tv, mute, 'Mute')).toBe(false);
+    });
+
+    it('takes the slot and ignores case on a combined device', () => {
+      const home = { id: 'c_3', name: 'Home', transport: 'bt' };
+      const play = { id: 'c_4', name: 'Play', transport: 'tcp' };
+      const receiver = { ...combined, commands: [home, play] };
+      expect(nameTaken(receiver, play, 'HOME')).toBe(false);
+      expect(nameTaken(receiver, { id: 'c_5', name: 'Back', transport: 'bt' }, 'home')).toBe(true);
     });
   });
 

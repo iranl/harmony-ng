@@ -27,11 +27,15 @@ const livingTv: Device = {
   pressMinRepeats: 1,
   commands: [powerOn, home, connect, lights],
 };
+// An infrared TV linked to a host: its keyboard keys go over Bluetooth by their code.
+const mute: DeviceCommand = { id: 'c_5', name: 'Mute', keyCode: PRONTO, raw: PRONTO };
+const ok: DeviceCommand = { id: 'c_6', name: 'OK', keyCode: 'HID:07:0052', raw: 'HID:07:0052' };
+const bedroomTv: Device = { id: '11', name: 'Bedroom TV', type: 'IR', commands: [mute, ok] };
 
-function renderEditor(command: DeviceCommand | null = powerOn) {
+function renderEditor(command: DeviceCommand | null = powerOn, device = livingTv) {
   const post = vi.fn(async (): Promise<unknown> => ({ ok: true }));
   const props = {
-    device: livingTv,
+    device,
     command,
     onclose: vi.fn(),
     http: { post } as unknown as Pick<HubHttpClient, 'post'>,
@@ -57,7 +61,7 @@ describe('CommandEditor', () => {
     // A Pronto pasted over two lines is saved with single spaces, as the Hub reads it.
     await userEvent.type(
       sheet.getByLabelText('Infrared code'),
-      '0000 006D 0000{enter}0002  0010 0020',
+      '0000 006D 0000{enter}0002  0010 0030',
     );
     await userEvent.click(sheet.getByRole('button', { name: 'More repeats' }));
     await userEvent.selectOptions(sheet.getByLabelText('Emitter port'), 'Blaster 2');
@@ -67,7 +71,7 @@ describe('CommandEditor', () => {
     expect(post).toHaveBeenCalledWith('/api/command-save', {
       deviceId: '10',
       name: 'Power on',
-      raw: PRONTO,
+      raw: '0000 006D 0000 0002 0010 0030',
       repeats: 4,
       port: 4,
       commandClass: 'fire_once',
@@ -84,10 +88,11 @@ describe('CommandEditor', () => {
     const { post } = renderEditor();
     const sheet = within(dialog('PowerOn'));
 
+    const code = sheet.getByLabelText('Infrared code');
     await userEvent.click(sheet.getByRole('radio', { name: 'Keycode' }));
+    await userEvent.type(code, ' 0030');
     await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
 
-    const code = sheet.getByLabelText('Infrared code');
     expect(code).toHaveAttribute('aria-invalid', 'true');
     expect(code).toHaveAccessibleDescription('A keycode starts with G: and its protocol.');
     expect(post).not.toHaveBeenCalled();
@@ -128,12 +133,42 @@ describe('CommandEditor', () => {
     expect(post).toHaveBeenLastCalledWith('/api/command-save', {
       deviceId: '10',
       name: 'Home',
-      raw: 'HID:0C:0223',
       commandClass: 'auto',
       oldName: 'Home',
       commandId: 'c_2',
       transport: 'bt',
     });
+  });
+
+  it('edits an infrared device’s keyboard key as Bluetooth and keeps its code', async () => {
+    const { post } = renderEditor(ok, bedroomTv);
+    const sheet = within(dialog('OK'));
+    expect(sheet.getByLabelText('Bluetooth HID code')).toHaveValue('HID:07:0052');
+    expect(sheet.queryByLabelText('Emitter port')).toBeNull();
+
+    await userEvent.click(sheet.getByRole('radio', { name: /Fire once/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith('/api/command-save', {
+      deviceId: '11',
+      name: 'OK',
+      commandClass: 'fire_once',
+      oldName: 'OK',
+      commandId: 'c_6',
+    });
+  });
+
+  it('refuses the name of another command of the device', async () => {
+    const { post } = renderEditor(mute, bedroomTv);
+    const sheet = within(dialog('Mute'));
+    const name = sheet.getByLabelText('Command name');
+
+    await userEvent.clear(name);
+    await userEvent.type(name, 'OK');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(name).toHaveAccessibleDescription('Another command of this device has this name.');
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('renames a Home Assistant command without a code or a hold behaviour', async () => {
@@ -170,12 +205,18 @@ describe('CommandEditor', () => {
     expect(snackbar.show).toHaveBeenCalledWith('Command deleted.');
   });
 
-  it('keeps Connect of the Bluetooth link from being deleted', () => {
+  it('keeps Connect of the Bluetooth link from being renamed or deleted', async () => {
     renderEditor(connect);
     const sheet = within(dialog('Connect'));
+    const name = sheet.getByLabelText('Command name');
 
+    await userEvent.type(name, 'ion');
+    await userEvent.type(sheet.getByLabelText('Bluetooth HID code'), '1');
+
+    expect(name).toHaveValue('Connect');
+    expect(sheet.getByLabelText('Bluetooth HID code')).toHaveValue('HID:00:0000');
     expect(sheet.queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(sheet.getByText(/they cannot be deleted/)).toBeInTheDocument();
+    expect(sheet.getByText(/cannot be renamed or deleted/)).toBeInTheDocument();
   });
 
   it('stays open and says why the Hub refused the save', async () => {
@@ -196,10 +237,24 @@ describe('CommandEditor', () => {
 
     await view.rerender({ command: home });
     refuse(new HubError('http', 'devices.json is full', { status: 413 }));
-    await Promise.resolve();
+    // The refusal reaches the editor through several awaits: let them all run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(within(dialog('Home')).queryByRole('alert')).toBeNull();
     expect(within(dialog('Home')).getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('drops the answer to a test made before it opened another command', async () => {
+    const { post, view } = renderEditor();
+    let answer: (reply: unknown) => void = () => {};
+    post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+
+    await view.rerender({ command: home });
+    answer({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(within(dialog('Home')).queryByRole('status')).toBeNull();
   });
 
   it('is closed without a command', () => {

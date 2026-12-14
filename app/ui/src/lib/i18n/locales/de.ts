@@ -357,11 +357,15 @@ const de: Catalog = {
     code_required: 'Geben Sie den Code des Befehls ein.',
     code_not_raw: 'Das ist kein Rohcode: Verwenden Sie Pronto-Hex oder gelernte Zeiten.',
     code_not_keycode: 'Ein Keycode beginnt mit G: und seinem Protokoll.',
+    code_not_bluetooth: 'Das ist kein Bluetooth-Code: Verwenden Sie HID:, G:HID oder PS3:.',
+    code_not_plugin:
+      'Dieser Code gehört zu einer anderen Übertragung: Verwenden Sie PLUGIN: oder nur die Aktion.',
+    name_taken: 'Ein anderer Befehl dieses Geräts hat diesen Namen.',
     delete_title: '{command} löschen?',
     delete_message: 'Er wird endgültig von diesem Gerät entfernt.',
     locked_badge: 'Gesperrt',
     locked_hint:
-      'Connect und Disconnect steuern die Bluetooth-Verbindung: Sie können nicht gelöscht werden.',
+      'Connect und Disconnect steuern die Bluetooth-Verbindung: Sie können weder umbenannt noch gelöscht werden.',
     port_0: 'Standard (Geräteeinstellung)',
     port_7: 'Alle: Hub und beide Blaster',
     port_1: 'Nur Hub',

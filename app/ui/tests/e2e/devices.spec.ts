@@ -270,7 +270,8 @@ for (const layout of layouts) {
       await expect(page.getByRole('button', { name: /^Connect/ })).toHaveText(/Connect\s+Locked/);
       await page.getByRole('button', { name: 'Edit Connect' }).click();
       const editor = page.getByRole('dialog', { name: 'Edit Connect' });
-      await expect(editor.getByText(/they cannot be deleted/)).toBeVisible();
+      await expect(editor.getByText(/cannot be renamed or deleted/)).toBeVisible();
+      await expect(editor.getByLabel('Command name')).not.toBeEditable();
       await expect(editor.getByRole('button', { name: 'Delete' })).toHaveCount(0);
     });
   });

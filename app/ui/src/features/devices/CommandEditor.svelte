@@ -17,19 +17,19 @@
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
+  import { cleanCode } from './command-codes';
   import {
-    cleanCode,
+    codeProblem,
     COMMAND_PORTS,
     COMMAND_REPEATS,
     commandFields,
     commandForm,
-    commandProblem,
     editsCode,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
-  import { commandTransport, holdClassOptions, isLockedCommand } from './devices';
+  import { commandTransport, holdClassOptions, isLockedCommand, nameTaken } from './devices';
 
   /**
    * A command of the device (docs/API.md 3.5), for administrators: its name, its code and, for
@@ -71,9 +71,16 @@
   ]);
 
   let form = $state<CommandForm>(commandForm({ name: '' }));
+  // The command as it opened: what the user did not change is saved as the Hub holds it.
+  let opened = $state.raw<CommandForm>(commandForm({ name: '' }));
   // Once a save or a test was refused, what is still wrong shows, and goes as it is put right.
   let checked = $state(false);
-  const problem = $derived(checked ? commandProblem(transport, form) : null);
+  const nameProblem = $derived.by((): MessageKey | null => {
+    if (!checked || !command) return null;
+    if (form.name.trim() === '') return 'commands.name_required';
+    return nameTaken(device, command, form.name) ? 'commands.name_taken' : null;
+  });
+  const codeIssue = $derived(checked ? codeProblem(transport, form, opened) : null);
   let error = $state('');
   let tested = $state('');
   let busy = $state(false);
@@ -82,10 +89,13 @@
   let opening = 0;
 
   $effect.pre(() => {
-    const opened = command;
+    const next = command;
     untrack(() => {
       opening += 1;
-      if (opened) form = commandForm(opened);
+      if (next) {
+        form = commandForm(next);
+        opened = commandForm(next);
+      }
       error = tested = '';
       busy = confirming = checked = false;
     });
@@ -113,9 +123,9 @@
 
   function save(saved: DeviceCommand): void {
     checked = true;
-    if (problem) return;
+    if (nameProblem || codeIssue) return;
     void run(async () => {
-      await saveCommand(http, device.id, commandFields(transport, form), saved);
+      await saveCommand(http, device.id, commandFields(transport, form, opened), saved);
       onclose();
       snackbar.show(t('commands.saved'));
       void inventory.load();
@@ -135,7 +145,7 @@
       return;
     }
     checked = true;
-    if (problem) return;
+    if (codeIssue) return;
     void run(async () => {
       await sendIrCode(http, cleanCode(form.code), testPress(device, form));
       return t('commands.code_sent');
@@ -165,7 +175,8 @@
 >
   <TextField
     label={t('commands.name_label')}
-    error={problem === 'commands.name_required' ? t(problem) : undefined}
+    error={nameProblem ? t(nameProblem) : undefined}
+    readonly={locked}
     bind:value={form.name}
     autocomplete="off"
   />
@@ -183,7 +194,8 @@
     <TextField
       label={t(CODE_LABELS[transport])}
       hint={codeHint}
-      error={problem && problem !== 'commands.name_required' ? t(problem) : undefined}
+      error={codeIssue ? t(codeIssue) : undefined}
+      readonly={locked}
       rows={transport === 'ir' ? 4 : 2}
       code
       bind:value={form.code}
