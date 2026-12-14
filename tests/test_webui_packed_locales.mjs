@@ -1,6 +1,6 @@
 // The legacy UI's packed translations (build/pack_locales.mjs): every language reads the same
-// text through the packed form as through its source file, and the build is as tolerant as t()
-// at run time. With android-app's dependencies installed (npm ci), one real build: the shipped
+// text through the packed form as through its source file, and the build falls back to English as
+// t() does at run time (and also for a non-string text, which t() would show). With android-app's dependencies installed (npm ci), one real build: the shipped
 // web-languages chunk holds every source dictionary. No Hub and no network.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -96,17 +96,18 @@ try {
     'nn.js': { a: 'x', b: 'z' },
   }), ['en', 'nb', 'nn']);
 
-  // as t() at run time: missing, empty and non-string texts read as English (in Nynorsk too, not
-  // as Bokmål), keys English lacks are left out, and each is named in a warning
+  // missing, empty and non-string texts read as English (in Nynorsk too, not as Bokmål), keys
+  // English lacks are left out, and each is named in a warning, once
   const tolerant = await check('tolerant', fictional('tolerant-src', {
     'en.js': { a: 'one', b: 'two', c: 'three' },
     'fr.js': { a: 'un', b: 2, old: 'ancien' },
     'nb.js': { a: 'en', b: 'to', c: 'tre' },
-    'nn.js': { a: '', c: 'tri' },
+    'nn.js': { a: '', c: 'tri', gammal: 'gammalt' },
   }), ['en', 'fr', 'nb', 'nn']);
   assert.deepEqual(tolerant.warnings.sort(), [
     'fr.js: left out, English has no such key: old',
     'fr.js: not a string, English is used: b',
+    'nn.js: left out, English has no such key: gammal',
   ]);
 
   // what the plugin leaves alone, and what it refuses
@@ -146,6 +147,9 @@ try {
     const page = readFileSync(join(dist, 'index.html'), 'utf8');
     const main = assets.filter(f => /^index-[\w-]+\.js$/.test(f)).map(f => readFileSync(join(dist, 'assets', f), 'utf8'));
     assert.ok([page, ...main].some(text => text.includes(chunks[0])), 'the page or its bundle names the chunk');
+    // packed, not the plain dictionaries: an English key is in the chunk once, not once a language
+    const chunk = readFileSync(join(dist, 'assets', chunks[0]), 'utf8');
+    assert.equal(chunk.split('screen_button_lbl').length - 1, 1, 'each key is shipped once');
     const built = Object.values(await import(pathToFileURL(join(dist, 'assets', chunks[0])).href))
       .filter(v => v && typeof v === 'object' && !Array.isArray(v));
     const en = (await import(pathToFileURL(join(app, 'src', 'i18n', 'en.js')))).default;

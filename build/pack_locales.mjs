@@ -6,9 +6,7 @@ import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 function dictionary(code) {
-  // Both projects use a default JSON object, sometimes with a trailing comma.
-  const text = code.trim().replace(/^export default\s+/, '').replace(/;$/, '');
-  return JSON.parse(text.replace(/,\s*}$/, '}'));
+  return JSON.parse(code.trim().replace(/^export default\s+/, '').replace(/;$/, ''));
 }
 
 // A blank slot means "same as the base". Use ordinary arrays when that
@@ -40,8 +38,9 @@ export function packLocales() {
       const keys = Object.keys(en);
       const bad = keys.filter(k => typeof en[k] !== 'string');
       if (bad.length) this.error(`en.js: not a string: ${bad.join(', ')}`);
-      // As tolerant as t() at run time: a missing, empty or non-string text
-      // reads as English (undefined here), a key English lacks is left out.
+      // As t() at run time, a missing or empty text reads as English (undefined
+      // here) and a key English lacks is left out. A non-string text is replaced
+      // by English too, where t() would show the value itself.
       const values = (name, data) => {
         const extra = Object.keys(data).filter(k => !Object.hasOwn(en, k));
         const odd = keys.filter(k => Object.hasOwn(data, k) && typeof data[k] !== 'string');
@@ -49,6 +48,11 @@ export function packLocales() {
         if (odd.length) this.warn(`${name}.js: not a string, English is used: ${odd.join(', ')}`);
         return keys.map(k => typeof data[k] === 'string' && data[k] !== '' ? data[k] : undefined);
       };
+      // nn.js re-exports its half of nb.js's list, where its texts are read (and
+      // warned about once).
+      if (lang === 'nn') {
+        return { code: "import { nynorsk } from './nb.js'; export default nynorsk();", map: null };
+      }
       const labels = lang === 'en' ? keys.map(k => en[k]) : values(lang, current);
       if (lang === 'en') {
         return {
@@ -64,10 +68,7 @@ export function packLocales() {
       }
 
       // Bokmål and Nynorsk share one interleaved list, so gzip finds their
-      // common phrases in the same window. nn.js re-exports its half.
-      if (lang === 'nn') {
-        return { code: "import { nynorsk } from './nb.js'; export default nynorsk();", map: null };
-      }
+      // common phrases in the same window.
       const nb = lang === 'nb';
       const nn = nb ? values('nn', read('nn')) : null;
       const changed = labels.map((v, i) => v === undefined || v === en[keys[i]] ? null : v);
