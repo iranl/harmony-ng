@@ -532,9 +532,13 @@ describe('RemoteButtonsScreen', () => {
 
   it("reads Off in a key layer as hub_rf does, and leaves a touch remote's alone", async () => {
     const help = { type: 'help', action: 'help' };
-    setup({
+    const sleep = { type: 'sleep_timer', action: 'sleep_timer' };
+    const { posts } = setup({
       slot: '2',
-      map: { activities: {}, layers: { kodi: { PowerOffActivity: { longPress: help } } } },
+      map: {
+        activities: {},
+        layers: { kodi: { PowerOffActivity: { longPress: help } }, tv: {} },
+      },
     });
     await ready();
     await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
@@ -544,11 +548,37 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.getByText('Ends the activity · Long press: Activity help')).toBeTruthy();
     expect(screen.getByText(/A press always ends the activity/)).toBeTruthy();
-    // None in a layer never ends the activity there.
-    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    // Its press ends the activity, and None leaves it so.
+    let editor = await screen.findByRole('dialog', { name: /Off/ });
     const action = within(editor).getByLabelText('Action type');
-    expect(within(action).getByRole('option', { name: 'Unmapped (do nothing)' })).toBeTruthy();
-    expect(within(action).queryByRole('option', { name: 'Ends the activity' })).toBeNull();
+    expect(within(action).getByRole('option', { selected: true })).toHaveTextContent(
+      'Ends the activity',
+    );
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'sleep_timer');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+
+    // A layer without Off: a hold set alone keeps the press doing nothing, as None says.
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), 'tv');
+    await userEvent.click(key('Off'));
+    editor = await screen.findByRole('dialog', { name: /Off/ });
+    expect(
+      within(within(editor).getByLabelText('Action type')).getByRole('option', { selected: true }),
+    ).toHaveTextContent('Unmapped (do nothing)');
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      layers: {
+        kodi: { PowerOffActivity: { longPress: sleep } },
+        tv: { PowerOffActivity: { type: 'none', action: 'none', longPress: help } },
+      },
+    });
+    expect((posts[0]!.body as RemoteSlotMap).layers?.kodi).toEqual({
+      PowerOffActivity: { longPress: sleep },
+    });
   });
 
   it("opens no editor for Off in a touch remote's key layer", async () => {

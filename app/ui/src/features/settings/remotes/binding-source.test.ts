@@ -258,8 +258,8 @@ describe('binding-source', () => {
     const withoutOwn = inheritedBinding(fromFallback, at, 'PowerOffActivity', devices, offIsKey);
     expect(noneAction('PowerOffActivity', fallbackOff, withoutOwn, sendsOff)).toBe('nothing');
 
-    // In a key layer None never leaves a hold that ends the activity: an Off the layer names
-    // keeps a press (nothing), unless its press ends the activity; a layer without Off stays so.
+    // In a key layer None stores "nothing", so that a hold set with it cannot make the press end
+    // the activity; a layer Off with only a hold, whose press ends the activity, is left so.
     const layers = {
       amp: { PowerOffActivity: {} },
       tv: { PowerOffActivity: amp },
@@ -274,7 +274,7 @@ describe('binding-source', () => {
     expect(inLayer('amp')).toBe('nothing');
     expect(inLayer('tv')).toBe('nothing');
     expect(inLayer('hold')).toBeNull();
-    expect(inLayer('none')).toBeNull();
+    expect(inLayer('none')).toBe('nothing');
     // On a remote that does not send Off, Off is any key.
     expect(offIn(amp)(false)).toBe('nothing');
     expect(offIn({ longPress: tv })(false)).toBeNull();

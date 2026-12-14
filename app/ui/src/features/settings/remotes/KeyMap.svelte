@@ -300,7 +300,6 @@
   {@const inherited = editing.item
     ? null
     : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
-  {@const offInActivity = offIsKey && scope === 'activity'}
   {@const none = own
     ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
     : null}
@@ -308,7 +307,7 @@
     title={editing.item ? editing.key : keyName(editing.key)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
-    pressDefault={editing.key === OFF_KEY && offInActivity && none !== 'nothing'
+    pressDefault={editing.key === OFF_KEY && offIsKey && scope !== 'device' && none !== 'nothing'
       ? t('remote_map.turns_off')
       : null}
     {scope}
