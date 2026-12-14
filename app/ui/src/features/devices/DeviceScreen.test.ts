@@ -347,6 +347,7 @@ describe('DeviceScreen', () => {
       await commandList();
 
       expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();
     });
 
     it('offers no editor to the user role', async () => {

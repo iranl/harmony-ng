@@ -228,7 +228,7 @@
           hint={countHint}
           bind:value={query}
         />
-        {#if admin}
+        {#if admin && commandsEditable(device)}
           <Button
             variant="tonal"
             disabled={macroTargets(commands.map(({ command }) => command)).length === 0}
