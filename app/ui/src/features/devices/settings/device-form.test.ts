@@ -365,6 +365,59 @@ describe('power modes', () => {
     expect(powerMode(tv, on('poweron'), on('PowerOff'))).toBe('custom');
   });
 
+  it('reads the steps the legacy power dialog saves, with command ids, as the mode', () => {
+    const on = { type: 'Command', command: 'PowerOn', deviceId: '2001' };
+    const off = { type: 'Command', command: 'PowerOff', deviceId: '2001' };
+    const ids: Device = {
+      ...tv,
+      commands: [
+        { name: 'PowerOn', id: 'c_on' },
+        { name: 'PowerOff', id: 'c_off' },
+      ],
+      powerOnSequence: [{ ...on, commandId: 'c_on' }],
+      powerOffSequence: [{ ...off, commandId: 'c_off' }],
+    };
+    const form = deviceForm(ids);
+    expect(form.powerMode).toBe('discrete');
+    expect(formChanges(ids, form)).toEqual({});
+    // A combined device's steps carry the command's transport too.
+    const combined: Device = {
+      ...receiver,
+      commands: [
+        { name: 'PowerOn', id: 'c_on_tcp', transport: 'tcp' },
+        { name: 'PowerOn', id: 'c_on', transport: 'ir' },
+        { name: 'PowerOff', id: 'c_off', transport: 'ir' },
+      ],
+      powerOnSequence: [{ ...on, deviceId: '2004', commandId: 'c_on', transport: 'ir' }],
+      powerOffSequence: [{ ...off, deviceId: '2004', commandId: 'c_off', transport: 'ir' }],
+    };
+    expect(deviceForm(combined).powerMode).toBe('discrete');
+    expect(edited(combined, (each) => (each.name = 'AV'))).toEqual({ name: 'AV' });
+    // An id or a transport no command of that name has is a custom step.
+    expect(
+      deviceForm({ ...ids, powerOffSequence: [{ ...off, commandId: 'c_on' }] }).powerMode,
+    ).toBe('custom');
+    expect(
+      deviceForm({
+        ...combined,
+        powerOffSequence: [{ ...off, deviceId: '2004', transport: 'tcp' }],
+      }).powerMode,
+    ).toBe('custom');
+  });
+
+  it('reads both sides of the stored steps, and a stored toggle', () => {
+    const on = [{ type: 'Command', command: 'PowerOn', deviceId: '2001' }];
+    const off = (extra = {}) => [
+      { type: 'Command', command: 'PowerOff', deviceId: '2001', ...extra },
+    ];
+    expect(powerMode(tv, on, off({ transport: 'ir' }))).toBe('custom');
+    expect(powerMode(tv, on, off({ hold: 500 }))).toBe('custom');
+    const toggle = [{ type: 'Command', command: 'PowerToggle', deviceId: '2002' }];
+    expect(
+      deviceForm({ ...player, powerOnSequence: toggle, powerOffSequence: toggle }).powerMode,
+    ).toBe('toggle');
+  });
+
   it('keeps a stored step with a transport as it is', () => {
     const routed: Device = {
       ...tv,

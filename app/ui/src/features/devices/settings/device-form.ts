@@ -159,16 +159,37 @@ function stepsText(steps: readonly ActivityStep[]): string {
 }
 
 /**
- * The mode the steps are. Only the very steps a mode stores are that mode: a step that carries
- * more (a transport, a command id, a hold) is custom, so a save keeps it as it is.
+ * Whether stored steps are the steps a mode stores. The legacy power dialog also saves the id of
+ * the command picked, and on a combined device its transport: those of one of the device's own
+ * commands of that name are the mode's step still. Anything else (a hold, another command) is not.
  */
+function sameSteps(device: Device, stored: ActivityStep[], steps: ActivityStep[]): boolean {
+  return (
+    stored.length === steps.length &&
+    stored.every((step, index) => {
+      const { commandId, transport, ...plain } = step;
+      return (
+        stepsText([plain]) === stepsText([steps[index]]) &&
+        device.commands
+          .map(commandOf)
+          .some(
+            (command) =>
+              command.name === step.command &&
+              (commandId === undefined || String(command.id) === commandId) &&
+              (transport === undefined || command.transport === transport),
+          )
+      );
+    })
+  );
+}
+
+/** The mode the steps are; steps that carry more than a mode stores are custom, kept as they are. */
 export function powerMode(device: Device, on: ActivityStep[], off: ActivityStep[]): PowerMode {
   if (on.length === 0 && off.length === 0) return 'auto';
-  const stored = stepsText(on) + stepsText(off);
   const modes = ['discrete', 'toggle'] as const;
   const mode = modes.find((each) => {
     const steps = powerModeSteps(device, each);
-    return steps && stepsText(steps.on) + stepsText(steps.off) === stored;
+    return steps && sameSteps(device, on, steps.on) && sameSteps(device, off, steps.off);
   });
   return mode ?? 'custom';
 }
@@ -258,6 +279,10 @@ function powerSequences(
 ): { on: ActivityStep[]; off: ActivityStep[] } {
   if (form.powerMode === 'auto') return { on: [], off: [] };
   if (form.powerMode === 'custom') return { on: form.powerOnSequence, off: form.powerOffSequence };
+  // The stored steps of that mode keep the command id and transport they were saved with.
+  const on = powerSequence(device, device.powerOnSequence);
+  const off = powerSequence(device, device.powerOffSequence);
+  if (powerMode(device, on, off) === form.powerMode) return { on, off };
   return powerModeSteps(device, form.powerMode) ?? { on: [], off: [] };
 }
 
