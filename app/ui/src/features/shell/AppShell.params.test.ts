@@ -94,6 +94,7 @@ function createHub(connection: HubConnectionState) {
     connection,
     configChanged: null,
     resyncCount: 0,
+    rfStatus: null,
     snapshot: null,
     activityState: null,
     activityProgress: null,

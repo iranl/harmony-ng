@@ -68,6 +68,13 @@ store. Feature-specific logic stays in `src/features/`.
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
+- `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
+  push and pull, a remote's stored settings and the RF firmware update. The status itself also
+  comes pushed as `rf_status` in `hub.svelte.ts`.
+- `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
+  update's phase and the locks it puts on the other actions, the update offer, a pending push.
+- `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
+  for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
   Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
   has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).

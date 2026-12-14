@@ -31,10 +31,12 @@ describe('route table', () => {
       'activity-copy',
       'activity-editor',
       'activity-new',
+      'remote-buttons',
       'remote-settings',
       'settings-hub',
       'settings-integrations',
       'settings-network',
+      'settings-remotes',
       'settings-section',
       'settings-system',
     ]);
@@ -60,7 +62,9 @@ describe('route table', () => {
       ['/settings/system', 'settings-system', {}],
       ['/settings/users', 'settings-users', {}],
       ['/settings/app', 'settings-app', {}],
+      ['/settings/remotes', 'settings-remotes', {}],
       ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+      ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
     ] as const;
 
     for (const [path, name, params] of cases) {
