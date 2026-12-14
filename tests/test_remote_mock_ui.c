@@ -1154,6 +1154,61 @@ int main(void) {
         (void)rc;
     }
 
+    /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
+    g_pairing_state = 2; g_initial_sync_received = true;
+    g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;
+    g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+    g_menu_open = g_key_hint_pending = g_link_panel_open = false;
+    g_activity_count = 3;
+    g_home_key_activities = false;
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_home_layout = HOME_LAYOUT_CAROUSEL;
+    g_physical_nav_enabled = false;
+    snprintf(g_activities[1].id, sizeof(g_activities[1].id), "522");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "522");
+    g_home_key_activities = true;
+    g_selected_activity = 0;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    for (int x = FB_WIDTH / 4; x < FB_WIDTH; x += FB_WIDTH / 2) {
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_selected_activity = 0;
+        tap(x, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    }
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    handle_navigation_key(149, 1); /* Prev Tab still reaches all devices. */
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = false;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = true;
+    g_activity_count = 0;
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    save_settings_conf();
+    g_home_key_activities = false;
+    load_settings_conf();
+    assert(g_home_key_activities);
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    execute_settings_action(5);
+    assert(!g_home_key_activities);
+    g_home_key_activities = true;
+    load_settings_conf(); /* The row itself must have saved the explicit zero. */
+    assert(!g_home_key_activities);
+    printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
+
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");
     return 0;
