@@ -154,8 +154,8 @@ new build's packages **before** it writes the kernel:
   stored stops the update with nothing changed — except `usb-wifi`, which can be deferred past the
   restart (`kpkg_pre_reboot_required`) when the Hub starts a 2.4 GHz scan (`wpa_cli -i ath0 scan
   TYPE=ONLY freq=2412-2484`, decided once per update) and sees an active stored SSID on 2.4 GHz
-  (so built-in `ath9k` can connect after reboot while `rc.sh` installs `usb-wifi` for the following
-  restart);
+  (from that scan or the last 3 minutes, so built-in `ath9k` can connect after reboot while `rc.sh`
+  installs `usb-wifi` for the following restart);
 - **the others** (installed, except `usb-storage` when not on a stick, or in `kpkg-wanted`, and
   nothing uses them now — plus a deferred `usb-wifi`): after the install, when there is room and
   RAM (`kpkg_bring_optional`). One that cannot come is named in the log, and never stops an update

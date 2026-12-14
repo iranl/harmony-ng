@@ -524,6 +524,58 @@ verify_files() {{
         self.assertEqual(res.returncode, 0)
         self.assertEqual((self.root / "elapsed").read_text().strip(), "10")
 
+        # Refused scan (FAIL): checks cached scan_results once without sleeping
+        wpa_cli.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "case \"$*\" in\n"
+            "  *scan_results*) cat \"$d/scan_results\" 2>/dev/null ;;\n"
+            "  *scan*) cat \"$d/scan_reply\" 2>/dev/null ;;\n"
+            "esac\n"
+        )
+        wpa_cli.chmod(0o755)
+        (self.root / "scan_reply").write_text("FAIL\n")
+        (self.root / "elapsed").write_text("0\n")
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:02\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\n"
+        )
+        self.assertNotEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "0")
+
+        (self.root / "scan_results").write_text(
+            "bssid / frequency / signal level / flags / ssid\n"
+            "aa:bb:cc:dd:ee:01\t5180\t-45\t[WPA2-PSK-CCMP][ESS]\tHome5G\n"
+        )
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "0")
+
+        # FAIL-BUSY (another scan is running): polls scan_results until it appears or 10 s elapse
+        wpa_cli.write_text(
+            "#!/bin/sh\n"
+            "d=\"$(dirname \"$0\")/..\"\n"
+            "case \"$*\" in\n"
+            "  *scan_results*)\n"
+            "    echo \"bssid / frequency / signal level / flags / ssid\"\n"
+            "    echo \"aa:bb:cc:dd:ee:01\t5180\t-45\t[WPA2-PSK-CCMP][ESS]\tHome5G\"\n"
+            "    t=$(cat \"$d/elapsed\" 2>/dev/null || echo 0)\n"
+            "    need=$(cat \"$d/need_sec\" 2>/dev/null || echo 3)\n"
+            "    [ \"$t\" -ge \"$need\" ] && echo \"aa:bb:cc:dd:ee:02\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tHome2G\"\n"
+            "    ;;\n"
+            "  *scan*) echo FAIL-BUSY ;;\n"
+            "esac\n"
+        )
+        wpa_cli.chmod(0o755)
+        (self.root / "elapsed").write_text("0\n")
+        (self.root / "need_sec").write_text("3\n")
+        self.assertNotEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "3")
+
+        (self.root / "elapsed").write_text("0\n")
+        (self.root / "need_sec").write_text("99\n")
+        self.assertEqual(self.run_it("kpkg_pre_reboot_required", "usb-wifi").returncode, 0)
+        self.assertEqual((self.root / "elapsed").read_text().strip(), "10")
+
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
         self.serve(NEW_BUILD)

@@ -2495,15 +2495,17 @@ kpkg_wifi_24_fallback() {
       END { exit (found ? 0 : 1) }
     '
   }
-  if [ "$(wpa_cli -i ath0 scan TYPE=ONLY freq=2412-2484 2>/dev/null)" = OK ]; then
-    _kw_t=0
-    while [ "$_kw_t" -lt 10 ]; do
-      sleep 1
-      _kw_t=$((_kw_t + 1))
-      _kw_match && return 0
-    done
-    return 1
-  fi
+  case "$(wpa_cli -i ath0 scan TYPE=ONLY freq=2412-2484 2>/dev/null)" in
+    OK|FAIL-BUSY)
+      _kw_t=0
+      while [ "$_kw_t" -lt 10 ]; do
+        sleep 1
+        _kw_t=$((_kw_t + 1))
+        _kw_match && return 0
+      done
+      return 1
+      ;;
+  esac
   _kw_match
 }
 
@@ -2564,7 +2566,8 @@ kpkg_required() {
 }
 
 # kpkg_pre_reboot_required NAME: 0 when NAME must be on flash before the restart; usb-wifi can
-# wait when an active stored SSID is visible on 2.4 GHz right now (built-in ath9k + rc.sh).
+# wait when an active stored SSID is seen on 2.4 GHz (in a fresh 2.4 GHz scan or in the last
+# 3 minutes) so built-in ath9k can connect after reboot while rc.sh installs it.
 # Decided once per run (KPKG_WIFI_DEFER) so the required and optional passes never disagree.
 KPKG_WIFI_DEFER=""
 kpkg_pre_reboot_required() {
@@ -2687,10 +2690,10 @@ kpkg_plan() {
   KPKG_NEW=""
   KPKG_KB=0
   for _n in $(kpkg_wanted); do
-    if kpkg_pre_reboot_required "$_n"; then _kpr=required; else _kpr=optional; fi
-    [ "$_kpr" = "$1" ] || continue
     grep -q "\"kernel6/pkg/$_n.tar.gz\"" "$TMPDIR/manifest.json" 2>/dev/null || continue
     kpkg_stored "$_n" && continue
+    if kpkg_pre_reboot_required "$_n"; then _kpr=required; else _kpr=optional; fi
+    [ "$_kpr" = "$1" ] || continue
     KPKG_NEW="$KPKG_NEW $_n"
     KPKG_KB=$((KPKG_KB + $(kpkg_flash_kb "$_n")))
   done
