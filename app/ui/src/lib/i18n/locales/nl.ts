@@ -1797,6 +1797,28 @@ const nl: Catalog = {
     load_failed: 'De USB-opslag kon niet worden gelezen: {error}',
     action_failed: 'De Hub weigerde: {error}',
   },
+  icon_cache: {
+    title: 'Pictogrammenpakket',
+    on_device: 'Pictogrammen op dit apparaat',
+    none: 'Geen bewaard: de pictogrammen komen van de Hub',
+    kept: {
+      one: '{count} pictogram bewaard: het verschijnt zonder de Hub',
+      other: '{count} pictogrammen bewaard: ze verschijnen zonder de Hub',
+    },
+    downloading: 'De pictogrammen van de Hub worden gedownload…',
+    storing: 'Pictogrammen opslaan',
+    storing_count: 'Pictogrammen opslaan: {done} van {total}',
+    synced: {
+      one: '{count} pictogram bewaard op dit apparaat',
+      other: '{count} pictogrammen bewaard op dit apparaat',
+    },
+    no_archive: 'De Hub heeft geen pictogrammenarchief om te delen.',
+    sync_failed: 'De pictogrammen konden niet worden opgehaald: {error}',
+    unavailable: 'Dit apparaat kan geen pictogrammen bewaren: {error}',
+    cleared: 'Pictogrammen van dit apparaat verwijderd',
+    clear: 'Legen',
+    sync: 'Synchroniseren vanaf de Hub',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

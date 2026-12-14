@@ -1763,6 +1763,28 @@ const en = {
     load_failed: 'Could not read the USB storage: {error}',
     action_failed: 'The Hub refused: {error}',
   },
+  icon_cache: {
+    title: 'Icon pack',
+    on_device: 'Icons on this device',
+    none: 'None kept: the icons come from the Hub',
+    kept: {
+      one: '{count} icon kept: it shows without the Hub',
+      other: '{count} icons kept: they show without the Hub',
+    },
+    downloading: "Downloading the Hub's icons…",
+    storing: 'Storing the icons',
+    storing_count: 'Storing icons: {done} of {total}',
+    synced: {
+      one: '{count} icon kept on this device',
+      other: '{count} icons kept on this device',
+    },
+    no_archive: 'The Hub has no icon archive to share.',
+    sync_failed: 'Could not get the icons: {error}',
+    unavailable: 'This device cannot keep icons: {error}',
+    cleared: 'Icons removed from this device',
+    clear: 'Clear',
+    sync: 'Sync from the Hub',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

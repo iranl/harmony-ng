@@ -30,7 +30,7 @@ export class CommandRun {
   /** Commands sent or failed so far in the last run. */
   done = $state(0);
   total = $state(0);
-  /** The command being sent, or the last one sent during a gap. */
+  /** The command being sent, or waiting for its turn during the gap before it. */
   current = $state<string | null>(null);
   failures = $state.raw<readonly RunFailure[]>([]);
   /** The last run ended with Stop, or because the session ended. */
@@ -53,9 +53,9 @@ export class CommandRun {
     this.failures = [];
 
     for (const [index, command] of commands.entries()) {
+      this.current = command.name;
       if (index > 0) await this.wait(gap);
       if (run !== this.generation) return;
-      this.current = command.name;
       try {
         await sendDeviceCommand(this.http, device.id, command);
       } catch (error) {

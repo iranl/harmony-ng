@@ -7,7 +7,8 @@ store. Feature-specific logic stays in `src/features/`.
   `docs/openapi.yaml`; the source section is cited on each non-obvious shape.
 - `http.ts` — `HubHttpClient`, a JSON `fetch` wrapper with a configurable Hub origin, bearer
   token, timeout, caller cancellation and the normalised `HubError`
-  (`network | timeout | http | unauthorized | parse`).
+  (`network | timeout | http | unauthorized | parse`); `getBytes()` reads a file (an archive, an
+  image) with the same token and errors, and `keepalive` lets a last request outlive the page.
 - `ws.ts` — `HubWsClient`: connection lifecycle, snapshot and sequenced events, reconnects,
   pause/resume on page visibility and the half-open probe on resume or `online`.
 - `wsTypes.ts`, `wsUrl.ts` — the socket contract types and the URL/token helpers.
@@ -42,8 +43,15 @@ store. Feature-specific logic stays in `src/features/`.
   the channel choice and the development builds the picker lists. The app reads no release
   feed of its own: whether an update exists is the Hub's answer. Check and Install send a token
   only when one is typed, and never a source: the Hub uses the one it stores.
-- `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
+- `system.ts` — the Hub's status, system info, storage, the data on a USB stick, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
+- `ir.ts` — the IR capture mode (docs/API.md 5.5); its presses come as `ir_received` in
+  `hub.svelte.ts`.
+- `icon-archive.ts` — `gunzip()` with the browser's own decoder and `untarIcons()`, the PNG files of
+  the Hub's stock icon archive (docs/API.md 1.8).
+- `icon-cache.svelte.ts` — `IconCache`: the stock icon set kept on this device in IndexedDB for the
+  wrapped apps, filled from the Hub's archive with its progress, counted and cleared;
+  `appIconCache()` is the app's instance.
 - `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
   status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts.
 - `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,

@@ -1785,6 +1785,28 @@ const it: Catalog = {
     load_failed: 'Impossibile leggere l’archiviazione USB: {error}',
     action_failed: 'L’Hub ha rifiutato: {error}',
   },
+  icon_cache: {
+    title: 'Pacchetto di icone',
+    on_device: 'Icone su questo dispositivo',
+    none: 'Nessuna salvata: le icone arrivano dall’Hub',
+    kept: {
+      one: '{count} icona salvata: si vede senza l’Hub',
+      other: '{count} icone salvate: si vedono senza l’Hub',
+    },
+    downloading: 'Download delle icone dell’Hub…',
+    storing: 'Salvataggio delle icone',
+    storing_count: 'Salvataggio icone: {done} di {total}',
+    synced: {
+      one: '{count} icona salvata su questo dispositivo',
+      other: '{count} icone salvate su questo dispositivo',
+    },
+    no_archive: 'L’Hub non ha un archivio di icone da condividere.',
+    sync_failed: 'Impossibile ottenere le icone: {error}',
+    unavailable: 'Questo dispositivo non può salvare le icone: {error}',
+    cleared: 'Icone rimosse da questo dispositivo',
+    clear: 'Svuota',
+    sync: 'Sincronizza dall’Hub',
+  },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',

@@ -1818,6 +1818,28 @@ const de: Catalog = {
     load_failed: 'Der USB-Speicher konnte nicht gelesen werden: {error}',
     action_failed: 'Der Hub hat abgelehnt: {error}',
   },
+  icon_cache: {
+    title: 'Symbolpaket',
+    on_device: 'Symbole auf diesem Gerät',
+    none: 'Keine gespeichert: Die Symbole kommen vom Hub',
+    kept: {
+      one: '{count} Symbol gespeichert: Es erscheint auch ohne den Hub',
+      other: '{count} Symbole gespeichert: Sie erscheinen auch ohne den Hub',
+    },
+    downloading: 'Die Symbole des Hubs werden heruntergeladen…',
+    storing: 'Symbole werden gespeichert',
+    storing_count: 'Symbole werden gespeichert: {done} von {total}',
+    synced: {
+      one: '{count} Symbol auf diesem Gerät gespeichert',
+      other: '{count} Symbole auf diesem Gerät gespeichert',
+    },
+    no_archive: 'Der Hub hat kein Symbolarchiv zum Teilen.',
+    sync_failed: 'Die Symbole konnten nicht geholt werden: {error}',
+    unavailable: 'Dieses Gerät kann keine Symbole speichern: {error}',
+    cleared: 'Symbole von diesem Gerät entfernt',
+    clear: 'Leeren',
+    sync: 'Vom Hub synchronisieren',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',

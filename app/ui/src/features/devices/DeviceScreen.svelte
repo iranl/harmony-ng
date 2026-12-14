@@ -244,13 +244,16 @@
   <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
   <SendStatus {sender} />
 
-  <SendAllSheet
-    open={sendAllOpen}
-    {device}
-    disabled={unreachable}
-    onclose={() => (sendAllOpen = false)}
-    {http}
-  />
+  <!-- A run, and what it said, belong to one device. -->
+  {#key device.id}
+    <SendAllSheet
+      open={sendAllOpen}
+      {device}
+      disabled={unreachable}
+      onclose={() => (sendAllOpen = false)}
+      {http}
+    />
+  {/key}
 
   {#if admin}
     <CommandBehaviourSheet

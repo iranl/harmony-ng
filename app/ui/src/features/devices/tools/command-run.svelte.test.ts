@@ -17,7 +17,9 @@ function setup() {
 }
 
 const sentNames = (http: ReturnType<typeof setup>['http']) =>
-  http.post.mock.calls.map(([, body]) => (body as { command: string }).command);
+  (http.post.mock.calls as unknown as [string, { command: string }][]).map(
+    ([, body]) => body.command,
+  );
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -29,7 +31,7 @@ describe('CommandRun', () => {
     const done = run.start(tv, commands, 500);
     await vi.advanceTimersByTimeAsync(0);
     expect(sentNames(http)).toEqual(['PowerOn']);
-    expect(run).toMatchObject({ running: true, done: 1, total: 3, current: 'PowerOn' });
+    expect(run).toMatchObject({ running: true, done: 1, total: 3, current: 'Input HDMI 1' });
 
     await vi.advanceTimersByTimeAsync(499);
     expect(sentNames(http)).toEqual(['PowerOn']);

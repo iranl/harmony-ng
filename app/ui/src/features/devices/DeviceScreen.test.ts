@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Router } from '../../lib/router/router.svelte';
+import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
@@ -22,7 +23,7 @@ function renderDevice(
     hub: tab.hub,
     session: { role },
     sender: tab.sender,
-    http: tab.http,
+    http: tab.http as unknown as HubHttpClient,
   });
   return { ...tab, rerender };
 }

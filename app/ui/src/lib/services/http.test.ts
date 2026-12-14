@@ -283,6 +283,46 @@ describe('HubHttpClient', () => {
     });
   });
 
+  it('reads a file as bytes, with the token and any content type accepted', async () => {
+    const calls: Recorded[] = [];
+    const bytes = new Uint8Array([0x1f, 0x8b, 8]).buffer;
+    const client = new HubHttpClient({
+      token: 'pat_test',
+      fetch: vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return { ok: true, status: 200, arrayBuffer: async () => bytes } as Response;
+      }),
+    });
+
+    expect(await client.getBytes('/api/icons/archive')).toBe(bytes);
+    const headers = new Headers(calls[0].init.headers);
+    expect(calls[0].init.method).toBe('GET');
+    expect(headers.get('Authorization')).toBe('Bearer pat_test');
+    expect(headers.get('Accept')).toBe('*/*');
+  });
+
+  it('gives the reason of a file the Hub refuses', async () => {
+    const client = new HubHttpClient({
+      fetch: vi.fn(async () => hubResponse('{"ok":false,"error":"No icon archive"}', 404)),
+    });
+
+    await expect(client.getBytes('/api/icons/archive')).rejects.toMatchObject({
+      kind: 'http',
+      status: 404,
+      message: 'No icon archive',
+    });
+  });
+
+  it('lets a request outlive the page when asked', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.post('/api/ir-capture', { enabled: false }, { keepalive: true });
+    await client.post('/api/ir-capture', { enabled: false });
+
+    expect(calls.map(({ init }) => init.keepalive)).toEqual([true, undefined]);
+  });
+
   it('checks /health without credentials and reports a reachable Hub', async () => {
     const calls: Recorded[] = [];
     const client = new HubHttpClient({
