@@ -475,6 +475,42 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it('shows the double press of a key stored as nothing plus a double press', async () => {
+    const help = { type: 'help', action: 'help' };
+    setup({
+      slot: '2',
+      map: {
+        activities: { '100': { VolumeMute: { type: 'none', action: 'none', doublePress: help } } },
+      },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+    await userEvent.click(key('Mute'));
+    expect(screen.getByText('Double press: Activity help')).toBeTruthy();
+    expect(screen.queryByText(/the inherited binding is not used/)).toBeNull();
+  });
+
+  it("never turns a key layer's Off press into the end of the activity with None", async () => {
+    const help = { type: 'help', action: 'help' };
+    const volumeUp = { action: 'device_cmd', deviceId: '2', command: 'VolumeUp' };
+    const { posts } = setup({
+      slot: '2',
+      map: { activities: {}, layers: { kodi: { PowerOffActivity: volumeUp } } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    await userEvent.click(key('Off'));
+    const editor = await screen.findByRole('dialog', { name: /Off/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'none');
+    await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'help');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+    expect(posts[0]!.body).toMatchObject({
+      layers: { kodi: { PowerOffActivity: { type: 'none', action: 'none', longPress: help } } },
+    });
+  });
+
   it("keeps a key layer's Off that does nothing doing nothing when only its long press is set", async () => {
     const help = { type: 'help', action: 'help' };
     const { posts } = setup({
@@ -508,7 +544,7 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.getByText('Ends the activity · Long press: Activity help')).toBeTruthy();
     expect(screen.getByText(/A press always ends the activity/)).toBeTruthy();
-    // None in a layer gives Off back to the activity's binding.
+    // None in a layer never ends the activity there.
     const editor = await screen.findByRole('dialog', { name: /Off/ });
     const action = within(editor).getByLabelText('Action type');
     expect(within(action).getByRole('option', { name: 'Unmapped (do nothing)' })).toBeTruthy();

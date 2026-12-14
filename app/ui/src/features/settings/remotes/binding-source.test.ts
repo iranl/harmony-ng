@@ -218,18 +218,20 @@ describe('binding-source', () => {
     expect(layered.layers).toEqual({ amp: {} });
   });
 
+  const sendsOff = { offIsKey: true, inLayer: false };
+
   it('tells what an activity inherits without its own binding, and what None then stores', () => {
     const keys = map({ '-1': { Back: tv, Menu: { longPress: tv } }, '10': { Back: NOTHING } });
     const back = inheritedBinding(keys, inActivity('10'), 'Back', devices);
     expect(back).toEqual({ source: 'default', binding: tv });
     const current = resolveBinding(keys, inActivity('10'), 'Back', devices);
-    expect(noneAction('Back', current, back, true)).toBe('nothing');
+    expect(noneAction('Back', current, back, sendsOff)).toBe('nothing');
     // A long press alone is no press to override.
     const menu = inheritedBinding(keys, inActivity('10'), 'Menu', devices);
-    expect(noneAction('Menu', current, menu, true)).toBeNull();
+    expect(noneAction('Menu', current, menu, sendsOff)).toBeNull();
     expect(inheritedBinding(keys, inActivity('10'), 'Guide', devices)?.binding).toBeNull();
     expect(inheritedBinding(keys, inActivity('-1'), 'Back', devices)).toBeNull();
-    expect(noneAction('Back', current, null, true)).toBeNull();
+    expect(noneAction('Back', current, null, sendsOff)).toBeNull();
   });
 
   it("ends the activity with Off's None, and keeps an Off that does nothing doing nothing", () => {
@@ -239,8 +241,8 @@ describe('binding-source', () => {
       const at = inActivity('10');
       const current = resolveBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
       const inherited = inheritedBinding(keys, at, 'PowerOffActivity', devices, offIsKey);
-      return (offInActivity = true) =>
-        noneAction('PowerOffActivity', current, inherited, offInActivity);
+      return (offIsKey = true) =>
+        noneAction('PowerOffActivity', current, inherited, { offIsKey, inLayer: false });
     };
     expect(offIn(amp)()).toBe('stop');
     expect(offIn({})()).toBe('stop');
@@ -249,14 +251,30 @@ describe('binding-source', () => {
     for (const nothing of [{}, null, { action: 'none' }]) {
       expect(offIn(amp, nothing)()).toBe('nothing');
     }
-    // A layer's Off that does nothing keeps doing nothing; a layer without Off stays without.
-    const keys = map({}, { layers: { amp: { PowerOffActivity: {} } } });
-    const inLayer: MapContext = { ...inActivity('10'), scope: 'layer', layer: 'amp' };
-    const layerOff = resolveBinding(keys, inLayer, 'PowerOffActivity', devices, offIsKey);
-    expect(noneAction('PowerOffActivity', layerOff, null, true)).toBe('nothing');
-    const noLayerOff = { ...inLayer, layer: 'tv' };
-    const unnamed = resolveBinding(keys, noLayerOff, 'PowerOffActivity', devices, offIsKey);
-    expect(noneAction('PowerOffActivity', unnamed, null, true)).toBeNull();
+    // Inherited from the fallback entry, an Off that does nothing keeps doing nothing too.
+    const fromFallback = map({ '-1': { PowerOffActivity: {} } });
+    const at = inActivity('10');
+    const fallbackOff = resolveBinding(fromFallback, at, 'PowerOffActivity', devices, offIsKey);
+    const withoutOwn = inheritedBinding(fromFallback, at, 'PowerOffActivity', devices, offIsKey);
+    expect(noneAction('PowerOffActivity', fallbackOff, withoutOwn, sendsOff)).toBe('nothing');
+
+    // In a key layer None never leaves a hold that ends the activity: an Off the layer names
+    // keeps a press (nothing), unless its press ends the activity; a layer without Off stays so.
+    const layers = {
+      amp: { PowerOffActivity: {} },
+      tv: { PowerOffActivity: amp },
+      hold: { PowerOffActivity: { longPress: tv } },
+    };
+    const keys = map({}, { layers });
+    const inLayer = (layer: string) => {
+      const context: MapContext = { ...inActivity('10'), scope: 'layer', layer };
+      const current = resolveBinding(keys, context, 'PowerOffActivity', devices, offIsKey);
+      return noneAction('PowerOffActivity', current, null, { offIsKey: true, inLayer: true });
+    };
+    expect(inLayer('amp')).toBe('nothing');
+    expect(inLayer('tv')).toBe('nothing');
+    expect(inLayer('hold')).toBeNull();
+    expect(inLayer('none')).toBeNull();
     // On a remote that does not send Off, Off is any key.
     expect(offIn(amp)(false)).toBe('nothing');
     expect(offIn({ longPress: tv })(false)).toBeNull();
