@@ -84,7 +84,8 @@ store. Feature-specific logic stays in `src/features/`.
   command's transport and plugin; `live: false` for a program's list, named by its id) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
+  commands; `commandSlot()`, the id, transport and plugin that pick one command, and
+  `commandIndex()`, the command a binding names among a device's.
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
@@ -101,8 +102,13 @@ store. Feature-specific logic stays in `src/features/`.
   comes pushed as `rf_status` in `hub.svelte.ts`.
 - `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
   update's phase and the locks it puts on the other actions, the update offer, a pending push.
-- `button-maps.ts` — the button maps (docs/API.md 6.7, 7.6): `getButtonMap()` and `saveButtonMap()`
-  for an RF remote's slot, or for the Homatics B25 Bluetooth remote's map (slot `b25`).
+- `button-maps.ts` — the button map of an RF remote's slot (docs/API.md 6.7, 7.6):
+  `getButtonMap()`, `saveButtonMap()` and `copySlot()`, which copies another slot's mappings or
+  settings on the Hub. The B25 Bluetooth remote's map is in `bt-remote.ts`.
+- `remote-renderer.ts` — `loadRemoteRenderer()`: the remote's own screen code compiled to
+  WebAssembly (`tools/remote_render`), which the Hub serves for its web UI in the web root's
+  `assets/`; imported the first time a page asks for it, once per Hub. The app's CSP allows
+  `'wasm-unsafe-eval'` for it.
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
   Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
   has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).

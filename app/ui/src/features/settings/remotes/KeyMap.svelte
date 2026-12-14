@@ -1,0 +1,383 @@
+<script lang="ts">
+  import Button from '../../../lib/components/Button.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import type { loadRemoteRenderer } from '../../../lib/services/remote-renderer';
+  import type {
+    Activity,
+    Device,
+    RemoteKeyBinding,
+    RemoteSlotConfig,
+    RemoteSlotMap,
+    RfSlot,
+  } from '../../../lib/services/types';
+  import BindingEditor from './BindingEditor.svelte';
+  import BindingList from './BindingList.svelte';
+  import {
+    holdsOnly,
+    inheritedBinding,
+    isBound,
+    noneAction,
+    OFF_ID,
+    OFF_KEY,
+    resolveBinding,
+    withActivityKey,
+    withBinding,
+  } from './binding-source';
+  import ButtonMapContext from './ButtonMapContext.svelte';
+  import {
+    copyOf,
+    isValidLayerName,
+    keyMapOf,
+    screenItemDraft,
+    screenListOf,
+    startableActivities,
+    summarizeBinding,
+    withLayer,
+    withoutLayer,
+    withScreenItem,
+    type MapContext,
+    type MappingScope,
+    type Names,
+    type ScreenListKind,
+  } from './button-map';
+  import KeyPanel, { SOURCE_LABELS } from './KeyPanel.svelte';
+  import PadSection from './PadSection.svelte';
+  import PresetSheet from './PresetSheet.svelte';
+  import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
+  import type { KeyState } from './RemotePicture.svelte';
+  import RemoteKeysView from './RemoteKeysView.svelte';
+  import {
+    isHeadless,
+    KEYBOARD,
+    keyName,
+    PHYSICAL_NAV_KEYS,
+    physicalNavOn,
+    remoteModel,
+  } from './remote-drawings';
+
+  /**
+   * The keys of one slot's map in a context (an activity, Off, a device or a key layer): the
+   * remote's picture, the selected key, its editor and the presets. Edits change `map` only; the
+   * page saves it.
+   */
+  interface Props {
+    map: RemoteSlotMap;
+    remote: RfSlot | undefined;
+    config: RemoteSlotConfig;
+    activities: Activity[];
+    devices: readonly Device[];
+    http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
+    loadRenderer?: typeof loadRemoteRenderer;
+  }
+
+  let {
+    map = $bindable(),
+    remote,
+    config,
+    activities,
+    devices,
+    http,
+    loadRenderer,
+  }: Props = $props();
+
+  let scope = $state<MappingScope>('activity');
+  let activityId = $state(OFF_ID);
+  let deviceId = $state('');
+  let layer = $state('');
+  let selected = $state('Select');
+  /** The key in the editor: a key of the map, or a screen button or favourite of the activity. */
+  let editing = $state<{ key: string; item?: { kind: ScreenListKind; index: number } } | null>(
+    null,
+  );
+  let preset = $state<PresetKind | null>(null);
+  let layerError = $state('');
+
+  const model = $derived(remoteModel(remote));
+  /** A touch remote ends the activity on Off itself; the others send Off as a key. */
+  const offIsKey = $derived(model !== 'touch');
+  const headless = $derived(isHeadless(config));
+  /** No screen: no device pages, no screen buttons, no confirmation on the screen. */
+  const screenless = $derived(model !== 'touch' || headless);
+  const at = $derived<MapContext>({ scope, activityId, deviceId, layer });
+  const names = $derived<Names>({ activities, devices });
+  const layerNames = $derived(Object.keys(map.layers ?? {}));
+  const reserving = $derived(physicalNavOn(config));
+  const noLayer = $derived(scope === 'layer' && !layer);
+
+  // A remote without a screen browses no device: its keys use the activity maps only.
+  $effect(() => {
+    if (screenless && scope === 'device') scope = 'activity';
+  });
+  $effect(() => {
+    if (!devices.some((device) => String(device.id) === deviceId)) {
+      deviceId = String(devices[0]?.id ?? '');
+    }
+  });
+  $effect(() => {
+    if (!layerNames.includes(layer)) layer = layerNames[0] ?? '';
+  });
+
+  const reserved = (id: string) => reserving && PHYSICAL_NAV_KEYS.has(id);
+  const resolve = (id: string) => resolveBinding(map, at, id, devices, { offIsKey });
+  /** Off's press ends the activity: with none bound, or bound to a long or double press only. */
+  function fixedTap(id: string): string | null {
+    const { source, binding } = resolve(id);
+    const ends = source === 'fixed' || (id === OFF_KEY && holdsOnly(binding));
+    return ends ? t('remote_map.turns_off') : null;
+  }
+
+  function keyState(id: string): KeyState {
+    const resolved = resolve(id);
+    const summary = summarizeBinding(resolved.binding, names, fixedTap(id));
+    const now = reserved(id)
+      ? t('remote_map.source_reserved')
+      : `${summary} (${t(SOURCE_LABELS[resolved.source])})`;
+    return {
+      label: `${keyName(id)}: ${now}`,
+      source: resolved.source,
+      bound: resolved.source === 'fixed' || isBound(resolved.binding),
+      multi: Boolean(resolved.binding?.longPress || resolved.binding?.doublePress),
+      reserved: reserved(id),
+    };
+  }
+
+  /** A touch remote never sends Off: the map has nothing to give it. */
+  const editable = (id: string) => !reserved(id) && !noLayer && (id !== OFF_KEY || offIsKey);
+
+  function select(id: string): void {
+    selected = id;
+    if (editable(id)) editing = { key: id };
+  }
+
+  const editedBinding = $derived.by((): RemoteKeyBinding => {
+    if (!editing) return {};
+    if (editing.item) {
+      return screenItemDraft(
+        screenListOf(map, at, editing.item.kind, screenless)[editing.item.index]!,
+      );
+    }
+    // Without a binding of its own, the key starts from the one it inherits: an edit of one press
+    // keeps the others, as hub_rf then reads the context's binding whole.
+    const own = keyMapOf(map, at)[editing.key];
+    const start = own && typeof own === 'object' ? own : resolve(editing.key).binding;
+    return start ? copyOf(start) : {};
+  });
+
+  function apply(binding: RemoteKeyBinding): void {
+    const { key, item } = editing!;
+    map = item
+      ? withScreenItem(map, activityId, item.kind, item.index, binding)
+      : withBinding(map, at, key, binding);
+    editing = null;
+  }
+
+  const screenRows = (kind: ScreenListKind) =>
+    screenListOf(map, at, kind, screenless).map((binding, index) => ({
+      title: binding.label || binding.command || `#${index + 1}`,
+      binding,
+    }));
+
+  /** The number keys are an activity's: on a touch remote, a running activity's (its pad). */
+  const numbersEditable = $derived(
+    scope === 'layer' ? !noLayer : scope === 'activity' && (screenless || activityId !== OFF_ID),
+  );
+
+  function applyPreset(device: string, changes: PresetChange[]): void {
+    map = changes.reduce(
+      (next, change) => withBinding(next, at, change.key, presetBinding(device, change.command)),
+      map,
+    );
+    preset = null;
+  }
+
+  const activityOption = (name: string): unknown => map.activities[activityId]?.[name];
+
+  function createLayer(name: string): boolean {
+    if (!isValidLayerName(name)) {
+      layerError = t('remotes.layer_name_invalid');
+      return false;
+    }
+    layerError = '';
+    map = withLayer(map, name);
+    layer = name;
+    return true;
+  }
+</script>
+
+<ButtonMapContext
+  bind:scope
+  bind:activityId
+  bind:deviceId
+  bind:layer
+  activities={startableActivities(activities)}
+  devices={[...devices]}
+  {layerNames}
+  {screenless}
+  oncreatelayer={createLayer}
+  ondeletelayer={() => (map = withoutLayer(map, layer))}
+/>
+{#if layerError}
+  <p class="error" role="alert">{layerError}</p>
+{/if}
+
+<div class="presets">
+  <Button
+    size="small"
+    variant="outlined"
+    disabled={noLayer}
+    onclick={() => (preset = 'navigation')}
+  >
+    {t('remote_map.preset_navigation')}
+  </Button>
+  {#if numbersEditable}
+    <Button size="small" variant="outlined" onclick={() => (preset = 'numbers')}>
+      {t('remote_map.preset_numbers')}
+    </Button>
+  {/if}
+</div>
+
+<div class="columns">
+  <RemoteKeysView
+    {model}
+    {headless}
+    {at}
+    keys={keyState}
+    {selected}
+    onselect={select}
+    gesturesMissing={remote?.active === true && remote.gestures !== true}
+    numpadEnabled={!(config['numpadEnabled'] === false || config['numpad_enabled'] === 0)}
+    numpadDisabled={Boolean(activityOption('numpadDisabled'))}
+    numpadDevice={String(activityOption('numpadDevice') ?? '')}
+    onnumpad={(name, value) => (map = withActivityKey(map, activityId, name, value || null))}
+    {http}
+    {activities}
+    {devices}
+    remoteMap={map}
+    theme={String(config['theme'] ?? 'classic')}
+    layout={String(config['layout'] ?? 'theme')}
+    {loadRenderer}
+  />
+  {#if model === 'smart_keyboard'}
+    <div class="typing">
+      <PadSection
+        label={t('remote_map.keyboard')}
+        hint={t('remote_map.keyboard_hint')}
+        drawing={KEYBOARD}
+        keys={keyState}
+        {selected}
+        onselect={select}
+      />
+    </div>
+  {/if}
+  <div class="side">
+    <KeyPanel
+      keyId={selected}
+      resolved={resolve(selected)}
+      {scope}
+      reserved={reserved(selected)}
+      editable={editable(selected)}
+      tap={fixedTap(selected)}
+      {names}
+      onedit={() => (editing = { key: selected })}
+    />
+    {#each [['screen_buttons', 'remotes.screen_buttons_section'], ['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
+      {@const rows = screenRows(kind)}
+      {#if rows.length > 0}
+        <BindingList
+          label={t(label)}
+          {rows}
+          {names}
+          onedit={(index) => (editing = { key: rows[index]!.title, item: { kind, index } })}
+        />
+      {/if}
+    {/each}
+  </div>
+</div>
+
+{#if editing}
+  {@const own = editing.item ? null : resolve(editing.key)}
+  {@const inherited = editing.item
+    ? null
+    : inheritedBinding(map, at, editing.key, devices, { offIsKey })}
+  {@const none = own
+    ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
+    : null}
+  <BindingEditor
+    title={editing.item ? editing.key : keyName(editing.key)}
+    binding={editedBinding}
+    screenItem={editing.item !== undefined}
+    pressDefault={editing.key === OFF_KEY && offIsKey && scope !== 'device' && none !== 'nothing'
+      ? t('remote_map.turns_off')
+      : null}
+    {scope}
+    {screenless}
+    devices={[...devices]}
+    {activities}
+    {layerNames}
+    fixedDevice={scope === 'device' ? deviceId : null}
+    inherited={inherited?.binding ?? null}
+    {none}
+    clearLabel={own?.source === 'here' ? t('remote_map.clear') : null}
+    onapply={apply}
+    onclose={() => (editing = null)}
+  />
+{/if}
+
+{#if preset}
+  <PresetSheet
+    kind={preset}
+    {names}
+    own={keyMapOf(map, at)}
+    fixedDevice={scope === 'device' ? deviceId : null}
+    initialDevice={String(
+      (preset === 'numbers' ? numbersDevice(devices) : undefined)?.id ?? devices[0]?.id ?? '',
+    )}
+    onapply={applyPreset}
+    onclose={() => (preset = null)}
+  />
+{/if}
+
+<style>
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  @media (min-width: 900px) {
+    .columns {
+      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    }
+
+    .side {
+      position: sticky;
+      top: var(--space-4);
+      grid-area: 1 / 2;
+    }
+
+    /* A Smart Keyboard's typing keys: too many for the remote's column. */
+    .typing {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .error {
+    margin: 0;
+    color: var(--error);
+    font-size: var(--size-caption);
+  }
+</style>
