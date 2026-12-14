@@ -196,7 +196,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
 ### 7. Memory on 32 MB and 64 MB Hubs
-- The 6.18 system starts a zram swap as a safety margin for peaks; its state shows in the web UI. Whether it fits a 32 MB Hub has not been measured yet (see [FIRST_INSTALL_HUB.md](docs/FIRST_INSTALL_HUB.md)).
+- The 6.18 system works on both 32 MB and 64 MB hubs. Both start a zram swap as a safety margin for peaks; its state shows in the web UI.
 
 ---
 
