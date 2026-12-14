@@ -673,6 +673,37 @@ def test_mqtt():
             check(BASE + "/inventory/8" not in broker.retained,
                   "a device removed while the clears failed: the next republish clears its topic",
                   str(sorted(t for t in broker.retained if "/inventory/8" in t)))
+
+            # One publish of a pass fails (part 2), the device then goes back to what it was: the
+            # failed pass must not leave the old hash, or the change back is not published and the
+            # broker keeps part 1 alone
+            def fail_only(topic):
+                with open(fail_file, "w") as f:
+                    f.write(topic)
+            whole_t = BASE + "/inventory/9"
+            fail_only(BASE + "/inventory/9/2")
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds})
+            wait_for(lambda: parts[0] in broker.retained and whole_t not in broker.retained)
+            os.unlink(fail_file)
+            st2, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds[:3]})
+            wait_for(lambda: whole_t in broker.retained and not any(t in broker.retained for t in parts))
+            check(st == 200 and st2 == 200 and whole_t in broker.retained
+                  and not any(t in broker.retained for t in parts),
+                  "a pass with one failed part, then the device back as it was: published again at once",
+                  str(sorted(t for t in broker.retained if "/inventory/9" in t)))
+            # Whole to split with one clear failing (part 2), then split again: the whole topic the
+            # failed pass published is cleared by the next one
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds})
+            wait_for(lambda: all(t in broker.retained for t in parts) and whole_t not in broker.retained)
+            fail_only(BASE + "/inventory/9/2")
+            st2, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds[:3]})
+            wait_for(lambda: whole_t in broker.retained and parts[0] not in broker.retained)
+            os.unlink(fail_file)
+            st3, r = hub.http_post("/api/device-save", {"deviceId": "9", "commands": many_cmds[:150]})
+            wait_for(lambda: all(t in broker.retained for t in parts) and whole_t not in broker.retained)
+            check(st2 == 200 and st3 == 200 and all(t in broker.retained for t in parts) and whole_t not in broker.retained,
+                  "back to parts after a pass whose clear failed: the whole topic it published is cleared",
+                  str(sorted(t for t in broker.retained if "/inventory/9" in t)))
     finally:
         broker.close()
         if os.path.exists(fail_file):

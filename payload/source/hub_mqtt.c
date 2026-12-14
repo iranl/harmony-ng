@@ -399,8 +399,10 @@ static void publish_inventory(int force) {
             if (k >= 0) {
                 g_inv_pub[k].whole = whole;
                 g_inv_pub[k].parts = parts;
-                /* the hash only when it all went out: else the next change of config republishes */
+                /* the hash only when it all went out; a failed pass clears it, so the next change
+                 * of config republishes the device even when it goes back to what it was */
                 if (rc == 0) snprintf(g_inv_pub[k].hash, sizeof(g_inv_pub[k].hash), "%s", h);
+                else g_inv_pub[k].hash[0] = '\0';
             }
         }
         cJSON_Delete(chunk);
