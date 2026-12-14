@@ -43,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -119,7 +119,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
-    `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4).
+    `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
+    `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
+    and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -2036,6 +2038,36 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   (`interKeyDelay`, `interDeviceDelay`), and for an HTTP or TCP device it is dropped when it
   waited too long in the send queue, and may take the place of a live key over 1 s old when the
   queue is full (3.9). Leave it out for automations: their commands wait their turn and go out.
+- **`wait`** (optional, default `false`; for a Bluetooth command a Hub that has it announces
+  the capability `bt_ack`, 1.2; for a plugin command see the note on `wait` above): `true` (or a
+  positive millisecond count, capped at `2000`) makes the request wait up to 2 s (or that count)
+  for `hub_btstack`'s reply (6.9) and gives it in a `bt` object:
+  - `200` `"bt": {"result": "acked", "host": "<addr>"}`: the key went out to that host (for a
+    tap, its press: 6.9);
+  - `503` `"ok": false`, `"bt": {"result": "nacked", "reason": "no_link"}`, `"error": "Bluetooth
+    command not sent: host not connected"`: it did not go out (the reasons of 6.9);
+  - `202` `"bt": {"result": "pending"}`: no reply in time (a key kept until the host's link
+    opens is answered later), or `"result": "unknown"`: `hub_btstack` stopped while it waited;
+  - `200` `"bt": {"result": "untracked"}`: no reply comes, so the request did not wait: the
+    running `hub_btstack` is an older one, the command wrote no key line (a
+    `hold`, which sends nothing for Bluetooth; `Connect` and `Disconnect`, which go to
+    `hub_btstack`'s command socket; a device with no host paired), or the press was dropped as a
+    duplicate (below).
+
+  With no `hub_btstack` running at all the key pipe has no reader and the answer is `500` "IR
+  transmit failed", as without `wait`.
+
+  The usual first key to a sleeping host answers `202` `pending` after the full 2 s: the key is
+  kept until the host's link opens and goes out 1.5 s after that (6.9), and its reply comes
+  later. A second key sent while the first is kept answers `503` `no_link` at once (only one key
+  is kept per host), although the first one still goes out. A missing reply means "unknown",
+  never "not sent". A waiting request holds one of the Hub's 8 request workers for up to 2 s.
+
+  A command of another kind (infrared, HTTP, a macro, whose steps go out later, ...) and a
+  `"live": true` press ignore `wait` and get no `bt` object; a plugin command gets the `reply`
+  object of the note above instead. Without `wait` the answer is the same as before: `200` once the line is on
+  the key pipe. `POST /api/ir-send` runs on a request thread, so a waiting request holds that
+  thread up to 2 s, and nothing else.
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
@@ -2467,6 +2499,105 @@ Sends one mouse report to a Bluetooth host. Open to the `user` role (11.5).
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` when `hub_btstack` did not take the
   command (not running).
 - **Error `400`**: `target` is not a Bluetooth address, or `button` is not a plain name.
+
+### 6.9 Bluetooth replies and link events (roadmap 3.3)
+
+`hub_daemon` hands each Bluetooth command to `hub_btstack` on the key pipe (`/tmp/bthid_input`):
+a `TARGET <addr>` line, then the command line (`KBD_DOWN 51`, `CONSUMER 223`, `RELEASE`, ...).
+`hub_btstack` now says whether the command really went out, and tells `hub_daemon` when a host's
+link opens or closes. This is an internal protocol between the two programs; clients see it only
+through `"wait"` (5.1), the log and the device state (13.2). A Hub with all of this announces
+the capability `bt_ack` (1.2); a client that sends `"wait"` checks it first, since an older Hub
+ignores the field and answers as without it.
+
+**Request ids.** `hub_daemon` adds `req=<id>` to the `TARGET` line (`TARGET <addr> req=17`), an
+integer from 1 that wraps. It does so only after it got a `HELLO` from the running `hub_btstack`
+(below): an older `hub_btstack` sends none, so it gets the lines it always got. A line without
+`req=` is handled exactly as before and gets no reply.
+
+**Replies.** `hub_btstack` answers on `hub_daemon`'s datagram socket `/tmp/hub_daemon_bt.sock`,
+one line per datagram:
+
+| Line | Meaning |
+|---|---|
+| `ACK <id> <addr>` | the command's reports went to the Bluetooth controller on the open HID channel of host `<addr>` (for a tap and a text, see below). A command that sends no report but did its job (`connect_host`, a text queued behind earlier text) is `ACK <id> -`. |
+| `NACK <id> <reason>` | it did not go out (reasons below) |
+
+`ACK` is sent when the stack takes the command's last report, not when the line is read: a report
+the stack refuses for a moment (its buffers are full) waits in the host's report queue and the
+reply waits with it. Two commands send more later, from a timer, and the reply does not wait for
+that: a tap (`KBD`, `CONSUMER`, `KEY`) is answered when its press went out (its release follows
+40 ms later; when that release is lost the link has closed, and the host then releases the key
+itself), and a `TEXT` when its first character went out. A text with no character that has a key
+types nothing and is answered `NACK not_sent`.
+
+A key that waits for a host's link to open (the wake key, sent 1.5 s after the link opens, never
+once it is 10 s old) is answered when it goes out, or `NACK` when it is dropped: `no_link` when a
+key for another host takes its place, or it goes stale, or the reconnect stops; `link_closed` when
+the link closes again in its 1.5 s. Every request gets an answer: `hub_btstack` checks its
+requests ten times a second, and answers one still waiting after 5 s `timeout`, and a kept key
+`no_link` 12.5 s after its command, once it can no longer go out (10 s old, plus its 1.5 s, plus
+1 s of margin).
+
+| Reason | When |
+|---|---|
+| `no_host` | the `TARGET` address cannot be used (not an address, no host) |
+| `no_link` | the host's link is down and the key was not kept for it, or a kept key was dropped (stale, replaced by a newer one, or the reconnect stopped) |
+| `link_closed` | the link closed while the report waited in the queue, or before a kept key went out |
+| `queue_full` | the host's report queue (16 reports) was full and the report was dropped for a newer one |
+| `refused` | the stack refused a report that could not be queued |
+| `not_sent` | the command produced nothing to send (an unknown key name; a text with no character its host takes, such as no character with a key, or only letters for a host without the keyboard page; a `TARGET` line with no command after it) |
+| `timeout` | reports still waiting 5 s after the command; they may still go out later |
+| `too_many` | 32 requests were waiting for their reports and a new one came: the one waiting longest is given up (its reports may still go out) |
+
+**Link events.** On the same socket `hub_btstack` sends the link of each host when it changes:
+
+- `LINK_UP <addr> <ms> <seq>`: the host's HID link opened at `<ms>`;
+- `LINK_DOWN <addr> <end> <ms> <seq>`: it is down; `<end>` is how it ended, as `link_end` of the
+  status file (13.2): `host`, `hub`, `timeout`, `failed`, or `none` before any event;
+- `LINK_GONE <addr> <seq>`: the host left `hub_btstack`'s host table (forgotten, 6.5a);
+- `HELLO <pid> <proto> <seq> <n> [<addr> <up|down> <end> <ms>]...`: `hub_btstack` started (with
+  no hosts), or answers `link_sync`: its process id, the protocol version (1), the sequence
+  number, and every host's link.
+
+`<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
+the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
+datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
+`hub_btstack`'s command socket (`/tmp/hub_btstack.sock`). It sends `link_sync` at most once a
+second (a gap seen sooner is asked for when the second is over), when it starts (a `hub_daemon`
+restarted beside a running `hub_btstack` gets the links at once), every 5 s while no `HELLO`
+came (one sent before `hub_daemon` listened), and every 30 s anyway (a lost last event shows no
+gap). An older `hub_btstack` ignores the word. A `HELLO` with another process id ends every
+request of the old process (no answer comes for them), and `hub_daemon` checks once a second that
+the process of the last `HELLO` still runs: when it is gone, its links are unknown and no ids are
+added until the next `HELLO` (`init.sh` restarts `hub_btstack` within seconds). Request ids start
+from a different number in every `hub_daemon` run, and `hub_btstack` drops a request whose id
+comes again, so a reply meant for the `hub_daemon` before never answers a new request.
+
+Neither program waits for the other: `hub_btstack` sends without blocking and drops a datagram
+that the socket cannot take at once (no `hub_daemon`, or an older one with no socket: keys go out
+as before), and `hub_daemon` never waits for a reply on a key path. A full socket (a burst while
+`hub_daemon`'s reader has not run) is logged by `hub_btstack` as `Replies to hub_daemon lost: its
+socket is full (N since the last such line)`, at most every 10 s; `init.sh` raises
+`net.unix.max_dgram_qlen` from 10 to 64 before the daemons start, so the socket holds about 43
+short lines instead of 11. A lost link event is repaired by the sequence number (`link_sync`). A
+lost `ACK` or `NACK` is not: the request stays pending, so a missing reply means "unknown", never
+"not sent" (`"wait"` answers `202`; a caller that retries must allow for a key that did go out).
+
+**What uses the replies today:**
+
+- the log: a `press` or `tap` answered `NACK` is logged as `[!] Bluetooth key '<command>'
+  (<device>) not sent: <text> (<reason>)`, at most one line every 5 s; the next line after that
+  counts the keys not logged (`(and 3 more Bluetooth keys not sent since the last such line)`). A
+  `NACK` of a `release` is not logged (when the link closed, the host released the key itself);
+- `POST /api/ir-send` with `"wait": true` (5.1);
+- the device state `bt_link` (13.2) follows the link events instead of the status file.
+
+Keys from a remote (RF, the key channel, the BLE remote), the WebSocket and MQTT `send_command`,
+activity steps and `"live": true` presses never wait for a reply: they run on paths that must not
+stop, and the reply only reaches the log. The step that closes a Bluetooth host's link after its
+power-off step stays in `hub_daemon`'s orchestrator, and the wake key keeps its 1.5 s: both
+unchanged.
 
 ---
 
@@ -3965,7 +4096,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4889,7 +5020,12 @@ next activity opens its link: `bt_link` tells which devices came on, not which w
 For `bt_link`, `age` (13.5) counts from the last link event, so a host that has been on for hours
 shows a large `age`: here it is not a measure of freshness. The link itself is live.
 
-The link events come from `hub_btstack`'s status file: each host carries `link_end` (how its
+The link events come from `hub_btstack` itself (6.9): once it sent a `HELLO`, `hub_daemon` follows
+its `LINK_UP`, `LINK_DOWN` and `LINK_GONE` events and no longer reads the status file for the
+state, so a change counts at once and not at the next read. Its process gone (checked once a
+second) makes every `bt_link` device `unknown` until the next `HELLO`. With an older `hub_btstack`
+(no `HELLO`) the state comes from its status file, as follows; the rules are the same either way,
+and the file is still written for the other readers. In the status file each host carries `link_end` (how its
 link last ended: `host`, `hub`, `timeout`, `failed`, or null while it is up or before any event)
 and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). `timeout` is a page or
 connection timeout (nobody answered); any other failed attempt is `failed` and changes nothing,

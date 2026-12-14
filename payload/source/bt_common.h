@@ -17,9 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifndef HUB_BTSTACK_SOCK
-#define HUB_BTSTACK_SOCK "/tmp/hub_btstack.sock"
-#endif
+#include "bt_sockets.h"
 #ifndef HUB_BTSTACK_CMD_FILE
 #define HUB_BTSTACK_CMD_FILE "/tmp/hub_btstack_cmd"
 #endif

@@ -225,6 +225,10 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode,
  * code or a link command; for a combined device, its command's transport. The device by id or
  * name (match_mode as hw_device_command_send_action()). */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
+/* The same, by command id (its name when the id is stale), or by name when command_id is empty;
+ * transport and plugin_id (NULL or empty: none) pick among commands of one name as the sender does */
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
