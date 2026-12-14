@@ -53,7 +53,7 @@ pub trait Step {
 
 ### 2.2 Rules the engine enforces
 
-1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run, and the backup's `verify` passes again just before it, so a run continued days later does not trust a backup removed since. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
+1. **Backup before flash.** A step that names a backup runs only after that backup step has finished and verified in the same run, and the backup's `verify` passes again just before it, so a run continued days later does not trust a backup removed since. A backup that is gone stops the step with code 9 (`steps.backup_gone`, naming the backup), rather than making it again over a device a cut flash step may have half-written; a Roll back checks it the same way before undoing a step whose way back restores it. The engine checks the journal, not a flag a step sets. Every step that writes to `flash` names one, except a step whose manual way back the user accepts (2.1).
 2. **Write ahead.** Before a step changes anything, the journal records what it is about to change; as soon as it ran, before its check, what it changed; then that its check passed. Each entry is on disk (flushed) before the engine goes on, so the journal says what changed on the device even when the check fails or is cut.
 3. **No blind replay.** A step is never run again because the journal says it did not finish: the engine asks `observe` first (2.4).
 4. **One device per run, one run per device.** A run is bound to one device, identified by its unit id (the Hub's or remote's own id, not the USB port or the IP address). A journal for another device is never used. A lock file in the device's journal folder, held with the operating system's file lock from the check for an unfinished run to the end of the run, keeps a second run on the same device out, from the app or the CLI: it stops with `device_busy`, exit code 8.
@@ -77,6 +77,7 @@ When a run starts for a device that has a run without `run_finished` (it was cut
 2. It offers **Continue** (from the first step that is not `done`) and **Roll back** (undo every step that writes to the device and was started, not undone since, newest first, through its way back: the finished ones and the one cut halfway, whose way back restores what the run saved before it). The CLI asks, or takes `--resume` / `--rollback`; without either and without a terminal it stops with exit code 11.
 3. A step left `unknown` is never continued or rolled back on a guess: the engine stops and shows what it could not tell, with the step's manual way back.
 4. The choice goes on under the device lock (2.2 rule 4), and the engine reads the journal again before acting on it: a journal that changed since it was read, continued or rolled back by another run in between, is refused (11) rather than cut back.
+5. A journal the engine cannot read stops it, naming the file and the line: it could be the open run, so it is never skipped. An entry type it does not know, or a value it does not know in a field it does not act on (a later tool's rollback result, for example), is read as nothing, so a journal written by a later version does not lock an older one out.
 
 ### 2.5 Flows
 
@@ -133,7 +134,7 @@ The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a
 | 8 | `device_busy` | another program or a virtual machine holds the device, or the Hub runs an update or a restart; or another run of the engine holds the device's lock (2.2 rule 4) | device steps and engine |
 | 9 | `precondition_failed` | a step's precondition is not met (the event says which one) | engine |
 | 10 | `verification_failed` | a step's `verify` fails | engine |
-| 11 | `interrupted` | the run was cancelled or cut, and the journal allows a resume | engine |
+| 11 | `interrupted` | the run was cancelled or cut, and the journal allows a resume; or the engine cannot tell which run to go on with (two open runs, a journal changed since it was read, 2.4) | engine |
 | 12 | `usb_driver_problem` | the OS sees the USB device but offers no working HID interface or network adapter for it | device steps, new |
 | 13 | `device_not_answering` | opened over USB or logged in over SSH, but no answer within the limit; or no return after a restart | device steps, new |
 | 14 | `device_refused` | the device answered no (a HID refusal frame, a refused key) | device steps, new |
@@ -155,7 +156,7 @@ Goal 5 of the design: no Wi-Fi password, private key or token in a log line, a j
 
 ### 5.2 A second check
 
-Before a journal entry, an event or a report line is written, the engine replaces any value that a `Secret` of the run holds with `[redacted]`, as it is and as JSON escapes it (a message's text writes its parameters as JSON, so a `"` or a `\` in a Wi-Fi password is escaped there). This catches a secret that reached a parameter some other way (an error message from the device that repeats the password, for example). It looks at the free text only, message parameters and the error's `message`; the fields the engine writes itself (`run`, `type`, `step`, `mode`, the unit id) are left alone, since the journal's reader depends on them and a secret may happen to equal part of one.
+Before a journal entry, an event or a report line is written, the engine replaces any value that a `Secret` of the run holds with `[redacted]`, as it is and as JSON escapes it (a message's text writes its parameters as JSON, so a `"` or a `\` in a Wi-Fi password is escaped there). This catches a secret that reached a parameter some other way (an error message from the device that repeats the password, for example). It checks every string except the fields the engine writes itself (`run`, `seq`, `time`, `type`, `step`, `flow`, `mode`, `device`, `steps`, `result`, `exit_code`, `kind` and the like), which the journal's reader depends on and a secret may happen to equal part of; a message's parameters are always checked, whatever their names, and fields added later are checked too. A message in an error is redacted as parameters before it is rendered as text, so a secret inside a parameter that is itself JSON (a device's answer) cannot reach the text escaped twice.
 
 ### 5.3 The report
 
