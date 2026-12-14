@@ -525,7 +525,7 @@ static void wifi_prev_restore(const struct wifi_prev *p, const char *conf, const
     char cli_buf[256], cur_cc[8] = {0}, old_cc[8] = {0};
     const char *cli = wifi_config_path(WIFI_CLI_PATH, cli_buf, sizeof(cli_buf));
     size_t cur_len = 0;
-    char *cur = read_file_text_alloc(conf, 4096, &cur_len);
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
     if (cur) {
         wifi_extract_country(cur, cur_cc, sizeof(cur_cc));
         free(cur);

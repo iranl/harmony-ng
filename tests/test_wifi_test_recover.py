@@ -315,6 +315,22 @@ esac
                                                       "apply": "reconfigure", "country": "00"})
             check(st == 200 and "country=" not in conf.read_text() and "country=" not in ath0.read_text(),
                   "wifi-save with country=00 leaves no country= line", conf.read_text())
+            for empty_cc in ("00", ""):
+                st, r = hub.http_post("/api/wifi-save", {"ssid": "Chan13Net", "password": "goodpassword",
+                                                          "apply": "save", "country": empty_cc})
+                check(st == 200, "wifi-save apply=save accepts country=%r when none stored" % (empty_cc,), (st, r))
+
+            # Failed wifi-test keeping stored country sends no set country; changing country restores old one
+            (root / "status").write_text("wpa_state=SCANNING\n")
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "MissingNet", "password": "goodpassword"})
+            check(st == 400 and "set country" not in log.read_text(),
+                  "failed wifi-test without country change sends no set country", (st, r, log.read_text()))
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-test", {"ssid": "MissingNet", "password": "goodpassword", "country": "FR"})
+            check(st == 400 and "set country FR" in log.read_text() and "set country 00" in log.read_text(),
+                  "failed wifi-test with different country restores 00", (st, r, log.read_text()))
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=Chan13Net\n")
 
             # Reading country from ath0 copy when main file is missing, and ignoring country= inside network={
             hub.http_post("/api/wifi-country", {"country": "DE"})
@@ -334,6 +350,30 @@ esac
             st, r = hub.http_post("/api/wifi-country", {"country": "00"})
             check(st == 200 and r.get("country") == "" and "country=" not in conf.read_text(),
                   "wifi-country 00 clears country= line", (st, r, conf.read_text()))
+
+            # Rollback on a >4096-byte file without country still sends set country 00
+            big_no_cc = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Chan13Net"\n'
+                         '\tpsk="goodpassword"\n' + "".join("\t# %s\n" % ("x" * 70) for _ in range(60)) + "}\n")
+            conf.write_text(big_no_cc)
+            ath0.write_text(big_no_cc)
+            cli.write_text(r'''#!/bin/sh
+ROOT="@ROOT@"
+echo "$*" >> "$ROOT/wpa_cli.log"
+case "$3" in
+  ping) echo PONG ;;
+  set)
+    [ "$5" = "US" ] && echo "wpa_state=SCANNING" > "$ROOT/status"
+    echo OK ;;
+  status) cat "$ROOT/status" 2>/dev/null ;;
+  *) echo OK ;;
+esac
+'''.replace("@ROOT@", str(root)))
+            log.write_text("")
+            (root / "status").write_text("wpa_state=COMPLETED\nssid=Chan13Net\n")
+            st, r = hub.http_post("/api/wifi-country", {"country": "US"})
+            check(st == 400 and "set country 00" in log.read_text() and conf.read_text() == big_no_cc,
+                  "wifi-country rollback on >4096-byte file sends set country 00", (st, r, log.read_text()))
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
             conf.unlink()
             ath0.unlink()
             (root / "status").write_text("wpa_state=SCANNING\n")
