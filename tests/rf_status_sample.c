@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
     g_paired_remotes[1].slot = 2;
     snprintf(g_remote_versions[1].sw_version, sizeof(g_remote_versions[1].sw_version), "unknown");
 
-    char body[4096];
+    char body[16384];
     if (rf_build_status_json(body, sizeof(body), 0) <= 0) return 1;
     fputs(body, json_out);
     fputc('\n', json_out);

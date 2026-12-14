@@ -684,7 +684,8 @@ static const char *remote_ota_dir(void) { OTA_PATH("HARMONY_TEST_REMOTE_OTA_DIR"
  * the channel before, and a retry sends it without a new check */
 static void drop_retained_remote_image(void) {
     static const char *const names[] = { "remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
-                                         "remote_ui.ota.channel" };
+                                         "remote_ui.ota.channel", "remote_ui-shared.ota.gz",
+                                         "remote_ui-shared.ota.channel" };
     char p[256];
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         snprintf(p, sizeof(p), "%s/%s", remote_ota_dir(), names[i]);

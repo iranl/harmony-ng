@@ -84,6 +84,84 @@ const normKeyName = (s) => {
 };
 const KEY_BY_ID = Object.fromEntries([...KEYS, ...NUMPAD_KEYS].map(k => [k.id, k]));
 
+// Harmony Smart Keyboard (K400, 0x4024) button layout: top-row activity/nav/media keys,
+// transport row, D-pad, and color/channel keys.
+const KB_VIEW = { w: 720, h: 660 };
+const kbKey = (id, label, x, y, w, hgt, extra = {}) => ({ id, label, ...pad(x, y, w, hgt, 8), text: label, size: 13, ...extra });
+const kbRow = (items, x0, y, w, hgt, gap = 4, size = 13) => items.map(([id, label], i) => kbKey(id, label, x0 + i * (w + gap), y, w, hgt, { size }));
+const SMART_KEYBOARD_KEYS = [
+  // Row 1: Activity & TV/Nav keys (left to right)
+  kbKey('Media', 'Media', 24, 20, 72, 42),  // i18n-ok
+  kbKey('Home', 'Home', 102, 20, 68, 42),  // i18n-ok
+  kbKey('MusicActivity', 'Music', 176, 20, 68, 42),  // i18n-ok
+  kbKey('Dvr', 'DVR', 250, 20, 64, 42),  // i18n-ok
+  { id: 'Back', ...pad(320, 20, 64, 42, 8), glyph: 'back' },
+  kbKey('Search', 'Search', 390, 20, 74, 42),  // i18n-ok
+  kbKey('Guide', 'Guide', 470, 20, 70, 42),  // i18n-ok
+  kbKey('Menu', 'Menu', 546, 20, 70, 42),  // i18n-ok
+  kbKey('Info', 'Info', 622, 20, 74, 42),  // i18n-ok
+  // Row 2: Media, Volume & Exit
+  kbKey('SkipBackward', 'Prev', 24, 72, 78, 42),  // i18n-ok
+  kbKey('PlayPause', 'Play/Pause', 108, 72, 108, 42),  // i18n-ok
+  kbKey('SkipForward', 'Next', 222, 72, 78, 42),  // i18n-ok
+  { id: 'VolumeMute', ...pad(316, 72, 74, 42, 8), glyph: 'mute' },
+  kbKey('VolumeDown', 'Vol −', 396, 72, 82, 42),  // i18n-ok
+  kbKey('VolumeUp', 'Vol +', 484, 72, 82, 42),  // i18n-ok
+  kbKey('Exit', 'Exit', 582, 72, 114, 42),  // i18n-ok
+  // Row 3: Transport
+  { id: 'Record', ...pad(24, 124, 104, 42, 8), glyph: 'rec' },
+  { id: 'Rewind', ...pad(136, 124, 104, 42, 8), glyph: 'rew' },
+  { id: 'Play', ...pad(248, 124, 104, 42, 8), glyph: 'play' },
+  { id: 'FastForward', ...pad(360, 124, 104, 42, 8), glyph: 'ff' },
+  { id: 'Pause', ...pad(472, 124, 104, 42, 8), glyph: 'pause' },
+  { id: 'Stop', ...pad(584, 124, 112, 42, 8), glyph: 'stop' },
+  // Row 4: Function keys (Esc, F1..F12, Ins, Del)
+  kbKey('Escape', 'Esc', 24, 180, 44, 34, { size: 12 }),  // i18n-ok
+  ...kbRow(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`]), 74, 180, 40, 34, 4, 11),
+  kbKey('Insert', 'Ins', 602, 180, 45, 34, { size: 11 }),  // i18n-ok
+  kbKey('Delete', 'Del', 651, 180, 45, 34, { size: 11 }),  // i18n-ok
+  // Row 5: Number & symbol row (` 1..0 - = PgUp)
+  kbKey('Grave', '`', 24, 220, 42, 36, { size: 14 }),
+  ...kbRow([...'1234567890'].map(d => [`Number${d}`, d]), 70, 220, 42, 36, 4, 14),
+  kbKey('Minus', '-', 530, 220, 42, 36, { size: 14 }),
+  kbKey('Equal', '=', 576, 220, 42, 36, { size: 14 }),
+  kbKey('UpArrow', 'PgUp', 622, 220, 74, 36, { size: 12 }),  // i18n-ok
+  // Row 6: QWERTY top row (Tab Q..P [ ] \)
+  kbKey('Tab', 'Tab', 24, 262, 58, 36, { size: 12 }),  // i18n-ok
+  ...kbRow([...'QWERTYUIOP'].map(c => [`Key${c}`, c]), 86, 262, 42, 36, 4, 14),
+  kbKey('BracketLeft', '[', 546, 262, 42, 36, { size: 14 }),
+  kbKey('BracketRight', ']', 592, 262, 42, 36, { size: 14 }),
+  kbKey('Backslash', '\\', 638, 262, 58, 36, { size: 14 }),
+  // Row 7: QWERTY home row (Caps A..L ; ' Enter)
+  kbKey('CapsLock', 'Caps', 24, 304, 68, 36, { size: 12 }),  // i18n-ok
+  ...kbRow([...'ASDFGHJKL'].map(c => [`Key${c}`, c]), 96, 304, 42, 36, 4, 14),
+  kbKey('Semicolon', ';', 510, 304, 42, 36, { size: 14 }),
+  kbKey('Apostrophe', "'", 556, 304, 42, 36, { size: 14 }),
+  kbKey('NumberEnter', 'Enter', 602, 304, 94, 36, { size: 12 }),  // i18n-ok
+  // Row 8: QWERTY bottom row (Z..M , . / Space PgDn End)
+  ...kbRow([...'ZXCVBNM'].map(c => [`Key${c}`, c]), 24, 346, 42, 36, 4, 14),
+  kbKey('Comma', ',', 346, 346, 42, 36, { size: 14 }),
+  kbKey('Period', '.', 392, 346, 42, 36, { size: 14 }),
+  kbKey('Slash', '/', 438, 346, 42, 36, { size: 14 }),
+  kbKey('Space', 'Space', 484, 346, 114, 36, { size: 12 }),  // i18n-ok
+  kbKey('End', 'End', 602, 346, 45, 36, { size: 11 }),  // i18n-ok
+  kbKey('DownArrow', 'PgDn', 651, 346, 45, 36, { size: 11 }),  // i18n-ok
+  // Row 9: D-Pad (left) + Channel, Colors & Off (right)
+  { id: 'DirectionUp', ...pad(114, 404, 76, 48, 8), glyph: 'up' },
+  { id: 'DirectionLeft', ...pad(30, 460, 76, 48, 8), glyph: 'left' },
+  kbKey('Select', 'OK', 114, 460, 76, 48, { size: 18 }),
+  { id: 'DirectionRight', ...pad(198, 460, 76, 48, 8), glyph: 'right' },
+  { id: 'DirectionDown', ...pad(114, 516, 76, 48, 8), glyph: 'down' },
+  kbKey('ChannelUp', 'Ch +', 320, 418, 86, 48),  // i18n-ok
+  kbKey('ChannelDown', 'Ch −', 320, 480, 86, 48),  // i18n-ok
+  { id: 'Red', ...pad(434, 418, 60, 42, 8), bar: '#ef4444' },
+  { id: 'Green', ...pad(500, 418, 60, 42, 8), bar: '#22c55e' },
+  { id: 'Yellow', ...pad(566, 418, 60, 42, 8), bar: '#facc15' },
+  { id: 'Blue', ...pad(632, 418, 64, 42, 8), bar: '#3b82f6' },
+  kbKey('PowerOffActivity', 'Off', 434, 480, 262, 48, { size: 16 }),  // i18n-ok
+];
+SMART_KEYBOARD_KEYS.forEach((k) => { if (!KEY_BY_ID[k.id]) KEY_BY_ID[k.id] = k; });
+
 // Key names as the editor shows them, in the chosen language. Keys whose name is printed on the
 // remote (Off, Exit, Menu, OK, DVR, Guide, Info) keep it.
 function keyLabel(k) {
@@ -114,6 +192,15 @@ function keyLabel(k) {
     Ha3: t('rkey_light_2', 'Light 2'),
     RockerDown: t('rkey_dimmer_down', 'Dimmer −'),
     Ha4: t('rkey_plug_2', 'Plug 2'),
+    Media: t('rkey_media', 'Media'),
+    Home: t('home', 'Home'),
+    Search: t('search', 'Search'),
+    MusicActivity: t('music_activity_title', 'Music Activity'),
+    SkipBackward: t('rkey_prev_track', 'Previous track'),
+    PlayPause: t('rkey_play_pause', 'Play / Pause'),
+    SkipForward: t('rkey_next_track', 'Next track'),
+    UpArrow: t('rkey_page_up', 'Page up'),
+    DownArrow: t('rkey_page_down', 'Page down'),
     NumberPlus: t('rkey_number_dash', 'Dash (-)'),
     NumberEnter: t('rkey_number_enter', 'Enter'),
   })[k.id] || k.label;
@@ -211,7 +298,8 @@ export const RF_SLOT_COUNT = 6; /* the Hub's remote slots (REMOTE_SLOT_MAX) */
 
 export function createButtonEditor() {
   let slot = 1;
-  let screenless = false; // the slot's remote has no screen (Companion, Smart Control): no device bindings
+  let screenless = false; // the slot's remote has no screen (Companion, Smart Control, Smart Keyboard): no device bindings
+  let remoteModel = 'unknown';
   let map = { activities: {}, devices: {} };
   let devices = [];
   let ctx = 'a:-1';
@@ -295,7 +383,17 @@ export function createButtonEditor() {
     svg('rect', { x: 40, y: 10, width: 560, height: 1880, rx: 130, class: 'eb-body' }),
     svg('rect', { x: SCREEN.x - 4, y: SCREEN.y - 4, width: SCREEN.w + 8, height: SCREEN.h + 8, rx: 6, class: 'eb-screen' }),
   ]);
-  const addHotspot = (k, parent) => {
+  // Harmony Smart Keyboard button layout
+  const kbHotspots = {};
+  const kbPicture = svg('svg', {
+    viewBox: `0 0 ${KB_VIEW.w} ${KB_VIEW.h}`,
+    class: 'eb-svg',
+    role: 'group',
+    'aria-label': t('smart_keyboard_keys', 'Harmony Smart Keyboard keys'),
+  }, [
+    svg('rect', { x: 8, y: 8, width: KB_VIEW.w - 16, height: KB_VIEW.h - 16, rx: 20, class: 'eb-body' }),
+  ]);
+  const addHotspotTo = (k, parent, targetMap) => {
     const g = svg('g', { class: 'eb-key', tabindex: 0, role: 'button', 'data-key': k.id }, [keyShape(k), keyLegend(k)]);
     const title = svg('title');
     g.appendChild(title);
@@ -303,10 +401,12 @@ export function createButtonEditor() {
     g.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(k.id); }
     });
-    hotspots[k.id] = { g, title };
+    targetMap[k.id] = { g, title };
     parent.appendChild(g);
   };
-  KEYS.forEach(k => addHotspot(k, picture));
+  KEYS.forEach(k => addHotspotTo(k, picture, hotspots));
+  SMART_KEYBOARD_KEYS.forEach(k => addHotspotTo(k, kbPicture, kbHotspots));
+  const kbWrap = h('div', { className: 'eb-picture eb-smart-keyboard', style: { aspectRatio: `${KB_VIEW.w} / ${KB_VIEW.h}`, display: 'none' } }, [kbPicture]);
 
   // The number pad, shown for a touchscreen remote and an activity (the pad is one of its pages)
   const numpadPicture = svg('svg', {
@@ -315,7 +415,7 @@ export function createButtonEditor() {
     role: 'group',
     'aria-label': t('numpad_title', 'Number pad'),
   });
-  NUMPAD_KEYS.forEach(k => addHotspot(k, numpadPicture));
+  NUMPAD_KEYS.forEach(k => addHotspotTo(k, numpadPicture, hotspots));
   // The device the automatic mapping binds the pad to: the activity's devices with digits first
   const numpadDevSelect = h('select', {
     className: 'form-select',
@@ -825,14 +925,18 @@ export function createButtonEditor() {
     const copyLabel = t('copy_from_slot', 'Copy from Slot {slot}', { slot: otherSlot() });
     copyBtn.textContent = `📋 ${copyLabel}`;
     dirtyBadge.style.display = dirty ? '' : 'none';
-    numpadWrap.style.display = numpadShown() ? '' : 'none';
+    const isKb = remoteModel === 'smart_keyboard';
+    pictureWrap.style.display = isKb ? 'none' : '';
+    kbWrap.style.display = isKb ? '' : 'none';
+    numpadWrap.style.display = (!isKb && numpadShown()) ? '' : 'none';
     refreshNumpadDevices();
     // A number key selected for an activity stays selected only while the pad is shown
-    if (!numpadShown() && NUMPAD_KEYS.some(k => k.id === selected)) selected = 'VolumeUp';
-    [...KEYS, ...NUMPAD_KEYS].forEach((k) => {
-      const isReserved = physicalNavEnabled && PHYSICAL_NAV_KEYS.has(k.id);
+    if ((!numpadShown() || isKb) && NUMPAD_KEYS.some(k => k.id === selected)) selected = 'VolumeUp';
+    const activeHotspots = isKb ? SMART_KEYBOARD_KEYS.map(k => [k, kbHotspots[k.id]]) : [...KEYS, ...NUMPAD_KEYS].map(k => [k, hotspots[k.id]]);
+    activeHotspots.forEach(([k, spot]) => {
+      const isReserved = !isKb && physicalNavEnabled && PHYSICAL_NAV_KEYS.has(k.id);
       const r = resolveBinding(k.id);
-      const { g, title: tip } = hotspots[k.id];
+      const { g, title: tip } = spot;
       if (isReserved) {
         const reserved = t('key_reserved_physical_nav', '{key}: Reserved for physical screen navigation', { key: keyLabel(k) });
         g.setAttribute('class', `eb-key eb-disabled eb-nav-reserved${k.id === selected ? ' eb-selected' : ''}`);
@@ -930,6 +1034,7 @@ export function createButtonEditor() {
     h('div', { className: 'eb-layout' }, [
       h('div', { className: 'eb-picture-col' }, [
         pictureWrap,
+        kbWrap,
         numpadWrap,
         h('div', { className: 'eb-legend' }, [
           h('span', {}, [h('span', { className: 'eb-swatch eb-here' }), t('legend_set_here', 'Set here')]),
@@ -973,5 +1078,15 @@ export function createButtonEditor() {
     showScreen();
   }
 
-  return { element, load, setScreenless };
+  function setModel(model) {
+    const next = model || 'unknown';
+    if (next === remoteModel) return;
+    remoteModel = next;
+    element.querySelectorAll('.eb-theme').forEach((el) => {
+      el.style.display = remoteModel === 'smart_keyboard' ? 'none' : '';
+    });
+    refresh();
+  }
+
+  return { element, load, setScreenless, setModel };
 }

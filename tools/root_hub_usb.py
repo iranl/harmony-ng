@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
+import json
 import os
 import pathlib
 import shlex
@@ -31,6 +32,8 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
+import urllib.request
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -46,6 +49,16 @@ from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, us
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is, once: tests move REPO_DIR to a temporary folder
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set, the
+    folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -142,8 +155,9 @@ def latest_firmware_for_skin(skin: int, default_skin: int, query) -> tuple[int, 
     Returns the skin the answer is for and the answer (None when neither has one). The flash step
     still refuses a bundle whose skin list does not include the Hub's skin.
     """
+    from tools.harmony_firmware import service_unreachable
     res = query(skin, silent_on_empty=skin != default_skin)
-    if (res and res.get("Id")) or skin == default_skin:
+    if (res and res.get("Id")) or skin == default_skin or service_unreachable():
         return skin, res
     print(f"[*] No firmware listed for skin {skin}, checking skin {default_skin}...")
     return default_skin, query(default_skin)
@@ -294,18 +308,174 @@ def scan_subnet_for_port(subnet_prefix: str, port: int = 8088, timeout_s: float 
     return found
 
 
-def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088) -> str | None:
-    """Verify preferred_ip or scan local subnets for Hub on port 8088."""
-    if preferred_ip and check_tcp_port(preferred_ip, port, timeout_s=1.5):
-        return preferred_ip
+# How long the LAN checks wait. The stock Hub can be slow to accept and to answer while it
+# works on USB: root_hub_lan.py waits 6 s for the same call, and the call itself lets the Hub
+# take 10 s.
+SCAN_CONNECT_TIMEOUT_S = 1.0
+HUB_HTTP_TIMEOUT_S = 6.0
+# A Hub can report Wi-Fi "connected" over USB with no address yet: read again this long.
+USB_ADDRESS_WAIT_S = 10.0
+# How long the Hub has to join the network after the Wi-Fi settings were sent over USB.
+WIFI_CONNECT_WAIT_S = 40
+
+# No proxy for the Hub: urlopen() would send the request through $http_proxy or, on Windows,
+# the system proxy, and the Hub would look like a host that does not answer.
+_LAN_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def usb_wifi_address(wifi_status: dict[str, str]) -> str:
+    """The LAN address in the Hub's /sys/wifi/connect status read over USB, "" when it gives none."""
+    ip = wifi_status.get("ip_address", "").strip()
+    return ip if ip and ip != "0.0.0.0" else ""
+
+
+def usb_wifi_connected(wifi_status: dict[str, str]) -> bool:
+    return wifi_status.get("connect_status", "").strip().lower() == "connected"
+
+
+def read_usb_wifi(hid, wait_s: float | None = None, interval_s: float = 1.0) -> dict[str, str]:
+    """Read /sys/wifi/connect over USB; while the Hub says "connected" but gives no address,
+    read it again for up to wait_s (a 4.15.600 Hub just plugged in gave its address later).
+    {} when the Hub does not answer."""
+    status = hid.get_wifi_status()
+    deadline = time.time() + (USB_ADDRESS_WAIT_S if wait_s is None else wait_s)
+    while status and usb_wifi_connected(status) and not usb_wifi_address(status) and time.time() < deadline:
+        time.sleep(interval_s)
+        status = hid.get_wifi_status() or status
+    return status
+
+
+def hub_lan_address(wifi_status: dict[str, str], cli_ip: str | None) -> tuple[str, bool]:
+    """(address, from_hub): the address the Hub reported over USB, or, when it reports
+    "connected" with none, the one given with --hub-ip (from_hub False: it is only taken when
+    a Hub answers there, verify_hub_address())."""
+    ip = usb_wifi_address(wifi_status)
+    if ip:
+        return ip, True
+    if usb_wifi_connected(wifi_status) and cli_ip and cli_ip.strip():
+        return cli_ip.strip(), False
+    return "", False
+
+
+def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = HUB_HTTP_TIMEOUT_S) -> bool:
+    """True when ip:port answers as the Hub's local API does: a JSON object with a "code".
+
+    The stock Hub answers every request this way: a command the engine refuses with
+    200 {"code":"417"}, a request its HTTP server refuses (no Origin, wrong Content-Type) with
+    that error as the HTTP status and the same kind of body. Harmony-NG's 8088 shim does the
+    same. Other servers on port 8088 (the default HTTP port of TP-Link's Omada controller, for
+    one) answer with a web page or a redirect to one."""
+    body = json.dumps({"id": 1, "cmd": "setup.account?getProvisionInfo", "timeout": 10000}).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://{ip}:{port}/",
+        data=body,
+        method="POST",
+        headers={
+            "Origin": "http://sl.dhg.myharmony.com",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with _LAN_OPENER.open(req, timeout=timeout_s) as resp:
+            text = resp.read(65536).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        with exc:
+            text = exc.read(65536).decode("utf-8", "replace")
+    except Exception:
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "code" in data
+
+
+def answers_as_stock_hub(ip: str) -> bool:
+    """Whether a Hub with the stock firmware answers at ip: its local API on 8088.
+
+    The Hub on USB runs the stock firmware (both tools refuse a Hub that runs Harmony-NG), so
+    it answers on 8088, also when it was found on port 22 (a stock Hub rooted before). A host
+    that has only port 22, Dropbear included, is not that Hub: an OpenWrt router or another,
+    Harmony-NG Hub."""
+    return is_stock_hub_http(ip, 8088)
+
+
+# The ports the scan looks for: the stock Hub's local API, and SSH on a stock Hub rooted before.
+HUB_SCAN_PORTS = (8088, 22)
+
+
+def find_hub_lan_ips(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                     identify=answers_as_stock_hub) -> list[str]:
+    """[preferred_ip] when a Hub answers there, else every Hub the local /24 networks have,
+    found with any of ports open (lowest address first).
+
+    Only a host that identify() takes for a Hub counts: an open port alone is not enough, other
+    devices (an Omada controller on 8088, any Linux machine on 22) have it too. A preferred_ip
+    whose connects all failed was not checked and is scanned again with the rest: a Hub busy on
+    USB can miss the first connects and answer a moment later."""
+    preferred_refused = False
+    if preferred_ip:
+        open_ports = [p for p in ports if check_tcp_port(preferred_ip, p, timeout_s=1.5)]
+        if open_ports:
+            if identify(preferred_ip):
+                return [preferred_ip]
+            preferred_refused = True
+            print(f"[*] {preferred_ip} has port {open_ports[0]} open but does not answer as a Harmony Hub.")
 
     subnets = get_local_subnets()
-    print(f"[*] Scanning local subnet(s) {subnets} for Hub on port {port}...")
-    for sub in subnets:
-        found = scan_subnet_for_port(sub, port)
-        if found:
-            return found[0]
+    print(f"[*] Scanning local subnet(s) {subnets} for a Hub on port(s) {', '.join(map(str, ports))}...")
+    candidates: list[str] = []
+    for port in ports:
+        for sub in subnets:
+            for ip in scan_subnet_for_port(sub, port, timeout_s=SCAN_CONNECT_TIMEOUT_S):
+                if ip not in candidates and not (preferred_refused and ip == preferred_ip):
+                    candidates.append(ip)
+    candidates.sort(key=lambda a: tuple(int(x) for x in a.split(".")))
+    if not candidates:
+        return []
+    with ThreadPoolExecutor(max_workers=min(16, len(candidates))) as executor:
+        verdicts = list(executor.map(identify, candidates))
+    hubs = []
+    for ip, is_hub in zip(candidates, verdicts):
+        if is_hub:
+            hubs.append(ip)
+        else:
+            print(f"[*] {ip} has an open port but does not answer as a Harmony Hub: skipped.")
+    return hubs
+
+
+def find_hub_lan_ip(preferred_ip: str | None = None, ports: tuple[int, ...] = HUB_SCAN_PORTS,
+                    identify=answers_as_stock_hub) -> str | None:
+    """The one Hub find_hub_lan_ips() finds. Two or more give None: the tool cannot tell which
+    one is on USB, and --hub-ip names it."""
+    hubs = find_hub_lan_ips(preferred_ip, ports, identify)
+    if len(hubs) > 1:
+        print(f"[-] More than one Harmony Hub answers: {', '.join(hubs)}.")
+        print("    Give the address of the Hub on USB with --hub-ip.")
+        return None
+    return hubs[0] if hubs else None
+
+
+def verify_hub_address(ip: str, from_hub: bool, identify=answers_as_stock_hub) -> int | None:
+    """The port (8088 or 22) at which the Hub answers at ip, None when it does not.
+
+    An address the Hub reported itself over USB needs only an open port. One that did not come
+    from the Hub (--hub-ip, taken when the Hub gave none) must answer as the stock Hub
+    (answers_as_stock_hub): it can be stale, the Hub may have a new lease."""
+    for port in (8088, 22):
+        if not check_tcp_port(ip, port, timeout_s=2.0):
+            continue
+        if from_hub or identify(ip):
+            return port
+        print(f"[*] {ip} has port {port} open but does not answer as a Harmony Hub.")
+        return None
     return None
+
+
+def lan_address_source(ip: str, from_hub: bool) -> str:
+    """How the messages name the address: the Hub's own, or the one given with --hub-ip."""
+    return f"the Hub's address {ip}" if from_hub else f"--hub-ip {ip}"
 
 
 def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int = 20) -> bool:
@@ -435,8 +605,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first).
     pubkey: the --pubkey the Hub was rooted with, named in the printed commands."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
-    backup_dir = REPO_DIR / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = backup_folder()
+    backup_location.mkdir(backup_dir)
 
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     backup_path = backup_dir / f"stock_hub_backup_{timestamp}.tar"
@@ -624,7 +794,7 @@ def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_
         return "NOT MADE"
     print(f"\n[+] SUCCESS: Dropbear SSH is ONLINE at {ip}:22!")
     priv_key_file = private_key_path(pub_path)
-    print(f"    Connect: ssh -i {priv_key_file} root@{ip}")
+    print(f"    Connect: ssh -i {ssh_hostkeys.format_ssh_path(priv_key_file)} root@{ip}")
     if reset_host_key:
         ssh_hostkeys.reset_host(ip)
     if no_backup:
@@ -651,7 +821,9 @@ def main() -> None:
                              "when the automatic one failed")
     parser.add_argument("--skip-fw-check", action="store_true", help="Skip firmware version check and upgrade prompt")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
     if args.backup_only and not args.hub_ip:
         parser.error("--backup-only needs --hub-ip (the rooted Hub's LAN address)")
     # Before any USB or device work: a stop here leaves the device untouched
@@ -701,13 +873,31 @@ def main() -> None:
                 print(f"[*] Hub reports firmware version: {current_fw} (Skin {target_skin})")
                 try:
                     from tools.harmony_firmware import (
+                        confirm_continue_without_check,
+                        known_latest_firmware,
                         query_latest_firmware,
+                        service_unreachable,
                         download_file,
                         parse_hfw2_bundle,
                         flash_firmware,
                     )
-                    target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
-                    if res and res.get("Id"):
+                    res = None
+                    known = known_latest_firmware(target_skin, current_fw)
+                    if known:
+                        # The newest firmware Logitech published: no need to wait for its update service
+                        print(f"[+] Hub is running the latest official firmware ({known}).")
+                    else:
+                        target_skin, res = latest_firmware_for_skin(target_skin, default_skin, query_latest_firmware)
+                    if known:
+                        pass
+                    elif not (res and res.get("Id")) and service_unreachable():
+                        # The query for the default skin prints its error; one for another skin is silent
+                        if not confirm_continue_without_check(service_unreachable(), "Hub", current=current_fw,
+                                                              skin_id=target_skin,
+                                                              error_shown=target_skin == default_skin):
+                            print("[-] Stopped before any change to the Hub.")
+                            sys.exit(1)
+                    elif res and res.get("Id"):
                         latest_fw = res["Id"]
                         if current_fw != latest_fw:
                             print(f"\n[!] Hub firmware is {current_fw}, but latest official firmware is {latest_fw}.")
@@ -748,7 +938,7 @@ def main() -> None:
 
         # 2. Check Wi-Fi Connection Status over USB HID
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
-        wifi_status = hid.get_wifi_status()
+        wifi_status = read_usb_wifi(hid)
         if not wifi_status:
             print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
             print("    Wait for the Hub to finish booting and try again (or check with tools/set_wifi_usb.py --status).")
@@ -758,10 +948,12 @@ def main() -> None:
             print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
             sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
-        hub_ip = wifi_status.get("ip_address", "").strip()
+        hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
         ssid = wifi_status.get("ssid", "").strip()
+        if hub_ip and not ip_from_hub:
+            print(f"[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
 
-        is_connected = conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0"
+        is_connected = conn_status == "connected" and bool(hub_ip)
 
         # Force Wi-Fi setup if disconnected or if explicit SSID passed
         if not is_connected or args.wifi_ssid:
@@ -784,47 +976,57 @@ def main() -> None:
                 sys.exit(1)
 
             print("[+] Wi-Fi credentials accepted by Hub.")
-            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to 40s)...")
-            t_deadline = time.time() + 40
+            print(f"[*] Waiting for Hub to connect to '{target_ssid}' (up to {WIFI_CONNECT_WAIT_S}s)...")
+            t_deadline = time.time() + WIFI_CONNECT_WAIT_S
             is_connected = False
             while time.time() < t_deadline:
                 time.sleep(2)
                 wifi_status = hid.get_wifi_status()
                 conn_status = wifi_status.get("connect_status", "").lower()
-                hub_ip = wifi_status.get("ip_address", "").strip()
+                hub_ip, ip_from_hub = usb_wifi_address(wifi_status), True
                 ssid = wifi_status.get("ssid", "").strip()
-                if conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0":
+                if conn_status == "connected" and hub_ip:
                     is_connected = True
                     print(f"\n[+] Wi-Fi connected! SSID='{ssid}', IP={hub_ip}")
                     break
                 print(".", end="", flush=True)
 
             if not is_connected:
-                print(f"\n[-] ERROR: Hub failed to connect to Wi-Fi within 40s (status: '{conn_status}').")
+                hub_ip, ip_from_hub = hub_lan_address(wifi_status, args.hub_ip)
+                if hub_ip:
+                    is_connected = True
+                    print(f"\n[*] Hub reports Wi-Fi connected but no address over USB; trying --hub-ip {hub_ip}.")
+
+            if not is_connected:
+                print(f"\n[-] ERROR: Hub failed to connect to Wi-Fi within {WIFI_CONNECT_WAIT_S}s (status: '{conn_status}').")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without Wi-Fi.")
                 sys.exit(1)
-        else:
+        elif ip_from_hub:
             print(f"[+] Wi-Fi already connected: SSID='{ssid}', IP={hub_ip}")
+        else:
+            print(f"[+] Wi-Fi already connected: SSID='{ssid}', no address over USB")
 
         # 3. LAN Reachability & Port 8088 Scan
-        print(f"[*] Verifying LAN reachability on {hub_ip}...")
+        print(f"[*] Verifying LAN reachability on {lan_address_source(hub_ip, ip_from_hub)}...")
         lan_ip = None
-        if check_tcp_port(hub_ip, 8088, timeout_s=2.0):
+        hub_port = verify_hub_address(hub_ip, ip_from_hub)
+        if hub_port == 8088:
             print(f"[+] Hub verified on LAN at {hub_ip}:8088 (stock Luaworks active).")
             lan_ip = hub_ip
-        elif check_tcp_port(hub_ip, 22, timeout_s=2.0):
+        elif hub_port == 22:
             print(f"[+] Hub verified on LAN at {hub_ip}:22 (Dropbear SSH active).")
             lan_ip = hub_ip
         else:
-            print(f"[*] Direct probe to {hub_ip} did not respond. Scanning local network for port 8088...")
-            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=8088)
-            if not discovered:
-                discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip, port=22)
+            print(f"[*] No Hub answers at {lan_address_source(hub_ip, ip_from_hub)}. Scanning local network...")
+            discovered = find_hub_lan_ip(preferred_ip=args.hub_ip or hub_ip)
             if discovered:
                 print(f"[+] Discovered Hub on LAN at {discovered}!")
                 lan_ip = discovered
             else:
-                print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                if ip_from_hub:
+                    print(f"[-] ERROR: Hub Wi-Fi reports IP {hub_ip}, but Hub is NOT reachable from this PC on the local network.")
+                else:
+                    print(f"[-] ERROR: Hub gives no address over USB, and no Hub on the local network could be taken for it (--hub-ip {hub_ip}).")
                 print("    Ensure this PC and the Hub are on the same Wi-Fi network/subnet and AP isolation is OFF.")
                 print("[-] ROOTING ABORTED: Will NOT install Dropbear or arm boot trigger without verified LAN reachability.")
                 sys.exit(1)

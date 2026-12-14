@@ -5,12 +5,8 @@ import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
 import AppShell from './AppShell.svelte';
 
-// A screen that prints its props and navigates through the router context.
+// A screen that prints its props, fills the top bar and navigates through the router context.
 vi.mock('../devices/DeviceScreen.svelte', () => import('../../test/harness/ParamsScreen.svelte'));
-vi.mock(
-  '../devices/DeviceCommandsScreen.svelte',
-  () => import('../../test/harness/ParamsScreen.svelte'),
-);
 
 // The Remote screen's first load fails when a test asks for it, to reach the Retry state.
 const remoteLoad = vi.hoisted(() => ({ failures: 0 }));
@@ -96,6 +92,16 @@ function minWidth(query: string): number {
 function createHub(connection: HubConnectionState) {
   return {
     connection,
+    configChanged: null,
+    resyncCount: 0,
+    rfStatus: null,
+    snapshot: null,
+    activityState: null,
+    activityProgress: null,
+    sleepTimer: null,
+    staleFiles: [],
+    markFresh: vi.fn(),
+    updateState: null,
     start: vi.fn(),
     dispose: vi.fn(),
     retry: vi.fn(),
@@ -140,6 +146,38 @@ describe('AppShell route parameters', () => {
 
     await waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1/commands'));
     expect(screen.getByTestId('params')).toHaveTextContent(JSON.stringify({ id: 'tv-1' }));
+  });
+
+  it('shows the title and actions the screen puts in the top bar while it is open', async () => {
+    setHash('#/devices/tv-1');
+    renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Screen tv-1' })).toBeTruthy();
+    expect(document.title).toBe('Screen tv-1 \u2013 Harmony-NG');
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(screen.getByTestId('refreshed')).toHaveTextContent('1');
+
+    setHash('#/settings/users');
+
+    expect(await screen.findByRole('heading', { name: 'Users and access' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    expect(document.title).toBe('Users and access \u2013 Harmony-NG');
+  });
+
+  it('keeps the screen, its focus and its scroll when it shows another tab of itself', async () => {
+    setHash('#/devices/tv-1');
+    renderShell();
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    vi.mocked(window.scrollTo).mockClear();
+
+    const tab = screen.getByRole('button', { name: 'Commands tab' });
+    await userEvent.click(tab);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1/commands'));
+    // The same screen: what it held is still there, and the tab keeps the focus.
+    expect(screen.getByTestId('refreshed')).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'Commands tab' })).toHaveFocus();
+    expect(window.scrollTo).not.toHaveBeenCalled();
   });
 
   it('moves the focus to the heading and the scroll to the top once Retry loads the first route', async () => {
