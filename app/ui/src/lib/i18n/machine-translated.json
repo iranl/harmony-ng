@@ -1473,7 +1473,15 @@
     "usb.disable_title",
     "usb.disable_message",
     "usb.load_failed",
-    "usb.action_failed"
+    "usb.action_failed",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "es": [
     "terms.activity",
@@ -2950,7 +2958,15 @@
     "usb.disable_title",
     "usb.disable_message",
     "usb.load_failed",
-    "usb.action_failed"
+    "usb.action_failed",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "fr": [
     "terms.activity",
@@ -4428,7 +4444,15 @@
     "usb.disable_title",
     "usb.disable_message",
     "usb.load_failed",
-    "usb.action_failed"
+    "usb.action_failed",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "it": [
     "terms.activity",
@@ -5905,7 +5929,15 @@
     "usb.disable_title",
     "usb.disable_message",
     "usb.load_failed",
-    "usb.action_failed"
+    "usb.action_failed",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "nl": [
     "terms.activity",
@@ -7383,6 +7415,14 @@
     "usb.disable_title",
     "usb.disable_message",
     "usb.load_failed",
-    "usb.action_failed"
+    "usb.action_failed",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ]
 }

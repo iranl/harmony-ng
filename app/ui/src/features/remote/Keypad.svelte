@@ -29,6 +29,7 @@
    * when the remote's devices have no command for it.
    */
   interface Props {
+    split?: boolean;
     bindings: KeyBindings;
     sender: Pick<CommandSender, 'send'>;
     /** Opens More keys; left out where they show beside the keypad. */
@@ -36,7 +37,21 @@
     onpreview?: (text: string | null) => void;
   }
 
-  let { bindings, sender, onmore, onpreview }: Props = $props();
+  let { bindings, sender, onmore, onpreview, split = false }: Props = $props();
+  let page = $state(0);
+  let touchStart: { x: number; y: number } | null = null;
+  function changePage(next: number): void {
+    letGoAll();
+    page = next;
+  }
+  function swipeEnd(event: TouchEvent): void {
+    if (!touchStart) return;
+    const end = event.changedTouches[0];
+    const dx = end.clientX - touchStart.x,
+      dy = end.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) changePage(dx < 0 ? 1 : 0);
+  }
 
   const hintId = $props.id();
   const key = (role: KeyRole): RemoteKey => roleKey(role, bindings);
@@ -153,39 +168,107 @@
 >
   <p id={hintId} class="hint">{t('remote.keypad_hint')}</p>
 
-  <div class="transport">
-    {@render iconKey('rewind', icons.rewind)}
-    {@render iconKey('play', icons.play)}
-    {@render iconKey('pause', icons.pause)}
-    {@render iconKey('fastForward', icons.forward)}
-    {#if onmore}
-      <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
-        <Icon paths={icons.more} />
-        <span>{t('remote.more_keys')}</span>
+  {#if split}
+    <div class="page-picker" role="group" aria-label={t('remote.control_page')}>
+      <button type="button" aria-pressed={page === 0} onclick={() => changePage(0)}>
+        {t('remote.navigation_page')}
       </button>
-    {/if}
-  </div>
-
-  <div class="dpad">
-    <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
-    <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
-    <div class="ok">
-      <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
+      <button type="button" aria-pressed={page === 1} onclick={() => changePage(1)}>
+        {t('remote.playback_page')}
+      </button>
     </div>
-    <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
-    <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
-  </div>
-
-  <div class="lower">
-    {@render rocker('volumeUp', 'volumeDown', t('remote.volume_overline'))}
-    <div class="middle">
-      {@render iconKey('back', icons.back)}
-      {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
-      {@render iconKey('exit', icons.exit)}
+    <div
+      class="split-stage"
+      role="group"
+      aria-label={t('remote.control_page')}
+      ontouchstart={(event) => {
+        const point = event.touches[0];
+        touchStart = { x: point.clientX, y: point.clientY };
+      }}
+      ontouchend={swipeEnd}
+      ontouchcancel={() => {
+        touchStart = null;
+      }}
+    >
+      {#if page === 0}
+        <div class="dpad">
+          <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
+          <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
+          <div class="ok">
+            <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
+          </div>
+          <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
+          <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
+        </div>
+        {#if bindings.pageUp || bindings.pageDown}
+          <div class="page-picker">
+            <RemoteKeyButton key={key('pageUp')} {sender} {onpreview} /><RemoteKeyButton
+              key={key('pageDown')}
+              {sender}
+              {onpreview}
+            />
+          </div>
+        {/if}
+      {:else}
+        <div class="playback-grid">
+          {@render iconKey('rewind', icons.rewind)}
+          {@render iconKey('play', icons.play)}
+          {@render iconKey('fastForward', icons.forward)}
+          {@render iconKey('pause', icons.pause)}
+          <RemoteKeyButton key={key('replay')} {sender} {onpreview} />
+          <RemoteKeyButton key={key('skip')} {sender} {onpreview} />
+          {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
+        </div>
+      {/if}
+    </div>
+    <div class="fixed-volume" role="group" aria-label={t('remote.volume_overline')}>
+      {@render iconKey('volumeDown', icons.minus)}
       {@render iconKey('mute', icons.mute)}
+      {@render iconKey('volumeUp', icons.plus)}
     </div>
-    {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
-  </div>
+    <div class="fixed-shortcuts">
+      {@render iconKey('home', icons.home)}
+      {@render iconKey('menu', icons.menu)}
+      {@render iconKey('back', icons.back)}
+      {#if onmore}<button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
+          <Icon paths={icons.more} /><span>{t('remote.more_keys')}</span>
+        </button>{/if}
+    </div>
+  {:else}
+    <div class="transport">
+      {@render iconKey('rewind', icons.rewind)}
+      {@render iconKey('play', icons.play)}
+      {@render iconKey('pause', icons.pause)}
+      {@render iconKey('fastForward', icons.forward)}
+      {#if onmore}
+        <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
+          <Icon paths={icons.more} />
+          <span>{t('remote.more_keys')}</span>
+        </button>
+      {/if}
+    </div>
+
+    <div class="dpad">
+      <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
+      <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
+      <div class="ok">
+        <RemoteKeyButton key={key('select')} {sender} shape="round" {onpreview} />
+      </div>
+      <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
+      <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
+    </div>
+
+    <div class="lower">
+      {@render rocker('volumeUp', 'volumeDown', t('remote.volume_overline'))}
+      <div class="middle">
+        {@render iconKey('back', icons.back)}
+        {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
+        {@render iconKey('exit', icons.exit)}
+        {@render iconKey('mute', icons.mute)}
+      </div>
+      {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
+    </div>
+  {/if}
 </div>
 
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
@@ -204,6 +287,48 @@
 {/snippet}
 
 <style>
+  .page-picker,
+  .fixed-volume,
+  .fixed-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .page-picker button {
+    min-height: var(--key-min);
+    border: 0;
+    border-radius: var(--radius-key);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .page-picker button[aria-pressed='true'] {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+  .page-picker button:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  .split-stage {
+    min-height: 15rem;
+    display: grid;
+    align-items: center;
+    touch-action: pan-y;
+  }
+  .playback-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .fixed-volume {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fixed-shortcuts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .keypad {
     display: flex;
     flex-direction: column;

@@ -756,6 +756,15 @@ const es: Catalog = {
     save_failed: 'Los ajustes no se han guardado: {error}',
   },
   remote: {
+    key_page_up: 'Página anterior',
+    key_page_down: 'Página siguiente',
+    control_layout: 'Distribución de controles',
+    layout_standard: 'Estándar',
+    layout_split: 'Navegación + reproducción',
+    control_page: 'Página de controles',
+    navigation_page: 'Navegación',
+    playback_page: 'Reproducción',
+
     off_title: 'Todo está apagado',
     off_subtitle: '¿Qué quieres hacer?',
     unknown_title: 'Estado desconocido',

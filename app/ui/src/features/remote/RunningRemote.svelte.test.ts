@@ -54,12 +54,42 @@ function setup({
 
 describe('RunningRemote', () => {
   beforeEach(async () => {
+    localStorage.removeItem('harmony-ng.remote-layout');
     await setLocale('en');
   });
 
   afterEach(() => {
     vi.useRealTimers();
     for (const stop of stops.splice(0)) stop();
+  });
+
+  it('keeps volume and mute available on both split pages and remembers the layout', async () => {
+    const { user, sends } = setup();
+    const choice = await screen.findByRole('combobox', { name: 'Control layout' });
+    await user.selectOptions(choice, 'split');
+    expect(localStorage.getItem('harmony-ng.remote-layout')).toBe('split');
+    expect(screen.getByRole('button', { name: 'OK' })).toBeVisible();
+    const volume = screen.getByRole('group', { name: 'Vol' });
+    expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
+    expect(within(volume).getByRole('button', { name: 'Mute' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Playback' }));
+    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
+    expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
+    await user.click(within(volume).getByRole('button', { name: 'Mute' }));
+    expect(sends().at(-1)?.command).toBe('Mute');
+    await user.selectOptions(choice, 'standard');
+    expect(screen.getByRole('button', { name: 'OK' })).toBeVisible();
+    expect(localStorage.getItem('harmony-ng.remote-layout')).toBe('standard');
+  });
+
+  it('restores the split layout when another remote opens', async () => {
+    localStorage.setItem('harmony-ng.remote-layout', 'split');
+    setup();
+    expect(await screen.findByRole('button', { name: 'Navigation' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('combobox', { name: 'Control layout' })).toHaveValue('split');
   });
 
   it('heads the remote with the activity, its devices and Power, which turns it off at once', async () => {
