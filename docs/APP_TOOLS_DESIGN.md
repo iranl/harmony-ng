@@ -86,6 +86,8 @@ About 10,000 lines. They work, and they are the reference: each Rust module is p
 
 The library talks HID through the `hidapi` crate where the operating system exposes the device, and through its own usbfs code on Linux when it does not. The stock HID protocol (frames, file transfer, the commands the Hub's stock USB service answers) is ported from `harmony_hid.py` with its tests.
 
+The contract of the device modules (the USB transport, the device steps of M1, M2, M3 and M5, their errors and exit codes, the USB diagnosis and the fake devices for CI) is section 7 of `docs/APP_TOOLS_CONTRACTS.md`.
+
 ## 6. SSH, files and releases
 
 - **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, `sha256sum`, the way the Python tools already work with BusyBox), never `scp` from the system.
