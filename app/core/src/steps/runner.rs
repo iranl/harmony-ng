@@ -123,7 +123,7 @@ impl<'r, D> Runner<'r, D> {
         if self.mode == Mode::DryRun {
             return Ok(None);
         }
-        let Some(recorded) = journal::last_open(self.data_dir, &self.unit_id)? else {
+        let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? else {
             return Ok(None);
         };
         let from = resume_point(flow, &recorded)?;
@@ -141,7 +141,7 @@ impl<'r, D> Runner<'r, D> {
     pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
         self.lock_device()?;
         if self.mode == Mode::Normal {
-            if let Some(recorded) = journal::last_open(self.data_dir, &self.unit_id)? {
+            if let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? {
                 return Err(unfinished(&recorded));
             }
         }
@@ -171,6 +171,11 @@ impl<'r, D> Runner<'r, D> {
 
     /// Continues or rolls back a run that [`Runner::open_run`] found, in its
     /// own journal.
+    ///
+    /// An [`OpenRun`] can outlive the runner that found it, and the lock with
+    /// it: the journal is read again under this runner's lock, and a journal
+    /// that changed since, continued or rolled back by another runner in
+    /// between, is refused as interrupted rather than cut back.
     pub fn resume(
         &mut self,
         flow: &Flow<D>,
@@ -194,6 +199,14 @@ impl<'r, D> Runner<'r, D> {
             });
         }
         self.lock_device()?;
+        if !recorded.is_current()? {
+            return Err(Error::Interrupted {
+                reason: format!(
+                    "the journal of run {} changed since it was read: look for the open run again",
+                    recorded.run
+                ),
+            });
+        }
         let from = resume_point(flow, &recorded)?;
         let mut journal = Journal::reopen(&recorded)?;
         let mut cx = self.context(recorded.run.clone());
@@ -273,7 +286,8 @@ fn unfinished(recorded: &Recorded) -> Error {
 }
 
 /// Checks that `flow` can go on with a recorded run (section 2.5) and returns
-/// the index of the first step the journal does not mark finished.
+/// the index of the first step the journal does not mark verified: a step
+/// that ran but whose check failed, or was cut, is observed again.
 fn resume_point<D>(flow: &Flow<D>, recorded: &Recorded) -> Result<usize, Error> {
     if recorded.flow != flow.name() {
         return Err(unfinished(recorded));
@@ -282,7 +296,7 @@ fn resume_point<D>(flow: &Flow<D>, recorded: &Recorded) -> Result<usize, Error> 
         .steps
         .iter()
         .map(String::as_str)
-        .filter(|id| !flow.contains(id))
+        .filter(|id| flow.step(id).is_none())
         .collect();
     if !missing.is_empty() {
         return Err(Error::Interrupted {
@@ -300,7 +314,7 @@ fn resume_point<D>(flow: &Flow<D>, recorded: &Recorded) -> Result<usize, Error> 
     Ok(flow
         .steps()
         .iter()
-        .position(|step| !recorded.state.is_finished(step.id()))
+        .position(|step| !recorded.state.is_verified(step.id()))
         .unwrap_or(flow.steps().len()))
 }
 
@@ -344,7 +358,7 @@ fn walk<D>(
     for step in flow.steps().iter().skip(from) {
         cx.checkpoint()?;
         let step = step.as_ref();
-        run_step(step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
+        run_step(flow, step, cx, journal).map_err(|error| failed(step.id(), error, cx, journal))?;
     }
     Ok(())
 }
@@ -352,8 +366,9 @@ fn walk<D>(
 /// One step: `observe` first, so a step already done is checked and skipped,
 /// never run again blindly (section 2.2, rule 3); then the preconditions, the
 /// backup gate, the user's consent to a manual way back, the journal entry,
-/// the run and the check.
+/// the run, what it changed in the journal and the check.
 fn run_step<D>(
+    flow: &Flow<D>,
     step: &dyn Step<D>,
     cx: &mut Context<'_, D>,
     journal: &mut Journal,
@@ -365,14 +380,23 @@ fn run_step<D>(
         Observed::Unknown(what) => return Err(unknown_state(step, &what)),
         Observed::Done => {
             step.verify(cx)?;
-            return finished(id, StepResult::Skipped, &[], true, cx, journal);
+            journal.append(
+                &Entry::StepFinished {
+                    step: id,
+                    result: StepResult::Skipped,
+                    changed: &[],
+                    verified: true,
+                },
+                cx.redactor,
+            )?;
+            return finished(id, StepResult::Skipped, &[], cx);
         }
         Observed::NotDone => {}
     }
 
     step.preconditions(cx)?;
     if let Some(Backup::Step(backup)) = step.backup() {
-        backup_gate(backup, cx.mode, journal)?;
+        backup_gate(flow, backup, cx, journal)?;
     }
     if let (WayBack::ManualWithConsent(recovery), Mode::Normal) = (step.way_back(), cx.mode) {
         consent(id, recovery, cx, journal)?;
@@ -385,29 +409,54 @@ fn run_step<D>(
         cx.redactor,
     )?;
     let changed = step.run(cx)?;
-    if cx.mode == Mode::DryRun {
-        let would = cx.take_would();
-        return finished(id, StepResult::DryRun, &would, false, cx, journal);
+    let (result, changed) = match cx.mode {
+        Mode::Normal => (StepResult::Done, changed),
+        Mode::DryRun => (StepResult::DryRun, cx.take_would()),
+    };
+    // What the step changed goes to the journal as soon as it ran, before
+    // the check, which may fail or be cut: the journal then still says what
+    // changed on the device (section 2.2, rule 2).
+    journal.append(
+        &Entry::StepFinished {
+            step: id,
+            result,
+            changed: &changed,
+            verified: false,
+        },
+        cx.redactor,
+    )?;
+    if cx.mode == Mode::Normal {
+        step.verify(cx)?;
+        journal.append(&Entry::StepVerified { step: id }, cx.redactor)?;
     }
-    step.verify(cx)?;
-    finished(id, StepResult::Done, &changed, true, cx, journal)
+    finished(id, result, &changed, cx)
 }
 
 /// A step that names a backup runs only after that backup step has finished
 /// and verified in the same run, as the journal records it (section 2.2,
-/// rule 1). In a dry run, the backup's own dry run is enough.
-fn backup_gate(backup: &'static str, mode: Mode, journal: &Journal) -> Result<(), Error> {
+/// rule 1), and the backup's check passes again now: a run continued days
+/// later must not trust a backup that was removed since. In a dry run, the
+/// backup's own dry run is enough.
+fn backup_gate<D>(
+    flow: &Flow<D>,
+    backup: &'static str,
+    cx: &mut Context<'_, D>,
+    journal: &Journal,
+) -> Result<(), Error> {
     let state = journal.state();
-    let backed_up = match mode {
+    let backed_up = match cx.mode {
         Mode::Normal => state.is_verified(backup),
         Mode::DryRun => state.is_finished(backup),
     };
-    if backed_up {
-        return Ok(());
+    if !backed_up {
+        return Err(Error::PreconditionFailed {
+            unmet: Message::new("steps.backup_not_verified").with("backup", backup),
+        });
     }
-    Err(Error::PreconditionFailed {
-        unmet: Message::new("steps.backup_not_verified").with("backup", backup),
-    })
+    match (cx.mode, flow.step(backup)) {
+        (Mode::Normal, Some(step)) => step.verify(cx),
+        _ => Ok(()),
+    }
 }
 
 /// Asks the user to accept a step whose way back is manual, before it runs,
@@ -435,24 +484,13 @@ fn consent<D>(
     })
 }
 
-/// Records that a step finished, in the journal and then in the events.
+/// Announces that a step finished, once the journal has it.
 fn finished<D>(
     step: &'static str,
     result: StepResult,
     changed: &[Message],
-    verified: bool,
     cx: &mut Context<'_, D>,
-    journal: &mut Journal,
 ) -> Result<(), Error> {
-    journal.append(
-        &Entry::StepFinished {
-            step,
-            result,
-            changed,
-            verified,
-        },
-        cx.redactor,
-    )?;
     cx.emit(&Event::StepFinished {
         step,
         result,

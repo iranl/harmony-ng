@@ -80,12 +80,18 @@ pub(crate) enum Entry<'a> {
         step: &'a str,
         intends: &'a [Message],
     },
-    /// What the step changed; in a dry run, what it would have changed.
+    /// What the step changed, written as soon as it ran, before its check;
+    /// in a dry run, what it would have changed. `verified` is true only for
+    /// a step skipped because `observe` found it done, whose check ran first.
     StepFinished {
         step: &'a str,
         result: StepResult,
         changed: &'a [Message],
         verified: bool,
+    },
+    /// The check of a step that ran passed.
+    StepVerified {
+        step: &'a str,
     },
     StepFailed {
         step: &'a str,
@@ -137,7 +143,8 @@ impl JournalState {
         self.finished.contains(step)
     }
 
-    /// Whether the step finished and its check passed in this run.
+    /// Whether the step finished and its check passed in this run, and it
+    /// was not undone since.
     pub(crate) fn is_verified(&self, step: &str) -> bool {
         self.verified.contains(step)
     }
@@ -147,16 +154,24 @@ impl JournalState {
         self.undone.contains(step)
     }
 
+    /// A step runs, perhaps again after a rollback undid it: it is no
+    /// longer undone.
     fn start(&mut self, step: &str) {
         self.started.insert(step.to_owned());
+        self.undone.remove(step);
     }
 
+    /// A step finished: it ran, or `observe` found its effect there again.
     fn finish(&mut self, step: &str, verified: bool) {
         self.finished.insert(step.to_owned());
         if verified {
-            self.verified.insert(step.to_owned());
+            self.verify(step);
         }
         self.undone.remove(step);
+    }
+
+    fn verify(&mut self, step: &str) {
+        self.verified.insert(step.to_owned());
     }
 
     fn undo(&mut self, step: &str) {
@@ -171,6 +186,9 @@ pub(crate) struct Journal {
     file: File,
     run: RunId,
     next_seq: u64,
+    /// The length of the entries written whole, where a failed write is cut
+    /// back to.
+    len: u64,
     state: JournalState,
 }
 
@@ -189,6 +207,7 @@ impl Journal {
             file,
             run: run.clone(),
             next_seq: 1,
+            len: 0,
             state: JournalState::default(),
         })
     }
@@ -207,6 +226,7 @@ impl Journal {
             file,
             run: recorded.run.clone(),
             next_seq: recorded.next_seq,
+            len: recorded.valid_len,
             state: recorded.state.clone(),
         })
     }
@@ -226,13 +246,22 @@ impl Journal {
         };
         let mut bytes = serde_json::to_vec(&redactor.to_value(&line)?)?;
         bytes.push(b'\n');
-        self.file.write_all(&bytes).map_err(Error::Io)?;
-        self.file.sync_data().map_err(Error::Io)?;
+        if let Err(error) = self.write_line(&bytes) {
+            // A write cut short, by a full disk for example, leaves part of
+            // the entry in the file: cut it off, so the journal stays
+            // readable and the next entry starts on a line of its own. The
+            // write's error is the one to report.
+            let _ = self.file.set_len(self.len);
+            let _ = self.file.seek(SeekFrom::End(0));
+            return Err(Error::Io(error));
+        }
+        self.len += bytes.len() as u64;
         self.next_seq += 1;
 
         match entry {
             Entry::StepStarted { step, .. } => self.state.start(step),
             Entry::StepFinished { step, verified, .. } => self.state.finish(step, *verified),
+            Entry::StepVerified { step } => self.state.verify(step),
             Entry::RollbackStep {
                 step,
                 result: RollbackStepResult::Undone,
@@ -240,6 +269,11 @@ impl Journal {
             _ => {}
         }
         Ok(())
+    }
+
+    fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)?;
+        self.file.sync_data()
     }
 }
 
@@ -257,21 +291,6 @@ pub(crate) struct Recorded {
     path: PathBuf,
     next_seq: u64,
     valid_len: u64,
-}
-
-impl Recorded {
-    fn note(&mut self, entry: ReadEntry) {
-        match entry {
-            ReadEntry::StepStarted { step } => self.state.start(&step),
-            ReadEntry::StepFinished { step, verified } => self.state.finish(&step, verified),
-            ReadEntry::RollbackStep {
-                step,
-                result: RollbackStepResult::Undone,
-            } => self.state.undo(&step),
-            ReadEntry::RunFinished => self.closed = true,
-            ReadEntry::RunStarted { .. } | ReadEntry::RollbackStep { .. } | ReadEntry::Other => {}
-        }
-    }
 }
 
 /// Takes the device's lock: a lock file in its journal folder, held with the
@@ -297,39 +316,53 @@ pub(crate) fn lock(data_dir: &Path, unit_id: &UnitId) -> Result<File, Error> {
     }
 }
 
-/// Returns the device's last run when it did not finish: the newest journal
-/// of the device that is not a dry run, when it has no `run_finished`.
-pub(crate) fn last_open(data_dir: &Path, unit_id: &UnitId) -> Result<Option<Recorded>, Error> {
+/// Returns the device's run that did not finish: a journal of the device,
+/// not a dry run, without `run_finished`.
+///
+/// Every journal of the device is read, not only the newest by name: run ids
+/// sort by the clock, which can go back, and two runs started in the same
+/// second sort by their random suffix. Only one run of a device can be open,
+/// since a new run is refused while one is; two open runs mean the journal
+/// folder was changed by hand, and the engine stops rather than pick one.
+pub(crate) fn find_open(data_dir: &Path, unit_id: &UnitId) -> Result<Option<Recorded>, Error> {
     let folder = folder(data_dir, unit_id);
     let entries = match fs::read_dir(&folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(Error::Io(error)),
     };
-    let mut paths = Vec::new();
+    let mut open = Vec::new();
     for entry in entries {
         let path = entry.map_err(Error::Io)?.path();
         if path
             .extension()
-            .is_some_and(|extension| extension == "jsonl")
+            .is_none_or(|extension| extension != "jsonl")
         {
-            paths.push(path);
+            continue;
         }
-    }
-    paths.sort();
-
-    for path in paths.iter().rev() {
-        let Some(recorded) = read(path)? else {
+        let Some(recorded) = Recorded::read(&path)? else {
             continue;
         };
         // A journal for another device is never used (section 2.2, rule 4),
         // even in this device's folder, and a dry run is never resumed.
-        if recorded.unit_id != unit_id.as_str() || recorded.mode == Mode::DryRun {
-            continue;
+        if recorded.unit_id == unit_id.as_str() && recorded.mode == Mode::Normal && !recorded.closed
+        {
+            open.push(recorded);
         }
-        return Ok((!recorded.closed).then_some(recorded));
     }
-    Ok(None)
+    if open.len() > 1 {
+        let runs: Vec<String> = open
+            .iter()
+            .map(|recorded| recorded.run.to_string())
+            .collect();
+        return Err(Error::Interrupted {
+            reason: format!(
+                "runs {} of this device did not finish, where only one can: recover by hand",
+                runs.join(" and ")
+            ),
+        });
+    }
+    Ok(open.pop())
 }
 
 /// One line of a journal, as far as resuming needs it.
@@ -358,6 +391,9 @@ enum ReadEntry {
         step: String,
         verified: bool,
     },
+    StepVerified {
+        step: String,
+    },
     RollbackStep {
         step: String,
         result: RollbackStepResult,
@@ -377,61 +413,87 @@ struct ReadStep {
     id: String,
 }
 
-/// Reads a journal. `None` for a journal with no entry, whose run never
-/// started.
-fn read(path: &Path) -> Result<Option<Recorded>, Error> {
-    let bytes = fs::read(path).map_err(Error::Io)?;
-    let mut recorded: Option<Recorded> = None;
-    let mut valid_len = 0;
+impl Recorded {
+    /// Whether the journal on disk still holds what was read: no entry was
+    /// added or cut since.
+    pub(crate) fn is_current(&self) -> Result<bool, Error> {
+        Ok(Self::read(&self.path)?
+            .is_some_and(|now| now.valid_len == self.valid_len && now.next_seq == self.next_seq))
+    }
 
-    for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
-        // A line without its newline is an entry whose write was cut, by a
-        // power cut for example. The engine acts on an entry only once it is
-        // on disk, so that entry was never acted on: it is left out.
-        if !line.ends_with(b"\n") {
-            break;
-        }
-        let number = index + 1;
-        let Line { run, seq, entry } =
-            serde_json::from_slice(line).map_err(|error| corrupt(path, number, error))?;
-        valid_len += line.len() as u64;
+    /// Reads a journal. `None` for a journal with no entry, whose run never
+    /// started.
+    fn read(path: &Path) -> Result<Option<Self>, Error> {
+        let bytes = fs::read(path).map_err(Error::Io)?;
+        let mut recorded: Option<Recorded> = None;
+        let mut valid_len = 0;
 
-        match entry {
-            ReadEntry::RunStarted {
-                flow,
-                flow_version,
-                device,
-                mode,
-                steps,
-            } => {
-                if recorded.is_some() {
-                    return Err(corrupt(path, number, "a second run_started"));
-                }
-                recorded = Some(Recorded {
-                    run: RunId(run),
+        for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
+            // A line without its newline is an entry whose write was cut, by a
+            // power cut for example. The engine acts on an entry only once it is
+            // on disk, so that entry was never acted on: it is left out.
+            if !line.ends_with(b"\n") {
+                break;
+            }
+            let number = index + 1;
+            let Line { run, seq, entry } =
+                serde_json::from_slice(line).map_err(|error| corrupt(path, number, error))?;
+            valid_len += line.len() as u64;
+
+            match entry {
+                ReadEntry::RunStarted {
                     flow,
                     flow_version,
-                    unit_id: device.unit_id,
-                    steps: steps.into_iter().map(|step| step.id).collect(),
-                    state: JournalState::default(),
+                    device,
                     mode,
-                    closed: false,
-                    path: path.to_owned(),
-                    next_seq: 0,
-                    valid_len: 0,
-                });
+                    steps,
+                } => {
+                    if recorded.is_some() {
+                        return Err(corrupt(path, number, "a second run_started"));
+                    }
+                    recorded = Some(Recorded {
+                        run: RunId(run),
+                        flow,
+                        flow_version,
+                        unit_id: device.unit_id,
+                        steps: steps.into_iter().map(|step| step.id).collect(),
+                        state: JournalState::default(),
+                        mode,
+                        closed: false,
+                        path: path.to_owned(),
+                        next_seq: 0,
+                        valid_len: 0,
+                    });
+                }
+                entry => match recorded.as_mut() {
+                    Some(record) => record.note(entry),
+                    None => {
+                        return Err(corrupt(path, number, "the first entry is not run_started"))
+                    }
+                },
             }
-            entry => match recorded.as_mut() {
-                Some(record) => record.note(entry),
-                None => return Err(corrupt(path, number, "the first entry is not run_started")),
-            },
+            if let Some(record) = recorded.as_mut() {
+                record.next_seq = seq + 1;
+                record.valid_len = valid_len;
+            }
         }
-        if let Some(record) = recorded.as_mut() {
-            record.next_seq = seq + 1;
-            record.valid_len = valid_len;
+        Ok(recorded)
+    }
+
+    /// Applies a line after `run_started` to what the journal says.
+    fn note(&mut self, entry: ReadEntry) {
+        match entry {
+            ReadEntry::StepStarted { step } => self.state.start(&step),
+            ReadEntry::StepVerified { step } => self.state.verify(&step),
+            ReadEntry::StepFinished { step, verified } => self.state.finish(&step, verified),
+            ReadEntry::RollbackStep {
+                step,
+                result: RollbackStepResult::Undone,
+            } => self.state.undo(&step),
+            ReadEntry::RunFinished => self.closed = true,
+            ReadEntry::RunStarted { .. } | ReadEntry::RollbackStep { .. } | ReadEntry::Other => {}
         }
     }
-    Ok(recorded)
 }
 
 fn corrupt(path: &Path, line: usize, detail: impl fmt::Display) -> Error {
@@ -450,7 +512,7 @@ fn folder(data_dir: &Path, unit_id: &UnitId) -> PathBuf {
 /// byte as `%XX`, so whatever id a device reports maps to one folder name
 /// that cannot climb out of the journal folder (`..`, `/`, `C:`). Two ids
 /// that differ only in case share a folder on a case-insensitive disk; the
-/// device check of [`last_open`] keeps them apart.
+/// device check of [`find_open`] keeps them apart.
 fn folder_name(unit_id: &str) -> String {
     unit_id
         .bytes()

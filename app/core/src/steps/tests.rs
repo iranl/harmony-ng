@@ -28,6 +28,8 @@ struct Device {
     unknown: BTreeSet<&'static str>,
     unmet: BTreeSet<&'static str>,
     failing_check: BTreeSet<&'static str>,
+    /// Steps whose undo reports success but leaves the effect in place.
+    stuck: BTreeSet<&'static str>,
     log: Vec<String>,
     /// Asks the run to stop right after the first write of this step.
     cancel_after: Option<(&'static str, Cancel)>,
@@ -123,7 +125,9 @@ impl Step<Device> for Fake {
     fn undo(&self, cx: &mut Context<'_, Device>) -> Result<(), Error> {
         let id = self.id;
         cx.write(Message::new("fake.undo").with("step", id), |device| {
-            device.applied.remove(id);
+            if !device.stuck.contains(id) {
+                device.applied.remove(id);
+            }
             device.log.push(format!("undo {id}"));
             Ok(())
         })
@@ -365,13 +369,14 @@ impl Bench {
 
     /// Writes a journal by hand, as an earlier run would have left it.
     fn write_journal(&self, lines: &[Value]) {
+        self.write_journal_named(HAND_RUN, lines);
+    }
+
+    fn write_journal_named(&self, run: &str, lines: &[Value]) {
         let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         fs::create_dir_all(self.journal_folder()).expect("the journal folder");
-        fs::write(
-            self.journal_folder().join(format!("{HAND_RUN}.jsonl")),
-            text,
-        )
-        .expect("a journal written by hand");
+        fs::write(self.journal_folder().join(format!("{run}.jsonl")), text)
+            .expect("a journal written by hand");
     }
 }
 
@@ -468,6 +473,10 @@ fn a_flow_runs_every_step_and_closes_its_journal() {
     expected.extend(per_step.repeat(3));
     expected.push("run_finished");
     assert_eq!(bench.event_types(), expected);
+    let per_step = ["step_started", "step_finished", "step_verified"];
+    let mut expected = vec!["run_started"];
+    expected.extend(per_step.repeat(3));
+    expected.push("run_finished");
     assert_eq!(bench.journal_types(), expected);
     assert_eq!(bench.last_event()["result"], "success");
     assert_eq!(bench.last_event()["exit_code"], 0);
@@ -593,6 +602,19 @@ fn a_failed_check_stops_the_flow_with_code_10() {
     let failed = bench.events_of("step_failed");
     assert_eq!(failed[0]["error"]["kind"], "verification_failed");
     assert_eq!(failed[0]["error"]["step"], "a");
+    // What `a` changed is in the journal although its check failed.
+    let journal = bench.journal();
+    let a: Vec<&Value> = journal
+        .iter()
+        .filter(|entry| entry["step"] == "a")
+        .collect();
+    let types: Vec<String> = a.iter().map(|entry| entry_type(entry)).collect();
+    assert_eq!(types, ["step_started", "step_finished", "step_failed"]);
+    assert_eq!(
+        a[1]["changed"],
+        json!([{"key": "fake.applied", "params": {"step": "a"}}])
+    );
+    assert_eq!(a[1]["verified"], false);
 }
 
 #[test]
@@ -771,10 +793,10 @@ fn a_dry_run_does_not_ask_for_consent() {
 }
 
 #[test]
-fn a_flash_step_waits_for_a_backup_the_journal_shows_verified() {
+fn a_backup_whose_check_did_not_pass_is_made_again_before_the_flash() {
     let mut bench = Bench::new("gate");
     let flow = flow(1, vec![backup(), on_flash("kernel")]);
-    // The journal says that the backup finished, not that its check passed.
+    // The journal says that the backup ran, not that its check passed.
     bench.write_journal(&[
         hand_run_started(UNIT, 1, &["backup", "kernel"]),
         hand_line(2, json!({"type": "step_started", "step": "backup", "intends": []})),
@@ -784,13 +806,43 @@ fn a_flash_step_waits_for_a_backup_the_journal_shows_verified() {
         ),
     ]);
 
+    bench
+        .resume(&flow, Resume::Continue)
+        .expect("the run goes on");
+
+    assert_eq!(
+        bench.device.log,
+        [
+            "apply backup",
+            "finish backup",
+            "apply kernel",
+            "finish kernel"
+        ]
+    );
+}
+
+#[test]
+fn a_flash_step_checks_its_backup_again_when_a_run_goes_on() {
+    let mut bench = Bench::new("gate-again");
+    let flow = flow(1, vec![backup(), on_flash("kernel")]);
+    // The journal says that the backup passed its check, but the backup is
+    // gone from the device's fake state since.
+    bench.write_journal(&[
+        hand_run_started(UNIT, 1, &["backup", "kernel"]),
+        hand_line(2, json!({"type": "step_started", "step": "backup", "intends": []})),
+        hand_line(
+            3,
+            json!({"type": "step_finished", "step": "backup", "result": "done", "changed": [], "verified": false}),
+        ),
+        hand_line(4, json!({"type": "step_verified", "step": "backup"})),
+    ]);
+
     let error = bench
         .resume(&flow, Resume::Continue)
         .expect_err("the gate refuses");
 
-    assert_eq!(error.kind(), "precondition_failed");
+    assert_eq!(error.kind(), "verification_failed");
     assert_eq!(error.report().step.as_deref(), Some("kernel"));
-    assert!(error.report().message.contains("steps.backup_not_verified"));
     assert!(bench.device.log.is_empty());
 }
 
@@ -821,6 +873,7 @@ fn a_cancel_stops_at_the_next_safe_point_and_leaves_the_journal_open() {
             "run_started",
             "step_started",
             "step_finished",
+            "step_verified",
             "step_started",
             "step_failed"
         ]
@@ -894,12 +947,13 @@ fn resume_continues_after_a_step_found_done() {
     assert_eq!(bench.events_of("step_finished")[0]["result"], "skipped");
     let journal = bench.journal_types();
     assert_eq!(
-        journal[5..],
+        journal[6..],
         [
             "run_resumed",
             "step_finished",
             "step_started",
             "step_finished",
+            "step_verified",
             "run_finished"
         ]
     );
@@ -1085,6 +1139,60 @@ fn rollback_leaves_a_step_whose_state_is_unknown_alone() {
     assert!(bench.device.applied.contains("a"));
 }
 
+#[test]
+fn an_undo_that_leaves_the_step_done_stops_the_rollback() {
+    let mut bench = Bench::new("rollback-stuck");
+    let flow = flow(1, vec![backup(), on_device("a"), on_device("b")]);
+    bench.interrupt_in(&flow, "b");
+    bench.device.stuck.insert("b");
+
+    let error = bench
+        .resume(&flow, Resume::RollBack)
+        .expect_err("the rollback stops");
+
+    assert_eq!(error.kind(), "verification_failed");
+    assert_eq!(error.report().step.as_deref(), Some("b"));
+    assert!(error
+        .report()
+        .message
+        .contains("steps.still_done_after_undo"));
+    assert!(bench.events_of("rollback_step").is_empty());
+    assert_eq!(bench.events_of("rollback_finished")[0]["result"], "stopped");
+    assert!(bench.device.applied.contains("a"));
+}
+
+#[test]
+fn a_step_run_again_after_a_rollback_is_undone_by_the_next_one() {
+    let mut bench = Bench::new("rollback-twice");
+    let flow = flow(
+        1,
+        vec![backup(), by_hand("manual"), on_device("a"), on_device("c")],
+    );
+    bench.interrupt_in(&flow, "c");
+    // The rollback undoes c and a, then stops at the manual way back.
+    bench
+        .resume(&flow, Resume::RollBack)
+        .expect_err("the rollback stops");
+    // Continue runs a again, and c until a cancel cuts it.
+    bench.restart();
+    bench.device.cancel_after = Some(("c", bench.cancel.clone()));
+    bench
+        .resume(&flow, Resume::Continue)
+        .expect_err("the run stops in c");
+    assert_eq!(bench.device.log, ["apply a", "finish a", "apply c"]);
+
+    bench.restart();
+    bench
+        .resume(&flow, Resume::RollBack)
+        .expect_err("the rollback stops");
+
+    assert_eq!(
+        bench.events_of("rollback_started")[0]["steps"],
+        json!(["c", "a", "manual"])
+    );
+    assert_eq!(bench.device.log, ["undo c", "undo a"]);
+}
+
 // Dry run.
 
 #[test]
@@ -1130,6 +1238,20 @@ fn a_dry_run_is_never_resumed() {
 
     assert!(bench.open_run(&flow).expect("journals readable").is_none());
     bench.start(&flow).expect("a new run starts");
+}
+
+#[test]
+fn a_dry_run_looks_for_no_open_run_and_leaves_it_open() {
+    let mut bench = Bench::new("dry-run-open");
+    let flow = flow(1, vec![backup(), on_device("a")]);
+    bench.interrupt_in(&flow, "a");
+
+    bench.mode = Mode::DryRun;
+    assert!(bench.open_run(&flow).expect("journals readable").is_none());
+    bench.start(&flow).expect("the dry run succeeds");
+
+    bench.mode = Mode::Normal;
+    assert!(bench.open_run(&flow).expect("journals readable").is_some());
 }
 
 // One device per run.
@@ -1199,6 +1321,96 @@ fn a_second_runner_on_the_same_device_is_refused_while_the_first_holds_it() {
 
     drop(first);
     other().expect("the lock is free again");
+}
+
+#[test]
+fn an_open_run_found_before_another_runner_closed_it_is_refused() {
+    let mut bench = Bench::new("stale-open-run");
+    let flow = flow(1, vec![backup(), on_device("a"), on_device("b")]);
+    bench.interrupt_in(&flow, "b");
+    let stale = bench
+        .open_run(&flow)
+        .expect("journal readable")
+        .expect("an open run");
+    bench
+        .resume(&flow, Resume::RollBack)
+        .expect("another runner rolls the run back");
+    bench.restart();
+
+    let error = bench
+        .runner()
+        .resume(&flow, stale, Resume::Continue)
+        .expect_err("refused");
+
+    assert_eq!(error.kind(), "interrupted");
+    assert!(bench.device.log.is_empty());
+    assert_eq!(
+        bench.journal().pop().expect("an entry")["type"],
+        "run_finished"
+    );
+}
+
+#[test]
+fn every_journal_of_the_device_is_checked_for_an_open_run() {
+    let mut bench = Bench::new("open-among-closed");
+    let flow = flow(1, vec![backup(), on_device("a")]);
+    let started = hand_line(
+        2,
+        json!({"type": "step_started", "step": "backup", "intends": []}),
+    );
+    // The open run sorts first: the clock went back, or the same second and a
+    // lower random suffix.
+    bench.write_journal_named(
+        "20260101T000000Z-0001",
+        &[hand_run_started(UNIT, 1, &["backup", "a"]), started.clone()],
+    );
+    bench.write_journal_named(
+        "20260101T000000Z-ffff",
+        &[
+            hand_run_started(UNIT, 1, &["backup", "a"]),
+            hand_line(
+                2,
+                json!({"type": "run_finished", "result": "success", "exit_code": 0}),
+            ),
+        ],
+    );
+
+    assert!(bench.open_run(&flow).expect("journals readable").is_some());
+    assert_eq!(
+        bench.start(&flow).expect_err("refused").kind(),
+        "interrupted"
+    );
+
+    // Two open runs: the folder was changed by hand, nothing is guessed.
+    bench.write_journal_named(
+        "20260101T000000Z-ffff",
+        &[hand_run_started(UNIT, 1, &["backup", "a"]), started],
+    );
+    let error = bench.open_run(&flow).expect_err("two open runs");
+    assert_eq!(error.kind(), "interrupted");
+    assert!(error.to_string().contains("recover by hand"));
+}
+
+#[test]
+fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
+    let mut bench = Bench::new("redaction-fields");
+    bench.unit = UnitId::new("20990101000000-000123").expect("a unit id");
+    let flow = flow(1, vec![backup(), on_device("a"), on_device("b")]);
+    bench.device.cancel_after = Some(("a", bench.cancel.clone()));
+    let mut runner = bench.runner();
+    // A Wi-Fi password that is a date, and two that are words of the journal.
+    for secret in ["20990101", "finished", "normal"] {
+        runner.keep_secret(&Secret::new(secret));
+    }
+    runner.start(&flow).expect_err("the run stops");
+    drop(runner);
+    bench.restart();
+
+    let open = bench
+        .open_run(&flow)
+        .expect("journal readable")
+        .expect("an open run");
+    assert_eq!(open.continue_at(), Some("b"));
 }
 
 // Flow versions.
@@ -1478,6 +1690,67 @@ fn no_sentinel_secret_reaches_the_journal_the_events_or_the_error() {
     }
 }
 
+/// A Wi-Fi password with the characters that JSON escapes inside a text.
+const QUOTED_SENTINEL: &str = "sentinel-\"quote\\slash\ttab-71e0";
+
+/// A step whose check fails with a message that repeats the password.
+struct Mismatch;
+
+impl Step<Device> for Mismatch {
+    fn id(&self) -> &'static str {
+        "mismatch"
+    }
+
+    fn writes(&self) -> Writes {
+        Writes::Device
+    }
+
+    fn intends(&self) -> Vec<Message> {
+        Vec::new()
+    }
+
+    fn preconditions(&self, _cx: &mut Context<'_, Device>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn observe(&self, _cx: &mut Context<'_, Device>) -> Result<Observed, Error> {
+        Ok(Observed::NotDone)
+    }
+
+    fn run(&self, _cx: &mut Context<'_, Device>) -> Result<Vec<Message>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn verify(&self, _cx: &mut Context<'_, Device>) -> Result<(), Error> {
+        Err(Error::VerificationFailed {
+            mismatch: Message::new("wifi.stored_differs").with("stored", QUOTED_SENTINEL),
+        })
+    }
+
+    fn way_back(&self) -> WayBack {
+        WayBack::Automatic
+    }
+}
+
+#[test]
+fn a_secret_that_json_escapes_is_redacted_from_a_step_s_error() {
+    let mut bench = Bench::new("redaction-quoted");
+    let flow = Flow::new("mismatch_flow", 1, vec![Box::new(Mismatch)]).expect("a valid flow");
+
+    let mut runner = bench.runner();
+    runner.keep_secret(&Secret::new(QUOTED_SENTINEL));
+    let error = runner.start(&flow).expect_err("the check fails");
+    drop(runner);
+
+    let journal = fs::read_to_string(&bench.journal_files()[0]).expect("a journal");
+    let events = serde_json::to_string(&bench.events.0).expect("events serialize");
+    let report = error.report().to_json().expect("report serializes");
+    for output in [&journal, &events, &error.to_string(), &report] {
+        assert!(!output.contains("quote"), "the secret in {output}");
+    }
+    assert!(error.to_string().contains(r#"stored="[redacted]""#));
+}
+
 // Shapes.
 
 /// An event as the sink gets it, with the run id of the contract's example.
@@ -1634,10 +1907,12 @@ fn journal_lines_have_the_shapes_of_the_contract() {
     let expected = [
         r#"{"seq":1,"type":"run_started","flow":"fake_flow","flow_version":1,"device":{"unit_id":"unit-1"},"mode":"normal","steps":[{"id":"backup","writes":"computer"},{"id":"a","writes":"device"}]}"#,
         r#"{"seq":2,"type":"step_started","step":"backup","intends":[{"key":"fake.apply","params":{"step":"backup"}}]}"#,
-        r#"{"seq":3,"type":"step_finished","step":"backup","result":"done","changed":[{"key":"fake.applied","params":{"step":"backup"}}],"verified":true}"#,
-        r#"{"seq":4,"type":"step_started","step":"a","intends":[{"key":"fake.apply","params":{"step":"a"}}]}"#,
-        r#"{"seq":5,"type":"step_finished","step":"a","result":"done","changed":[{"key":"fake.applied","params":{"step":"a"}}],"verified":true}"#,
-        r#"{"seq":6,"type":"run_finished","result":"success","exit_code":0}"#,
+        r#"{"seq":3,"type":"step_finished","step":"backup","result":"done","changed":[{"key":"fake.applied","params":{"step":"backup"}}],"verified":false}"#,
+        r#"{"seq":4,"type":"step_verified","step":"backup"}"#,
+        r#"{"seq":5,"type":"step_started","step":"a","intends":[{"key":"fake.apply","params":{"step":"a"}}]}"#,
+        r#"{"seq":6,"type":"step_finished","step":"a","result":"done","changed":[{"key":"fake.applied","params":{"step":"a"}}],"verified":false}"#,
+        r#"{"seq":7,"type":"step_verified","step":"a"}"#,
+        r#"{"seq":8,"type":"run_finished","result":"success","exit_code":0}"#,
     ];
     let lines: Vec<String> = lines.iter().map(Value::to_string).collect();
     assert_eq!(lines, expected);

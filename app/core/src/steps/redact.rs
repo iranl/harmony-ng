@@ -1,6 +1,7 @@
 //! The second check of the redaction (`docs/APP_TOOLS_CONTRACTS.md`,
 //! section 5.2): before a journal entry or an event is written, every value
-//! that a secret of the run holds is replaced with `[redacted]`.
+//! that a secret of the run holds is replaced with `[redacted]` in its free
+//! text.
 //!
 //! The first check is at the source: secrets travel as [`Secret`], and
 //! journal entries and events carry message keys and typed fields. This one
@@ -8,16 +9,26 @@
 //! message from the device that repeats the password.
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::error::Error;
 use crate::secret::{Secret, REDACTED};
 
+/// The fields of a journal entry or an event that hold free text: the
+/// parameters of a message, at any depth, and the `message` of an error
+/// report. Every other field is written by the engine from its own ids,
+/// names and numbers, which the journal's reader depends on: a secret that
+/// happens to equal part of a unit id or of `step_finished` must not change
+/// them.
+const FREE_TEXT: [&str; 2] = ["params", "message"];
+
 /// The secrets of one run, and the replacement of their values.
 #[derive(Default)]
 pub(crate) struct Redactor {
-    /// Longest first, so a secret that contains another is replaced whole.
-    secrets: Vec<Secret<String>>,
+    /// Each secret as it is and, when it differs, as JSON escapes it (a `"`,
+    /// a `\` or a tab), the form it takes inside a message's text. Longest
+    /// first, so a secret that contains another is replaced whole.
+    forms: Vec<Secret<String>>,
 }
 
 impl Redactor {
@@ -25,36 +36,62 @@ impl Redactor {
     pub(crate) fn keep<T: AsRef<str>>(&mut self, secret: &Secret<T>) {
         let value = secret.expose().as_ref();
         // An empty value would match everywhere.
-        if value.is_empty() || self.secrets.iter().any(|kept| kept.expose() == value) {
+        if value.is_empty() {
             return;
         }
-        self.secrets.push(Secret::new(value.to_owned()));
-        self.secrets
+        let escaped = serde_json::to_string(value)
+            .ok()
+            .and_then(|quoted| Some(quoted.strip_prefix('"')?.strip_suffix('"')?.to_owned()));
+        for form in [Some(value.to_owned()), escaped].into_iter().flatten() {
+            if !self.forms.iter().any(|kept| *kept.expose() == form) {
+                self.forms.push(Secret::new(form));
+            }
+        }
+        self.forms
             .sort_by_key(|kept| std::cmp::Reverse(kept.expose().len()));
     }
 
-    /// Serializes a record and redacts every string in it.
-    ///
-    /// Object keys are left as they are: they are field and parameter names,
-    /// `&'static str` from the code.
+    /// Serializes a record and redacts its free text.
     pub(crate) fn to_value<T: Serialize>(&self, record: &T) -> Result<Value, Error> {
         let mut value = serde_json::to_value(record)?;
-        self.redact(&mut value);
+        if let Value::Object(fields) = &mut value {
+            self.redact_fields(fields);
+        }
         Ok(value)
     }
 
     /// Replaces every secret of the run in a text.
     pub(crate) fn text(&self, text: &str) -> String {
-        self.secrets.iter().fold(text.to_owned(), |text, secret| {
+        self.forms.iter().fold(text.to_owned(), |text, secret| {
             text.replace(secret.expose().as_str(), REDACTED)
         })
     }
 
-    fn redact(&self, value: &mut Value) {
+    /// Redacts the free text among the fields of an object, and looks for
+    /// more in its nested objects and arrays.
+    fn redact_fields(&self, fields: &mut Map<String, Value>) {
+        for (name, field) in fields.iter_mut() {
+            if FREE_TEXT.contains(&name.as_str()) {
+                self.redact_all(field);
+            } else {
+                self.redact_nested(field);
+            }
+        }
+    }
+
+    fn redact_nested(&self, value: &mut Value) {
+        match value {
+            Value::Object(fields) => self.redact_fields(fields),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.redact_nested(item)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+
+    fn redact_all(&self, value: &mut Value) {
         match value {
             Value::String(text) => *text = self.text(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| self.redact(item)),
-            Value::Object(fields) => fields.values_mut().for_each(|field| self.redact(field)),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.redact_all(item)),
+            Value::Object(fields) => fields.values_mut().for_each(|field| self.redact_all(field)),
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
     }
@@ -75,22 +112,55 @@ mod tests {
     }
 
     #[test]
-    fn every_string_is_checked_at_any_depth() {
+    fn free_text_is_checked_at_any_depth() {
         let redactor = redactor(&["hunter22"]);
         let record = json!({
-            "type": "status",
+            "type": "step_failed",
             "params": {"echo": "the device said hunter22", "list": ["x", "hunter22"]},
+            "changed": [{"key": "wifi.set", "params": {"password": "hunter22"}}],
+            "error": {"kind": "io", "message": "refused hunter22", "exit_code": 4},
             "size": 8,
         });
 
         assert_eq!(
             redactor.to_value(&record).expect("record serializes"),
             json!({
-                "type": "status",
+                "type": "step_failed",
                 "params": {"echo": "the device said [redacted]", "list": ["x", "[redacted]"]},
+                "changed": [{"key": "wifi.set", "params": {"password": "[redacted]"}}],
+                "error": {"kind": "io", "message": "refused [redacted]", "exit_code": 4},
                 "size": 8,
             })
         );
+    }
+
+    #[test]
+    fn the_engine_s_own_fields_are_left_alone() {
+        // A Wi-Fi password that is a date, inside the unit id and the run id.
+        let redactor = redactor(&["20990101", "finished", "normal"]);
+        let record = json!({
+            "run": "20990101T000000Z-0001",
+            "type": "step_finished",
+            "mode": "normal",
+            "device": {"unit_id": "20990101000000-000123"},
+        });
+
+        assert_eq!(
+            redactor.to_value(&record).expect("record serializes"),
+            record
+        );
+    }
+
+    #[test]
+    fn a_secret_is_also_found_as_json_escapes_it() {
+        let redactor = redactor(&["pa\"ss\\word\t9"]);
+        let text = serde_json::to_string("pa\"ss\\word\t9").expect("text serializes");
+
+        assert_eq!(
+            redactor.text(&format!("stored={text}")),
+            "stored=\"[redacted]\""
+        );
+        assert_eq!(redactor.text("pa\"ss\\word\t9"), "[redacted]");
     }
 
     #[test]

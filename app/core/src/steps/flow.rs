@@ -111,8 +111,11 @@ impl<D> Flow<D> {
         &self.steps
     }
 
-    pub(crate) fn contains(&self, id: &str) -> bool {
-        self.steps.iter().any(|step| step.id() == id)
+    pub(crate) fn step(&self, id: &str) -> Option<&dyn Step<D>> {
+        self.steps
+            .iter()
+            .map(|step| step.as_ref())
+            .find(|step| step.id() == id)
     }
 
     /// The step list of `run_started`.
