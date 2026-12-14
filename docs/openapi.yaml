@@ -1249,7 +1249,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Get device inventory (alias for /api/inventory)
-      description: Returns configured devices and command profiles.
+      description: Returns configured devices and command profiles, as /api/inventory does. A device with inputs has inputs (a name and the command that selects it, docs/API.md 3.2); a HomeAssistant device gets them from the options of its input select (12.2), in the same shape, and stores none. A device without a list has no inputs field.
       responses:
         '200':
           description: Device list
@@ -1271,11 +1271,17 @@ paths:
                     isPowerAlwaysOn: false
                     powerOnSequence: []
                     powerOffSequence: []
+                    inputs:
+                      - {name: HDMI 1, command: InputHdmi1}
                     commands:
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
+                        repeats: 3
+                      - name: InputHdmi1
+                        keyCode: ""
+                        raw: "0000 006d 0022 0002 0155 00aa ..."
                         repeats: 3
 
   /api/device-save:
