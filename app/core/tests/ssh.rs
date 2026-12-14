@@ -3,12 +3,14 @@
 //! commands need a POSIX shell, `cat`, `ls`, `mv`, `md5sum` and `sha256sum`.
 #![cfg(unix)]
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,9 +30,16 @@ use tokio::process::{Child, ChildStdin, Command};
 
 const UNIT_ID: &str = "hub-test-1";
 
-/// A command the fake device answers by dropping the connection, as a device
-/// that restarts does.
-const DROP_CONNECTION: &[u8] = b"drop the connection";
+/// Words that make the fake device misbehave when a command holds them (in a
+/// device path, for a transfer).
+mod quirk {
+    /// Drops the connection, as a device that restarts does.
+    pub const DROP_CONNECTION: &str = "drop the connection";
+    /// Stops answering anything, as a device that freezes does.
+    pub const FREEZE: &str = "freeze the device";
+    /// Stops reading the command's input, and with it everything else.
+    pub const STOP_READING: &str = "stop reading";
+}
 
 /// Generous for CI, short enough for a test that waits on purpose.
 fn limits() -> Limits<'static> {
@@ -43,6 +52,8 @@ fn limits() -> Limits<'static> {
 /// A fake device listening on a local port, with its own host key.
 struct FakeDevice {
     port: u16,
+    /// How many of its commands are running.
+    running: Arc<AtomicUsize>,
 }
 
 impl FakeDevice {
@@ -67,6 +78,8 @@ impl FakeDevice {
             .set_nonblocking(true)
             .expect("a non-blocking socket");
         let port = listener.local_addr().expect("the port").port();
+        let running = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&running);
 
         thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -79,6 +92,8 @@ impl FakeDevice {
                     let device = Device {
                         authorized: authorized.clone(),
                         stdin: HashMap::new(),
+                        not_reading: HashSet::new(),
+                        running: Arc::clone(&counter),
                     };
                     let config = Arc::clone(&config);
                     tokio::spawn(async move {
@@ -89,7 +104,19 @@ impl FakeDevice {
                 }
             });
         });
-        Self { port }
+        Self { port, running }
+    }
+
+    /// Waits up to 3 s for every command of the device to end.
+    fn all_commands_ended(&self) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            if self.running.load(Ordering::SeqCst) == 0 {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        false
     }
 
     fn target(&self) -> Target {
@@ -106,6 +133,8 @@ impl FakeDevice {
 struct Device {
     authorized: PublicKey,
     stdin: HashMap<ChannelId, ChildStdin>,
+    not_reading: HashSet<ChannelId>,
+    running: Arc<AtomicUsize>,
 }
 
 impl server::Handler for Device {
@@ -139,12 +168,19 @@ impl server::Handler for Device {
         data: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        if data == DROP_CONNECTION {
+        let command = String::from_utf8_lossy(data);
+        if command.contains(quirk::DROP_CONNECTION) {
             return Err(russh::Error::Disconnect);
+        }
+        if command.contains(quirk::FREEZE) {
+            std::future::pending::<()>().await;
+        }
+        if command.contains(quirk::STOP_READING) {
+            self.not_reading.insert(channel);
         }
         let mut child = Command::new("sh")
             .arg("-c")
-            .arg(String::from_utf8_lossy(data).as_ref())
+            .arg(command.as_ref())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -152,8 +188,14 @@ impl server::Handler for Device {
         if let Some(stdin) = child.stdin.take() {
             self.stdin.insert(channel, stdin);
         }
+        self.running.fetch_add(1, Ordering::SeqCst);
         session.channel_success(channel)?;
-        tokio::spawn(relay(session.handle(), channel, child));
+        tokio::spawn(relay(
+            session.handle(),
+            channel,
+            child,
+            Arc::clone(&self.running),
+        ));
         Ok(())
     }
 
@@ -163,6 +205,9 @@ impl server::Handler for Device {
         data: &[u8],
         _session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        if self.not_reading.contains(&channel) {
+            std::future::pending::<()>().await;
+        }
         if let Some(stdin) = self.stdin.get_mut(&channel) {
             // A command that stopped reading (a failed `cat >`) gets no more.
             if stdin.write_all(data).await.is_err() {
@@ -180,10 +225,25 @@ impl server::Handler for Device {
         self.stdin.remove(&channel);
         Ok(())
     }
+
+    /// Dropbear closes a command's input when its channel closes.
+    async fn channel_close(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        self.stdin.remove(&channel);
+        Ok(())
+    }
 }
 
 /// Sends the command's output and status back, then closes its channel.
-async fn relay(handle: server::Handle, channel: ChannelId, mut child: Child) {
+async fn relay(
+    handle: server::Handle,
+    channel: ChannelId,
+    mut child: Child,
+    running: Arc<AtomicUsize>,
+) {
     let (stdout, stderr) =
         tokio::join!(read_all(child.stdout.take()), read_all(child.stderr.take()));
     let status = child
@@ -192,6 +252,7 @@ async fn relay(handle: server::Handle, channel: ChannelId, mut child: Child) {
         .ok()
         .and_then(|status| status.code())
         .map_or(255, |code| code as u32);
+    running.fetch_sub(1, Ordering::SeqCst);
 
     let _ = handle.data(channel, stdout).await;
     let _ = handle.extended_data(channel, 1, stderr).await;
@@ -291,9 +352,9 @@ fn a_command_that_drops_the_connection_ends_without_an_error() {
     let fixture = Fixture::new();
     let device = fixture.device(1);
     let session = fixture.connect(&device).expect("connected");
-    let command = String::from_utf8_lossy(DROP_CONNECTION);
-
-    let output = session.exec(&command, &limits()).expect("no error");
+    let output = session
+        .exec(quirk::DROP_CONNECTION, &limits())
+        .expect("no error");
 
     assert_eq!(output.exit, Exit::ConnectionLost);
     assert!(!output.success());
@@ -512,7 +573,13 @@ fn a_failed_command_output_is_not_kept() {
         .expect_err("the command failed");
 
     assert_eq!(error.kind(), "transfer_failed");
-    assert!(error.to_string().contains("status 2 (broken)"), "{error}");
+    // The caller's command may print anything: only the size is kept.
+    assert!(
+        error
+            .to_string()
+            .contains("status 2 (7 bytes of error output)"),
+        "{error}"
+    );
     assert_eq!(
         fs::read(&local).expect("the old file is kept"),
         b"the last good backup"
@@ -632,4 +699,164 @@ fn a_cancelled_command_stops_without_waiting_for_its_end() {
     assert_eq!(error.kind(), "interrupted");
     assert_eq!(error.exit_code(), 11);
     assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn a_machine_that_refuses_the_key_leaves_no_host_key_record() {
+    let fixture = Fixture::new();
+    // Another SSH machine at the device's address, which refuses our key.
+    let stranger = FakeDevice::start(9, &KeyPair::generate("other").expect("a key is made"));
+    let records = fixture.folder.path().join("ssh").join("known_hosts");
+
+    let error = fixture
+        .connect(&stranger)
+        .err()
+        .expect("the key is refused");
+
+    assert_eq!(error.kind(), "ssh_authentication");
+    assert!(!records.exists(), "nothing is recorded");
+    let device = fixture.device(1);
+    fixture
+        .connect(&device)
+        .expect("the real device is not refused")
+        .close()
+        .expect("closed");
+    assert!(records.exists(), "the real device's key is recorded");
+}
+
+#[test]
+fn a_stopped_upload_ends_the_device_command_and_leaves_no_file() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("big.bin");
+    fs::write(&local, sample(32 * 1024 * 1024)).expect("the local file is written");
+    let remote = fixture.path("target");
+    // Cancels once the first megabyte is sent.
+    let sent = Cell::new(0);
+    let cancelled = || sent.get() > 1024 * 1024;
+    let limits = Limits {
+        timeout: Duration::from_secs(20),
+        cancelled: &cancelled,
+    };
+
+    let error = session
+        .upload(&local, &remote, None, &limits, &mut |progress| {
+            sent.set(progress.done)
+        })
+        .expect_err("cancelled");
+
+    assert_eq!(error.kind(), "interrupted");
+    assert!(device.all_commands_ended(), "the device's cat still runs");
+    assert!(!Path::new(&format!("{remote}.hng-new")).exists());
+    assert!(!Path::new(&remote).exists());
+}
+
+#[test]
+fn an_upload_to_a_device_that_stops_reading_times_out() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("big.bin");
+    fs::write(&local, sample(8 * 1024 * 1024)).expect("the local file is written");
+    let remote = fixture.path(quirk::STOP_READING);
+    let limits = Limits {
+        timeout: Duration::from_secs(1),
+        cancelled: &|| false,
+    };
+    let start = Instant::now();
+
+    let error = session
+        .upload(&local, &remote, None, &limits, &mut |_| {})
+        .expect_err("the device stopped reading");
+
+    assert_eq!(error.kind(), "timeout", "{error}");
+    // The time limit, then up to 3 s for each clean-up step.
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_connection_lost_during_an_upload_is_a_connection_error() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("file");
+    fs::write(&local, sample(100_000)).expect("the local file is written");
+
+    let error = session
+        .upload(
+            &local,
+            &fixture.path(quirk::DROP_CONNECTION),
+            None,
+            &limits(),
+            &mut |_| {},
+        )
+        .expect_err("the connection dropped");
+
+    assert_eq!(error.kind(), "ssh_connection", "{error}");
+}
+
+#[test]
+fn a_download_whose_checksum_differs_is_not_kept() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let mut session = fixture.connect(&device).expect("connected");
+    let remote = fixture.path("source");
+    fs::write(&remote, b"content").expect("the device file exists");
+    let local = fixture.folder.path().join("copy");
+    // Prints a checksum line of zeros for any file.
+    session.set_checksum(
+        ChecksumAlgorithm::Md5,
+        &format!("echo {} #", "0".repeat(32)),
+    );
+
+    let error = session
+        .download(&remote, &local, &limits(), &mut |_| {})
+        .expect_err("the checksums differ");
+
+    assert_eq!(error.kind(), "transfer_failed");
+    assert!(
+        error
+            .to_string()
+            .contains(&checksum_of(ChecksumAlgorithm::Md5, b"content").hex),
+        "{error}"
+    );
+    assert!(!local.exists());
+}
+
+#[test]
+fn keepalive_ends_a_command_on_a_device_that_stopped_answering() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let limits = Limits {
+        timeout: Duration::from_secs(60),
+        cancelled: &|| false,
+    };
+    let start = Instant::now();
+
+    let output = session
+        .exec(quirk::FREEZE, &limits)
+        .expect("a lost connection is no error");
+
+    assert_eq!(output.exit, Exit::ConnectionLost);
+    // Four keepalive intervals of 5 s, well before the time limit.
+    assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn connecting_from_inside_an_async_runtime_is_an_error_not_a_panic() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+
+    let error = runtime
+        .block_on(async { fixture.connect(&device) })
+        .err()
+        .expect("refused inside a runtime");
+
+    assert_eq!(error.kind(), "io");
+    assert!(error.to_string().contains("async runtime"), "{error}");
 }

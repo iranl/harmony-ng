@@ -214,6 +214,50 @@ mod tests {
         );
     }
 
+    /// Makes a key file with `ssh-keygen` (on every CI system), so that no
+    /// private key, even a test one, sits in the repository.
+    fn keygen(folder: &Path, name: &str, args: &[&str]) -> std::path::PathBuf {
+        let path = folder.join(name);
+        let status = std::process::Command::new("ssh-keygen")
+            .args(["-q", "-C", "test", "-f"])
+            .arg(&path)
+            .args(args)
+            .status()
+            .expect("ssh-keygen runs");
+        assert!(status.success(), "ssh-keygen made {name}");
+        path
+    }
+
+    #[test]
+    fn a_key_protected_by_a_passphrase_is_refused() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = keygen(
+            folder.path(),
+            "id_ed25519",
+            &["-t", "ed25519", "-N", "a passphrase"],
+        );
+
+        let error = KeyPair::load(&path).expect_err("protected");
+
+        assert_eq!(error.kind(), "invalid_key");
+        assert!(error.to_string().contains("passphrase"), "{error}");
+    }
+
+    #[test]
+    fn a_key_that_is_not_ed25519_is_refused() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = keygen(
+            folder.path(),
+            "id_rsa",
+            &["-t", "rsa", "-b", "2048", "-N", ""],
+        );
+
+        let error = KeyPair::load(&path).expect_err("an RSA key");
+
+        assert_eq!(error.kind(), "invalid_key");
+        assert!(error.to_string().contains("Ed25519 keys only"), "{error}");
+    }
+
     #[test]
     fn loading_a_file_that_is_not_a_key_is_an_invalid_key() {
         let folder = tempfile::tempdir().expect("a temporary folder");

@@ -1,8 +1,8 @@
 //! Host keys pinned per device, ported from `tools/ssh_hostkeys.py`.
 //!
-//! The first key a device shows is recorded; a later connection that shows
-//! another key is refused with both fingerprints ([`Error::HostKeyChanged`]),
-//! never accepted silently. After a device was rooted again, reset or
+//! The first key a device shows is recorded once a login with it succeeded; a
+//! later connection that shows another key is refused with both fingerprints
+//! ([`Error::HostKeyChanged`]) before the login, never accepted silently. After a device was rooted again, reset or
 //! replaced, the user checks it and the caller forgets the recorded key
 //! ([`HostKeyStore::forget`], the Python tools' `--reset-host-key`), so the
 //! next connection records the new one.
@@ -45,10 +45,10 @@ impl HostKeyStore {
         }
     }
 
-    /// Accepts `offered` as the host key of device `unit_id`: records it when
-    /// the device has no recorded key, and refuses it when the recorded key
-    /// is another one.
-    pub(crate) fn check(&self, unit_id: &str, offered: &PublicKey) -> Result<(), Error> {
+    /// Whether `offered` is the recorded host key of device `unit_id`:
+    /// `false` when the device has no recorded key, and
+    /// [`Error::HostKeyChanged`] when the recorded key is another one.
+    pub(crate) fn is_recorded(&self, unit_id: &str, offered: &PublicKey) -> Result<bool, Error> {
         check_unit_id(unit_id)?;
         let text = self.read()?;
 
@@ -68,7 +68,7 @@ impl HostKeyStore {
                 )
             })?;
             if key.key_data() == offered.key_data() {
-                return Ok(());
+                return Ok(true);
             }
             recorded.get_or_insert(key);
         }
@@ -79,8 +79,19 @@ impl HostKeyStore {
                 recorded: fingerprint(&key),
                 offered: fingerprint(offered),
             }),
-            None => self.record(unit_id, offered, &text),
+            None => Ok(false),
         }
+    }
+
+    /// Records `key` as the host key of device `unit_id`, unless it is
+    /// recorded already; refuses it when another key is recorded. The session
+    /// calls it only after a login succeeded with the key, so a machine that
+    /// answers at a wrong address and refuses the login leaves no record.
+    pub(crate) fn record(&self, unit_id: &str, key: &PublicKey) -> Result<(), Error> {
+        if self.is_recorded(unit_id, key)? {
+            return Ok(());
+        }
+        self.append(unit_id, key, &self.read()?)
     }
 
     /// Removes the recorded host key of device `unit_id`, so the next
@@ -88,7 +99,10 @@ impl HostKeyStore {
     /// recorded.
     ///
     /// The file is rewritten under a temporary name in its folder and then
-    /// renamed, so a failure leaves the records as they were.
+    /// renamed, so a failure leaves the records as they were. A record that
+    /// another process (the command-line tool next to the app) appends in
+    /// between is lost; the device lock of `docs/APP_TOOLS_CONTRACTS.md` 6.2
+    /// item 4 will keep two processes off the same device.
     pub fn forget(&self, unit_id: &str) -> Result<bool, Error> {
         check_unit_id(unit_id)?;
         let text = self.read()?;
@@ -128,7 +142,7 @@ impl HostKeyStore {
 
     /// Appends the record of `unit_id` to the file whose current content is
     /// `text`, creating the folder and the file when needed.
-    fn record(&self, unit_id: &str, key: &PublicKey, text: &str) -> Result<(), Error> {
+    fn append(&self, unit_id: &str, key: &PublicKey, text: &str) -> Result<(), Error> {
         let failed = |error| {
             Error::io(
                 format!("cannot record a host key in {}", self.path.display()),
@@ -207,7 +221,7 @@ mod tests {
         let (_folder, store) = store();
         let key = host_key(1);
 
-        store.check("hub-1234", &key).expect("first contact");
+        store.record("hub-1234", &key).expect("first contact");
 
         let line = PublicKey::from(key.key_data().clone())
             .to_openssh()
@@ -216,14 +230,40 @@ mod tests {
     }
 
     #[test]
+    fn checking_an_unknown_key_records_nothing() {
+        let (_folder, store) = store();
+
+        assert!(!store
+            .is_recorded("hub-1234", &host_key(1))
+            .expect("no record yet"));
+        assert!(!store.path.exists());
+    }
+
+    #[test]
+    fn a_recorded_key_is_known_and_another_is_refused() {
+        let (_folder, store) = store();
+        store
+            .record("hub-1234", &host_key(1))
+            .expect("first contact");
+
+        assert!(store.is_recorded("hub-1234", &host_key(1)).expect("known"));
+        let error = store
+            .is_recorded("hub-1234", &host_key(2))
+            .expect_err("another key");
+        assert_eq!(error.kind(), "host_key_changed");
+    }
+
+    #[test]
     fn the_same_key_is_accepted_and_not_recorded_twice() {
         let (_folder, store) = store();
         store
-            .check("hub-1234", &host_key(1))
+            .record("hub-1234", &host_key(1))
             .expect("first contact");
         let before = records(&store);
 
-        store.check("hub-1234", &host_key(1)).expect("the same key");
+        store
+            .record("hub-1234", &host_key(1))
+            .expect("the same key");
 
         assert_eq!(records(&store), before);
     }
@@ -232,12 +272,12 @@ mod tests {
     fn a_changed_key_is_refused_with_both_fingerprints() {
         let (_folder, store) = store();
         store
-            .check("hub-1234", &host_key(1))
+            .record("hub-1234", &host_key(1))
             .expect("first contact");
         let before = records(&store);
 
         let error = store
-            .check("hub-1234", &host_key(2))
+            .record("hub-1234", &host_key(2))
             .expect_err("another key");
 
         match &error {
@@ -259,29 +299,31 @@ mod tests {
     #[test]
     fn each_device_has_its_own_key() {
         let (_folder, store) = store();
-        store.check("hub-1", &host_key(1)).expect("first hub");
+        store.record("hub-1", &host_key(1)).expect("first hub");
 
-        store.check("hub-2", &host_key(2)).expect("second hub");
+        store.record("hub-2", &host_key(2)).expect("second hub");
 
-        store.check("hub-1", &host_key(1)).expect("first hub again");
         store
-            .check("hub-2", &host_key(2))
+            .record("hub-1", &host_key(1))
+            .expect("first hub again");
+        store
+            .record("hub-2", &host_key(2))
             .expect("second hub again");
     }
 
     #[test]
     fn forgetting_a_key_lets_the_next_contact_record_a_new_one() {
         let (_folder, store) = store();
-        store.check("hub-1", &host_key(1)).expect("first hub");
-        store.check("hub-2", &host_key(2)).expect("second hub");
+        store.record("hub-1", &host_key(1)).expect("first hub");
+        store.record("hub-2", &host_key(2)).expect("second hub");
 
         assert!(store.forget("hub-1").expect("forgotten"));
-        store.check("hub-1", &host_key(3)).expect("the new key");
+        store.record("hub-1", &host_key(3)).expect("the new key");
 
         store
-            .check("hub-2", &host_key(2))
+            .record("hub-2", &host_key(2))
             .expect("the other hub is kept");
-        assert!(store.check("hub-1", &host_key(1)).is_err());
+        assert!(store.record("hub-1", &host_key(1)).is_err());
     }
 
     #[test]
@@ -298,7 +340,7 @@ mod tests {
         fs::create_dir_all(store.folder()).expect("the folder is made");
         fs::write(&store.path, "# notes\r\nother not a key\r\n").expect("the file is written");
 
-        store.check("hub-1", &host_key(1)).expect("first contact");
+        store.record("hub-1", &host_key(1)).expect("first contact");
         assert!(store.forget("hub-1").expect("forgotten"));
 
         assert_eq!(records(&store), "# notes\r\nother not a key\r\n");
@@ -310,7 +352,7 @@ mod tests {
         fs::create_dir_all(store.folder()).expect("the folder is made");
         fs::write(&store.path, "hub-1 not-a-key\n").expect("the file is written");
 
-        let error = store.check("hub-1", &host_key(1)).expect_err("unreadable");
+        let error = store.record("hub-1", &host_key(1)).expect_err("unreadable");
 
         assert_eq!(error.kind(), "io");
         assert!(error.to_string().contains("line 1"), "{error}");
@@ -321,7 +363,7 @@ mod tests {
         let (_folder, store) = store();
 
         for unit_id in ["", "hub 1", "#hub", "hub\n1"] {
-            let error = store.check(unit_id, &host_key(1)).expect_err(unit_id);
+            let error = store.record(unit_id, &host_key(1)).expect_err(unit_id);
             assert_eq!(error.kind(), "invalid_arguments", "{unit_id:?}");
         }
     }

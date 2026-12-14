@@ -11,23 +11,23 @@
 //!
 //! Every transfer is atomic. An upload is written under a temporary name next
 //! to its target, checked, then moved over it with `mv -f` (a rename on one
-//! file system), so the device never runs a half-written file; a failed
-//! upload removes the temporary file. A download is written to a temporary
+//! file system), so the device never runs a half-written file; a failed or
+//! stopped upload ends the device's `cat` and removes the temporary file. A download is written to a temporary
 //! file next to its target on this computer, checked, then renamed.
 //!
 //! On the device, a transfer runs `cat`, `ls`, `chmod`, `mv`, `rm` and the
 //! checksum command only: no `wc`, `head`, `tail` or `grep -E`, which a
 //! device's BusyBox may lack (`docs/APP_TOOLS_CONTRACTS.md`, 7.2.5).
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
-use std::time::Duration;
 
 use tempfile::NamedTempFile;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::checksum::{Checksum, ChecksumAlgorithm, DeviceChecksum, Hasher};
-use super::session::{collect, drain, Exit, Limits, Session};
+use super::session::{collect, connection_error, drain, Budget, Exit, Limits, Session};
 use super::shell::quote;
 use crate::error::Error;
 
@@ -37,10 +37,6 @@ const CHUNK_SIZE: usize = 32 * 1024;
 /// What an upload's temporary file is called: its target's path with this
 /// suffix, in the same folder so that `mv` is a rename.
 const TEMPORARY_SUFFIX: &str = ".hng-new";
-
-/// How long removing a failed upload's temporary file may take. It runs even
-/// after a cancellation.
-const CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How far a transfer is, in bytes, for the step engine's `progress` events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +77,8 @@ impl Session {
     /// its permissions to `mode` (such as `0o755`) when given.
     ///
     /// `progress` is called as the bytes are sent, from `done` 0 up to the
-    /// file's size.
+    /// file's size. A failed or stopped upload takes up to 3 s more to remove
+    /// its temporary file, even after a cancellation.
     pub fn upload(
         &self,
         local: &Path,
@@ -97,23 +94,15 @@ impl Session {
             });
         }
         let temporary = format!("{remote}{TEMPORARY_SUFFIX}");
+        let budget = Budget::new(format!("uploading {remote}"), limits);
 
-        let result = self.run(
-            format!("uploading {remote}"),
-            limits,
-            self.send(local, remote, &temporary, mode, progress),
-        );
+        let result = self.send(local, remote, &temporary, mode, &budget, progress);
         if result.is_err() {
-            let cleanup = Limits {
-                timeout: CLEANUP_TIMEOUT,
-                cancelled: &|| false,
-            };
             // Best effort: the error that stopped the upload is the one to
             // report, and the next upload replaces a file left behind.
-            let _ = self.run(
-                format!("removing {temporary}"),
-                &cleanup,
-                self.exec_async(&remove_command(&temporary)),
+            let _ = self.exec_within(
+                &remove_command(&temporary),
+                &Budget::cleanup(format!("removing {temporary}")),
             );
         }
         result
@@ -132,11 +121,48 @@ impl Session {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<Transferred, Error> {
         check_remote_path(remote)?;
-        self.run(
-            format!("downloading {remote}"),
-            limits,
-            self.fetch(remote, local, progress),
-        )
+        let budget = Budget::new(format!("downloading {remote}"), limits);
+
+        let described =
+            self.exec_within(&describe_command(remote, &self.checksum.command), &budget)?;
+        if !described.success() {
+            return Err(self.failed(
+                remote,
+                "reading its checksum",
+                described.exit,
+                &error_output(&described.stderr),
+            ));
+        }
+        let Some(device) = self.checksum.parse(&described.stdout) else {
+            return Err(transfer_error(
+                remote,
+                no_checksum(self.checksum.algorithm, &described.stdout),
+            ));
+        };
+        let total = listed_size(&described.stdout);
+
+        let received = self.receive(
+            &read_command(remote),
+            local,
+            self.checksum.algorithm,
+            total,
+            &budget,
+            progress,
+        )?;
+        if received.exit != Exit::Status(0) {
+            let detail = error_output(&received.stderr);
+            return Err(self.failed(remote, "reading the file", received.exit, &detail));
+        }
+        if received.checksum != device {
+            return Err(transfer_error(
+                remote,
+                format!(
+                    "this computer's copy has {}, the device's file {device}",
+                    received.checksum
+                ),
+            ));
+        }
+        received.keep(local)
     }
 
     /// Runs `command` on the device and saves its standard output to `local`
@@ -145,7 +171,9 @@ impl Session {
     ///
     /// The device checks nothing here: the returned checksum is this
     /// computer's SHA-256 of the bytes, for the caller to check or record.
-    /// `progress` has no `total`. The command is never kept in an error.
+    /// `progress` has no `total`. Neither the command nor its error output is
+    /// kept in an error, since they may hold a secret: only the size of that
+    /// output.
     pub fn download_output(
         &self,
         command: &str,
@@ -153,84 +181,93 @@ impl Session {
         limits: &Limits,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<Transferred, Error> {
-        let saved = async {
-            let received = self
-                .receive(command, local, ChecksumAlgorithm::Sha256, None, progress)
-                .await?;
-            if received.exit != Exit::Status(0) {
-                return Err(transfer_error(
-                    &local.display().to_string(),
-                    failure("running the command", received.exit, &received.stderr),
-                ));
-            }
-            received.keep(local)
-        };
-        self.run(
+        let budget = Budget::new(
             format!("saving a command's output to {}", local.display()),
             limits,
-            saved,
-        )
+        );
+        let received = self.receive(
+            command,
+            local,
+            ChecksumAlgorithm::Sha256,
+            None,
+            &budget,
+            progress,
+        )?;
+        if received.exit != Exit::Status(0) {
+            let detail = format!("{} bytes of error output", received.stderr.len());
+            return Err(self.failed(
+                &local.display().to_string(),
+                "running the command",
+                received.exit,
+                &detail,
+            ));
+        }
+        received.keep(local)
     }
 
-    async fn send(
+    fn send(
         &self,
         local: &Path,
         remote: &str,
         temporary: &str,
         mode: Option<u32>,
+        budget: &Budget,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<Transferred, Error> {
         let unreadable = |error| Error::io(format!("cannot read {}", local.display()), error);
-        let mut file = tokio::fs::File::open(local).await.map_err(unreadable)?;
-        let total = Some(file.metadata().await.map_err(unreadable)?.len());
+        let file = File::open(local).map_err(unreadable)?;
+        let total = Some(file.metadata().map_err(unreadable)?.len());
+        let mut file = tokio::fs::File::from_std(file);
 
-        let (mut read, write) = self
-            .start_with_input(&upload_command(temporary, &self.checksum.command))
-            .await?
-            .split();
-        let sending = async {
-            let streamed = async {
-                let mut hasher = Hasher::new(self.checksum.algorithm);
-                let mut buffer = vec![0; CHUNK_SIZE];
-                let mut done = 0;
-                progress(Progress { done, total });
-                loop {
-                    let count = file.read(&mut buffer).await.map_err(unreadable)?;
-                    if count == 0 {
-                        break;
-                    }
-                    hasher.update(&buffer[..count]);
-                    write
-                        .data_bytes(buffer[..count].to_vec())
-                        .await
-                        .map_err(|error| self.broken(&error))?;
-                    done += count as u64;
+        let command = upload_command(temporary, &self.checksum.command);
+        let (sent, written) = self.call(&command, budget, async |read, write| {
+            let sending = async {
+                let streamed = async {
+                    let mut hasher = Hasher::new(self.checksum.algorithm);
+                    let mut buffer = vec![0; CHUNK_SIZE];
+                    let mut done = 0;
                     progress(Progress { done, total });
+                    loop {
+                        let count = file.read(&mut buffer).await.map_err(unreadable)?;
+                        if count == 0 {
+                            break;
+                        }
+                        hasher.update(&buffer[..count]);
+                        write
+                            .data_bytes(buffer[..count].to_vec())
+                            .await
+                            .map_err(|error| self.broken(&error))?;
+                        done += count as u64;
+                        progress(Progress { done, total });
+                    }
+                    Ok::<_, Error>(Transferred {
+                        bytes: done,
+                        checksum: hasher.finish(),
+                    })
                 }
-                Ok::<_, Error>(Transferred {
-                    bytes: done,
-                    checksum: hasher.finish(),
-                })
+                .await;
+                // End the command's input even after an error, so that it
+                // ends and `collect` returns instead of waiting for the time
+                // limit.
+                let ended = write.eof().await.map_err(|error| self.broken(&error));
+                streamed.and_then(|streamed| ended.map(|()| streamed))
+            };
+            let (sent, written) = tokio::join!(sending, collect(read));
+            // A local read error is the cause: the device only saw its input
+            // end early. It is the only I/O error the sending can return.
+            if let Err(error @ Error::Io(_)) = sent {
+                return Err(error);
             }
-            .await;
-            // End the command's input even after an error, so that it ends
-            // and `collect` returns instead of waiting for the time limit.
-            let ended = write.eof().await.map_err(|error| self.broken(&error));
-            streamed.and_then(|streamed| ended.map(|()| streamed))
-        };
-        let (sent, written) = tokio::join!(sending, collect(&mut read));
+            Ok((sent, written?))
+        })?;
 
-        // A local read error is the cause: the device only saw its input end
-        // early. It is the only I/O error the sending can return.
-        if let Err(error @ Error::Io(_)) = sent {
-            return Err(error);
-        }
         // The device's own report says more than a channel it closed early.
-        let written = written?;
         if !written.success() {
-            return Err(transfer_error(
+            return Err(self.failed(
                 remote,
-                failure("writing the file", written.exit, &written.stderr),
+                "writing the file",
+                written.exit,
+                &error_output(&written.stderr),
             ));
         }
         let sent = sent?;
@@ -250,80 +287,28 @@ impl Session {
             ));
         }
 
-        let installed = self
-            .exec_async(&install_command(temporary, remote, mode))
-            .await?;
+        let installed = self.exec_within(&install_command(temporary, remote, mode), budget)?;
         if !installed.success() {
-            return Err(transfer_error(
+            return Err(self.failed(
                 remote,
-                failure(
-                    "moving the file into place",
-                    installed.exit,
-                    &installed.stderr,
-                ),
+                "moving the file into place",
+                installed.exit,
+                &error_output(&installed.stderr),
             ));
         }
         Ok(sent)
     }
 
-    async fn fetch(
-        &self,
-        remote: &str,
-        local: &Path,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<Transferred, Error> {
-        let described = self
-            .exec_async(&describe_command(remote, &self.checksum.command))
-            .await?;
-        if !described.success() {
-            return Err(transfer_error(
-                remote,
-                failure("reading its checksum", described.exit, &described.stderr),
-            ));
-        }
-        let Some(device) = self.checksum.parse(&described.stdout) else {
-            return Err(transfer_error(
-                remote,
-                no_checksum(self.checksum.algorithm, &described.stdout),
-            ));
-        };
-        let total = listed_size(&described.stdout);
-
-        let received = self
-            .receive(
-                &read_command(remote),
-                local,
-                self.checksum.algorithm,
-                total,
-                progress,
-            )
-            .await?;
-        if received.exit != Exit::Status(0) {
-            return Err(transfer_error(
-                remote,
-                failure("reading the file", received.exit, &received.stderr),
-            ));
-        }
-        if received.checksum != device {
-            return Err(transfer_error(
-                remote,
-                format!(
-                    "this computer's copy has {}, the device's file {device}",
-                    received.checksum
-                ),
-            ));
-        }
-        received.keep(local)
-    }
-
     /// Streams the standard output of `command` into a temporary file beside
-    /// `local`, computing its checksum with `algorithm` on the way.
-    async fn receive(
+    /// `local`, computing its checksum with `algorithm` on the way. A local
+    /// write error stops the command and closes its channel.
+    fn receive(
         &self,
         command: &str,
         local: &Path,
         algorithm: ChecksumAlgorithm,
         total: Option<u64>,
+        budget: &Budget,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<Received, Error> {
         let folder = match local.parent() {
@@ -335,24 +320,27 @@ impl Session {
             .reopen()
             .map_err(|error| unwritable(local, error))?;
         let mut file = tokio::fs::File::from_std(reopened);
-
-        let mut read = self.start(command).await?;
         let mut hasher = Hasher::new(algorithm);
         let mut done = 0;
-        progress(Progress { done, total });
-        let (exit, stderr) = drain(&mut read, async |data: &[u8]| {
-            hasher.update(data);
-            file.write_all(data)
+
+        let (exit, stderr) = self.call(command, budget, async |read, write| {
+            write.eof().await.map_err(|error| self.broken(&error))?;
+            progress(Progress { done, total });
+            let ended = drain(read, async |data: &[u8]| {
+                hasher.update(data);
+                file.write_all(data)
+                    .await
+                    .map_err(|error| unwritable(local, error))?;
+                done += data.len() as u64;
+                progress(Progress { done, total });
+                Ok(())
+            })
+            .await?;
+            file.sync_all()
                 .await
                 .map_err(|error| unwritable(local, error))?;
-            done += data.len() as u64;
-            progress(Progress { done, total });
-            Ok(())
-        })
-        .await?;
-        file.sync_all()
-            .await
-            .map_err(|error| unwritable(local, error))?;
+            Ok(ended)
+        })?;
 
         Ok(Received {
             temporary,
@@ -361,6 +349,28 @@ impl Session {
             exit,
             stderr,
         })
+    }
+
+    /// The error for a command of a transfer that did not end with status 0:
+    /// a lost connection is the session's, anything else the transfer's.
+    fn failed(&self, path: &str, action: &str, exit: Exit, detail: &str) -> Error {
+        match exit {
+            Exit::ConnectionLost => Error::SshConnection {
+                address: self.address().to_owned(),
+                reason: format!("the connection was lost while {action}"),
+            },
+            Exit::Status(status) => transfer_error(
+                path,
+                format!("{action} ended with status {status} ({detail})"),
+            ),
+            Exit::NoStatus => {
+                transfer_error(path, format!("{action} ended without a status ({detail})"))
+            }
+        }
+    }
+
+    fn broken(&self, error: &russh::Error) -> Error {
+        connection_error(self.address(), error)
     }
 }
 
@@ -452,18 +462,12 @@ fn transfer_error(path: &str, reason: String) -> Error {
     }
 }
 
-/// Why a command of the transfer failed, with what it wrote to standard
-/// error. These commands hold paths only, never a secret.
-fn failure(action: &str, exit: Exit, stderr: &[u8]) -> String {
-    let stderr = String::from_utf8_lossy(stderr);
-    let detail = match stderr.trim() {
-        "" => "no error output",
-        text => text,
-    };
-    match exit {
-        Exit::Status(status) => format!("{action} ended with status {status} ({detail})"),
-        Exit::NoStatus => format!("{action} ended without a status ({detail})"),
-        Exit::ConnectionLost => format!("the connection was lost while {action} ({detail})"),
+/// The standard error of one of this module's own commands, which hold paths
+/// only, never a secret.
+fn error_output(stderr: &[u8]) -> String {
+    match String::from_utf8_lossy(stderr).trim() {
+        "" => "no error output".to_owned(),
+        text => text.to_owned(),
     }
 }
 
@@ -559,22 +563,11 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_says_how_the_command_ended() {
+    fn the_error_output_is_trimmed_or_named_when_empty() {
         assert_eq!(
-            failure(
-                "writing the file",
-                Exit::Status(1),
-                b"sh: can't create /x: Read-only file system\n"
-            ),
-            "writing the file ended with status 1 (sh: can't create /x: Read-only file system)"
+            error_output(b"sh: can't create /x: Read-only file system\n"),
+            "sh: can't create /x: Read-only file system"
         );
-        assert_eq!(
-            failure("reading the file", Exit::NoStatus, b""),
-            "reading the file ended without a status (no error output)"
-        );
-        assert_eq!(
-            failure("reading the file", Exit::ConnectionLost, b""),
-            "the connection was lost while reading the file (no error output)"
-        );
+        assert_eq!(error_output(b" \n"), "no error output");
     }
 }

@@ -3,19 +3,22 @@
 //! The API blocks: the step engine's steps are plain functions
 //! (`docs/APP_TOOLS_CONTRACTS.md`, 2.1), and a flow runs on its own thread in
 //! the app as in the command-line tool. Each [`Session`] drives russh on a
-//! single-thread tokio runtime it owns, so it must not be used from inside
-//! another tokio runtime (in the app, run the flow on its own thread or with
-//! `spawn_blocking`).
+//! single-thread tokio runtime it owns; called from inside another tokio
+//! runtime (a Tauri async command), it returns an error instead of blocking
+//! that runtime: run the flow on its own thread or with `spawn_blocking`.
 
 use std::fmt;
 use std::future::Future;
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
 use russh::client::{self, Handle, Msg};
-use russh::keys::PublicKeyOrCertificate;
-use russh::{Channel, ChannelMsg, ChannelReadHalf, Disconnect};
+use russh::keys::{PublicKey, PublicKeyOrCertificate};
+use russh::{AlgorithmKind, Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect};
 use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use super::checksum::DeviceChecksum;
 use super::host_keys::HostKeyStore;
@@ -23,15 +26,21 @@ use super::key::KeyPair;
 use crate::error::Error;
 
 /// Seconds between the keepalive messages sent to the device, and how many
-/// may go unanswered before the connection counts as lost: a device that
-/// freezes in the middle of a command ends it after about 15 s, as
-/// `remote/deploy_remote.py` does (`ServerAliveInterval=5`,
-/// `ServerAliveCountMax=3`; `docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 3).
+/// may go unanswered (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 3), as
+/// `remote/deploy_remote.py` sets them (`ServerAliveInterval=5`,
+/// `ServerAliveCountMax=3`). Like OpenSSH, russh gives up when a fourth
+/// interval passes without an answer, so a device that freezes in the middle
+/// of a command ends it after about 20 s.
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
 const KEEPALIVE_MAX: usize = 3;
 
 /// How often a running operation checks whether it was cancelled.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
+
+/// How long the clean-up of a stopped call may take: ending its command's
+/// channel, and removing a stopped upload's temporary file. It runs even
+/// after a cancellation.
+pub(super) const CLEANUP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The device to connect to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,13 +59,48 @@ pub struct Target {
 /// it.
 #[derive(Clone, Copy)]
 pub struct Limits<'a> {
-    /// The time limit of the whole operation; past it, the call returns
-    /// [`Error::Timeout`].
+    /// The time limit of the whole call, every command it runs on the device
+    /// included; past it, the call returns [`Error::Timeout`].
     pub timeout: Duration,
-    /// Answers `true` once the operation should stop. Checked every 100 ms on
-    /// the calling thread; the step engine passes its cancellation flag. The
-    /// call then returns [`Error::Interrupted`].
+    /// Answers `true` once the call should stop. Checked every 100 ms on the
+    /// calling thread; the step engine passes its cancellation flag. The call
+    /// then returns [`Error::Interrupted`], after up to 3 s of clean-up on the
+    /// device (ending the stopped command, removing an upload's temporary
+    /// file).
     pub cancelled: &'a dyn Fn() -> bool,
+}
+
+/// A call's limits as its commands use them: the time limit turned into a
+/// deadline they share, and the name of the call for its errors.
+pub(super) struct Budget<'a> {
+    operation: String,
+    deadline: Instant,
+    limit: Duration,
+    cancelled: &'a dyn Fn() -> bool,
+}
+
+impl<'a> Budget<'a> {
+    /// The budget of a call named `operation` (without its secret parts),
+    /// starting now.
+    pub(super) fn new(operation: String, limits: &Limits<'a>) -> Self {
+        Self {
+            operation,
+            deadline: Instant::now() + limits.timeout,
+            limit: limits.timeout,
+            cancelled: limits.cancelled,
+        }
+    }
+
+    /// The budget of a clean-up, which a cancellation does not stop.
+    pub(super) fn cleanup(operation: String) -> Self {
+        Self::new(
+            operation,
+            &Limits {
+                timeout: CLEANUP_TIMEOUT,
+                cancelled: &|| false,
+            },
+        )
+    }
 }
 
 /// How a command on the device ended.
@@ -116,30 +160,25 @@ impl Session {
     /// Connects to `target`, checks its host key against `host_keys` and logs
     /// in with `key`.
     ///
-    /// The first connection to a device records its host key; a later one
-    /// that shows another key stops with [`Error::HostKeyChanged`] before
-    /// logging in.
+    /// A device whose host key is not recorded yet gets it recorded once the
+    /// login succeeded, so a machine that answers at a wrong address and
+    /// refuses the key leaves no record. A device that shows another key than
+    /// the recorded one stops with [`Error::HostKeyChanged`] before the login.
     pub fn connect(
         target: &Target,
         key: &KeyPair,
         host_keys: &HostKeyStore,
         limits: &Limits,
     ) -> Result<Self, Error> {
+        outside_a_runtime()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| Error::io("cannot start the SSH client", error))?;
         let address = format!("{}:{}", target.host, target.port);
-        let client = Client {
-            unit_id: target.unit_id.clone(),
-            host_keys: host_keys.clone(),
-        };
+        let budget = Budget::new(format!("connecting to {address}"), limits);
 
-        let handle = runtime.block_on(within(
-            format!("connecting to {address}"),
-            limits,
-            log_in(target, key, client, &address),
-        ))?;
+        let handle = runtime.block_on(within(&budget, log_in(target, key, host_keys, &address)))?;
         Ok(Self {
             runtime,
             handle,
@@ -154,63 +193,85 @@ impl Session {
     /// A command that fails is not an error: the caller reads how it ended.
     /// Nor is a connection lost while it runs: it returns with
     /// [`Exit::ConnectionLost`], as a command that restarts the device
-    /// expects. A command stopped by the time limit or a cancellation may
-    /// still run on the device. Neither the command nor its output is kept in
-    /// an error, since they may hold a secret.
+    /// expects. A command stopped by the time limit or a cancellation gets its
+    /// input ended and its channel closed, but may still run on the device.
+    /// Neither the command nor its output is kept in an error, since they may
+    /// hold a secret.
     pub fn exec(&self, command: &str, limits: &Limits) -> Result<CommandOutput, Error> {
-        self.run(
-            format!("a command on {}", self.address),
-            limits,
-            self.exec_async(command),
+        self.exec_within(
+            command,
+            &Budget::new(format!("a command on {}", self.address), limits),
         )
     }
 
     /// Closes the connection.
     pub fn close(self) -> Result<(), Error> {
+        outside_a_runtime()?;
         self.runtime
             .block_on(self.handle.disconnect(Disconnect::ByApplication, "", "en"))
-            .map_err(|error| self.broken(&error))
+            .map_err(|error| connection_error(&self.address, &error))
     }
 
-    /// Runs `future` on this session's runtime within `limits`.
-    pub(super) fn run<T>(
+    /// The device's address and port, for errors.
+    pub(super) fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Runs `command` with an empty standard input within `budget`.
+    pub(super) fn exec_within(
         &self,
-        operation: String,
-        limits: &Limits,
-        future: impl Future<Output = Result<T, Error>>,
+        command: &str,
+        budget: &Budget,
+    ) -> Result<CommandOutput, Error> {
+        self.call(command, budget, async |read, write| {
+            write
+                .eof()
+                .await
+                .map_err(|error| connection_error(&self.address, &error))?;
+            collect(read).await
+        })
+    }
+
+    /// Starts `command` on a channel of its own and runs `talk` with the two
+    /// halves of that channel, within `budget`.
+    ///
+    /// When `talk` fails, runs out of time or is cancelled, the command's
+    /// input is ended and its channel closed before this returns. Otherwise
+    /// the command would keep the channel, and an upload's `cat` its file
+    /// open, until the session ends: russh closes no channel it drops.
+    pub(super) fn call<T>(
+        &self,
+        command: &str,
+        budget: &Budget,
+        talk: impl AsyncFnOnce(&mut ChannelReadHalf, &ChannelWriteHalf<Msg>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.runtime.block_on(within(operation, limits, future))
+        outside_a_runtime()?;
+        let channel = self.runtime.block_on(within(budget, self.open(command)))?;
+        let (mut read, write) = channel.split();
+
+        let result = self
+            .runtime
+            .block_on(within(budget, talk(&mut read, &write)));
+        if result.is_err() {
+            let end = async {
+                // Best effort: the error that stopped the call is the one to
+                // report, and the end of the session frees the channel anyway.
+                let _ = write.eof().await;
+                let _ = write.close().await;
+            };
+            // The timer is made inside the runtime, which it needs.
+            let _ = self
+                .runtime
+                .block_on(async { tokio::time::timeout(CLEANUP_TIMEOUT, end).await });
+        }
+        result
     }
 
-    pub(super) async fn exec_async(&self, command: &str) -> Result<CommandOutput, Error> {
-        let mut read = self.start(command).await?;
-        collect(&mut read).await
-    }
-
-    /// Starts `command` with an empty standard input and returns the half of
-    /// its channel that reads what it sends back.
-    pub(super) async fn start(&self, command: &str) -> Result<ChannelReadHalf, Error> {
-        let (read, write) = self.start_with_input(command).await?.split();
-        write.eof().await.map_err(|error| self.broken(&error))?;
-        Ok(read)
-    }
-
-    /// Starts `command`, whose standard input the caller writes.
-    pub(super) async fn start_with_input(&self, command: &str) -> Result<Channel<Msg>, Error> {
-        let channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|error| self.broken(&error))?;
-        channel
-            .exec(true, command)
-            .await
-            .map_err(|error| self.broken(&error))?;
+    async fn open(&self, command: &str) -> Result<Channel<Msg>, Error> {
+        let broken = |error| connection_error(&self.address, &error);
+        let channel = self.handle.channel_open_session().await.map_err(broken)?;
+        channel.exec(true, command).await.map_err(broken)?;
         Ok(channel)
-    }
-
-    pub(super) fn broken(&self, error: &russh::Error) -> Error {
-        connection_error(&self.address, error)
     }
 }
 
@@ -254,18 +315,34 @@ pub(super) async fn collect(read: &mut ChannelReadHalf) -> Result<CommandOutput,
     })
 }
 
-/// Runs `future` until it ends, its time limit passes or the user cancels.
+/// `block_on` panics inside another tokio runtime: say so instead.
+fn outside_a_runtime() -> Result<(), Error> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(Error::io(
+            "cannot use the SSH client",
+            io::Error::other(
+                "called from inside an async runtime; run it on its own thread or with spawn_blocking",
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Runs `future` until it ends, the budget's deadline passes or the user
+/// cancels.
 async fn within<T>(
-    operation: String,
-    limits: &Limits<'_>,
+    budget: &Budget<'_>,
     future: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, Error> {
     tokio::select! {
-        result = tokio::time::timeout(limits.timeout, future) => {
-            result.unwrap_or_else(|_| Err(Error::Timeout { operation, limit: limits.timeout }))
+        result = tokio::time::timeout_at(budget.deadline, future) => {
+            result.unwrap_or_else(|_| Err(Error::Timeout {
+                operation: budget.operation.clone(),
+                limit: budget.limit,
+            }))
         }
-        () = until_cancelled(limits.cancelled) => Err(Error::Interrupted {
-            reason: format!("{operation} was cancelled"),
+        () = until_cancelled(budget.cancelled) => Err(Error::Interrupted {
+            reason: format!("{} was cancelled", budget.operation),
         }),
     }
 }
@@ -283,7 +360,7 @@ async fn until_cancelled(cancelled: &dyn Fn() -> bool) {
 async fn log_in(
     target: &Target,
     key: &KeyPair,
-    client: Client,
+    host_keys: &HostKeyStore,
     address: &str,
 ) -> Result<Handle<Client>, Error> {
     let config = Arc::new(client::Config {
@@ -292,6 +369,12 @@ async fn log_in(
         nodelay: true,
         ..Default::default()
     });
+    let (first_contact, mut new_key) = oneshot::channel();
+    let client = Client {
+        unit_id: target.unit_id.clone(),
+        host_keys: host_keys.clone(),
+        first_contact: Some(first_contact),
+    };
 
     let mut handle = client::connect(config, (target.host.as_str(), target.port), client)
         .await
@@ -311,13 +394,29 @@ async fn log_in(
             fingerprint: key.fingerprint(),
         });
     }
+    // The handler sent the key during the connection, before this point.
+    if let Ok(new_key) = new_key.try_recv() {
+        host_keys.record(&target.unit_id, &new_key)?;
+    }
     Ok(handle)
 }
 
-fn connection_error(address: &str, error: &russh::Error) -> Error {
-    Error::SshConnection {
-        address: address.to_owned(),
-        reason: error.to_string(),
+/// The error for a failure of the SSH library: a device without an Ed25519
+/// host key gets its own, since the user can fix that on the device.
+pub(super) fn connection_error(address: &str, error: &russh::Error) -> Error {
+    match error {
+        russh::Error::NoCommonAlgo {
+            kind: AlgorithmKind::Key,
+            theirs,
+            ..
+        } => Error::HostKeyUnsupported {
+            address: address.to_owned(),
+            offered: theirs.join(", "),
+        },
+        _ => Error::SshConnection {
+            address: address.to_owned(),
+            reason: error.to_string(),
+        },
     }
 }
 
@@ -325,6 +424,9 @@ fn connection_error(address: &str, error: &russh::Error) -> Error {
 struct Client {
     unit_id: String,
     host_keys: HostKeyStore,
+    /// Hands a key seen for the first time to [`log_in`], which records it
+    /// once the login succeeded.
+    first_contact: Option<oneshot::Sender<PublicKey>>,
 }
 
 /// Carries a refused host key out of russh with its fingerprints, instead of
@@ -348,21 +450,52 @@ impl client::Handler for Client {
         &mut self,
         server_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        match server_key {
-            PublicKeyOrCertificate::PublicKey { key, .. } => self
-                .host_keys
-                .check(&self.unit_id, key)
-                .map(|()| true)
-                .map_err(ClientError::HostKey),
-            // The devices show plain keys; a certificate is not expected.
-            PublicKeyOrCertificate::Certificate(_) => Ok(false),
+        // The devices show plain keys; a certificate is not expected.
+        let PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
+            return Ok(false);
+        };
+        let recorded = self
+            .host_keys
+            .is_recorded(&self.unit_id, key)
+            .map_err(ClientError::HostKey)?;
+        if !recorded {
+            if let Some(first_contact) = self.first_contact.take() {
+                // The receiver only goes away with a connection that failed.
+                let _ = first_contact.send(key.clone());
+            }
         }
+        Ok(true)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_without_an_ed25519_host_key_gets_its_own_error() {
+        let error = connection_error(
+            "192.168.2.1:22",
+            &russh::Error::NoCommonAlgo {
+                kind: AlgorithmKind::Key,
+                ours: vec!["ssh-ed25519".to_owned()],
+                theirs: vec!["rsa-sha2-512".to_owned(), "rsa-sha2-256".to_owned()],
+            },
+        );
+
+        assert_eq!(error.kind(), "host_key_unsupported");
+        assert!(
+            error.to_string().contains("rsa-sha2-512, rsa-sha2-256"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn other_library_errors_are_connection_errors() {
+        let error = connection_error("192.168.2.1:22", &russh::Error::Disconnect);
+
+        assert_eq!(error.kind(), "ssh_connection");
+    }
 
     #[test]
     fn debug_shows_the_output_sizes_and_never_the_bytes() {
