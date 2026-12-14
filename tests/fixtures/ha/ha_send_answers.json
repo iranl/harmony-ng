@@ -6,9 +6,9 @@
     },
     "status": 200,
     "body": {
-      "ok": true,
       "deviceId": "3",
-      "command": "PowerToggle"
+      "command": "PowerToggle",
+      "ok": true
     }
   },
   "error": {

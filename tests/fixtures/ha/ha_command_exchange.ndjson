@@ -1,7 +1,7 @@
-{"type": "ha_command", "requestId": "1f4ec9e9dc01a57f", "ts": 1797090636, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}
-{"action": "ha_command_result", "requestId": "1f4ec9e9dc01a57f", "ok": true}
-{"type": "ha_command", "requestId": "fe77e5206d8e152f", "ts": 1797090637, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "Brightness", "commandKey": "brightness", "value": 0.6, "origin": "api"}
-{"action": "ha_command_result", "requestId": "fe77e5206d8e152f", "ok": false, "error": "Entity light.living is unavailable"}
-{"type": "ha_command", "requestId": "2cd792084206eacb", "ts": 1797090637, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "remote", "slot": 1}
-{"action": "ha_command_result", "requestId": "2cd792084206eacb", "ok": true}
-{"type": "ha_command", "requestId": "50e543ba65c75601", "ts": 1797090638, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}
+{"type": "ha_command", "requestId": "f2fa371897649d1b", "ts": 1797244221, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}
+{"action": "ha_command_result", "requestId": "f2fa371897649d1b", "ok": true}
+{"type": "ha_command", "requestId": "2621f358de91cbd4", "ts": 1797244221, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "Brightness", "commandKey": "brightness", "value": 0.6, "origin": "api"}
+{"action": "ha_command_result", "requestId": "2621f358de91cbd4", "ok": false, "error": "Entity light.living is unavailable"}
+{"type": "ha_command", "requestId": "171dc9d33df26859", "ts": 1797244222, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "remote", "slot": 1}
+{"action": "ha_command_result", "requestId": "171dc9d33df26859", "ok": true}
+{"type": "ha_command", "requestId": "d0f06e4abaf50d60", "ts": 1797244223, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}
