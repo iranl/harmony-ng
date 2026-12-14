@@ -1416,4 +1416,12 @@ export default {
     "bt_pin_wrong": "{name} no aceptó el código introducido. El modo de emparejamiento sigue activo: vuelve a iniciar el emparejamiento en el dispositivo e introduce el código que muestre.",
     "bt_pair_select_device": "Dispositivo al que vincular el host",
     "btkey_cat_ps3": "PlayStation 3 (mando BD)",
+    "rkey_media": "Multimedia",
+    "music_activity_title": "Actividad de música",
+    "rkey_prev_track": "Pista anterior",
+    "rkey_play_pause": "Reproducir / Pausa",
+    "rkey_next_track": "Pista siguiente",
+    "rkey_page_up": "Re Pág",
+    "rkey_page_down": "Av Pág",
+    "smart_keyboard_keys": "Teclas del Harmony Smart Keyboard",
 };

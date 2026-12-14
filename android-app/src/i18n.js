@@ -1,5 +1,6 @@
 // Multi-language (i18n) support for Harmony Hub WebUI & Android App
-// Languages: English (en), German (de), French (fr), Dutch (nl), Spanish (es), Italian (it)
+// Languages: English (en), German (de), French (fr), Dutch (nl), Spanish (es), Italian (it),
+// Norwegian Bokmål (nb), Norwegian Nynorsk (nn)
 
 import en from './i18n/en.js';
 import de from './i18n/de.js';
@@ -7,6 +8,8 @@ import fr from './i18n/fr.js';
 import nl from './i18n/nl.js';
 import es from './i18n/es.js';
 import it from './i18n/it.js';
+import nb from './i18n/nb.js';
+import nn from './i18n/nn.js';
 import { escapeHtml } from './html_escape.js';
 
 export const SUPPORTED_LANGUAGES = [
@@ -16,6 +19,8 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'nl', name: 'Nederlands', label: 'NL' },
   { code: 'es', name: 'Español', label: 'ES' },
   { code: 'it', name: 'Italiano', label: 'IT' },
+  { code: 'nb', name: 'Norsk bokmål', label: 'NB' },
+  { code: 'nn', name: 'Norsk nynorsk', label: 'NN' },
 ];
 
 export const TRANSLATIONS = {
@@ -25,6 +30,8 @@ export const TRANSLATIONS = {
   nl,
   es,
   it,
+  nb,
+  nn,
 };
 
 let currentLang = 'en';
@@ -39,7 +46,9 @@ export function getInitialLanguage() {
 
   // Detect browser/device language
   if (typeof navigator !== 'undefined' && navigator.language) {
-    const code = navigator.language.substring(0, 2).toLowerCase();
+    let code = navigator.language.substring(0, 2).toLowerCase();
+    // "no" (Norwegian without a written standard) is shown in Bokmål, the more common one
+    if (code === 'no') code = 'nb';
     if (TRANSLATIONS[code]) return code;
   }
 

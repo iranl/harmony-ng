@@ -74,9 +74,8 @@ STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
 STOCK_NUMPAD_ENTER = ["Enter", "NumberEnter", "#", "ENT"]
 
 # The stock touchscreen remote's gesture pad: a GestureRemoteButton of an activity's map per gesture,
-# its ButtonKey the gesture. hub_rf has the remote's gesture screen keys under the same names. The
-# stock pad also had a hold action (ButtonLongPressAction, "SwipeUpHold") and a double tap
-# (ButtonDoublePressAction of Tap): hub_rf has no such second action yet, so those are reported.
+# its ButtonKey the gesture. hub_rf has the remote's gesture screen keys under the same names,
+# including longPress (ButtonLongPressAction) and doublePress (ButtonDoublePressAction).
 STOCK_GESTURE_KEYS = {n.lower(): n for n in ("SwipeUp", "SwipeDown", "SwipeLeft", "SwipeRight", "Tap")}
 STOCK_GESTURE_REMOVED = 4  # ButtonState of a gesture the user cleared on the remote
 
@@ -724,10 +723,43 @@ def fit_stock_remote_maps(maps: List[Dict[str, Any]], warnings: List[str]) -> Li
     return maps[:REMOTE_SLOT_MAX]
 
 
+def _import_stock_action(act: Optional[Dict[str, Any]], key_label: str, btype: Optional[str], kind: str,
+                         label: str, devs: Dict[str, Any], dev_map: Dict[str, str],
+                         act_map: Dict[str, str], warnings: List[str]
+                         ) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str]]:
+    """Convert a stock ButtonAction / ButtonLongPressAction / ButtonDoublePressAction.
+    Returns (entry, cmd_name, drop_reason), where drop_reason is None, 'root_cmd', or 'non_command'."""
+    if not isinstance(act, dict) or not act:
+        return None, None, None
+    atype = act.get("__type")
+    if atype == "ButtonActivityAction" and btype in ("HardRemoteButton", "GestureRemoteButton"):
+        aid = act_map.get(str(act.get("ActivityId-")))
+        if not aid:
+            what = "gesture" if btype == "GestureRemoteButton" else "key"
+            warnings.append(f"{label}: {what} '{key_label}' starts unknown activity "
+                            f"{act.get('ActivityId-')}, skipped")
+            return None, None, None
+        return {"action": "activity_start", "activityId": aid}, None, None
+    if atype != "ButtonCommandAction":
+        return None, None, "non_command"
+    if kind == "Root":
+        return None, None, "root_cmd"
+    did = dev_map.get(str(act.get("DeviceId-")), str(act.get("DeviceId-")))
+    cmd = _find_command(devs.get(did), [str(act.get("CommandName") or "")])
+    if not cmd:
+        if btype == "GestureRemoteButton":
+            warnings.append(f"{label}: gesture {key_label}: command '{act.get('CommandName')}' not found on device {did}, skipped")
+        else:
+            warnings.append(f"{label}: command '{act.get('CommandName')}' not found on device {did}, skipped")
+        return None, None, None
+    return _button_entry(did, cmd), cmd, None
+
+
 def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, Any], devs: Dict[str, Any],
-                    dev_map: Dict[str, str], dropped: Dict[str, int], warnings: List[str]) -> None:
-    """One gesture of the stock gesture pad: its action binds the activity's key of the same name
-    (the remote's gesture screen); its hold and double-tap actions are counted in dropped."""
+                    dev_map: Dict[str, str], act_map: Dict[str, str], dropped: Dict[str, int],
+                    warnings: List[str]) -> None:
+    """One gesture of the stock gesture pad: binds the activity's key of the same name,
+    preserving short ButtonAction, ButtonLongPressAction (longPress), and ButtonDoublePressAction (doublePress)."""
     def drop(what: str) -> None:
         dropped[what] = dropped.get(what, 0) + 1
 
@@ -737,22 +769,30 @@ def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, 
     if kind != "Activity" or not key:
         drop("gestures")  # the stock pad had gestures in activity maps only
         return
-    if b.get("ButtonLongPressAction"):
-        drop("gesture holds")
-    if b.get("ButtonDoublePressAction"):
-        drop("gesture double taps")
-    act = b.get("ButtonAction")
-    if not act:
-        return  # a hold or a double tap only: counted above
-    if act.get("__type") != "ButtonCommandAction":
+    entry: Dict[str, Any] = {}
+    short_e, _, s_drop = _import_stock_action(b.get("ButtonAction"), key, "GestureRemoteButton", kind,
+                                              label, devs, dev_map, act_map, warnings)
+    if s_drop == "non_command":
         drop("non-command gestures")
-        return
-    did = dev_map.get(str(act.get("DeviceId-")), str(act.get("DeviceId-")))
-    cmd = _find_command(devs.get(did), [str(act.get("CommandName") or "")])
-    if not cmd:
-        warnings.append(f"{label}: gesture {key}: command '{act.get('CommandName')}' not found on device {did}, skipped")
-        return
-    target[key] = _button_entry(did, cmd)
+    elif short_e:
+        entry.update(short_e)
+
+    long_e, _, l_drop = _import_stock_action(b.get("ButtonLongPressAction"), key, "GestureRemoteButton", kind,
+                                             label, devs, dev_map, act_map, warnings)
+    if l_drop == "non_command":
+        drop("non-command gestures")
+    elif long_e:
+        entry["longPress"] = long_e
+
+    dbl_e, _, d_drop = _import_stock_action(b.get("ButtonDoublePressAction"), key, "GestureRemoteButton", kind,
+                                            label, devs, dev_map, act_map, warnings)
+    if d_drop == "non_command":
+        drop("non-command gestures")
+    elif dbl_e:
+        entry["doublePress"] = dbl_e
+
+    if entry:
+        target[key] = entry
 
 
 def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], dev_map: Dict[str, str],
@@ -809,32 +849,33 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         for pos, b in enumerate(bm.get("Buttons") or []):
             if not isinstance(b, dict):
                 continue
-            act = b.get("ButtonAction") or {}
-            if b.get("__type") == "GestureRemoteButton":
-                _import_gesture(b, kind, label, target, devs, dev_map, dropped, warnings)
+            btype = b.get("__type")
+            if btype == "GestureRemoteButton":
+                _import_gesture(b, kind, label, target, devs, dev_map, act_map, dropped, warnings)
                 continue
-            if act.get("__type") == "ButtonActivityAction" and b.get("__type") == "HardRemoteButton":
-                aid = act_map.get(str(act.get("ActivityId-")))
-                if not aid:
-                    warnings.append(f"{label}: key '{b.get('ButtonKey')}' starts unknown activity "
-                                    f"{act.get('ActivityId-')}, skipped")
-                    continue
-                cmd = None
-                entry = {"action": "activity_start", "activityId": aid}
-            elif act.get("__type") != "ButtonCommandAction":
-                dropped["non-command buttons"] = dropped.get("non-command buttons", 0) + 1
-                continue
-            elif kind == "Root":
+            short_raw = b.get("ButtonAction")
+            long_raw = b.get("ButtonLongPressAction")
+            double_raw = b.get("ButtonDoublePressAction")
+            key_label = str(b.get("ButtonKey") or "")
+            short_e, cmd, s_drop = _import_stock_action(short_raw, key_label, btype, kind, label, devs, dev_map, act_map, warnings)
+            if s_drop == "root_cmd":
                 root_commands += 1
                 continue
-            else:
-                did = dev_map.get(str(act.get("DeviceId-")), str(act.get("DeviceId-")))
-                cmd = _find_command(devs.get(did), [str(act.get("CommandName") or "")])
-                if not cmd:
-                    warnings.append(f"{label}: command '{act.get('CommandName')}' not found on device {did}, skipped")
-                    continue
-                entry = _button_entry(did, cmd)
-            btype = b.get("__type")
+            long_e, _, l_drop = _import_stock_action(long_raw, key_label, btype, kind, label, devs, dev_map, act_map, warnings)
+            dbl_e, _, d_drop = _import_stock_action(double_raw, key_label, btype, kind, label, devs, dev_map, act_map, warnings)
+            if l_drop == "non_command" or d_drop == "non_command":
+                dropped["non-command buttons"] = dropped.get("non-command buttons", 0) + 1
+            if (s_drop == "non_command" and not long_e and not dbl_e) or (
+                    not short_raw and not long_raw and not double_raw):
+                dropped["non-command buttons"] = dropped.get("non-command buttons", 0) + 1
+                continue
+            if not short_e and not long_e and not dbl_e:
+                continue
+            entry: Dict[str, Any] = dict(short_e) if short_e else {}
+            if long_e:
+                entry["longPress"] = long_e
+            if dbl_e:
+                entry["doublePress"] = dbl_e
             if btype == "HardRemoteButton":
                 key = str(b.get("ButtonKey") or "")
                 if key.lower() in STOCK_GESTURE_KEYS:
@@ -847,18 +888,18 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                     warnings.append(f"{label}: stock key '{key}' has no hub_rf button name, skipped")
                     continue
                 target[hub_key] = entry
-                if b.get("ButtonLongPressAction") or b.get("ButtonDoublePressAction"):
-                    dropped["long/double presses"] = dropped.get("long/double presses", 0) + 1
             elif btype == "SoftRemoteButton":
                 if kind != "Activity":
                     continue
+                act = short_raw or {}
                 group = _int(b.get("FunctionGroupType"), 0)
                 pad_key = STOCK_NUMPAD_KEYS.get(str(act.get("CommandName") or "").lower())
                 menu = b.get("MenuItem") or {}
                 # the position in the map is the last sort key: buttons of one group and index keep
                 # the map's order, also one that goes back to the screen after the loop
+                fallback_cmd = cmd or (long_e or dbl_e or {}).get("command") or ""
                 on_screen = ((group, _int(menu.get("IndexInMenu"), 0), pos),
-                             dict(entry, label=str(b.get("TextOnRemote") or cmd)[:12]))
+                             dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:12]))
                 if group == STOCK_NUMPAD_GROUP and pad_key:
                     numpad.append((pad_key, entry, on_screen))
                 else:
@@ -914,6 +955,17 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     return maps
 
 
+def _remap_activity_refs_in_binding(binding: Any, id_map: Dict[str, str]) -> None:
+    if not isinstance(binding, dict):
+        return
+    for act_item in [binding, binding.get("short"), binding.get("long"),
+                     binding.get("longPress"), binding.get("doublePress")]:
+        if isinstance(act_item, dict):
+            for tag in ["targetActivity", "activityId"]:
+                if tag in act_item and str(act_item[tag]) in id_map:
+                    act_item[tag] = id_map[str(act_item[tag])]
+
+
 def remap_remote_map_activities(map_obj: Dict[str, Any], id_map: Dict[str, str]) -> Dict[str, Any]:
     """Remap activity keys and references in a remote button map (RF or Bluetooth)."""
     if not map_obj or not isinstance(map_obj, dict):
@@ -927,14 +979,19 @@ def remap_remote_map_activities(map_obj: Dict[str, Any], id_map: Dict[str, str])
             sub_dict = bdata.get("buttons") if "buttons" in bdata and isinstance(bdata.get("buttons"), dict) else bdata
             for btn_key, action in list(sub_dict.items()):
                 if isinstance(action, dict):
-                    for act_item in [action, action.get("short"), action.get("long")]:
-                        if isinstance(act_item, dict):
-                            for tag in ["targetActivity", "activityId"]:
-                                if tag in act_item and str(act_item[tag]) in id_map:
-                                    act_item[tag] = id_map[str(act_item[tag])]
+                    _remap_activity_refs_in_binding(action, id_map)
+                elif isinstance(action, list) and btn_key in ("screen_buttons", "favorites"):
+                    for sbtn in action:
+                        _remap_activity_refs_in_binding(sbtn, id_map)
         new_acts[new_aid] = bdata
 
     map_obj["activities"] = new_acts
+    layers = map_obj.get("layers")
+    if isinstance(layers, dict):
+        for layer_obj in layers.values():
+            if isinstance(layer_obj, dict):
+                for action in layer_obj.values():
+                    _remap_activity_refs_in_binding(action, id_map)
     return map_obj
 
 

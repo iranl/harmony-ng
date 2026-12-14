@@ -42,11 +42,11 @@ HUB_DAEMON_SOURCES = [
     "http_api_activities.c", "http_api_devices.c", "http_api_commands.c",
     "http_api_custom_icons.c", "icon_pack.c", "http_api_network.c", "hub_network_util.c", "wifi_config.c",
     "http_api_remotes.c", "http_api_ota.c", "http_api_backup.c", "http_api_system.c",
-    "http_api_plugins.c", "plugin_mgr.c",
+    "http_api_plugins.c", "plugin_mgr.c", "plugin_ipc.c",
     "config_store.c", "bt_migrate.c", "config_sanitize.c", "orchestrator.c",
     "orchestrator_queue.c", "sleep_timer.c", "hub_mqtt.c", "hub_mqtt_ha.c", "hub_ws.c", "hub_ntp.c",
-    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "hw_hold.c",
-    "ws_server.c", "state_watch.c", "device_state.c", "hub_events.c", "hub_info.c", "hub_mdns.c", "hub_ssdp.c", "hbus_config.c", "hbus_server.c", "hub_cmd.c", "mfg_id.c", "mqtt_client.c", "sha256.c",
+    "resource_cache.c", "cJSON.c", "ir_encoder.c", "ir_i2s.c", "hw_action.c", "hw_hold.c", "hw_macro.c",
+    "ws_server.c", "state_watch.c", "device_state.c", "hub_events.c", "hub_info.c", "hub_mdns.c", "hub_ssdp.c", "hbus_config.c", "hbus_server.c", "hub_cmd.c", "mfg_id.c", "mqtt_client.c", "sha256.c", "ota_verify.c", "tweetnacl.c",
     "timezone_db.c", "tls_client.c", "http_client.c", "net_action.c", "ha_catalog.c", "ha_bridge.c", "ha_bridge_daemon.c",
 ]
 
@@ -156,7 +156,7 @@ class HubHarness:
 
     def __init__(self, port=8997, hub_bin=None, env=None, args=None, config_dir=SAMPLE_CONFIG,
                  log_path=None, host="127.0.0.1", extra_config_files=None, extra_data_files=None,
-                 extra_root_files=None):
+                 extra_root_files=None, dry_run=True):
         self.port = port
         # 127.0.0.2 is not trusted as loopback by http_auth, so auth tests use it
         self.host = host
@@ -166,6 +166,7 @@ class HubHarness:
         self.hub_bin = hub_bin or HUB_BIN
         self.extra_env = dict(env or {})
         self.extra_args = list(args or [])
+        self.dry_run = dry_run
         self.config_dir = config_dir
         self.mock_dir = None
         self.proc = None
@@ -234,8 +235,11 @@ class HubHarness:
             shutil.rmtree(self.mock_dir, ignore_errors=True)
             self.mock_dir = None
             raise RuntimeError("port %d is already in use by another process" % self.port)
-        self.proc = subprocess.Popen([self.hub_bin, "--dry-run", "--port", str(self.port)] + self.extra_args,
-                                     env=env, stdout=out, stderr=subprocess.STDOUT)
+        cmd = [self.hub_bin]
+        if self.dry_run:
+            cmd.append("--dry-run")
+        cmd.extend(["--port", str(self.port)] + self.extra_args)
+        self.proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT)
         for _ in range(50):
             time.sleep(0.1)
             if self.proc.poll() is not None:

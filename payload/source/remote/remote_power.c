@@ -217,18 +217,31 @@ void fb_set_blank(bool blank) {
     }
 }
 
-bool is_usb_hardware_connected(void) {
+/* Read USB connection state from the PMIC sysfs node. Returns true if powersource
+ * was read and sets *connected; returns false when the node is unreadable. */
+bool read_usb_hardware_connected(bool *connected) {
     FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
     if (fp) {
         char psrc[16] = {0};
         if (fscanf(fp, "%15s", psrc) == 1) {
             fclose(fp);
             strncpy(g_battery_info.powersource, psrc, sizeof(g_battery_info.powersource) - 1);
-            return (strcmp(psrc, "usb") == 0);
+            if (connected) {
+                *connected = (strcmp(psrc, "usb") == 0);
+            }
+            return true;
         }
         fclose(fp);
     }
     return false;
+}
+
+bool is_usb_hardware_connected(void) {
+    bool connected = false;
+    if (read_usb_hardware_connected(&connected)) {
+        return connected;
+    }
+    return g_usb_connected;
 }
 
 #define BATT_SAMPLE_COUNT 16
@@ -499,18 +512,18 @@ void remote_power_resumed(uint64_t suspended_ms) {
 
 void trigger_manual_suspend_to_ram(void) {
     if (remote_suspend_blocked()) {
-        show_notice("Busy: suspend after the transfer", 2500);
+        show_notice(tr(STR_DETAIL_BUSY_SUSPEND_AFTER_THE_TRANSFER), 2500);
         render_screen();
         return;
     }
     read_remote_battery();
     if (strcmp(g_battery_info.powersource, "usb") == 0) {
-        show_notice("Unplug USB first!", 2500);
+        show_notice(tr(STR_DETAIL_UNPLUG_USB_FIRST), 2500);
         render_screen();
         return;
     }
     printf("[*] Manual Suspend to RAM initiated from Settings\n");
-    show_notice("Suspending system...", 1200);
+    show_notice(tr(STR_DETAIL_SUSPENDING_SYSTEM), 1200);
     render_screen();
     usleep(400000);
     fb_set_blank(true);

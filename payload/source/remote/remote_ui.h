@@ -84,6 +84,10 @@ void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
+void screen_btn_touch_down(int x, int y, uint64_t now_ms);
+void screen_btn_touch_move(int x, int y);
+void screen_btn_touch_tick(uint64_t now_ms);
+bool screen_btn_touch_up(void);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);
@@ -156,6 +160,7 @@ void gestures_touch_woke(void);
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
+void ui_open_pairing_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);
 

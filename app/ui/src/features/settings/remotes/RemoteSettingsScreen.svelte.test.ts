@@ -1,0 +1,316 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../../lib/i18n/index.svelte';
+import { routerContext } from '../../../lib/router/context';
+import { createRouter } from '../../../lib/router/router.svelte';
+import { HubError } from '../../../lib/services/http';
+import type { RfHttp } from '../../../lib/services/rf';
+import type { RfRemoteConfig, RfStatusEvent } from '../../../lib/services/types';
+import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
+import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
+import RemoteSettingsScreen from './RemoteSettingsScreen.svelte';
+
+function setup({
+  slot = '1',
+  answers = [remoteConfigFixture] as (RfRemoteConfig | Error)[],
+  refuse = null as HubError | null,
+  rfStatus = rfStatusFixture as RfStatusEvent | null,
+  hub = { rfStatus } as { rfStatus: RfStatusEvent | null },
+} = {}) {
+  const posts: { path: string; body: unknown }[] = [];
+  const http = {
+    get: vi.fn<(path: string) => Promise<unknown>>(async () => {
+      const next = answers.length > 1 ? answers.shift()! : answers[0]!;
+      if (next instanceof Error) throw next;
+      return next;
+    }),
+    post: vi.fn(async (path: string, body: unknown) => {
+      if (refuse) throw refuse;
+      posts.push({ path, body });
+      return { status: 'saved_and_pushed', ok: true };
+    }),
+  };
+  const snackbar = { show: vi.fn() };
+  const router = createRouter();
+  // The shell gives the page new params on the same route: a test may change them.
+  const params = $state({ slot });
+  render(RemoteSettingsScreen, {
+    props: { params, http: http as unknown as RfHttp, hub, snackbar },
+    context: routerContext(router),
+  });
+  return { http, posts, snackbar, router, params };
+}
+
+const save = () => screen.getByRole('button', { name: 'Save and send' });
+const row = (name: string | RegExp) => screen.getByRole('button', { name });
+
+async function choose(rowName: RegExp, option: string): Promise<void> {
+  await userEvent.click(row(rowName));
+  const sheet = await screen.findByRole('dialog');
+  await userEvent.click(within(sheet).getByRole('radio', { name: option }));
+}
+
+describe('RemoteSettingsScreen', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('shows what the Hub stores for the remote, with Save off until a change', async () => {
+    setup();
+
+    expect(await screen.findByText('Harmony Ultimate · Slot 1')).toBeTruthy();
+    expect(row(/Language/)).toHaveTextContent('Français');
+    expect(row(/Screen timeout/)).toHaveTextContent('15 s');
+    expect(row(/Button backlight/)).toHaveTextContent('On while the remote is awake');
+    expect(row(/Night starts/)).toHaveTextContent('16:00');
+    expect(row(/Theme/)).toHaveTextContent('Colourful');
+    expect(row(/Home layout/)).toHaveTextContent('Grid');
+    expect(screen.getByRole('switch', { name: /Touchscreen/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('spinbutton', { name: 'Brightness' })).toHaveValue(3);
+    expect(save()).toBeDisabled();
+  });
+
+  it('saves the changed settings with the rest of the file, then shows what the Hub stored', async () => {
+    const stored = { ...remoteConfigFixture, language: 'de', touchEnabled: false };
+    const { posts, http, snackbar } = setup({ answers: [remoteConfigFixture, stored] });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await choose(/Language/, 'Deutsch');
+    await userEvent.click(screen.getByRole('switch', { name: /Touchscreen/ }));
+    expect(save()).toBeEnabled();
+    await userEvent.click(save());
+
+    expect(posts).toEqual([
+      {
+        path: '/api/rf/remote-config?slot=1',
+        body: expect.objectContaining({
+          ...remoteConfigFixture,
+          slot: 1,
+          language: 'de',
+          language_id: 1,
+          touchEnabled: false,
+          touch: 0,
+        }),
+      },
+    ]);
+    await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
+    expect(snackbar.show).toHaveBeenCalledWith(
+      'Saved. A remote that is asleep gets the settings when it wakes.',
+    );
+    expect(row(/Language/)).toHaveTextContent('Deutsch');
+    expect(save()).toBeDisabled();
+  });
+
+  it('links the button map of the remote', async () => {
+    setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    expect(screen.getByRole('link', { name: 'Button map' })).toHaveAttribute(
+      'href',
+      '#/settings/remotes/1/buttons',
+    );
+  });
+
+  it('saves the key ACK and the long and double press timings, within the Hub bounds', async () => {
+    const { posts } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await userEvent.click(screen.getByRole('switch', { name: /Key delivery ACK/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Longer long press' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Shorter double press window' }));
+    await userEvent.click(save());
+
+    expect(posts[0]?.body).toMatchObject({
+      keyAckEnabled: false,
+      key_ack_enabled: 0,
+      longPressMs: 650,
+      doublePressMs: 290,
+    });
+  });
+
+  it('keeps the saved settings when reading them back fails', async () => {
+    const { snackbar } = setup({
+      answers: [remoteConfigFixture, new Error('Cannot reach the Hub')],
+    });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await choose(/Language/, 'Deutsch');
+    await userEvent.click(save());
+
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'Saved. A remote that is asleep gets the settings when it wakes.',
+      ),
+    );
+    expect(screen.queryByText('The settings of this remote could not be read.')).toBeNull();
+    expect(row(/Language/)).toHaveTextContent('Deutsch');
+    // Nothing left unsaved: leaving does not ask.
+    expect(save()).toBeDisabled();
+  });
+
+  it('reads the settings of the next slot when only the slot changes', async () => {
+    const [ultimate] = rfStatusFixture.slots;
+    const elite = { ...ultimate!, slot: 3, model_name: 'Harmony Elite' };
+    const { params, http } = setup({
+      rfStatus: { ...rfStatusFixture, slots: [...rfStatusFixture.slots, elite] } as RfStatusEvent,
+      answers: [remoteConfigFixture, { ...remoteConfigFixture, slot: 3, language: 'it' }],
+    });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    await userEvent.click(screen.getByRole('switch', { name: /Headless/ }));
+    expect(await screen.findByRole('alertdialog', { name: 'Turn the screen off?' })).toBeTruthy();
+
+    params.slot = '3';
+    expect(await screen.findByText('Harmony Elite · Slot 3')).toBeTruthy();
+    expect(http.get).toHaveBeenLastCalledWith('/api/rf/remote-config?slot=3');
+    expect(row(/Language/)).toHaveTextContent('Italiano');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('turns headless mode on only after two confirmations', async () => {
+    setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    const headless = () => screen.getByRole('switch', { name: /Headless/ });
+
+    await userEvent.click(headless());
+    let dialog = await screen.findByRole('alertdialog', { name: 'Turn the screen off?' });
+    expect(headless()).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'The screen stays black' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(headless()).toHaveAttribute('aria-checked', 'false');
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(headless());
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn the screen off' }));
+    expect(headless()).toHaveAttribute('aria-checked', 'true');
+    expect(save()).toBeEnabled();
+  });
+
+  it('keeps the home layout a list while the physical buttons navigate', async () => {
+    setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await userEvent.click(screen.getByRole('switch', { name: /Physical button navigation/ }));
+    expect(row(/Home layout/)).toHaveTextContent('List');
+    expect(row(/Home layout/)).toHaveTextContent('A list while the physical buttons navigate');
+    expect(row(/Home layout/)).toBeDisabled();
+
+    // Off again: the chosen layout is back, and nothing is left to save.
+    await userEvent.click(screen.getByRole('switch', { name: /Physical button navigation/ }));
+    expect(row(/Home layout/)).toHaveTextContent('Grid');
+    expect(save()).toBeDisabled();
+  });
+
+  it('asks before leaving with unsaved changes', async () => {
+    const { router } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await userEvent.click(screen.getByRole('switch', { name: /Wake on motion/ }));
+    await router.navigate('/settings/remotes');
+    expect(router.leavePending).toBe(true);
+  });
+
+  it('keeps the form off while it saves, as the save reads the stored file again', async () => {
+    const { http } = setup();
+    await screen.findByText('Harmony Ultimate · Slot 1');
+    let stored: (reply: { status: string; ok: boolean }) => void = () => {};
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (stored = resolve)));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+    await userEvent.click(save());
+    expect(screen.getByRole('button', { name: 'Brighter' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: /Number pad/ })).toBeDisabled();
+
+    stored({ status: 'saved_and_pushed', ok: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Brighter' })).toBeEnabled());
+  });
+
+  it('keeps the input and shows the Hub refusing a save', async () => {
+    const refuse = new HubError('http', 'RF OTA in progress', { status: 409 });
+    const { snackbar } = setup({ refuse });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    await choose(/Theme/, 'Dark');
+    await userEvent.click(save());
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'The settings were not saved: RF OTA in progress',
+        { duration: 8000 },
+      ),
+    );
+    expect(row(/Theme/)).toHaveTextContent('Dark');
+    expect(save()).toBeEnabled();
+  });
+
+  it.each([
+    [
+      'a remote without a screen',
+      '2',
+      rfStatusFixture,
+      'This remote has no screen, so it has no settings.',
+    ],
+    ['an empty slot', '3', rfStatusFixture, 'No remote in slot 3.'],
+    ['a slot that does not exist', '9', rfStatusFixture, 'No remote in slot 9.'],
+    [
+      'the RF service stopped',
+      '1',
+      { ...rfStatusFixture, running: false },
+      'The RF service is not running: remotes come back once it has started.',
+    ],
+  ])('says so, without reading, for %s', (_, slot, rfStatus, text) => {
+    const { http } = setup({ slot, rfStatus: rfStatus as RfStatusEvent });
+
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
+    expect(http.get).not.toHaveBeenCalled();
+  });
+
+  it('reads the status first when it opens before the Hub pushed one', async () => {
+    const { http } = setup({ rfStatus: null, answers: [rfStatusFixture, remoteConfigFixture] });
+
+    expect(await screen.findByText('Harmony Ultimate · Slot 1')).toBeTruthy();
+    expect(http.get.mock.calls.map(([path]) => path)).toEqual([
+      '/api/rf/status',
+      '/api/rf/remote-config?slot=1',
+    ]);
+  });
+
+  it('takes the form away when the RF service stops', async () => {
+    const hub = $state({ rfStatus: rfStatusFixture as RfStatusEvent });
+    setup({ hub });
+    await screen.findByText('Harmony Ultimate · Slot 1');
+
+    hub.rfStatus = { ...rfStatusFixture, running: false } as RfStatusEvent;
+    expect(
+      await screen.findByText(
+        'The RF service is not running: remotes come back once it has started.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
+  });
+
+  it('trusts the status for a slot without a screen: a USB dongle would get a settings file', async () => {
+    const [remote] = rfStatusFixture.slots;
+    const dongle = { ...remote!, slot: 3, model: 'usb_dongle', has_screen: false };
+    const { http } = setup({
+      slot: '3',
+      rfStatus: { ...rfStatusFixture, slots: [...rfStatusFixture.slots, dongle] } as RfStatusEvent,
+    });
+
+    expect(screen.getByText('This remote has no screen, so it has no settings.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and send' })).toBeNull();
+    expect(http.get).not.toHaveBeenCalled();
+  });
+
+  it('offers Retry when the settings cannot be read', async () => {
+    setup({ answers: [new Error('Cannot reach the Hub'), remoteConfigFixture] });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Harmony Ultimate · Slot 1')).toBeTruthy();
+  });
+});

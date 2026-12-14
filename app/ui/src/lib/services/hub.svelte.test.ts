@@ -11,6 +11,7 @@ import {
   configChangedFixture,
   configChangedMultipleFixture,
 } from '../../test/fixtures/configChanged';
+import { deviceStateEventFixture } from '../../test/fixtures/deviceState';
 import { irCaptureFixture, irReceivedFixture } from '../../test/fixtures/ir';
 import { mqttStatusDisabledFixture, mqttStatusFixture } from '../../test/fixtures/mqttStatus';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
@@ -101,6 +102,7 @@ describe('HubStore', () => {
     expect(store.btStatus).toEqual(snapshotFixture.bt_status);
     expect(store.rfStatus).toEqual(snapshotFixture.rf_status);
     expect(store.mqttStatus).toEqual(snapshotFixture.mqtt_status);
+    expect(Object.values(store.deviceStates)).toEqual(snapshotFixture.device_state);
     expect(store.irCapture).toMatchObject({ type: 'ir_capture', ir_capture: false });
     expect(store.sleepTimer).toMatchObject({
       type: 'sleep_timer',
@@ -168,6 +170,26 @@ describe('HubStore', () => {
     expect(store.rfStatus?.paired).toBe(true);
     expect(store.mqttStatus?.connected).toBe(true);
     expect(store.activityState?.state).toBe(1);
+  });
+
+  it('counts the config_changed events that named each file', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+
+    socket.message({ ...configChangedFixture, seq: 43 });
+    socket.message({ ...configChangedFixture, seq: 44 });
+    socket.message({ ...configChangedMultipleFixture, seq: 45 });
+
+    // The last event names no devices, yet the count still says devices changed twice.
+    expect(store.configRevisions).toEqual({
+      devices: 2,
+      activities: 1,
+      settings: 1,
+      remote_map: 1,
+    });
   });
 
   it('falls back to unreachable after repeated failed health probes', async () => {
@@ -421,6 +443,31 @@ describe('store review regressions', () => {
     socket.message(snapshotFixture);
     socket.message({ ...activityStateRunningFixture, seq: 45 });
     expect(JSON.parse(socket.sent[0])).toMatchObject({ action: 'get_snapshot' });
+  });
+
+  it('sends device commands with their timing and resolves with the ack', async () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    const sent = store.sendCommand({
+      deviceId: '3',
+      command: ['VolumeUp', 'VolumeDown'],
+      num_repeats: 2,
+      delay_secs: 0.4,
+      hold_secs: 0,
+    });
+    const frame = JSON.parse(socket.sent[0]) as Record<string, unknown>;
+    expect(frame).toMatchObject({
+      action: 'send_command',
+      deviceId: '3',
+      command: ['VolumeUp', 'VolumeDown'],
+      num_repeats: 2,
+      delay_secs: 0.4,
+      hold_secs: 0,
+    });
+    socket.message({ type: 'ack', action: 'send_command', ok: true, msgId: frame.msgId });
+    await expect(sent).resolves.toMatchObject({ ok: true });
   });
 
   it('does not leave timers or change connection state after disposal', () => {
@@ -780,6 +827,7 @@ describe('Hub switch isolation', () => {
     socket.message({ ...buttonFixture, seq: 44 });
     socket.message({ ...irReceivedFixture, seq: 45 });
     socket.message({ ...configChangedFixture, seq: 46 });
+    socket.message({ ...deviceStateEventFixture, seq: 47 });
   }
 
   function expectCleared(store: HubStore): void {
@@ -799,6 +847,7 @@ describe('Hub switch isolation', () => {
       'updateState',
     ] as const)
       expect(store[field], field).toBeNull();
+    expect(store.deviceStates).toEqual({});
     expect(store.isTransitioning).toBe(false);
     expect(store.resyncCount).toBe(0);
     expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);

@@ -168,7 +168,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 ### 2. Modern Wireless Stack, WPA3 & USB Wi-Fi 5
 - **Upstream mac80211 & wpa_supplicant 2.11**: Replaces ancient vendor wireless drivers with modern upstream mac80211 cipher acceleration and `nl80211` driver interfaces.
 - **WPA3-Personal (SAE) Support**: Connects securely to modern WPA3-Personal networks as well as mixed WPA2/WPA3 networks.
-- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
+- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. Its drivers and firmware are a package the Hub downloads from its update source by itself when the switch is turned on, and updates keep ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)). The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
 - **Fallback Networks**: the Hub keeps a prioritized list of stored networks. If the adapter is unplugged, the Hub goes back to its built-in 2.4 GHz radio within seconds (the Wi-Fi link is down while the drivers swap), on the networks it has stored. With the adapter in, the built-in radio is not loaded.
 - **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (git checkout; from the release bundle: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
 
@@ -191,6 +191,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 
 ### 6. Data on a USB Stick (optional)
 - From the web UI the Hub can move its data and cache to a USB stick (OTG cable). **The stick is erased and formatted (ext4).** The flash then takes almost no writes.
+- The USB storage drivers (with `mke2fs`) are a package the Hub downloads from its update source by itself at the set-up ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)); updates keep it.
 - The stick must stay plugged in: without it the Hub starts in rescue mode. While it is in use the USB port is a host: no Wi-Fi setup over USB, and a USB Ethernet adapter needs a USB hub.
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
@@ -361,12 +362,14 @@ Building requires Linux (or WSL2) and the Bootlin toolchains below, extracted in
 | Remote, ARMv5 EABI | `https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz` | `2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce` |
 | Rescue `hub_util` (stock 2.6.31 Hubs), MIPS32 | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
 
-Both are Bootlin 2026.08-1 with gcc 15.3.0, Linux 5.10.269 headers, and uClibc-ng 1.0.59 (with 64-bit `time_t`). Hub binaries link dynamically against the Linux 6.18 rootfs's shared `uClibc-ng 1.0.59` (with `hub_util` linked statically so pre-reboot OTA works on older `1.0.24` rootfs images). For static tools targeting stock Linux 2.6.31 Hubs (`TOOLCHAIN_VER=2017.05`), the legacy Bootlin 2017.05 MIPS toolchain of the table is used. `build/compile_all.sh` writes the platform of what it built (`build/output/platform`, `v4-time64` for uClibc-ng 1.0.59) from the toolchain's C library; the publish scripts put it in the signed manifest, where every Hub of the other platform refuses it. The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
+Both are Bootlin 2026.08-1 with gcc 15.3.0, Linux 5.10.269 headers, and uClibc-ng 1.0.59 (with 64-bit `time_t`). Hub binaries link dynamically against the Linux 6.18 rootfs's shared `uClibc-ng 1.0.59`, and so do the remote's root file system (BusyBox, dropbear: `LINK=shared build/build_busybox.sh arm`, `build/build_minimal_dropbear.sh arm`, then `build/build_rootfs6_remote.sh`) and the shared-library `remote_ui` of the RF update; the static `remote_ui` stays for remotes without that library (with `hub_util` linked statically so pre-reboot OTA works on older `1.0.24` rootfs images). For static tools targeting stock Linux 2.6.31 Hubs (`TOOLCHAIN_VER=2017.05`), the legacy Bootlin 2017.05 MIPS toolchain of the table is used. `build/compile_all.sh` writes the platform of what it built (`build/output/platform`, `v4-time64` for uClibc-ng 1.0.59) from the toolchain's C library; the publish scripts put it in the signed manifest, where every Hub of the other platform refuses it. The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
 
-The Linux 6.18 kernel and root file system also need on the build host: `mips-linux-gnu-gcc` (gcc-mips-linux-gnu), flex, bison, bc, xz, `mkimage` (u-boot-tools) and `mksquashfs` (squashfs-tools), plus the kernel tarball at `~/kbuild6/linux-6.18.65.tar.xz` (or `KERNEL_TARBALL=`), which `build_kernel6.sh` does not download. Build in this order (the one of `build/ci_build_all.sh`):
+The Linux 6.18 kernel and root file system also need on the build host: `mips-linux-gnu-gcc` (gcc-mips-linux-gnu), flex, bison, bc, xz, `mkimage` (u-boot-tools), `mksquashfs` (squashfs-tools) and `depmod` (kmod; `HOST_DEPMOD=` names one that is not at `/sbin/depmod`), plus the kernel tarball at `~/kbuild6/linux-6.18.65.tar.xz` (or `KERNEL_TARBALL=`), which `build_kernel6.sh` does not download. Build in this order (the one of `build/ci_build_all.sh`):
 
 ```bash
-# 1. Remote binaries (ARM): remote_ui, remote_sync, the themes and remote_ui.ota.gz
+# 1. Remote binaries (ARM): remote_ui, remote_sync, the themes and remote_ui.ota.gz, plus the
+#    shared-library builds (remote/bin/shared) and remote_ui-shared.ota.gz, which the Hub sends to
+#    remotes whose Linux 6.18 root file system has the C library
 ./build/compile_all.sh remote
 
 # 2. Hub binaries (MIPS32 big-endian): hub_util, hub_daemon, hub_fetch, hub_rf and hub_btstack.
@@ -383,8 +386,9 @@ LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
 bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
-# 5. The web UI into payload/www, gzipped as the Hub serves it
-#    (legacy = android-app/, the default; new = frontend/; run "npm install" in that folder first)
+# 5. The web UI into payload/www and the new app (app/ui, served at /app/) into payload/www/app,
+#    gzipped as the Hub serves them (legacy = android-app/, the default; new = frontend/). The
+#    packages are installed when missing (npm ci; the new app needs Node ^22.22.2, ^24.15.0 or >=26)
 python3 build/build_webui.py --ui legacy
 ```
 

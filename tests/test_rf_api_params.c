@@ -62,6 +62,18 @@ int main(void) {
     pthread_t th;
     pthread_create(&th, NULL, api_server_worker, NULL);
 
+    char language_body[4096];
+    int language_status = api_body(
+        "POST /api/rf/remote-config?slot=1 HTTP/1.1\r\nHost: x\r\nContent-Length: 17\r\n\r\n{\"language\":\"he\"}",
+        language_body, sizeof(language_body));
+    CHECK(language_status == 200, "Hebrew settings POST returned %d", language_status);
+    language_status = api_body("GET /api/rf/remote-config?slot=1 HTTP/1.1\r\nHost: x\r\n\r\n", language_body, sizeof(language_body));
+    cJSON *language_json = cJSON_Parse(language_body);
+    cJSON *language_value = cJSON_GetObjectItem(language_json, "language");
+    CHECK(language_status == 200 && cJSON_IsString(language_value) && !strcmp(language_value->valuestring, "he"),
+          "Hebrew API round trip returned %s", language_body);
+    cJSON_Delete(language_json);
+
     int st = api("POST /api/rf/unpair?slot=7 HTTP/1.1\r\nHost: x\r\n\r\n");
     CHECK(st == 400 && g_paired_remotes[0].active && g_paired_remotes[1].active,
           "unpair?slot=7 answered %d, slot 1 %s, slot 2 %s", st,

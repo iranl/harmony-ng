@@ -3,10 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <limits.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_transition.h"
@@ -69,6 +71,43 @@ int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     assert(g_fb_mem != NULL);
+
+    /* Clip once without writing beyond the visible intersection, even for extreme
+       off-screen coordinates whose sums would overflow a signed int. */
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(2, 4);
+    fb_fill_rect(-2, 1, 5, 4, 0x1234);
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 6; x++)
+            assert(g_backbuffer[y * FB_WIDTH + x] ==
+                   ((y >= 2 && y < 4 && x < 3) ? 0x1234 : 0));
+    fb_fill_rect(INT_MAX, INT_MAX, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(INT_MIN, INT_MIN, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(0, 2, -1, 1, 0xffff);
+    assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
+    assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    /* Compare the optimized fill to a per-pixel coverage reference. */
+    unsigned int fill_seed = 0x12345678u;
+    for (int sample = 0; sample < 512; sample++) {
+        int v[4];
+        for (int k = 0; k < 4; k++) {
+            fill_seed = fill_seed * 1664525u + 1013904223u;
+            v[k] = (int)((fill_seed >> 8) % 700) - 200;
+        }
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(7, 301);
+        fb_fill_rect(v[0], v[1], v[2], v[3], 0x5aa5);
+        for (int y = 0; y < FB_HEIGHT; y++)
+            for (int x = 0; x < FB_WIDTH; x++) {
+                bool covered = v[2] > 0 && v[3] > 0 && x >= v[0] &&
+                    (int64_t)x < (int64_t)v[0] + v[2] && y >= v[1] &&
+                    (int64_t)y < (int64_t)v[1] + v[3] && y >= 7 && y < 301;
+                assert(g_backbuffer[y * FB_WIDTH + x] == (covered ? 0x5aa5 : 0));
+            }
+    }
+    fb_clip_reset();
 
     /* Initialize wallpaper & font */
     load_wallpaper_asset();
@@ -1036,6 +1075,35 @@ int main(void) {
         assert(file_exists("/data/assets/custom/42.png"));
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
+
+        /* Two activities can share a keyword while their distributed files stay distinct.
+           The same resolver is used by the home list, hero and switching views. */
+        send_icon("43", 3, png, sizeof(png), 11);
+        char one[128], two[128], fallback[128];
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV one", one, sizeof(one));
+        resolve_activity_icon_for_id("43", 0, "watchtv", "TV two", two, sizeof(two));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        assert(strcmp(two, "/data/assets/custom/activity_43.png") == 0);
+        resolve_activity_icon_for_id("missing", 0, "watchtv", "TV", one, sizeof(one));
+        resolve_activity_icon(0, "watchtv", "TV", fallback, sizeof(fallback));
+        assert(strcmp(one, fallback) == 0);
+        resolve_activity_icon_for_id("../42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, fallback) == 0);
+        /* A missing per-activity file retains an explicitly chosen custom image. */
+        resolve_activity_icon_for_id("missing", 0, "42", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        theme_load("classic");
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
+
+        FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
+        assert(bad_icon);
+        fputs("not a PNG", bad_icon);
+        fclose(bad_icon);
+        resolve_activity_icon_for_id("broken", 0, "watchtv", "TV", one, sizeof(one));
+        assert(!blit_png_file(0, 0, 40, 40, one));
+        printf("[+] Malformed per-activity artwork is rejected by the image loader\n");
 
         const char *shell_id = ";touch /tmp/hng_m;#"; /* 19 characters, as in the advisory */
         send_icon(shell_id, strlen(shell_id) + 1, png, sizeof(png), 30);

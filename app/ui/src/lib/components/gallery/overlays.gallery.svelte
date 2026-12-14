@@ -2,15 +2,20 @@
   import Banner from '../Banner.svelte';
   import Button from '../Button.svelte';
   import Dialog from '../Dialog.svelte';
+  import FormSheet from '../FormSheet.svelte';
   import Menu from '../Menu.svelte';
   import SegmentedTabs from '../SegmentedTabs.svelte';
   import Sheet from '../Sheet.svelte';
-  import Snackbar from '../Snackbar.svelte';
-  import { SnackbarService } from '../snackbar.svelte.js';
+  import TextField from '../TextField.svelte';
+  import { appSnackbar } from '../snackbar.svelte.js';
 
-  const snackbarService = new SnackbarService();
+  // The app's queue: the shell's snackbar host shows these as it shows the screens' ones.
+  const snackbarService = appSnackbar();
 
   let sheetOpen = $state(false);
+  let formOpen = $state(false);
+  let formName = $state('');
+  let formError = $state<string | null>(null);
   let confirmOpen = $state(false);
   let destructiveOpen = $state(false);
   let alertOpen = $state(false);
@@ -31,6 +36,11 @@
 
   function pickMenuItem(id: string): void {
     lastMenuPick = `Picked: ${id}.`;
+  }
+
+  function submitForm(): void {
+    formError = formName.trim() ? null : 'Enter a name.';
+    if (!formError) formOpen = false;
   }
 
   function showInfoSnackbar(): void {
@@ -66,6 +76,26 @@
       <!-- The dialog opens beside the sheet: the newest focus trap owns the focus. -->
       <Button variant="power" onclick={() => (destructiveOpen = true)}>Delete device</Button>
     </Sheet>
+  </section>
+
+  <section>
+    <h2>Form sheet</h2>
+    <Button variant="tonal" onclick={() => (formOpen = true)}>Open form sheet</Button>
+    <FormSheet
+      open={formOpen}
+      title="Add an account"
+      closeLabel="Close"
+      message="Submit it empty to see the error line."
+      submitLabel="Add"
+      error={formError}
+      onsubmit={submitForm}
+      onclose={() => (formOpen = false)}
+    >
+      <TextField label="Name" bind:value={formName} />
+      {#snippet actions()}
+        <Button variant="text" onclick={() => (formName = 'Living room')}>Fill in</Button>
+      {/snippet}
+    </FormSheet>
   </section>
 
   <section>
@@ -118,7 +148,6 @@
     <h2>Snackbar</h2>
     <Button variant="tonal" onclick={showInfoSnackbar}>Show information</Button>
     <Button variant="tonal" onclick={showActionSnackbar}>Show error with action</Button>
-    <Snackbar service={snackbarService} dismissLabel="Dismiss" />
   </section>
 
   <section>

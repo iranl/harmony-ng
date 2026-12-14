@@ -30,7 +30,7 @@ static uint8_t is_bool_true(const cJSON *obj, const char *k1, const char *k2) {
 static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_t ctype, uint8_t atype, int idx) {
     memset(e, 0, sizeof(*e));
     snprintf(e->ctx, sizeof(e->ctx), "%s", ctx ? ctx : "-1");
-    snprintf(e->label, sizeof(e->label), "%s", label ? label : "Button");
+    rf_label_copy(e->label, sizeof(e->label), label ? label : "Button");
     e->ctype = ctype;
     e->atype = atype;
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
@@ -78,12 +78,21 @@ static int is_map_section(const cJSON *map, const cJSON *acts, const char *name)
     return acts == map && name && (strcmp(name, "devices") == 0 || strcmp(name, "layers") == 0);
 }
 
-/* One layer or activity of the map binds the key name to something other than (atype, target) */
+static uint8_t has_long_or_double(const cJSON *b) {
+    if (!b || !cJSON_IsObject(b)) return 0;
+    const cJSON *lp = cJSON_GetObjectItemCaseSensitive(b, "longPress");
+    const cJSON *dp = cJSON_GetObjectItemCaseSensitive(b, "doublePress");
+    return (cJSON_IsObject(lp) || cJSON_IsObject(dp)) ? 1 : 0;
+}
+
+/* One layer or activity of the map binds the key name to something other than (atype, target),
+ * or binds a longPress/doublePress on that key (which must be disambiguated by the Hub) */
 static int owner_binds_otherwise(const cJSON *owner, const char *name, uint8_t atype, const char *target) {
     const char *ctx = owner->string ? owner->string : "-1";
     const cJSON *b = NULL;
     cJSON_ArrayForEach(b, owner) {
         if (!b->string || !cJSON_IsObject(b) || strcasecmp(b->string, name) != 0) continue;
+        if (has_long_or_double(b)) return 1;
         const char *t = "";
         uint8_t at = key_binding(b, ctx, &t);
         if (at != atype || strcmp(t, target) != 0) return 1;
@@ -194,9 +203,10 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                     /* The remote matches the key by name in every activity, and the Hub maps the
                      * raw key of an activity that does not bind it with the fallback entry: sent
                      * from the fallback entry only, when no activity or layer binds it otherwise */
-                    if ((act == fb || is_off_key(name)) && !bound_otherwise(layers, acts, map, name, at, target))
+                    if ((act == fb || is_off_key(name)) && !has_long_or_double(b) &&
+                        !bound_otherwise(layers, acts, map, name, at, target))
                         put(&trig[nt++], target, name, 0x00, at, pos);
-                } else if (at == 0x04 && help_keys) {
+                } else if (at == 0x04 && help_keys && !has_long_or_double(b)) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
                 }
             }
@@ -216,7 +226,7 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                     if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0 ||
                     strcmp(name, "favorites") == 0) continue;
                     int pos = hidx++;
-                    if (!is_sleep_menu(b)) continue;
+                    if (!is_sleep_menu(b) || has_long_or_double(b)) continue;
                     if (act == sleep_fb) {
                         /* A key of the fallback layout: the remote matches the Sleep Timer key
                          * of the running activity only, so it gets one entry per activity that
@@ -264,11 +274,15 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                         continue;
                     }
                     const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
+                    uint8_t hl = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ? 1 : 0;
+                    uint8_t hd = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "doublePress")) ? 1 : 0;
                     put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", RF_CTYPE_SCREEN_BTN,
-                        sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
+                        (sleep_menu && is_sleep_menu(b) && !hl && !hd) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
                     out[n].width = parse_btn_width(b);
                     out[n].icon_only = is_bool_true(b, "iconOnly", "icon_only");
                     out[n].confirm = is_bool_true(b, "confirm", NULL);
+                    out[n].has_long = hl;
+                    out[n].has_double = hd;
                     const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                     if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
                     n++;
@@ -292,11 +306,15 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                     continue;
                 }
                 const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
+                uint8_t hl = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "longPress")) ? 1 : 0;
+                uint8_t hd = cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(b, "doublePress")) ? 1 : 0;
                 put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Favorite", RF_CTYPE_FAVORITE,
-                    sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, fidx++);
+                    (sleep_menu && is_sleep_menu(b) && !hl && !hd) ? RF_ATYPE_SLEEP_MENU : 0x01, fidx++);
                 out[n].width = RF_BTN_WIDTH_THIRD;
                 out[n].icon_only = (uint8_t)(fav_io || is_bool_true(b, "iconOnly", "icon_only"));
                 out[n].confirm = is_bool_true(b, "confirm", NULL);
+                out[n].has_long = hl;
+                out[n].has_double = hd;
                 const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                 if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
                 n++;

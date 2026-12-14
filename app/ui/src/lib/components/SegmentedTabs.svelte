@@ -108,7 +108,8 @@
 
   .segment {
     min-height: var(--touch-min);
-    padding: 0 var(--space-5);
+    /* Narrower on a phone: three labels such as Installed, Marketplace, Repositories fit 360 px. */
+    padding: 0 clamp(var(--space-3), 4vw, var(--space-5));
     border: 0;
     border-radius: var(--radius-full);
     background: transparent;

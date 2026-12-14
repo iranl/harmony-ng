@@ -36,12 +36,14 @@ printf '%s\n' "$DEV_VERSION" > VERSION
 python3 scripts/bump_version.py --sync
 git checkout -- android-app/package.json android-app/package-lock.json android-app/android/app/build.gradle 2>/dev/null || true
 
-# 2. Web UI with the remote screen renderer (WebAssembly), as release.yml builds it
+# 2. Web UI with the remote screen renderer (WebAssembly), then the new app (/app/), as
+# release.yml builds them
 tools/remote_render/build.sh --wasm android-app/public/assets
 (cd android-app && npm ci && npm run build)
 mkdir -p payload/www
 cp -rf android-app/dist/* payload/www/
 python3 build/gzip_assets.py payload/www
+python3 build/build_webui.py --app-only
 
 # 3. Remote and Hub binaries (compile_all.sh syncs the version again from VERSION)
 chmod +x build/*.sh
@@ -68,6 +70,14 @@ mkdir -p "$DEV_OUT/bin/arm" "$DEV_OUT/kernel6"
 cp -f build/ota_staging/hub_ota.tar.gz "$DEV_OUT/"
 cp -f build/output/platform "$DEV_OUT/platform"
 cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
+# the shared-library remote image (v4-time64 builds: build/compile_all.sh remote/bin/shared)
+[ ! -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz ] || cp -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz "$DEV_OUT/bin/arm/"
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs "$DEV_OUT/kernel6/"
+# the kernel module packages (docs/KERNEL_PACKAGES.md): the names scripts/publish_dev_ota.py allows
+if [ -d build/ota_staging/kernel6/pkg ]; then
+    mkdir -p "$DEV_OUT/kernel6/pkg"
+    cp -f build/ota_staging/kernel6/pkg/*.tar.gz "$DEV_OUT/kernel6/pkg/"
+fi
+cp -f build/ota_staging/kernel6/kbuild-id "$DEV_OUT/kernel6/"
 ls -lR "$DEV_OUT"
 echo "[+] Development build v$DEV_VERSION ready in $DEV_OUT (unsigned)"

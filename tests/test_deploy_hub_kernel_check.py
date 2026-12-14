@@ -166,6 +166,54 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(len(install_called), 1)
         self.assertIn("--no-deploy", install_called[0])
+        self.assertEqual(install_called[0][-2:], ["--key", "/nonexistent"])
+
+    def test_stock_kernel_switch_refusals(self):
+        """A failed install_kernel6.py, or a Hub still on the stock kernel after it: the deploy
+        stops before the services"""
+        for case, status, after in (("tool failed", 1, "6.18.65-harmony"),
+                                    ("still stock", 0, "2.6.31-g89d565c")):
+            with self.subTest(case=case):
+                d = self.make_deployer(release="2.6.31-g89d565c")
+
+                def fake_call(cmd: list[str]) -> int:
+                    self.remote_release = after
+                    return status
+
+                with mock.patch.object(deploy_hub.subprocess, "call", side_effect=fake_call) as call:
+                    ok, out = self.run_deploy(d, user_input="y")
+                self.assertFalse(ok)
+                call.assert_called_once()
+                self.assertIn("install_kernel6.py failed" if status else "still runs stock kernel", out)
+                self.assertFalse(any(c.startswith("pidof") or "init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_stock_kernel_switch_not_offered_with_web_ui_only(self):
+        """--webui-only uploads only the web UI: after a switch the Hub would run 6.18 without
+        Harmony-NG's programs"""
+        d = self.make_deployer(release="2.6.31-g89d565c", webui_only=True)
+        with mock.patch.object(deploy_hub.subprocess, "call", return_value=0) as call:
+            ok, out = self.run_deploy(d, user_input="y")
+        self.assertFalse(ok)
+        call.assert_not_called()
+        self.assertIn("runs the stock kernel", out)
+
+    def test_stock_kernel_switch_waits_for_the_local_checks_and_the_build(self):
+        """The switch to 6.18 takes minutes and changes the Hub: a missing binary, binaries that name
+        no platform or a failed web UI build found after it would leave a Hub on 6.18 without
+        Harmony-NG's programs"""
+        for case in ("missing binary", "no platform", "failed build"):
+            with self.subTest(case=case):
+                d = self.make_deployer(release="2.6.31-g89d565c")
+                if case == "missing binary":
+                    d.bin_dir = self.tmp_path / "no-binaries"
+                elif case == "no platform":
+                    d.local_platform = lambda: ""
+                else:
+                    d.build_web = lambda: False
+                with mock.patch.object(deploy_hub.subprocess, "call", return_value=0) as call:
+                    ok, _ = self.run_deploy(d, user_input="y")
+                self.assertFalse(ok)
+                call.assert_not_called()
 
     def test_kernel6_matching_sha_proceeds_silently(self):
         d = self.make_deployer(release="6.18.65-harmony")
