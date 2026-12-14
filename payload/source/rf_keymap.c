@@ -1438,13 +1438,14 @@ emit_screen:
         if (send_key_event(slot, cmd_buf, action, dev_id_buf, cmd_buf, cmd_id_buf, tr_buf, plug_buf, ts_ms) != 0) {
             char body[768], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96], e_act[32];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true,"
+                     "\"origin\":\"remote\",\"slot\":%d}",
                      json_esc(e_dev, sizeof(e_dev), dev_id_buf),
                      json_esc(e_cmd, sizeof(e_cmd), cmd_buf),
                      cmd_id_buf[0] ? ",\"commandId\":\"" : "", cmd_id_buf[0] ? json_esc(e_cid, sizeof(e_cid), cmd_id_buf) : "", cmd_id_buf[0] ? "\"" : "",
                      tr_buf[0] ? ",\"transport\":\"" : "", tr_buf[0] ? json_esc(e_tr, sizeof(e_tr), tr_buf) : "", tr_buf[0] ? "\"" : "",
                      plug_buf[0] ? ",\"plugin\":\"" : "", plug_buf[0] ? json_esc(e_plug, sizeof(e_plug), plug_buf) : "", plug_buf[0] ? "\"" : "",
-                     json_esc(e_act, sizeof(e_act), action));
+                     json_esc(e_act, sizeof(e_act), action), slot);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         }
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {

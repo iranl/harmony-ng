@@ -117,6 +117,34 @@ int main(void) {
     CHECK(s_cmds == 1 && s_cmd_slot == 2, "a direct device command of slot 2 was queued as slot %u (%d sent)",
           s_cmd_slot, s_cmds);
 
+    /* ... and a screen button and a favorite of a slot 2 remote go with slot 2 (they went as slot 1) */
+    FILE *mf = fopen("/data/harmony/remote_slot2_map.json", "w");
+    if (mf) {
+        fputs("{\"activities\":{\"a1\":{"
+              "\"screen_buttons\":[{\"label\":\"Up\",\"deviceId\":\"8\",\"command\":\"Up\"}],"
+              "\"favorites\":[{\"label\":\"Fav\",\"deviceId\":\"9\",\"command\":\"Down\"}]}}}", mf);
+        fclose(mf);
+    }
+    rf_keymap_invalidate_map(2);
+    uint8_t sb2[25] = {0};
+    memcpy(sb2, "a1", 2);
+    sb2[10] = 0;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, sb2, sizeof(sb2));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "8") == 0 && strcmp(s_cmd_cmd, "Up") == 0,
+          "a slot 2 screen button was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
+          s_cmd_cmd, s_cmds);
+    sb2[23] = RF_CMD_FLAG_FAVORITE;
+    s_cmds = 0;
+    s_cmd_slot = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x01, sb2, sizeof(sb2));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2 && strcmp(s_cmd_dev, "9") == 0 && strcmp(s_cmd_cmd, "Down") == 0,
+          "a slot 2 favorite was queued as slot %u device '%s' command '%s' (%d sent)", s_cmd_slot, s_cmd_dev,
+          s_cmd_cmd, s_cmds);
+    unlink("/data/harmony/remote_slot2_map.json");
+    rf_keymap_invalidate_map(2);
+
     /* 2. Ids and names from frames are escaped in the bodies posted to hub_daemon */
     dispatch_activity_to_daemon("12\"34\\");
     CHECK(strcmp(body_str("activity"), "12\"34\\") == 0, "activity body %s", s_post_body);

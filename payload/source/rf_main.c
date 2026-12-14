@@ -237,10 +237,11 @@ void handle_rf_frame(const rf_frame_t *f) {
                             if (jdev && jcmd && jdev->valuestring && jcmd->valuestring) {
                                 RF_LOG(LOG_LEVEL_DEV, "[*] Direct Screen button dispatch: slot=%d page=%s idx=%d -> dev=%s cmd=%s\n",
                                        slot, page_key, btn_idx, jdev->valuestring, jcmd->valuestring);
-                                enqueue_remote_device_cmd_ref(jdev->valuestring, jcmd->valuestring,
-                                                              (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL,
-                                                              (jtr && cJSON_IsString(jtr)) ? jtr->valuestring : NULL,
-                                                              (jplug && cJSON_IsString(jplug)) ? jplug->valuestring : NULL);
+                                enqueue_remote_device_cmd_slot(slot, jdev->valuestring, jcmd->valuestring,
+                                                               (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL,
+                                                               (jtr && cJSON_IsString(jtr)) ? jtr->valuestring : NULL,
+                                                               (jplug && cJSON_IsString(jplug)) ? jplug->valuestring : NULL,
+                                                               NULL);
                                 handled = true;
                             }
                         }
@@ -267,7 +268,7 @@ void handle_rf_frame(const rf_frame_t *f) {
                                   : get_remote_screen_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str))) {
                     RF_LOG(LOG_LEVEL_DEV, "[*] %s dispatch: act=%s idx=%d -> dev=%s cmd=%s\n",
                            is_fav ? "Favorite" : "Screen button", act_or_dev, btn_idx, dev_str, cmd_str);
-                    enqueue_remote_device_cmd_ref(dev_str, cmd_str, cmd_id_str, tr_str, plug_str);
+                    enqueue_remote_device_cmd_slot(slot, dev_str, cmd_str, cmd_id_str, tr_str, plug_str, NULL);
                     handled = true;
                 }
             }
