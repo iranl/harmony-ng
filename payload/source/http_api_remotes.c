@@ -33,6 +33,8 @@ static int query_slot(const char *query, const char *name, int def) {
     return def;
 }
 
+#include "hw_action.h"
+
 /* The key map and layout saves store the body itself as the file. Their readers load at most
  * REMOTE_MAP_FILE_MAX bytes of valid JSON and fall back to an empty default otherwise, so a
  * body they would not load is refused: NULL when the body is fine, else the error (*code). */
@@ -46,11 +48,13 @@ static const char *map_body_problem(const char *body, int *code) {
     }
     cJSON *j = cJSON_ParseWithOpts(body, NULL, 1);
     int ok = cJSON_IsObject(j);
+    /* a key, screen button or favourite (any stage or layer) on a Home Assistant slider or select
+     * carries a fixed value the command takes (12.4 "Fixed values in bindings") */
+    const char *problem = ok ? hw_value_refusal_text(hw_bindings_value_check(j)) : "Body must be a JSON object";
     cJSON_Delete(j);
-    return ok ? NULL : "Body must be a JSON object";
+    return problem;
 }
 #include <sys/un.h>
-#include "hw_action.h"
 #include "hub_key_channel.h"
 #include "ha_command.h"
 

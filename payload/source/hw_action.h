@@ -247,6 +247,21 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
 /* 1 when a command of this device must never go out as an infrared code: the device is a
  * HomeAssistant device (whatever the command), or the command is a Combined device's "ha" one
  * (12.4). The activity steps' fallback for a command name that is itself a code asks this. */
+/* The fixed value of a binding or step that names a Home Assistant slider or select (12.4
+ * "Values"), checked as a send checks it: 0 (also for any other command, or one not found), or
+ * HW_ERR_HA_VALUE_REQUIRED, HW_ERR_VALUE_RANGE. value NULL: none given. */
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id_filter,
+                                      const cJSON *value);
+/* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
+ * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's */
+int hw_steps_value_check(const cJSON *steps, const char *own_device);
+/* Every object with a deviceId (or targetDevice) and a command at any depth of a key map or
+ * screen layout (keys, screen buttons, favourites, longPress / doublePress, layer bindings) */
+int hw_bindings_value_check(const cJSON *j);
+/* The 400 text of a refused value: "value required" or "value out of range", NULL for another rc */
+const char *hw_value_refusal_text(int rc);
 int hw_device_command_never_ir(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id);

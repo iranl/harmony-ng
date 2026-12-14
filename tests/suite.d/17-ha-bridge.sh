@@ -17,3 +17,5 @@ build_test -Wall -Wextra -O2 -DTEST_HARNESS=1 -I"$REPO_ROOT/payload/source" -o "
 python3 "$SCRIPT_DIR/test_ha_bridge_api.py"
 # every sender and gate of 12.4 against a fake bridge
 python3 "$SCRIPT_DIR/test_ha_transport.py"
+# fixed values in bindings (12.4) and the activity rule of 12.1
+python3 "$SCRIPT_DIR/test_ha_values.py"

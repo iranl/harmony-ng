@@ -3,6 +3,7 @@
 #include "orchestrator_queue.h"
 #include "hw_action.h"
 #include "ha_command.h"
+#include "step_value.h"
 #include "cJSON.h"
 #include "config_store.h"
 #include "atomic_file.h"
@@ -655,6 +656,9 @@ static int execute_step(const orch_step_t *step) {
     int rc = 0;
     ha_send_ctx_t hctx;
     ha_ctx_init(&hctx, step->repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    /* the step's fixed value of a Home Assistant slider or select (12.4) */
+    cJSON *step_val = step_value_load(step->value);
+    hctx.value = step_val;
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     switch (step->type) {
     case STEP_ACT_IR_PRONTO:
@@ -744,6 +748,7 @@ static int execute_step(const orch_step_t *step) {
         if (http) rc = http;
     }
     ha_ctx_pop(hprev);
+    cJSON_Delete(step_val);
     return rc;
 }
 

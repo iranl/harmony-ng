@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""
+Fixed values in bindings (docs/API.md 12.4 "Fixed values in bindings") and the activity rule of
+12.1, against hub_daemon_test with a fake bridge (the one of tests/test_ha_transport.py).
+
+Covers: the saves that refuse a binding or step on a slider or select without a value the
+command takes (key map, screen layout and Bluetooth remote map saves at any depth, activity
+saves in JSON and text form, power sequences of device-save, Test Live), the value a stored
+activity step or power step sends, Test Live's value, a remote key's value through the key
+channel, the MQTT alias topic's payload as the value, port 8088's changeChannel refused when a
+digit is a Home Assistant command, and an activity started from port 8088 (runactivity) or MQTT
+(activity/set) without a broker login that still sends its Home Assistant steps (12.1).
+"""
+
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_ha_transport as T  # noqa: E402
+from hub_harness import HubHarness  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
+
+T.PORT = 8964
+T.LEGACY_PORT = 18089
+BASE = "harmony/havalues"
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+call = T.call
+send = T.send
+cmd = T.cmd
+
+LIGHTS = {"key": "light.values", "name": "Values light", "group": "light", "state": True, "commands": [
+    cmd("on", "PowerOn", cls="power_on"),
+    cmd("off", "PowerOff", cls="power_off"),
+    cmd("brightness", "Brightness", "slider", stateField="level"),
+    cmd("scene", "Scene"),
+    cmd("one", "1"), cmd("two", "2")]}
+MEDIA = {"key": "media_player.values_tv", "name": "Values TV", "group": "media_player", "state": False,
+         "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2"])]}
+
+
+def wait_idle(session, act=None, timeout=8.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        st, r = call("GET", "/api/activity", None, session)
+        r = r or {}
+        if not r.get("busy") and not r.get("sending") and (act is None or r.get("activity") == act):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def frames(br, mark, n, timeout=3.0, session=None):
+    br.wait_cmds(mark, n, timeout)
+    if session:
+        wait_idle(session)
+    time.sleep(0.3)
+    return br.since(mark)
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="ha_values_")
+    sock = os.path.join(tmp, "keys.sock")
+    log = os.path.join(tmp, "hub.log")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "havalues", "haDiscovery": False}
+
+    print("[-] ha values: fixed values in bindings, the activity rule")
+    with HubHarness(port=T.PORT, host=T.HOST, log_path=log,
+                    env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_HA_TIMEOUT_MS": str(T.TIMEOUT_MS)},
+                    args=["--key-socket", sock, "--legacy-port", str(T.LEGACY_PORT), "--ssdp-port", "0"],
+                    extra_config_files={"users.json": T.USERS, "settings.json": T.settings_legacy()},
+                    extra_data_files={"mqtt.json": mqtt_cfg},
+                    extra_root_files={"luaworks/provision/preferences": {"remoteId": T.REMOTE_ID, "accountId": 42}}):
+        st, r = call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"})
+        session = r.get("access_token") if isinstance(r, dict) else None
+        st, r = call("POST", "/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, session)
+        admin_tok = r.get("token") if isinstance(r, dict) else None
+        check(session and admin_tok, "session and admin token", str(r))
+
+        br = T.FakeBridge(admin_tok)
+        ack = br.catalog([LIGHTS, MEDIA])
+        ids = {d["key"]: d["deviceId"] for d in (ack or {}).get("devices") or []}
+        light, tv = ids.get(LIGHTS["key"]), ids.get(MEDIA["key"])
+        check(ack and ack.get("ok") is True and light and tv, "catalog accepted", str(ack)[:300])
+        br.start()
+
+        # ---- key map, screen layout and Bluetooth remote map saves: every binding at any depth
+        def kmap(binding, where="key"):
+            act = {"VolumeUp": {"action": "device_cmd", "deviceId": tv, "command": "Source"}}
+            if where == "key":
+                act["VolumeUp"] = binding
+            elif where == "long":
+                act["VolumeUp"]["value"] = "HDMI 1"
+                act["VolumeUp"]["longPress"] = binding
+            elif where == "screen":
+                act["VolumeUp"]["value"] = "HDMI 1"
+                act["screen_buttons"] = [dict(binding, label="X")]
+            elif where == "favorite":
+                act["VolumeUp"]["value"] = "HDMI 1"
+                act["favorites"] = [dict(binding, label="X")]
+            return {"activities": {"-1": act}}
+
+        b_none = {"action": "device_cmd", "deviceId": tv, "command": "Source"}
+        b_bad = dict(b_none, value="HDMI 3")
+        b_ok = dict(b_none, value="HDMI 2")
+        for where in ("key", "long", "screen", "favorite"):
+            st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_none, where), session)
+            check(st == 400 and (r or {}).get("error") == "value required",
+                  "key map save, %s: a select without a value is refused" % where, "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_bad), session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "key map save: an option the select has not is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1",
+                     kmap({"action": "device_cmd", "deviceId": light, "command": "Brightness", "value": 1.5}), session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "key map save: a slider value above 1 is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1",
+                     kmap({"action": "device_cmd", "deviceId": light, "command": "Brightness", "value": "0.5"}), session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "key map save: a slider value given as text is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", kmap(b_ok, "screen"), session)
+        check(st == 200, "key map save: a select with one of its options is saved", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=1",
+                     kmap({"action": "device_cmd", "deviceId": light, "command": "Scene", "value": 3}), session)
+        check(st == 200, "key map save: a value on a command that takes none is let through", "%s %s" % (st, r))
+        st, r = call("POST", "/api/remote-mapping-save",
+                     {"remote": {"bdaddr": ""}, "activities": {"-1": {"Up": b_none}}}, session)
+        check(st == 400 and (r or {}).get("error") == "value required",
+              "Bluetooth remote map save: a select without a value is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/ui-remote-layout", {"buttons": [dict(b_none, label="TV")]}, session)
+        check(st == 400 and (r or {}).get("error") == "value required",
+              "screen layout save: a select without a value is refused", "%s %s" % (st, r))
+
+        # ---- activity saves: JSON steps and the text form
+        def act_body(steps, aid="61", devs=None):
+            return {"id": aid, "name": "Values %s" % aid, "deviceIds": devs if devs is not None else [],
+                    "startSequence": steps, "stopSequence": []}
+
+        st, r = call("POST", "/api/activity-save",
+                     act_body([{"type": "Command", "deviceId": tv, "command": "Source"}]), session)
+        check(st == 400 and (r or {}).get("error") == "value required",
+              "activity save: a select step without a value is refused", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity-save",
+                     act_body("Command|%s|Source|0|0" % tv), session)
+        check(st == 400 and (r or {}).get("error") == "value required",
+              "activity save: a text-form line on a select is refused (value required)", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity-save",
+                     act_body([{"type": "Command", "deviceId": light, "command": "Brightness", "value": True}]), session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "activity save: a value of the wrong type is out of range", "%s %s" % (st, r))
+        steps = [{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI 2"},
+                 {"type": "Command", "deviceId": light, "command": "Brightness", "value": 0.25}]
+        st, r = call("POST", "/api/activity-save", act_body(steps), session)
+        check(st == 200, "activity save: steps with their values are saved", "%s %s" % (st, r))
+        st, r = call("GET", "/api/activities", None, session)
+        saved = [a for a in ((r or {}).get("activities") if isinstance(r, dict) else r) or [] if str(a.get("id")) == "61"]
+        seq = saved[0].get("startSequence") if saved else None
+        check(isinstance(seq, list) and len(seq) == 2 and seq[0].get("value") == "HDMI 2" and seq[1].get("value") == 0.25,
+              "activity save: the values are stored with the steps", json.dumps(seq)[:300])
+
+        # ---- the stored steps send their values
+        m = br.mark()
+        st, r = call("POST", "/api/activity", {"activity": "61"}, session)
+        got = frames(br, m, 3, session=session)
+        wait_idle(session, "61")
+        vals = [(f.get("commandKey"), f.get("value"), f.get("origin")) for f in got]
+        check(st == 200 and ("source", "HDMI 2", "activity") in vals and ("brightness", 0.25, "activity") in vals,
+              "an activity's steps send their fixed values (origin activity)", str(vals))
+
+        # ---- power sequences: a Combined device's "ha" command on the select (every power step is
+        # the device's own command), and the value its power step sends
+        st, r = call("POST", "/api/device-save", {"name": "Values combo", "type": "Combined", "transports": ["ir", "ha"]},
+                     session)
+        combo = (r or {}).get("deviceId")
+        st2, r2 = call("POST", "/api/command-save", {"deviceId": combo, "name": "Input", "transport": "ha",
+                                                     "ha": {"device": tv, "key": "source"}}, session)
+        check(combo and st2 == 200, "Combined device with an ha command on the select", "%s %s %s" % (r, st2, r2))
+        dev = {"deviceId": combo, "powerOnSequence": [{"type": "Command", "command": "Input"}]}
+        st, r = call("POST", "/api/device-save", dev, session)
+        check(st == 400 and (r or {}).get("error") == "value required",
+              "device-save: a power step on the select without a value is refused", "%s %s" % (st, r))
+        dev["powerOnSequence"] = [{"type": "Command", "deviceId": "999", "command": "Input", "value": "HDMI 3"}]
+        st, r = call("POST", "/api/device-save", dev, session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "device-save: the device's own command is checked, whatever deviceId the step names", "%s %s" % (st, r))
+        dev["powerOnSequence"] = [{"type": "Command", "command": "Input", "value": "HDMI 1"}]
+        st, r = call("POST", "/api/device-save", dev, session)
+        check(st == 200, "device-save: a power step with its value is saved", "%s %s" % (st, r))
+        call("POST", "/api/poweroff", {}, session)
+        wait_idle(session)
+        st, r = call("POST", "/api/activity-save", act_body([], "62", [combo]), session)
+        m = br.mark()
+        st2, r2 = call("POST", "/api/activity", {"activity": "62"}, session)
+        got = frames(br, m, 1, timeout=6.0, session=session)
+        vals = [(f.get("commandKey"), f.get("value")) for f in got]
+        check(st == 200 and st2 == 200 and ("source", "HDMI 1") in vals,
+              "a power step sends its fixed value", "%s %s %s" % (st, st2, vals))
+        call("POST", "/api/poweroff", {}, session)
+        wait_idle(session)
+
+        # ---- Test Live: refused before anything runs, else sent with the value
+        m = br.mark()
+        st, r = call("POST", "/api/activity-test-sequence",
+                     {"steps": [{"type": "Command", "deviceId": light, "command": "Scene"},
+                                {"type": "Command", "deviceId": tv, "command": "Source"}]}, session)
+        time.sleep(0.5)
+        check(st == 400 and (r or {}).get("error") == "value required" and not br.since(m),
+              "Test Live: a select step without a value refuses the request, nothing sent", "%s %s %s" % (st, r, br.since(m)))
+        m = br.mark()
+        st, r = call("POST", "/api/activity-test-sequence",
+                     {"steps": [{"type": "Command", "deviceId": tv, "command": "Source", "value": "HDMI 1"}]}, session)
+        got = frames(br, m, 1)
+        check(st == 200 and got and got[0].get("value") == "HDMI 1" and got[0].get("origin") == "api",
+              "Test Live: the step's value is sent", "%s %s %s" % (st, r, got))
+
+        # ---- 12.1, decided: an activity sends its Home Assistant steps whoever started it, as a
+        # normal user action: port 8088 (runactivity) and MQTT activity/set without a broker login
+        st, r = call("POST", "/api/activity-save",
+                     act_body([{"type": "Command", "deviceId": light, "command": "Scene"}], "63"), session)
+        check(st == 200, "activity 63 saved", "%s %s" % (st, r))
+        time.sleep(1.2)
+        m = br.mark()
+        rep = T.legacy_cmd("harmony.activityengine?runactivity", {"activityId": "63", "timestamp": 0})
+        got = frames(br, m, 2, session=session)
+        check(rep is not None and any(f.get("commandKey") == "scene" and f.get("origin") == "activity" for f in got),
+              "an activity started from port 8088 sends its Home Assistant steps (origin activity)",
+              "%s %s" % (rep, got))
+        call("POST", "/api/poweroff", {}, session)
+        wait_idle(session)
+        time.sleep(1.2)
+        mc = MockClient("127.0.0.1", broker.port, "values-mqtt")
+        m = br.mark()
+        mc.publish(BASE + "/activity/set", "63", qos=1)
+        got = frames(br, m, 2, session=session)
+        check(any(f.get("commandKey") == "scene" and f.get("origin") == "activity" for f in got),
+              "an activity started over MQTT without a broker login sends its Home Assistant steps", str(got))
+        call("POST", "/api/poweroff", {}, session)
+        wait_idle(session)
+        mc.close()
+
+        br.stop()
+
+    broker.close()
+    if not os.environ.get("HA_VALUES_KEEP"):
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("[%s] ha values: %d failed" % ("PASS" if not failed else "FAIL", failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

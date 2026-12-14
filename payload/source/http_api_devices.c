@@ -1727,6 +1727,21 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 else if (cJSON_IsString(j_en)) en_val = (strcmp(j_en->valuestring, "1") == 0 || strcasecmp(j_en->valuestring, "true") == 0) ? 1 : 0;
             }
 
+            /* a power step on a Home Assistant slider or select (a Combined device's "ha" command)
+             * needs a fixed value the command takes (12.4); every power step is this device's
+             * command. A command this same save adds is not stored yet: not checked here. */
+            const char *vprob = hw_value_refusal_text(
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL));
+            if (!vprob)
+                vprob = hw_value_refusal_text(hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"),
+                                                                   dev_id[0] ? dev_id : NULL));
+            if (vprob) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
+            }
+
             /* held until the new list is saved: another save cannot slip in between. Refused at
              * once while a Home Assistant catalog is applied (API.md 12.1) */
             if (config_store_lock_for_write() != 0) {

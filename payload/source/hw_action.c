@@ -987,7 +987,6 @@ static int ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_
         if (!dev || !cmd) return -6;
     }
     if (!cmd) return -6;
-    if (ha_unexported(dev) || ha_unexported(cmd)) return HW_ERR_HA_NOT_EXPORTED;
     device_id_text(dev, out->device, sizeof(out->device));
     snprintf(out->device_key, sizeof(out->device_key), "%s",
              json_text(cJSON_GetObjectItemCaseSensitive(dev, "ha"), "key"));
@@ -999,7 +998,53 @@ static int ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_
     snprintf(out->kind, sizeof(out->kind), "%s", kind[0] ? kind : "button");
     const cJSON *jc = cJSON_GetObjectItemCaseSensitive(cmd, "class");
     ha_command_class(cJSON_IsString(jc) ? jc->valuestring : NULL, out->command, out->cls, sizeof(out->cls));
-    /* the options of a select, for the value check: kept in the device list, read by the caller */
+    /* the options of a select, for the value check: kept in the device list, read by the caller.
+     * The fields are filled for a command that is not exported too (a save checks its value). */
+    return (ha_unexported(dev) || ha_unexported(cmd)) ? HW_ERR_HA_NOT_EXPORTED : 0;
+}
+
+/* The value of a Home Assistant slider or select (12.4 "Values"), the one check every sender and
+ * every save uses: 0 (a command of another kind takes none, whatever is given), or
+ * HW_ERR_HA_VALUE_REQUIRED, HW_ERR_VALUE_RANGE. hc is the command ha_resolve() found; on 0 for a
+ * slider or select it gets the value (num or str, has_value). */
+static int ha_value_check(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, const cJSON *v) {
+    int slider = strcmp(hc->kind, "slider") == 0, select = strcmp(hc->kind, "select") == 0;
+    if (!slider && !select) return 0;
+    if (!v || cJSON_IsNull(v)) return HW_ERR_HA_VALUE_REQUIRED;
+    if (slider) {
+        if (!cJSON_IsNumber(v) || !(v->valuedouble >= 0.0 && v->valuedouble <= 1.0)) return HW_ERR_VALUE_RANGE;
+        hc->num = v->valuedouble;
+    } else {
+        /* the options of the command the send lands on (a Combined device's "ha" command
+         * points at it) */
+        const cJSON *target_cmd = cmd;
+        if (!device_is_home_assistant(dev)) {
+            target_cmd = NULL;
+            const cJSON *d;
+            cJSON_ArrayForEach(d, devs) {
+                char did[32];
+                device_id_text(d, did, sizeof(did));
+                if (strcmp(did, hc->device) != 0) continue;
+                const cJSON *c;
+                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+                    if (strcmp(json_text(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"), hc->command_key) == 0) {
+                        target_cmd = c;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        int found = 0;
+        const cJSON *o;
+        const cJSON *opts = target_cmd ? cJSON_GetObjectItemCaseSensitive(target_cmd, "options") : NULL;
+        cJSON_ArrayForEach(o, opts) {
+            if (cJSON_IsString(v) && cJSON_IsString(o) && strcmp(o->valuestring, v->valuestring) == 0) found = 1;
+        }
+        if (!found) return HW_ERR_VALUE_RANGE;
+        snprintf(hc->str, sizeof(hc->str), "%s", v->valuestring);
+    }
+    hc->has_value = 1;
     return 0;
 }
 
@@ -1013,45 +1058,12 @@ static int ha_gates(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cm
     if (route == HA_ORIGIN_LEGACY) return HW_ERR_HA_LEGACY;
     if (s_ha_hooks.auth_enabled && !s_ha_hooks.auth_enabled()) return HW_ERR_HA_AUTH_OFF;
     if (route == HA_ORIGIN_MQTT && !(ctx && ctx->mqtt_login)) return HW_ERR_HA_MQTT_LOGIN;
+    /* a release sends nothing; a hold of a slider or select sends nothing either (only a step
+     * command steps on a hold, ha_command.c): the press carried the value */
     if (action == HW_BTN_ACTION_RELEASE) return 0;
-    int slider = strcmp(hc->kind, "slider") == 0, select = strcmp(hc->kind, "select") == 0;
-    if (slider || select) {
-        const cJSON *v = ctx ? ctx->value : NULL;
-        if (!v || cJSON_IsNull(v)) return HW_ERR_HA_VALUE_REQUIRED;
-        if (slider) {
-            if (!cJSON_IsNumber(v) || !(v->valuedouble >= 0.0 && v->valuedouble <= 1.0)) return HW_ERR_VALUE_RANGE;
-            hc->num = v->valuedouble;
-        } else {
-            /* the options of the command the send lands on (a Combined device's "ha" command
-             * points at it) */
-            const cJSON *target_cmd = cmd;
-            if (!device_is_home_assistant(dev)) {
-                target_cmd = NULL;
-                const cJSON *d;
-                cJSON_ArrayForEach(d, devs) {
-                    char did[32];
-                    device_id_text(d, did, sizeof(did));
-                    if (strcmp(did, hc->device) != 0) continue;
-                    const cJSON *c;
-                    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
-                        if (strcmp(json_text(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"), hc->command_key) == 0) {
-                            target_cmd = c;
-                            break;
-                        }
-                    }
-                    break;
-                }
-            }
-            int found = 0;
-            const cJSON *o;
-            const cJSON *opts = target_cmd ? cJSON_GetObjectItemCaseSensitive(target_cmd, "options") : NULL;
-            cJSON_ArrayForEach(o, opts) {
-                if (cJSON_IsString(v) && cJSON_IsString(o) && strcmp(o->valuestring, v->valuestring) == 0) found = 1;
-            }
-            if (!found) return HW_ERR_VALUE_RANGE;
-            snprintf(hc->str, sizeof(hc->str), "%s", v->valuestring);
-        }
-        hc->has_value = 1;
+    if (action != HW_BTN_ACTION_REPEAT) {
+        int vrc = ha_value_check(devs, dev, cmd, hc, ctx ? ctx->value : NULL);
+        if (vrc != 0) return vrc;
     }
     if (!s_ha_hooks.connected || !s_ha_hooks.connected()) return HW_ERR_HA_NO_BRIDGE;
     return 0;
@@ -1774,6 +1786,93 @@ int hw_device_command_never_ir(const char *target, int match_mode,
     }
     release_device_list(&snap);
     return never;
+}
+
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id_filter,
+                                      const cJSON *value) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int rc = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambiguous = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous) : NULL;
+    if (c && routes_to_ha(dev, c)) {
+        ha_cmd_t hc;
+        int r = ha_resolve(devs, dev, c, &hc);
+        /* a command that is not exported is checked too: its value is saved with the binding */
+        if (r == 0 || r == HW_ERR_HA_NOT_EXPORTED) rc = ha_value_check(devs, dev, c, &hc, value);
+    }
+    release_device_list(&snap);
+    return rc;
+}
+
+/* One step object of a sequence: 0, or the refusal of its value. With own_device (a power
+ * sequence) every step is that device's command, as parse_steps() stores it: its deviceId is not
+ * read. */
+static int step_value_problem(const cJSON *st, const char *own_device) {
+    if (!cJSON_IsObject(st)) return 0;
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+    if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
+                 strcasecmp(type, "ActivitySwitched") == 0 || strcasecmp(type, "BTCommand") == 0))
+        return 0;
+    char dev[32] = "";
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+    if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
+    else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+    if (own_device) snprintf(dev, sizeof(dev), "%s", own_device);
+    return hw_device_command_value_check_ref(
+        dev, 0, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
+        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")),
+        cJSON_GetObjectItemCaseSensitive(st, "value"));
+}
+
+int hw_steps_value_check(const cJSON *steps, const char *own_device) {
+    const cJSON *st;
+    if (!cJSON_IsArray(steps)) return 0;
+    cJSON_ArrayForEach(st, steps) {
+        int rc = step_value_problem(st, own_device);
+        if (rc != 0) return rc;
+    }
+    return 0;
+}
+
+const char *hw_value_refusal_text(int rc) {
+    return rc == HW_ERR_HA_VALUE_REQUIRED ? "value required" : rc == HW_ERR_VALUE_RANGE ? "value out of range" : NULL;
+}
+
+int hw_bindings_value_check(const cJSON *j) {
+    if (!j) return 0;
+    if (cJSON_IsObject(j)) {
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(j, "deviceId");
+        if (!jd) jd = cJSON_GetObjectItemCaseSensitive(j, "targetDevice"); /* the older name, as the remotes read it */
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "command"));
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "commandId"));
+        char dev[32] = "";
+        if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
+        else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+        if (dev[0] && strcmp(dev, "0") != 0 && ((cmd && cmd[0]) || (cid && cid[0]))) {
+            int rc = hw_device_command_value_check_ref(
+                dev, 0, cid, cmd, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "transport")),
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "plugin")),
+                cJSON_GetObjectItemCaseSensitive(j, "value"));
+            if (rc != 0) return rc;
+        }
+    }
+    const cJSON *c;
+    if (cJSON_IsObject(j) || cJSON_IsArray(j)) {
+        cJSON_ArrayForEach(c, j) {
+            int rc = hw_bindings_value_check(c);
+            if (rc != 0) return rc;
+        }
+    }
+    return 0;
 }
 
 static int hw_device_command_send_match(const char *target, int match_mode,

@@ -650,6 +650,20 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 }
             }
 
+            /* a step on a Home Assistant slider or select needs a fixed value the command takes
+             * (12.4 "Fixed values in bindings"); a line of the text form has none: "value required" */
+            const char *vprob = hw_value_refusal_text(hw_steps_value_check(enter_steps, NULL));
+            if (!vprob) vprob = hw_value_refusal_text(hw_steps_value_check(leave_steps, NULL));
+            if (vprob) {
+                cJSON_Delete(dev_ids_arr);
+                cJSON_Delete(enter_steps);
+                cJSON_Delete(leave_steps);
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
+            }
+
             /* held until the new list is saved: another save cannot slip in between. Refused at
              * once while a Home Assistant catalog is applied: its removals go with this save
              * (API.md 12.1, 12.3) */
@@ -819,6 +833,16 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 close(client_fd);
                 return 1;
             }
+            /* the values of Home Assistant steps, as a save checks them: nothing runs */
+            const char *vprob = (step_arr && cJSON_IsArray(step_arr))
+                                    ? hw_value_refusal_text(hw_steps_value_check(step_arr, NULL)) : NULL;
+            if (vprob) {
+                if (step_arr != p_steps) cJSON_Delete(step_arr);
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
+            }
             if (step_arr && cJSON_IsArray(step_arr)) {
                 /* a whole request takes at most TEST_LIVE_MAX_MS (as the MQTT sequencer): with
                  * holds, 64 steps could keep a worker 64 x 13 s */
@@ -864,6 +888,12 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                     if (cJSON_IsNumber(jhold)) hold_ms = hw_hold_clamp_ms((long)jhold->valuedouble);
                     else if (cJSON_IsString(jhold) && jhold->valuestring) hold_ms = hw_hold_clamp_ms(atol(jhold->valuestring));
 
+                    /* a Home Assistant command goes with origin api, the step's fixed value, and is
+                     * not waited for (12.4) */
+                    ha_send_ctx_t hctx;
+                    ha_ctx_init(&hctx, HA_ORIGIN_API);
+                    hctx.value = cJSON_GetObjectItemCaseSensitive(st, "value");
+                    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
                     t_now = hw_hold_now_ms();
                     if (hold_ms > 0 && t_now + hold_ms > t_end) hold_ms = t_now < t_end ? (uint32_t)(t_end - t_now) : 1;
                     if (dev_buf[0] && cmd[0] && hold_ms > 0 && strcasecmp(type, "BTCommand") != 0) {
@@ -873,6 +903,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         hw_device_command_send(dev_buf, cmd);
                         executed++;
                     }
+                    ha_ctx_pop(hprev);
                 }
             }
             if (step_arr && step_arr != p_steps) cJSON_Delete(step_arr);
