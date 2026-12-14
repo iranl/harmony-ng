@@ -18,6 +18,8 @@ hub_daemon_test: the routes around the rules that tests/test_device_inputs.c che
     and changes nothing; a valid one is restored
   - a reported input (13.4) must be one of the device's inputs, from ha and from a plugin's state
     datagram alike; a name equal without case is stored as the list spells it
+  - a Combined device with two commands of one name: an entry means the first; renaming the second
+    (command-save by id, or a device-save commands list) leaves the entry where it was
   - MQTT inventory/<id> carries the list
 
 Everything is local: no LAN, no device.
@@ -43,6 +45,7 @@ PORT_MASK = 9444
 PORT_REPORT = 9445
 PORT_PLUGIN = 9446
 PLUG = "inputs-plug"
+PORT_COMBINED = 9447
 BASE = "harmony/hub"
 failed = 0
 
@@ -404,6 +407,42 @@ def test_plugin_report_input():
         out.close()
 
 
+def combo():
+    return {"id": "7", "name": "Combo", "type": "Combined", "transports": ["ir", "http"], "controlPort": 7,
+            "http": {"netHost": "192.0.2.9", "netPort": 80},
+            "commands": [{"id": "a1", "name": "HDMI1", "transport": "ir", "keyCode": "x", "raw": "x"},
+                         {"id": "a2", "name": "HDMI1", "transport": "http", "httpPath": "/h1"},
+                         {"id": "a3", "name": "Power", "transport": "ir", "keyCode": "x", "raw": "x"}],
+            "inputs": [{"name": "HDMI 1", "command": "HDMI1"}]}
+
+
+def test_combined():
+    print("[-] a Combined device: two commands named HDMI1 (ir first, then http)")
+    with HubHarness(port=PORT_COMBINED, extra_config_files={"devices.json": {"devices": [combo()]}}) as hub:
+        d = device(hub, "7")
+        check(d and [c.get("id") for c in d.get("commands", [])] == ["a1", "a2", "a3"]
+              and d.get("inputs") == [{"name": "HDMI 1", "command": "HDMI1"}], "loaded as written", str(d))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "7", "commandId": "a2", "name": "HDMI1-http",
+                                                    "transport": "http", "httpPath": "/h1"})
+        d = device(hub, "7")
+        check(st == 200 and d.get("inputs") == [{"name": "HDMI 1", "command": "HDMI1"}],
+              "command-save renaming the second HDMI1 leaves the entry on the first", "%s %s %s" % (st, r, d))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "7", "commandId": "a1", "name": "HDMI1-ir",
+                                                    "transport": "ir", "keyCode": "x"})
+        d = device(hub, "7")
+        check(st == 200 and d.get("inputs") == [{"name": "HDMI 1", "command": "HDMI1-ir"}],
+              "renaming the first one moves the entry with it", "%s %s %s" % (st, r, d))
+    with HubHarness(port=PORT_COMBINED, extra_config_files={"devices.json": {"devices": [combo()]}}) as hub:
+        cmds = device(hub, "7")["commands"]
+        for c in cmds:
+            if c.get("id") == "a2":
+                c["name"] = "HDMI1-http"
+        st, r = hub.http_post("/api/device-save", {"deviceId": "7", "commands": cmds})
+        d = device(hub, "7")
+        check(st == 200 and d.get("inputs") == [{"name": "HDMI 1", "command": "HDMI1"}],
+              "a device-save renaming the second HDMI1 leaves the entry on the first", "%s %s %s" % (st, r, d))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -433,6 +472,7 @@ def main():
     test_mask_and_views()
     test_report_input()
     test_plugin_report_input()
+    test_combined()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)
