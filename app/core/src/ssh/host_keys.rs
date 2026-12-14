@@ -1,0 +1,328 @@
+//! Host keys pinned per device, ported from `tools/ssh_hostkeys.py`.
+//!
+//! The first key a device shows is recorded; a later connection that shows
+//! another key is refused with both fingerprints ([`Error::HostKeyChanged`]),
+//! never accepted silently. After a device was rooted again, reset or
+//! replaced, the user checks it and the caller forgets the recorded key
+//! ([`HostKeyStore::forget`], the Python tools' `--reset-host-key`), so the
+//! next connection records the new one.
+//!
+//! The Python tools record a key under the address they were given; this
+//! module records it under the device's unit id, the identity a run is bound
+//! to (`docs/APP_TOOLS_CONTRACTS.md`, 2.2 rule 4): every remote answers at
+//! 192.168.2.1, and a Hub's address moves with DHCP.
+//!
+//! The records live in one file, `known_hosts` in a folder the caller gives
+//! (the app's data folder), one line per device in OpenSSH's public key format
+//! behind the unit id (`<unit id> ssh-ed25519 <base64>`), so a person can read
+//! and edit it. Lines of other devices are kept as they are, even ones this
+//! module could not read.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use russh::keys::PublicKey;
+
+use super::key::fingerprint;
+use crate::error::Error;
+
+/// The name of the records file in the folder the caller gives.
+const FILE_NAME: &str = "known_hosts";
+
+/// The host keys recorded for the devices, one file in a folder.
+#[derive(Debug, Clone)]
+pub struct HostKeyStore {
+    path: PathBuf,
+}
+
+impl HostKeyStore {
+    /// The records in `folder`. Nothing is read or created until a key is
+    /// checked or forgotten.
+    pub fn new(folder: &Path) -> Self {
+        Self {
+            path: folder.join(FILE_NAME),
+        }
+    }
+
+    /// Accepts `offered` as the host key of device `unit_id`: records it when
+    /// the device has no recorded key, and refuses it when the recorded key
+    /// is another one.
+    pub(crate) fn check(&self, unit_id: &str, offered: &PublicKey) -> Result<(), Error> {
+        check_unit_id(unit_id)?;
+        let text = self.read()?;
+
+        let mut recorded = None;
+        for (index, line) in text.lines().enumerate() {
+            let Some(key) = record_of(line, unit_id) else {
+                continue;
+            };
+            let key = PublicKey::from_openssh(key).map_err(|error| {
+                Error::io(
+                    format!(
+                        "line {} of {} is not a host key",
+                        index + 1,
+                        self.path.display()
+                    ),
+                    io::Error::new(io::ErrorKind::InvalidData, error),
+                )
+            })?;
+            if key.key_data() == offered.key_data() {
+                return Ok(());
+            }
+            recorded.get_or_insert(key);
+        }
+
+        match recorded {
+            Some(key) => Err(Error::HostKeyChanged {
+                unit_id: unit_id.to_owned(),
+                recorded: fingerprint(&key),
+                offered: fingerprint(offered),
+            }),
+            None => self.record(unit_id, offered, &text),
+        }
+    }
+
+    /// Removes the recorded host key of device `unit_id`, so the next
+    /// connection records the key it shows. Returns whether a key was
+    /// recorded.
+    ///
+    /// The file is rewritten under a temporary name in its folder and then
+    /// renamed, so a failure leaves the records as they were.
+    pub fn forget(&self, unit_id: &str) -> Result<bool, Error> {
+        check_unit_id(unit_id)?;
+        let text = self.read()?;
+
+        let kept: String = text
+            .split_inclusive('\n')
+            .filter(|line| record_of(line, unit_id).is_none())
+            .collect();
+        if kept.len() == text.len() {
+            return Ok(false);
+        }
+
+        let failed = |error| Error::io(format!("cannot rewrite {}", self.path.display()), error);
+        let mut file = tempfile::NamedTempFile::new_in(self.folder()).map_err(failed)?;
+        file.write_all(kept.as_bytes()).map_err(failed)?;
+        file.as_file().sync_all().map_err(failed)?;
+        file.persist(&self.path)
+            .map_err(|error| failed(error.error))?;
+        Ok(true)
+    }
+
+    fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
+    /// The whole file, or nothing when no key was recorded yet.
+    fn read(&self) -> Result<String, Error> {
+        match fs::read_to_string(&self.path) {
+            Ok(text) => Ok(text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(Error::io(
+                format!("cannot read {}", self.path.display()),
+                error,
+            )),
+        }
+    }
+
+    /// Appends the record of `unit_id` to the file whose current content is
+    /// `text`, creating the folder and the file when needed.
+    fn record(&self, unit_id: &str, key: &PublicKey, text: &str) -> Result<(), Error> {
+        let failed = |error| {
+            Error::io(
+                format!("cannot record a host key in {}", self.path.display()),
+                error,
+            )
+        };
+
+        // Without the device's comment, which says nothing about the key.
+        let line = PublicKey::from(key.key_data().clone())
+            .to_openssh()
+            .map_err(|error| failed(io::Error::other(error)))?;
+        let separator = if text.is_empty() || text.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+
+        fs::create_dir_all(self.folder()).map_err(failed)?;
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .map_err(failed)?;
+        file.write_all(format!("{separator}{unit_id} {line}\n").as_bytes())
+            .map_err(failed)?;
+        file.sync_all().map_err(failed)
+    }
+}
+
+/// The key part of `line` when it records device `unit_id`.
+fn record_of<'a>(line: &'a str, unit_id: &str) -> Option<&'a str> {
+    let (name, key) = line.trim().split_once(char::is_whitespace)?;
+    (name == unit_id).then(|| key.trim())
+}
+
+/// A unit id is the first word of a record line: it must be one word that
+/// does not start a comment.
+fn check_unit_id(unit_id: &str) -> Result<(), Error> {
+    let usable = !unit_id.is_empty()
+        && !unit_id.starts_with('#')
+        && !unit_id.chars().any(|c| c.is_whitespace() || c.is_control());
+    if usable {
+        Ok(())
+    } else {
+        Err(Error::InvalidArguments {
+            message: format!("not a usable device unit id: {unit_id:?}"),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use russh::keys::ssh_key::private::Ed25519Keypair;
+    use russh::keys::PrivateKey;
+
+    use super::*;
+
+    fn host_key(seed: u8) -> PublicKey {
+        PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]))
+            .public_key()
+            .clone()
+    }
+
+    fn store() -> (tempfile::TempDir, HostKeyStore) {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let store = HostKeyStore::new(&folder.path().join("ssh"));
+        (folder, store)
+    }
+
+    fn records(store: &HostKeyStore) -> String {
+        fs::read_to_string(&store.path).expect("the records exist")
+    }
+
+    #[test]
+    fn the_first_contact_records_the_key_under_the_unit_id() {
+        let (_folder, store) = store();
+        let key = host_key(1);
+
+        store.check("hub-1234", &key).expect("first contact");
+
+        let line = PublicKey::from(key.key_data().clone())
+            .to_openssh()
+            .expect("the key encodes");
+        assert_eq!(records(&store), format!("hub-1234 {line}\n"));
+    }
+
+    #[test]
+    fn the_same_key_is_accepted_and_not_recorded_twice() {
+        let (_folder, store) = store();
+        store
+            .check("hub-1234", &host_key(1))
+            .expect("first contact");
+        let before = records(&store);
+
+        store.check("hub-1234", &host_key(1)).expect("the same key");
+
+        assert_eq!(records(&store), before);
+    }
+
+    #[test]
+    fn a_changed_key_is_refused_with_both_fingerprints() {
+        let (_folder, store) = store();
+        store
+            .check("hub-1234", &host_key(1))
+            .expect("first contact");
+        let before = records(&store);
+
+        let error = store
+            .check("hub-1234", &host_key(2))
+            .expect_err("another key");
+
+        match &error {
+            Error::HostKeyChanged {
+                unit_id,
+                recorded,
+                offered,
+            } => {
+                assert_eq!(unit_id, "hub-1234");
+                assert_eq!(recorded, &fingerprint(&host_key(1)));
+                assert_eq!(offered, &fingerprint(&host_key(2)));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(error.kind(), "host_key_changed");
+        assert_eq!(records(&store), before, "the recorded key is kept");
+    }
+
+    #[test]
+    fn each_device_has_its_own_key() {
+        let (_folder, store) = store();
+        store.check("hub-1", &host_key(1)).expect("first hub");
+
+        store.check("hub-2", &host_key(2)).expect("second hub");
+
+        store.check("hub-1", &host_key(1)).expect("first hub again");
+        store
+            .check("hub-2", &host_key(2))
+            .expect("second hub again");
+    }
+
+    #[test]
+    fn forgetting_a_key_lets_the_next_contact_record_a_new_one() {
+        let (_folder, store) = store();
+        store.check("hub-1", &host_key(1)).expect("first hub");
+        store.check("hub-2", &host_key(2)).expect("second hub");
+
+        assert!(store.forget("hub-1").expect("forgotten"));
+        store.check("hub-1", &host_key(3)).expect("the new key");
+
+        store
+            .check("hub-2", &host_key(2))
+            .expect("the other hub is kept");
+        assert!(store.check("hub-1", &host_key(1)).is_err());
+    }
+
+    #[test]
+    fn forgetting_an_unknown_device_changes_nothing() {
+        let (_folder, store) = store();
+
+        assert!(!store.forget("hub-1").expect("nothing to forget"));
+        assert!(!store.path.exists());
+    }
+
+    #[test]
+    fn lines_of_other_devices_are_kept_as_they_are() {
+        let (_folder, store) = store();
+        fs::create_dir_all(store.folder()).expect("the folder is made");
+        fs::write(&store.path, "# notes\r\nother not a key\r\n").expect("the file is written");
+
+        store.check("hub-1", &host_key(1)).expect("first contact");
+        assert!(store.forget("hub-1").expect("forgotten"));
+
+        assert_eq!(records(&store), "# notes\r\nother not a key\r\n");
+    }
+
+    #[test]
+    fn a_record_that_is_not_a_key_is_an_error() {
+        let (_folder, store) = store();
+        fs::create_dir_all(store.folder()).expect("the folder is made");
+        fs::write(&store.path, "hub-1 not-a-key\n").expect("the file is written");
+
+        let error = store.check("hub-1", &host_key(1)).expect_err("unreadable");
+
+        assert_eq!(error.kind(), "io");
+        assert!(error.to_string().contains("line 1"), "{error}");
+    }
+
+    #[test]
+    fn a_unit_id_must_be_one_word() {
+        let (_folder, store) = store();
+
+        for unit_id in ["", "hub 1", "#hub", "hub\n1"] {
+            let error = store.check(unit_id, &host_key(1)).expect_err(unit_id);
+            assert_eq!(error.kind(), "invalid_arguments", "{unit_id:?}");
+        }
+    }
+}

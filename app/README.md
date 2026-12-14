@@ -3,14 +3,15 @@
 Rust workspace for the device tools of the Harmony-NG app: the library
 `hng-core` and the command-line tool `hng`. It is milestone M0 of
 [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
-error and output contract, and the command-line skeleton are in place; the
-device modules are empty stubs until their port from the Python tools.
+error and output contract, and the command-line skeleton are in place, with
+the SSH client; the other device modules are empty stubs until their port from
+the Python tools.
 
 ## Crates
 
 | Path | Crate | What it is |
 |---|---|---|
-| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, the SSH client (`ssh`). Stub modules for `usb`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
 | `cli/` | `hng` | Command-line front end. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell

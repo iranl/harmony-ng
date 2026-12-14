@@ -1,0 +1,497 @@
+//! The ssh module against an SSH server in this process that runs every
+//! command with the local `sh`, as Dropbear does on a device. Unix only: the
+//! commands need a POSIX shell, `cat`, `wc`, `mv` and `sha256sum`.
+#![cfg(unix)]
+
+use std::collections::HashMap;
+use std::fs;
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use hng_core::error::Error;
+use hng_core::ssh::{HostKeyStore, KeyPair, Limits, Progress, Session, Target};
+use russh::keys::ssh_key::private::Ed25519Keypair;
+use russh::keys::{PrivateKey, PublicKey};
+use russh::server::{self, Auth, Msg, Session as ServerSession, VerifiedPublicKey};
+use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, Command};
+
+const UNIT_ID: &str = "hub-test-1";
+
+/// Generous for CI, short enough for a test that waits on purpose.
+fn limits() -> Limits<'static> {
+    Limits {
+        timeout: Duration::from_secs(20),
+        cancelled: &|| false,
+    }
+}
+
+/// A fake device listening on a local port, with its own host key.
+struct FakeDevice {
+    port: u16,
+}
+
+impl FakeDevice {
+    /// Starts a device whose host key comes from `host_seed` and that lets
+    /// in `authorized` only.
+    fn start(host_seed: u8, authorized: &KeyPair) -> Self {
+        let authorized =
+            PublicKey::from_openssh(&authorized.public_line().expect("the key encodes"))
+                .expect("the public line parses");
+        let config = Arc::new(server::Config {
+            keys: vec![PrivateKey::from(Ed25519Keypair::from_seed(
+                &[host_seed; 32],
+            ))],
+            methods: MethodSet::from(&[MethodKind::PublicKey][..]),
+            auth_rejection_time: Duration::from_millis(10),
+            auth_rejection_time_initial: Some(Duration::ZERO),
+            ..Default::default()
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
+        listener
+            .set_nonblocking(true)
+            .expect("a non-blocking socket");
+        let port = listener.local_addr().expect("the port").port();
+
+        thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).expect("a listener");
+                while let Ok((socket, _)) = listener.accept().await {
+                    let device = Device {
+                        authorized: authorized.clone(),
+                        stdin: HashMap::new(),
+                    };
+                    let config = Arc::clone(&config);
+                    tokio::spawn(async move {
+                        if let Ok(session) = server::run_stream(config, socket, device).await {
+                            let _ = session.await;
+                        }
+                    });
+                }
+            });
+        });
+        Self { port }
+    }
+
+    fn target(&self) -> Target {
+        Target {
+            unit_id: UNIT_ID.to_owned(),
+            host: "127.0.0.1".to_owned(),
+            port: self.port,
+            user: "root".to_owned(),
+        }
+    }
+}
+
+/// One client connection to the fake device.
+struct Device {
+    authorized: PublicKey,
+    stdin: HashMap<ChannelId, ChildStdin>,
+}
+
+impl server::Handler for Device {
+    type Error = russh::Error;
+
+    async fn auth_publickey(
+        &mut self,
+        _user: &str,
+        key: VerifiedPublicKey<'_>,
+    ) -> Result<Auth, Self::Error> {
+        if key.public_key.key_data() == self.authorized.key_data() {
+            Ok(Auth::Accept)
+        } else {
+            Ok(Auth::reject())
+        }
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _channel: Channel<Msg>,
+        reply: server::ChannelOpenHandle,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        let mut child = Command::new("sh")
+            .arg("-c")
+            .arg(String::from_utf8_lossy(data).as_ref())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(stdin) = child.stdin.take() {
+            self.stdin.insert(channel, stdin);
+        }
+        session.channel_success(channel)?;
+        tokio::spawn(relay(session.handle(), channel, child));
+        Ok(())
+    }
+
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if let Some(stdin) = self.stdin.get_mut(&channel) {
+            // A command that stopped reading (a failed `cat >`) gets no more.
+            if stdin.write_all(data).await.is_err() {
+                self.stdin.remove(&channel);
+            }
+        }
+        Ok(())
+    }
+
+    async fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        self.stdin.remove(&channel);
+        Ok(())
+    }
+}
+
+/// Sends the command's output and status back, then closes its channel.
+async fn relay(handle: server::Handle, channel: ChannelId, mut child: Child) {
+    let (stdout, stderr) =
+        tokio::join!(read_all(child.stdout.take()), read_all(child.stderr.take()));
+    let status = child
+        .wait()
+        .await
+        .ok()
+        .and_then(|status| status.code())
+        .map_or(255, |code| code as u32);
+
+    let _ = handle.data(channel, stdout).await;
+    let _ = handle.extended_data(channel, 1, stderr).await;
+    let _ = handle.exit_status_request(channel, status).await;
+    let _ = handle.eof(channel).await;
+    let _ = handle.close(channel).await;
+}
+
+async fn read_all(stream: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(mut stream) = stream {
+        let _ = stream.read_to_end(&mut bytes).await;
+    }
+    bytes
+}
+
+/// A key, the host key records and a session on a fresh device.
+struct Fixture {
+    folder: tempfile::TempDir,
+    key: KeyPair,
+    host_keys: HostKeyStore,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let host_keys = HostKeyStore::new(&folder.path().join("ssh"));
+        Self {
+            key: KeyPair::generate("test").expect("a key is made"),
+            folder,
+            host_keys,
+        }
+    }
+
+    fn device(&self, host_seed: u8) -> FakeDevice {
+        FakeDevice::start(host_seed, &self.key)
+    }
+
+    fn connect(&self, device: &FakeDevice) -> Result<Session, Error> {
+        Session::connect(&device.target(), &self.key, &self.host_keys, &limits())
+    }
+
+    /// A path in the test folder, which the fake device shares.
+    fn path(&self, name: &str) -> String {
+        self.folder.path().join(name).display().to_string()
+    }
+}
+
+fn sample(len: usize) -> Vec<u8> {
+    (0..len).map(|index| (index * 31 % 251) as u8).collect()
+}
+
+fn sha256_of(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[test]
+fn a_command_returns_its_status_and_both_outputs() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+
+    let output = session
+        .exec("echo out; echo err >&2; exit 3", &limits())
+        .expect("the command ran");
+
+    assert_eq!(output.status, Some(3));
+    assert!(!output.success());
+    assert_eq!(output.stdout, b"out\n");
+    assert_eq!(output.stderr, b"err\n");
+    session.close().expect("closed");
+}
+
+#[test]
+fn a_command_reads_an_empty_standard_input() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+
+    let output = session
+        .exec("cat; echo done", &limits())
+        .expect("the command ran");
+
+    assert!(output.success());
+    assert_eq!(output.stdout, b"done\n");
+}
+
+#[test]
+fn an_upload_and_a_download_keep_every_byte() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let bytes = sample(300_000);
+    let local = fixture.folder.path().join("local.bin");
+    fs::write(&local, &bytes).expect("the local file is written");
+    fs::create_dir(fixture.folder.path().join("it's a dir")).expect("the device folder exists");
+    let remote = fixture.path("it's a dir/the file");
+
+    let mut steps = Vec::new();
+    let uploaded = session
+        .upload(&local, &remote, Some(0o755), &limits(), &mut |progress| {
+            steps.push(progress)
+        })
+        .expect("uploaded");
+
+    assert_eq!(uploaded.bytes, bytes.len() as u64);
+    assert_eq!(uploaded.sha256, sha256_of(&bytes));
+    assert_eq!(fs::read(&remote).expect("the device file exists"), bytes);
+    let mode = fs::metadata(&remote)
+        .expect("the device file exists")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
+    assert!(
+        !Path::new(&format!("{remote}.hng-new")).exists(),
+        "no temporary file is left"
+    );
+    check_progress(&steps, bytes.len() as u64);
+
+    let back = fixture.folder.path().join("back").join("copy.bin");
+    fs::create_dir(back.parent().expect("a folder")).expect("the local folder exists");
+    let mut steps = Vec::new();
+    let downloaded = session
+        .download(&remote, &back, &limits(), &mut |progress| {
+            steps.push(progress)
+        })
+        .expect("downloaded");
+
+    assert_eq!(downloaded, uploaded);
+    assert_eq!(fs::read(&back).expect("the copy exists"), bytes);
+    check_progress(&steps, bytes.len() as u64);
+}
+
+fn check_progress(steps: &[Progress], total: u64) {
+    assert_eq!(steps.first(), Some(&Progress { done: 0, total }));
+    assert_eq!(steps.last(), Some(&Progress { done: total, total }));
+    assert!(steps.windows(2).all(|pair| pair[0].done <= pair[1].done));
+}
+
+#[test]
+fn an_upload_whose_checksum_differs_leaves_the_target_as_it_was() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let mut session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("new.bin");
+    fs::write(&local, b"new content").expect("the local file is written");
+    let remote = fixture.path("target");
+    fs::write(&remote, b"old content").expect("the device file exists");
+    // Prints a checksum line of zeros for any file.
+    session.set_sha256sum(&format!("echo {} #", "0".repeat(64)));
+
+    let error = session
+        .upload(&local, &remote, None, &limits(), &mut |_| {})
+        .expect_err("the checksums differ");
+
+    assert_eq!(error.kind(), "transfer_failed");
+    assert!(
+        error.to_string().contains(&sha256_of(b"new content")),
+        "{error}"
+    );
+    assert_eq!(
+        fs::read(&remote).expect("the target is kept"),
+        b"old content"
+    );
+    assert!(
+        !Path::new(&format!("{remote}.hng-new")).exists(),
+        "the temporary file is removed"
+    );
+}
+
+#[test]
+fn an_upload_into_a_missing_folder_reports_the_device_error() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("file");
+    fs::write(&local, b"content").expect("the local file is written");
+
+    let error = session
+        .upload(
+            &local,
+            &fixture.path("missing/file"),
+            None,
+            &limits(),
+            &mut |_| {},
+        )
+        .expect_err("no such folder");
+
+    assert_eq!(error.kind(), "transfer_failed");
+    assert!(
+        error
+            .to_string()
+            .contains("writing the file ended with status"),
+        "{error}"
+    );
+}
+
+#[test]
+fn downloading_a_missing_file_fails_and_writes_nothing() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let local = fixture.folder.path().join("copy");
+
+    let error = session
+        .download(&fixture.path("missing"), &local, &limits(), &mut |_| {})
+        .expect_err("no such file");
+
+    assert_eq!(error.kind(), "transfer_failed");
+    assert!(!local.exists());
+}
+
+#[test]
+fn the_first_host_key_is_recorded_and_a_changed_one_is_refused() {
+    let fixture = Fixture::new();
+    let first = fixture.device(1);
+    fixture
+        .connect(&first)
+        .expect("first contact")
+        .close()
+        .expect("closed");
+    fixture
+        .connect(&first)
+        .expect("the same key")
+        .close()
+        .expect("closed");
+
+    // Another machine answering for the same unit id.
+    let other = fixture.device(2);
+    let error = fixture.connect(&other).err().expect("the key changed");
+
+    assert_eq!(error.kind(), "host_key_changed");
+    assert!(error.to_string().contains(UNIT_ID), "{error}");
+
+    assert!(fixture.host_keys.forget(UNIT_ID).expect("forgotten"));
+    fixture.connect(&other).expect("the new key is recorded");
+}
+
+#[test]
+fn a_refused_key_is_an_authentication_error() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let stranger = KeyPair::generate("stranger").expect("a key is made");
+
+    let error = Session::connect(&device.target(), &stranger, &fixture.host_keys, &limits())
+        .err()
+        .expect("the key is refused");
+
+    assert_eq!(error.kind(), "ssh_authentication");
+    assert!(
+        error.to_string().contains(&stranger.fingerprint()),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_device_that_never_answers_times_out() {
+    let fixture = Fixture::new();
+    // Accepts the connection in the kernel, never sends the SSH banner.
+    let silent = TcpListener::bind("127.0.0.1:0").expect("a local port");
+    let target = Target {
+        unit_id: UNIT_ID.to_owned(),
+        host: "127.0.0.1".to_owned(),
+        port: silent.local_addr().expect("the port").port(),
+        user: "root".to_owned(),
+    };
+    let limits = Limits {
+        timeout: Duration::from_millis(300),
+        cancelled: &|| false,
+    };
+
+    let error = Session::connect(&target, &fixture.key, &fixture.host_keys, &limits)
+        .err()
+        .expect("no answer");
+
+    assert_eq!(error.kind(), "timeout");
+}
+
+#[test]
+fn a_command_past_its_time_limit_times_out() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let limits = Limits {
+        timeout: Duration::from_millis(300),
+        cancelled: &|| false,
+    };
+
+    let error = session.exec("sleep 5", &limits).expect_err("too slow");
+
+    assert_eq!(error.kind(), "timeout");
+}
+
+#[test]
+fn a_cancelled_command_stops_without_waiting_for_its_end() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("connected");
+    let start = Instant::now();
+    let cancelled = || start.elapsed() > Duration::from_millis(200);
+    let limits = Limits {
+        timeout: Duration::from_secs(20),
+        cancelled: &cancelled,
+    };
+
+    let error = session.exec("sleep 5", &limits).expect_err("cancelled");
+
+    assert_eq!(error.kind(), "cancelled");
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
