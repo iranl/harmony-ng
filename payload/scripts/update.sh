@@ -2442,7 +2442,10 @@ kpkg_wanted() {
   {
     if [ -n "$KPKG_BUILD" ]; then
       for _kw in "$KPKG_DIR/$KPKG_BUILD"/*/PACKAGE; do
-        [ -f "$_kw" ] && kpkg_field "$_kw" name
+        [ -f "$_kw" ] || continue
+        _kwn=$(kpkg_field "$_kw" name)
+        [ "$_kwn" = usb-storage ] && ! kpkg_stick && continue
+        echo "$_kwn"
       done
     fi
     for _kw in $(cat "$KPKG_WANTED_FILE" 2>/dev/null); do
@@ -2456,6 +2459,25 @@ kpkg_wanted() {
 kpkg_adapter_on() {
   [ -f /data/harmony/ethernet.conf ] || return 1
   tr -d '\r"' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1'
+}
+
+# kpkg_wifi_24_fallback: 0 when wpa_supplicant has an active 2.4 GHz network (tagged hng-2g, or
+# untagged) that the built-in ath9k radio can join after reboot so rc.sh can fetch usb-wifi
+kpkg_wifi_24_fallback() {
+  _kwc=/etc/wpa_supplicant.conf
+  [ -f "$_kwc" ] || _kwc=/etc/wpa_supplicant.ath0.conf
+  [ -f "$_kwc" ] || return 1
+  awk '
+    /^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { in_net=1; has_ssid=0; dis=0; band5=0; next }
+    in_net && /^[[:space:]]*\}/ {
+      if (has_ssid && !dis && !band5) { found=1; exit 0 }
+      in_net=0; next
+    }
+    in_net && /^[[:space:]]*ssid[[:space:]]*=/ { has_ssid=1 }
+    in_net && /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*1([[:space:]]|$)/ { dis=1 }
+    in_net && /^[[:space:]]*id_str[[:space:]]*=[[:space:]]*"hng-5g"/ { band5=1 }
+    END { exit (found ? 0 : 1) }
+  ' "$_kwc" 2>/dev/null
 }
 
 # kpkg_want NAME / kpkg_unwant NAME: in kpkg-wanted or out of it
@@ -2505,12 +2527,13 @@ kpkg_platform() {
 }
 
 # kpkg_required NAME: 0 when the Hub cannot do without it: usb-storage with the data on a stick
-# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1). An update
-# brings these along or does not change the system; the others only when there is room.
+# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1) and no
+# 2.4 GHz fallback network for the built-in radio. An update brings these along or does not change
+# the system; the others only when there is room.
 kpkg_required() {
   case "$1" in
     usb-storage) kpkg_stick ;;
-    usb-wifi) kpkg_adapter_on ;;
+    usb-wifi) kpkg_adapter_on && ! kpkg_wifi_24_fallback ;;
     *) return 1 ;;
   esac
 }

@@ -46,6 +46,7 @@ BUILD = "0123456789abcdef"
 NEW_BUILD = "fedcba9876543210"
 OFFICIAL = {"OTA_V4_STABLE": "ota4", "OTA_V4_BETA": "ota-beta", "OTA_T64_STABLE": "ota4-time64", "OTA_T64_BETA": "ota-beta-time64"}
 FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_adapter_on",
+         "kpkg_wifi_24_fallback",
          "kpkg_want", "kpkg_unwant", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick", "kpkg_platform", "kpkg_required",
          "kpkg_hint", "kpkg_release_has_build", "kpkg_stored", "kpkg_fetch", "kpkg_unpack", "kpkg_plan", "kpkg_drop",
          "kpkg_get", "kpkg_get_failed", "kpkg_bring_optional", "kpkg_prune", "kpkg_sources", "kpkg_followed",
@@ -80,7 +81,7 @@ class KpkgCommands(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         r = self.root = pathlib.Path(self.tmp.name)
-        for d in ("cache/kernel6", "tmp", "data/harmony", "proc", "usr/lib/kernel6", "serve", "stub"):
+        for d in ("cache/kernel6", "tmp", "data/harmony", "etc", "proc", "usr/lib/kernel6", "serve", "stub"):
             (r / d).mkdir(parents=True)
         (r / "proc/mtd").write_text('dev:    size   erasesize  name\nmtd4: 009f0000 00010000 "data"\n')
         (r / "proc/modules").write_text("ath9k 98304 0 - Live 0x0\n")
@@ -101,7 +102,7 @@ class KpkgCommands(unittest.TestCase):
             f.chmod(0o755)
         text = SCRIPT.read_text()
         func = "".join(function_text(text, n) for n in FUNCS)
-        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
+        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|etc|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
         # the lock's owner is a real process: these read the host's /proc
         func += "".join(function_text(text, n) for n in ("apply_lock_owner_runs", "proc_start"))
         self.downloads = r / "downloads"
@@ -337,6 +338,40 @@ verify_files() {{
         (self.root / "usr/lib/kernel6/kpkg.build").unlink()
         (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
         self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-storage", "usb-wifi"])
+
+    def test_usb_storage_not_wanted_off_usb(self):
+        self.installed("usb-storage")
+        self.installed("usb-wifi")
+        self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-wifi"])
+        (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-storage\n")
+        self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-storage", "usb-wifi"])
+
+    def test_usb_wifi_deferred_with_24ghz_fallback(self):
+        (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
+        # No wpa_supplicant.conf -> usb-wifi stays required
+        self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
+        # 5 GHz-only -> usb-wifi stays required
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home5G"\n\tpsk="secret"\n\tid_str="hng-5g"\n}\n'
+        )
+        self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
+        # Disabled 2.4 GHz block does not count
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home2G"\n\tdisabled=1\n\tid_str="hng-2g"\n}\n'
+            'network={\n\tssid="Home5G"\n\tid_str="hng-5g"\n}\n'
+        )
+        self.assertEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
+        # Active 2.4 GHz fallback -> usb-wifi can be deferred until after reboot
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Home5G"\n\tpriority=2\n\tid_str="hng-5g"\n}\n'
+            'network={\n\tssid="Home2G"\n\tpriority=1\n\tid_str="hng-2g"\n}\n'
+        )
+        self.assertNotEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
+        # Untagged network (pre-band-tag) also counts as 2.4 GHz fallback
+        (self.root / "etc/wpa_supplicant.conf").write_text(
+            'network={\n\tssid="Legacy2G"\n\tpsk="secret"\n}\n'
+        )
+        self.assertNotEqual(self.run_it("kpkg_required", "usb-wifi").returncode, 0)
 
     def stage_root(self):
         (self.root / "cache/kernel6/rootfs.sqfs").write_bytes(b"R" * 4096)
