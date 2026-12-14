@@ -1,3 +1,4 @@
+import { hubFetch } from '../hub_http.js';
 // Error texts are translated; code that needs the kind of error reads err.status, not the text.
 import { t, tf } from '../i18n.js';
 
@@ -160,7 +161,7 @@ export class HarmonyClientCore {
     opts.signal = controller.signal;
 
     try {
-      const res = await fetch(url, opts);
+      const res = await hubFetch(url, opts);
       clearTimeout(timeout);
       if (res.status === 401) {
         if (typeof window !== 'undefined' && window.dispatchEvent) {
@@ -263,8 +264,8 @@ export class HarmonyClientCore {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const res = await fetch(`http://${host}:${port}/health`, {
-        method: 'GET',
+      const res = await hubFetch(`http://${host}:${port}/health`, {
+        timeout, method: 'GET',
         signal: controller.signal,
         headers: { 'Accept': 'application/json, text/plain, */*' }
       });
@@ -285,8 +286,8 @@ export class HarmonyClientCore {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const res = await fetch(`http://${host}:${port}/api/status`, {
-        method: 'GET',
+      const res = await hubFetch(`http://${host}:${port}/api/status`, {
+        timeout, method: 'GET',
         signal: controller.signal,
         headers: { 'Accept': 'application/json' }
       });
