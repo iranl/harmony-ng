@@ -382,9 +382,14 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].id).toBeUndefined();
   });
 
-  /** Opens Music, renames it and presses Save with the Hub's answer held until `answer()`. */
-  async function saveHeld() {
-    const hub = fakeHub([music]);
+  const movie: Activity = { ...music, id: '4', name: 'Movie night', order: 3 };
+
+  /**
+   * Opens Music, renames it and saves or deletes it, with the Hub's answer held until `answer()`.
+   * The Hub also has Movie night, for an address that changes meanwhile.
+   */
+  async function held(action: 'save' | 'delete' = 'save') {
+    const hub = fakeHub([music, movie]);
     const store = hub.http.post.getMockImplementation()!;
     let answer = () => {};
     hub.http.post.mockImplementation(
@@ -393,12 +398,18 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const opened = open({ id: '2' }, hub);
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await next('Save activity');
+    if (action === 'save') {
+      await next('Save activity');
+    } else {
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      const confirm = screen.getByRole('alertdialog', { name: 'Delete Music room?' });
+      await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    }
     return { ...opened, answer: () => answer() };
   }
 
   it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
-    const { router, back, answer } = await saveHeld();
+    const { router, back, answer } = await held();
 
     expect(router.pushHeld).toBe(true);
     answer();
@@ -406,27 +417,42 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(router.pushHeld).toBe(false);
   });
 
-  it('goes where the user asked while it saved, once saved, without asking to discard', async () => {
-    const { router, back, answer } = await saveHeld();
-    const leave = vi.spyOn(router, 'confirmLeave');
-    await router.navigate('/devices');
-    expect(router.leavePending).toBe(true);
+  for (const action of ['save', 'delete'] as const) {
+    it(`goes where the user asked during the ${action}, once done, without asking to discard`, async () => {
+      const { router, back, answer } = await held(action);
+      const leave = vi.spyOn(router, 'confirmLeave');
+      await router.navigate('/devices');
+      expect(router.leavePending).toBe(true);
 
-    answer();
-    await vi.waitFor(() => expect(leave).toHaveBeenCalled());
-    expect(router.leavePending).toBe(false);
-    expect(back).not.toHaveBeenCalled();
-  });
+      answer();
+      await vi.waitFor(() => expect(leave).toHaveBeenCalled());
+      expect(router.leavePending).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+    });
 
-  it('stays where the user went by Discard while it saved', async () => {
-    const { back, unmount, answer, snackbar } = await saveHeld();
-    unmount();
+    it(`stays where the user went by Discard during the ${action}`, async () => {
+      const { back, unmount, answer, snackbar } = await held(action);
+      unmount();
 
-    answer();
-    // The snackbar says it saved just before the editor would leave.
-    await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
-    expect(back).not.toHaveBeenCalled();
-  });
+      answer();
+      // The snackbar says it is done just before the editor would leave.
+      await vi.waitFor(() => expect(snackbar.current).not.toBeNull());
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it(`leaves another activity's editor, opened during the ${action}, as it is`, async () => {
+      const { back, rerender, answer, snackbar } = await held(action);
+      await rerender({ params: { id: '4' } });
+      expect(await screen.findByDisplayValue('Movie night')).toBeInTheDocument();
+      // The new address is not waiting for that request.
+      expect(screen.getByRole('button', { name: /^Next/ })).not.toHaveAttribute('aria-disabled');
+
+      answer();
+      await vi.waitFor(() => expect(snackbar.current?.message).toMatch(/^Music room/));
+      expect(back).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue('Movie night')).toBeInTheDocument();
+    });
+  }
 
   it('keeps the app snackbar above its bar of Back and Next', async () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72);

@@ -123,6 +123,8 @@
     void [params.id, params.from];
     untrack(() => {
       opening += 1;
+      // A save still running belongs to the address before: its answer leaves this one alone.
+      saving = false;
       saved = draft = beforeProposal = saveError = null;
       proposedFor = null;
       missing = failed = tried = advanced = false;
@@ -179,52 +181,58 @@
     return error instanceof Error ? error.message : String(error);
   }
 
-  /** Set once the editor is gone, for a save that answers after the user left by Discard. */
-  let gone = false;
-  onDestroy(() => (gone = true));
+  // Gone, the editor shows no address: a save that answers then leaves the user where they went.
+  onDestroy(() => (opening += 1));
 
   /**
-   * Leaves once the Hub has the activity: where the user asked to go while it saved (nothing is
-   * left to discard, so the dialog closes on it), else back to the list.
+   * Saves or deletes the activity of the current address. The answer edits this editor and leaves
+   * it only while it still shows that address: the user may have gone elsewhere by Discard
+   * meanwhile (another page, or another activity's editor). Leaving goes where the user asked
+   * while it ran (nothing is left to discard, so the dialog closes on it), else back to the list.
    */
-  function leaveSaved(): void {
-    if (gone) return;
-    if (router.leavePending) router.confirmLeave();
-    else router.back('/activities');
+  async function write(
+    request: () => Promise<ActivityDraft>,
+    done: (stored: ActivityDraft) => string,
+  ): Promise<void> {
+    const address = opening;
+    saving = true;
+    saveError = null;
+    try {
+      const stored = await request();
+      snackbar.show(done(stored));
+      if (address !== opening) return;
+      edit(stored);
+      if (router.leavePending) router.confirmLeave();
+      else router.back('/activities');
+    } catch (error) {
+      if (address === opening) saveError = reason(error);
+    } finally {
+      if (address === opening) saving = false;
+    }
   }
 
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
-    saving = true;
-    saveError = null;
-    try {
-      const stored = await saveDraft(http, draft);
-      // What the Hub stored is the new starting point, with the id it gave a new activity.
-      edit(draftFromActivity(stored));
-      snackbar.show(t('activity_editor.saved', { name: stored.name }));
-      leaveSaved();
-    } catch (error) {
-      saveError = reason(error);
-    } finally {
-      saving = false;
-    }
+    const changes = draft;
+    // What the Hub stored is the new starting point, with the id it gave a new activity.
+    await write(
+      async () => draftFromActivity(await saveDraft(http, changes)),
+      (stored) => t('activity_editor.saved', { name: stored.name }),
+    );
   }
 
   async function remove(): Promise<void> {
     confirmingDelete = false;
-    if (!draft?.id) return;
-    saving = true;
-    saveError = null;
-    try {
-      await deleteActivity(http, draft.id);
-      edit($state.snapshot(draft) as ActivityDraft);
-      snackbar.show(t('activities.deleted', { name: draft.name }));
-      leaveSaved();
-    } catch (error) {
-      saveError = reason(error);
-    } finally {
-      saving = false;
-    }
+    const id = draft?.id;
+    if (!id) return;
+    const deleted = $state.snapshot(draft) as ActivityDraft;
+    await write(
+      async () => {
+        await deleteActivity(http, id);
+        return deleted;
+      },
+      (stored) => t('activities.deleted', { name: stored.name }),
+    );
   }
 
   // Past the last step there is none to name: the button saves (and Advanced shows none).
