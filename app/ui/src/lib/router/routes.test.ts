@@ -28,8 +28,10 @@ describe('route table', () => {
     const adminOnly = routes.filter((route) => route.adminOnly).map((route) => route.name);
 
     expect(adminOnly.sort()).toEqual([
+      'activity-copy',
       'activity-editor',
       'bt-remote',
+      'activity-new',
       'remote-settings',
       'settings-bluetooth',
       'settings-hub',
@@ -47,6 +49,8 @@ describe('route table', () => {
   it('resolves deep routes and their parameters', () => {
     const cases = [
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
+      ['/activities/new', 'activity-new', {}],
+      ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/settings/network', 'settings-section', { section: 'network' }],
