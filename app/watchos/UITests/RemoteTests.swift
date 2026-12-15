@@ -212,6 +212,36 @@ import XCTest
         capture("Bluetooth")
     }
 
+    func testPluginStatusFromHub() async throws {
+        try await setFixture()
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "-resetFixture", "-home"]
+        app.launch()
+        let status = app.navigationBars.buttons.matching(identifier: "hub-connection").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        status.tap()
+        let link = app.buttons["Plugin status"]
+        for _ in 0..<4 where !link.isHittable { scrollHalfScreen(app) }
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        let rows = app.descendants(matching: .any)
+        XCTAssertTrue(rows["plugin-ram"].waitForExistence(timeout: 6))
+        XCTAssertTrue(rows["plugin-ram"].label.contains("11.0 MB"))
+        XCTAssertTrue(rows["plugin-storage"].label.contains("3.5 MB"))
+        capture("Plugin resources")
+        let bridge = rows["plugin-harmony-matter"]
+        for _ in 0..<4 where !bridge.isHittable { scrollHalfScreen(app) }
+        XCTAssertTrue(bridge.label.contains("Matter bridge"), bridge.label)
+        XCTAssertTrue(bridge.label.contains("Running"), bridge.label)
+        scrollHalfScreen(app)
+        capture("Device plugins")
+        let input = rows["plugin-ps3-bd-remote"]
+        for _ in 0..<4 where !input.isHittable { scrollHalfScreen(app) }
+        XCTAssertTrue(input.label.contains("Disabled"), input.label)
+        scrollHalfScreen(app)
+        capture("Remote inputs")
+    }
+
     func testProtectedHubForm() {
         continueAfterFailure = false
         let app = XCUIApplication()

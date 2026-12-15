@@ -196,6 +196,7 @@ class Hub(BaseHTTPRequestHandler):
     elif route=="bt-bd-remote":bt["bd_remote"]={"addr":"AA:BB:CC:DD:EE:FF"}
     elif route!="ir-send":return self.reply({},404)
     self.reply({"ok":True})
-server=ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1]) if len(sys.argv)>1 else 18189),Hub)
-print(server.server_port,flush=True)
-server.serve_forever()
+if __name__ == "__main__":
+    server=ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1]) if len(sys.argv)>1 else 18189),Hub)
+    print(server.server_port,flush=True)
+    server.serve_forever()

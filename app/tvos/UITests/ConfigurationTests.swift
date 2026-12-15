@@ -117,6 +117,28 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Activities"].exists)
     }
 
+    func testPluginStatusFromControl() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "Control"]
+        app.launch()
+        continueAfterFailure = false
+        XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 10))
+        let plugins = app.buttons["Plugin status"]
+        for _ in 0..<16 where !plugins.hasFocus { remote.press(.down) }
+        XCTAssertTrue(plugins.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Refresh"].waitForExistence(timeout: 5))
+        let bridge = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Matter bridge'")).firstMatch
+        XCTAssertTrue(bridge.waitForExistence(timeout: 4))
+        XCTAssertTrue(bridge.isHittable)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Apple TV plugin status"
+        shot.lifetime = .keepAlways
+        add(shot)
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 4))
+    }
+
     func testActivitySettings() {
         let app = launch("Activities")
         XCTAssertTrue(app.buttons["Watch TV"].hasFocus)

@@ -183,6 +183,20 @@ final class WatchSession {
         update(state)
     }
 
+    func readPlugins() async throws -> PluginSnapshot {
+        guard let api = client, hub?.isAdmin == true else { throw HubError.http(403) }
+        do {
+            let sample = try await api.pluginSnapshot()
+            try Task.checkCancellation()
+            guard client === api, hub?.isAdmin == true else { throw CancellationError() }
+            return sample
+        } catch {
+            guard client === api, !Task.isCancelled else { throw CancellationError() }
+            if error as? HubError == .unauthorized { handle(error, from: api) }
+            throw error
+        }
+    }
+
     func refresh() async {
         guard let api = client, !busy else { return }
         accessGeneration += 1

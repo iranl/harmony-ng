@@ -8,7 +8,6 @@ final class Session {
     }
     private(set) var current: ActivityState?
     private(set) var disconnected = false
-    private(set) var pluginStatus: [String] = []
     private var routing = RemoteMapping()
     private var generation = 0
     var ready: Bool { !busy && !disconnected && (current?.state == 0 || current?.state == 2) }
@@ -27,7 +26,6 @@ final class Session {
         current = nil
         disconnected = false
         routing = RemoteMapping()
-        pluginStatus = []
     }
 
     func monitor() async {
@@ -49,7 +47,6 @@ final class Session {
             guard client === api, !Task.isCancelled, generation == stamp else { return }
             if needsReload || state != current {
                 var layout = RemoteMapping()
-                var plugins: [String] = []
                 if hub?.isAdmin == true {
                     let slots: [Remote]
                     do { slots = try await api.remotes() }
@@ -58,13 +55,9 @@ final class Session {
                         do { layout = try await api.mapping(slot: slot.id) }
                         catch HubError.http(let code) where [403,404,501].contains(code) {}
                     }
-                    do { plugins = try await api.pluginSummaries() }
-                    catch HubError.unauthorized { throw HubError.unauthorized }
-                    catch { plugins = ["Plugin status unavailable"] }
                 }
                 guard client === api, !Task.isCancelled, generation == stamp else { return }
                 routing = layout
-                pluginStatus = plugins
             }
             current = state
             disconnected = false
@@ -357,6 +350,20 @@ final class Session {
         guard api === client, !Task.isCancelled else { return }
         activities = updatedActivities
         devices = updatedDevices
+    }
+
+    func readPlugins() async throws -> PluginSnapshot {
+        guard let api = client, hub?.isAdmin == true else { throw HubError.http(403) }
+        do {
+            let sample = try await api.pluginSnapshot()
+            try Task.checkCancellation()
+            guard client === api, hub?.isAdmin == true else { throw CancellationError() }
+            return sample
+        } catch {
+            guard client === api, !Task.isCancelled else { throw CancellationError() }
+            if error as? HubError == .unauthorized { handle(error, from: api) }
+            throw error
+        }
     }
 
     func refresh() async {

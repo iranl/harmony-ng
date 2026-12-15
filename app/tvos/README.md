@@ -1,6 +1,6 @@
 # Harmony-NG for Apple TV
 
-Native SwiftUI control and configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. The icon and handset photos come from the existing GPUI iOS app. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 5.
+Native SwiftUI control and configuration app for tvOS 17 and later. Harmony-NG by iranl and contributors. Release builds use original handset diagrams and the public-domain PS3 remote photo. The app uses [AppleHubKit](../apple-shared), bundle ID `com.avias8.harmonyng`, version 1.0.0 and build 6.
 
 Open [HarmonyTV.xcodeproj](HarmonyTV.xcodeproj) with Xcode and choose the HarmonyTV scheme. Regenerate with `xcodegen generate` here after changing project.yml or adding source files.
 
@@ -27,7 +27,7 @@ For manual testing launch Debug with the argument `-fixture`. Optionally append 
 
 ## Control a Hub
 
-Control opens first. Move focus to browse, then select an activity to start it. Selecting the running activity returns to its remote. The controls follow the primary RF layout and current activity when accessible. Disabled buttons have no available route. For a combined device, select its explicit command in Devices if an automatic route is ambiguous. Power off asks for confirmation.
+Control opens first. Administrators can scroll past Devices to Plugin status, then check current memory, storage and installed device or input plugins. Refresh samples the Hub once. Older Hubs may omit some readings. Move focus to browse, then select an activity to start it. Selecting the running activity returns to its remote. The controls follow the primary RF layout and current activity when accessible. Disabled buttons have no available route. For a combined device, select its explicit command in Devices if an automatic route is ambiguous. Power off asks for confirmation.
 
 Choose a device in the Control list for direct commands. Plugin status appears below the devices when reported. Remotes shows handset status. The Activities and Devices tabs remain configuration tools.
 

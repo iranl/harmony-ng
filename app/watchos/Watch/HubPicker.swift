@@ -345,6 +345,13 @@ struct HubSettings: View {
             Button(model.busy ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
                 Task { await model.refresh() }
             }
+            if model.hub?.isAdmin == true {
+                NavigationLink {
+                    PluginStatusView { try await model.readPlugins() }.id(model.origin)
+                } label: {
+                    Label("Plugin status", systemImage: "puzzlepiece.extension")
+                }
+            }
             Button("Switch Hub", systemImage: "arrow.left.arrow.right") { model.leave() }
             if model.signedIn {
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {

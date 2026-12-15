@@ -250,7 +250,7 @@ private struct LivingRoom: View {
                             Label(item.name, systemImage: deviceIcon(item.type)).frame(width: 495, alignment: .leading)
                         }
                     }
-                    if !model.pluginStatus.isEmpty {
+                    if model.hub?.isAdmin == true {
                         Button("Plugin status") { plugins = true }
                     }
                 }.padding(28)
@@ -328,8 +328,8 @@ private struct LivingRoom: View {
                 Button("Power off", role: .destructive) { Task { await model.perform(.stop, expected: expected) } }
             }
         }
-        .sheet(isPresented: $plugins) {
-            VStack { Text("Plugins").font(.title); List(model.pluginStatus, id: \.self) { Text($0) } }.padding(80)
+        .fullScreenCover(isPresented: $plugins) {
+            PluginStatusView { try await model.readPlugins() }.id(model.hub?.identity)
         }
     }
 

@@ -1,6 +1,8 @@
 # Harmony-NG for Apple Watch
 
-A standalone SwiftUI remote for watchOS 10 or later. It connects directly to an existing Harmony-NG Hub. You can use it without installing an iPhone companion app.
+Open **Hub → Plugin status** with an administrator account to see available memory, free plugin storage, running device plugins and remote inputs. This page only reads the Hub on open and refresh. Older Hubs may omit measurements. Use the Plugin Library on iPhone, iPad or Mac for installation and configuration.
+
+The [integrated TestFlight beta](https://testflight.apple.com/join/mATMudD7) includes Watch with iOS build 19. Install it through TestFlight on your paired iPhone. The watchOS 10+ app connects directly to an existing Harmony-NG Hub and can operate independently after setup. The standalone Xcode scheme remains available for development.
 
 <p>
   <img src="Screenshots/Activities.png" alt="Active Apple TV and other available activities" width="162">

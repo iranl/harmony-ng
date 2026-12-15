@@ -8,7 +8,10 @@ names = ["Watch TV", "Apple TV", "Movie night", "Listen to music", "Play games",
 commands = ["Direction" + key for key in ("Up", "Down", "Left", "Right")]
 commands += "PowerOn PowerOff InputHDMI1 InputHDMI2 VolumeUp VolumeDown ChannelUp ChannelDown Select Back Home Menu Guide Info Mute Play Pause Rewind Stop FastForward".split()
 data = {
-    "plugins": {"plugins":[{"id":"harmony-matter","running":True}]},
+    "plugins": {"mem_available_kb":11264,"mem_total_kb":61000,
+            "storage":{"free_bytes":3670016,"total_bytes":10485760},
+            "plugins":[{"id":"harmony-matter","name":"Matter bridge","running":True,"rss_kb":1456,"size_bytes":879216},
+                       {"id":"ps3-bd-remote","name":"PS3 Blu-ray","enabled":False,"running":False,"size_bytes":13760}]},
     "status": {"mem_total_kb":61000,"hub_name": "Living Room", "role": "admin"},
     "activity": {"activity": "2", "state": 2},
     "activities": {"activities": [{"id": i, "name": name, "deviceIds": [1, "2"], "order": i,

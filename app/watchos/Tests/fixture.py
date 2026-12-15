@@ -104,6 +104,10 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply({}, 400)
         data = {
             "/api/auth/me": {"auth_enabled":True,"authenticated":True},
+            "/api/plugins": {"mem_available_kb":11264,"mem_total_kb":61000,
+            "storage":{"free_bytes":3670016,"total_bytes":10485760},
+            "plugins":[{"id":"harmony-matter","name":"Matter bridge","running":True,"rss_kb":1456,"size_bytes":879216},
+                       {"id":"ps3-bd-remote","name":"PS3 Blu-ray","enabled":False,"running":False,"size_bytes":13760}]},
             "/api/bt-status": {
                 "running": True,
                 "bd_remote": {"addr": "02:00:00:00:00:01", "connected": True, "scoped_mapping": True},

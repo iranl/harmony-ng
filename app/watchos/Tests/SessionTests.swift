@@ -35,6 +35,19 @@ import XCTest
         return model
     }
 
+    func testPluginSnapshotOnlyForSelectedAdministrator() async throws {
+        let model = await login(remember: false)
+        let sample = try await model.readPlugins()
+        XCTAssertEqual(sample.ramAvailable, 11 * 1_048_576)
+        XCTAssertEqual(sample.items.map(\.isInput), [false, true])
+        model.leave()
+        do { _ = try await model.readPlugins(); XCTFail("Signed out") }
+        catch { XCTAssertEqual(error as? HubError, .http(403)) }
+        let restricted = await login("operator", remember: false)
+        do { _ = try await restricted.readPlugins(); XCTFail("Administrator required") }
+        catch { XCTAssertEqual(error as? HubError, .http(403)) }
+    }
+
     func testAddressAndPasswordManagerSeparation() throws {
         let store = session().access
         XCTAssertEqual(try store.client(for: "hub.local").origin.absoluteString, "http://hub.local:8089")

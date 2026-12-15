@@ -49,6 +49,18 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             case "/api/rf/unpair": #expect(json?["slot"] as? Int == 2 && url.host == "slots.invalid")
             case "/api/rf/pair": #expect(url.query == "slot=3" && url.host == "slots.invalid")
             case "/api/poweroff", "/api/auth/logout": #expect(json?.isEmpty == true)
+            #if os(macOS)
+            case "/api/plugins/pair", "/ir/new-device", "/api/device-save":
+                #expect(url.host == "tv-admin.invalid")
+                #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
+                if url.path == "/api/plugins/pair" {
+                    #expect(json?["id"] as? String == "apple-tv")
+                    #expect(request.timeoutInterval == 25)
+                } else {
+                    #expect(json?["plugin"] as? String == "apple-tv")
+                }
+                response = #"{"route":""# + url.path + #""}"#
+            #endif
             default: Issue.record("Unexpected POST")
             }
         } else {
@@ -62,6 +74,10 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
             case "/api/status":
                 if request.value(forHTTPHeaderField: "Authorization") != "Bearer token" { status = 401 }
                 switch url.host {
+                case "tv-admin.invalid": response = #"{"hub_id":"fixture-TV","auth_enabled":true,"role":"admin"}"#
+                case "tv-open.invalid": response = #"{"hub_id":"fixture-TV","auth_enabled":false,"role":"admin"}"#
+                case "tv-user.invalid": response = #"{"hub_id":"fixture-TV","auth_enabled":true,"role":"user"}"#
+                case "tv-moved.invalid": response = #"{"hub_id":"fixture-other","auth_enabled":true,"role":"admin"}"#
                 case "current.invalid": response = #"{"hub_name":"A","hub_id":"fixture-A","role":"admin","mem_total_kb":31000}"#
                 case "moved.invalid": response = #"{"hub_name":"A","hub_id":"fixture-A","role":"admin"}"#
                 case "reused.invalid": response = #"{"hub_name":"A","hub_id":"fixture-B","role":"user"}"#
@@ -347,3 +363,62 @@ private func memoryTXT(_ fields: String...) -> Data {
     } catch HubError.rejected {}
     #expect(await client.sessionToken() == nil)
 }
+
+#if os(macOS)
+@Test func macTelevisionWriterUsesFixedLocalRoutes() async throws {
+    let client = try fixture("tv-admin.invalid")
+    await client.resumeSession(token: "token", unitID: "fixture-TV")
+    let requests = [
+        ("pair", #"{"id":"apple-tv","host":"tv.invalid","action":"start"}"#, "/api/plugins/pair"),
+        ("new", #"{"type":"plugin:apple-tv","plugin":"apple-tv"}"#, "/ir/new-device"),
+        ("update", #"{"type":"Combined","plugin":"apple-tv","deviceId":3}"#, "/api/device-save"),
+        ("update", #"{"plugin":"apple-tv","expectedPairHost":"tv.invalid","deviceId":8,"hideOnRemote":true,"hideInDevicesTab":true}"#, "/api/device-save")
+    ]
+    for (operation, payload, path) in requests {
+        let receipt = try await client.appleTVEquipment(operation, unit: "fixture-TV", body: Data(payload.utf8))
+        let fields = try JSONDecoder().decode([String:String].self, from: receipt)
+        #expect(fields["route"] == path)
+    }
+    let malformed = [
+        ("pair", #"{"id":"other","action":"start"}"#), ("update", #"{"plugin":"apple-tv","deviceId":"8"}"#),
+        ("new", #"{"type":"plugin:other","plugin":"apple-tv"}"#), ("../activity", "{}")
+    ]
+    for (operation, payload) in malformed {
+        await #expect(throws: HubError.invalidAddress) {
+            try await client.appleTVEquipment(operation, unit: "fixture-TV", body: Data(payload.utf8))
+        }
+    }
+}
+
+@Test func macTelevisionWriterRechecksIdentityAndRole() async throws {
+    let data = Data(#"{"id":"apple-tv","host":"tv.invalid","action":"start"}"#.utf8)
+    for (host, expected) in [
+        ("tv-moved.invalid", HubError.rejected("Hub changed. Select the Hub again before continuing.")),
+        ("tv-open.invalid", .rejected("Hub changed. Select the Hub again before continuing.")),
+        ("tv-user.invalid", .http(403)), ("legacy.invalid", .invalidResponse)
+    ] {
+        let client = try fixture(host)
+        await client.resumeSession(token: "token", unitID: "fixture-TV")
+        await #expect(throws: expected) {
+            try await client.appleTVEquipment("pair", unit: "fixture-TV", body: data)
+        }
+        await #expect(throws: expected) {
+            try await client.writeEquipmentPlugin("plugins/action", unit: "fixture-TV", payload: Data(#"{"action":"restart","id":"harmony-matter"}"#.utf8))
+        }
+        #expect(await client.sessionToken() == "token")
+    }
+    let client = try fixture("tv-admin.invalid")
+    await #expect(throws: HubError.unauthorized) {
+        try await client.appleTVEquipment("pair", unit: "fixture-TV", body: data)
+    }
+    await client.resumeSession(token: "token", unitID: "fixture-Other")
+    await #expect(throws: HubError.invalidAddress) {
+        try await client.appleTVEquipment("pair", unit: "fixture-TV", body: data)
+    }
+    await client.resumeSession(token: "revoked")
+    await #expect(throws: HubError.unauthorized) {
+        try await client.appleTVEquipment("pair", unit: "fixture-TV", body: data)
+    }
+    #expect(await client.sessionToken() == nil)
+}
+#endif
