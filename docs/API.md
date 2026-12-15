@@ -1235,7 +1235,10 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   A `HomeAssistant` device stores no list (below). A command an entry names fires
   once while its key is held when its `commandClass` is `auto` (or not set), as `Input*` and
   `Source*` commands do (design section 6, `docs/INPUT_MODEL.md` section 4); an explicit
-  `repeatable` still repeats.
+  `repeatable` still repeats. An entry holds no value: one may name a command that needs a value
+  (a plugin command with a `range`, a Combined device's Home Assistant `slider` or `select`), and a
+  client that sends that command without a value is answered `400` "value required", as for any
+  send of it (5.1, 12.4).
 - **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
