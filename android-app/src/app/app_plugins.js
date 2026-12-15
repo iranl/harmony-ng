@@ -182,9 +182,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       this.storage = null;
       if (banner) banner.hidden = true;
       if (statusEl) statusEl.textContent = t('plg_error');
-      const message = tfHtml('plg_load_failed', { error: err.message });
+      const message = tf('plg_load_failed', { error: err.message });
       for (const list of [container, document.getElementById('marketplaceCatalogList'), document.getElementById('pluginReposList')]) {
-        if (list) list.innerHTML = `<div class="card error" role="alert" style="padding:12px;color:var(--danger)">${message}</div>`;
+        if (list) list.innerHTML = `<div class="card error" role="alert" style="padding:12px;color:var(--danger)">${escapeHtml(message)}</div>`;
       }
       return false;
     }
@@ -408,14 +408,14 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
       const reason = escapeHtml(pending ? installed.incompatible_reason || t('plg_lib_unconfirmed') : item.incompatible_reason || '') ||
         tfHtml('plg_needs_version', { version: String(item.min_harmony_version || '').replace(/^v/, '') });
-      const label = isUpdateAvailable ? tfHtml('plg_update_to', { version: item.version }) : t('plg_install');
+      const label = isUpdateAvailable ? tf('plg_update_to', { version: item.version }) : t('plg_install');
       return `
         <article class="pl-card">
           <div class="pl-primary">
             ${pending || item.compatible === false
               ? `<span class="pl-warning">${reason}</span>`
               : isUpToDate ? `<span class="pl-done">${t('plg_lib_installed')}</span>`
-              : `<button type="button" class="btn btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}" data-version="${escapeHtml(item.version || '')}">${label}</button>`}
+              : `<button type="button" class="btn btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}" data-version="${escapeHtml(item.version || '')}">${escapeHtml(label)}</button>`}
           </div>
           ${item.device_definition ? `<div class="pl-extra">${t('plg_supports')} <strong>${escapeHtml(item.device_definition.display_name || item.device_definition.device_type)}</strong></div>` : ''}
         </article>

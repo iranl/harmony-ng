@@ -151,6 +151,9 @@ try {
     const chunk = readFileSync(join(dist, 'assets', chunks[0]), 'utf8');
     assert.equal(chunk.split('screen_button_lbl').length - 1, 1, 'each key is shipped once');
     const built = Object.values(await import(pathToFileURL(join(dist, 'assets', chunks[0])).href))
+      // Static imports expose the dictionary directly. A dynamic import
+      // exposes its module namespace, with the same dictionary under default.
+      .map(v => v?.[Symbol.toStringTag] === 'Module' ? v.default : v)
       .filter(v => v && typeof v === 'object' && !Array.isArray(v));
     const en = (await import(pathToFileURL(join(app, 'src', 'i18n', 'en.js')))).default;
     for (const lang of languages) {
