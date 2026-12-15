@@ -222,6 +222,20 @@ static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const ch
     return 1;
 }
 
+/* The one plugin command of that name (any plugin), else NULL: a save by name without a plugin in
+ * the request or its code keeps that command on its plugin, as a save by commandId does */
+static cJSON *cmd_one_plugin_cmd(const cJSON *dev, cJSON *cmds, const char *name) {
+    cJSON *ci = NULL, *found = NULL;
+    int count = 0;
+    cJSON_ArrayForEach(ci, cmds) {
+        if (cmd_matches_combined_slot(dev, ci, name, DEV_TR_PLUGIN, NULL)) {
+            found = ci;
+            count++;
+        }
+    }
+    return count == 1 ? found : NULL;
+}
+
 int http_api_commands_handle(int client_fd, const char *method, const char *clean_path,
                              const char *query, const char *body, const char *req) {
     (void)query;
@@ -376,7 +390,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (req_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                        if (req_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, p, cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         cJSON *stored_cand = NULL;
                                         int cand_count = 0;
                                         cJSON_ArrayForEach(ci, cmds) {
@@ -391,7 +406,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             break;
                                         }
                                         if (cmd_tr == DEV_TR_PLUGIN && !target_pid[0]) {
-                                            cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                            cmd_resolve_plugin(dev_item, p, cand_count == 1 ? stored_cand : NULL, raw_data, target_pid, sizeof(target_pid));
                                         }
                                         cJSON_ArrayForEach(ci, cmds) {
                                             if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {
@@ -702,7 +717,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (cmd_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, cmd_in, cmd_match, raw_data, target_pid, sizeof(target_pid));
+                                        if (cmd_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, cmd_in, (cmd_match || (in_cid && in_cid[0])) ? cmd_match : cmd_one_plugin_cmd(dev_item, cmds, name),
+                                                               raw_data, target_pid, sizeof(target_pid));
                                         if (!cmd_match && !(in_cid && in_cid[0])) {
                                             cJSON_ArrayForEach(ci, cmds) {
                                                 if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {

@@ -11,6 +11,8 @@
    that command went out twice).
 3. A command-save or device-save whose name holds only '<', '>' and control characters (cleaned
    to nothing) is refused with 400. The command was dropped, the device renamed "Device".
+4. A save by name (no commandId, no oldName) of the one code-only plugin command of that name
+   keeps it on its plugin: it added a second command on the device's plugin.
 """
 
 import json
@@ -57,7 +59,13 @@ def devices():
              {"id": "p4", "name": "Menu", "keyCode": "PLUGIN:beta:menu", "raw": "PLUGIN:beta:menu", "transport": "plugin"},
              # a plugin field wins over the code, as before
              {"id": "p5", "name": "Home", "keyCode": "PLUGIN:beta:home", "raw": "PLUGIN:beta:home",
-              "transport": "plugin", "plugin": "alpha"}]},
+              "transport": "plugin", "plugin": "alpha"},
+             # saved by name, and a name two plugins have
+             {"id": "p6", "name": "Play", "keyCode": "PLUGIN:beta:play", "raw": "PLUGIN:beta:play", "transport": "plugin"},
+             {"id": "p7", "name": "Stop", "keyCode": "PLUGIN:beta:stop", "raw": "PLUGIN:beta:stop", "transport": "plugin"},
+             {"id": "p9", "name": "Rec", "keyCode": "PLUGIN:beta:rec", "raw": "PLUGIN:beta:rec", "transport": "plugin"},
+             {"id": "p10", "name": "Rec", "keyCode": "PLUGIN:alpha:rec", "raw": "PLUGIN:alpha:rec", "transport": "plugin"},
+             {"id": "p11", "name": "Next", "keyCode": "PLUGIN:beta:next", "raw": "PLUGIN:beta:next", "transport": "plugin"}]},
     ]
 
 
@@ -186,6 +194,30 @@ def main():
               "new device '<>': 400, none added", (st, r))
         st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "Player 2"})
         check(st == 200 and (dev("2") or {}).get("name") == "Player 2", "a plain rename is saved", (st, r))
+
+        # 4. a save by name of the one code-only plugin command of that name keeps its plugin
+        def named(name):
+            return sorted((c.get("id"), c.get("plugin") or "", c.get("commandClass") or "")
+                          for c in (dev("31") or {}).get("commands", []) if c.get("name") == name)
+
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "name": "Play", "commandClass": "fire_once"})
+        check(st == 200 and named("Play") == [("p6", "beta", "fire_once")],
+              "save by name keeps the one Play on beta (no second Play on alpha)", (st, r, named("Play")))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "name": "Stop", "transport": "plugin",
+                                                    "commandClass": "fire_once"})
+        check(st == 200 and named("Stop") == [("p7", "beta", "fire_once")],
+              "the same with transport plugin", (st, r, named("Stop")))
+        st, r = hub.http_post("/api/commands-batch", {"deviceId": "31", "commands": [
+            {"name": "Next", "transport": "plugin", "raw": "next"}]})
+        check(st == 200 and (r or {}).get("count") == 1 and [x[:2] for x in named("Next")] == [("p11", "beta")],
+              "commands-batch by name keeps the one Next on beta", (st, r, named("Next")))
+        # a name two plugins have: the device's plugin decides, as before
+        for body in ({"deviceId": "31", "name": "Rec", "transport": "plugin", "commandClass": "fire_once"},
+                     {"deviceId": "31", "name": "Rec", "commandClass": "fire_once"}):
+            st, r = hub.http_post("/api/command-save", body)
+            check(st == 200 and named("Rec") == [("p10", "alpha", "fire_once"), ("p9", "", "")],
+                  "Rec on alpha and beta, saved by name%s: alpha's" % (" with transport" if "transport" in body else ""),
+                  (st, r, named("Rec")))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))
