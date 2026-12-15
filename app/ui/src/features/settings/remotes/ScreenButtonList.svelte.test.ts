@@ -1,0 +1,190 @@
+import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../../lib/i18n/index.svelte';
+import type { RemoteSlotMap } from '../../../lib/services/types';
+import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
+import type { ScreenButton, ScreenButtonsAt } from './screen-buttons';
+import ScreenButtonList from './ScreenButtonList.svelte';
+
+const devices = [receiver, lamp];
+const movie: ScreenButtonsAt = { scope: 'activity', activityId: movieActivity.id };
+const lampPage: ScreenButtonsAt = { scope: 'device', deviceId: lamp.id };
+
+function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
+  const state = $state<{ map: RemoteSlotMap }>({
+    map: {
+      activities: buttons ? { [movieActivity.id]: { screen_buttons: buttons } } : {},
+      devices: {},
+    },
+  });
+  const onmultipress = vi.fn();
+  render(ScreenButtonList, {
+    props: {
+      get map() {
+        return state.map;
+      },
+      set map(next: RemoteSlotMap) {
+        state.map = next;
+      },
+      at,
+      devices,
+      names: { activities: [movieActivity], devices },
+      deviceId: receiver.id,
+      onmultipress,
+    },
+  });
+  const stored = () =>
+    (at.scope === 'activity'
+      ? state.map.activities[at.activityId]?.screen_buttons
+      : (state.map.devices?.[at.deviceId] as { screen_buttons?: ScreenButton[] } | undefined)
+          ?.screen_buttons) as ScreenButton[] | undefined;
+  return { state, stored, onmultipress };
+}
+
+const rows = () => within(screen.getByRole('list', { name: 'On-screen buttons' }));
+const sheet = () => screen.getByRole('dialog');
+const menu = async (name: string, item: string) => {
+  await userEvent.click(screen.getByRole('button', { name: `More for ${name}` }));
+  await userEvent.click(screen.getByRole('menuitem', { name: item }));
+};
+
+const mute: ScreenButton = { label: 'Mute', deviceId: receiver.id, command: 'Mute' };
+const back: ScreenButton = { label: 'Back', deviceId: receiver.id, command: 'Back', width: '50' };
+
+describe('ScreenButtonList', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('lists an activity’s buttons with what they send and their width', () => {
+    setup(movie, [mute, back]);
+
+    expect(rows().getAllByRole('listitem')).toHaveLength(2);
+    expect(rows().getByText('AV Receiver › Mute')).toBeInTheDocument();
+    expect(rows().getByText('AV Receiver › Back · Half width')).toBeInTheDocument();
+  });
+
+  it('adds a button named after its command, at the end', async () => {
+    const { stored } = setup(movie, [mute]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Target device'), 'Lamp');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([mute, { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('adds nothing when the sheet is closed', async () => {
+    const { stored } = setup(movie, [mute]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+
+    expect(stored()).toEqual([mute]);
+  });
+
+  it('edits a button’s label, width and confirmation in its place', async () => {
+    const { stored } = setup(movie, [mute, back]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    const label = within(sheet()).getByLabelText('Label');
+    await userEvent.clear(label);
+    await userEvent.type(label, 'Quiet');
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Width'), 'A third of the width');
+    await userEvent.click(
+      within(sheet()).getByRole('switch', { name: 'Require second press to confirm' }),
+    );
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ ...mute, label: 'Quiet', width: '33', confirm: true }, back]);
+  });
+
+  it('makes a sleep timer button, which only an activity offers', async () => {
+    const { stored } = setup(movie, []);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Action type'), 'Sleep timer');
+    await userEvent.type(within(sheet()).getByLabelText(/^Minutes/), '30');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ label: 'Sleep timer', action: 'sleep_timer', minutes: 30 }]);
+  });
+
+  it('moves and removes buttons, and opens a button’s long and double press', async () => {
+    const { stored, onmultipress } = setup(movie, [mute, back]);
+
+    await menu('Mute', 'Move down');
+    expect(stored()).toEqual([back, mute]);
+    await menu('Mute', 'Long and double press');
+    expect(onmultipress).toHaveBeenCalledExactlyOnceWith(1);
+    await menu('Back', 'Remove');
+    expect(stored()).toEqual([mute]);
+    await menu('Mute', 'Remove');
+    expect(stored()).toEqual([]);
+    expect(screen.getByText('No on-screen buttons in this activity.')).toBeInTheDocument();
+  });
+
+  it('offers no move past either end', async () => {
+    setup(movie, [mute, back]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'More for Mute' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+  });
+
+  it('stops adding at the remote’s limit', () => {
+    setup(
+      movie,
+      Array.from({ length: 240 }, (_, i) => ({ ...mute, label: `B${i}` })),
+    );
+
+    expect(screen.getByRole('button', { name: 'Add a button' })).toBeDisabled();
+    expect(screen.getByText('The remote takes 240 buttons at most.')).toBeInTheDocument();
+  });
+
+  it('does not overwrite a button the Hub changed while it was being edited', async () => {
+    const { state, stored } = setup(movie, [mute, back]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    // Another client saved the map, and the page read it again.
+    state.map = { activities: { [movieActivity.id]: { screen_buttons: [back] } }, devices: {} };
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent(
+      'This button changed on the Hub meanwhile.',
+    );
+    expect(stored()).toEqual([back]);
+  });
+
+  it('shows a device page’s commands until its buttons are chosen, then edits a copy', async () => {
+    const { state, stored } = setup(lampPage);
+
+    expect(screen.getByText('The remote shows the 1 command of Lamp.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a button' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Choose the buttons' }));
+    expect(stored()).toEqual([{ label: 'Toggle', deviceId: lamp.id, command: 'Toggle' }]);
+
+    // A device page sends that device's commands, at full width, and has no sleep timer.
+    await userEvent.click(screen.getByRole('button', { name: 'Add a button' }));
+    expect(within(sheet()).queryByLabelText('Target device')).toBeNull();
+    expect(within(sheet()).queryByLabelText('Width')).toBeNull();
+    expect(within(sheet()).queryByLabelText('Action type')).toBeNull();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Close' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show every command of the device' }));
+    expect(state.map.devices).toEqual({});
+  });
+
+  it('keeps a stored icon and offers its icon-only switch', async () => {
+    const { stored } = setup(movie, [{ ...mute, icon: 'mute.png' }]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    expect(within(sheet()).getByText('Icon: mute.png')).toBeInTheDocument();
+    await userEvent.click(within(sheet()).getByRole('switch', { name: 'Icon only' }));
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ ...mute, icon: 'mute.png', iconOnly: true }]);
+  });
+});

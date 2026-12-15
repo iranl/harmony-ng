@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import type { Device, RemoteSlotMap } from '../../../lib/services/types';
+import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
+import {
+  changeScreenButtons,
+  deviceScreenButtons,
+  newButtonDevice,
+  screenButtonForm,
+  screenButtonFromForm,
+  storedScreenButtons,
+  widthOf,
+  withScreenButtons,
+  type ScreenButton,
+  type ScreenButtonsAt,
+} from './screen-buttons';
+
+/** A device with one name on two transports, as a combined device has (docs/API.md 3.10). */
+const combined: Device = {
+  id: '3005',
+  name: 'Projector',
+  type: 'IR',
+  commands: [
+    { id: 'a1', name: 'PowerOn', transport: 'ir' },
+    { id: 'b2', name: 'PowerOn', transport: 'http' },
+  ],
+};
+const devices = [receiver, lamp, combined];
+const movie: ScreenButtonsAt = { scope: 'activity', activityId: '1101' };
+const lampPage: ScreenButtonsAt = { scope: 'device', deviceId: lamp.id };
+
+const movieButtons = (): ScreenButton[] => [
+  { label: 'Mute', deviceId: receiver.id, command: 'Mute', icon: 'mute.png' },
+  { label: 'Sleep', action: 'sleep_timer', icon: 'footermenu_sleeptimer.png' },
+];
+
+/** A slot's map as docs/API.md 7.6 shows it, with a key binding beside each list. */
+function map(): RemoteSlotMap {
+  return {
+    activities: {
+      '1101': {
+        Mute: { action: 'device_cmd', deviceId: receiver.id, command: 'Mute' },
+        screen_buttons: movieButtons(),
+      },
+    },
+    devices: { [lamp.id]: { Select: { deviceId: lamp.id, command: 'Toggle' } } },
+  };
+}
+
+describe('screen buttons', () => {
+  it('reads an activity’s list, none when it has none, and a device page without one as null', () => {
+    expect(storedScreenButtons(map(), movie)).toHaveLength(2);
+    expect(storedScreenButtons(map(), { scope: 'activity', activityId: '9' })).toEqual([]);
+    expect(storedScreenButtons(map(), lampPage)).toBeNull();
+  });
+
+  it('keeps an entry that is no object in its place, as the Hub counts it', () => {
+    const odd = map();
+    odd.activities['1101']!.screen_buttons = [null, { label: 'B' }] as unknown as ScreenButton[];
+
+    expect(storedScreenButtons(odd, movie)).toEqual([{}, { label: 'B' }]);
+  });
+
+  it('shows a device page as the Hub does: each command, picked by its own id', () => {
+    expect(deviceScreenButtons(combined)).toEqual([
+      { label: 'PowerOn', deviceId: '3005', command: 'PowerOn', commandId: 'a1', transport: 'ir' },
+      {
+        label: 'PowerOn',
+        deviceId: '3005',
+        command: 'PowerOn',
+        commandId: 'b2',
+        transport: 'http',
+      },
+    ]);
+    expect(deviceScreenButtons(null)).toEqual([]);
+  });
+
+  it('starts a device page’s own list from its commands, and gives them back', () => {
+    const added = changeScreenButtons(map(), lampPage, devices, (list) => [
+      ...list,
+      { label: 'Up', deviceId: lamp.id, command: 'Toggle' },
+    ]);
+
+    expect(added.devices?.[lamp.id]).toEqual({
+      Select: { deviceId: lamp.id, command: 'Toggle' },
+      screen_buttons: [
+        { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' },
+        { label: 'Up', deviceId: lamp.id, command: 'Toggle' },
+      ],
+    });
+    // Back to the device's commands: the page's key bindings stay, an empty page goes.
+    expect(withScreenButtons(added, lampPage, null).devices).toEqual(map().devices);
+    const bare = withScreenButtons(map(), { scope: 'device', deviceId: receiver.id }, []);
+    expect(withScreenButtons(bare, { scope: 'device', deviceId: receiver.id }, null)).toEqual(
+      map(),
+    );
+  });
+
+  it('keeps an empty list of a device page: the Hub then shows an empty page', () => {
+    const empty = changeScreenButtons(map(), lampPage, devices, () => []);
+
+    expect(storedScreenButtons(empty, lampPage)).toEqual([]);
+  });
+
+  it('changes an activity’s list and leaves its keys and the map it was given alone', () => {
+    const before = map();
+    const after = changeScreenButtons(before, movie, devices, (list) => list.slice(1));
+
+    expect(after.activities['1101']).toEqual({
+      Mute: before.activities['1101']!['Mute'],
+      screen_buttons: [before.activities['1101']!.screen_buttons![1]],
+    });
+    expect(before).toEqual(map());
+  });
+
+  it('reads every width the Hub takes', () => {
+    expect(['half', '50', 50, 'HALF'].map((width) => widthOf({ width }))).toEqual(
+      Array(4).fill('50'),
+    );
+    expect(['third', '33', 33].map((width) => widthOf({ width }))).toEqual(Array(3).fill('33'));
+    expect([undefined, '100', 'wide', 25].map((width) => widthOf({ width }))).toEqual(
+      Array(4).fill('100'),
+    );
+  });
+});
+
+describe('the button editor', () => {
+  it('starts a new button on the activity’s first device the Hub still has', () => {
+    const activity = { ...movieActivity, deviceIds: ['gone', lamp.id] };
+
+    expect(newButtonDevice('1101', [activity], devices)).toBe(lamp.id);
+    expect(newButtonDevice('9', [activity], devices)).toBe(receiver.id);
+    expect(newButtonDevice('1101', [activity], [])).toBe('');
+  });
+
+  it('opens a new button on the device’s first command, and a stored one as stored', () => {
+    expect(screenButtonForm({}, devices, receiver.id)).toMatchObject({
+      label: '',
+      action: 'command',
+      deviceId: receiver.id,
+      commandIndex: '0',
+      width: '100',
+    });
+    expect(
+      screenButtonForm(
+        { deviceId: combined.id, command: 'PowerOn', commandId: 'b2', width: 'third' },
+        devices,
+        receiver.id,
+      ),
+    ).toMatchObject({ deviceId: combined.id, commandIndex: '1', width: '33' });
+    expect(screenButtonForm({ action: 'sleep_timer', minutes: 30 }, devices, '')).toMatchObject({
+      action: 'sleep_timer',
+      sleepMinutes: '30',
+    });
+  });
+
+  it('saves the command picked by its place, keeping the icon and the long press', () => {
+    const stored: ScreenButton = {
+      label: 'Power',
+      deviceId: receiver.id,
+      command: 'PowerToggle',
+      icon: 'power.png',
+      width: 'half',
+      longPress: { deviceId: receiver.id, command: 'Mute' },
+    };
+    const form = { ...screenButtonForm(stored, devices, ''), deviceId: combined.id };
+
+    expect(
+      screenButtonFromForm({ ...form, commandIndex: '1', confirm: true }, stored, devices, 'Sleep'),
+    ).toEqual({
+      label: 'Power',
+      deviceId: combined.id,
+      command: 'PowerOn',
+      commandId: 'b2',
+      transport: 'http',
+      icon: 'power.png',
+      // An unchanged width is written as it was stored.
+      width: 'half',
+      confirm: true,
+      longPress: { deviceId: receiver.id, command: 'Mute' },
+    });
+  });
+
+  it('names a button after its command when its label is empty, and cuts a long one', () => {
+    const form = screenButtonForm({}, devices, lamp.id);
+
+    expect(screenButtonFromForm(form, {}, devices, 'Sleep')?.label).toBe('Toggle');
+    expect(
+      screenButtonFromForm({ ...form, label: 'x'.repeat(40) }, {}, devices, 'Sleep')?.label,
+    ).toHaveLength(32);
+  });
+
+  it('makes a sleep timer button without a device, its minutes kept between 0 and 240', () => {
+    const stored: ScreenButton = { label: 'Mute', deviceId: receiver.id, command: 'Mute' };
+    const form = {
+      ...screenButtonForm(stored, devices, ''),
+      label: '',
+      action: 'sleep_timer' as const,
+    };
+
+    expect(screenButtonFromForm({ ...form, sleepMinutes: '' }, stored, devices, 'Sleep')).toEqual({
+      label: 'Sleep',
+      action: 'sleep_timer',
+    });
+    expect(
+      screenButtonFromForm({ ...form, sleepMinutes: '500' }, stored, devices, 'Sleep'),
+    ).toEqual({ label: 'Sleep', action: 'sleep_timer', minutes: 240 });
+    expect(
+      screenButtonFromForm({ ...form, sleepMinutes: '0' }, stored, devices, 'Sleep')?.minutes,
+    ).toBe(0);
+  });
+
+  it('turns a sleep timer button back into a command', () => {
+    const stored: ScreenButton = { label: 'Sleep', action: 'sleep_timer', minutes: 30 };
+    const form = { ...screenButtonForm(stored, devices, lamp.id), action: 'command' as const };
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')).toEqual({
+      label: 'Sleep',
+      deviceId: lamp.id,
+      command: 'Toggle',
+    });
+  });
+
+  it('saves nothing for a device without commands or a device the Hub no longer has', () => {
+    const empty: Device = { id: '9', name: 'Empty', type: 'IR', commands: [] };
+    const form = screenButtonForm({}, [empty], '9');
+
+    expect(form.commandIndex).toBe('');
+    expect(screenButtonFromForm(form, {}, [empty], 'Sleep')).toBeNull();
+    expect(
+      screenButtonFromForm({ ...form, deviceId: 'gone', commandIndex: '0' }, {}, devices, 'Sleep'),
+    ).toBeNull();
+  });
+
+  it('drops the width, icon-only and confirmation once they are turned off', () => {
+    const stored: ScreenButton = {
+      label: 'Mute',
+      deviceId: receiver.id,
+      command: 'Mute',
+      width: '33',
+      iconOnly: true,
+      confirm: true,
+    };
+    const form = {
+      ...screenButtonForm(stored, devices, ''),
+      width: '100' as const,
+      iconOnly: false,
+      confirm: false,
+    };
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')).toEqual({
+      label: 'Mute',
+      deviceId: receiver.id,
+      command: 'Mute',
+    });
+    expect(screenButtonFromForm({ ...form, width: '50' }, stored, devices, 'Sleep')?.width).toBe(
+      '50',
+    );
+  });
+});
