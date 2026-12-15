@@ -73,6 +73,16 @@ describe('HubHttpClient', () => {
     },
   );
 
+  it('lets a request outlive the page only when asked', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.post('/api/ir-send', {}, { keepalive: true });
+    await client.post('/api/ir-send', {});
+
+    expect(calls.map(({ init }) => init.keepalive)).toEqual([true, undefined]);
+  });
+
   it('keeps the same origin when no base URL is configured', async () => {
     const calls: Recorded[] = [];
     const client = new HubHttpClient({ fetch: recordingFetch(calls) });

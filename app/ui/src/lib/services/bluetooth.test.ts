@@ -8,6 +8,7 @@ import {
   forgetBtHost,
   getBtStatus,
   linkBtDevice,
+  reconnectBtHost,
   sendBtPin,
   startBtPairing,
   stopBtPairing,
@@ -88,6 +89,13 @@ describe('Bluetooth service', () => {
       (http: ReturnType<typeof hub>) => forgetBtHost(http, 'AA:BB:CC:DD:EE:01'),
       '/api/bt-forget-host',
       { addr: 'AA:BB:CC:DD:EE:01' },
+    ],
+    [
+      'reconnects a host after a wait',
+      (http: ReturnType<typeof hub>) =>
+        reconnectBtHost(http, 'AA:BB:CC:DD:EE:01', { duration: 60, delay: 2 }),
+      '/api/bt/reconnect',
+      { target: 'AA:BB:CC:DD:EE:01', duration: 60, delay: 2 },
     ],
   ])('%s', async (_name, call, path, body) => {
     const http = hub();

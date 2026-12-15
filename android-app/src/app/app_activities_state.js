@@ -174,6 +174,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       setStockIconBaseUrl('');
       this.setHubStatus(false);
       this.activitiesData = { activities: [], currentId: '-1', currentName: t('no_hub_short'), isOffline: true };
+      this.activitiesRead = false;
       this.inventory = { devices: [] };
       this.updateActivityBanner();
       if (this.isNative) {
@@ -202,6 +203,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       ]);
       this.inventory = inv || { devices: [] };
       this.activitiesData = acts || { activities: [], currentId: '-1', currentName: 'PowerOff' };
+      this.activitiesRead = Boolean(acts);
       if (plugins) {
         this.installedPlugins = Array.isArray(plugins) ? plugins : (plugins?.plugins || []);
         if (typeof this.updateDeviceStudioPluginTypes === 'function') {
@@ -260,6 +262,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       const isAuthErr = err?.status === 401 || (err?.message && (err.message.includes('Authentication') || err.message.includes('401')));
       this.recordFailure(err);
       this.activitiesData = { activities: [], currentId: '-1', currentName: isAuthErr ? t('sign_in_required') : t('offline'), isOffline: !isAuthErr };
+      this.activitiesRead = false;
       this.inventory = { devices: [] };
     }
     this.updateActivityBanner();
@@ -346,6 +349,7 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
       const acts = await this.client.getActivities();
       if (acts) {
         this.activitiesData = acts;
+        this.activitiesRead = true;
         this.recordSuccess();
         this.updateActivityBanner();
         /* the sleep timer's state once (again after a failed read), then the sleep_timer events

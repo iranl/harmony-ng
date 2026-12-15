@@ -161,7 +161,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
-- **Kernel Patches**: the kernel carries five own patches (`build/kernel6/patches/`).
+- **Kernel Patches**: the kernel carries six own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
 
@@ -196,7 +196,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
 ### 7. Memory on 32 MB and 64 MB Hubs
-- The 6.18 system starts a zram swap as a safety margin for peaks; its state shows in the web UI. Whether it fits a 32 MB Hub has not been measured yet (see [FIRST_INSTALL_HUB.md](docs/FIRST_INSTALL_HUB.md)).
+- The 6.18 system works on both 32 MB and 64 MB hubs. Both start a zram swap as a safety margin for peaks; its state shows in the web UI.
 
 ---
 

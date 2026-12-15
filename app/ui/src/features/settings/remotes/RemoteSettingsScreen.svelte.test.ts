@@ -228,7 +228,7 @@ describe('RemoteSettingsScreen', () => {
   });
 
   it('keeps the form off while it saves, as the save reads the stored file again', async () => {
-    const { http } = setup();
+    const { http, router } = setup();
     await screen.findByText('Harmony Ultimate · Slot 1');
     let stored: (reply: { status: string; ok: boolean }) => void = () => {};
     http.post.mockImplementationOnce(() => new Promise((resolve) => (stored = resolve)));
@@ -237,9 +237,12 @@ describe('RemoteSettingsScreen', () => {
     await userEvent.click(save());
     expect(screen.getByRole('button', { name: 'Brighter' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: /Number pad/ })).toBeDisabled();
+    // The Hub has not stored the settings yet: Push still waits for them.
+    expect(router.pushHeld).toBe(true);
 
     stored({ status: 'saved_and_pushed', ok: true });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Brighter' })).toBeEnabled());
+    expect(router.pushHeld).toBe(false);
   });
 
   it('keeps the input and shows the Hub refusing a save', async () => {

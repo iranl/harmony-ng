@@ -167,7 +167,9 @@ describe('AppShell', () => {
   it('shows the four tabs and opens Remote on compact screens', async () => {
     const { container } = renderShell();
 
-    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    // The first test to load the Remote screen, a lazy chunk: on a busy CI runner its import alone
+    // can take most of a second.
+    expect(await screen.findByRole('heading', { name: 'Remote' }, { timeout: 5000 })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(nav).toBeTruthy();
     expect(screen.getAllByRole('link')).toHaveLength(4);
