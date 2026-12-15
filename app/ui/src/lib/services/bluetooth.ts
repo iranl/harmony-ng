@@ -1,5 +1,5 @@
 import type { HubStore } from './hub.svelte';
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type { BtPage, BtPairingRequest, BtStatus } from './types';
 
 /**
@@ -138,4 +138,26 @@ export function sendBtMouse(ws: BtSocket, report: BtMouseReport, target?: string
       ? { mouseAction: 'click', button: report.click }
       : { dx: report.dx, dy: report.dy, buttons: 0, wheel: report.wheel };
   return sendBtAction(ws, 'bt_mouse', payload, target);
+}
+
+/**
+ * The longest script the Hub stores whole: it keeps `BT:SCRIPT:<script>` in 1024 bytes
+ * (payload/source/http_api_commands.c), so a longer one would be cut.
+ */
+export const BT_SCRIPT_MAX_BYTES = 1013;
+
+/**
+ * Saves a macro script as a command of a device (docs/API.md 3.5, `POST /bt/command`): the Hub
+ * stores it as `BT:SCRIPT:<script>` with `isMacro`. `200 {"ok": false}`: no such device.
+ */
+export async function saveBtMacro(
+  http: BluetoothHttp,
+  deviceId: string,
+  name: string,
+  script: string,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | null>('/bt/command', { deviceId, name, script });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the macro', { status: 200, data: reply });
+  }
 }

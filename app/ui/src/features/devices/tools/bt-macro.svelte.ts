@@ -1,0 +1,157 @@
+import {
+  BT_TEXT_MAX_BYTES,
+  sendBtKey,
+  sendBtText,
+  type BtSocket,
+} from '../../../lib/services/bluetooth';
+import type { Device, DeviceCommand } from '../../../lib/services/types';
+import { errorMessage } from '../../../lib/util/errors';
+
+/** One step of a macro script (UI_INVENTORY 9.07). */
+export type BtMacroStep =
+  | { readonly op: 'text'; readonly text: string }
+  | { readonly op: 'key'; readonly key: string }
+  | { readonly op: 'wait'; readonly ms: number };
+
+/** Why a script cannot run, and on which line (from 1). */
+export type BtScriptError =
+  | { readonly reason: 'empty' }
+  | { readonly reason: 'syntax' | 'wait' | 'key' | 'text'; readonly line: number };
+
+export const WAIT_MAX_MS = 10000;
+/** The gap between steps the legacy studio used. */
+export const DEFAULT_GAP_MS = 35;
+/** A key name the Hub takes: at most 64 characters (docs/API.md 10.7). */
+const KEY_MAX = 64;
+
+const LINE = /^(TEXT|KEY|WAIT)(?:\s+(.*))?$/i;
+// eslint-disable-next-line no-control-regex -- the Hub refuses control characters in a key name.
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Reads a script, one step a line, as the legacy studio (`parseBtScript`): `TEXT words` types
+ * the words, `KEY name` taps a key, `WAIT ms` waits 0 to 10000 ms; blank lines and lines
+ * starting with `#` are skipped. The whole script is checked before anything is sent, also what
+ * the Hub would refuse: a text over 240 bytes, a key name over 64 characters.
+ */
+export function parseBtScript(script: string): BtMacroStep[] | BtScriptError {
+  const steps: BtMacroStep[] = [];
+  const lines = script.split(/\r?\n/);
+  for (const [index, raw] of lines.entries()) {
+    const line = index + 1;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = LINE.exec(trimmed);
+    const arg = match?.[2] ?? '';
+    if (!match || !arg) return { reason: 'syntax', line };
+    const op = match[1].toUpperCase();
+    if (op === 'WAIT') {
+      const ms = Number(arg);
+      if (!/^\d+$/.test(arg) || ms > WAIT_MAX_MS) return { reason: 'wait', line };
+      steps.push({ op: 'wait', ms });
+    } else if (op === 'KEY') {
+      if (arg.length > KEY_MAX || CONTROL.test(arg)) return { reason: 'key', line };
+      steps.push({ op: 'key', key: arg });
+    } else {
+      if (new TextEncoder().encode(arg).length > BT_TEXT_MAX_BYTES) return { reason: 'text', line };
+      steps.push({ op: 'text', text: arg });
+    }
+  }
+  return steps.length > 0 ? steps : { reason: 'empty' };
+}
+
+const SCRIPT_PREFIX = 'BT:SCRIPT:';
+
+/** The script of a saved Bluetooth macro (docs/API.md 3.5); undefined for another command. */
+export function btScriptOf(command: DeviceCommand): string | undefined {
+  const code = command.raw ?? command.keyCode ?? '';
+  return code.startsWith(SCRIPT_PREFIX) ? code.slice(SCRIPT_PREFIX.length) : undefined;
+}
+
+/** The devices with saved Bluetooth macros, each with them (UI_INVENTORY 9.09). */
+export function savedMacros(
+  devices: readonly Device[],
+): { device: Device; macros: { command: DeviceCommand; script: string }[] }[] {
+  return devices.flatMap((device) => {
+    const macros = device.commands.flatMap((entry) => {
+      if (typeof entry === 'string') return [];
+      const script = btScriptOf(entry);
+      return script === undefined ? [] : [{ command: entry, script }];
+    });
+    return macros.length > 0 ? [{ device, macros }] : [];
+  });
+}
+
+export type BtMacroOutcome =
+  | { readonly kind: 'done' }
+  | { readonly kind: 'stopped' }
+  | { readonly kind: 'failed'; readonly step: number; readonly error: string };
+
+/**
+ * Runs a macro from the app, step after step with a gap between them: the Hub has no route that
+ * runs a script. Stop ends it at once, in a wait or a gap too; a step already sent still goes out
+ * (a text the host is typing ends its typing). A step the Hub refuses ends the run.
+ */
+export class BtMacroRun {
+  running = $state(false);
+  /** The step on its way, from 1. */
+  step = $state(0);
+  total = $state(0);
+  outcome = $state<BtMacroOutcome | null>(null);
+
+  /** Counts the runs: a stopped one sends nothing more. */
+  private run = 0;
+  private wake: (() => void) | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly ws: BtSocket) {}
+
+  async start(steps: readonly BtMacroStep[], gapMs: number, host?: string): Promise<void> {
+    this.stop();
+    const run = ++this.run;
+    this.running = true;
+    this.total = steps.length;
+    this.outcome = null;
+    const live = () => run === this.run;
+    for (const [index, step] of steps.entries()) {
+      this.step = index + 1;
+      try {
+        if (step.op === 'wait') await this.pause(step.ms);
+        else if (step.op === 'key') await sendBtKey(this.ws, step.key, 'tap', host);
+        else await sendBtText(this.ws, step.text, host);
+      } catch (error) {
+        if (!live()) return;
+        this.finish({ kind: 'failed', step: index + 1, error: errorMessage(error) });
+        return;
+      }
+      if (!live()) return;
+      if (index < steps.length - 1 && gapMs > 0) await this.pause(gapMs);
+      if (!live()) return;
+    }
+    this.finish({ kind: 'done' });
+  }
+
+  stop(): void {
+    if (!this.running) return;
+    this.run += 1;
+    clearTimeout(this.timer);
+    this.wake?.();
+    this.finish({ kind: 'stopped' });
+  }
+
+  private finish(outcome: BtMacroOutcome): void {
+    this.running = false;
+    this.outcome = outcome;
+  }
+
+  /** Waits `ms`, or until Stop. */
+  private pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.wake = () => {
+        this.wake = null;
+        resolve();
+      };
+      this.timer = setTimeout(() => this.wake?.(), ms);
+    });
+  }
+}
