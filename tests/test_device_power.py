@@ -40,6 +40,7 @@ PORT = 9351
 PRONTO = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))["devices"][0]["commands"][0]["raw"]
 PORT_AUTH = 9352
 PORT_RULES = 9353
+PORT_REVIEW = 9354
 BASE = "harmony"
 STREAMER = "00:11:22:33:44:55"  # placeholder
 SPEAKER = "00:11:22:33:44:66"   # placeholder
@@ -862,6 +863,61 @@ def rules_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def review_devices():
+    """The devices of the review part (iranl's review of #556, 2026-12-14)"""
+    return {"devices": [
+        {"id": "20", "name": "SlowTV", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+        # a toggle only, a warm-up: the configured PowerOff activity toggles it off (point 3)
+        {"id": "42", "name": "Toggle42", "type": "MediaPlayer", "powerOnDelay": 3300, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+    ]}
+
+
+REVIEW_ACTS = {"activities": [
+    {"id": "51", "name": "Empty", "type": "Custom", "order": 1, "deviceIds": [],
+     "startSequence": [{"type": "Delay", "delay": 100}], "stopSequence": []},
+]}
+
+# a configured PowerOff activity (a migrated stock config): its start sequence switches devices off
+REVIEW_ACTS_OFF = {"activities": REVIEW_ACTS["activities"] + [
+    {"id": "-1", "name": "PowerOff", "type": "PowerOff", "order": 0, "deviceIds": [],
+     "startSequence": [{"type": "Command", "deviceId": "42", "command": "PowerToggle"}], "stopSequence": []},
+]}
+
+
+def review_checks():
+    """The cases of iranl's review of #556 (2026-12-14), each on its own device"""
+    d = tempfile.mkdtemp(prefix="device_power_review_")
+    json.dump(review_devices(), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(REVIEW_ACTS, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    log_path = os.path.join(d, "hub.log")
+    try:
+        with HubHarness(port=PORT_REVIEW, config_dir=d, log_path=log_path) as hub:
+            print("[-] the configured PowerOff activity during a warm-up (review point 3)")
+            st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS_OFF)}, timeout=15)
+            check(st == 200, "a configured PowerOff activity whose start sequence toggles 42", r)
+            hub.http_post("/api/activity", {"activity": "51"})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "51", "in 51, which does not use 42")
+            mark = log_len(log_path)
+            st, r = power(hub, "42", "on")
+            check(st == 200 and r.get("state") == "started", "42 on: started", r)
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3300ms (type=0")
+            check(w1 is not None, "its warm-up begins")
+            st, r = hub.http_post("/api/poweroff", {})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "-1", "powered off during the warm-up", r)
+            steps = orch_steps(log_since(log_path, mark))
+            check(steps.count("Power on Toggle42") == 1 and "PowerOff: PowerToggle" in steps,
+                  "the PowerOff activity's toggle of 42 goes out: there it switches 42 off", steps)
+            st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS)}, timeout=15)
+            check(st == 200, "the activities back", r)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def role_checks():
     print("[-] the user role")
     users = {"auth_enabled": True, "users": [
@@ -884,12 +940,14 @@ def role_checks():
 
 
 def main():
-    # DEVICE_POWER_PARTS=main,rules,roles runs only those parts (for quick reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,roles").split(",") if x]
+    # DEVICE_POWER_PARTS=main,rules,review,roles runs only those parts (for quick reruns); default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,roles").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
         rules_checks()
+    if "review" in parts:
+        review_checks()
     if "roles" in parts:
         role_checks()
     if failures:

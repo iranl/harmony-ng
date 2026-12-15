@@ -1866,7 +1866,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     warm-up starts at once. Either way the switch takes the job over (design 0.8: a new
     transition takes over at the next step boundary): the devices the job powered on and that
     are still warming up count as on. Their power on is not sent again (neither the switch's own
-    power steps for them nor the power steps of the activity's start sequence), and when the
+    power steps for them nor the power steps of the activity's start sequence; the start sequence
+    of a configured PowerOff activity, where a toggle switches a device off, is sent as it is),
+    and when the
     activity uses such a device the switch waits the rest of its warm-up (a `Warmup delay` step)
     before the start sequence; a device the activity does not use is left as it is. A dry run of
     the switch during the warm-up lists these steps. While a switch waits behind a job, no other

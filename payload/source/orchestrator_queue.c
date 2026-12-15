@@ -177,7 +177,8 @@ static const orch_warm_t *warm_entry(const char *dev_id) {
 }
 
 /* A start-sequence power step (PowerOn, PowerToggle, Power) of a device the hint counts as on:
- * left out, it would send the power on again (a toggle would switch it off) */
+ * left out, it would send the power on again (a toggle would switch it off). Only for an
+ * activity: in a configured PowerOff activity ("-1") such a step switches the device off. */
 static int warm_power_on_step(const struct activity_step *st) {
     if (!st->device_id[0] || !warm_entry(st->device_id)) return 0;
     if (strcasecmp(st->command, "PowerOn") != 0 && strcasecmp(st->command, "PowerToggle") != 0 &&
@@ -422,7 +423,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
             if (shared_device_power_step(&entering_act->start_steps[k], leaving_devs, entering_devs, 1) ||
-                warm_power_on_step(&entering_act->start_steps[k])) continue;
+                (entering_devs && warm_power_on_step(&entering_act->start_steps[k]))) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -444,7 +445,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1) || warm_power_on_step(st)) {
+                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1) ||
+                           (entering_devs && warm_power_on_step(st))) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
