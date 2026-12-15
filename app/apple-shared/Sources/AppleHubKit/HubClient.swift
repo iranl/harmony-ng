@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -15,6 +16,7 @@ public actor HubClient {
     var changingAccess = false
     var disconnected = false
     private let session: URLSession
+    private let noRedirect = NoRedirect()
     private var token: String?
     private var rejected = false
     private var legacyID: String?
@@ -53,6 +55,12 @@ public actor HubClient {
         url.host(percentEncoded: false)?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
+    // JSONSerialization bridges 0 and 1 to Bool. Require real boolean acknowledgements.
+    private static func confirmed(_ value: Any?) -> Bool {
+        guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
+        return n.boolValue
+    }
+
     func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
         let stamp = generation
         guard !disconnected else { throw HubError.sessionReplaced }
@@ -70,7 +78,7 @@ public actor HubClient {
         }
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await session.data(for: req, delegate: NoRedirect())
+            (data, response) = try await session.data(for: req, delegate: noRedirect)
         } catch {
             guard stamp == generation else { throw HubError.sessionReplaced }
             throw error
@@ -96,7 +104,9 @@ public actor HubClient {
             throw HubError.rejected("Use 1–31 letters, digits or _.@+- for the username.")
         }
         let result = try await request("auth/token", ["username": cleanUsername, "password": password])
-        guard let value = result["access_token"] as? String, !value.isEmpty else { throw HubError.invalidResponse }
+        guard let value = result["access_token"] as? String, !value.isEmpty, !value.hasPrefix("pat_") else {
+            throw HubError.invalidResponse
+        }
         resumeSession(token: value)
         if let lifetime = result["expires_in"] as? Int, lifetime > 0 {
             issuedLifetimeSeconds = lifetime
@@ -122,7 +132,7 @@ public actor HubClient {
         guard token != nil else { throw HubError.unauthorized }
         guard Self.validTokenID(id) else { throw HubError.invalidResponse }
         let result = try await request("auth/tokens?id=" + id, method: "DELETE")
-        guard result["ok"] as? Bool == true else { throw HubError.invalidResponse }
+        guard Self.confirmed(result["ok"]) else { throw HubError.invalidResponse }
     }
 
     func logout() async throws {
@@ -138,14 +148,13 @@ public actor HubClient {
         }
         guard token?.hasPrefix("pat_") != true else { throw HubError.invalidResponse }
         let response = try await request("auth/logout", [:])
-        guard response["ok"] as? Bool == true else { throw HubError.invalidResponse }
+        guard Self.confirmed(response["ok"]) else { throw HubError.invalidResponse }
     }
     public func status(includeLegacyRAM: Bool = false) async throws -> HubStatus {
         // Probe once for each newly issued or restored credential. Older Hubs omit lifecycle.
         if token != nil && !checkedAccount {
             let account = try await request("auth/me")
-            guard account["auth_enabled"] as? Bool == true,
-                  account["authenticated"] as? Bool == true else {
+            guard Self.confirmed(account["auth_enabled"]), Self.confirmed(account["authenticated"]) else {
                 throw HubError.rejected("The Hub didn’t verify this login. Check its sign-in settings.")
             }
             policy = AccessPolicy.read(account["lifecycle"])
@@ -153,7 +162,7 @@ public actor HubClient {
         }
         let json = try await request("status")
         guard let name = json["hub_name"] as? String else { throw HubError.invalidResponse }
-        if token != nil && json["auth_enabled"] as? Bool == false {
+        if token != nil, let enabled = json["auth_enabled"], !Self.confirmed(enabled) {
             throw HubError.rejected("The Hub has sign-in turned off.")
         }
         let admin = json["role"] as? String == "admin"
@@ -353,7 +362,7 @@ extension HubClient {
         request.httpShouldHandleCookies = false
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let socket = session.webSocketTask(with: request)
-        socket.delegate = NoRedirect()
+        socket.delegate = noRedirect
         return socket
     }
 

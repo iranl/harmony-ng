@@ -119,9 +119,11 @@ extension HubClient {
         try beginAccessChange()
         defer { changingAccess = false }
         guard sessionToken() == nil else { throw HubError.sessionActive }
-        guard let store = accessStore, let grant = try await store.candidate(for: origin) else { return nil }
+        guard let store = accessStore else { return nil }
+        let candidate = try await store.candidate(for: origin)
         try Task.checkCancellation()
         guard !disconnected else { throw HubError.sessionReplaced }
+        guard let grant = candidate else { return nil }
         guard !grant.token.isEmpty, grant.token.hasPrefix("pat_") == (grant.id != nil),
               grant.id.map(Self.validTokenID) ?? true else { throw HubError.invalidResponse }
         resumeSession(token: grant.token, unitID: grant.unitID)

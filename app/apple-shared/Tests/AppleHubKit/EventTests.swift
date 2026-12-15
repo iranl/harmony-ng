@@ -92,3 +92,36 @@ private actor Recorder {
         #expect(await client.sessionToken() == (code == 401 ? nil : "token"))
     }
 }
+
+@Test func disconnectDuringReconnectNotificationSkipsBackoff() async throws {
+    let client = try fixture()
+    await #expect(throws: HubError.sessionReplaced) {
+        try await client.observe(open: { SocketFixture() }, backoff: { _ in
+            throw HubError.invalidResponse
+        }, receive: { event in
+            #expect(event == .reconnecting)
+            await client.disconnect()
+        })
+    }
+}
+
+private final class SilentSocket: EventConnection, @unchecked Sendable {
+    var statusCode: Int? { 101 }
+    private let lock = NSLock()
+    private var stopped = false
+    var closed: Bool { lock.withLock { stopped } }
+    func close() { lock.withLock { stopped = true } }
+    func nextPacket() async throws -> Data { throw HubError.invalidResponse }
+    func ping() async throws {
+        for _ in 0..<200 where !closed { try await Task.sleep(for: .milliseconds(5)) }
+        if closed { throw URLError(.networkConnectionLost) }
+    }
+}
+
+@Test func silentConnectionIsClosedAfterMissedHeartbeat() async throws {
+    let socket = SilentSocket()
+    await #expect(throws: URLError.self) {
+        try await socket.checkHeartbeat(timeout: .milliseconds(10))
+    }
+    #expect(socket.closed)
+}

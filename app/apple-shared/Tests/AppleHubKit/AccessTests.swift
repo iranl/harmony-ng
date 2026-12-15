@@ -57,7 +57,8 @@ private final class AccountFixture: URLProtocol, @unchecked Sendable {
             if which == "revoked.invalid" || (which == "stale.invalid" && header == "Bearer " + issued.token) {
                 code = 401
             } else if which == "denied.invalid" { code = 403 }
-            body = #"{"authenticated":true,"auth_enabled":true}"#
+            body = which == "invalid.invalid" ? #"{"authenticated":1,"auth_enabled":true}"#
+                                             : #"{"authenticated":true,"auth_enabled":true}"#
         case ("GET", "/api/status"):
             body = #"{"hub_name":"Studio","role":"user","auth_enabled":true}"#
         case ("POST", "/api/auth/tokens"):
@@ -75,6 +76,7 @@ private final class AccountFixture: URLProtocol, @unchecked Sendable {
             }
         case ("POST", "/api/auth/logout"):
             #expect(header == "Bearer test-session")
+            if which == "unclear.invalid" { body = #"{"ok":1}"# }
         case ("DELETE", "/api/auth/tokens"):
             #expect(url.query == "id=tok_0123abcd")
             let rollback = ["storage.invalid", "failure.invalid"].contains(which)
@@ -173,4 +175,29 @@ private func account(_ host: String, _ storage: LocalStore) throws -> HubClient 
     await #expect(throws: HubError.rateLimited(retryAfter: 21, message: "Wait before signing in")) {
         _ = try await client.signIn(username: "viewer", password: "fixture")
     }
+}
+
+@Test func malformedBooleansCannotConfirmAuthenticationOrLogout() async throws {
+    let storage = LocalStore()
+    let client = try account("invalid", storage)
+    await #expect(throws: HubError.self) {
+        _ = try await client.signIn(username: "viewer", password: "fixture", rememberAs: "Studio")
+    }
+    #expect(storage.saved == nil)
+    #expect(await client.sessionToken() == nil)
+
+    let uncertain = try account("unclear", storage)
+    _ = try await uncertain.signIn(username: "viewer", password: "fixture")
+    #expect(try await uncertain.signOut() == .localOnly)
+}
+
+@Test func replacingAGrantProtectsTheNewGrantDuringSignOut() async throws {
+    let storage = LocalStore(issued)
+    let client = try account("saved", storage)
+    _ = try await client.resume()
+    let origin = client.origin.absoluteString
+    try storage.forget(issued, at: origin)
+    try storage.save(temporary, at: origin)
+    #expect(try await client.signOut() == .tokenRevoked)
+    #expect(storage.saved == temporary)
 }

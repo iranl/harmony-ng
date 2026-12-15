@@ -67,6 +67,19 @@ protocol EventConnection: Sendable {
     func close()
 }
 
+extension EventConnection {
+    // A half-open socket may never deliver a packet or a pong. Close it to wake the receiver.
+    func checkHeartbeat(timeout: Duration = .seconds(10)) async throws {
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            try Task.checkCancellation()
+            close()
+        }
+        defer { deadline.cancel() }
+        try await ping()
+    }
+}
+
 extension URLSessionWebSocketTask: EventConnection {
     var statusCode: Int? { (response as? HTTPURLResponse)?.statusCode }
     func nextPacket() async throws -> Data {
@@ -125,7 +138,7 @@ extension HubClient {
                             do {
                                 while !Task.isCancelled {
                                     try await Task.sleep(for: .seconds(25))
-                                    try await connection.ping()
+                                    try await connection.checkHeartbeat()
                                 }
                             } catch {
                                 if !Task.isCancelled { connection.close() }
@@ -158,7 +171,10 @@ extension HubClient {
                 let closed = (error as? URLError)?.code == .cancelled
                 guard HubError.isUnavailable(error) || closed else { throw error }
                 try checkObservation(stamp)
-                if !reconnecting { await receive(.reconnecting) }
+                if !reconnecting {
+                    await receive(.reconnecting)
+                    try checkObservation(stamp)
+                }
                 reconnecting = true
                 try await backoff(.seconds(delay))
                 delay = min(delay * 2, 16)
