@@ -406,6 +406,22 @@ describe('DeviceScreen', () => {
       expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
     });
 
+    it('lets a pick go once a reload drops its transport', async () => {
+      const shown = renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+
+      shown.inventoryHttp.get.mockResolvedValueOnce({
+        devices: [{ ...livingTv, transports: ['ir'] }],
+      });
+      shown.hub.configRevisions = { devices: 1 };
+
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Transport' })).toBeNull());
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
     it('lights the IR badge of a plugin command while its alternative is on', async () => {
       renderDevice('#/devices/3003/commands', {
         tab: devicesTab([

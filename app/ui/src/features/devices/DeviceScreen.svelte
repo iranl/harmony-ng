@@ -37,6 +37,7 @@
     choiceKey,
     commandsEditable,
     deviceCommands,
+    keptChoice,
     onTransport,
     matcher,
     powerState,
@@ -138,16 +139,19 @@
   });
   const commands = $derived(device ? deviceCommands(device) : []);
   const choices = $derived(device ? transportChoices(device) : []);
+  // A pick the device no longer offers after a reload lets go, or the list would stay filtered
+  // with no chip left to clear it.
+  const pick = $derived(keptChoice(choices, picked));
   const found = $derived.by(() => {
     const matches = matcher(query);
     return commands.filter(
       ({ device, command }) =>
-        matches(command.name) && (picked === null || onTransport(device, command, picked)),
+        matches(command.name) && (pick === null || onTransport(device, command, pick)),
     );
   });
   // How many commands the search keeps: the list itself may run to several hundred.
   const countHint = $derived(
-    query.trim() === '' && picked === null
+    query.trim() === '' && pick === null
       ? t('counts.commands', { count: commands.length })
       : t('devices.commands_matching', {
           shown: formatNumber(found.length),
@@ -271,7 +275,7 @@
             <Chip
               variant="filter"
               label={choice.label}
-              selected={picked !== null && choiceKey(picked) === choiceKey(choice)}
+              selected={pick !== null && choiceKey(pick) === choiceKey(choice)}
               onchange={(on) => (picked = on ? choice : null)}
             />
           {/each}

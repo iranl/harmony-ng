@@ -54,18 +54,11 @@ function isCombinedTransport(name: string): name is CombinedTransport {
 }
 
 /** The plugins of a combined device: its `plugins` map, else its one `plugin` (docs/API.md 3.10). */
-function devicePlugins(device: Device): string[] {
+export function devicePlugins(device: Device): string[] {
   if (isRecord(device.plugins) && Object.keys(device.plugins).length > 0) {
     return Object.keys(device.plugins);
   }
   return typeof device.plugin === 'string' && device.plugin ? [device.plugin] : [];
-}
-
-/** The plugin a command goes to: its own, the one its code names, else the device's. */
-export function commandPlugin(device: Device, command: DeviceCommand): string {
-  if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
-  const named = /^PLUGIN:([^:]+):/i.exec(command.keyCode || command.raw || '');
-  return named?.[1] ?? (typeof device.plugin === 'string' ? device.plugin : '');
 }
 
 /**
@@ -98,22 +91,27 @@ export function choiceKey({ transport, plugin }: TransportChoice): string {
   return plugin ? `${transport}:${plugin}` : transport;
 }
 
+/** A pick while the device still offers it among several, else none. */
+export function keptChoice(
+  choices: readonly TransportChoice[],
+  picked: TransportChoice | null,
+): TransportChoice | null {
+  if (picked === null || choices.length < 2) return null;
+  const key = choiceKey(picked);
+  return choices.find((choice) => choiceKey(choice) === key) ?? null;
+}
+
 /**
- * Whether a combined device's command goes over that transport: its own, or the device's first
- * for one that names none (3.10). A sequence goes over none.
+ * Whether a combined device's command sits on that transport, in the slot the Hub gives it
+ * (`slotOf`): its own, or the device's first for one that names none (3.10). A sequence sits on none.
  */
 export function onTransport(
   device: Device,
   command: DeviceCommand,
   choice: TransportChoice,
 ): boolean {
-  if (isMacro(command)) return false;
-  const own =
-    typeof command.transport === 'string' && combinedTransport(command.transport)
-      ? command.transport
-      : device.transports?.[0];
   return (
-    own === choice.transport &&
+    slotOf(device, command) === choice.transport &&
     (choice.plugin === undefined || commandPlugin(device, command) === choice.plugin)
   );
 }

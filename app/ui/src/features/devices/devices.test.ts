@@ -12,6 +12,7 @@ import {
   deviceCommands,
   deviceSubtitle,
   irAlternative,
+  keptChoice,
   onTransport,
   isLockedCommand,
   nameTaken,
@@ -355,6 +356,17 @@ describe('combined transports', () => {
     expect(onTransport(tvBox, play, choice('plugin', 'kodi'))).toBe(false);
     expect(onTransport(tvBox, { name: 'Mute' }, choice('plugin'))).toBe(true);
     expect(onTransport(tvBox, { name: 'Movie', transport: 'macro' }, choice('plugin'))).toBe(false);
+    // A transport the device no longer lists puts the command in no slot of its chips.
+    expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('plugin'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('ir'))).toBe(false);
+  });
+
+  it('keeps a pick only while the device offers it among several', () => {
+    const choices = transportChoices(tvBox);
+    expect(keptChoice(choices, choice('plugin', 'lgtv'))).toBe(choices[1]);
+    expect(keptChoice(choices, choice('mqtt'))).toBeNull();
+    expect(keptChoice(choices, null)).toBeNull();
+    expect(keptChoice(choices.slice(2), choice('ir'))).toBeNull();
   });
 
   it('reads an infrared alternative against its own plugin’s settings', () => {
@@ -373,6 +385,11 @@ describe('combined transports', () => {
     expect(irAlternative(tvBox, { ...input, plugin: 'lgtv' })?.on).toBe(false);
     expect(irAlternative({ ...tv, config: { cec: true } }, input)?.on).toBe(true);
     expect(irAlternative(tv, { ...input, irWhen: '' })).toBeNull();
+    expect(irAlternative(tv, { ...input, irKeyCode: '' })).toBeNull();
+    // A plugin the device has no settings for falls back on the device's own.
+    expect(irAlternative({ ...tvBox, config: { cec: 1 } }, { ...input, plugin: 'roku' })?.on).toBe(
+      true,
+    );
     expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
       'Sent as infrared: cec is on',
     ]);
