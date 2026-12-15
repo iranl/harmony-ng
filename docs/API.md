@@ -1233,7 +1233,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
   characters"}` when `name` has only those characters: names are stored without them (the device
   was stored as "Device"). Nothing is changed. An entry of a `commands` list with such a name is
-  dropped, as one without a name or one that is not an object (no `400`).
+  dropped, as one without a name or one that is not an object (no `400`). On a stored device the
+  list replaces its commands, so such an entry deletes that command.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
