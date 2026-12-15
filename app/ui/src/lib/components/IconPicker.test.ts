@@ -1,0 +1,252 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { HubError, type HubHttpClient } from '../services/http';
+import { customIconsFixture, iconNamesFixture } from '../../test/fixtures/icons';
+import IconPicker from './IconPicker.svelte';
+
+const own = [
+  { key: 'tv', label: 'TV / display', paths: ['M0 0h1'] },
+  { key: 'fan', label: 'Fan', paths: ['M1 1h1'] },
+];
+
+const drawn = ['M9 9h1'];
+
+/** A Hub that answers the icon routes as the fixtures say, and records the deletes. */
+function hub(options: { lists?: () => Promise<unknown> } = {}) {
+  let custom = customIconsFixture.icons;
+  // The answer is what the Hub held when asked, even when it comes late.
+  const get = vi.fn(async (path: string) => {
+    const answer = path === '/api/icons' ? iconNamesFixture : { ok: true, icons: custom.slice() };
+    await options.lists?.();
+    return answer;
+  });
+  const request = vi.fn(async (path: string) => {
+    const filename = decodeURIComponent(path.split('filename=')[1]);
+    custom = custom.filter((icon) => icon.filename !== filename);
+    return { ok: true, deleted: filename };
+  });
+  const http = { baseUrl: '', get, request, post: vi.fn(), getBlob: vi.fn() };
+  return { http: http as unknown as HubHttpClient & typeof http, get, request };
+}
+
+function open(value = 'tv', http = hub().http) {
+  const onchange = vi.fn();
+  const snackbar = { show: vi.fn(() => 1) };
+  render(IconPicker, {
+    label: 'Icon',
+    choices: own,
+    choicesCategory: 'devices',
+    value,
+    onchange,
+    draw: () => drawn,
+    http,
+    snackbar,
+  });
+  return { onchange, snackbar };
+}
+
+const icons = () => screen.getByRole('radiogroup', { name: 'Icon' });
+const tiles = () => within(icons()).getAllByRole('radio');
+const category = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const search = (text: string) =>
+  userEvent.type(screen.getByRole('searchbox', { name: 'Search icons' }), text);
+/** The stock set and the Hub's lists have been read. */
+const loaded = () => screen.findByRole('radio', { name: /^Kodi / });
+
+describe('IconPicker', () => {
+  it('shows the app’s own icons at once, then every icon of the Hub and the stock set', async () => {
+    open('fan');
+
+    expect(screen.getByRole('radio', { name: 'Fan' })).toBeChecked();
+    expect(
+      tiles()
+        .slice(0, 2)
+        .map((tile) => tile.getAttribute('value')),
+    ).toEqual(['tv', 'fan']);
+
+    await loaded();
+    expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
+    // The uploaded icons come right after the app's own.
+    expect(tiles()[2]).toHaveAccessibleName('Activity 12 activity_12.png');
+    expect(tiles()[3]).toHaveAccessibleName('Kodi custom_kodi.png');
+  });
+
+  it('selects an icon stored with `.png` on the same icon without it, offered once', async () => {
+    open('TV.png');
+    await loaded();
+
+    expect(screen.getByRole('radio', { name: 'TV / display' })).toBeChecked();
+    // The Hub's tv.png is the app's own TV icon.
+    await search('tv.png');
+    expect(tiles().map((tile) => tile.getAttribute('value'))).not.toContain('tv.png');
+  });
+
+  it('keeps a stored icon found nowhere as the current icon, drawn as the app draws it', async () => {
+    open('gone_icon.png');
+    await loaded();
+
+    const current = screen.getByRole('radio', { name: 'Current icon' });
+    expect(current).toBeChecked();
+    expect(tiles()[0]).toBe(current);
+  });
+
+  it('draws a stock icon the Hub serves with its image, the others as the app draws them', async () => {
+    open();
+    await loaded();
+    await search('bulb');
+
+    const served = screen
+      .getByRole('radio', { name: 'Light Bulb (On) bulb_on.png' })
+      .closest('label')!;
+    expect(served.querySelector('img')).toHaveAttribute('src', '/assets/icons/bulb_on.png');
+    const drawnTile = screen
+      .getByRole('radio', { name: 'Light Bulb (Off) bulb_off.png' })
+      .closest('label')!;
+    expect(drawnTile.querySelector('img')).toBeNull();
+    expect(drawnTile.querySelector('path')).toHaveAttribute('d', drawn[0]);
+  });
+
+  it('filters by category and search, and says when nothing matches', async () => {
+    const { onchange } = open();
+    await loaded();
+
+    await category('Custom');
+    expect(tiles().map((tile) => tile.getAttribute('value'))).toEqual([
+      'activity_12.png',
+      'custom_kodi.png',
+    ]);
+    // The category stays chosen when pressed again.
+    await category('Custom');
+    expect(screen.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true');
+
+    await category('Devices');
+    expect(screen.getByRole('radio', { name: 'Fan' })).toBeInTheDocument();
+    await search('zzz');
+    expect(screen.getByText('No icon matches.')).toBeInTheDocument();
+    expect(screen.getByText('0 icons')).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search icons' }));
+    await category('Home');
+    await search('bulb_on');
+    await userEvent.click(screen.getByRole('radio', { name: 'Light Bulb (On) bulb_on.png' }));
+    expect(onchange).toHaveBeenCalledWith('bulb_on.png');
+  });
+
+  it('shows the icons in batches of 48, and starts again with one on a new search', async () => {
+    open();
+    await loaded();
+
+    expect(tiles()).toHaveLength(48);
+    await userEvent.click(screen.getByRole('button', { name: 'Show more icons' }));
+    expect(tiles()).toHaveLength(96);
+
+    await search('a');
+    expect(tiles()).toHaveLength(48);
+    await category('Custom');
+    expect(screen.queryByRole('button', { name: 'Show more icons' })).toBeNull();
+  });
+
+  it('still offers the stock icons when the Hub cannot be read, and reads again on Retry', async () => {
+    let refuse = true;
+    const { http, get } = hub({
+      lists: async () => {
+        if (refuse) throw new HubError('network', 'Cannot reach the Hub');
+      },
+    });
+    open('tv', http);
+
+    expect(await screen.findByText(/The Hub’s icons could not be read/)).toBeInTheDocument();
+    expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^Kodi / })).toBeNull();
+
+    refuse = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await loaded();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the icons read before when a later read fails', async () => {
+    let refuse = false;
+    const { http } = hub({
+      lists: async () => {
+        if (refuse) throw new HubError('http', 'Busy', { status: 503 });
+      },
+    });
+    open('tv', http);
+    await loaded();
+
+    refuse = true;
+    await category('Custom');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText(/could not be read: Busy/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /^Kodi / })).toBeInTheDocument();
+  });
+
+  it('shows only the last of two reads when the first answers late', async () => {
+    let hold = false;
+    const waiting: (() => void)[] = [];
+    const { http } = hub({
+      lists: () =>
+        hold ? new Promise<void>((resolve) => waiting.push(resolve)) : Promise.resolve(),
+    });
+    open('tv', http);
+    await loaded();
+    await category('Custom');
+
+    // The read after the first delete waits; the one after the second answers at once.
+    hold = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    hold = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Activity 12' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await screen.findByText('No icon matches.');
+
+    // The late answer still lists Activity 12: it is not shown.
+    waiting.forEach((resolve) => resolve());
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(screen.queryByRole('radio', { name: /^Activity 12 / })).toBeNull();
+  });
+
+  it('deletes an uploaded icon after asking, then lists the icons again', async () => {
+    const { http, request } = hub();
+    const { snackbar } = open('tv', http);
+    await loaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete the icon Kodi?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(request).toHaveBeenCalledWith('/api/custom-icons?filename=custom_kodi.png', {
+      method: 'DELETE',
+    });
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /^Kodi / })).toBeNull());
+    expect(snackbar.show).toHaveBeenCalledWith('Kodi deleted');
+  });
+
+  it('keeps an uploaded icon when the delete is cancelled or refused', async () => {
+    const { http, request } = hub();
+    request.mockRejectedValueOnce(new HubError('http', 'Read-only', { status: 500 }));
+    const { snackbar } = open('tv', http);
+    await loaded();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(request).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'Kodi could not be deleted: Read-only',
+        expect.anything(),
+      ),
+    );
+    expect(screen.getByRole('radio', { name: /^Kodi / })).toBeInTheDocument();
+  });
+});
