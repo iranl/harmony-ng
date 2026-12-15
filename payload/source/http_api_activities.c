@@ -129,7 +129,9 @@ static cJSON *help_error(const char *msg) {
  * any plan; malloc'd per dry run, and only the bytes written are touched. */
 #define PLAN_STEP_TEXT (sizeof(((orch_step_t *)0)->description) + sizeof(((orch_step_t *)0)->command_name) + \
                         sizeof(((orch_step_t *)0)->device_id))
+#ifndef PLAN_JSON_MAX /* a test build sets a small one (tests/test_activity_dry_run_size.py) */
 #define PLAN_JSON_MAX (2 * ORCH_MAX_STEPS * (6 * PLAN_STEP_TEXT + 256) + 256)
+#endif
 
 /* The plan a dry run printed into buf (PLAN_JSON_MAX bytes); NULL with *err when it is missing,
  * was cut or does not parse: never an empty plan in its place */
