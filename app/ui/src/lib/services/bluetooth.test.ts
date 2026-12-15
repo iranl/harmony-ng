@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
 import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
+  BtRefusedError,
+  type BtSocket,
   cancelBtPin,
   connectBtHost,
   disconnectBtHost,
@@ -9,7 +12,11 @@ import {
   getBtStatus,
   linkBtDevice,
   reconnectBtHost,
+  releaseAllBtKeys,
+  sendBtKey,
+  sendBtMouse,
   sendBtPin,
+  sendBtText,
   startBtPairing,
   stopBtPairing,
 } from './bluetooth';
@@ -101,5 +108,68 @@ describe('Bluetooth service', () => {
     const http = hub();
     await call(http);
     expect(http.post).toHaveBeenCalledWith(path, body);
+  });
+});
+
+describe('Bluetooth keys, text and mouse', () => {
+  const host = 'AA:BB:CC:DD:EE:01';
+
+  it.each([
+    [
+      'taps a key on the default host',
+      (ws: BtSocket) => sendBtKey(ws, 'enter'),
+      'bt_key',
+      { key: 'enter', keyAction: 'tap' },
+    ],
+    [
+      'holds a key down on a host',
+      (ws: BtSocket) => sendBtKey(ws, 'ctrl+a', 'down', host),
+      'bt_key',
+      { key: 'ctrl+a', keyAction: 'down', target: host },
+    ],
+    [
+      'lets every key go',
+      (ws: BtSocket) => releaseAllBtKeys(ws, host),
+      'bt_key',
+      { key: 'release_all', keyAction: 'tap', target: host },
+    ],
+    [
+      'types a text',
+      (ws: BtSocket) => sendBtText(ws, 'hello', host),
+      'bt_text',
+      { text: 'hello', target: host },
+    ],
+    [
+      'moves the mouse and scrolls',
+      (ws: BtSocket) => sendBtMouse(ws, { dx: 10, dy: -5, wheel: 1 }),
+      'bt_mouse',
+      { dx: 10, dy: -5, buttons: 0, wheel: 1 },
+    ],
+    [
+      'clicks a mouse button, the field named as the socket names it',
+      (ws: BtSocket) => sendBtMouse(ws, { click: 'middle' }, host),
+      'bt_mouse',
+      { mouseAction: 'click', button: 'middle', target: host },
+    ],
+  ])('%s', async (_name, call, action, payload) => {
+    const ws = btSocket();
+    await call(ws);
+    expect(ws.sendAction).toHaveBeenCalledWith(action, payload);
+  });
+
+  it("rejects with the Hub's reason when it refuses", async () => {
+    const ws = btSocket(async (action) => btRefusedFixture(action));
+
+    const sent = sendBtKey(ws, 'enter');
+
+    await expect(sent).rejects.toBeInstanceOf(BtRefusedError);
+    await expect(sent).rejects.toMatchObject({ code: 503, message: 'Bluetooth stack not running' });
+  });
+
+  it('rejects as the socket does when it is not open', async () => {
+    const closed = new Error('Hub WebSocket is not open');
+    const ws = btSocket(async () => Promise.reject(closed));
+
+    await expect(sendBtText(ws, 'hello')).rejects.toBe(closed);
   });
 });

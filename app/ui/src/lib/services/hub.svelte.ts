@@ -263,6 +263,14 @@ export class HubStore {
     return this.ws.request<HubAck>('send_command', { ...request });
   }
 
+  /**
+   * Sends one action that answers with an ack (docs/API.md 10), such as the Bluetooth keys, text
+   * and mouse of 10.7, which have no REST route. Rejects as {@link sendCommand} does.
+   */
+  sendAction(action: string, payload: Record<string, unknown> = {}): Promise<HubAck> {
+    return this.ws.request<HubAck>(action, payload);
+  }
+
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
   markFresh(files: readonly ConfigFileName[]): void {
     this.staleFiles = this.staleFiles.filter((file) => !files.includes(file));
