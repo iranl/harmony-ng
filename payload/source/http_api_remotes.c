@@ -370,7 +370,8 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                             }
                             cJSON_DeleteItemFromObject(rem, "bdaddr");
                             cJSON_AddStringToObject(rem, "bdaddr", bdaddr);
-                            char *up = cJSON_Print(mj);
+                            /* compact, as the editor saves it: the readers load less than REMOTE_MAP_FILE_MAX */
+                            char *up = cJSON_PrintUnformatted(mj);
                             if (up) {
                                 if (write_file_atomic(config_store_path("bt_remote_map.json"), up) != 0) {
                                     fprintf(stderr, "[-] Could not save bt_remote_map.json (flash full?)\n");
@@ -415,7 +416,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
             if (rem && cJSON_GetObjectItemCaseSensitive(rem, "bdaddr")) {
                 cJSON_DeleteItemFromObject(rem, "bdaddr");
-                char *up = cJSON_Print(mj);
+                char *up = cJSON_PrintUnformatted(mj); /* compact, as the editor saves it */
                 if (up) {
                     map_cleared = (write_file_atomic(config_store_path("bt_remote_map.json"), up) == 0);
                     free(up);
@@ -809,7 +810,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                         }
                     }
                     cJSON_DeleteItemFromObjectCaseSensitive(mj, "devices");
-                    char *clean = cJSON_Print(mj);
+                    char *clean = cJSON_PrintUnformatted(mj);
                     cJSON_Delete(mj);
                     if (clean) {
                         free(content);
@@ -818,7 +819,8 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                     }
                 }
             }
-            /* the copy without the screen keys is printed formatted: it may come out larger */
+            /* the copy without the screen keys is printed again (compact): a number written short in
+             * the source (1e9) can come out longer */
             int too_big = strlen(content) >= REMOTE_MAP_FILE_MAX;
             int wrc = too_big ? -1 : write_file_atomic(config_store_path(dst_name), content);
             free(content);

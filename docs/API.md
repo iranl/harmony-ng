@@ -3092,7 +3092,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
   keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
-- **Response `413`**: the copy would be 262144 bytes or more (the copy for a destination without a screen is written indented and can come out larger than its source). Nothing is written.
+- **Response `413`**: the copy would be 262144 bytes or more. The copy for a destination without a screen is printed again, compact (a number written short in the source, such as `1e9`, can come out longer). Nothing is written.
 - **Response `200 OK`**:
   ```json
   {

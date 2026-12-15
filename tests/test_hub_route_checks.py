@@ -23,8 +23,8 @@ Route checks of hub_daemon (port 9101, own mock root, clients bound to 127.0.0.2
 11  a key map at the size limit (REMOTE_MAP_FILE_MAX, payload/source/remote_slots.h, the HTTP
     limit of the saves): GET /api/rf-mapping answers an error for a stored one, not an empty
     map; a restore (one section, or in a bundle) and a slot copy refuse it; one byte less is
-    served, restored and copied; an indented map is restored compact; at the start hub_daemon
-    rewrites an indented map over the limit compact when it then fits
+    served, restored and copied; an indented map is restored and copied compact; at the start
+    hub_daemon rewrites an indented map over the limit compact when it then fits
 """
 
 import base64
@@ -176,6 +176,26 @@ def test_map_size_limit():
         check(st == 200 and stored == compact_of(indented_map(300001)).encode(),
               "a restored indented map over the limit that fits compact is written compact",
               "%s %s %d bytes" % (st, str(r)[:160], len(stored)))
+
+        # the copy to a slot without a screen is written compact: a compact source just under the
+        # limit fits; one whose numbers print longer (1e9) does not and is refused
+        src = ('{"activities":{"10":{"screen_buttons":[1]' + "".join(',"k%05d":1' % i for i in range(15000))
+               + '}},"devices":{},"pad":"')
+        src += "x" * (MAP_MAX - 1 - len(src) - 2) + '"}'
+        with open(slot(1), "w") as f:
+            f.write(src)
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": False}).encode())
+        got = read(slot(2)) or b""
+        check(st == 200 and len(got) < MAP_MAX and b"screen_buttons" not in got and b"\n" not in got,
+              "a copy without the screen parts is written compact", "%s %s %d bytes" % (st, str(r)[:120], len(got)))
+        nums = '{"activities":{},"devices":{},"n":[' + ",".join(["1e9"] * 30000) + "]}"
+        with open(slot(1), "w") as f:
+            f.write(nums)
+        before = read(slot(2))
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": False}).encode())
+        check(st == 413 and isinstance(r, dict) and r.get("ok") is False and read(slot(2)) == before,
+              "a copy that comes out at the limit refused (413), the target kept",
+              "%s %s source %d bytes" % (st, str(r)[:120], len(nums)))
 
     test_map_start_compact()
 
