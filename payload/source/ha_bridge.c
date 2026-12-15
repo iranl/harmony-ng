@@ -44,6 +44,7 @@ static int g_have_last_change;
 static double g_last_change; /* monotonic seconds of the last catalog that changed something */
 static double g_next_auth_check; /* monotonic seconds of the next 1 s auth/role recheck */
 static double (*g_clock)(void);
+static void (*g_change_listener)(void); /* the bridge's connection changed (ha_command.c, 12.4) */
 static int g_later_writes;  /* state_write_later threads not done yet (atomic) */
 
 /* frames and closes for the main loop (ha_bridge_tick) */
@@ -354,6 +355,29 @@ int ha_bridge_applying(void) {
     return __atomic_load_n(&g_applying, __ATOMIC_ACQUIRE);
 }
 
+void ha_bridge_set_change_listener(void (*fn)(void)) {
+    pthread_mutex_lock(&g_lock);
+    g_change_listener = fn;
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* the listener, called without g_lock: it reads the bridge through ha_bridge_current() */
+static void notify_change(void) {
+    pthread_mutex_lock(&g_lock);
+    void (*fn)(void) = g_change_listener;
+    pthread_mutex_unlock(&g_lock);
+    if (fn) fn();
+}
+
+int ha_bridge_current(int *fd, unsigned int *gen) {
+    pthread_mutex_lock(&g_lock);
+    int r = g_bridge_fd >= 0;
+    if (fd) *fd = r ? g_bridge_fd : -1;
+    if (gen) *gen = r ? g_bridge_gen : 0;
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
 int ha_bridge_is_bridge(int fd, unsigned int gen) {
     pthread_mutex_lock(&g_lock);
     int r = g_bridge_fd >= 0 && g_bridge_fd == fd && g_bridge_gen == gen;
@@ -620,6 +644,8 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     pthread_mutex_unlock(&g_lock);
     ha_bridge_drop_pages();
     if (became) {
+        /* commands still waiting for the old connection's results are answered 503 (12.1) */
+        notify_change();
         if (g_h.ping_every) g_h.ping_every(fd, gen, HA_BRIDGE_PING_S);
         printf("[*] HA bridge: %s (instance %s) connected\n", name, inst);
     }
@@ -763,6 +789,8 @@ static void bridge_left(int fd, unsigned int gen, const char *why) {
     }
     pthread_mutex_unlock(&g_lock);
     if (st) state_write_later(st, seq); /* the main loop does not wait for the flash */
+    /* its commands still waiting for a result, and every later send, answer 503 (12.5) */
+    notify_change();
     printf("[*] HA bridge: the bridge left (%s)\n", why);
     emit_status(NULL);
 }
@@ -900,6 +928,7 @@ int ha_bridge_forget(cJSON **reply) {
     g_since = 0;
     if (bfd >= 0) queue_out(bfd, bgen, NULL); /* closed by the main loop */
     pthread_mutex_unlock(&g_lock);
+    if (bfd >= 0) notify_change();
     cJSON_Delete(root);
     if (g_h.unlock) g_h.unlock();
     ha_bridge_drop_pages();

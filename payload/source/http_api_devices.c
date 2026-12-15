@@ -9,6 +9,7 @@
 #include "resource_cache.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "ha_command.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "config_sanitize.h"
@@ -1090,6 +1091,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
         int wait_ms = 0; /* "wait": true or ms (at most 2000): wait for the reply of a plugin
                           * (roadmap 1.4) or of hub_btstack (6.9) */
+        cJSON *raw_value = NULL; /* "value" as given: a Home Assistant slider or select takes it (12.4) */
+        int origin = HA_ORIGIN_API, origin_slot = 0;
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1165,12 +1168,35 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             } else if (jval && !cJSON_IsNull(jval)) {
                 bad_value = 1;
             }
+            if (jval && !cJSON_IsNull(jval)) raw_value = cJSON_Duplicate(jval, 1);
+
+            /* hub_rf's and hub_btstack's sends over this route: the origin of a Home Assistant
+             * command follows the sender (12.4), and only a Hub process on loopback names one */
+            const char *jorig = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "origin"));
+            char peer[64] = "";
+            if (jorig && get_client_ip(client_fd, peer, sizeof(peer)) == 0 &&
+                (strcmp(peer, "127.0.0.1") == 0 || strcmp(peer, "::1") == 0)) {
+                origin = ha_origin_from_name(jorig);
+                const cJSON *jslot = cJSON_GetObjectItemCaseSensitive(req_j, "slot");
+                if (origin == HA_ORIGIN_REMOTE && cJSON_IsNumber(jslot) && jslot->valueint > 0) origin_slot = jslot->valueint;
+                /* a remote's binding: its value is for a Home Assistant slider or select only
+                 * (12.4 "Fixed values in bindings"). Any other command ignores it and the key is
+                 * sent, as from the key channel: no plugin value, no 400 for a text. */
+                if (origin == HA_ORIGIN_REMOTE || origin == HA_ORIGIN_BT_REMOTE) {
+                    has_value = 0;
+                    bad_value = 0;
+                    value = HW_VALUE_NONE;
+                }
+            }
 
             cJSON_Delete(req_j);
         }
 
-        if (bad_value) {
+        /* a value that is not an integer is refused unless the command is a Home Assistant one
+         * (the sender decides: HW_ERR_VALUE_NOT_INT); nothing is sent either way */
+        if (bad_value && (pronto_buf || !dev_id[0])) {
             free(pronto_buf);
+            cJSON_Delete(raw_value);
             send_json_error(client_fd, 400, "value must be an integer");
             close(client_fd);
             return 1;
@@ -1192,6 +1218,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             /* live: no gaps before it, and for an HTTP or TCP device dropped when it waited too
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
+            ha_send_ctx_t hctx;
+            ha_ctx_init(&hctx, origin);
+            hctx.slot = origin_slot;
+            hctx.value = raw_value;
+            hctx.value_not_int = bad_value;
+            /* a single tap waits for the integration's result (12.4); everything else, a live
+             * press, and a remote's key that hub_rf or hub_btstack posts (origin remote or
+             * bt_remote: remote keys never wait) is answered as soon as it is handed over.
+             * The caller's own action counts: a press of a command that fires once is sent as a
+             * tap (cmd_class.h), and is still answered at once (5.1). The plugin "wait" field
+             * (roadmap 1.4) does not change it. */
+            hctx.wait = (live || origin != HA_ORIGIN_API || btn_action != HW_BTN_ACTION_TAP) ? HA_WAIT_NONE
+                                                                                            : HA_WAIT_REST;
+            ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
             g_live_remote_key = live;
             /* "wait": the plugin datagram and the Bluetooth line of this command are kept for
              * their reply (plugin_ipc.h, bt_ack.h). Not for a live press: a person's key is sent
@@ -1215,6 +1255,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                  btn_action, has_value ? value : HW_VALUE_NONE);
             plugin_ipc_track_end();
             g_live_remote_key = 0;
+            ha_ctx_pop(hprev);
+            cJSON_Delete(raw_value);
+            raw_value = NULL;
             uint32_t bt_req = bt_ack_track_end();
             if (wait_ms > 0 && !live && rc == 0) {
                 if (bt_req) {
@@ -1235,11 +1278,51 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 close(client_fd);
                 return 1;
             }
+            /* a value that is not an integer, sent to no Home Assistant command (an unknown device
+             * or command too): 400 as before 12.4, nothing went out */
+            if (bad_value && rc != 0 && hw_send_result_http(rc, NULL) == 0) {
+                send_json_error(client_fd, 400, "value must be an integer");
+                close(client_fd);
+                return 1;
+            }
+            const char *ha_text = NULL;
+            int ha_code = hw_send_result_http(rc, &ha_text);
+            if (rc == 0 && hctx.waiting) {
+                /* the worker waits for the result (at most the 2 s of 12.4), outside every lock */
+                char err[160];
+                ha_code = ha_command_wait(hctx.waiter, err, sizeof(err));
+                if (ha_code != 200) {
+                    cJSON *resp = cJSON_CreateObject();
+                    cJSON_AddFalseToObject(resp, "ok");
+                    cJSON_AddStringToObject(resp, "deviceId", dev_id);
+                    if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
+                    if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
+                    cJSON_AddStringToObject(resp, "error", ha_code == 504 ? "Home Assistant did not answer" :
+                                                           ha_code == 503 ? HW_ERR_HA_NO_BRIDGE_TEXT : err);
+                    send_cjson_resp(client_fd, ha_code, resp);
+                    cJSON_Delete(resp);
+                    close(client_fd);
+                    return 1;
+                }
+            } else if (rc != 0 && ha_text) {
+                cJSON *resp = cJSON_CreateObject();
+                cJSON_AddFalseToObject(resp, "ok");
+                cJSON_AddStringToObject(resp, "deviceId", dev_id);
+                if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
+                if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
+                cJSON_AddStringToObject(resp, "error", ha_text);
+                send_cjson_resp(client_fd, ha_code, resp);
+                cJSON_Delete(resp);
+                close(client_fd);
+                return 1;
+            }
         } else {
+            cJSON_Delete(raw_value);
             send_json_error(client_fd, 400, "Missing deviceId/command or pronto code");
             close(client_fd);
             return 1;
         }
+        cJSON_Delete(raw_value); /* the pronto path */
 
         int bt_nacked = bt_result && strcmp(bt_result, "nacked") == 0;
         int bt_pending = bt_result && (strcmp(bt_result, "pending") == 0 || strcmp(bt_result, "unknown") == 0);
@@ -1288,16 +1371,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON_AddItemToObject(resp, "reply", jrep);
             }
         } else if (rc != 0) {
-            http_code = rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
-                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500;
+            /* the Home Assistant refusals were answered above (hw_send_result_http) */
+            http_code = rc == HW_ERR_QUEUE_FULL ? 503 :
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500;
             cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
                                                               rc == -6 ? "The device has no command of that name" :
                                                               rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                               rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
-                                                              rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
-                                                              rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
-                                                              rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
                                                               "IR transmit failed");
         }
         cJSON_AddBoolToObject(resp, "ok", resp_ok);
@@ -1619,7 +1699,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
-        char bad_msg[192] = "";
+        char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         cJSON *ha_old_dev = NULL; /* the device before this save, for the "ha" command rules */
@@ -1658,6 +1738,27 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (cJSON_IsTrue(j_en)) en_val = 1;
                 else if (cJSON_IsNumber(j_en)) en_val = (j_en->valuedouble > 0) ? 1 : 0;
                 else if (cJSON_IsString(j_en)) en_val = (strcmp(j_en->valuestring, "1") == 0 || strcasecmp(j_en->valuestring, "true") == 0) ? 1 : 0;
+            }
+
+            /* a power step on a Home Assistant slider or select (a Combined device's "ha" command)
+             * that gives a fixed value must give one the command takes (12.4); every power step is this device's
+             * command. A command this same save adds is not stored yet: not checked here. */
+            char vwhy[256];
+            const char *vprob = NULL;
+            if (hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL,
+                                     "powerOnSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL,
+                                     "powerOffSequence", vwhy, sizeof(vwhy)) != 0)
+                vprob = vwhy;
+            /* a value is stored only where it is used: a power step on a command that takes none
+             * drops it (a command this save adds is not found and keeps it) */
+            hw_steps_drop_unused_values(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL);
+            hw_steps_drop_unused_values(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL);
+            if (vprob) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
             }
 
             /* held until the new list is saved: another save cannot slip in between. Refused at
@@ -2299,16 +2400,17 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (used) snprintf(bad_msg, sizeof(bad_msg), "The %s connection is still listed or used by a command", bk);
                     else cJSON_DeleteItemFromObjectCaseSensitive(found_dev, bk);
                 }
-                /* A combined device keeps each command name once (case ignored, names as stored):
-                 * checked on the device as it will be saved, after the merge with the stored one,
-                 * whenever this save sets its commands or makes it combined. A save of other
-                 * fields still works on a device that holds such a pair from before. */
+                /* A combined device keeps each command name once per (transport, plugin) slot
+                 * (case ignored, names as stored): checked on the device as it will be saved, after
+                 * the merge with the stored one, whenever this save sets its commands or makes it
+                 * combined. A save of other fields still works on a device that holds such a pair
+                 * from before. */
                 char dup_name[128];
                 if (bad_msg[0]) {
                     /* refused above: nothing saved */
                 } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
                            device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
-                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique per transport and plugin", dup_name);
                 } else if (device_is_combined(found_dev) &&
                            ha_combined_check(root, found_dev, ha_old_dev, bad_msg, sizeof(bad_msg)) != 0) {
                     /* an "ha" command that points nowhere, or "ha" first (API.md 12.3) */

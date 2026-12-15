@@ -17,6 +17,8 @@
 #include "hub_ssdp.h"
 #include "hub_ws.h"
 #include "ha_bridge.h"
+#include "ha_command.h"
+#include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
@@ -180,6 +182,27 @@ static void sntp_tick_async(const char *host) {
     pthread_mutex_unlock(&g_sntp_lock);
 }
 
+/* The authentication switch for the Home Assistant gate (12.1), read from users.json only when
+ * the account generation moved (http_auth.c moves it for every change, also one made outside the
+ * daemon): the gate runs for every key press, hold beat and step, on the key thread and the main
+ * loop, which must not read and parse the account file each time */
+static int ha_auth_enabled_cached(void) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int have;
+    static unsigned int seen_gen;
+    static int enabled;
+    unsigned int gen = http_auth_generation();
+    pthread_mutex_lock(&lock);
+    if (!have || gen != seen_gen) {
+        enabled = http_auth_is_enabled();
+        seen_gen = gen;
+        have = 1;
+    }
+    int r = enabled;
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -243,6 +266,16 @@ int main(int argc, char **argv) {
     config_store_init();
     /* Home Assistant bridge: its stored instance, and the write gate of the config store */
     ha_bridge_daemon_init();
+    /* its commands (12.4): the table of results, and the senders' way to it (hw_action.c) */
+    ha_command_daemon_init();
+    {
+        hw_ha_hooks_t hh;
+        memset(&hh, 0, sizeof(hh));
+        hh.send = ha_command_send;
+        hh.connected = ha_command_bridge_connected;
+        hh.auth_enabled = ha_auth_enabled_cached;
+        hw_set_ha_hooks(&hh);
+    }
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
@@ -272,6 +305,7 @@ int main(int argc, char **argv) {
     hub_events_init();
     orch_init();
     hw_set_macro_handler(hw_macro_start);
+    hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
@@ -435,6 +469,8 @@ int main(int argc, char **argv) {
         ws_server_tick();
         /* Home Assistant bridge: acks of applied catalogs, connections that lost their place */
         ha_bridge_tick();
+        /* Home Assistant commands: the 2 s limit, the replies of the WebSocket and MQTT senders */
+        ha_command_tick();
         /* mDNS probing, announcements, IP and TXT changes */
         hub_mdns_tick();
         /* Logitech shim: digest for new clients, channel digits; SSDP periodic alive */

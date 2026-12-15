@@ -149,8 +149,6 @@ static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSO
 
 #define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin, ha or macro"
 
-#define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
-
 static void cmd_set_transport(cJSON *cmd, int tr) {
     cJSON_DeleteItemFromObjectCaseSensitive(cmd, "transport");
     if (tr) cJSON_AddStringToObject(cmd, "transport", device_transport_name(tr));
@@ -253,7 +251,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
-        int dup_name = 0; /* a rename onto the name of another command in the same slot: 400 */
+        int dup_name = 0; /* the saved command's slot holds another command (a rename onto its name): 400 */
+        char dup_slot_name[128] = ""; /* that command's name */
         int ambiguous = 0; /* multiple commands match oldName without commandId/transport: 409 */
         int not_found = 0; /* commandId was given but not found: 404 */
         char saved_cmd_id[32] = {0};
@@ -555,9 +554,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 cJSON_Delete(clean_macro_steps);
                                 /* an "ha" command keeps only its pointer (API.md 12.3) */
                                 if (combined_dev && cmd_tr == DEV_TR_HA) ha_command_shape(find_cmd_by_id(cmds, saved_cmd_id), p);
-                                /* a rename onto another command's name in the same (transport, plugin) slot */
-                                char dup_slot_name[128];
-                                if (combined_dev && device_commands_duplicate(dev_item, dup_slot_name, sizeof(dup_slot_name))) {
+                                /* the saved command's own (name, transport, plugin) slot must hold no other command;
+                                 * a pair the device holds from before elsewhere does not block this save */
+                                if (combined_dev &&
+                                    device_command_slot_shared(dev_item, find_cmd_by_id(cmds, saved_cmd_id), dup_slot_name, sizeof(dup_slot_name))) {
                                     dup_name = 1;
                                 } else if (combined_dev && ha_combined_check(root, dev_item, ha_old, ha_err, sizeof(ha_err)) != 0) {
                                     /* refused: ha_err says why */
@@ -586,7 +586,11 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         else if (ha_err[0]) cJSON_AddStringToObject(resp, "error", ha_err);
         else if (macro_err[0]) cJSON_AddStringToObject(resp, "error", macro_err);
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
+        else if (dup_name) {
+            char dup_msg[224];
+            snprintf(dup_msg, sizeof(dup_msg), "Another command of the device is named \"%s\": a name must be unique per transport and plugin", dup_slot_name);
+            cJSON_AddStringToObject(resp, "error", dup_msg);
+        }
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");
         else if (not_found) cJSON_AddStringToObject(resp, "error", "Command not found");
         int code = save_failed ? config_store_save_http_code(save_failed)
