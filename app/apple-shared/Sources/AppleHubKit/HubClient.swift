@@ -1,39 +1,5 @@
 import Foundation
 
-public enum HubError: LocalizedError, Equatable {
-    case invalidAddress, unauthorized, http(Int), invalidResponse, rejected(String)
-    public static let unavailable = "Hub unavailable. Check your connection and try again."
-
-    public static func isUnavailable(_ error: Error) -> Bool {
-        if case .http(502...504) = error as? HubError { return true }
-        if let url = error as? URLError {
-            switch url.code {
-            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
-                 .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed:
-                return true
-            default: break // Preserve specific trust and configuration errors.
-            }
-        }
-        return false
-    }
-
-    public static func message(for error: Error) -> String {
-        isUnavailable(error) ? unavailable : error.localizedDescription
-    }
-
-    public var errorDescription: String? {
-        switch self {
-        case .invalidAddress: "Enter a Hub host name or IP address, optionally followed by a port."
-        case .unauthorized: "Sign in again. Your Hub session ended."
-        case .http(403): "Administrator required. Sign in as a Hub administrator to make this change."
-        case .http(502...504): Self.unavailable
-        case .http(let code): "The Hub returned HTTP \(code)."
-        case .invalidResponse: "Unexpected response. Check the Hub address and firmware."
-        case .rejected(let reason): reason
-        }
-    }
-}
-
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -48,7 +14,7 @@ public actor HubClient {
     private var token: String?
     private var rejected = false
     private var legacyID: String?
-    private var legacyRAM: String?
+    private var legacyRAM: HubRAM?
     private var checkedAccount = false
     private var policy: AccessPolicy?
     public private(set) var issuedLifetimeSeconds: Int?
@@ -94,7 +60,7 @@ public actor HubClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: req, delegate: NoRedirect())
-        guard stamp == generation else { throw CancellationError() }
+        guard stamp == generation else { throw HubError.sessionReplaced }
         guard let http = response as? HTTPURLResponse else { throw HubError.invalidResponse }
         if http.statusCode == 401 {
             // A delayed response must never invalidate a newer login.
@@ -105,11 +71,11 @@ public actor HubClient {
                 policy = nil
                 issuedLifetimeSeconds = nil
             }
-            throw HubError.unauthorized
+            throw signingIn ? HubError.invalidLogin : HubError.unauthorized
         }
-        guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
+        guard (200...299).contains(http.statusCode) else { throw HubError.response(http.statusCode, data: data, signingIn: signingIn) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
-        if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
+        if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(HubError.message(in: json) ?? "Hub rejected the request.") }
         return json
     }
 
@@ -186,20 +152,20 @@ public actor HubClient {
             token = nil
             rejected = true
             generation += 1
-            throw HubError.rejected("The Hub identity changed. Select your Hub again.")
+            throw HubError.hubChanged
         }
         if token != nil { expectedUnit = HubBinding.factoryID(identity) }
         let verified = token != nil && checkedAccount
         let stamp = generation
-        if verified && ram != "RAM unknown" {
+        if verified && ram != .unknown {
             await HubMemory.shared.confirm(identity, ram)
         } else if let prior = await HubMemory.shared.prior(identity) {
             ram = prior
         }
-        guard generation == stamp else { throw CancellationError() }
-        if includeLegacyRAM, verified, admin, ram == "RAM unknown", json["mem_total_kb"] == nil {
+        guard generation == stamp else { throw HubError.sessionReplaced }
+        if includeLegacyRAM, verified, admin, ram == .unknown, json["mem_total_kb"] == nil {
             if legacyRAM == nil {
-                legacyRAM = "RAM unknown"
+                legacyRAM = .unknown
                 legacyID = identity
                 do {
                     let details = try await request("system-info")
@@ -211,15 +177,15 @@ public actor HubClient {
                 } catch HubError.unauthorized {
                     throw HubError.unauthorized
                 } catch {
-                    guard stamp == generation else { throw CancellationError() }
+                    guard stamp == generation else { throw HubError.sessionReplaced }
                     try Task.checkCancellation()
                     // Missing optional diagnostics must not block the dashboard.
                 }
             }
-            guard generation == stamp else { throw CancellationError() }
-            if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
+            guard generation == stamp else { throw HubError.sessionReplaced }
+            if legacyID == identity { ram = legacyRAM ?? .unknown }
         }
-        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin)
+        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", memory: ram, policy: policy, name: name, isAdmin: admin)
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
@@ -250,7 +216,7 @@ public actor HubClient {
         }
         guard let active = result["active"] as? Bool else { throw HubError.invalidResponse }
         guard active else { return nil }
-        guard identifier(result["activity"]) == activityID else { throw HubError.http(409) }
+        guard identifier(result["activity"]) == activityID else { throw HubError.activityChanged }
         guard let seconds = result["remainingS"] as? Int, (0...14400).contains(seconds)
         else { throw HubError.invalidResponse }
         return seconds
@@ -269,10 +235,10 @@ public actor HubClient {
         if let payload {
             guard ["plugins/install","plugins/action","plugins/uninstall"].contains(path),
                   let body = try JSONSerialization.jsonObject(with: payload) as? Object
-            else { throw HubError.invalidAddress }
+            else { throw HubError.unsupportedRoute }
             reply = try await request(path,body)
         } else {
-            guard ["plugins","plugins/marketplace","status","system-info"].contains(path) else { throw HubError.invalidAddress }
+            guard ["plugins","plugins/marketplace","status","system-info"].contains(path) else { throw HubError.unsupportedRoute }
             reply = try await request(path)
         }
         return try JSONSerialization.data(withJSONObject:reply)
@@ -381,18 +347,18 @@ extension HubClient {
 #if os(macOS)
 extension HubClient {
     public func mapperRequest(_ route:String, slot:Int, payload:Data?) async throws -> Data {
-        guard (0...6).contains(slot) else { throw HubError.invalidAddress }
+        guard (0...6).contains(slot) else { throw HubError.unsupportedRoute }
         let read = slot == 0 ? "remote-mapping" : "rf-mapping?slot=\(slot)"
         let write = slot == 0 ? "remote-mapping-save" : "rf-mapping-save?slot=\(slot)"
         if let payload {
             guard route == write, let body = try JSONSerialization.jsonObject(with:payload) as? Object
-            else { throw HubError.invalidAddress }
+            else { throw HubError.unsupportedRoute }
             return try JSONSerialization.data(withJSONObject:await request(write,body))
         }
         guard ["status","inventory","activities","bt-status","rf/status","plugins",read].contains(route)
-        else { throw HubError.invalidAddress }
+        else { throw HubError.unsupportedRoute }
         do { return try JSONSerialization.data(withJSONObject:await request(route)) }
-        catch HubError.http(404) where route == "plugins" {
+        catch let error as HubError where error.statusCode == 404 && route == "plugins" {
             return Data(#"{"plugins":[],"unsupported":true}"#.utf8)
         }
     }
@@ -408,7 +374,7 @@ extension HubClient {
                 throw HubError.invalidResponse
             }
             body = fields
-        default: throw HubError.invalidAddress
+        default: throw HubError.unsupportedRoute
         }
         return try JSONSerialization.data(withJSONObject: await request(route, body))
     }

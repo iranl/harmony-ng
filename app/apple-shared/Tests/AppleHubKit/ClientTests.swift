@@ -156,7 +156,7 @@ private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
     #expect(try await client.sleepTimer(for: "42") == 725)
     #expect(try await client.sleepTimer(for: "42", minutes: 30) == 1800)
     #expect(try await client.sleepTimer(for: "42", minutes: 0) == nil)
-    await #expect(throws: HubError.http(409)) { try await client.sleepTimer(for: "7") }
+    await #expect(throws: HubError.activityChanged) { try await client.sleepTimer(for: "7") }
     for invalid in [-1, 241] {
         await #expect(throws: HubError.invalidResponse) {
             try await client.sleepTimer(for: "42", minutes: invalid)
@@ -232,10 +232,10 @@ private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
 }
 
 @Test func hubRAM() async throws {
-    for kb in [24576, 32768] { #expect(HubStatus.ram(kb) == "32 MB RAM") }
-    for kb in [57344, 65536] { #expect(HubStatus.ram(kb) == "64 MB RAM") }
+    for kb in [24576, 32768] { #expect(HubStatus.ram(kb) == .mb32) }
+    for kb in [57344, 65536] { #expect(HubStatus.ram(kb) == .mb64) }
     for kb: Any in [24575, 32769, 57343, 65537, true, "30000"] as [Any] {
-        #expect(HubStatus.ram(kb) == "RAM unknown")
+        #expect(HubStatus.ram(kb) == .unknown)
     }
     for (host, expected) in [("legacy.invalid", "32 MB RAM"), ("new.invalid", "64 MB RAM"),
                              ("denied.invalid", "RAM unknown"), ("hub.invalid", "RAM unknown")] {
@@ -262,25 +262,25 @@ private func memoryTXT(_ fields: String...) -> Data {
     let store = HubMemory()
     let first = UUID(), second = UUID()
     for value in ["", " 32", "064", "32.0", "32 MB", "128", "64\u{0}"] {
-        #expect(MemoryAdvertisement(memoryTXT("ram_mb=" + value)).label == nil)
+        #expect(MemoryAdvertisement(memoryTXT("ram_mb=" + value)).memory == nil)
     }
-    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32", "RAM_MB=64")).label == nil)
-    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32").dropLast()).label == nil)
+    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32", "RAM_MB=64")).memory == nil)
+    #expect(MemoryAdvertisement(memoryTXT("ram_mb=32").dropLast()).memory == nil)
     store.update(first, MemoryAdvertisement(memoryTXT("id=A", "ram_mb=32"), now: now))
     store.update(second, MemoryAdvertisement(memoryTXT("id=B", "RAM_MB=64"), now: now))
-    #expect(store.picker(first, now: now) == "32 MB RAM")
-    #expect(store.picker(second, now: now) == "64 MB RAM")
-    #expect(store.picker(first, now: now.advanced(by: .seconds(60))) == "RAM unknown")
-    store.confirm("A", "64 MB RAM")
-    #expect(store.prior("A", now: now) == "32 MB RAM")
-    #expect(store.prior("A", now: now.advanced(by: .seconds(61))) == "64 MB RAM")
+    #expect(store.picker(first, now: now) == .mb32)
+    #expect(store.picker(second, now: now) == .mb64)
+    #expect(store.picker(first, now: now.advanced(by: .seconds(60))) == .unknown)
+    store.confirm("A", .mb64)
+    #expect(store.prior("A", now: now) == .mb32)
+    #expect(store.prior("A", now: now.advanced(by: .seconds(61))) == .mb64)
     store.update(first, nil)
-    #expect(store.picker(first) == "RAM unknown")
+    #expect(store.picker(first) == .unknown)
     store.update(first, MemoryAdvertisement(memoryTXT("id=C")))
     store.update(second, MemoryAdvertisement(memoryTXT("id=A")))
-    #expect(store.picker(first) == "RAM unknown")
-    #expect(store.picker(second) == "64 MB RAM")
-    store.confirm("unknown", "64 MB RAM")
+    #expect(store.picker(first) == .unknown)
+    #expect(store.picker(second) == .mb64)
+    store.confirm("unknown", .mb64)
     #expect(store.prior("unknown") == nil)
 }
 
@@ -332,7 +332,7 @@ private func memoryTXT(_ fields: String...) -> Data {
     let data = try await api.mapperRequest("plugins",slot:0,payload:nil)
     #expect((try JSONSerialization.jsonObject(with:data) as? Object)?["unsupported"] as? Bool == true)
     for route in ["activity","command","rf-mapping-save?slot=1","remote-mapping-save"] {
-        await #expect(throws: HubError.invalidAddress) {
+        await #expect(throws: HubError.unsupportedRoute) {
             _ = try await api.mapperRequest(route,slot:2,payload:Data("{}".utf8))
         }
     }
@@ -344,6 +344,6 @@ private func memoryTXT(_ fields: String...) -> Data {
     do {
         _ = try await client.status()
         Issue.record("Unexpectedly accepted a different Hub")
-    } catch HubError.rejected {}
+    } catch HubError.hubChanged {}
     #expect(await client.sessionToken() == nil)
 }

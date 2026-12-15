@@ -34,18 +34,25 @@ public struct AccessPolicy: Decodable, Sendable, Equatable {
     }
 }
 
+public enum HubRAM: Int, Sendable {
+    case unknown = 0, mb32 = 32, mb64 = 64
+    public var label: String { self == .unknown ? "RAM unknown" : "\(rawValue) MB RAM" }
+}
+
 public struct HubStatus: Sendable {
     public let identity: String?
-    public let firmware, ramLabel: String
+    public let firmware: String
+    public let memory: HubRAM
+    public var ramLabel: String { memory.label }
 
     // Linux MemTotal is usable KiB. Reserved memory varies by model.
-    static func ram(_ value: Any?) -> String {
+    static func ram(_ value: Any?) -> HubRAM {
         guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-              let kb = value as? Int else { return "RAM unknown" }
+              let kb = value as? Int else { return .unknown }
         switch kb {
-        case 24576...32768: return "32 MB RAM"
-        case 57344...65536: return "64 MB RAM"
-        default: return "RAM unknown"
+        case 24576...32768: return .mb32
+        case 57344...65536: return .mb64
+        default: return .unknown
         }
     }
 

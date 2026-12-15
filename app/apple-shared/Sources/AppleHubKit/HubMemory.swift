@@ -4,7 +4,7 @@ import Foundation
 // an endpoint, verifying a peer, signing in or deciding what can be installed.
 struct MemoryAdvertisement: Sendable {
     let id: String?
-    let label: String?
+    let memory: HubRAM?
     let expires: ContinuousClock.Instant
 
     static func identity(_ id: String?) -> String? {
@@ -27,9 +27,9 @@ struct MemoryAdvertisement: Sendable {
         }
         id = Self.identity(fields["id"])
         switch fields["ram_mb"] {
-        case "32": label = "32 MB RAM"
-        case "64": label = "64 MB RAM"
-        default: label = nil
+        case "32": memory = .mb32
+        case "64": memory = .mb64
+        default: memory = nil
         }
         expires = now.advanced(by: .seconds(60))
     }
@@ -39,24 +39,24 @@ struct MemoryAdvertisement: Sendable {
 final class HubMemory {
     static let shared = HubMemory()
     private var live: [UUID: MemoryAdvertisement] = [:]
-    private var confirmed: [String: String] = [:]
+    private var confirmed: [String: HubRAM] = [:]
 
     func update(_ key: UUID, _ ad: MemoryAdvertisement?) { live[key] = ad }
 
-    func confirm(_ id: String?, _ label: String) {
-        guard let id = MemoryAdvertisement.identity(id), label != "RAM unknown" else { return }
-        confirmed[id] = label
+    func confirm(_ id: String?, _ memory: HubRAM) {
+        guard let id = MemoryAdvertisement.identity(id), memory != .unknown else { return }
+        confirmed[id] = memory
     }
 
-    func prior(_ id: String?, now: ContinuousClock.Instant = .now) -> String? {
+    func prior(_ id: String?, now: ContinuousClock.Instant = .now) -> HubRAM? {
         guard let id = MemoryAdvertisement.identity(id) else { return nil }
-        let hints = Set(live.values.filter { $0.id == id && $0.expires > now }.compactMap(\.label))
+        let hints = Set(live.values.filter { $0.id == id && $0.expires > now }.compactMap(\.memory))
         return hints.count == 1 ? hints.first : confirmed[id]
     }
 
-    func picker(_ key: UUID, now: ContinuousClock.Instant = .now) -> String {
-        guard let ad = live[key], ad.expires > now else { return "RAM unknown" }
-        return ad.label ?? ad.id.flatMap { confirmed[$0] } ?? "RAM unknown"
+    func picker(_ key: UUID, now: ContinuousClock.Instant = .now) -> HubRAM {
+        guard let ad = live[key], ad.expires > now else { return .unknown }
+        return ad.memory ?? ad.id.flatMap { confirmed[$0] } ?? .unknown
     }
 }
 
@@ -104,8 +104,8 @@ public final class HubDiscovery: NSObject, ObservableObject, @preconcurrency Net
 
     public func ramLabel(for address: String) -> String {
         let matches = results.filter { $0.value == address }
-        guard matches.count == 1, let name = matches.first?.key, let key = keys[name] else { return "RAM unknown" }
-        return HubMemory.shared.picker(key)
+        guard matches.count == 1, let name = matches.first?.key, let key = keys[name] else { return HubRAM.unknown.label }
+        return HubMemory.shared.picker(key).label
     }
 
     public func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
