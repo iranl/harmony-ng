@@ -5053,7 +5053,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -5075,6 +5075,9 @@ paths:
                     size_bytes: 24576
                     size_formatted: 24.0 KB
                 storage:
+                  reuse_unchanged: true
+                  reserve_bytes: 262144
+                  update_window_bytes: 65536
                   total_bytes: 16777216
                   free_bytes: 8388608
                   used_bytes: 8388608
