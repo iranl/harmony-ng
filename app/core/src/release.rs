@@ -23,7 +23,9 @@
 //! update source setting; the beta channel takes the newer release of
 //! `ota-beta` and `ota4`, as a Hub does), or a GitHub release's signed
 //! staging archive (`ota-staging-v<version>.tar.gz`), which is also the
-//! offline bundle [`Verifier::open`] takes. The release zips
+//! offline bundle [`Verifier::open`] takes. A download must hold what it
+//! asked for: the platform of the folder, the version of the GitHub release.
+//! The release zips
 //! (`harmony-hub-v<version>.zip`) are not signed, so they are not accepted.
 
 mod bundle;
@@ -47,7 +49,7 @@ use crate::error::Error;
 use crate::output::Output;
 use crate::ssh::{ChecksumAlgorithm, Hasher};
 use crate::steps::Message;
-use manifest::{rejected, Manifest};
+use manifest::{rejected, Manifest, Wanted};
 
 /// Checks releases with a set of keys for one update channel.
 #[derive(Debug, Clone)]
@@ -66,7 +68,7 @@ impl Verifier {
     /// (`ota-staging-v<version>.tar.gz`), and copies its files into a new
     /// folder under `work`, which the [`Release`] owns.
     pub fn open(&self, bundle: &Path, work: &Path) -> Result<Release, Error> {
-        bundle::open(self, bundle, work)
+        bundle::open(self, bundle, work, Wanted::default())
     }
 
     /// Downloads a release from `source` into a new folder under `work`,
@@ -75,9 +77,12 @@ impl Verifier {
         download::download(self, source, work)
     }
 
-    /// The manifest, once its signature and the channel rules pass.
-    fn manifest(&self, bytes: &[u8], signature: &[u8]) -> Result<Manifest, Error> {
-        Manifest::verify(bytes, signature, &self.keys, &self.channel)
+    /// The manifest, once its signature, the channel rules and what the
+    /// caller asked for pass.
+    fn manifest(&self, bytes: &[u8], signature: &[u8], wanted: Wanted) -> Result<Manifest, Error> {
+        let manifest = Manifest::verify(bytes, signature, &self.keys, &self.channel)?;
+        wanted.check(&manifest)?;
+        Ok(manifest)
     }
 }
 
@@ -222,7 +227,7 @@ impl Staging {
         }
 
         let path = self.folder.path().join(name);
-        let written = write_hashed(&path, content.take(entry.size + 1))
+        let written = write_hashed(&path, content.take(entry.size.saturating_add(1)))
             .map_err(|error| Error::io(format!("cannot copy {name}"), error))?;
         match written {
             (size, _) if size != entry.size => Err(rejected(

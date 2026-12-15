@@ -307,6 +307,20 @@ fn an_unreadable_bundle_is_an_io_error() {
     assert_eq!(error.exit_code(), 4);
 }
 
+fn folder(url: String) -> Source {
+    Source::Folder {
+        url,
+        platform: Platform::V4,
+    }
+}
+
+fn newest(urls: Vec<String>) -> Source {
+    Source::Newest {
+        urls,
+        platform: Platform::V4,
+    }
+}
+
 /// Serves `root` over HTTP/1.1 on 127.0.0.1, one request per connection, as
 /// a release mirror. Returns its base URL.
 fn serve(root: PathBuf) -> String {
@@ -373,7 +387,7 @@ fn a_changed_or_missing_file_on_a_mirror_is_refused_and_nothing_is_left() {
     let changed = Folder::release(json!({}));
     changed.write("bin/mips/hub_util", b"hub_util progran");
     let work = work();
-    let source = Source::Folder(serve(changed.path("")));
+    let source = folder(serve(changed.path("")));
 
     let reason = reason(verifier(Channel::Stable).download(&source, work.path()));
     assert!(reason.contains("bin/mips/hub_util"), "{reason}");
@@ -381,7 +395,7 @@ fn a_changed_or_missing_file_on_a_mirror_is_refused_and_nothing_is_left() {
 
     let incomplete = Folder::release(json!({}));
     fs::remove_file(incomplete.path("kernel6/harmony-hub-flash.uImage")).expect("removed");
-    let source = Source::Folder(serve(incomplete.path("")));
+    let source = folder(serve(incomplete.path("")));
     let error = verifier(Channel::Stable)
         .download(&source, work.path())
         .expect_err("a 404");
@@ -400,7 +414,7 @@ fn the_newest_release_of_several_folders_is_taken_as_the_beta_channel_does() {
         serve(newer_stable.path("")),
     );
     let newest = |folders: [&String; 2]| {
-        let source = Source::Newest(folders.map(String::clone).to_vec());
+        let source = newest(folders.map(String::clone).to_vec());
         let work = work();
         let release = verifier(Channel::Beta)
             .download(&source, work.path())
@@ -424,12 +438,57 @@ fn a_folder_without_a_release_is_passed_over_but_a_refused_one_stops() {
     );
 
     let release = verifier(Channel::Beta)
-        .download(&Source::Newest(vec![empty, stable.clone()]), work().path())
+        .download(&newest(vec![empty, stable.clone()]), work().path())
         .expect("the stable folder");
     assert_eq!(release.version(), "4.0.2");
 
     let reason = reason(
-        verifier(Channel::Beta).download(&Source::Newest(vec![other_key, stable]), work().path()),
+        verifier(Channel::Beta).download(&newest(vec![other_key, stable.clone()]), work().path()),
     );
     assert!(reason.starts_with("release.signature_invalid"), "{reason}");
+
+    // a folder that cannot be reached is not a folder without a release
+    // a port that was free a moment ago: its listener is closed again
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .map(|address| format!("http://{address}"))
+        .expect("a port");
+    let error = verifier(Channel::Beta)
+        .download(&newest(vec![closed, stable]), work().path())
+        .expect_err("an unreachable folder");
+    assert_eq!(error.exit_code(), 4, "{error}");
+}
+
+#[test]
+fn a_release_of_another_platform_than_asked_is_refused() {
+    let folder = Folder::release(json!({"platform": "v4"}));
+    let source = Source::for_channel(
+        &Channel::Stable,
+        Platform::V4Time64,
+        Some(&serve(folder.path(""))),
+    )
+    .expect("a mirror");
+    let work = work();
+
+    let reason = reason(verifier(Channel::Stable).download(&source, work.path()));
+    assert_eq!(
+        reason,
+        r#"release.other_platform (platform="v4", wanted="v4-time64")"#
+    );
+    assert!(is_empty(work.path()));
+}
+
+#[test]
+fn a_mirror_password_is_not_shown_in_errors() {
+    let empty = tempfile::tempdir().expect("a temporary folder");
+    let mirror = serve(empty.path().to_owned()).replace("http://", "http://bob:hunter2@");
+    let source =
+        Source::for_channel(&Channel::Stable, Platform::V4, Some(&mirror)).expect("a mirror");
+
+    let error = verifier(Channel::Stable)
+        .download(&source, work().path())
+        .expect_err("a 404");
+    assert_eq!(error.exit_code(), 4);
+    assert!(!error.to_string().contains("hunter2"), "{error}");
+    assert!(!source.to_string().contains("hunter2"), "{source}");
 }

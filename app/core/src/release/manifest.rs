@@ -1,5 +1,6 @@
 //! The signed release manifest and the rules of `payload/source/ota_verify.c`.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
@@ -42,7 +43,8 @@ impl Manifest {
     /// Checks the signature of `manifest.json` (`bytes`, as published) with
     /// `keys`, then what the channel accepts, as the Hub's
     /// `ota_load_signed_manifest_class` does; the platform is not compared
-    /// with a device's here: the caller does that with the handle.
+    /// with a device's here: the caller does that with the handle (or with
+    /// [`Wanted`], for a download that asked for one).
     pub(super) fn verify(
         bytes: &[u8],
         signature: &[u8],
@@ -67,23 +69,57 @@ impl Manifest {
         })
     }
 
-    /// Whether this release is newer, field by field with a missing field as
-    /// 0 (`4.0.0` = `4.0.0.0` < `4.0.0.57` < `4.0.1`), as
-    /// `harmony_version_compare` orders them.
+    /// Whether this release is newer, as [`compare_versions`] orders them.
     pub(super) fn is_newer_than(&self, other: &Self) -> bool {
-        let fields = |version: &str| -> Vec<u64> {
-            version
-                .split('.')
-                .map(|field| field.parse().unwrap_or(0))
-                .collect()
-        };
-        let (mine, theirs) = (fields(&self.version), fields(&other.version));
-        let field = |fields: &[u64], index| fields.get(index).copied().unwrap_or(0);
-        (0..mine.len().max(theirs.len()))
-            .map(|index| field(&mine, index).cmp(&field(&theirs, index)))
-            .find(|order| order.is_ne())
-            == Some(std::cmp::Ordering::Greater)
+        compare_versions(&self.version, &other.version).is_gt()
     }
+}
+
+/// What a download asked for, which its verified manifest must hold: a
+/// release signed for another version or platform is refused.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Wanted<'a> {
+    pub(super) version: Option<&'a str>,
+    pub(super) platform: Option<Platform>,
+}
+
+impl Wanted<'_> {
+    pub(super) fn check(&self, manifest: &Manifest) -> Result<(), Error> {
+        if let Some(version) = self.version {
+            if compare_versions(version, &manifest.version).is_ne() {
+                return Err(rejected(
+                    Message::new("release.other_version")
+                        .with("version", manifest.version.as_str())
+                        .with("wanted", version),
+                ));
+            }
+        }
+        match self.platform {
+            Some(platform) if platform != manifest.platform => Err(rejected(
+                Message::new("release.other_platform")
+                    .with("platform", manifest.platform.as_str())
+                    .with("wanted", platform.as_str()),
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Orders two versions field by field with a missing field as 0 (`4.0.0` =
+/// `4.0.0.0` < `4.0.0.57` < `4.0.1`), as `harmony_version_compare` does.
+fn compare_versions(mine: &str, theirs: &str) -> Ordering {
+    let fields = |version: &str| -> Vec<u64> {
+        version
+            .split('.')
+            .map(|field| field.parse().unwrap_or(0))
+            .collect()
+    };
+    let (mine, theirs) = (fields(mine), fields(theirs));
+    let field = |fields: &[u64], index| fields.get(index).copied().unwrap_or(0);
+    (0..mine.len().max(theirs.len()))
+        .map(|index| field(&mine, index).cmp(&field(&theirs, index)))
+        .find(|order| order.is_ne())
+        .unwrap_or(Ordering::Equal)
 }
 
 /// Whether a manifest of `signer` installs on `channel`
@@ -260,6 +296,33 @@ mod tests {
         }
         assert!(!release("4.0.0").is_newer_than(&release("4.0.0.0")));
         assert!(!release("4.0.0.0").is_newer_than(&release("4.0.0")));
+    }
+
+    #[test]
+    fn a_release_of_another_version_or_platform_than_asked_is_refused() {
+        let manifest = Manifest {
+            version: "4.0.0".to_owned(),
+            platform: Platform::V4,
+            signer: Signer::Release,
+            files: BTreeMap::new(),
+        };
+        let check = |version, platform| {
+            Wanted { version, platform }
+                .check(&manifest)
+                .map_err(reason)
+        };
+
+        assert!(check(None, None).is_ok());
+        assert!(check(Some("4.0.0"), Some(Platform::V4)).is_ok());
+        assert!(check(Some("4.0.0.0"), None).is_ok());
+        assert_eq!(
+            check(Some("4.1.0"), None).expect_err("another version"),
+            r#"release.other_version (version="4.0.0", wanted="4.1.0")"#
+        );
+        assert_eq!(
+            check(None, Some(Platform::V4Time64)).expect_err("another platform"),
+            r#"release.other_platform (platform="v4", wanted="v4-time64")"#
+        );
     }
 
     #[test]

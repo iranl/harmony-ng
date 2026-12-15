@@ -77,7 +77,8 @@ enum ReleaseCommand {
         #[arg(long, default_value = "stable", value_parser = parse::<Channel>)]
         channel: Channel,
 
-        /// The platform whose release branch to download: v4 or v4-time64.
+        /// The platform whose release branch to download, and which the
+        /// release must be built for: v4 or v4-time64.
         #[arg(long, default_value = "v4", value_parser = parse::<Platform>)]
         platform: Platform,
 

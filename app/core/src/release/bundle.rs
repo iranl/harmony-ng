@@ -9,7 +9,9 @@ use std::path::Path;
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use super::manifest::{rejected, MANIFEST_FILE, MANIFEST_MAX, SIGNATURE_FILE, SIGNATURE_MAX};
+use super::manifest::{
+    rejected, Wanted, MANIFEST_FILE, MANIFEST_MAX, SIGNATURE_FILE, SIGNATURE_MAX,
+};
 use super::{Release, Staging, Verifier};
 use crate::error::Error;
 use crate::steps::Message;
@@ -17,7 +19,12 @@ use crate::steps::Message;
 /// Reads the archive twice: first the manifest and its signature, which may
 /// be anywhere in it, then the files the verified manifest lists. Nothing is
 /// written before the signature passed, and only the listed files are.
-pub(super) fn open(verifier: &Verifier, bundle: &Path, work: &Path) -> Result<Release, Error> {
+pub(super) fn open(
+    verifier: &Verifier,
+    bundle: &Path,
+    work: &Path,
+    wanted: Wanted,
+) -> Result<Release, Error> {
     let failed = |error| {
         Error::io(
             format!("cannot read the bundle {}", bundle.display()),
@@ -50,7 +57,7 @@ pub(super) fn open(verifier: &Verifier, bundle: &Path, work: &Path) -> Result<Re
     let missing = |file| rejected(Message::new("release.file_missing").with("file", file));
     let manifest = manifest.ok_or_else(|| missing(MANIFEST_FILE))?;
     let signature = signature.ok_or_else(|| missing(SIGNATURE_FILE))?;
-    let mut staging = Staging::new(verifier.manifest(&manifest, &signature)?, work)?;
+    let mut staging = Staging::new(verifier.manifest(&manifest, &signature, wanted)?, work)?;
 
     let mut archive = archive(bundle).map_err(failed)?;
     for entry in archive.entries().map_err(failed)? {

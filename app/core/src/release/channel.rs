@@ -153,16 +153,23 @@ impl FromStr for Platform {
     }
 }
 
-/// Where a release is downloaded from.
+/// Where a release is downloaded from, and what the download must hold:
+/// a valid signature shows who built a release, not that it is the one asked
+/// for, so a signed release of another platform or version is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// A folder laid out as the release branches are: `manifest.json`,
-    /// `manifest.json.sig` and every file at its manifest path.
-    Folder(String),
+    /// `manifest.json.sig` and every file at its manifest path; its release
+    /// must be built for `platform`.
+    Folder { url: String, platform: Platform },
     /// The newest release among folders laid out as [`Source::Folder`]; a
-    /// folder that cannot be read is passed over.
-    Newest(Vec<String>),
-    /// A GitHub release, by version: its signed staging archive.
+    /// folder without a release (an answer 404) is passed over.
+    Newest {
+        urls: Vec<String>,
+        platform: Platform,
+    },
+    /// A GitHub release, by version: its signed staging archive, which must
+    /// hold that version.
     GithubRelease(String),
 }
 
@@ -171,7 +178,10 @@ impl Source {
     ///
     /// The beta channel follows the newer release of the beta and stable
     /// branches, as a Hub does (`update.sh` `pick_official_branch`): a full
-    /// release goes to the stable branch only. A mirror (the update source
+    /// release goes to the stable branch only. One rule of the Hub's is not
+    /// here: it follows the beta branch only while that holds a release of
+    /// the Hub's own major version, which needs the device's version; the
+    /// deploy compares the majors. A mirror (the update source
     /// setting: `http(s)://` and a host) replaces the official branches of
     /// the stable and beta channels; the development channels always use the
     /// official development branch, as on the Hub.
@@ -185,12 +195,16 @@ impl Source {
             Platform::V4 => (branch("ota4"), branch("ota-beta")),
             Platform::V4Time64 => (branch("ota4-time64"), branch("ota-beta-time64")),
         };
+        let folder = |url| Self::Folder { url, platform };
         let official = match channel {
-            Channel::Stable => Self::Folder(stable.clone()),
-            Channel::Beta => Self::Newest(vec![beta, stable.clone()]),
-            Channel::Nightly => Self::Folder(branch("ota-dev/nightly")),
-            Channel::PullRequest(number) => Self::Folder(branch(&format!("ota-dev/pr/{number}"))),
-            Channel::Branch(name) => Self::Folder(branch(&format!("ota-dev/branch/{name}"))),
+            Channel::Stable => folder(stable.clone()),
+            Channel::Beta => Self::Newest {
+                urls: vec![beta, stable.clone()],
+                platform,
+            },
+            Channel::Nightly => folder(branch("ota-dev/nightly")),
+            Channel::PullRequest(number) => folder(branch(&format!("ota-dev/pr/{number}"))),
+            Channel::Branch(name) => folder(branch(&format!("ota-dev/branch/{name}"))),
         };
 
         let Some(mirror) = mirror else {
@@ -209,7 +223,7 @@ impl Source {
         if mirror == V3_SOURCE || mirror == stable {
             Ok(official)
         } else {
-            Ok(Self::Folder(mirror))
+            Ok(folder(mirror))
         }
     }
 
@@ -229,11 +243,15 @@ impl Source {
     }
 }
 
+/// The address, without the user and password a mirror may carry.
 impl fmt::Display for Source {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Folder(folder) => formatter.write_str(folder),
-            Self::Newest(folders) => write!(formatter, "the newest of {}", folders.join(", ")),
+            Self::Folder { url, .. } => formatter.write_str(&shown(url)),
+            Self::Newest { urls, .. } => {
+                let urls: Vec<String> = urls.iter().map(|url| shown(url)).collect();
+                write!(formatter, "the newest of {}", urls.join(", "))
+            }
             Self::GithubRelease(version) => {
                 write!(
                     formatter,
@@ -241,6 +259,20 @@ impl fmt::Display for Source {
                 )
             }
         }
+    }
+}
+
+/// `url` as it may be shown, in a message or an output: without the
+/// `user:password@` of its host part, which a mirror may carry and the
+/// download sends as Basic authentication.
+pub(super) fn shown(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    let host_end = rest.find('/').unwrap_or(rest.len());
+    match rest[..host_end].rfind('@') {
+        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+        None => url.to_owned(),
     }
 }
 
@@ -359,11 +391,17 @@ mod tests {
 
         assert_eq!(
             mirror(&Channel::Stable, "https://mirror.example/ota4/bin/mips/").expect("mirror"),
-            Source::Folder("https://mirror.example/ota4".to_owned())
+            Source::Folder {
+                url: "https://mirror.example/ota4".to_owned(),
+                platform: Platform::V4,
+            }
         );
         assert_eq!(
             mirror(&Channel::Beta, "http://10.0.0.2:8080/").expect("mirror"),
-            Source::Folder("http://10.0.0.2:8080".to_owned())
+            Source::Folder {
+                url: "http://10.0.0.2:8080".to_owned(),
+                platform: Platform::V4,
+            }
         );
     }
 
@@ -397,6 +435,26 @@ mod tests {
             assert_eq!(error.exit_code(), 2, "{url}");
         }
         assert!(Source::for_channel(&Channel::Nightly, Platform::V4, Some("https://m")).is_err());
+    }
+
+    #[test]
+    fn a_mirror_is_shown_without_its_user_and_password() {
+        let source = Source::for_channel(
+            &Channel::Stable,
+            Platform::V4,
+            Some("http://bob:hunter2@10.0.0.2:8080/ota4"),
+        )
+        .expect("mirror");
+
+        assert_eq!(source.to_string(), "http://10.0.0.2:8080/ota4");
+        assert_eq!(
+            shown("https://a@b@mirror.example/x@y/manifest.json"),
+            "https://mirror.example/x@y/manifest.json"
+        );
+        assert_eq!(
+            shown("https://mirror.example/x"),
+            "https://mirror.example/x"
+        );
     }
 
     #[test]

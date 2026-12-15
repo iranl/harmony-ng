@@ -7,10 +7,11 @@ use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::channel::shown;
 use super::manifest::{
-    rejected, Manifest, MANIFEST_FILE, MANIFEST_MAX, SIGNATURE_FILE, SIGNATURE_MAX,
+    rejected, Manifest, Wanted, MANIFEST_FILE, MANIFEST_MAX, SIGNATURE_FILE, SIGNATURE_MAX,
 };
-use super::{bundle, Release, Source, Staging, Verifier};
+use super::{bundle, Platform, Release, Source, Staging, Verifier};
 use crate::error::Error;
 use crate::steps::Message;
 
@@ -24,37 +25,53 @@ pub(super) fn download(
 ) -> Result<Release, Error> {
     let agent = agent();
     match source {
-        Source::Folder(folder) => from_folders(&agent, verifier, slice::from_ref(folder), work),
-        Source::Newest(folders) => from_folders(&agent, verifier, folders, work),
-        Source::GithubRelease(_) => {
+        Source::Folder { url, platform } => {
+            from_folders(&agent, verifier, slice::from_ref(url), *platform, work)
+        }
+        Source::Newest { urls, platform } => from_folders(&agent, verifier, urls, *platform, work),
+        Source::GithubRelease(version) => {
             let url = source.to_string();
             let mut archive = tempfile::NamedTempFile::new_in(work).map_err(|error| {
                 Error::io(format!("cannot create a file in {}", work.display()), error)
             })?;
-            io::copy(&mut open(&agent, &url)?.take(ARCHIVE_MAX), &mut archive)
+            let size = io::copy(&mut open(&agent, &url)?.take(ARCHIVE_MAX + 1), &mut archive)
                 .map_err(|error| Error::io(format!("cannot download {url}"), error))?;
-            bundle::open(verifier, archive.path(), work)
+            if size > ARCHIVE_MAX {
+                return Err(too_large(&url, ARCHIVE_MAX));
+            }
+            let wanted = Wanted {
+                version: Some(version),
+                platform: None,
+            };
+            bundle::open(verifier, archive.path(), work, wanted)
         }
     }
 }
 
-/// The newest release of `folders`, by the version of its verified
-/// manifest; the first folder wins a tie. A folder whose manifest cannot be
-/// downloaded is passed over (the beta branch may not exist yet), but one
-/// whose manifest does not pass its check stops the download.
+/// The newest release for `platform` of `folders`, by the version of its
+/// verified manifest; the first folder wins a tie. A folder without a
+/// release (an answer 404: the beta branch may not exist yet) is passed
+/// over; any other failure, a manifest that does not pass its check or a
+/// folder that cannot be reached, stops the download, so that an outage
+/// does not silently give an older release.
 fn from_folders(
     agent: &ureq::Agent,
     verifier: &Verifier,
     folders: &[String],
+    platform: Platform,
     work: &Path,
 ) -> Result<Release, Error> {
+    let wanted = Wanted {
+        version: None,
+        platform: Some(platform),
+    };
     let mut newest: Option<(Manifest, &str)> = None;
-    let mut unreachable = None;
+    let mut absent = None;
     for folder in folders {
-        let manifest = match signed_manifest(agent, verifier, folder) {
+        let manifest = match signed_manifest(agent, verifier, folder, wanted) {
             Ok(manifest) => manifest,
-            Err(error @ Error::Io(_)) => {
-                unreachable = Some(error);
+            Err(Error::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                absent = Some(Error::Io(error));
                 continue;
             }
             Err(error) => return Err(error),
@@ -67,7 +84,7 @@ fn from_folders(
         }
     }
     let Some((manifest, folder)) = newest else {
-        return Err(unreachable.unwrap_or_else(|| Error::InvalidArguments {
+        return Err(absent.unwrap_or_else(|| Error::InvalidArguments {
             message: "no release folder to download from".to_owned(),
         }));
     };
@@ -86,10 +103,11 @@ fn signed_manifest(
     agent: &ureq::Agent,
     verifier: &Verifier,
     folder: &str,
+    wanted: Wanted,
 ) -> Result<Manifest, Error> {
     let manifest = fetch_small(agent, &format!("{folder}/{MANIFEST_FILE}"), MANIFEST_MAX)?;
     let signature = fetch_small(agent, &format!("{folder}/{SIGNATURE_FILE}"), SIGNATURE_MAX)?;
-    verifier.manifest(&manifest, &signature)
+    verifier.manifest(&manifest, &signature, wanted)
 }
 
 /// An HTTP client on rustls with ring, as the SSH client, and Mozilla's root
@@ -113,12 +131,20 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-/// The body of `url`; an answer other than 2xx is an error.
+/// The body of `url`; an answer other than 2xx is an error, of the kind
+/// [`io::ErrorKind::NotFound`] for a 404. Messages show the address without
+/// its user and password.
 fn open(agent: &ureq::Agent, url: &str) -> Result<impl Read, Error> {
-    let response = agent
-        .get(url)
-        .call()
-        .map_err(|error| Error::io(format!("cannot download {url}"), io::Error::other(error)))?;
+    let response = agent.get(url).call().map_err(|error| {
+        let kind = match error {
+            ureq::Error::StatusCode(404) => io::ErrorKind::NotFound,
+            _ => io::ErrorKind::Other,
+        };
+        Error::io(
+            format!("cannot download {}", shown(url)),
+            io::Error::new(kind, error),
+        )
+    })?;
     Ok(response.into_body().into_reader())
 }
 
@@ -128,13 +154,17 @@ fn fetch_small(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, Er
     open(agent, url)?
         .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| Error::io(format!("cannot download {url}"), error))?;
+        .map_err(|error| Error::io(format!("cannot download {}", shown(url)), error))?;
     if bytes.len() as u64 > limit {
-        return Err(rejected(
-            Message::new("release.file_too_large")
-                .with("file", url)
-                .with("limit", limit),
-        ));
+        return Err(too_large(url, limit));
     }
     Ok(bytes)
+}
+
+fn too_large(url: &str, limit: u64) -> Error {
+    rejected(
+        Message::new("release.file_too_large")
+            .with("file", shown(url))
+            .with("limit", limit),
+    )
 }

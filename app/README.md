@@ -77,9 +77,11 @@ hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 the project's keys, the channel rules, then the size and SHA-256 of every file
 the manifest lists. It takes an offline bundle (a release's signed staging
 archive, the asset `ota-staging-v<version>.tar.gz`), a GitHub release, or the
-current release of a channel's branch or of a mirror. It prints the version,
-the platform, the key that signed it and each file; a release that does not
-pass exits with code 10 (`verification_failed`). The release zips
+current release of a channel's branch or of a mirror; a download must hold
+the version or the platform (`v4` by default) it asked for. It prints the
+version, the platform, the key that signed it and each file; a release that
+does not pass exits with code 10 (`verification_failed`). A mirror's user and
+password are never shown. The release zips
 (`harmony-hub-v<version>.zip`) are not signed and are not accepted.
 
 `hng hub status` parses its options but is not implemented yet: it exits with
