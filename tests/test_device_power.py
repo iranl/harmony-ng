@@ -24,7 +24,8 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   failed is not counted, a power off's closing wait is not a warm-up, commands that overrun keep
   the warm-up, five devices warming up at once
 - the cases of iranl's re-review (review2 part): only a power command that could not be sent
-  counts (a failed input after the toggle does not)
+  counts (a failed input after the toggle does not); a failed power off puts back what the device
+  was counted as before it
 - the texts of the steps (descriptions, command names) end on a whole UTF-8 character in the plan
   and the button events (utf8 part, #592)
 Everything is local: no LAN, no device.
@@ -1101,11 +1102,18 @@ def review2_devices():
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}],
          "powerOnSequence": [{"type": "Command", "deviceId": "80", "command": "PowerToggle"},
                              {"type": "Command", "deviceId": "80", "command": "InputGone"}]},
+        # a toggle only; its power-off sequence names a PowerOff it does not have, with a long gap
+        # after it, so an activity asked then waits behind the job (point 2)
+        {"id": "73", "name": "Toggle73", "type": "MediaPlayer", "powerOnDelay": 3000, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}],
+         "powerOffSequence": [{"type": "Command", "deviceId": "73", "command": "PowerOff", "delay": 2000}]},
     ]}
 
 
 REVIEW2_ACTS = {"activities": [
     {"id": "81", "name": "UsesToggle80", "type": "Custom", "order": 1, "deviceIds": ["80"],
+     "startSequence": [], "stopSequence": []},
+    {"id": "82", "name": "UsesToggle73", "type": "Custom", "order": 2, "deviceIds": ["73"],
      "startSequence": [], "stopSequence": []},
 ]}
 
@@ -1138,6 +1146,27 @@ def review2_checks():
             text = log_since(log_path, mark)
             check(orch_steps(text).count("Power on Toggle80: PowerToggle") == 1 and "device 80 counted as on" in text,
                   "81 counts 80 as on: its toggle went out once (twice would switch it off)", orch_steps(text))
+            hub.http_post("/api/poweroff", {})
+            check(wait_quiet(hub), "off")
+
+            print("[-] a power off that failed during the warm-up of its power on (re-review point 2)")
+            mark = log_len(log_path)
+            st, r = power(hub, "73", "on")
+            check(st == 200 and descs(r) == ["Power on Toggle73", "Warmup delay 3000ms"], "73 on: its toggle, its warm-up", r)
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            check(w1 is not None, "its warm-up begins")
+            st, r = power(hub, "73", "off")
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power off Toggle73: PowerOff"],
+                  "73 off during its warm-up: taken over", r)
+            st, r = hub.http_post("/api/activity", {"activity": "82"})
+            check(st == 200 and r.get("state") == "queued", "an activity that uses 73, queued behind the power off", r)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "82", "then 82 runs")
+            text = log_since(log_path, mark)
+            check("step 'Power off Toggle73: PowerOff' not sent" in text, "the power off could not be sent",
+                  [ln for ln in text.splitlines() if "Orch" in ln])
+            check(orch_steps(text).count("Power on Toggle73") == 1 and "device 73 counted as on" in text,
+                  "82 counts 73 as on, as before the failed power off: its toggle went out once (twice would "
+                  "switch it off)", orch_steps(text))
             hub.http_post("/api/poweroff", {})
             check(wait_quiet(hub), "off")
     finally:

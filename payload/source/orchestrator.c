@@ -88,6 +88,12 @@ static size_t g_job_warm_from;
  * device is not counted as powered (no "running" answer, not in g_warm) */
 static size_t g_job_cmd_end;
 static int g_job_failed;
+/* what g_warm had for the running job's device before this job (a job it took over powered it):
+ * put back when its power command could not be sent, so the device keeps what the chain counted
+ * (a power off that failed during the warm-up of its power on leaves it counted as on) */
+static int g_job_prev_had;
+static int g_job_prev_on;
+static uint64_t g_job_prev_ready;
 /* The devices the running job and the jobs it took over have powered, and which way: on (ready_ms:
  * the end of its warm-up, 0 without one) or off. The job is in its warm-up while a device's
  * warm-up is not over and only warm-up delays are left. A request for another device, or an
@@ -903,7 +909,8 @@ static int orch_tick_locked(void) {
         if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed &&
             orch_step_is_power_cmd(step, g_device_job_on)) {
             g_job_failed = 1;
-            warm_remove(g_device_job);
+            if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
+            else warm_remove(g_device_job);
             g_job_warm_idx = SIZE_MAX;
         }
 
@@ -1496,6 +1503,10 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
             g_job_cmd_end = info->power_steps;
             g_job_failed = 0;
+            int pi = warm_find(device_id);
+            g_job_prev_had = pi >= 0;
+            g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
+            g_job_prev_ready = pi >= 0 ? g_warm[pi].ready_ms : 0;
             /* the device goes this way in the job; a power on's ready time is planned from the gaps
              * and set again when its warm-up begins */
             warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
