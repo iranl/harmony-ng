@@ -21,8 +21,10 @@
     setActivityControl,
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
-  import { appHubHttp, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
   import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
@@ -31,12 +33,16 @@
   import ActivityBanner from './ActivityBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = ActivityHub &
-    Pick<HubStore, 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'>;
+    Pick<
+      HubStore,
+      'configChanged' | 'resyncCount' | 'rfStatus' | 'updateState' | 'start' | 'dispose' | 'retry'
+    >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
@@ -45,12 +51,17 @@
     dryRun = new DryRunState(appHubHttp),
     // One for the whole app, so a start from any screen shows in the banner over every view.
     activities = new ActivityControl(hub, appHubHttp),
+    hubs = appHubs(),
+    wrapped = !servedByHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
     activities?: ActivityControl;
+    hubs?: Pick<HubsStore, 'active'>;
+    /** A wrapped app: no Hub served the page, so the user picks one first. */
+    wrapped?: boolean;
     update?: HubUpdate;
   } = $props();
 
@@ -98,10 +109,12 @@
     unauthorized: null,
   };
 
-  const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
+  const needsHub = $derived(wrapped && hubs.active === null);
+  const connectionBanner = $derived(needsHub ? null : connectionBanners[hub.connection]);
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
-    session.status === 'signed-out' || hub.connection === 'unauthorized',
+    !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -121,7 +134,7 @@
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
   );
-  const showBottomBar = $derived(!(compact && subPage));
+  const showBottomBar = $derived(!needsHub && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -204,7 +217,7 @@
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded}
+  {#if expanded && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -214,7 +227,7 @@
   {/if}
 
   <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
-    {#if subPage && router.route}
+    {#if subPage && router.route && !needsHub}
       <TopBar
         {title}
         backLabel={t('actions.back')}
@@ -234,22 +247,29 @@
             : undefined}
         />
       {/if}
-      <DryRunBanner
-        {hub}
-        {dryRun}
-        canTurnOff={session.role === 'admin'}
-        onturnedoff={() =>
-          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
-      />
-      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
-      {#if !signInNeeded}
-        <ActivityBanner
-          control={activities}
-          canRepair={session.role === 'admin'}
-          details={activeTab !== 'remote'}
+      {#if !needsHub}
+        <DryRunBanner
+          {hub}
+          {dryRun}
+          canTurnOff={session.role === 'admin'}
+          onturnedoff={() =>
+            shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
+        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
+        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+        {#if !signInNeeded}
+          <ActivityBanner
+            control={activities}
+            canRepair={session.role === 'admin'}
+            details={activeTab !== 'remote'}
+          />
+        {/if}
       {/if}
-      <div class="shell__frame" bind:this={frameElement}>
+      <div
+        class="shell__frame"
+        class:shell__frame--wide={router.route?.wide === true}
+        bind:this={frameElement}
+      >
         {@render screen()}
       </div>
     </main>
@@ -273,14 +293,21 @@
   oncancel={() => router.cancelLeave()}
 />
 
+<!-- A bar at the end of a page rests on the content's bottom padding (.shell__content). -->
 <Snackbar
   dismissLabel={t('actions.close')}
   --snackbar-inset-left="{shellWidth - mainWidth}px"
   --snackbar-inset-bottom="{shellHeight - mainHeight}px"
+  --snackbar-bar-rest="var(--space-5)"
 />
 
 {#snippet screen()}
-  {#if signInNeeded}
+  {#if needsHub}
+    <!-- Only the wrapped apps ever show it: the web app does not load it. -->
+    {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
+      <ConnectScreen />
+    {/await}
+  {:else if signInNeeded}
     <SignInCard {session} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
@@ -357,6 +384,11 @@
     width: 100%;
     max-width: 720px;
     margin-inline: auto;
+  }
+
+  /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
+  .shell__frame--wide {
+    max-width: 920px;
   }
 
   .shell__status,

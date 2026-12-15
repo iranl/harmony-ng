@@ -23,6 +23,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
   );
+  // The Activities tab reads its list: a Hub without activities.
+  await page.route('**/api/activities', (route) =>
+    route.fulfill({ json: { activities: [], currentId: '-1', state: 0 } }),
+  );
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     const text = message.text();
@@ -174,7 +178,7 @@ for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
 test('redirects the old Setup sections of the previous web UI', async ({ page }) => {
   for (const [from, to] of [
     ['/setup/menu', '/settings'],
-    ['/setup/ir-lab', '/devices'],
+    ['/setup/ir-lab', '/devices/tools/ir-lab'],
     ['/setup/users', '/settings/users'],
   ]) {
     await page.goto(`/#${from}`);

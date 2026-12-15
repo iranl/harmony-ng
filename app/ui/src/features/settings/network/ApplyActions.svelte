@@ -1,0 +1,48 @@
+<script lang="ts">
+  import Button from '../../../lib/components/Button.svelte';
+  import SaveBar from '../../../lib/components/SaveBar.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import type { ApplyMode } from './network-form';
+
+  /**
+   * The Save bar of a network form, with its three saves: applied now (the main one), stored for
+   * the next start, or applied by a restart.
+   */
+  interface Props {
+    dirty: boolean;
+    /** The action of the form that runs, if one does. */
+    running: string | null;
+    problem?: string;
+    onsave: (mode: ApplyMode) => void;
+  }
+
+  let { dirty, running, problem, onsave }: Props = $props();
+</script>
+
+<SaveBar
+  label={t('network.save_apply')}
+  {dirty}
+  {problem}
+  saving={running === 'apply'}
+  locked={running !== null && running !== 'apply'}
+  onsave={() => onsave('apply')}
+>
+  {#snippet secondary(off)}
+    <Button
+      variant="outlined"
+      disabled={off}
+      loading={running === 'reboot'}
+      onclick={() => onsave('reboot')}
+    >
+      {t('network.save_reboot')}
+    </Button>
+    <Button
+      variant="tonal"
+      disabled={off}
+      loading={running === 'save'}
+      onclick={() => onsave('save')}
+    >
+      {t('actions.save')}
+    </Button>
+  {/snippet}
+</SaveBar>

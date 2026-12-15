@@ -550,7 +550,8 @@ prune_www() {
 drop_icons() {
   _di=$(icons_dest)
   [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
-  case "$1$2" in ''|*[!0-9]*) return 1 ;; esac
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  case "$2" in ''|*[!0-9]*) return 1 ;; esac
   [ $(( $1 + $(flash_bytes "$_di") / 1024 )) -ge "$2" ] || return 1
   rm -f "$_di" 2>/dev/null || return 1
   [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
@@ -691,8 +692,13 @@ install_room_kb() {
 # its own archive then needs all of it) fits, so an update that does not fit anyway removes nothing.
 room_need_kb() {
   _rn=$(install_room_kb "$1" "$2" "$3")
+  case "$_rn" in ''|*[!0-9]*) return 1 ;; esac
   [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
-  [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
+  if [ "$_rn" -gt 0 ]; then
+    _fr=$(flash_reserve_kb)
+    case "$_fr" in ''|*[!0-9]*) return 1 ;; esac
+    _rn=$((_rn + _fr))
+  fi
   echo "$_rn"
 }
 install_room_check() {
@@ -711,6 +717,7 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+    case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again."; return 1 ;; esac
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
     # only when the update then fits (drop_icons: free plus the archive against the estimate
@@ -720,6 +727,7 @@ install_room_check() {
       _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
       _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
       case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
+      case "$_rc_need" in ''|*[!0-9]*) echo "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again."; return 1 ;; esac
       [ "$_rc_free" -ge "$_rc_need" ] && continue
     fi
     _rc_big=$(room_hint "$_rc_part")
@@ -1815,6 +1823,8 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
+      # Free the compressed archive from tmpfs before install_room_check and install_bundle
+      rm -f "$TMPDIR/hub_ota.tar.gz" 2>/dev/null
       # The package must fit on each partition (also beside a staged system image,
       # kernel6_fetch): otherwise the install would stop half way on every try (v3.1.0 to v3.1.1:
       # /cache/bin/busybox.new on a /cache full of the icon archive). Nothing installed yet;
@@ -2435,14 +2445,17 @@ kpkg_flash_kb() {
   echo $(( ${_kfk:-1024} * 5 / 4 + 32 ))
 }
 
-# The packages an update looks at: those installed for the running system, those asked for
-# (kpkg-wanted: an install, also one that waits for an update), and the ones the Hub cannot do
-# without (kpkg_required).
+# The packages an update looks at: those installed for the running system (except usb-storage when
+# the Hub is not on a stick), those asked for (kpkg-wanted: an install, also one that waits for an
+# update), and the ones the Hub cannot do without (kpkg_required).
 kpkg_wanted() {
   {
     if [ -n "$KPKG_BUILD" ]; then
       for _kw in "$KPKG_DIR/$KPKG_BUILD"/*/PACKAGE; do
-        [ -f "$_kw" ] && kpkg_field "$_kw" name
+        [ -f "$_kw" ] || continue
+        _kwn=$(kpkg_field "$_kw" name)
+        [ "$_kwn" = usb-storage ] && ! kpkg_stick && continue
+        echo "$_kwn"
       done
     fi
     for _kw in $(cat "$KPKG_WANTED_FILE" 2>/dev/null); do
@@ -2456,6 +2469,55 @@ kpkg_wanted() {
 kpkg_adapter_on() {
   [ -f /data/harmony/ethernet.conf ] || return 1
   tr -d '\r"' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1'
+}
+
+# kpkg_wifi_24_fallback: 0 when an active stored SSID is seen on 2.4 GHz (2412-2484 MHz) in a
+# fresh 2.4 GHz-only scan (TYPE=ONLY avoids roaming a 5 GHz Hub) or in the cached scan_results
+# table from the last 3 minutes (polls up to 10 s on OK/FAIL-BUSY, single read on FAIL), so
+# built-in ath9k can connect after reboot while rc.sh installs usb-wifi
+kpkg_wifi_24_fallback() {
+  _kwc=/etc/wpa_supplicant.conf
+  [ -f "$_kwc" ] || _kwc=/etc/wpa_supplicant.ath0.conf
+  [ -f "$_kwc" ] || return 1
+  _kw_ssids=$(awk '
+    /^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { in_net=1; ssid=""; dis=0; next }
+    in_net && /^[[:space:]]*\}/ {
+      if (ssid != "" && !dis) print ssid
+      in_net=0; next
+    }
+    in_net && /^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/ {
+      s=$0; sub(/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*"/, "", s); sub(/"[[:space:]]*$/, "", s); ssid=s
+    }
+    in_net && /^[[:space:]]*disabled[[:space:]]*=[[:space:]]*1([[:space:]]|$)/ { dis=1 }
+  ' "$_kwc" 2>/dev/null)
+  [ -n "$_kw_ssids" ] || return 1
+  _kw_match() {
+    {
+      printf '%s\n' "$_kw_ssids"
+      printf '%s\n' "---SCAN---"
+      wpa_cli -i ath0 scan_results 2>/dev/null
+    } | awk '
+      $0 == "---SCAN---" { scan=1; FS="\t"; next }
+      !scan { if ($0 != "") want[$0]=1; next }
+      scan && NF >= 5 {
+        f = $2 + 0
+        if (f >= 2412 && f <= 2484 && ($5 in want)) { found=1; exit 0 }
+      }
+      END { exit (found ? 0 : 1) }
+    '
+  }
+  case "$(wpa_cli -i ath0 scan TYPE=ONLY freq=2412-2484 2>/dev/null)" in
+    OK|FAIL-BUSY)
+      _kw_t=0
+      while [ "$_kw_t" -lt 10 ]; do
+        sleep 1
+        _kw_t=$((_kw_t + 1))
+        _kw_match && return 0
+      done
+      return 1
+      ;;
+  esac
+  _kw_match
 }
 
 # kpkg_want NAME / kpkg_unwant NAME: in kpkg-wanted or out of it
@@ -2505,14 +2567,29 @@ kpkg_platform() {
 }
 
 # kpkg_required NAME: 0 when the Hub cannot do without it: usb-storage with the data on a stick
-# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1). An update
-# brings these along or does not change the system; the others only when there is room.
+# (init needs it), usb-wifi with the USB Wi-Fi adapter switch on (USB_WIFI_ADAPTER=1).
 kpkg_required() {
   case "$1" in
     usb-storage) kpkg_stick ;;
     usb-wifi) kpkg_adapter_on ;;
     *) return 1 ;;
   esac
+}
+
+# kpkg_pre_reboot_required NAME: 0 when NAME must be on flash before the restart; usb-wifi can
+# wait when an active stored SSID is seen on 2.4 GHz (in a fresh 2.4 GHz scan or in the last
+# 3 minutes) so built-in ath9k can connect after reboot while rc.sh installs it.
+# Decided once per run (KPKG_WIFI_DEFER) so the required and optional passes never disagree.
+KPKG_WIFI_DEFER=""
+kpkg_pre_reboot_required() {
+  kpkg_required "$1" || return 1
+  if [ "$1" = usb-wifi ]; then
+    if [ -z "$KPKG_WIFI_DEFER" ]; then
+      if kpkg_wifi_24_fallback; then KPKG_WIFI_DEFER=1; else KPKG_WIFI_DEFER=0; fi
+    fi
+    [ "$KPKG_WIFI_DEFER" = 1 ] && return 1
+  fi
+  return 0
 }
 
 # kpkg_hint: a sentence for a refusal that lacks room: the installed packages nothing uses now
@@ -2624,10 +2701,10 @@ kpkg_plan() {
   KPKG_NEW=""
   KPKG_KB=0
   for _n in $(kpkg_wanted); do
-    if kpkg_required "$_n"; then _kpr=required; else _kpr=optional; fi
-    [ "$_kpr" = "$1" ] || continue
     grep -q "\"kernel6/pkg/$_n.tar.gz\"" "$TMPDIR/manifest.json" 2>/dev/null || continue
     kpkg_stored "$_n" && continue
+    if kpkg_pre_reboot_required "$_n"; then _kpr=required; else _kpr=optional; fi
+    [ "$_kpr" = "$1" ] || continue
     KPKG_NEW="$KPKG_NEW $_n"
     KPKG_KB=$((KPKG_KB + $(kpkg_flash_kb "$_n")))
   done
@@ -2713,7 +2790,11 @@ kpkg_bring_optional() {
       ''|*[!0-9]*) ;;
       *)
         if [ "$_kbf" -lt "$_kbk" ]; then
-          echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). Nothing uses it now: install it again after the update if you need it."
+          if [ "$_kbn" = usb-wifi ] && kpkg_required "$_kbn"; then
+            echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). The Hub will use built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs it (the adapter is used at the following restart)."
+          else
+            echo "[!] No room for the $_kbn package of the new system (${_kbk} KB needed, ${_kbf} KB free). Nothing uses it now: install it again after the update if you need it."
+          fi
           continue
         fi ;;
     esac
@@ -2724,7 +2805,13 @@ kpkg_bring_optional() {
     _kbr=$?
     sed 's/^\[-\]/[!]/' "$TMPDIR/kpkg-get.log" 2>/dev/null
     rm -f "$TMPDIR/kpkg-get.log"
-    [ $_kbr = 0 ] || echo "[!] The new system comes without the $_kbn package. Nothing uses it now: install it again after the update if you need it."
+    if [ $_kbr != 0 ]; then
+      if [ "$_kbn" = usb-wifi ] && kpkg_required "$_kbn"; then
+        echo "[!] The new system will use built-in 2.4 GHz Wi-Fi after the restart while rc.sh installs $_kbn (the adapter is used at the following restart)."
+      else
+        echo "[!] The new system comes without the $_kbn package. Nothing uses it now: install it again after the update if you need it."
+      fi
+    fi
   done
   KPKG_NEW=""
   KPKG_KB=0

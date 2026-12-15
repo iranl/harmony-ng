@@ -1,5 +1,5 @@
 import { initTheme, type ThemeStore } from '../../lib/design/theme.svelte';
-import { formatNumber, getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
+import { getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
 import { appHubHttp, appHubs } from '../../lib/services/app-hub';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
@@ -7,8 +7,10 @@ import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { getNetworkStatus } from '../../lib/services/network';
 import { getPlugins } from '../../lib/services/plugins';
 import { getHubStatus } from '../../lib/services/system';
-import type { HubStatus, NetworkStatus, PluginList } from '../../lib/services/types';
+import { isRemote } from '../../lib/services/rf-status';
+import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
+import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
 
 /** The parts of a status line, shown with a middle dot between them. */
@@ -101,15 +103,11 @@ export class SettingsStatus {
     const rf = this.hub.rfStatus;
     if (!rf) return undefined;
     if (!rf.running) return t('status.rf_off');
-    const remotes = rf.slots.filter((slot) => slot.active);
+    const remotes = rf.slots.filter(isRemote);
     if (remotes.length === 0) return t('status.no_remote');
     if (remotes.length > 1) return t('status.remotes', { count: remotes.length });
-    const [remote] = remotes;
-    return line(
-      remote.model_name ?? remote.model ?? remote.name,
-      remote.battery && formatNumber(remote.battery.percent / 100, { style: 'percent' }),
-      t(remote.in_sync === false ? 'status.sync_pending' : 'status.in_sync'),
-    );
+    const [remote] = remotes as [RfSlot];
+    return slotSummary(remote, remoteName(remote));
   }
 
   private bluetoothLine(): string | undefined {

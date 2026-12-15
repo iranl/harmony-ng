@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { hubSettingsFixture } from '../../test/fixtures/settings';
@@ -74,6 +75,7 @@ function createHub(connection: HubConnectionState) {
     connection,
     configChanged: null,
     resyncCount: 0,
+    rfStatus: null,
     snapshot: null,
     activityState: null,
     activityProgress: null,
@@ -96,11 +98,16 @@ function renderShell(
     refresh: vi.fn(),
   },
   settingsHttp = fakeSettingsHttp(false),
+  hubs: { wrapped: boolean; hubs: Pick<HubsStore, 'active'> } = {
+    wrapped: false,
+    hubs: { active: null },
+  },
 ) {
   return render(AppShell, {
     hub,
     session,
     dryRun: new DryRunState(settingsHttp as unknown as DryRunHttp),
+    ...hubs,
   });
 }
 
@@ -160,7 +167,9 @@ describe('AppShell', () => {
   it('shows the four tabs and opens Remote on compact screens', async () => {
     const { container } = renderShell();
 
-    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    // The first test to load the Remote screen, a lazy chunk: on a busy CI runner its import alone
+    // can take most of a second.
+    expect(await screen.findByRole('heading', { name: 'Remote' }, { timeout: 5000 })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(nav).toBeTruthy();
     expect(screen.getAllByRole('link')).toHaveLength(4);
@@ -299,6 +308,33 @@ describe('AppShell', () => {
     expect(hub.retry).toHaveBeenCalledOnce();
   });
 
+  it('opens a wrapped app with no Hub chosen on the connect screen alone', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    renderShell(createHub('unreachable'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: null },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Connect to your Hub' })).toBeTruthy();
+    expect(screen.queryByText('Hub unreachable')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Remote' })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the screens of a wrapped app once a Hub is chosen', async () => {
+    renderShell(createHub('connected'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connect to your Hub' })).toBeNull();
+  });
+
   it('shows no connection banner while the Hub is connecting', async () => {
     renderShell(createHub('connecting'));
 
@@ -413,7 +449,7 @@ describe('AppShell', () => {
     'This page is for administrators: sign in with an administrator account to open it.';
 
   it('shows "Admin only" to the user role instead of an admin page opened by its address', async () => {
-    setHash('#/settings/network');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), {
       status: 'signed-in',
       role: 'user',
@@ -442,7 +478,7 @@ describe('AppShell', () => {
     };
     const session = new SessionStore(http as unknown as SessionHttp, new LocalStorageStore(null));
     const started = session.start();
-    setHash('#/settings/network');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), session);
     // The page's screen is loaded, so only the unknown role keeps it from mounting.
     await import('../settings/SettingsSectionScreen.svelte');
@@ -460,7 +496,7 @@ describe('AppShell', () => {
   });
 
   it('opens an admin page for an admin', async () => {
-    setHash('#/settings/network');
+    setHash('#/settings/later');
     renderShell(createHub('connected'), {
       status: 'signed-in',
       role: 'admin',

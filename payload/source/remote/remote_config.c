@@ -82,6 +82,27 @@ static const char *added_keyword_stock_icon(uint8_t type) {
     return type > 17 && type <= RF_ACTIVITY_ICON_COUNT ? get_stock_icon_path(lookup_stock_icon_id(added[type - 18])) : NULL;
 }
 
+/* Per-activity files distributed by the Hub take precedence in every activity view. */
+void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
+                                  const char *name, char *out, size_t len) {
+    if (!out || !len) return;
+    if (activity_id && activity_id[0] && !strchr(activity_id, '/') &&
+        !strchr(activity_id, '\\') && strcmp(activity_id, ".") && strcmp(activity_id, "..")) {
+        char path[128];
+        int n = snprintf(path, sizeof(path), "/data/assets/custom/activity_%s.png", activity_id);
+        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
+            snprintf(out, len, "%s", path);
+            return;
+        }
+        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", activity_id);
+        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
+            snprintf(out, len, "%s", path);
+            return;
+        }
+    }
+    resolve_activity_icon(icon_id, image_key, name, out, len);
+}
+
 void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *clean_name, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return;
     out_path[0] = '\0';
@@ -795,8 +816,7 @@ void load_rf_config(void) {
             if (jctx && jlbl && cJSON_IsString(jctx) && cJSON_IsString(jlbl)) {
                 strncpy(g_rf_buttons[g_rf_button_count].context_id, jctx->valuestring, 12);
                 g_rf_buttons[g_rf_button_count].context_id[12] = '\0';
-                strncpy(g_rf_buttons[g_rf_button_count].label, jlbl->valuestring, 15);
-                g_rf_buttons[g_rf_button_count].label[15] = '\0';
+                rf_label_copy(g_rf_buttons[g_rf_button_count].label, sizeof(g_rf_buttons[0].label), jlbl->valuestring);
                 g_rf_buttons[g_rf_button_count].context_type = jctype ? (uint8_t)jctype->valueint : 0;
                 g_rf_buttons[g_rf_button_count].action_type = jatype ? (uint8_t)jatype->valueint : 1;
                 cJSON *jbidx = cJSON_GetObjectItem(b, "bidx");
@@ -916,7 +936,7 @@ void build_activity_list(void) {
         if (fs_readable(cpath)) {
             copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
         } else {
-            resolve_activity_icon(g_rf_activities[i].icon_id,
+            resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
                                   g_rf_activities[i].icon,
                                   g_rf_activities[i].name,
                                   g_activities[g_activity_count].icon_path,
@@ -1073,6 +1093,7 @@ void theme_schedule_tick(time_t now) {
 
 void load_settings_conf(void) {
     bool theme_set = false;
+    g_home_key_activities = false;
     g_theme_auto = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
     snprintf(g_theme_night, sizeof(g_theme_night), "dark");
@@ -1088,7 +1109,8 @@ void load_settings_conf(void) {
         char sval[64] = {0};
         if (sscanf(line, "%63[^=]=%63[^\n\r]", key, sval) == 2) {
             int val = atoi(sval);
-            if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
+            if (strcmp(key, "home_key_activities") == 0) g_home_key_activities = (val == 1);
+            else if (strcmp(key, "touch") == 0) g_touch_enabled = (val != 0);
             else if (strcmp(key, "physical_nav") == 0 || strcmp(key, "screen_nav_mode") == 0) g_physical_nav_enabled = (val != 0);
             else if (strcmp(key, "cap_buttons") == 0 || strcmp(key, "capacitive_buttons") == 0) g_cap_buttons_enabled = (val != 0);
             else if (strcmp(key, "haptic") == 0) g_haptic_ms = (val == 20 || val == 40 || val == 80) ? val : 0;
@@ -1100,6 +1122,7 @@ void load_settings_conf(void) {
                 }
             }
             else if (strcmp(key, "btn_backlight") == 0) g_btn_backlight_mode = (val >= 0 && val <= 2) ? val : 2;
+            else if (strcmp(key, "battery_display") == 0) { if (val >= 0 && val < BATTERY_DISPLAY_COUNT) g_battery_display = val; }
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
@@ -1177,11 +1200,13 @@ void save_settings_conf(void) {
         "touch=%d\n"
         "physical_nav=%d\n"
         "cap_buttons=%d\n"
+        "home_key_activities=%d\n"
         "haptic=%d\n"
         "touch_sens=%d\n"
         "gyro=%d\n"
         "deep_standby=%d\n"
         "btn_backlight=%d\n"
+        "battery_display=%d\n"
         "clean_wake=%d\n"
         "night_start=%d\n"
         "night_end=%d\n"
@@ -1209,11 +1234,13 @@ void save_settings_conf(void) {
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
         g_cap_buttons_enabled ? 1 : 0,
+        g_home_key_activities ? 1 : 0,
         g_haptic_ms,
         g_touch_sensitivity,
         g_gyro_enabled ? 1 : 0,
         g_deep_standby_min,
         g_btn_backlight_mode,
+        g_battery_display,
         g_clean_wake ? 1 : 0,
         g_night_start_hour,
         g_night_end_hour,

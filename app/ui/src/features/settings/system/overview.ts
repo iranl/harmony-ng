@@ -1,25 +1,14 @@
 import type { HubHttpClient } from '../../../lib/services/http';
-import type { ActivitiesResponse, Inventory } from '../../../lib/services/types';
+import type { ActivitiesResponse } from '../../../lib/services/types';
 
 /**
- * What the System page's status says about the setup: the devices, their commands and the
- * activity names. Two plain reads, until the shared inventory and activities services of the
- * Devices and Activities lots are on main: then those replace them.
+ * The activity names the System page's status shows next to the running activity's id. A plain
+ * read until the shared activities service of the Activities lot (lot 08) is on main: then that
+ * replaces it.
  */
-export interface SetupOverview {
-  devices: number;
-  commands: number;
-  activityNames: ReadonlyMap<string, string>;
-}
-
-export async function getSetupOverview(http: Pick<HubHttpClient, 'get'>): Promise<SetupOverview> {
-  const [inventory, activities] = await Promise.all([
-    http.get<Inventory>('/api/inventory'),
-    http.get<ActivitiesResponse>('/api/activities'),
-  ]);
-  return {
-    devices: inventory.devices.length,
-    commands: inventory.devices.reduce((sum, device) => sum + device.commands.length, 0),
-    activityNames: new Map(activities.activities.map((activity) => [activity.id, activity.name])),
-  };
+export async function getActivityNames(
+  http: Pick<HubHttpClient, 'get'>,
+): Promise<ReadonlyMap<string, string>> {
+  const { activities } = await http.get<ActivitiesResponse>('/api/activities');
+  return new Map(activities.map((activity) => [activity.id, activity.name]));
 }

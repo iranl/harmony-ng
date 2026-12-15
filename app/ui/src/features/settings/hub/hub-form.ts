@@ -1,6 +1,7 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
 import type { HubSettingsChange } from '../../../lib/services/hubSettings';
 import type { HubSettings } from '../../../lib/services/types';
+import { byteLength } from '../../../lib/util/text';
 
 /** The front light while the Hub runs normally (docs/API.md 1.9). */
 export const LED_MODES = ['green', 'amber', 'red', 'off'] as const;
@@ -76,8 +77,6 @@ export function formChanges(form: HubForm, saved: HubSettings): HubSettingsChang
 }
 
 /** The Hub cuts a longer value at its buffer size (config_store.h): bytes, not characters. */
-const byteLength = (text: string): number => new TextEncoder().encode(text).length;
-
 const MAX_NAME_BYTES = 63;
 const MAX_NTP_BYTES = 127;
 const MAX_SOURCE_BYTES = 255;

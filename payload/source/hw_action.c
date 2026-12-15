@@ -9,6 +9,7 @@
 #include "ir_i2s.h"
 #include "config_store.h"
 #include "bt_common.h"
+#include "bt_ack.h"
 #include "orchestrator.h"
 #include "hub_events.h"
 #include "ble_adv_payload.h"
@@ -136,31 +137,38 @@ static void ir_hold_wait_idle(void) {
     while (s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
 }
 
-static void *ir_hold_thread(void *arg) {
-    (void)arg;
-    pthread_mutex_lock(&s_ir_hold.lock);
-    for (;;) {
-        ir_hold_wait_for_key();
-        uint8_t *blob = s_ir_hold.blob;
-        size_t blob_len = s_ir_hold.blob_len;
-        uint8_t ports = s_ir_hold.ports;
-        int min_parts = s_ir_hold.min_parts;
-        int wait_hold = s_ir_hold.wait_hold;
-        int per_hold = s_ir_hold.per_hold;
-        unsigned seen = 0; /* holds that have had their frame */
-        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
-        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
-        unsigned job = s_ir_hold.job;
-        pthread_mutex_unlock(&s_ir_hold.lock);
+/* Plays start, repeats (fixed_parts >= 0: exact repeat count; < 0: held via s_ir_hold), and
+ * optional finish within one TX session, draining each frame via I2S_DRAIN. */
+static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t ports, int fixed_parts,
+                                int min_parts, int wait_hold, int per_hold, uint64_t extra_ms,
+                                int *frames_out, int *timed_out_out) {
+    ir_i2s_tx_hold(1);
+    ir_i2s_part_t *start_p = NULL, *repeat_p = NULL, *finish_p = NULL;
+    ir_i2s_tx_t *tx = NULL;
+    int frames = 0, repeats = 0, timed_out = 0;
+    unsigned seen = 0; /* holds that have had their frame */
+    int rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_START, &start_p);
+    if (rc == 0) rc = ir_i2s_tx_begin(&tx, ports);
+    if (rc == 0) {
+        rc = ir_i2s_tx_queue(tx, start_p);
+        if (rc == 0) frames = 1;
+    }
+    ir_i2s_part_free(start_p);
 
-        /* one send for the capture mode, from the first frame to the last */
-        ir_i2s_tx_hold(1);
-        int part = IR_BLOB_START, frames = 0, repeats = 0, rc, timed_out = 0;
-        for (;;) {
-            rc = ir_i2s_blast_blob_part(blob, blob_len, part, ports);
-            if (rc != 0) break;
-            frames++;
-            if (part == IR_BLOB_REPEAT) repeats++;
+    if (rc == 0 && (fixed_parts < 0 || fixed_parts > 0)) {
+        /* Pre-encode repeat bitstream once while the start frame is on air */
+        rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_REPEAT, &repeat_p);
+    }
+    if (rc == 0) {
+        int fin_rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_FINISH, &finish_p);
+        if (fin_rc != 0 && fin_rc != -ENOENT) rc = fin_rc;
+    }
+    if (rc == 0) rc = ir_i2s_tx_drain(tx);
+
+    while (rc == 0) {
+        if (fixed_parts >= 0) {
+            if (repeats >= fixed_parts) break;
+        } else {
             pthread_mutex_lock(&s_ir_hold.lock);
             int stop = s_ir_hold.stop;
             int late = ir_hold_now_ms() >= s_ir_hold.deadline_ms + extra_ms;
@@ -192,10 +200,50 @@ static void *ir_hold_thread(void *arg) {
                     break;
                 }
             }
-            part = IR_BLOB_REPEAT;
         }
-        if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-        ir_i2s_tx_hold(0);
+        rc = ir_i2s_tx_queue(tx, repeat_p);
+        if (rc == 0) {
+            frames++;
+            repeats++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+        if (rc != 0) break;
+    }
+    if (rc == 0 && finish_p) {
+        rc = ir_i2s_tx_queue(tx, finish_p);
+        if (rc == 0) {
+            frames++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+    }
+    ir_i2s_part_free(repeat_p);
+    ir_i2s_part_free(finish_p);
+    ir_i2s_tx_end(tx);
+    ir_i2s_tx_hold(0);
+    if (frames_out) *frames_out = frames;
+    if (timed_out_out) *timed_out_out = timed_out;
+    return rc;
+}
+
+static void *ir_hold_thread(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_ir_hold.lock);
+    for (;;) {
+        ir_hold_wait_for_key();
+        uint8_t *blob = s_ir_hold.blob;
+        size_t blob_len = s_ir_hold.blob_len;
+        uint8_t ports = s_ir_hold.ports;
+        int min_parts = s_ir_hold.min_parts;
+        int wait_hold = s_ir_hold.wait_hold;
+        int per_hold = s_ir_hold.per_hold;
+        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
+        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
+        unsigned job = s_ir_hold.job;
+        pthread_mutex_unlock(&s_ir_hold.lock);
+
+        int frames = 0, timed_out = 0;
+        int rc = ir_play_blob_session(blob, blob_len, ports, -1, min_parts, wait_hold, per_hold,
+                                      extra_ms, &frames, &timed_out);
 
         pthread_mutex_lock(&s_ir_hold.lock);
         if (rc != 0) {
@@ -429,12 +477,7 @@ int hw_ir_cancel(uint8_t ports) {
 
 /* The parts of one press without the player thread: the start, parts repeat parts, the finish */
 static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    ir_i2s_tx_hold(1);
-    int rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_START, ports);
-    for (int i = 0; rc == 0 && i < parts; i++) rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_REPEAT, ports);
-    if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-    ir_i2s_tx_hold(0);
-    return rc;
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, 0, NULL, NULL);
 }
 
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
@@ -1155,8 +1198,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
+    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
     if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
-        strncasecmp(keycode_str, "G:HID", 5) == 0 ||
+        strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
@@ -1420,19 +1464,30 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                  * With debug logging on, a key from a remote also carries its times (key trace). */
                 char msg[320];
                 int mlen;
+                /* A request id when hub_btstack answers them (bt_ack.h): it replies ACK when the
+                 * report went to the host, NACK with the reason when not. Never waited for here: a
+                 * NACK of a press or tap is logged by the reader thread; a caller that wants the
+                 * answer (bt_ack_track_begin) waits outside s_hw_cmd_lock. Without a HELLO from
+                 * hub_btstack (an older one) the line is the same as before. */
+                char label[64];
+                snprintf(label, sizeof(label), "'%.24s' (%.30s)", command, dev_name[0] ? dev_name : actual_dev_id);
+                uint32_t req = bt_ack_begin(label, action != HW_BTN_ACTION_RELEASE);
+                char req_txt[24] = "";
+                if (req) snprintf(req_txt, sizeof(req_txt), " req=%u", (unsigned)req);
                 if (g_key_trace_rx_ms && is_debug_log_enabled()) {
                     struct timespec tts;
                     clock_gettime(CLOCK_MONOTONIC, &tts);
                     unsigned long long write_ms = (unsigned long long)tts.tv_sec * 1000ULL + (unsigned long long)tts.tv_nsec / 1000000ULL;
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\nTS %llu %llu %llu\n%s", bdaddr,
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\nTS %llu %llu %llu\n%s", bdaddr, req_txt,
                                     g_key_trace_rx_ms, g_key_trace_daemon_ms, write_ms, pipe_cmd);
                 } else {
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\n%s", bdaddr, pipe_cmd);
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\n%s", bdaddr, req_txt, pipe_cmd);
                 }
                 ssize_t w = (mlen > 0 && mlen < (int)sizeof(msg)) ? write(bfd, msg, (size_t)mlen) : -1;
                 int werr = errno;
                 close(bfd);
                 ret = (w == mlen) ? 0 : -1;
+                if (ret != 0) bt_ack_cancel(req);
                 if (ret != 0) {
                     printf("[!] Bluetooth key not handed to hub_btstack (%s): %.*s\n", w < 0 ? strerror(werr) : "short write",
                            (int)strcspn(pipe_cmd, "\n"), pipe_cmd);
@@ -1693,26 +1748,20 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
  * device by the command's transport; any other device as hw_device_command_send_action() picks it:
  * a plugin, network or BLE advertising command first, then a BT device, a HID: code or a link
  * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth, nor is a
- * command the device does not have (the sender refuses it). */
-static int device_command_is_bt(const cJSON *dev, const char *command) {
-    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
-    if (!cJSON_IsArray(cmds)) cmds = NULL;
-    const char *alt = command_alt_name(command);
-    const cJSON *cmd = NULL, *c = NULL;
-    cJSON_ArrayForEach(c, cmds) {
-        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
-        if (!cJSON_IsString(cn) || !cn->valuestring) continue;
-        if (strcasecmp(cn->valuestring, command) == 0) { cmd = c; break; }
-        if (!cmd && alt && strcasecmp(cn->valuestring, alt) == 0) cmd = c;
-    }
+ * command the device does not have (cmd NULL: the sender refuses it). cmd is the command object
+ * find_device_command() gave, as the sender found it: with one name on two transports of a
+ * combined device, its name alone does not say which one goes out. */
+static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     /* a command the device does not have is refused by the sender (-6): nothing goes out */
-    if (!cmd) return 0;
+    if (!dev || !cmd) return 0;
+    /* a macro is run by hw_macro.c, step by step later: the command itself writes no key line */
+    if (device_command_is_macro(cmd)) return 0;
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
-    const cJSON *kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "keyCode") : NULL;
-    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "raw") : NULL;
+    const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
+    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
     const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
     if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
         strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
@@ -1720,19 +1769,32 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
     if (cJSON_IsString(type) && type->valuestring &&
         (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
+    if (!name) name = "";
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
-           strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-           strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
+           strncasecmp(code, "PS3:", 4) == 0 ||
+           strcasecmp(name, "Connect") == 0 || strcasecmp(name, "Disconnect") == 0 ||
+           strcasecmp(name, "BT_CONNECT") == 0 || strcasecmp(name, "BT_DISCONNECT") == 0;
 }
 
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
-    if (!target || !target[0] || !command || !command[0]) return 0;
+    return hw_device_command_is_bt_ref(target, match_mode, NULL, command, NULL, NULL);
+}
+
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id) {
+    int by_id = command_id && command_id[0];
+    if (!target || !target[0] || (!by_id && (!command || !command[0]))) return 0;
     struct cfg_snap *snap = NULL;
     const cJSON *root = get_device_list_acquire(&snap);
     if (!root) return 0;
     const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
-    int bt = dev ? device_command_is_bt(dev, command) : 0;
+    /* the command the sender takes: by id (its name, when the id is stale), else by name, with the
+     * request's transport and plugin as filters */
+    int ambig = 0;
+    const cJSON *cmd = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int bt = device_command_is_bt(dev, cmd);
     release_device_list(&snap);
     return bt;
 }

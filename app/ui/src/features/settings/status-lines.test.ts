@@ -87,6 +87,18 @@ describe('SettingsStatus', () => {
     expect(setup({ rfStatus: rfStatusFixture }).status.lines.remotes).toBe('2 remotes');
   });
 
+  it('leaves a USB dongle out of the remotes, and names a remote without a screen alone', () => {
+    const [ultimate, companion] = rfStatusFixture.slots;
+    const rfStatus = (...slots: unknown[]) =>
+      ({ ...rfStatusFixture, slots }) as typeof rfStatusFixture;
+    const dongle = { ...companion, model: 'usb_dongle' };
+
+    expect(setup({ rfStatus: rfStatus(ultimate, dongle) }).status.lines.remotes).toBe(
+      'Harmony Ultimate · 87% · in sync',
+    );
+    expect(setup({ rfStatus: rfStatus(companion) }).status.lines.remotes).toBe('Harmony Companion');
+  });
+
   it('says nothing before the Hub has sent its state', () => {
     const { status } = setup({ snapshot: null, rfStatus: null, btStatus: null, mqttStatus: null });
     expect(status.lines).toMatchObject({

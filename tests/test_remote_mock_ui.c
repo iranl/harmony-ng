@@ -3,10 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <limits.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
 #include "remote/remote_state.h"
+#include "remote/remote_config.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_ui_scroll.h"
 #include "remote/remote_transition.h"
@@ -69,6 +71,43 @@ int main(void) {
     g_fb_size = FB_SIZE;
     g_fb_mem = (uint16_t *)calloc(1, FB_SIZE);
     assert(g_fb_mem != NULL);
+
+    /* Clip once without writing beyond the visible intersection, even for extreme
+       off-screen coordinates whose sums would overflow a signed int. */
+    memset(g_backbuffer, 0, sizeof(g_backbuffer));
+    fb_clip_rows(2, 4);
+    fb_fill_rect(-2, 1, 5, 4, 0x1234);
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 6; x++)
+            assert(g_backbuffer[y * FB_WIDTH + x] ==
+                   ((y >= 2 && y < 4 && x < 3) ? 0x1234 : 0));
+    fb_fill_rect(INT_MAX, INT_MAX, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(INT_MIN, INT_MIN, INT_MAX, INT_MAX, 0xffff);
+    fb_fill_rect(0, 2, -1, 1, 0xffff);
+    assert(g_backbuffer[2 * FB_WIDTH] == 0x1234);
+    assert(g_backbuffer[2 * FB_WIDTH + 3] == 0);
+    fb_clip_reset();
+
+    /* Compare the optimized fill to a per-pixel coverage reference. */
+    unsigned int fill_seed = 0x12345678u;
+    for (int sample = 0; sample < 512; sample++) {
+        int v[4];
+        for (int k = 0; k < 4; k++) {
+            fill_seed = fill_seed * 1664525u + 1013904223u;
+            v[k] = (int)((fill_seed >> 8) % 700) - 200;
+        }
+        memset(g_backbuffer, 0, sizeof(g_backbuffer));
+        fb_clip_rows(7, 301);
+        fb_fill_rect(v[0], v[1], v[2], v[3], 0x5aa5);
+        for (int y = 0; y < FB_HEIGHT; y++)
+            for (int x = 0; x < FB_WIDTH; x++) {
+                bool covered = v[2] > 0 && v[3] > 0 && x >= v[0] &&
+                    (int64_t)x < (int64_t)v[0] + v[2] && y >= v[1] &&
+                    (int64_t)y < (int64_t)v[1] + v[3] && y >= 7 && y < 301;
+                assert(g_backbuffer[y * FB_WIDTH + x] == (covered ? 0x5aa5 : 0));
+            }
+    }
+    fb_clip_reset();
 
     /* Initialize wallpaper & font */
     load_wallpaper_asset();
@@ -613,6 +652,82 @@ int main(void) {
     #undef SETTLE
     printf("[+] Home drag scrolling: drag, flick, snap back, edge resistance, taps, carousel\n");
 
+    /* 12b. Swipes routed through home_scroll_touch_* before handle_screen_touch_tap(), as touch_released() does */
+    {
+        int saved_act_count = g_activity_count;
+        char saved_active[sizeof(g_active_activity_id)];
+        snprintf(saved_active, sizeof(saved_active), "%s", g_active_activity_id);
+        int saved_pairing = g_pairing_state;
+        bool saved_link = g_rf_link_connected;
+        uint8_t saved_addr[4];
+        memcpy(saved_addr, g_paired_hub_addr, sizeof(saved_addr));
+
+        g_activity_count = 3;
+        snprintf(g_activities[0].id, sizeof(g_activities[0].id), "1001");
+        snprintf(g_activities[1].id, sizeof(g_activities[1].id), "1002");
+        snprintf(g_activities[2].id, sizeof(g_activities[2].id), "1003");
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+        g_selected_activity = 0;
+
+        /* List layout: horizontal swipe is not taken by vertical home_scroll, so it opens commands */
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_current_view = VIEW_ACTIVITIES;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(130, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        if (!home_scroll_touch_up(60, 150, ms)) handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Carousel with >1 activities: horizontal swipe pages between activities and does not enter commands */
+        g_home_layout = HOME_LAYOUT_CAROUSEL;
+        g_current_view = VIEW_ACTIVITIES;
+        g_selected_activity = 2; /* last page */
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 40; home_scroll_touch_move(130, 150, ms);
+        ms += 40; home_scroll_touch_move(60, 150, ms);
+        ms += 40;
+        assert(home_scroll_touch_up(60, 150, ms));
+        home_scroll_cancel();
+        assert(g_current_view == VIEW_ACTIVITIES);
+
+        /* Carousel with 1 activity: home_scroll does not activate, so swipe opens commands */
+        g_activity_count = 1;
+        g_selected_activity = 0;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        home_scroll_touch_down(200, 150, ms);
+        ms += 20; home_scroll_touch_move(60, 150, ms);
+        ms += 20;
+        assert(!home_scroll_touch_up(60, 150, ms));
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_DEVICES);
+
+        /* Unpaired VIEW_NOT_PAIRED <-> VIEW_SETTINGS */
+        g_pairing_state = 0;
+        memset(g_paired_hub_addr, 0, sizeof(g_paired_hub_addr));
+        g_rf_link_connected = false;
+        g_current_view = VIEW_NOT_PAIRED;
+        g_touch_down_x = 200; g_touch_down_y = 150;
+        handle_screen_touch_tap(60, 150);
+        assert(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES);
+        if (!is_remote_paired()) {
+            g_touch_down_x = 60; g_touch_down_y = 150;
+            handle_screen_touch_tap(200, 150);
+            assert(g_current_view == VIEW_NOT_PAIRED);
+        }
+
+        g_pairing_state = saved_pairing;
+        g_rf_link_connected = saved_link;
+        memcpy(g_paired_hub_addr, saved_addr, sizeof(saved_addr));
+        g_home_layout = HOME_LAYOUT_LIST;
+        g_activity_count = saved_act_count;
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", saved_active);
+        g_current_view = VIEW_ACTIVITIES;
+        printf("[+] Home-scroll + swipe dispatch: list opens commands, multi-card carousel pages, 1-card carousel opens commands\n");
+    }
+
     /* 13. Screen transitions */
     {
         g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
@@ -1037,6 +1152,35 @@ int main(void) {
         assert(!file_exists("/data/assets/custom/42.png.tmp"));
         printf("[+] Custom icon with a plain id saved (activity_42.png and 42.png)\n");
 
+        /* Two activities can share a keyword while their distributed files stay distinct.
+           The same resolver is used by the home list, hero and switching views. */
+        send_icon("43", 3, png, sizeof(png), 11);
+        char one[128], two[128], fallback[128];
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV one", one, sizeof(one));
+        resolve_activity_icon_for_id("43", 0, "watchtv", "TV two", two, sizeof(two));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        assert(strcmp(two, "/data/assets/custom/activity_43.png") == 0);
+        resolve_activity_icon_for_id("missing", 0, "watchtv", "TV", one, sizeof(one));
+        resolve_activity_icon(0, "watchtv", "TV", fallback, sizeof(fallback));
+        assert(strcmp(one, fallback) == 0);
+        resolve_activity_icon_for_id("../42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, fallback) == 0);
+        /* A missing per-activity file retains an explicitly chosen custom image. */
+        resolve_activity_icon_for_id("missing", 0, "42", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        theme_load("classic");
+        resolve_activity_icon_for_id("42", 0, "watchtv", "TV", one, sizeof(one));
+        assert(strcmp(one, "/data/assets/custom/activity_42.png") == 0);
+        printf("[+] Activity-specific icons and fallbacks survive a theme reload\n");
+
+        FILE *bad_icon = fopen("/data/assets/custom/activity_broken.png", "wb");
+        assert(bad_icon);
+        fputs("not a PNG", bad_icon);
+        fclose(bad_icon);
+        resolve_activity_icon_for_id("broken", 0, "watchtv", "TV", one, sizeof(one));
+        assert(!blit_png_file(0, 0, 40, 40, one));
+        printf("[+] Malformed per-activity artwork is rejected by the image loader\n");
+
         const char *shell_id = ";touch /tmp/hng_m;#"; /* 19 characters, as in the advisory */
         send_icon(shell_id, strlen(shell_id) + 1, png, sizeof(png), 30);
         assert(!file_exists("/tmp/hng_m"));
@@ -1085,6 +1229,61 @@ int main(void) {
         rc = system("rm -rf /tmp/harmony_mock/data/assets /tmp/harmony_mock/data/etc /tmp/hng_m");
         (void)rc;
     }
+
+    /* A local opt-in affects both reports of the capacitive house key, not AV keys. */
+    g_pairing_state = 2; g_initial_sync_received = true;
+    g_screen_on = g_touch_enabled = g_cap_buttons_enabled = true;
+    g_is_switching_activity = g_is_syncing_config = g_is_ota_updating = false;
+    g_menu_open = g_key_hint_pending = g_link_panel_open = false;
+    g_activity_count = 3;
+    g_home_key_activities = false;
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_home_layout = HOME_LAYOUT_CAROUSEL;
+    g_physical_nav_enabled = false;
+    snprintf(g_activities[1].id, sizeof(g_activities[1].id), "522");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "522");
+    g_home_key_activities = true;
+    g_selected_activity = 0;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    for (int x = FB_WIDTH / 4; x < FB_WIDTH; x += FB_WIDTH / 2) {
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_selected_activity = 0;
+        tap(x, FB_HEIGHT + 5);
+        assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
+    }
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    handle_navigation_key(149, 1); /* Prev Tab still reaches all devices. */
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = false;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_cap_buttons_enabled = true;
+    g_activity_count = 0;
+    g_current_view = VIEW_ACTIVITIES;
+    handle_navigation_key(102, 1);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    g_current_view = VIEW_ACTIVITIES;
+    tap(180, FB_HEIGHT + 5);
+    assert(g_current_view == VIEW_DEVICE_BROWSER);
+    save_settings_conf();
+    g_home_key_activities = false;
+    load_settings_conf();
+    assert(g_home_key_activities);
+    g_settings_subview = SETTINGS_VIEW_TOUCH;
+    execute_settings_action(5);
+    assert(!g_home_key_activities);
+    g_home_key_activities = true;
+    load_settings_conf(); /* The row itself must have saved the explicit zero. */
+    assert(!g_home_key_activities);
+    printf("[+] Home destination preference, both input paths, disabled keys and persistence passed\n");
 
     free(g_fb_mem);
     printf("\n[+] ALL HEADLESS REMOTE UI CHECKS PASSED!\n");

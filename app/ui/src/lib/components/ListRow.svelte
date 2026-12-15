@@ -18,6 +18,8 @@
      */
     chevron?: boolean;
     href?: string;
+    /** `href` leaves the app: it opens in a new tab. */
+    external?: boolean;
     disabled?: boolean;
     onclick?: (event: MouseEvent) => void;
   }
@@ -31,6 +33,7 @@
     trailing,
     chevron = false,
     href,
+    external = false,
     disabled = false,
     onclick,
   }: Props = $props();
@@ -85,6 +88,8 @@
       class="row-action"
       class:disabled
       {href}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
       tabindex={disabled ? -1 : undefined}
       aria-disabled={disabled || undefined}
       onclick={handleLinkClick}

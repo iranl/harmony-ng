@@ -4,6 +4,7 @@ import {
   SNACKBAR_INFO_DURATION,
   SnackbarService,
   appSnackbar,
+  showFailure,
 } from './snackbar.svelte.js';
 
 beforeEach(() => {
@@ -15,6 +16,14 @@ afterEach(() => {
 });
 
 describe('SnackbarService', () => {
+  it('keeps a failure as long as a snackbar with an action', () => {
+    const service = new SnackbarService();
+
+    showFailure(service, 'The Hub refused');
+
+    expect(service.current?.duration).toBe(SNACKBAR_ACTION_DURATION);
+  });
+
   it('shows one snackbar at a time and keeps the others queued', () => {
     const service = new SnackbarService();
 
@@ -139,6 +148,25 @@ describe('SnackbarService', () => {
     vi.advanceTimersByTime(SNACKBAR_ACTION_DURATION);
 
     expect(service.current).toBeNull();
+  });
+});
+
+describe('SnackbarService.keepAbove', () => {
+  it('leaves room for the tallest bar under it, until each bar goes', () => {
+    const service = new SnackbarService();
+    expect(service.clearance).toBe(0);
+
+    let height = 56;
+    const releaseFirst = service.keepAbove(() => height);
+    const releaseSecond = service.keepAbove(() => 72);
+    expect(service.clearance).toBe(72);
+
+    height = 96;
+    expect(service.clearance).toBe(96);
+    releaseFirst();
+    expect(service.clearance).toBe(72);
+    releaseSecond();
+    expect(service.clearance).toBe(0);
   });
 });
 

@@ -20,12 +20,8 @@
 
 static char s_fav_activity[sizeof(g_active_activity_id)];
 
-static bool activity_running(void) {
-    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
-}
-
 bool favorites_open(void) {
-    if (!activity_running() || !activity_favorites_enabled()) return false;
+    if (!remote_activity_running() || !activity_favorites_enabled()) return false;
     snprintf(s_fav_activity, sizeof(s_fav_activity), "%s", g_active_activity_id);
     g_current_view = VIEW_FAVORITES;
     int n = get_active_btn_count(RF_CTYPE_FAVORITE);
@@ -73,7 +69,7 @@ int favorites_item_at(int x, int y, int scroll) {
 
 void favorites_press(int n) {
     int count = get_active_btn_count(RF_CTYPE_FAVORITE);
-    if (n < 0 || n >= count || !activity_running()) return;
+    if (n < 0 || n >= count || !remote_activity_running()) return;
     g_fav_sel = n;
     execute_confirmable_btn(RF_CTYPE_FAVORITE, n);
 }
@@ -98,7 +94,7 @@ void render_favorites_screen(void) {
         int y = cy - scroll;
         if (y + ch <= FAV_Y || y >= FAV_Y + FAV_VIEW_H + 6) continue;
 
-        char label[32] = {0}, icon_key[24] = {0};
+        char label[RF_BUTTON_LABEL_SIZE] = {0}, icon_key[24] = {0};
         uint8_t bidx = 0, atype = 1, icon_only = 0, confirm = 0;
         uint16_t icon_id = 0;
         get_active_btn_item(RF_CTYPE_FAVORITE, i, label, sizeof(label), &bidx, &atype,
@@ -131,7 +127,7 @@ void render_favorites_screen(void) {
         }
 
         const font_aa_t *f = &g_font_main;
-        char fit[32];
+        char fit[RF_BUTTON_LABEL_SIZE];
         fb_fit_text_aa(fit, sizeof(fit), disp, f, cw - 6);
         int tw = fb_text_width_aa(fit, f);
 

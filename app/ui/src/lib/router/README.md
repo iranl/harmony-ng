@@ -37,6 +37,10 @@ context:
 </script>
 ```
 
+A test mounts a screen on its own with the same context:
+`render(Screen, { props, context: routerContext(router) })`, `routerContext()` coming from
+`context.ts`.
+
 A sub-page fills the shell's top bar with its own title and actions (a device's name and its
 power) through `useTopBar()` from `features/shell/top-bar.svelte.ts`, called while
 the screen initialises; the route's `titleKey` shows until then and after the screen leaves.
@@ -69,6 +73,11 @@ Every way out asks, and the shell shows the dialog, with "Keep editing" focused:
   history as they were; "Discard" repeats the move (the same history step, or the link as a new
   entry);
 - a reload or a closed tab gets the browser's own prompt (`beforeunload`).
+
+A screen whose changes go to the remotes (an activity, a device, a remote's settings or button
+map) passes `{ holdsPush: true }`: the RF banner holds Push back while they are unsaved
+(`router.pushHeld`), since a push would leave them out. Other screens (the Hub, the network)
+keep Push offered. A save in flight should still count as unsaved.
 
 A language change only redraws the texts, so the unsaved values stay
 (docs/UI_INVENTORY.md 19.06). A screen whose data the Hub can change meanwhile uses

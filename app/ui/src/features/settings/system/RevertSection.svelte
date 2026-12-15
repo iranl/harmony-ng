@@ -10,6 +10,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { FACTORY_RESET_WORD, revertToStock } from '../../../lib/services/system';
+  import { errorMessage } from '../../../lib/util/errors';
 
   /**
    * Back to the stock Logitech firmware (docs/UI_INVENTORY.md 16.24): what is lost, then the word
@@ -45,7 +46,7 @@
       await revertToStock(http);
       step = 'running';
     } catch (failure) {
-      error = failure instanceof Error ? failure.message : '';
+      error = errorMessage(failure);
       close();
       appSnackbar().show(t('revert.failed', { error }));
     } finally {

@@ -26,6 +26,7 @@
 #endif
 
 #include "cJSON.h"
+#include "rf_label.h"
 #include "rf_proto.h"
 #include "font_aa.h"
 #include "remote_theme.h"
@@ -165,7 +166,7 @@ typedef struct {
 
 typedef struct {
     char context_id[13];  /* activity context ID, e.g. "53591842" or "-1" */
-    char label[16];       /* short button label */
+    char label[RF_BUTTON_LABEL_SIZE];       /* short button label */
     uint8_t context_type; /* RF_CTYPE_HARD_KEY / RF_CTYPE_SCREEN_BTN / RF_CTYPE_FAVORITE */
     uint8_t action_type;  /* 1=device_cmd, 2=activity_start, 3=activity_stop */
     uint8_t btn_index;    /* index in activity screen_buttons / favorites */
@@ -311,6 +312,7 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+extern bool g_home_key_activities;
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;
@@ -322,6 +324,8 @@ extern int g_act_trigger_count;
 extern bool g_gyro_enabled;
 extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
+enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
+extern int g_battery_display;
 extern bool g_clean_wake;
 extern bool g_theme_auto;
 extern char g_theme_day[32], g_theme_night[32], g_theme_manual[32];
@@ -443,6 +447,7 @@ void show_notice(const char *msg, int duration_ms);
 void log_remote_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define log_power_debug log_remote_debug
 bool has_configured_activities(void);
+bool remote_activity_running(void);
 /* whether a key asks for a second press: in the device the remote browses, else in the activity */
 bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */

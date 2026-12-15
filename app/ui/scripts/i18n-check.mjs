@@ -124,7 +124,11 @@ async function checkMachineTranslations(root, locales, problems) {
   const data = JSON.parse(await readFile(file, 'utf8'));
   const counts = new Map();
   for (const [code, keys] of Object.entries(data)) {
-    if (code === 'about') continue;
+    if (code === 'about') {
+      if (typeof keys !== 'string')
+        problems.push('machine-translated.json: "about" must be a text.');
+      continue;
+    }
     if (!LOCALES.includes(code)) {
       problems.push(`machine-translated.json lists an unknown language "${code}".`);
       continue;

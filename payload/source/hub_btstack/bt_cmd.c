@@ -6,6 +6,7 @@
 #include "bt_listen.h"
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
 
 #ifndef TLV_DB_PATH
 #define TLV_DB_PATH "/data/harmony/btstack_keys.tlv"
@@ -345,12 +346,16 @@ void poll_bthid_fifo(void) {
                 strncasecmp(line, "stop_scan", 9) == 0 ||
                 strncasecmp(line, "scan", 4) == 0 ||
                 strncasecmp(line, "pair ", 5) == 0) {
+                bt_req_begin();
                 execute_btstack_cmd(line);
+                bt_req_end_command();
                 line = strtok_r(NULL, "\r\n", &save);
                 continue;
             }
             if (strncasecmp(line, "reload_map", 10) == 0) {
+                bt_req_begin();
                 bt_remote_invalidate_map();
+                bt_req_end_command();
                 line = strtok_r(NULL, "\r\n", &save);
                 continue;
             }
@@ -361,6 +366,15 @@ void poll_bthid_fifo(void) {
                 continue;
             }
             if (strncmp(line, "TARGET ", 7) == 0) {
+                /* "TARGET <addr> req=<id>": hub_daemon wants a reply for the command after it
+                 * (bt_reply.h). Taken also when the address cannot be used: that command is
+                 * answered no_host. */
+                const char *rq = strstr(line + 7, " req=");
+                if (rq) {
+                    char *rend = NULL;
+                    unsigned long rid = strtoul(rq + 5, &rend, 10);
+                    if (rend != rq + 5 && rid > 0 && rid <= 0xffffffffUL) bt_req_take((uint32_t)rid);
+                }
                 bd_addr_t t_addr;
                 host_conn_t *th = parse_bd_addr(line + 7, t_addr) ? register_host_target(t_addr, NULL) : NULL;
                 if (th) {
@@ -385,6 +399,9 @@ void poll_bthid_fifo(void) {
                 continue;
             }
             bt_hid_trace_command(line);
+            /* the request of this line (if its TARGET line carried one): every report it queues
+             * on its host counts, and the reply goes out when they left the queue (bt_reply.c) */
+            bt_req_begin();
             uint16_t cur_cid = get_target_host_hid_cid();
             if (cur_cid == 0 && g_active_host_idx != BT_HOST_IDX_NONE) {
                 if (!g_host_reconnect_active) {
@@ -604,6 +621,7 @@ void poll_bthid_fifo(void) {
                     send_host_text(line);
                 }
             }
+            bt_req_end(g_active_host_idx != BT_HOST_IDX_NONE, get_target_host_hid_cid() != 0);
         }
         line = strtok_r(NULL, "\r\n", &save);
     }
@@ -617,7 +635,10 @@ void execute_btstack_cmd(const char *cmd_in) {
     while (p >= cmd && (*p == '\r' || *p == '\n' || *p == ' ')) *p-- = 0;
     if (!cmd[0]) return;
 
-    if (strncasecmp(cmd, "adv_listen ", 11) == 0) {
+    if (strcasecmp(cmd, "link_sync") == 0) {
+        /* hub_daemon (re)started, or lost a link event: every host's link again (bt_reply.h) */
+        bt_reply_hello();
+    } else if (strncasecmp(cmd, "adv_listen ", 11) == 0) {
         bt_listen_handle_cmd(cmd + 11);
     } else if (strcasecmp(cmd, "stop_scan") == 0 || strcasecmp(cmd, "scan_off") == 0 || strcasecmp(cmd, "scan_stop") == 0) {
         stop_user_scan();
@@ -978,6 +999,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         return;
     }
     check_command_file();
+    bt_req_tick(); /* the time limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);
     btstack_run_loop_set_timer(ts, 100);
     btstack_run_loop_add_timer(ts);

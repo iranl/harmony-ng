@@ -11,6 +11,7 @@
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getServices, setServiceEnabled, type HubService } from '../../../lib/services/system';
   import type { HubServices } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
 
   /**
    * The RF receiver and the Bluetooth stack (docs/UI_INVENTORY.md 16.06): their state, and turning
@@ -74,9 +75,7 @@
       await setServiceEnabled(http, change.service, change.enable);
       switched = true;
     } catch (error) {
-      appSnackbar().show(
-        t('services.failed', { error: error instanceof Error ? error.message : '' }),
-      );
+      appSnackbar().show(t('services.failed', { error: errorMessage(error) }));
     }
     await load();
     // A service turned on may still be starting: read again until it runs, for a few seconds.

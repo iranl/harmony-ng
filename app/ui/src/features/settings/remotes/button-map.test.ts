@@ -1,0 +1,212 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../../../lib/i18n/index.svelte';
+import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
+import {
+  buildAction,
+  formFor,
+  isValidLayerName,
+  NOTHING,
+  sameAction,
+  storedAction,
+  summarizeBinding,
+  withLayer,
+  withoutLayer,
+  withScreenItem,
+  withStage,
+  type ActionForm,
+} from './button-map';
+
+const devices: Device[] = [
+  {
+    id: '1',
+    name: 'TV',
+    commands: [{ id: '7', name: 'Mute', transport: 'ir' }, 'PowerOff'],
+  } as Device,
+];
+const activities = [
+  { id: '-1', name: 'PowerOff' },
+  { id: '100', name: 'Watch TV' },
+] as Activity[];
+const form = (fields: Partial<ActionForm>): ActionForm => ({
+  ...formFor({}, 'short', devices, activities),
+  ...fields,
+});
+const emptyMap = (): RemoteSlotMap => ({ activities: {}, devices: {}, layers: {} });
+const names = { activities, devices };
+
+describe('button-map', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+  });
+
+  it('takes the layer names the Hub takes, and adds and removes layers', () => {
+    expect(['kodi', 'tv_2', 'a-b'].every(isValidLayerName)).toBe(true);
+    expect(['', '42', 'a b', 'x'.repeat(24)].some(isValidLayerName)).toBe(false);
+    const map = withLayer(
+      { ...emptyMap(), layers: { gaming: { Select: { command: 'Ok' } } } },
+      'kodi',
+    );
+    expect(withLayer(map, 'gaming').layers?.['gaming']).toEqual({ Select: { command: 'Ok' } });
+    expect(Object.keys(withoutLayer(map, 'gaming').layers ?? {})).toEqual(['kodi']);
+  });
+
+  it('starts the form from the first device, its first command and the first startable activity', () => {
+    expect(formFor({}, 'short', devices, activities)).toMatchObject({
+      action: 'none',
+      deviceId: '1',
+      commandIndex: '0',
+      activityId: '100',
+    });
+    const draft = { longPress: { type: 'layer_toggle', layer: 'kodi' }, longPressMs: 700 };
+    expect(formFor(draft, 'longPress', devices, activities)).toMatchObject({
+      action: 'layer_toggle',
+      layer: 'kodi',
+      longMs: '700',
+    });
+  });
+
+  it('picks one of two same-named commands by its id, and builds the one picked', () => {
+    const combined = [
+      {
+        id: '3',
+        name: 'Projector',
+        commands: [
+          { id: 'c1', name: 'PowerOn', transport: 'plugin', plugin: 'epson' },
+          { id: 'c2', name: 'PowerOn', transport: 'ir' },
+        ],
+      } as Device,
+    ];
+    const ir = { action: 'device_cmd', deviceId: '3', command: 'PowerOn', commandId: 'c2' };
+    const picked = formFor(ir, 'short', combined, activities);
+    expect(picked.commandIndex).toBe('1');
+    expect(buildAction(picked, { devices: combined, existing: ir })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '3',
+      command: 'PowerOn',
+      commandId: 'c2',
+      transport: 'ir',
+    });
+    // Without an id, the transport picks it.
+    expect(
+      formFor({ ...ir, commandId: undefined, transport: 'ir' }, 'short', combined, activities),
+    ).toMatchObject({ commandIndex: '1' });
+  });
+
+  it('reads the older action names hub_rf still runs as the kinds they are', () => {
+    const start = { type: 'change_activity', targetActivity: '100' };
+    expect(formFor(start, 'short', devices, activities)).toMatchObject({
+      action: 'activity_start',
+      activityId: '100',
+    });
+    expect(
+      formFor({ type: 'command', action: 'poweroff' }, 'short', devices, activities).action,
+    ).toBe('activity_stop');
+  });
+
+  it('keeps a stage as stored while its action is untouched', () => {
+    const stored = { action: 'device_cmd', deviceId: '1', command: 'Mute', confirm: true };
+    const draft = { ...stored, longPress: { action: 'help' }, longPressMs: 700 };
+    const untouched = formFor(draft, 'short', devices, activities);
+    expect(sameAction(untouched, { ...untouched, confirm: false, longMs: '800' })).toBe(true);
+    expect(sameAction(untouched, { ...untouched, commandIndex: '1' })).toBe(false);
+    expect(storedAction(draft)).toEqual({ action: 'device_cmd', deviceId: '1', command: 'Mute' });
+  });
+
+  it('builds the action of a stage', () => {
+    const existing = null;
+    expect(buildAction(form({ action: 'command' }), { devices, existing })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      commandId: '7',
+      transport: 'ir',
+    });
+    expect(buildAction(form({ action: 'activity_start' }), { devices, existing })).toEqual({
+      type: 'activity_start',
+      action: 'activity_start',
+      activityId: '100',
+    });
+    expect(
+      buildAction(form({ action: 'sleep_timer', sleepMinutes: '30' }), { devices, existing }),
+    ).toEqual({ type: 'sleep_timer', action: 'sleep_timer', minutes: 30 });
+    // A script binding comes from elsewhere: the editor keeps it as it is.
+    const script = { type: 'script', script: 'lights.sh' };
+    expect(buildAction(form({ action: 'script' }), { devices, existing: script })).toEqual(script);
+  });
+
+  it('stores None as nothing only where a default would apply otherwise', () => {
+    const none = form({ action: 'none' });
+    expect(buildAction(none, { devices, existing: null })).toBeNull();
+    expect(buildAction(none, { devices, existing: null, ignoreDefault: true })).toEqual(NOTHING);
+  });
+
+  it('sets one stage and keeps the others, with the key timings the Hub takes', () => {
+    const stop = { type: 'activity_stop', action: 'activity_stop' };
+    const draft = { command: 'Mute', longPress: stop, longPressMs: 600 };
+
+    const pressed = withStage(
+      draft,
+      'short',
+      { command: 'PowerOff' },
+      form({ confirm: true, longMs: '600' }),
+      false,
+    );
+    expect(pressed).toEqual({
+      command: 'PowerOff',
+      confirm: true,
+      longPress: stop,
+      longPressMs: 600,
+    });
+    // A remote without a screen cannot ask for the second press.
+    expect(
+      withStage(draft, 'short', { command: 'PowerOff' }, form({ confirm: true }), true),
+    ).toEqual({
+      command: 'PowerOff',
+      longPress: stop,
+    });
+    // Out of 150 to 800 ms: no window of its own.
+    const unbound = withStage(
+      draft,
+      'longPress',
+      null,
+      form({ longMs: '600', doubleMs: '900' }),
+      false,
+    );
+    expect(unbound).toEqual({ command: 'Mute', longPressMs: 600 });
+  });
+
+  it('sets the long and double press of a screen button and keeps its tap', () => {
+    const map: RemoteSlotMap = {
+      ...emptyMap(),
+      activities: {
+        '100': { screen_buttons: [{ label: 'Netflix', command: 'Netflix', doublePressMs: 300 }] },
+      },
+    };
+    const next = withScreenItem(map, '100', 'screen_buttons', 0, {
+      longPress: { command: 'Home' },
+    });
+    expect(next.activities['100']?.screen_buttons).toEqual([
+      { label: 'Netflix', command: 'Netflix', longPress: { command: 'Home' } },
+    ]);
+  });
+
+  it('sums up a binding with its long and double press', () => {
+    expect(summarizeBinding(undefined, names)).toBe('Unmapped');
+    expect(
+      summarizeBinding(
+        {
+          type: 'activity_start',
+          activityId: '100',
+          doublePress: { type: 'layer_toggle', layer: 'kodi' },
+        },
+        names,
+      ),
+    ).toBe('Start activity: Watch TV · Double press: Toggle key layer (kodi)');
+    // A command names its device.
+    expect(summarizeBinding({ action: 'device_cmd', deviceId: '1', command: 'Mute' }, names)).toBe(
+      'TV › Mute',
+    );
+  });
+});
