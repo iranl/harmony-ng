@@ -94,6 +94,7 @@ static struct {
 static size_t g_warm_n;
 static int job_in_warmup(uint32_t *left_ms);
 static int warm_find(const char *id);
+static void warm_add(const char *id, uint64_t ready_ms);
 static size_t warm_hint(orch_warm_t *hint);
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
 
@@ -901,10 +902,7 @@ static int orch_tick_locked(void) {
         }
         /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
          * before it may have taken longer than their gaps) */
-        if (g_device_job[0] && g_current_step == g_job_warm_idx) {
-            int wi = warm_find(g_device_job);
-            if (wi >= 0) g_warm[wi].ready_ms = get_now_ms() + g_job_warm_ms;
-        }
+        if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_add(g_device_job, get_now_ms() + g_job_warm_ms);
         g_current_step++;
         /* a device-power job whose commands are out and whose warm-up has begun: an activity
          * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
@@ -1270,11 +1268,15 @@ int orch_power_off_if_in(const char *act_id) {
     return rc;
 }
 
-/* Drops the devices whose warm-up is over. Queue lock held. */
+/* Drops the devices whose warm-up is over. The running job's own device stays until its warm-up
+ * has begun: its ready time is planned from the gaps, and the commands can take longer. Queue
+ * lock held. */
 static void warm_prune(uint64_t now) {
     size_t w = 0;
+    int before_own = g_device_job[0] && g_job_warm_idx != SIZE_MAX && g_current_step <= g_job_warm_idx;
     for (size_t i = 0; i < g_warm_n; i++) {
-        if (g_warm[i].ready_ms > now) g_warm[w++] = g_warm[i];
+        if (g_warm[i].ready_ms > now || (before_own && strcmp(g_warm[i].id, g_device_job) == 0))
+            g_warm[w++] = g_warm[i];
     }
     g_warm_n = w;
 }

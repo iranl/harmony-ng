@@ -875,6 +875,11 @@ def review_devices():
          "commands": [{"name": "PowerOff", "raw": PRONTO, "port": 7}],
          "powerOffSequence": [{"type": "Command", "deviceId": "27", "command": "PowerOff"},
                               {"type": "Delay", "delay": 2500}]},
+        # 60 commands 1 ms apart: the main loop sends one step per 40 ms tick, so they take far longer
+        # than planned, longer than the warm-up (point 7)
+        {"id": "45", "name": "SlowSend", "type": "MediaPlayer", "powerOnDelay": 500,
+         "commands": [{"name": "Input", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "45", "command": "Input", "delay": 1}] * 60},
         # a toggle only, a warm-up: the configured PowerOff activity toggles it off (point 3)
         {"id": "42", "name": "Toggle42", "type": "MediaPlayer", "powerOnDelay": 3300, "interDeviceDelay": 300,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
@@ -884,6 +889,8 @@ def review_devices():
 REVIEW_ACTS = {"activities": [
     {"id": "51", "name": "Empty", "type": "Custom", "order": 1, "deviceIds": [],
      "startSequence": [{"type": "Delay", "delay": 100}], "stopSequence": []},
+    {"id": "55", "name": "UsesSlowSend", "type": "Custom", "order": 5, "deviceIds": ["45"],
+     "startSequence": [], "stopSequence": []},
 ]}
 
 # a configured PowerOff activity (a migrated stock config): its start sequence switches devices off
@@ -915,6 +922,25 @@ def review_checks():
             check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "27",
                   "another device during 27's own closing wait: 409, though the TV still warms up", r2)
             check(wait_quiet(hub), "the job ends")
+
+            print("[-] commands that take longer than planned (review point 7)")
+            mark = log_len(log_path)
+            st, r = power(hub, "45", "on")
+            check(st == 200 and r.get("durationMs") == 560, "45 on: 60 commands of 1 ms, then 500 ms of warm-up", r)
+            st, r = hub.http_post("/api/activity", {"activity": "55"})
+            check(st == 200 and r.get("state") == "queued", "an activity that uses 45, queued behind the job", r)
+            time.sleep(0.9)
+            st2, r2 = power(hub, "7", "on")
+            check(st2 == 409, "another device while 45's commands still go out (past their planned end): 409", r2)
+            check(wait_quiet(hub, 20) and activity(hub).get("activity") == "55", "then 55 runs")
+            text = log_since(log_path, mark)
+            check(orch_steps(text).count("Power on SlowSend: Input") == 60 and
+                  "activity 55 takes over its warm-up" in text and "device 45 counted as on" in text,
+                  "55 took over 45's warm-up and did not send its power on again",
+                  [orch_steps(text).count("Power on SlowSend: Input"),
+                   [ln for ln in text.splitlines() if "takes over" in ln or "counted as" in ln]])
+            hub.http_post("/api/activity", {"activity": "-1"})
+            check(wait_quiet(hub), "off")
 
             print("[-] the configured PowerOff activity during a warm-up (review point 3)")
             st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS_OFF)}, timeout=15)
