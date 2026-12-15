@@ -138,6 +138,9 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
             if (c.port !== undefined) cmdObj.port = c.port;
           }
           if (c.isMacro) cmdObj.isMacro = true;
+          // a command's own plugin, when the Hub stores one (most plugin commands carry it in
+          // their code instead, PLUGIN:<id>:...)
+          if (c.plugin) cmdObj.plugin = c.plugin;
           return cmdObj;
         })
       };

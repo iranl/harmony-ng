@@ -97,29 +97,6 @@ const normKeyName = s => {
   return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
-// What picks one command among same-named ones of a device (docs/API.md 3.10): its id, transport
-// and plugin, each when it has one. A binding names its command with them, as the new app's do.
-const commandSlot = c => ({
-  ...(c?.id ? { commandId: String(c.id) } : {}),
-  ...(c?.transport ? { transport: c.transport } : {}),
-  ...(c?.plugin ? { plugin: c.plugin } : {})
-});
-
-// Which of a device's commands a binding names: by its id, else by its name with its transport (and
-// plugin), else the first of its name; -1 when none
-const bindingCommandIndex = (cmds, b) => {
-  const tries = [
-    c => Boolean(b?.commandId) && String(c.id) === String(b.commandId),
-    c => Boolean(b?.transport) && c.name === b.command && c.transport === b.transport && (!b.plugin || c.plugin === b.plugin),
-    c => c.name === b?.command
-  ];
-  for (const named of tries) {
-    const i = cmds.findIndex(named);
-    if (i >= 0) return i;
-  }
-  return -1;
-};
-
 // Whether the remote in a slot (an entry of GET /api/rf/status slots) has the gesture screen: 'yes'
 // when it reported it, 'no' for a remote whose software has none (an older one), 'unknown' for a
 // slot with no remote yet, whose keys can be bound before it is paired
@@ -757,13 +734,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const cmds = (dev?.commands || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
-    const selIdx = bindingCommandIndex(cmds, { command: curVal, commandId: curCmdId, transport: curTr, plugin: curPlug });
+    const selIdx = this.bindingCommandIndex(cmds, { command: curVal, commandId: curCmdId, transport: curTr, plugin: curPlug }, dev);
     cmdSel.innerHTML = cmds.map((c, i) => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
-      const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+      const plug = this.bindingCommandPlugin(c, dev);
+      const badge = c.transport === 'plugin' && plug ? plug : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
       const sel = i === selIdx;
-      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(plug)}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
 
@@ -1311,7 +1289,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (cmd) {
           target[btn] = { type: 'command', action: 'device_cmd', deviceId: devId, command: cmd.name };
           mapped++;
-          Object.assign(target[btn], commandSlot(cmd));
+          Object.assign(target[btn], this.commandSlot(cmd, dev));
           break;
         }
       }
@@ -1345,7 +1323,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           && !b.action && !b.icon
           && (!b.width || b.width === '100%')
           && !b.iconOnly && !b.icon_only && !b.confirm
-          && ['commandId', 'transport', 'plugin'].every(k => !b[k] || b[k] === commandSlot(cmds[i])[k])
+          && ['commandId', 'transport', 'plugin'].every(k => !b[k] || b[k] === this.commandSlot(cmds[i], curDev)[k])
           && (!b.deviceId || String(b.deviceId) === String(devId))
           && b.command === cName && (b.label || '') === cName;
       });
@@ -1391,7 +1369,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           label: c.name || '',
           deviceId: String(curDevId),
           command: c.name,
-          ...commandSlot(c),
+          ...this.commandSlot(c, curDev),
           icon: ''
         }));
       }
@@ -1504,15 +1482,16 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const cmds = targetDev?.commands || [];
       const cmdCounts = {};
       cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); cmdCounts[k] = (cmdCounts[k] || 0) + 1; });
-      const selIdx = bindingCommandIndex(cmds, btn);
+      const selIdx = this.bindingCommandIndex(cmds, btn, targetDev);
       const cmdOpts = isSleep
         ? this.sleepTimerOptionsHtml(btn.minutes)
         : cmds.map((c, i) => {
             const dup = cmdCounts[String(c.name || '').toLowerCase()] > 1;
-            const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+            const plug = this.bindingCommandPlugin(c, targetDev);
+            const badge = c.transport === 'plugin' && plug ? plug : (c.transport ? c.transport.toUpperCase() : '');
             const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
             const sel = i === selIdx;
-            return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+            return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(plug)}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
           }).join('');
       const iconUrl = btn.icon ? getStockIconUrl(btn.icon) : '';
       const iconDispName = btn.icon ? this.formatIconDisplayName(btn.icon) : t('pick_icon');
@@ -1671,16 +1650,18 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           dCmds.forEach(c => { const k = String(c.name || '').toLowerCase(); dCounts[k] = (dCounts[k] || 0) + 1; });
           cmdSel.innerHTML = dCmds.map(c => {
             const dup = dCounts[String(c.name || '').toLowerCase()] > 1;
-            const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+            const plug = this.bindingCommandPlugin(c, d);
+            const badge = c.transport === 'plugin' && plug ? plug : (c.transport ? c.transport.toUpperCase() : '');
             const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-            return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}">${escapeHtml(label)}</option>`;
+            return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(plug)}">${escapeHtml(label)}</option>`;
           }).join('');
           wList[idx].command = dCmds[0]?.name || '';
           if (dCmds[0]?.id) wList[idx].commandId = dCmds[0].id;
           else delete wList[idx].commandId;
           if (dCmds[0]?.transport) wList[idx].transport = dCmds[0].transport;
           else delete wList[idx].transport;
-          if (dCmds[0]?.plugin) wList[idx].plugin = dCmds[0].plugin;
+          const plug0 = this.bindingCommandPlugin(dCmds[0], d);
+          if (plug0) wList[idx].plugin = plug0;
           else delete wList[idx].plugin;
         }
         if (wasSleep) onChange();
@@ -1860,7 +1841,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           label: c.name || '',
           deviceId: String(devId),
           command: c.name,
-          ...commandSlot(c),
+          ...this.commandSlot(c, dev),
           icon: ''
         }));
       }
