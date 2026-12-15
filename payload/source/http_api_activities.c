@@ -123,6 +123,42 @@ static cJSON *help_error(const char *msg) {
     return e;
 }
 
+/* Room for a dry run's plan: ORCH_MAX_STEPS main and as many background steps, every text field
+ * escaped (up to 6 bytes a character) plus the keys. The plan went into 4096 bytes (8192 for
+ * Help): a longer one (about 40 steps) was cut and answered as no step at all. Large enough for
+ * any plan; malloc'd per dry run, and only the bytes written are touched. */
+#define PLAN_STEP_TEXT (sizeof(((orch_step_t *)0)->description) + sizeof(((orch_step_t *)0)->command_name) + \
+                        sizeof(((orch_step_t *)0)->device_id))
+#ifndef PLAN_JSON_MAX /* a test build sets a small one (tests/test_activity_dry_run_size.py) */
+#define PLAN_JSON_MAX (2 * ORCH_MAX_STEPS * (6 * PLAN_STEP_TEXT + 256) + 256)
+#endif
+
+/* The plan a dry run printed into buf (PLAN_JSON_MAX bytes); NULL with *err when it is missing,
+ * was cut or does not parse: never an empty plan in its place */
+static cJSON *plan_parse(const char *buf, const char **err) {
+    cJSON *pj = buf[0] ? cJSON_Parse(buf) : NULL;
+    if (!pj) *err = strlen(buf) + 1 >= PLAN_JSON_MAX ? "The plan is too large to list" : "Could not build the plan";
+    return pj;
+}
+
+/* Answers a dry run of the switch to act_id (ORCH_POWEROFF_ID: a power off) with its plan */
+static void send_switch_plan(int client_fd, const char *act_id, const char *busy_msg) {
+    char *preview = (char *)malloc(PLAN_JSON_MAX);
+    if (!preview) {
+        send_json_error(client_fd, 500, "Could not build the plan");
+        return;
+    }
+    preview[0] = '\0';
+    int rc = orch_switch_activity(act_id, 1, preview, PLAN_JSON_MAX);
+    const char *err = NULL;
+    cJSON *pj = rc == 0 ? plan_parse(preview, &err) : NULL;
+    free(preview);
+    if (pj) send_cjson_resp(client_fd, 200, pj);
+    else if (rc == 0) send_json_error(client_fd, 500, err);
+    else send_json_error(client_fd, 409, busy_msg);
+    cJSON_Delete(pj);
+}
+
 int activity_help_start(const cJSON *req, cJSON **out) {
     char act_id[32] = {0};
     int dry_run = 0;
@@ -135,16 +171,24 @@ int activity_help_start(const cJSON *req, cJSON **out) {
 
     orch_toggle_t toggles[16];
     size_t n = 0;
-    char *preview = (char *)calloc(1, 8192);
-    if (!preview) {
+    char *preview = dry_run ? (char *)malloc(PLAN_JSON_MAX) : NULL;
+    if (dry_run && !preview) {
         *out = help_error("out of memory");
         return 500;
     }
-    int rc = orch_repair_activity(act_id, dry_run, toggles, 16, &n, preview, 8192);
+    if (preview) preview[0] = '\0';
+    int rc = orch_repair_activity(act_id, dry_run, toggles, 16, &n, preview, preview ? PLAN_JSON_MAX : 0);
     if (rc == -2 || rc == -3 || rc != 0) {
         free(preview);
         *out = help_error(rc == -2 ? "Interlock busy" : rc == -3 ? "Activity is not running" : "Could not build the activity's commands");
         return rc == -2 || rc == -3 ? 409 : 500;
+    }
+    const char *plan_err = NULL;
+    cJSON *steps = dry_run ? plan_parse(preview, &plan_err) : NULL;
+    free(preview);
+    if (dry_run && !steps) {
+        *out = help_error(plan_err);
+        return 500;
     }
     if (!dry_run) {
         pthread_mutex_lock(&s_help_lock);
@@ -167,9 +211,7 @@ int activity_help_start(const cJSON *req, cJSON **out) {
         cJSON_AddStringToObject(d, "command", toggles[i].command);
         cJSON_AddItemToArray(arr, d);
     }
-    cJSON *steps = dry_run && preview[0] ? cJSON_Parse(preview) : NULL;
     if (steps) cJSON_AddItemToObject(resp, "preview", steps);
-    free(preview);
     *out = resp;
     return 200;
 }
@@ -356,20 +398,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         }
 
         if (dry_run) {
-            char preview[4096] = {0};
-            int rc = orch_switch_activity(act_id, 1, preview, sizeof(preview));
-            if (rc == 0) {
-                cJSON *pj = preview[0] ? cJSON_Parse(preview) : NULL;
-                if (!pj) {
-                    pj = cJSON_CreateObject();
-                    cJSON_AddStringToObject(pj, "target", act_id);
-                    cJSON_AddArrayToObject(pj, "steps");
-                }
-                send_cjson_resp(client_fd, 200, pj);
-                cJSON_Delete(pj);
-            } else {
-                send_json_error(client_fd, 409, "Interlock busy");
-            }
+            send_switch_plan(client_fd, act_id, "Interlock busy");
         } else {
             int rc = orch_switch_activity(act_id, 0, NULL, 0);
             if (rc == 0 || rc == 1) {
@@ -479,20 +508,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         }
 
         if (dry_run) {
-            char preview[4096] = {0};
-            int rc = orch_power_off(1, preview, sizeof(preview));
-            if (rc == 0) {
-                cJSON *pj = preview[0] ? cJSON_Parse(preview) : NULL;
-                if (!pj) {
-                    pj = cJSON_CreateObject();
-                    cJSON_AddStringToObject(pj, "target", ORCH_POWEROFF_ID);
-                    cJSON_AddArrayToObject(pj, "steps");
-                }
-                send_cjson_resp(client_fd, 200, pj);
-                cJSON_Delete(pj);
-            } else {
-                send_json_error(client_fd, 409, "busy");
-            }
+            send_switch_plan(client_fd, ORCH_POWEROFF_ID, "busy");
         } else {
             int rc = orch_power_off(0, NULL, 0);
             if (rc == 0 || rc == 1) {

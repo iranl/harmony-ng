@@ -1652,7 +1652,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (Interlock busy)
         '500':
-          description: The transition could not be built, for example an unknown activity id (Could not build the transition)
+          description: The transition could not be built, for example an unknown activity id (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/current_activity:
     get:
@@ -1715,7 +1715,7 @@ paths:
                 ok: false
                 error: "Interlock busy"
         '500':
-          description: The activity's commands could not be built, or no memory
+          description: The activity's commands could not be built, or no memory; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/activity/help/answer:
     post:
@@ -1787,7 +1787,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (busy)
         '500':
-          description: The transition could not be built
+          description: The transition could not be built; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/ha-bridge:
     get:

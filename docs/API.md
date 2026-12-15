@@ -1691,7 +1691,9 @@ Switches to or starts the target activity sequence.
     "backgroundSteps": []
   }
   ```
-  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`).
+  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
+  the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
+  too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
 - **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
   be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
@@ -1715,8 +1717,8 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   ```
 - While a transition runs, the power off is queued like a start (4.3):
   `{"success": true, "state": "queued"}`.
-- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`); while a transition
-  runs a dry run answers `409` (`"busy"`).
+- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
+  a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
 ### 4.4a Sleep Timer
@@ -1905,6 +1907,8 @@ Re-sends the running activity's start sequence, as if starting from Power Off, e
 - **Error `409 Conflict`**: `Interlock busy`, or `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
+- A dry run whose plan cannot be listed answers `500` with the errors of a dry run in 4.3, never a
+  reply without `preview`.
 
 #### `POST /api/activity/help/answer`
 Answers the question for one device of the last Help. `"on": false` sends that device's power toggle; `"on": true` sends nothing. Each device takes one answer.
