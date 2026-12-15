@@ -1,7 +1,8 @@
 /*
  * test_rf_keymap_map_size.c - hub_rf loads a slot's key map below REMOTE_MAP_FILE_MAX
  * (remote_slots.h), the size the Hub's API serves, saves and restores. It loaded up to 500000
- * bytes, so a restored map the API answered as empty still worked on the remote.
+ * bytes, so a restored map the API answered as empty still worked on the remote. Its log says
+ * "Loaded" only for a map it loaded, and why it did not load one, once per file.
  *
  * The map is a private file: fopen() is wrapped (-Wl,--wrap=fopen) and redirected for
  * remote_slot1_map.json.
@@ -45,13 +46,45 @@ static void write_map(long size) {
 }
 
 static int failures;
+static char s_out_path[160];
+static char s_out[2048];
+
+/* get_remote_map_unlocked(1), its stdout kept in s_out */
+static cJSON *load_logged(void) {
+    fflush(stdout);
+    int saved = dup(1);
+    FILE *o = __real_fopen(s_out_path, "w");
+    if (!o || saved < 0) { perror(s_out_path); exit(1); }
+    dup2(fileno(o), 1);
+    cJSON *m = get_remote_map_unlocked(1);
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    fclose(o);
+    FILE *r = __real_fopen(s_out_path, "r");
+    size_t n = r ? fread(s_out, 1, sizeof(s_out) - 1, r) : 0;
+    if (r) fclose(r);
+    s_out[n] = '\0';
+    return m;
+}
 
 static void check(const char *what, long size, int want_loaded) {
     write_map(size);
     rf_keymap_invalidate_map(1);
-    int loaded = get_remote_map_unlocked(1) != NULL;
+    int loaded = load_logged() != NULL;
     printf("[%s] %s (%ld bytes: %s)\n", loaded == want_loaded ? "+" : "-", what, size, loaded ? "loaded" : "not loaded");
     if (loaded != want_loaded) failures++;
+    /* hub_rf's log says what it did: "Loaded" only for a map it loaded, else why not, once */
+    int said_loaded = strstr(s_out, "Loaded remote slot 1 map") != NULL;
+    int said_refused = strstr(s_out, "map not loaded") != NULL && strstr(s_out, "262144") != NULL;
+    int log_ok = want_loaded ? (said_loaded && !said_refused) : (!said_loaded && said_refused);
+    printf("[%s] and the log says so: %s", log_ok ? "+" : "-", s_out[0] ? s_out : "(nothing)\n");
+    if (!log_ok) failures++;
+    if (!want_loaded) {
+        load_logged();
+        printf("[%s] a key after it does not log it again%s", s_out[0] ? "-" : "+", s_out[0] ? ": " : "\n");
+        if (s_out[0]) { printf("%s", s_out); failures++; }
+    }
 }
 
 int main(void) {
@@ -60,6 +93,7 @@ int main(void) {
     snprintf(dir, sizeof(dir), "/tmp/hng_keymap_size.XXXXXX");
     if (!mkdtemp(dir)) { perror("mkdtemp"); return 1; }
     snprintf(s_map_path, sizeof(s_map_path), "%s/map.json", dir);
+    snprintf(s_out_path, sizeof(s_out_path), "%s/out.txt", dir);
 
     check("a map one byte under the limit is loaded", REMOTE_MAP_FILE_MAX - 1, 1);
     check("a map at the limit is not (the API does not serve it)", REMOTE_MAP_FILE_MAX, 0);
@@ -67,6 +101,7 @@ int main(void) {
 
     rf_keymap_invalidate_map(1);
     unlink(s_map_path);
+    unlink(s_out_path);
     rmdir(dir);
     if (failures) {
         printf("[-] test_rf_keymap_map_size: %d failure(s)\n", failures);

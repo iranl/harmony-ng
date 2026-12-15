@@ -357,6 +357,8 @@ cJSON *get_remote_map_unlocked(uint8_t slot) {
     const char *map_file = slot_path;
     FILE *mf = fopen(map_file, "r");
     if (mf) {
+        struct stat fst; /* the file opened, for the log below */
+        if (fstat(fileno(mf), &fst) != 0) memset(&fst, 0, sizeof(fst));
         fseek(mf, 0, SEEK_END);
         long sz = ftell(mf);
         fseek(mf, 0, SEEK_SET);
@@ -370,7 +372,22 @@ cJSON *get_remote_map_unlocked(uint8_t slot) {
             }
         }
         fclose(mf);
-        printf("[+] Loaded remote slot %d map cache (%s)\n", slot, map_file);
+        /* a map not loaded is tried again at every key: said once per file */
+        static struct { ino_t ino; time_t mtime; off_t size; } s_refused[MAX_PAIRED_REMOTES];
+        if (g_remote_map_cache[idx]) {
+            printf("[+] Loaded remote slot %d map cache (%s)\n", slot, map_file);
+            memset(&s_refused[idx], 0, sizeof(s_refused[idx]));
+        } else if (fst.st_ino != s_refused[idx].ino || fst.st_mtime != s_refused[idx].mtime ||
+                   fst.st_size != s_refused[idx].size) {
+            if (sz >= REMOTE_MAP_FILE_MAX)
+                printf("[!] Remote slot %d map not loaded: %s is %ld bytes, hub_rf reads maps below %d bytes "
+                       "(the slot has no bindings until it is made smaller)\n", slot, map_file, sz, REMOTE_MAP_FILE_MAX);
+            else
+                printf("[!] Remote slot %d map not loaded: %s (%ld bytes) is not valid JSON\n", slot, map_file, sz);
+            s_refused[idx].ino = fst.st_ino;
+            s_refused[idx].mtime = fst.st_mtime;
+            s_refused[idx].size = fst.st_size;
+        }
     }
     return g_remote_map_cache[idx];
 }

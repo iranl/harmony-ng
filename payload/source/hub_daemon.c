@@ -23,6 +23,7 @@
 #include "hub_ntp.h"
 #include "http_api_system.h"
 #include "http_api_remotes.h"
+#include "remote_map_compact.h"
 #include "http_api_ota.h"
 #include "hub_key_channel.h"
 #include "bt_ack.h"
@@ -260,6 +261,9 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[-] Could not write /data/harmony/VERSION\n");
         }
     }
+    /* a remote map over the size the Hub reads, from an older version that wrote maps indented:
+     * rewritten compact when it then fits (remote_map_compact.c), before anything reads it */
+    remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
     struct hub_settings settings;
     config_store_get_settings(&settings);

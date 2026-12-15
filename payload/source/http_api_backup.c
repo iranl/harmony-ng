@@ -125,8 +125,10 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
             rc = 1;
         }
     } else if (obj && cJSON_IsObject(obj) && !list) {
-        if (cJSON_IsString(sec)) out->text = strdup(sec->valuestring);
-        else out->text = cJSON_PrintUnformatted(sec);
+        /* a map section is written compact, also one sent as (indented) text: the limit counts
+         * the bytes of the file */
+        if (cJSON_IsString(sec) && !import_is_map_section(key)) out->text = strdup(sec->valuestring);
+        else out->text = cJSON_PrintUnformatted(obj);
         if (out->text && import_is_map_section(key) && strlen(out->text) >= REMOTE_MAP_FILE_MAX) {
             free(out->text);
             out->text = NULL;

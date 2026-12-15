@@ -3568,9 +3568,11 @@ file, give the device another id in the file (and in the sections that name it),
   as both `keyCode` and `raw`), or a `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map` or
   `ui_remote_layout` section 262144 bytes or more as written (the limit of their saves, 7.6, and
   of their readers); nothing was written, and no other section of a bundle is applied.
-  These two sections are written in the Hub's own layout (indented, as every later save writes
-  them). A bundle from a Hub that was already over the limit restores once its `devices` section
-  is taken out.
+  `devices` and `activities` are written in the Hub's own layout (indented, as every later save
+  writes them), the map and layout sections compact, also one sent as (indented) text: a map
+  exported on its own (9.1) that is over the limit only because it was stored indented restores.
+  A bundle from a Hub that was already over a limit restores once the section over it (`devices`,
+  `activities`, or a map or layout section) is taken out.
 - **Response `500`**: a file could not be written.
 
 ---

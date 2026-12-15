@@ -23,7 +23,8 @@ Route checks of hub_daemon (port 9101, own mock root, clients bound to 127.0.0.2
 11  a key map at the size limit (REMOTE_MAP_FILE_MAX, payload/source/remote_slots.h, the HTTP
     limit of the saves): GET /api/rf-mapping answers an error for a stored one, not an empty
     map; a restore (one section, or in a bundle) and a slot copy refuse it; one byte less is
-    served, restored and copied
+    served, restored and copied; an indented map is restored compact; at the start hub_daemon
+    rewrites an indented map over the limit compact when it then fits
 """
 
 import base64
@@ -31,6 +32,7 @@ import json
 import os
 import socket
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -168,6 +170,59 @@ def test_map_size_limit():
               "%s %s" % (st, str(r)[:160]))
         st, r = raw("POST", "/import", json.dumps({"target": "ui-remote-layout", "payload": map_text(MAP_MAX)}).encode())
         check(st == 413 and "256 KB" in str(r), "a restored layout at the limit refused", "%s %s" % (st, str(r)[:160]))
+        # an indented map over the limit only by its indentation is written compact (the file's size counts)
+        st, r = raw("POST", "/import", json.dumps({"target": "remote_slot4_map", "payload": indented_map(300001)}).encode())
+        stored = read(slot(4)) or b""
+        check(st == 200 and stored == compact_of(indented_map(300001)).encode(),
+              "a restored indented map over the limit that fits compact is written compact",
+              "%s %s %d bytes" % (st, str(r)[:160], len(stored)))
+
+    test_map_start_compact()
+
+
+def indented_map(size, pad=100):
+    """A valid key map of exactly size bytes, pad characters of text, spaces and line ends after
+    its first brace (as an indented writer leaves them)"""
+    tail = map_text(len('{"activities":{},"devices":{},"pad":"') + pad + 2)[1:]
+    gap = size - 1 - len(tail)
+    return "{" + "".join("\n" if i % 64 == 63 else " " for i in range(gap)) + tail
+
+
+def compact_of(text):
+    return json.dumps(json.loads(text), separators=(",", ":"))
+
+
+def test_map_start_compact():
+    """hub_daemon's start: a stored map or layout over the limit only because it is indented (an
+    older version wrote some maps indented, and read them up to 500000 bytes) is rewritten compact,
+    so the slot keeps its bindings; one that does not fit compact is left and logged"""
+    print("[-] 11 key maps over the limit at the start")
+    ind = indented_map(300001)
+    too_big = indented_map(300000, MAP_MAX)
+    log_fd, log_path = tempfile.mkstemp(prefix="route_checks_", suffix=".log")
+    os.close(log_fd)
+    try:
+        with HubHarness(port=PORT, host=HOST, log_path=log_path, extra_data_files={
+                "remote_slot1_map.json": ind, "remote_slot3_map.json": too_big, "bt_remote_map.json": ind,
+                "web_remote_layouts.json": ind}) as hub:
+            slot = lambda n: os.path.join(hub.data_dir, "remote_slot%d_map.json" % n)
+            st, r = raw("GET", "/api/rf-mapping?slot=1")
+            check(st == 200 and isinstance(r, dict) and "pad" in r and read(slot(1)) == compact_of(ind).encode(),
+                  "an indented slot map over the limit that fits compact is rewritten compact and served",
+                  "%s %s" % (st, str(r)[:120]))
+            st, r = raw("GET", "/api/remote-mapping")
+            check(st == 200 and isinstance(r, dict) and "pad" in r, "and the Bluetooth map", "%s %s" % (st, str(r)[:120]))
+            st, r = raw("GET", "/api/ui-remote-layout")
+            check(st == 200 and isinstance(r, dict) and "pad" in r, "and the web remote layouts", "%s %s" % (st, str(r)[:120]))
+            st, r = raw("GET", "/api/rf-mapping?slot=3")
+            check(st == 500 and read(slot(3)) == too_big.encode(), "one over the limit even compact is left as it is",
+                  "%s %s" % (st, str(r)[:120]))
+        with open(log_path, errors="replace") as f:
+            log = f.read()
+        check("remote_slot1_map.json rewritten compact" in log and "remote_slot3_map.json is 300000 bytes" in log
+              and "left as it is" in log, "both are logged", log[-400:])
+    finally:
+        os.unlink(log_path)
 
 
 def upload(name, data):
