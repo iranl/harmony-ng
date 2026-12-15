@@ -29,7 +29,7 @@
 //! returns it: reserving a code does not add dead code. Codes 8 to 11 and 17
 //! come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4), 8
 //! also from the USB transport later; the SSH calls also return 11 when the
-//! user cancels them. Codes 12 to 15 are proposed for the device steps
+//! user cancels them. Codes 12 to 15 are agreed for the device steps
 //! (section 7.4) and added with them.
 //!
 //! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4

@@ -116,9 +116,10 @@ Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
 
 Codes 6 and 7 are reserved for the USB transport of M1, and 12 to 15 are
-proposed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4);
-codes 8 to 11 and 17 come from the step engine of `hng-core`, 8 also from the
-USB transport later, and 16 from the SSH host key check. Both are documented in `core/src/error.rs`;
+agreed for the device steps (`docs/APP_TOOLS_CONTRACTS.md`, section 7.4),
+added with them; codes 8 to 11 and 17 come from the step engine of
+`hng-core`, 8 also from the USB transport later, and 16 from the SSH host key
+check. These are documented in `core/src/error.rs`;
 `hng` returns them once its device commands land. Code 101 is a panic: a bug
 in `hng`, never a device or an argument result, and not part of the JSON error
 contract.

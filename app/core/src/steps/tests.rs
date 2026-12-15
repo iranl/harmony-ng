@@ -640,6 +640,21 @@ fn a_failed_check_stops_the_flow_with_code_10() {
 }
 
 #[test]
+fn a_host_key_record_whose_check_fails_closes_its_run() {
+    let mut bench = Bench::new("host-keys-failed");
+    bench.device.failing_check.insert("beside");
+
+    bench
+        .start(&beside(Writes::HostKeys))
+        .expect_err("the check fails");
+
+    // It changed nothing on the device: nothing to roll back.
+    let finished = bench.journal().pop().expect("an entry");
+    assert_eq!(finished["type"], "run_finished");
+    assert_eq!(finished["result"], "failed");
+}
+
+#[test]
 fn a_run_that_fails_after_changing_the_device_stays_open_for_a_rollback() {
     let mut bench = Bench::new("stopped");
     let flow = flow(1, vec![backup(), on_flash("kernel"), on_device("b")]);
@@ -1565,8 +1580,8 @@ fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
 
 #[test]
 fn a_reading_or_a_host_key_record_runs_beside_an_open_run() {
-    for writes in [Writes::Nothing, Writes::HostKeys] {
-        let mut bench = Bench::new(&format!("beside-{writes:?}"));
+    for (writes, name) in BESIDE {
+        let mut bench = Bench::new(&format!("beside-{name}"));
         let install = flow(1, vec![backup(), on_device("a")]);
         bench.interrupt_in(&install, "a");
         let beside = beside(writes);
@@ -1581,7 +1596,7 @@ fn a_reading_or_a_host_key_record_runs_beside_an_open_run() {
         bench.cancel.cancel();
         bench.start(&beside).expect_err("the flow stops");
         bench.restart();
-        bench.write_journal_named("20270101T000000Z-0002", &[beside_run_started(writes)]);
+        bench.write_journal_named("20270101T000000Z-0002", &[beside_run_started(name)]);
 
         let open = bench
             .open_run(&install)
@@ -1619,9 +1634,9 @@ fn a_run_with_a_reading_and_a_write_stays_the_open_run() {
 
 #[test]
 fn a_reading_or_a_host_key_record_cut_hard_does_not_hold_the_device() {
-    for writes in [Writes::Nothing, Writes::HostKeys] {
-        let mut bench = Bench::new(&format!("beside-alone-{writes:?}"));
-        bench.write_journal(&[beside_run_started(writes)]);
+    for (_, name) in BESIDE {
+        let mut bench = Bench::new(&format!("beside-alone-{name}"));
+        bench.write_journal(&[beside_run_started(name)]);
 
         bench
             .start(&flow(1, vec![backup(), on_device("a")]))
@@ -1668,8 +1683,13 @@ fn beside(writes: Writes) -> Flow<Device> {
     flow(1, vec![step("beside", writes, WayBack::NotNeeded, None)])
 }
 
-/// The `run_started` line of a [`beside`] run, written by hand.
-fn beside_run_started(writes: Writes) -> Value {
+/// The `writes` values of the flows that run beside an open run, with their
+/// stable names in a journal.
+const BESIDE: [(Writes, &str); 2] = [(Writes::Nothing, "nothing"), (Writes::HostKeys, "host_keys")];
+
+/// The `run_started` line of a [`beside`] run, written by hand with the
+/// `writes` name a journal holds.
+fn beside_run_started(writes: &str) -> Value {
     let mut line = hand_run_started(UNIT, 1, &["beside"]);
     line["steps"] = json!([{"id": "beside", "writes": writes}]);
     line

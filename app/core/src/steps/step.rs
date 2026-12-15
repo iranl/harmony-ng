@@ -71,8 +71,9 @@ pub enum Writes {
     /// Files on this computer, such as a backup.
     Computer,
     /// Only the SSH host key records on this computer: the fingerprint
-    /// confirmation step. Nothing a rollback needs, so such a step runs beside
-    /// a run that did not finish.
+    /// confirmation step. It touches no file of a run, only the key record of
+    /// the unit it checked, so such a step runs beside a run that did not
+    /// finish.
     HostKeys,
     /// Settings or files on the device.
     Device,
