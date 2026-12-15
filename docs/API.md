@@ -208,6 +208,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     "wifi_mask": "255.255.255.0",
     "wifi_mac": "02:00:00:00:00:02",
     "wifi_ssid": "ExampleSSID",
+    "wifi_country": "DE",
     "config": {
       "eth_enabled": true,
       "eth_fallback_wifi": true,
@@ -232,6 +233,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config.usb_wifi_adapter` (Linux 6.18 system only): the USB Wi-Fi adapter switch
     (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
+  - `wifi_country`: the stored Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf`), or `""` when unset / default world domain (`00`). Set with `POST /api/wifi-country` or `country` in `POST /api/wifi-save`.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
     (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
@@ -995,7 +997,9 @@ system. So programs, root file system and remote image change together, once, by
   are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
   sends its own version with Check and reads only the v4 branch, so it never shows the
   crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
-  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+  and Home Assistant show it. On a Hub with 32 MB of RAM the crossing by update can run out of
+  memory: move it with the release bundle (`build/deploy_hub.py`). Moving to the final 4.0.0 with
+  the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
@@ -3118,7 +3122,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
-- **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
+- **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` (Off) is looked up the same way on the remotes that send it (Companion, Smart Control, Smart Keyboard): see Off below; a touchscreen remote ends the activity itself. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
 - **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 - **Screen remote options of an activity** (sent only to remotes whose software reports them):
   `numpadDisabled` (true: no number pad in this activity), `favoritesEnabled`, `favorites` (an
@@ -3166,9 +3170,11 @@ not one of them, as `"devices"` is not.
   running the key sends nothing.
 - **A named layer** is `layers` → `<name>` (letters, digits, `_` and `-`, at most 23 characters, not digits only: those
   are the activities' own), for any activity. It is turned on through `POST /api/rf/layer`. A `layer_toggle` key pressed while any layer is on turns it off and sends `off`.
-- **Off** (`PowerOffActivity`) stops the activity, once for a press however long it is held, unless the layer that is
-  on binds it: then it is that binding, for the press and for its holds (bound to `{}`, Off does nothing). This is for the remotes that send Off as a key, the
-  Companion and the Smart Control. A touchscreen remote (Elite, Ultimate) stops the activity itself when Off is
+- **Off** (`PowerOffActivity`) stops the activity, once for a press however long it is held, unless the binding found
+  for it (in the layer that is on, the running activity's entry, then the fallback entry, as for any key) has a press
+  of its own: then it is that binding, for the press and for its holds (bound to `{}` or `null`, Off does nothing). A binding
+  with only a `longPress` or `doublePress` keeps the press ending the activity and runs its long or double press.
+  This is for the remotes that send Off as a key, the Companion, the Smart Control and the Smart Keyboard. A touchscreen remote (Elite, Ultimate) stops the activity itself when Off is
   pressed and does not send the key, so a layer's Off binding never runs there.
 - **A key's holds and its release** send the command its press sent, also when the layer or the activity has changed
   in between, so no device is left with a key held. A key whose press sent no command sends none while it is held
@@ -3498,9 +3504,11 @@ Tests the connection to an AP by switching to it: the Hub writes the network to 
     "password": "WiFiPassword",
     "open": 0,
     "hidden": 0,
-    "keep_password": 0
+    "keep_password": 0,
+    "country": "DE"
   }
   ```
+- Optional `country`: `""` or `"00"` clears the stored country (world domain); a 2-letter uppercase ISO 3166-1 alpha-2 code (e.g. `"DE"`, `"PT"`, `"GB"`, `"US"`) tests with `country=XX` and saves it if the test succeeds. Omitting `country` preserves the stored value.
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi test connection successful"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Incorrect Wi-Fi password"}`. The Hub reports a wrong password when the key handshake starts and fails twice, or never completes. Other texts: `"Wi-Fi network not found (check the name; 2.4 GHz networks only)"` (the network was never seen), `"Connection timed out (AP unreachable or handshake failed)"`, `"Another Wi-Fi test is running, try again in a few seconds"`, and the reason when the SSID or the password cannot be used (see `POST /api/wifi-save`).
 
@@ -3516,9 +3524,11 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
     "keep_password": 1,
     "open": 0,
     "hidden": 0,
-    "force": 0
+    "force": 0,
+    "country": "DE"
   }
   ```
+- Optional `country`: `""` or `"00"` clears the stored country; a 2-letter uppercase ISO code tests and sets `country=XX` atomically with the network when `apply` tests the connection (`reconfigure`, `apply`, `1`, `reboot` without `force`). Passing a `country` that differs from the stored one with `apply: "save"` or `force: 1` is refused with `400` (`"apply the country with POST /api/wifi-country"`). Omitting `country` preserves the stored value.
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi settings verified and applied"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
 - **Response `409`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test is running, try again in a few seconds"`); nothing was written.
@@ -3536,6 +3546,15 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
   is used (the file holds the fallbacks' keys too). When none is stored for it: `400`
   `"No password is stored for this network: enter its password"` (also on `POST /api/wifi-test`).
 - **Values**: the SSID and the password are written as typed (wpa_supplicant reads a quoted value without escapes). Refused with `400` and the reason: an SSID that is empty or longer than 32 bytes, a password outside 8 to 63 characters (unless the network is open, or the password is the 64 hex digit raw key, which is written unquoted), and a line break or another control character in either.
+
+#### `POST /api/wifi-country`
+Sets or clears the Hub's Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`). Admin only.
+When `wpa_supplicant` is running, applies the country via `wpa_cli set country` + `reconfigure` and, if Wi-Fi was connected before, waits for the link to return to `COMPLETED`; if the link fails to reconnect (for example, choosing `US` while connected on channel 13), the previous files and country are restored and `400` is returned. If the requested country already matches the stored one, returns `200` as a no-op without reconfiguring or dropping Wi-Fi.
+- **Request Body**: `{"country": "DE"}` (`""` or `"00"` clears the stored country back to the default world domain)
+- **Response `200 OK`**: `{"ok": true, "country": "DE"}` (`"country": ""` when cleared)
+- **Response `400 Bad Request`**: invalid country format (`"country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)"`), or `"Wi-Fi connection failed with this country setting; previous country restored"`.
+- **Response `409 Conflict`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test or save is running, try again in a few seconds"`).
+- **Response `500 Internal Server Error`**: `"Could not save Wi-Fi country (flash full?)"`, `"Could not back up the Wi-Fi configuration (flash full?)"`, `"Could not write the Wi-Fi configuration (flash full?)"`, `"Wi-Fi configuration is too long"`, or `"Out of memory"`.
 
 #### `POST /api/wifi-forget`
 Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)

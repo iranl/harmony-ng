@@ -312,6 +312,7 @@ extern int g_selected_pair_opt;
 extern bool g_touch_enabled;
 extern bool g_physical_nav_enabled;
 extern bool g_cap_buttons_enabled;
+extern bool g_home_key_activities;
 extern int g_haptic_ms;
 extern int g_touch_sensitivity;
 extern uint64_t g_last_switch_completed_ms;
@@ -446,6 +447,7 @@ void show_notice(const char *msg, int duration_ms);
 void log_remote_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define log_power_debug log_remote_debug
 bool has_configured_activities(void);
+bool remote_activity_running(void);
 /* whether a key asks for a second press: in the device the remote browses, else in the activity */
 bool rf_key_requires_confirm(uint16_t rf_code);
 /* the same in the activity (or its "-1" fallback) only: for keys that act on activities */

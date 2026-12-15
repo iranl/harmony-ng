@@ -114,6 +114,7 @@ STUB_HEADERS = {
         "#define __user\n"
         "#define GFP_KERNEL 0\n"
         "#define HZ 100\n"
+        "#define ERESTARTSYS 512\n"
         "#define ENOTSUPP 524\n"
         "#define BIT(nr) (1UL << (nr))\n"
         "#define READ_ONCE(x) (*(const volatile typeof(x) *)&(x))\n"
@@ -169,7 +170,7 @@ STUB_HEADERS = {
         "#define wake_up_interruptible(q) do {} while (0)\n"
         "extern int g_wait_hook(void);\n"
         "#define wait_event_interruptible(wq, cond) ((cond) ? 0 : (g_wait_hook(), 0))\n"
-        "#define wait_event_interruptible_timeout(wq, cond, t) (g_wait_hook() ? 1 : ((cond) ? 1 : 0))\n"
+        "#define wait_event_interruptible_timeout(wq, cond, t) ((cond) ? 1 : g_wait_hook())\n"
     ),
 }
 
@@ -193,8 +194,11 @@ static struct hi2s *g_s = NULL;
 
 static int rx_resume_while_closed = 0;
 static int tx_resume_while_closed = 0;
+static int int_enable_unlocked = 0;
 static int drain_saw_lock_held = 0;
 static int mutex_balance = 0;
+static int wait_ret = 1;
+static uint32_t last_tx_ctrl = 0;
 
 void udelay(unsigned long us) { (void)us; }
 void mdelay(unsigned long ms) { (void)ms; }
@@ -236,11 +240,17 @@ void writel(uint32_t val, volatile void *addr) {
             *(volatile uint32_t *)addr &= ~val;
             return;
         }
+        if (addr == g_s->mbox + MBOX_INT_ENABLE && !g_s->irq_lock.locked) {
+            int_enable_unlocked++;
+        }
         if (addr == g_s->mbox + MBOX_RX_CTRL && val == DMA_RESUME && (!g_s->rx.open || !g_s->rx.started)) {
             rx_resume_while_closed++;
         }
-        if (addr == g_s->mbox + MBOX_TX_CTRL && val == DMA_RESUME && (!g_s->tx.open || !g_s->tx.started)) {
-            tx_resume_while_closed++;
+        if (addr == g_s->mbox + MBOX_TX_CTRL) {
+            if (val == DMA_RESUME && (!g_s->tx.open || !g_s->tx.started)) {
+                tx_resume_while_closed++;
+            }
+            last_tx_ctrl = val;
         }
     }
     *(volatile uint32_t *)addr = val;
@@ -278,6 +288,9 @@ unsigned long copy_to_user(void *to, const void *from, unsigned long n) { memcpy
 int g_wait_hook(void) {
     if (g_s && g_s->lock.locked) {
         drain_saw_lock_held++;
+    }
+    if (wait_ret <= 0) {
+        return wait_ret;
     }
     /* Mark all TX descriptors idle so I2S_DRAIN completes */
     if (g_s && g_s->tx.desc) {
@@ -359,6 +372,47 @@ int main(void) {
     hi2s_irq(1, g_s);
     assert(hi2s_release(&ino, &tx2) == 0);
 
+    /* Concurrent RX and TX: MBOX_INT_ENABLE preserves both bits under irq_lock in both directions;
+     * multi-descriptor write sets DESC_OWN|DESC_EOM; first I2S_START writes DMA_START, second writes DMA_RESUME;
+     * I2S_DRAIN propagates timeout (-ETIMEDOUT) and signal (-ERESTARTSYS). */
+    struct file rx3 = { .f_mode = FMODE_READ, .private_data = reg_misc };
+    struct file tx3 = { .f_mode = FMODE_WRITE, .private_data = reg_misc };
+    uint8_t multi_buf[BUF_SIZE * 3] = {0};
+    uint8_t rx_buf[BUF_SIZE];
+    assert(hi2s_open(&ino, &rx3) == 0);
+    assert(hi2s_open(&ino, &tx3) == 0);
+    assert(hi2s_ioctl(&rx3, I2S_FREQ, 0x00258000) == 0);
+    assert(hi2s_read(&rx3, (char *)rx_buf, sizeof(rx_buf), NULL) == BUF_SIZE);
+    int head0 = g_s->tx.head;
+    assert(hi2s_write(&tx3, (const char *)multi_buf, sizeof(multi_buf), NULL) == sizeof(multi_buf));
+    assert((readl(g_s->mbox + MBOX_INT_ENABLE) & (INT_TX | INT_RX)) == (INT_TX | INT_RX));
+    /* Clear RX descriptor OWN and verify hi2s_read() preserves INT_TX in MBOX_INT_ENABLE */
+    g_s->rx.desc[g_s->rx.head].ctrl &= ~DESC_OWN;
+    assert(hi2s_read(&rx3, (char *)rx_buf, sizeof(rx_buf), NULL) == BUF_SIZE);
+    assert((readl(g_s->mbox + MBOX_INT_ENABLE) & (INT_TX | INT_RX)) == (INT_TX | INT_RX));
+    assert((g_s->tx.desc[head0].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
+    assert((g_s->tx.desc[(head0 + 1) % g_s->tx.n].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
+    assert((g_s->tx.desc[(head0 + 2) % g_s->tx.n].ctrl & (DESC_OWN | DESC_EOM)) == (DESC_OWN | DESC_EOM));
+
+    last_tx_ctrl = 0;
+    assert(hi2s_ioctl(&tx3, I2S_START, (1U << 16)) == 0);
+    assert(last_tx_ctrl == DMA_START);
+    wait_ret = 0;
+    assert(hi2s_ioctl(&tx3, I2S_DRAIN, 0) == -ETIMEDOUT);
+    wait_ret = -ERESTARTSYS;
+    assert(hi2s_ioctl(&tx3, I2S_DRAIN, 0) == -ERESTARTSYS);
+    wait_ret = 1;
+    assert(hi2s_ioctl(&tx3, I2S_DRAIN, 0) == 0);
+
+    assert(hi2s_write(&tx3, (const char *)multi_buf, sizeof(multi_buf), NULL) == sizeof(multi_buf));
+    last_tx_ctrl = 0;
+    assert(hi2s_ioctl(&tx3, I2S_START, (1U << 16)) == 0);
+    assert(last_tx_ctrl == DMA_RESUME);
+    assert(hi2s_ioctl(&tx3, I2S_DRAIN, 0) == 0);
+    assert(hi2s_release(&ino, &tx3) == 0);
+    assert(hi2s_release(&ino, &rx3) == 0);
+
+    assert(int_enable_unlocked == 0);
     assert(rx_resume_while_closed == 0);
     assert(tx_resume_while_closed == 0);
     assert(drain_saw_lock_held == 0);

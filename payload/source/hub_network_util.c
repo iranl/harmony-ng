@@ -416,8 +416,13 @@ int net_scan_wifi_networks(cJSON *out_array) {
 }
 
 /* The test itself (lock, files, wait, restore) is in wifi_config.c, shared with hub_util */
+int net_test_wifi_connection_country(const char *ssid, const char *psk, int is_open, int hidden, const char *country,
+                                     char *err_msg, size_t err_len) {
+    return wifi_config_test_country(ssid, psk, is_open, hidden, country, err_msg, err_len);
+}
+
 int net_test_wifi_connection(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
-    return wifi_config_test(ssid, psk, is_open, hidden, err_msg, err_len);
+    return net_test_wifi_connection_country(ssid, psk, is_open, hidden, NULL, err_msg, err_len);
 }
 
 /* Whether a datagram's source is on a link of this Hub: loopback, or inside the subnet of one

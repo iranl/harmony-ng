@@ -14,22 +14,26 @@
     getActivityControl,
     type ActivityControl,
   } from '../../lib/services/activity-control.svelte';
-  import { appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { Activity } from '../../lib/services/types';
-  import PlaceholderNote from '../shell/PlaceholderNote.svelte';
+  import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
+  import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
 
   interface Props {
     control?: ActivityControl;
-    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow'>;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /** Creating an activity is for admins (docs/API.md 11.5). */
     admin?: boolean;
     /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
     noHub?: boolean;
+    /** The running remote reads its layout and sends its keys with it. */
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let {
@@ -37,6 +41,7 @@
     inventory = appInventory(),
     admin = appSession().role === 'admin',
     noHub = !servedByHub() && appHubs().activeId === null,
+    http = appHubHttp,
   }: Props = $props();
 
   const noHubPaths = phosphorPaths(hubIcon);
@@ -77,16 +82,32 @@
     <TransitionCard {control} detailed />
   </div>
 {:else if control.phase === 'running'}
-  <!-- The running activity's remote is the next lot: until then its name and state. -->
-  <div class="state">
-    <ScreenTitle
-      title={control.running?.name ?? control.currentId ?? ''}
-      status="live"
-      statusLabel={t('remote.running')}
-    />
-    {@render failure()}
-    <PlaceholderNote text={t('screen.placeholder')} />
-  </div>
+  {@const running = control.running}
+  {#if running}
+    <InventoryGate {inventory}>
+      <!-- Another activity gets a remote of its own: its keys, its layout, its send log. -->
+      {#key running.id}
+        <RunningRemote
+          {control}
+          activity={running}
+          inventory={inventory.devices ?? []}
+          {devicesLine}
+          notice={failure}
+          {http}
+        />
+      {/key}
+    </InventoryGate>
+  {:else}
+    <!-- An activity the list does not have yet (created elsewhere, read again on its way). -->
+    <div class="state">
+      <ScreenTitle
+        title={control.currentId ?? ''}
+        status="live"
+        statusLabel={t('remote.running')}
+      />
+      {@render failure()}
+    </div>
+  {/if}
 {:else}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
@@ -144,10 +165,13 @@
 {/snippet}
 
 <style>
+  /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
+    max-width: 720px;
+    margin-inline: auto;
   }
 
   .note {

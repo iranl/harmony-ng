@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
+import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import { activitiesFixture } from '../../test/fixtures/activities';
 import { inventoryFixture } from '../../test/fixtures/inventory';
@@ -39,7 +40,13 @@ function setup({
     ),
   );
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
-  render(RemoteScreen, { control: harness.control, inventory, admin, noHub });
+  render(RemoteScreen, {
+    control: harness.control,
+    inventory,
+    admin,
+    noHub,
+    http: harness.http as unknown as HubHttpClient,
+  });
   return { ...harness, user: userEvent.setup() };
 }
 
@@ -230,10 +237,24 @@ describe('RemoteScreen', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
-  it('names the running activity', async () => {
-    setup({ state: activityState('1002', 2) });
+  it('opens the running activity remote once the devices are read', async () => {
+    let answer: (devices: typeof inventoryFixture.devices) => void = () => {};
+    setup({
+      state: activityState('1002', 2),
+      devices: new Promise((resolve) => (answer = resolve)),
+    });
 
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading…');
+    answer(inventoryFixture.devices);
     expect(await screen.findByRole('heading', { name: 'Listen to Music' })).toBeInTheDocument();
+    expect(screen.getByText('Media Player')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Keypad' })).toBeInTheDocument();
+  });
+
+  it('names a running activity the list does not have yet by its id', async () => {
+    setup({ state: activityState('1009', 2) });
+
+    expect(await screen.findByRole('heading', { name: '1009' })).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
   });
 });

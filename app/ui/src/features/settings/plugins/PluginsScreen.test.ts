@@ -83,10 +83,15 @@ describe('PluginsScreen, installed', () => {
     );
   });
 
-  it('offers no Add device until the device wizard exists', async () => {
+  it('adds a device of the plugin type from its card, and only from a plugin that has one', async () => {
     renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
-    expect(within(tv).queryByRole('link', { name: 'Add device' })).toBeNull();
+    expect(within(tv).getByRole('link', { name: 'Add device' })).toHaveAttribute(
+      'href',
+      '#/devices/new/plugin/demo-tv',
+    );
+    const wake = screen.getByRole('article', { name: 'Demo Wake' });
+    expect(within(wake).queryByRole('link', { name: 'Add device' })).toBeNull();
   });
 
   it('pulls nothing and installs nothing while sign-in is off', async () => {

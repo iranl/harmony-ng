@@ -98,13 +98,14 @@ class ApplyKernel6(unittest.TestCase):
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
                                                   "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
-                                                  "kpkg_adapter_on", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick",
-                                                  "kpkg_platform", "kpkg_required", "kpkg_hint", "kpkg_release_has_build",
+                                                  "kpkg_adapter_on", "kpkg_wifi_24_fallback",
+                                                  "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick",
+                                                  "kpkg_platform", "kpkg_required", "kpkg_pre_reboot_required", "kpkg_hint", "kpkg_release_has_build",
                                                   "kpkg_stored", "kpkg_fetch", "kpkg_unpack", "kpkg_plan", "kpkg_drop",
                                                   "kpkg_get", "kpkg_get_failed", "kpkg_bring_optional", "kpkg_prune",
                                                   "kernel6_store", "room_need_kb",
                                                   "kpkg_mark_synced"))
-        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
+        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|etc|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
 STAGE_DIR='{r}/cache/kernel6/stage'
@@ -1055,6 +1056,28 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertNotEqual(c.returncode, 0)
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
+
+    def test_archive_removed_before_room_check_on_crossing(self):
+        """On a v4 -> v4-time64 crossing, hub_ota.tar.gz is removed before install_room_check"""
+        self.u.write(self.u.data / "bin/hub_util", K6_HUB_UTIL.replace("@ROOT@", str(self.root)), 0o755)
+        self.u.write(
+            self.root / "serve/manifest.json",
+            f'{{"version": "{tua.NEW_VER}", "platform": "v4-time64", '
+            '"files": {"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}}\n',
+        )
+        seen = self.root / "tmp/tarball_during_df"
+        self.u.write(
+            self.root / "fakebin/df",
+            f"#!/bin/sh\n"
+            f"if [ -e '{self.root}/tmp/ota_update/hub_ota.tar.gz' ]; then echo present; else echo gone; fi >> '{seen}'\n"
+            f"exec /bin/df \"$@\"\n",
+            0o755,
+        )
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        lines = seen.read_text().splitlines()
+        self.assertTrue(lines, "df was not called")
+        self.assertTrue(all(l == "gone" for l in lines), lines)
 
 
 class PruneWww(unittest.TestCase):

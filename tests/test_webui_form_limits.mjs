@@ -94,4 +94,39 @@ await t.check('the user name fields and delay fields carry the limits', async ()
   }
 });
 
+await t.check('Wi-Fi country is sent on apply, omitted on save, and setWifiCountry uses >12 s timeout', async () => {
+  input('wifiSsidInput', 'HomeNet');
+  input('wifiPskInput', 'long enough phrase');
+  input('wifiOpen', '', { checked: false });
+  input('wifiSaveStatus', '');
+  const sel = input('wifiCountrySelect', 'DE');
+  sel.dataset = { loaded: '1' };
+  calls = [];
+  await app().saveWifiConfig('save');
+  assert.equal(posts().length, 1);
+  assert.ok(!String(posts()[0].body).includes('country='), `save sent country: ${posts()[0].body}`);
+
+  calls = [];
+  await app().saveWifiConfig('reconfigure');
+  assert.equal(posts().length, 1);
+  assert.ok(String(posts()[0].body).includes('country=DE'), `reconfigure missed country: ${posts()[0].body}`);
+
+  sel.dataset = { loaded: '' };
+  calls = [];
+  await app().saveWifiConfig('reconfigure');
+  assert.equal(posts().length, 1);
+  assert.ok(!String(posts()[0].body).includes('country='), `unloaded select sent country on save: ${posts()[0].body}`);
+  calls = [];
+  await app().testWifiConfig();
+  assert.equal(posts().length, 1);
+  assert.ok(!String(posts()[0].body).includes('country='), `unloaded select sent country on test: ${posts()[0].body}`);
+
+  const client = new HarmonyClient();
+  let seenOpts = null;
+  client.request = async (path, opts) => { seenOpts = { path, ...opts }; return { ok: true }; };
+  await client.setWifiCountry('PT');
+  assert.equal(seenOpts.path, '/api/wifi-country');
+  assert.ok(seenOpts.timeout > 12000, `setWifiCountry timeout too short: ${seenOpts.timeout}`);
+});
+
 t.finish();

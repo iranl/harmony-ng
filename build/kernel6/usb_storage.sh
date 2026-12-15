@@ -219,6 +219,14 @@ setup)
 disable)
     [ -s $FLAG ] || die "not set up"
     rm -f $FLAG $MISSING $PKG_MISSING
+    if [ -f /cache/kernel6/kpkg-wanted ]; then
+        grep -vx usb-storage /cache/kernel6/kpkg-wanted > /cache/kernel6/kpkg-wanted.new 2>/dev/null
+        if [ -s /cache/kernel6/kpkg-wanted.new ]; then
+            mv -f /cache/kernel6/kpkg-wanted.new /cache/kernel6/kpkg-wanted
+        else
+            rm -f /cache/kernel6/kpkg-wanted.new /cache/kernel6/kpkg-wanted
+        fi
+    fi
     sync
     echo "usb_storage: the flash holds data and cache from the next boot (as at the set-up)"
     ;;
