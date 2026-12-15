@@ -41,6 +41,10 @@ Checks:
     the first waits starts at once
 11. transmit errors stop held keys cleanly without extra frames: drain errors and I2S_START
     queue errors on start, repeat, and finish parts each log exact queued frame counts
+12. repeatPerHold: a held key sends its press, then one step (the code's shortest press) per hold
+    that comes after it, with a gap before each step and nothing between holds; a hold while a
+    frame is on air is dropped; a release before any hold sends the press alone; a lost release
+    stops it; a Sony code steps three frames at a time; a timed hold still streams
 """
 
 import errno
@@ -66,6 +70,8 @@ failed = 0
 # sequence (the NEC repeat code: 2 marks, 108.9 ms with its space)
 TV = "1"
 HELD = "10"   # the TV's codes at pressMinRepeats 1: a held key repeats from the press
+STEP = "11"   # the same with repeatPerHold: a held key steps once per hold
+AMP_STEP = "91"   # the Amp's codes with repeatPerHold
 PRONTO_REPEAT_MS = (0x0157 + 0x0056 + 0x0016 + 0x0E6C) * 0x6D * 0.241246 / 1000.0
 # A code without a repeat sequence: the whole frame repeats, 9 ms header + 32 bits + end mark
 # + the encoder's 45 ms gap
@@ -104,6 +110,12 @@ def devices():
     held = json.loads(json.dumps(next(dev for dev in d["devices"] if dev["id"] == TV)))
     held.update({"id": HELD, "name": "TV held", "pressMinRepeats": 1})
     d["devices"].append(held)
+    step = json.loads(json.dumps(held))
+    step.update({"id": STEP, "name": "TV step", "repeatPerHold": True})
+    d["devices"].append(step)
+    amp = json.loads(json.dumps(next(dev for dev in d["devices"] if dev["id"] == "9")))
+    amp.update({"id": AMP_STEP, "name": "Amp step", "repeatPerHold": True})
+    d["devices"].append(amp)
     return d
 
 
@@ -614,6 +626,88 @@ def test_drain_error_stops_hold(hub, tx, keys, log_path):
               new_log.strip())
 
 
+def test_repeat_per_hold(hub, tx, keys, ws, log_path):
+    print("[*] 12. repeatPerHold: one step per hold instead of a stream")
+    # the TV's press at pressMinRepeats 1 is the start sequence and one repeat; a step is its
+    # shortest press, the start sequence alone
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp"),
+                    (900, "hold", "VolumeUp"), (1000, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    check(k == "SrSSS", "held: the press, then one start sequence per hold (%s)" % k)
+    if k == "SrSSS":
+        ok = True
+        for f, hold_ms in zip(fr[2:], keys.sent_ms[1:4]):
+            at = (f.start - t0) / 1000.0
+            ok = ok and hold_ms - 5 <= at <= hold_ms + MARGIN_MS
+        check(ok, "each step goes out at its hold (%s ms, holds at %s)"
+              % (["%.0f" % ((f.start - t0) / 1000.0) for f in fr[2:]], ["%.0f" % h for h in keys.sent_ms[1:4]]))
+        gaps = [(b.start - a.end) / 1000.0 for a, b in zip(fr[1:], fr[2:])]
+        # the press ends at about 220 ms, its first step goes out at the hold at 300
+        check(min(gaps) >= 50, "silence before every step (min %.0f ms)" % min(gaps))
+
+    # a hold while the press is on air is dropped: the first step waits for the next hold
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (100, "hold", "VolumeUp"), (400, "hold", "VolumeUp"),
+                    (500, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    at = (fr[2].start - t0) / 1000.0 if len(fr) == 3 else -1
+    check(k == "SrS" and keys.sent_ms[2] - 5 <= at <= keys.sent_ms[2] + MARGIN_MS,
+          "a hold during the press is dropped (%s, the step at %.0f ms, second hold at %.0f)" % (k, at, keys.sent_ms[2]))
+
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "VolumeUp"), (150, "release", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet()
+    check(kinds(fr) == "Sr", "released before any hold: the press alone (%s)" % kinds(fr))
+
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp")], dev=STEP)
+    fr = tx.wait_quiet(quiet=(DEADLINE_MS + 300) / 1000.0 + 0.3)
+    with open(log_path, "rb") as f:
+        text = f.read().decode("utf-8", "replace")
+    check(kinds(fr) == "SrS" and "no hold or release for %d ms, stopped after 3 frame(s)" % (DEADLINE_MS + 300) in text,
+          "a lost release: the step of its last hold, then it stops, logged (%s)" % kinds(fr))
+
+    # Sony: a press is three frames at least, and so is every step
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Sony", AMP_STEP), (300, "hold", "Sony", AMP_STEP), (600, "hold", "Sony", AMP_STEP),
+               (700, "release", "Sony", AMP_STEP)])
+    fr = tx.wait_quiet()
+    starts = [(f.start - fr[0].start) / 1000.0 for f in fr] if fr else []
+    groups = len([1 for a, b in zip(starts, starts[1:]) if b - a > 45 + MARGIN_MS]) + 1 if starts else 0
+    check(len(fr) == 9 and groups == 3, "Sony: the press and two steps of three frames each (%d frames, %d groups)"
+          % (len(fr), groups))
+
+    # the field: kept by the loader, set and removed by device-save
+    def inv():
+        st, r = hub.http_get("/api/inventory")
+        return {str(d.get("id")): d for d in (r.get("devices") or [])} if st == 200 else {}
+    check(inv().get(STEP, {}).get("repeatPerHold") is True and "repeatPerHold" not in inv().get(HELD, {}),
+          "the loader keeps repeatPerHold and adds none")
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "repeatPerHold": True})
+    check(st == 200 and inv().get(HELD, {}).get("repeatPerHold") is True, "device-save sets it", str(st))
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "name": "TV held"})
+    check(st == 200 and inv().get(HELD, {}).get("repeatPerHold") is True, "a save without it keeps it", str(st))
+    st, _ = hub.http_post("/api/device-save", {"deviceId": HELD, "repeatPerHold": False})
+    check(st == 200 and "repeatPerHold" not in inv().get(HELD, {}), "false removes it", str(st))
+
+    # a timed hold (send_command with hold_secs) gets no holds: it streams as before
+    time.sleep(0.3)
+    tx.mark()
+    ws.drain(0.2)
+    ws.send_json({"action": "send_command", "deviceId": STEP, "command": "VolumeUp", "hold_secs": 1, "msgId": 121})
+    ack, _ = ws.wait_for("ack", 5, lambda m: m.get("msgId") == 121)
+    fr = tx.wait_quiet()
+    check(ack is not None and ack.get("ok") is True and len(fr) >= 8 and max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS,
+          "a timed hold streams (%d frames, max start-to-start %.1f ms)" % (len(fr), max_start_gap_ms(fr)), str(ack))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="irhold_", dir="/tmp" if os.path.isdir("/tmp") else None) as tmp:
         sock_path = os.path.join(tmp, "keys.sock")
@@ -649,6 +743,8 @@ def main():
             test_wait_for_hold(hub, tx, keys, log_path)
             time.sleep(0.3)
             test_drain_error_stops_hold(hub, tx, keys, log_path)
+            time.sleep(0.3)
+            test_repeat_per_hold(hub, tx, keys, ws, log_path)
             ws.close()
     if failed:
         print("[-] test_ir_hold: %d check(s) failed" % failed)

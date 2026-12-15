@@ -1083,7 +1083,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   when one was set. By kind of device:
   - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7:
     bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2),
-    `pressMinRepeats` when set (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
+    `pressMinRepeats` when set and `repeatPerHold` when on (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy
     of its device's port that no send used, and the Hub drops those once at load;
@@ -1198,6 +1198,15 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `repeatPerHold` (infrared devices): `true` makes a held key step instead of stream. The press
+  goes out as usual; after it, every hold of the remote (its heartbeat while the key is down, every
+  300 ms on a touch remote) sends one step, the code's shortest press (its press at
+  `pressMinRepeats` 0: the start frame, for a code without one its repeat frame, for a Sony code
+  three frames), and nothing goes out between holds. A hold that comes while a frame is on air is
+  dropped, so every step follows a gap. A receiver that takes a frame after a gap as a new press
+  (an AV receiver's volume) then moves one step per hold instead of running its own fast
+  auto-repeat. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it; `false`
+  or any other value removes it; left out, the stored value is kept. Stored only when on.
 - **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,

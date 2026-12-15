@@ -1322,6 +1322,9 @@ const nl: Catalog = {
       'Tussen twee keer hetzelfde commando, zoals bij een ingedrukt gehouden toets.',
     press_repeats: 'Frames na het eerste',
     press_repeats_hint: 'Hoeveel extra infraroodframes een druk stuurt. 3 als niets is ingesteld.',
+    repeat_per_hold: 'Eén stap per vasthouden',
+    repeat_per_hold_detail:
+      'Een vastgehouden toets stuurt het commando bij elke tik van de afstandsbediening opnieuw, met een pauze ertussen, in plaats van een doorlopend signaal. Voor volume dat te snel oploopt bij vasthouden.',
     less: 'Minder',
     more: 'Meer',
     state: 'Status',

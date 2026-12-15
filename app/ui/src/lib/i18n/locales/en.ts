@@ -1300,6 +1300,9 @@ const en = {
     hold_inter_key_hint: 'Between two sends of the same command, as when a key is held.',
     press_repeats: 'Frames after the first',
     press_repeats_hint: 'How many more infrared frames a press sends. 3 unless set.',
+    repeat_per_hold: 'Step once per hold',
+    repeat_per_hold_detail:
+      'A held key sends the command again at each beat of the remote, with a pause between, instead of a continuous stream. For volume that ramps too fast while held.',
     less: 'Less',
     more: 'More',
     state: 'State',

@@ -1315,6 +1315,9 @@ const it: Catalog = {
       'Tra due invii dello stesso comando, come quando un tasto è tenuto premuto.',
     press_repeats: 'Trame dopo la prima',
     press_repeats_hint: 'Quante trame infrarosse in più invia una pressione. 3 se non impostato.',
+    repeat_per_hold: 'Un passo per pressione prolungata',
+    repeat_per_hold_detail:
+      'Un tasto tenuto premuto invia di nuovo il comando a ogni battito del telecomando, con una pausa in mezzo, invece di un segnale continuo. Per un volume che sale troppo in fretta tenendo premuto.',
     less: 'Meno',
     more: 'Più',
     state: 'Stato',

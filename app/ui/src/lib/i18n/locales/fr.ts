@@ -1326,6 +1326,9 @@ const fr: Catalog = {
     press_repeats: 'Trames après la première',
     press_repeats_hint:
       'Combien de trames infrarouges un appui envoie en plus. 3 si rien n’est réglé.',
+    repeat_per_hold: 'Un pas par maintien',
+    repeat_per_hold_detail:
+      'Une touche maintenue renvoie la commande à chaque battement de la télécommande, avec une pause entre deux, au lieu d’un signal continu. Pour un volume qui monte trop vite quand on maintient la touche.',
     less: 'Moins',
     more: 'Plus',
     state: 'État',
