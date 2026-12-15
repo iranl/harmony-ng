@@ -124,6 +124,15 @@ describe('screen buttons', () => {
 });
 
 describe('the button editor', () => {
+  it('keeps a fixed value with its command only', () => {
+    const stored: ScreenButton = { label: 'Dim', deviceId: lamp.id, command: 'Toggle', value: 40 };
+    const form = screenButtonForm(stored, devices, '');
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')?.value).toBe(40);
+    const other = { ...form, deviceId: receiver.id, commandIndex: '3' };
+    expect(screenButtonFromForm(other, stored, devices, 'Sleep')).not.toHaveProperty('value');
+  });
+
   it('starts a new button on the activity’s first device the Hub still has', () => {
     const activity = { ...movieActivity, deviceIds: ['gone', lamp.id] };
 

@@ -6,7 +6,7 @@ import type {
   RemoteSlotMap,
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
-import { commandsOf, deviceById, withMinutes } from './button-map';
+import { commandsOf, deviceById, keptValue, withMinutes } from './button-map';
 
 /**
  * The on-screen buttons of a touch remote (docs/API.md 7.6, docs/UI_INVENTORY.md 11.3.14): an
@@ -168,11 +168,12 @@ const TARGET_FIELDS = [
   'transport',
   'plugin',
   'minutes',
+  'value',
 ] as const;
 
 /**
  * The button the form describes, keeping what the editor does not show (its icon, its long and
- * double press); `null` while it names no command. An empty label takes the command's name, or
+ * double press, the fixed value of its command); `null` while it names no command. An empty label takes the command's name, or
  * `sleepLabel` for the sleep timer.
  */
 export function screenButtonFromForm(
@@ -190,7 +191,13 @@ export function screenButtonFromForm(
   } else {
     const command = commandsOf(deviceById(devices, form.deviceId))[Number(form.commandIndex)];
     if (!form.deviceId || form.commandIndex === '' || !command) return null;
-    Object.assign(next, { deviceId: form.deviceId, command: command.name }, commandSlot(command));
+    Object.assign(
+      next,
+      { deviceId: form.deviceId, command: command.name },
+      commandSlot(command),
+      // A fixed value (docs/API.md 12.4) stays with its command only.
+      keptValue(button, form.deviceId, command.name),
+    );
     name = command.name;
   }
   next.label = (form.label.trim() || name).slice(0, MAX_LABEL_LENGTH);

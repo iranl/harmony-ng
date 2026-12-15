@@ -10,7 +10,8 @@ Combined devices (payload/source/net_device.h): one device, a transport per comm
 - a transport taken off the list keeps its commands (not sent: ir-send says why) and its
   connection; ticking it again sends them again;
 - a save with another type (the plugin settings form: "plugin:<id>") keeps the device combined;
-- two commands of one name are refused (400, naming it);
+- two commands of one name are refused (400, naming it); a pair from before blocks only a
+  command-save into its own slot;
 - command-save without "transport" puts a Pronto code on IR, not on the first transport;
 - a plugin device converted to combined keeps its commands' infrared alternative (irKeyCode);
 - an HTTP command (and the connection test) uses the "http" connection, a TCP command the "tcp"
@@ -43,6 +44,11 @@ PORT = 8976
 OLD_PAIR = {"id": "66", "name": "Old pair", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
             "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                          {"name": "hdmi 2", "transport": "ir", "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"}]}
+# the same, with the two in one (transport, plugin) slot: "Home" and "home" on samsung-tv
+SLOT_PAIR = {"id": "67", "name": "Slot pair", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+             "commands": [{"id": "sp1", "name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                          {"id": "sp2", "name": "home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME2"},
+                          {"id": "sp3", "name": "Vol", "transport": "ir", "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"}]}
 
 
 def config_dir():
@@ -52,6 +58,7 @@ def config_dir():
     with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
         dj = json.load(f)
     dj["devices"].append(OLD_PAIR)
+    dj["devices"].append(SLOT_PAIR)
     with open(os.path.join(d, "devices.json"), "w") as f:
         json.dump(dj, f)
     return d
@@ -351,6 +358,9 @@ def main():
             def names(dev_id):
                 return [(c["name"], c.get("transport")) for c in (dev_by_id(dev_id) or {}).get("commands", [])]
 
+            def cmd_by_id(dev_id, cid):
+                return next((c for c in (dev_by_id(dev_id) or {}).get("commands", []) if c.get("id") == cid), None)
+
             hub.http_post("/api/device-save", tv("70"))
             st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "hdmi 2", "raw": ir2, "transport": "ir"})
             check(st == 200 and names("70") == [("Home", "plugin"), ("HDMI 2", "plugin"), ("hdmi 2", "ir")],
@@ -395,6 +405,22 @@ def main():
                     {"name": "Home", "transport": "ir", "keyCode": ir2},
                     {"name": other, "transport": "ir", "keyCode": pronto}]))
                 check(st == 400 and dev_by_id(did) is None, "new device with same-transport 'Home' and %r: 400" % other, (st, r))
+            # the error names the command whole, also at the longest command name (127 bytes), and
+            # says the rule: one name per transport and plugin, not per device (iranl on #589)
+            long_name = "N" + "\u00e9" * 63
+            st, r = hub.http_post("/api/device-save", tv("68", [
+                {"name": long_name, "transport": "ir", "keyCode": ir2},
+                {"name": long_name, "transport": "ir", "keyCode": pronto}]))
+            check(st == 400 and r.get("error") == "Two commands are named \"%s\": a name must be unique per transport "
+                  "and plugin" % long_name and dev_by_id("68") is None,
+                  "device-save of a same-slot pair: 400, the whole name and the rule in the error", (st, r))
+            hub.http_post("/api/device-save", tv("68", [{"name": long_name, "transport": "ir", "keyCode": ir2},
+                                                        {"name": "Mute", "transport": "ir", "keyCode": pronto}]))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "68", "oldName": "Mute", "name": long_name,
+                                                        "raw": pronto, "transport": "ir"})
+            check(st == 400 and r.get("error") == "Another command of the device is named \"%s\": a name must be unique "
+                  "per transport and plugin" % long_name,
+                  "command-save onto a name in its slot: 400, the whole name and the rule in the error", (st, r))
             hub.http_post("/api/device-save", {"id": "75", "name": "Plain pair", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
                                                "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                                                             {"name": "HDMI 2", "keyCode": ir2}]})
@@ -404,6 +430,28 @@ def main():
             st, r = hub.http_post("/api/device-save", {"id": "66", "name": "Old pair renamed"})
             check(st == 200 and (dev_by_id("66") or {}).get("name") == "Old pair renamed",
                   "a device that holds a pair from before still takes other changes", (st, r))
+            # a same-slot pair from before blocks only a save into that slot (API.md 3.5)
+            st, r = hub.http_post("/api/command-save", {"deviceId": "67", "commandId": "sp3", "name": "Vol", "raw": ir2,
+                                                        "transport": "ir", "commandClass": "repeatable"})
+            check(st == 200 and (cmd_by_id("67", "sp3") or {}).get("commandClass") == "repeatable",
+                  "command-save of a command outside a pair from before: 200", (st, r, names("67")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "67", "name": "Mute", "raw": ir2, "transport": "ir"})
+            check(st == 200 and ("Mute", "ir") in names("67"), "command-save of a new command beside a pair from before: 200",
+                  (st, r, names("67")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "67", "commandId": "sp2", "name": "home",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME2", "transport": "plugin",
+                                                        "commandClass": "repeatable"})
+            check(st == 400 and "\"Home\"" in str(r.get("error", "")) and
+                  (cmd_by_id("67", "sp2") or {}).get("commandClass") is None,
+                  "command-save into the pair's own slot: 400 naming the other command, nothing saved", (st, r))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "67", "commandId": "sp3", "name": "HOME",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_VOLUP", "transport": "plugin"})
+            check(st == 400 and (cmd_by_id("67", "sp3") or {}).get("name") == "Vol",
+                  "rename onto the pair's name in its slot: 400", (st, r, names("67")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "67", "commandId": "sp2", "name": "Home 2",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME2", "transport": "plugin"})
+            check(st == 200 and names("67")[:2] == [("Home", "plugin"), ("Home 2", "plugin")],
+                  "renaming one of the pair to a free name: 200", (st, r, names("67")))
 
             # a plugin device with an infrared alternative, converted: irKeyCode stays on the command
             st, r = hub.http_post("/api/device-save", {

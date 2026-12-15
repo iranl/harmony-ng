@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../../../lib/services/types';
+import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { numbersDevice, presetBinding, presetChanges } from './presets';
 
 const box = {
@@ -28,12 +29,38 @@ describe('presets', () => {
       'NumberEnter=#',
       'NumberPlus=Dash',
     ]);
-    expect(presetBinding('3', '5')).toEqual({
+    expect(presetBinding(box, '3', { command: '5', replaces: null })).toEqual({
       type: 'command',
       action: 'device_cmd',
       deviceId: '3',
       command: '5',
     });
+  });
+
+  it('keeps a fixed value only over a binding to the same device and command', () => {
+    // docs/API.md 12.4, as the editor: another command, device or slot drops it
+    const ok = { type: 'command', action: 'device_cmd', deviceId: '3', command: 'OK', value: 2 };
+    expect(presetBinding(box, '3', { command: 'OK', replaces: ok })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '3',
+      command: 'OK',
+      value: 2,
+    });
+    expect(presetBinding(box, '3', { command: 'Mute', replaces: ok })).not.toHaveProperty('value');
+    const tvOk = { ...ok, deviceId: '1' };
+    expect(presetBinding(box, '3', { command: 'OK', replaces: tvOk })).not.toHaveProperty('value');
+    expect(presetBinding(null, '3', { command: 'OK', replaces: ok })).not.toHaveProperty('value');
+
+    // A preset names the first Play of the receiver: only a binding to that one keeps its value.
+    const receiver = inventoryFixture.devices[3] as Device;
+    const play = { type: 'command', action: 'device_cmd', deviceId: '2004', command: 'Play' };
+    const tcp = { ...play, commandId: 'c_00000001', transport: 'tcp', value: 5 };
+    const ir = { ...play, commandId: 'c_00000002', transport: 'ir', value: 5 };
+    expect(presetBinding(receiver, '2004', { command: 'Play', replaces: tcp }).value).toBe(5);
+    expect(presetBinding(receiver, '2004', { command: 'Play', replaces: ir })).not.toHaveProperty(
+      'value',
+    );
   });
 
   it('offers the first device with all ten digits for the number keys', () => {

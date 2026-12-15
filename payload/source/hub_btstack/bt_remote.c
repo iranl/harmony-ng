@@ -487,16 +487,32 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
                 return;
             }
         }
-        char body[384];
         const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : (is_press == 3 ? "tap" : "press"));
-        snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"live\":true}",
-                 target, cmd,
-                 cmd_id[0] ? ",\"commandId\":\"" : "", cmd_id[0] ? cmd_id : "", cmd_id[0] ? "\"" : "",
-                 tr[0] ? ",\"transport\":\"" : "", tr[0] ? tr : "", tr[0] ? "\"" : "",
-                 plug[0] ? ",\"plugin\":\"" : "", plug[0] ? plug : "", plug[0] ? "\"" : "",
-                 act_name);
-        trigger_http_post("/api/ir-send", body);
+        /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote.
+         * origin: a Home Assistant command says it came from the Bluetooth remote (12.4).
+         * Built with cJSON: a command name may hold a quote or a backslash (12.2 refuses only <,
+         * > and control characters, and Home Assistant names follow labels) */
+        cJSON *jb = cJSON_CreateObject();
+        char *body = NULL;
+        if (jb) {
+            cJSON_AddStringToObject(jb, "deviceId", target);
+            cJSON_AddStringToObject(jb, "command", cmd);
+            if (cmd_id[0]) cJSON_AddStringToObject(jb, "commandId", cmd_id);
+            if (tr[0]) cJSON_AddStringToObject(jb, "transport", tr);
+            if (plug[0]) cJSON_AddStringToObject(jb, "plugin", plug);
+            cJSON_AddStringToObject(jb, "action", act_name);
+            cJSON_AddBoolToObject(jb, "live", 1);
+            cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+            cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
+            if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
+            body = cJSON_PrintUnformatted(jb);
+            cJSON_Delete(jb);
+        }
+        if (body) {
+            trigger_http_post("/api/ir-send", body);
+            cJSON_free(body);
+        }
         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
         hub_bt_log_debug(msg);
     } else if (is_press == 1 || is_press == 3) {

@@ -2,6 +2,7 @@ import { saveRemoteLayout } from '../storage.js';
 import { RemoteEngineBtInput } from './engine_bt_input.js';
 import { t, tf, tfHtml } from '../i18n.js';
 import { escapeHtml } from '../html_escape.js';
+import { keptValue } from '../app/binding_value.js';
 
 export class RemoteEngineViews extends RemoteEngineBtInput {
   renderRemoteGrid() {
@@ -142,6 +143,27 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     }
   }
 
+  /* A button's command goes to Home Assistant (docs/API.md 12.3): a HomeAssistant device's
+     command, or a Combined device's "ha" command (the inventory keeps both the device type and a
+     Combined command's transport). The button's own pointer decides as on the Hub
+     (find_device_command): its commandId when the device has a command stored with that id
+     (a text; the inventory's number for a command without one is its place in the list, which
+     the Hub never matches), else its transport when set, else any command of its name with
+     transport "ha". A HomeAssistant device sends every command to Home Assistant, whatever the
+     button's transport. */
+  isHomeAssistantCommand(btn) {
+    if (!btn) return false;
+    const devs = [...(this.availableDevices || []), ...(this.selectableDevices || []), this.currentTarget];
+    const dev = devs.find(d => d && String(d.id) === String(btn.deviceId));
+    if (dev && String(dev.type || '').toLowerCase() === 'homeassistant') return true;
+    const cmds = ((this.deviceCommandsMap && this.deviceCommandsMap[btn.deviceId]) || [])
+      .filter(c => c && typeof c === 'object');
+    const byId = btn.commandId ? cmds.find(c => typeof c.id === 'string' && c.id === String(btn.commandId)) : null;
+    if (byId) return byId.transport === 'ha';
+    if (btn.transport) return btn.transport === 'ha';
+    return cmds.some(c => c.name === btn.command && c.transport === 'ha');
+  }
+
   createGridButtonEl(btn, slotIndex) {
     const el = document.createElement('button');
     el.type = 'button';
@@ -160,7 +182,12 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     const btnOpts = {
       ...(btn.commandId ? { commandId: btn.commandId } : {}),
       ...(btn.transport ? { transport: btn.transport } : {}),
-      ...(btn.plugin ? { plugin: btn.plugin } : {})
+      ...(btn.plugin ? { plugin: btn.plugin } : {}),
+      // the fixed value of a Home Assistant slider or select (docs/API.md 12.4), sent only for a
+      // Home Assistant command: a value left on a button whose command is another one is ignored
+      // (12.4), where the Hub would refuse a text (400) or pass an integer to a plugin (5.1)
+      ...(btn.value !== undefined && btn.value !== null && this.isHomeAssistantCommand(btn)
+        ? { value: btn.value } : {})
     };
     const holdCtrl = this.attachHoldToRepeat(
       el,
@@ -538,7 +565,10 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
         command: chosenCmd,
         label: labelInput.value.trim() || chosenCmd,
         variant: modal.querySelector('#editBtnVariant').value,
-        ...(holdRepeat !== undefined ? { holdRepeat } : {})
+        ...(holdRepeat !== undefined ? { holdRepeat } : {}),
+        // the fixed value of a Home Assistant slider or select (docs/API.md 12.4): no field
+        // here sets one, the button keeps it while it names the same device and command
+        ...keptValue(btn, chosenDevId, chosenCmd)
       };
 
       await saveRemoteLayout(this.currentScope, this.currentTarget.id, this.activeLayout);
