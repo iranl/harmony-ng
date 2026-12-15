@@ -89,9 +89,9 @@ Use **Update** to keep the plugin's data, including its pairings. Uninstalling f
 
 The Hub can share identical regular files at the same path between the two versions. It compares the bytes again after the old process stops. A file that cannot be shared needs room for a full copy. When the plugin partition is JFFS2, the Hub can also check the remaining space as it writes an update in batches of up to 64 KiB. On the 6.18 Hub this is the flash under the root overlay, which the Hub finds through the mount table. A plugin folder on a USB stick (ext4) has no batches. This can help with compressible files. A smaller download does not guarantee the update will fit. A first install always needs room for a full copy.
 
-If the new version of an update cannot start, the Hub puts the installed version back and starts it again, and the update answers an error. A first install that cannot start stays installed and stopped, as before.
+If the new version of an update cannot start, the Hub puts the installed version back and starts it again, and the update answers an error. A first install that cannot start stays installed and not running; the watchdog tries again, as before.
 
-An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin, so installing again is enough. If that is not possible, the install answers "A previous plugin update could not be recovered; restart the Hub and try again".
+An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin (and uninstall removes those leftovers too), so installing again is enough. Non-directory leftovers are removed automatically; if a recovery rename still fails or the `<id>` entry is not a directory (for which uninstall answers 404), the install answers "A previous plugin update could not be recovered; check the plugin folder and try again".
 
 The existing admin-only `GET /api/plugins` response adds optional fields under `storage` for clients that show space estimates.
 
