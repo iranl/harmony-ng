@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// A missing ID means an older Hub issued only a short-lived login session.
-public struct HubAccess: Codable, Sendable {
+public struct HubAccess: Codable, Sendable, Equatable {
     public init(token: String, id: String?, unitID: String? = nil) {
         self.token = token
         self.id = id

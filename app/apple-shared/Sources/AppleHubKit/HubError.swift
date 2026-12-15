@@ -2,6 +2,7 @@ import Foundation
 
 public enum HubError: LocalizedError, Equatable {
     case invalidAddress, unauthorized, http(Int), invalidResponse, rejected(String)
+    case sessionActive, accessInProgress
     case unsupportedRoute, activityChanged, sessionReplaced, hubChanged, invalidLogin
     case server(status: Int, message: String)
     case rateLimited(retryAfter: Int?, message: String?)
@@ -36,6 +37,8 @@ public enum HubError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
+        case .sessionActive: "Sign out before changing accounts."
+        case .accessInProgress: "Wait for the current sign-in or sign-out to finish."
         case .unsupportedRoute: "This operation is unavailable for the selected Hub or remote."
         case .activityChanged: "The activity changed. Refresh it before setting a timer."
         case .sessionReplaced: "The Hub connection changed."

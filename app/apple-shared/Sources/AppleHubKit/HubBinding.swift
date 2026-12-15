@@ -60,6 +60,10 @@ extension HubKeychain {
         UserDefaults.standard.dictionary(forKey: indexKey) as? [String: String] ?? [:]
     }
 
+    func unbind(_ unit: String) {
+        UserDefaults.standard.set(bindings.filter { $0.value != unit }, forKey: indexKey)
+    }
+
     public func bind(_ unit: String, to origin: String) {
         guard HubBinding.factoryID(unit) != nil else { return }
         var map = bindings.filter { $0.value != unit }

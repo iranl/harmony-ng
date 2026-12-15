@@ -10,6 +10,10 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 /// A session for a single Hub. Use a fresh instance when changing addresses.
 public actor HubClient {
     public nonisolated let origin: URL
+    let accessStore: (any HubAccessStore)?
+    var remembered: HubAccess?
+    var changingAccess = false
+    var disconnected = false
     private let session: URLSession
     private var token: String?
     private var rejected = false
@@ -22,7 +26,8 @@ public actor HubClient {
     private var expectedUnit: String?
 
     /// When the host application uses a password provider, reserve its website for credentials only.
-    public init(address: String, credentialSite: URL? = nil, session: URLSession = URLSession(configuration: .ephemeral)) throws {
+    public init(address: String, credentialSite: URL? = nil, accessStore: (any HubAccessStore)? = nil,
+                session: URLSession = URLSession(configuration: .ephemeral)) throws {
         let raw = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var parts = URLComponents(string: raw.contains("://") ? raw : "http://" + raw),
               ["http","https"].contains(parts.scheme?.lowercased()), let host = parts.host, !host.isEmpty,
@@ -39,6 +44,7 @@ public actor HubClient {
         }
         origin = url
         self.session = session
+        self.accessStore = accessStore
     }
 
     private static func hostname(_ url: URL) -> String? {
@@ -47,6 +53,7 @@ public actor HubClient {
 
     func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
         let stamp = generation
+        guard !disconnected else { throw HubError.sessionReplaced }
         let signingIn = route == "auth/token"
         guard !rejected || signingIn else { throw HubError.unauthorized }
         let credential = signingIn ? nil : token
@@ -59,17 +66,23 @@ public actor HubClient {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await session.data(for: req, delegate: NoRedirect())
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req, delegate: NoRedirect())
+        } catch {
+            guard stamp == generation else { throw HubError.sessionReplaced }
+            throw error
+        }
         guard stamp == generation else { throw HubError.sessionReplaced }
         guard let http = response as? HTTPURLResponse else { throw HubError.invalidResponse }
         if http.statusCode == 401 {
             // A delayed response must never invalidate a newer login.
             if let credential, credential == token {
-                token = nil
-                rejected = true
-                generation += 1
-                policy = nil
-                issuedLifetimeSeconds = nil
+                let expired = remembered
+                clearSession()
+                if let expired, expired.token == credential {
+                    try accessStore?.forget(expired, at: origin.absoluteString)
+                }
             }
             throw signingIn ? HubError.invalidLogin : HubError.unauthorized
         }
@@ -79,7 +92,7 @@ public actor HubClient {
         return json
     }
 
-    public func login(username: String, password: String) async throws {
+    func login(username: String, password: String) async throws {
         let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard HubLogin.validUsername(cleanUsername) else {
             throw HubError.rejected("Use 1–31 letters, digits or _.@+- for the username.")
@@ -92,7 +105,7 @@ public actor HubClient {
         }
     }
     /// Issue a revocable credential using the signed-in account's permissions.
-    public func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
+    func createDeviceToken(name: String, isAdmin: Bool) async throws -> (id: String, token: String) {
         guard token != nil else { throw HubError.unauthorized }
         let role = isAdmin ? "admin" : "user"
         let result = try await request("auth/tokens", ["name": name, "role": role])
@@ -103,18 +116,18 @@ public actor HubClient {
         return (id, value)
     }
 
-    private static func validTokenID(_ id: String) -> Bool {
+    static func validTokenID(_ id: String) -> Bool {
         id.hasPrefix("tok_") && id.utf8.count == 12 && id.dropFirst(4).allSatisfy { $0.isHexDigit }
     }
 
-    public func revokeDeviceToken(id: String) async throws {
+    func revokeDeviceToken(id: String) async throws {
         guard token != nil else { throw HubError.unauthorized }
         guard Self.validTokenID(id) else { throw HubError.invalidResponse }
         let result = try await request("auth/tokens?id=" + id, method: "DELETE")
         guard result["ok"] as? Bool == true else { throw HubError.invalidResponse }
     }
 
-    public func logout() async throws {
+    func logout() async throws {
         guard token != nil else { return }
         let stamp = generation
         defer {
@@ -149,9 +162,7 @@ public actor HubClient {
         var ram = HubStatus.ram(json["mem_total_kb"])
         let identity = MemoryAdvertisement.identity(json["hub_id"] as? String)
         if let expectedUnit, identity != expectedUnit {
-            token = nil
-            rejected = true
-            generation += 1
+            clearSession()
             throw HubError.hubChanged
         }
         if token != nil { expectedUnit = HubBinding.factoryID(identity) }
@@ -297,9 +308,21 @@ public actor HubClient {
 }
 
 extension HubClient {
-    /// Persist only in secure storage scoped to this exact origin.
-    public func sessionToken() -> String? { token }
-    public func resumeSession(token: String, unitID: String? = nil) {
+    func clearSession() {
+        generation += 1
+        token = nil
+        rejected = true
+        policy = nil
+        legacyID = nil
+        legacyRAM = nil
+        expectedUnit = nil
+        checkedAccount = false
+        issuedLifetimeSeconds = nil
+        remembered = nil
+    }
+
+    func sessionToken() -> String? { token }
+    func resumeSession(token: String, unitID: String? = nil) {
         expectedUnit = unitID
         generation += 1
         policy = nil
