@@ -263,6 +263,24 @@ export class HubStore {
     return this.ws.request<HubAck>('send_command', { ...request });
   }
 
+  /**
+   * Taps one key on a Bluetooth host (docs/API.md 10.7): a key name or a `HID:` or `PS3:` code, to
+   * the host at `target`, else to the one connected. Rejects with the Hub's reason when it refused.
+   */
+  async sendBtKey(key: string, target?: string): Promise<void> {
+    const ack = await this.ws.request<HubAck>('bt_key', {
+      key,
+      keyAction: 'tap',
+      ...(target && { target }),
+    });
+    if (!ack.ok) {
+      throw new HubError('http', ack.error ?? 'The Hub refused the key', {
+        status: ack.code ?? null,
+        data: ack,
+      });
+    }
+  }
+
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
   markFresh(files: readonly ConfigFileName[]): void {
     this.staleFiles = this.staleFiles.filter((file) => !files.includes(file));

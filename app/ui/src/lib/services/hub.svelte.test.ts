@@ -470,6 +470,37 @@ describe('store review regressions', () => {
     await expect(sent).resolves.toMatchObject({ ok: true });
   });
 
+  it('taps a Bluetooth key on a host, and rejects with the Hub’s reason', async () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+
+    const tapped = store.sendBtKey('HID:0C:00E9', 'AA:BB:CC:DD:EE:FF');
+    const frame = JSON.parse(socket.sent[0]) as Record<string, unknown>;
+    expect(frame).toMatchObject({
+      action: 'bt_key',
+      key: 'HID:0C:00E9',
+      keyAction: 'tap',
+      target: 'AA:BB:CC:DD:EE:FF',
+    });
+    socket.message({ type: 'ack', action: 'bt_key', ok: true, msgId: frame.msgId });
+    await expect(tapped).resolves.toBeUndefined();
+
+    const refused = store.sendBtKey('HID:07:0028');
+    const second = JSON.parse(socket.sent[1]) as Record<string, unknown>;
+    expect(second).not.toHaveProperty('target');
+    socket.message({
+      type: 'ack',
+      action: 'bt_key',
+      ok: false,
+      code: 503,
+      error: 'Bluetooth stack not running',
+      msgId: second.msgId,
+    });
+    await expect(refused).rejects.toThrow('Bluetooth stack not running');
+  });
+
   it('does not leave timers or change connection state after disposal', () => {
     vi.useFakeTimers();
     const { store } = createStore();
