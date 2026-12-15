@@ -86,10 +86,12 @@ About 10,000 lines. They work, and they are the reference: each Rust module is p
 
 The library talks HID through the `hidapi` crate where the operating system exposes the device, and through its own usbfs code on Linux when it does not. The stock HID protocol (frames, file transfer, the commands the Hub's stock USB service answers) is ported from `harmony_hid.py` with its tests.
 
+The contract of the device modules (the USB transport, the device steps of M1, M2, M3 and M5, their errors and exit codes, the USB diagnosis and the fake devices for CI) is section 7 of `docs/APP_TOOLS_CONTRACTS.md`.
+
 ## 6. SSH, files and releases
 
-- **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, `sha256sum`, the way the Python tools already work with BusyBox), never `scp` from the system.
-- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
+- **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, then `md5sum` by default and `sha256sum` on request, the way the Python tools already work with BusyBox; `docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 9), never `scp` from the system.
+- **Keys:** the app makes one Ed25519 key per device (step `ssh_key`, `docs/APP_TOOLS_CONTRACTS.md` M2.6), kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device, by unit id: the first access records the key after its login, under the unit id the device reports; the factory reset path replaces it over the USB cable; any other new or changed key stops with exit code 16 until the user confirms its fingerprint (`host_key_confirm`). A key is never replaced silently (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5).
 - **Releases:** the app downloads the release assets from GitHub (or a mirror, as the update source setting allows), and checks them before use: the SHA-256 list and the Ed25519 signature of the release manifest with the project's release key (the same key the Hub's own updater trusts). An offline bundle (a release zip on disk) works the same way, for Hubs without internet during the install.
 - **Archives:** `tar` and `flate2` crates for bundles and backups.
 
@@ -110,6 +112,8 @@ Rules:
 - A dry run walks the steps with every write replaced by a report.
 - The embedded rules of the project hold in the library: one process on the Hub's radio device, `kill -9` only, no `head`/`tail`/`grep -E` on the devices, the remote's watchdog kept fed during a deploy.
 - Logs are redacted at the source: Wi-Fi password, keys and tokens never reach a log line. A "report a problem" button collects the journal and logs into one file the user can attach to an issue.
+
+The engine's contract (the step API, the journal, resume, the events and the redaction) is in `docs/APP_TOOLS_CONTRACTS.md`.
 
 ## 8. Flows
 
@@ -202,5 +206,5 @@ Each Python tool is retired only after its Rust replacement passed on hardware, 
 1. ~~Same repository (`app/`) or a separate one?~~ Settled: `app/` in this repository (section 13).
 2. Should the app also offer the stock firmware update (step 8.1.2), or leave stock firmware alone unless the root needs it?
 3. macOS and the remote: does the remote's USB gadget offer CDC-ECM? If not, remote installs on macOS wait, or go through a Linux helper.
-4. Key storage: one key per computer, or one per device?
+4. ~~Key storage: one key per computer, or one per device?~~ Settled: one per device (section 6).
 5. Who builds what: the Rust core and the tools need people who can test on hardware; the wizard screens are a good place for UI contributors.
