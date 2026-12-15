@@ -1938,9 +1938,9 @@ paths:
         Runs the steps an activity switch sends to power this one device (docs/API.md 4.4b): its power
         sequence, else PowerOn / PowerOff, else PowerToggle / Power; on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
-        already shows the result, the device's power commands (a toggle, PowerOn, PowerOff) are left out
-        with the Delay steps right after them, and no warm-up; unknown or assumed sends them. The
-        activity does not change; no activity_progress frames.
+        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
+        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
+        them. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200
         with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power

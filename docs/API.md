@@ -1854,10 +1854,20 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     off), at any time of the job: `200` with `state` `running` and the running job's `jobId`;
     nothing is sent again, so a repeated request (an automation that asks twice, a retry) does
     not send a second toggle. A device a job the running job took over (below) powered on or off,
-    asked the same way again, gets the same answer. A job one of whose power
-    commands could not be sent (its log line counts the steps not sent) does not count its device
-    as powered: asked the same way again, the request is handled as one asked the other way
-    (below), and an activity switch that takes the job over sends the device's power on;
+    asked the same way again, gets the same answer. A job counts its device as powered when it
+    sends some of the device's power steps; one that sends none (an `isPowerAlwaysOn` device, whose
+    power off only closes the Bluetooth link) does not count it either way, so an activity
+    switch that takes the job over still sends the device's power commands. When a power command
+    of the job could not be sent (its log line counts the steps not sent), the job does not count
+    its device as powered: the device keeps what the chain counted it as before this job (a
+    power off that failed during the warm-up of its power on leaves it counted as on), or leaves
+    the list. Asked the same way again, the request is then handled as one asked the other way
+    (below), and an activity switch that takes the job over sends the device's power on (or
+    off). Only a step named like a power command counts here: `PowerToggle` or `Power`, and
+    `PowerOn` on a power on or `PowerOff` on a power off. Another step that could not be sent (an
+    input after the toggle) leaves the device counted: the toggle went out, and sending it again
+    would switch the device back. A power sequence without such a step (a Bluetooth `Home` key)
+    counts its device as powered when it goes out, whatever fails;
   - while the job's commands go out (the commands and their gaps), any other request for a
     device, the job's own device asked the other way included, is refused with `409` (the
     latest request does not replace the job, as it does for activities: a power off left half
