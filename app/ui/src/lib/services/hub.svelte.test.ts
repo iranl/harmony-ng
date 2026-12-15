@@ -721,7 +721,7 @@ describe('second review regressions', () => {
 describe('third review regressions', () => {
   describe.each([null, 'rejected-token'])('with token %s', (token) => {
     it.each(['retry', 'start'] as const)(
-      'allows %s to switch Hubs from unauthorized with unchanged credentials',
+      'allows %s to switch Hubs from unauthorized without carrying over the old token',
       async (action) => {
         vi.useFakeTimers();
         const http = new HubHttpClient({

@@ -8,7 +8,10 @@ store. Feature-specific logic stays in `src/features/`.
 - `http.ts` — `HubHttpClient`, a JSON `fetch` wrapper with a configurable Hub origin, bearer
   token, timeout, caller cancellation and the normalised `HubError`
   (`network | timeout | http | unauthorized | parse`), with `hubUnreachable()` for a request that
-  got no answer; `keepalive` lets a last request outlive the page.
+  got no answer; `keepalive` lets a last request outlive the page. Requests use
+  `redirect: 'error'` so a bearer token is never forwarded across a redirect; a Hub saved as
+  `http://` behind an `http://` → `https://` redirect proxy therefore reports as unreachable until
+  configured with its `https://` URL directly.
 - `ws.ts` — `HubWsClient`: connection lifecycle, snapshot and sequenced events, reconnects,
   pause/resume on page visibility and the half-open probe on resume or `online`.
 - `wsTypes.ts`, `wsUrl.ts` — the socket contract types and the URL/token helpers.
@@ -182,15 +185,25 @@ The native adapters in this example are supplied by the future Tauri integration
 options after the singleton exists throws instead of silently ignoring them; dispose it first
 when replacing adapters. The first of `start()` or `retry()` adopts the currently selected Hub
 without marking config files stale; a later base URL change is a switch. Calling `start()` again
-on an open socket keeps it as it is. For a store that already had `start()` or `retry()` and uses `HubHttpClient`, switch Hubs atomically with `selectHub()` (including when the new token is `null` or unchanged):
+on an open socket keeps it as it is. For a store that already had `start()` or `retry()` and uses
+`HubHttpClient`, shells that manage both the Hub URL and token together can switch Hubs atomically
+with `selectHub()` (including when the new token is `null` or unchanged):
 
 ```ts
 http.selectHub(nextHub.baseUrl, nextHub.token ?? null);
 ```
 
-`selectAppHub()` in `app-hub.ts` updates the active Hub and lets `appSession().useHub()` apply that Hub's own token (calling `setBaseUrl()` first clears the previous Hub's bearer token so it can never be sent to the new Hub, and `reloadAppHub()` calls `retry()` when the token stays `null`).
+In the web app, `selectAppHub()` and `reloadAppHub()` in `app-hub.ts` still update the base URL
+first and let `appSession().useHub()` apply that Hub's own token (`setBaseUrl()` clears the
+previous Hub's bearer token so it can never be sent to the new Hub, and `reloadAppHub()` calls
+`retry()` when the token stays `null`).
 
-Do not retry between `setBaseUrl()` and `setToken()`: `setBaseUrl()` clears the old bearer token to prevent cross-Hub token leaks, and `selectHub()` handles both the token update and notifying `onTokenChange` listeners when switching to an open Hub (`null`). Any custom `webSocketUrl` getter must already point to the selected Hub before calling `selectHub()` or `setToken()`. Custom HTTP adapters without `onTokenChange` must always call `retry()` after updating both the base URL and token.
+Do not retry between `setBaseUrl()` and `setToken()`: `setBaseUrl()` clears the old bearer token
+to prevent cross-Hub token leaks, and `selectHub()` handles both the token update and notifying
+`onTokenChange` listeners when switching to an open Hub (`null`). Any custom `webSocketUrl`
+getter must already point to the selected Hub before calling `selectHub()` or `setToken()`. Custom
+HTTP adapters without `onTokenChange` must always call `retry()` after updating both the base URL
+and token.
 The store detects a changed base URL, replaces its WebSocket client, clears all per-Hub state
 and marks every config file stale. Sequence history and activity-transition polling start fresh;
 the store ignores late responses to its own requests from the previous Hub. Retrying the same
