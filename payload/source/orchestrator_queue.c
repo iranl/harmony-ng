@@ -548,15 +548,16 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
         /* The skip table of docs/ACTIVITY_FSM_DESIGN.md 5.3: when the device state already shows
          * the result, and that state is measured (only a measured source gives "on" or "off";
-         * a device without a state source, or assumed, gives ""), the device's power commands
-         * are left out: a toggle would switch it the wrong way, a PowerOn or PowerOff is not
-         * needed. "unknown", or no state source, sends them, as an activity does. */
+         * a device without a state source, or assumed, gives ""), a toggle is left out (it would
+         * switch the device the wrong way), and on a power on a PowerOn too (not needed). A
+         * PowerOff is always sent: "everything off" must work when the state lags the device.
+         * "unknown", or no state source, sends them, as an activity does. */
         int known = strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0;
         int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && own_power_step(&steps[i], on)) {
+            if (matches && (on ? own_power_step(&steps[i], 1) : orch_step_is_power_toggle(&steps[i]))) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 after_skip = 1;
                 continue;

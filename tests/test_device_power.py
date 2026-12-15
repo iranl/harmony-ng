@@ -809,8 +809,9 @@ def rules_checks():
             st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 2,
                                                         "states": [{"device": "29", "available": True, "power": "off"}]})
             st, r = power(hub, "29", "off", dry=True)
-            check(r.get("steps") == [] and r.get("reason") == "already_off",
-                  "measured (ha) off, asked off: the discrete PowerOff is left out", r)
+            check(descs(r) == ["Power off HaBox"] and r.get("reason") is None and r.get("powerState") == "off",
+                  "measured (ha) off, asked off: the discrete PowerOff is still sent (design 5.3: everything off "
+                  "must work when the state lags the device)", r)
             time.sleep(1.1)
             st, r = hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": 3,
                                                         "states": [{"device": "29", "available": False, "power": "unknown"}]})

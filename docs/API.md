@@ -1782,7 +1782,7 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     state does not show the device on already (below);
   - off: the close of the device's Bluetooth link (`disconnect_host`, 6.4) when it has a
     Bluetooth host, as an activity's power off closes it. It goes out also for a device without
-    power commands, with `isPowerAlwaysOn`, or whose power command was left out as
+    power commands, with `isPowerAlwaysOn`, or whose power toggle was left out as
     `already_off`: such a power off can have that one step, and then answers `started`.
   The activity rules that only make sense between two activities (devices both use, power steps
   in the activity's own sequences) do not apply.
@@ -1808,15 +1808,17 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     `state` can be `started` with that step only), `no_power_commands` (no power sequence and no
     power command: no power step and no warm-up; a power off still closes a Bluetooth link),
     `already_on` or `already_off` (the device state already shows the result: its power
-    commands are left out, below; a power off still closes a Bluetooth link).
+    toggle, or its `PowerOn`, is left out, below; a power off still closes a Bluetooth link).
   - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
     gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own power commands are left out (`reason` `already_on` or `already_off`): a toggle
-  (`PowerToggle` or `Power`), which would turn the device the other way, and a discrete
-  `PowerOn` or `PowerOff`, which is not needed. The `Delay` steps right after a left-out command
+  device's own toggle (`PowerToggle` or `Power`), which would turn the device the other way, is
+  left out, and on a power on its discrete `PowerOn` too, which is not needed (`reason`
+  `already_on` or `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
+  "everything off" must work even when the state lags the device (a TV switched on with its own
+  remote while the probe still says `off`). The `Delay` steps right after a left-out command
   in the power sequence go with it (the wait for the device to come up or go down); the next
   command keeps its place, and a power on that keeps other steps (an input) has no warm-up. Only
   a measured state counts: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off`
