@@ -182,6 +182,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "LARGE", "GROSS", "GRAND", "GROOT", "GRANDE", "GRANDE", "גדול" },
     /* STR_FONT_XLARGE */
     { "X-LARGE", "SEHR GROSS", "TRES GRAND", "EXTRA GROOT", "MUY GRANDE", "MOLTO GRANDE", "גדול מאוד" },
+    /* STR_ROW_SIZE */
+    { "Row Height", "Zeilenhoehe", "Hauteur lignes", "Rijhoogte", "Altura filas", "Altezza righe", "גובה שורות" },
     /* STR_NUMPAD_ENABLE */
     { "Number Pad", "Ziffernblock", "Pave numerique", "Numeriek blok", "Teclado num.", "Tastierino", "לוח מספרים" },
     /* STR_ACTIVITY_ORDER */

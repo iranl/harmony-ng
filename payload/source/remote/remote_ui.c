@@ -198,14 +198,19 @@ void render_header(void) {
     fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
 }
 
+/* Pixels the Row Height setting adds to every list row and screen button */
+static int ui_row_size_extra(void) {
+    return g_row_size == ROW_SIZE_XLARGE ? 16 : (g_row_size == ROW_SIZE_LARGE ? 8 : 0);
+}
+
 int ui_screen_btn_row_h(void) {
     int h = g_font_main.height + 25;
-    return h < 40 ? 40 : h;
+    return (h < 40 ? 40 : h) + ui_row_size_extra();
 }
 
 int ui_list_row_h(void) {
     int h = g_font_main.height + 19;
-    return h < LIST_ROW_H ? LIST_ROW_H : h;
+    return (h < LIST_ROW_H ? LIST_ROW_H : h) + ui_row_size_extra();
 }
 
 int ui_list_row_pitch(void) {
