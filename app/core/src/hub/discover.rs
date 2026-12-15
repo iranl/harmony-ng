@@ -31,8 +31,8 @@ pub struct Discovery {
 ///
 /// The TXT keys of `docs/API.md` 1.11 fill the typed fields; a key this
 /// version does not know, or a known one whose value it cannot read, goes to
-/// [`other_txt`](Self::other_txt) as it came, so a newer firmware's keys are
-/// kept rather than refused.
+/// [`other_txt`](Self::other_txt), so a newer firmware's keys are kept rather
+/// than refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DiscoveredHub {
     /// The unit id (TXT `id`): the key of the Hub's host key, journals and
@@ -63,7 +63,7 @@ pub struct DiscoveredHub {
     /// Whether the Logitech protocol shim is on (TXT `legacy`).
     pub legacy: Option<bool>,
     /// The other TXT entries, keys as sent; a key without a value has an
-    /// empty one.
+    /// empty one, and bytes that are not UTF-8 read as U+FFFD.
     pub other_txt: BTreeMap<String, String>,
 }
 
@@ -72,6 +72,9 @@ pub struct DiscoveredHub {
 ///
 /// It always takes the whole of `wait`: mDNS has no last answer. Only IPv4
 /// interfaces are queried, the only ones the Hub's responder listens on.
+/// mdns-sd reports a goodbye about a second after it comes, so a Hub that
+/// leaves, or is renamed, in the last second is still listed (twice, for a
+/// rename).
 pub fn discover(wait: Duration) -> Result<Discovery, Error> {
     let daemon = ServiceDaemon::new().map_err(|error| mdns_error("start mDNS", error))?;
     let hubs = browse(&daemon, wait);
@@ -120,7 +123,7 @@ fn mdns_error(action: &str, error: mdns_sd::Error) -> Error {
 
 impl Output for Discovery {
     /// One block per Hub, separated by an empty line; a value the answer left
-    /// out has no line.
+    /// out has no line. Every text from the network goes through [`shown`].
     fn render_text(&self) -> String {
         if self.hubs.is_empty() {
             return "no Harmony-NG Hub answered (a Hub on stock firmware or with \
@@ -188,17 +191,19 @@ impl DiscoveredHub {
         let addresses: Vec<_> = self.addresses.iter().map(IpAddr::to_string).collect();
         let on_off = |on: bool| if on { "on" } else { "off" };
         let details: Vec<_> = [
-            self.unit_id.as_ref().map(|id| format!("unit id: {id}")),
+            self.unit_id
+                .as_ref()
+                .map(|id| format!("unit id: {}", shown(id))),
             Some(format!("addresses: {}", addresses.join(", "))),
             Some(format!("port: {}", self.port)),
-            Some(format!("host: {}", self.host)),
+            Some(format!("host: {}", shown(&self.host))),
             self.firmware_version
                 .as_ref()
-                .map(|version| format!("firmware: {version}")),
+                .map(|version| format!("firmware: {}", shown(version))),
             self.api_version.map(|api| format!("API version: {api}")),
             self.auth.map(|auth| format!("login: {}", on_off(auth))),
             self.mqtt.map(|mqtt| match &self.mqtt_topic {
-                Some(topic) if mqtt => format!("MQTT: on, topic {topic}"),
+                Some(topic) if mqtt => format!("MQTT: on, topic {}", shown(topic)),
                 _ => format!("MQTT: {}", on_off(mqtt)),
             }),
             self.legacy
@@ -209,11 +214,11 @@ impl DiscoveredHub {
         .chain(
             self.other_txt
                 .iter()
-                .map(|(key, value)| format!("{key}: {value}")),
+                .map(|(key, value)| format!("{}: {}", shown(key), shown(value))),
         )
         .collect();
 
-        format!("{}\n  {}", self.name, details.join("\n  "))
+        format!("{}\n  {}", shown(&self.name), details.join("\n  "))
     }
 }
 
@@ -231,6 +236,21 @@ fn parsed<T>(field: &mut Option<T>, value: Option<T>) -> bool {
         *field = value;
     }
     read
+}
+
+/// A text from the network as the terminal should show it. Any machine on the
+/// network can answer for [`SERVICE_TYPE`], so a control character, which
+/// could drive the terminal or start a forged line, is written escaped.
+fn shown(text: &str) -> String {
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            if c.is_control() {
+                out.extend(c.escape_default());
+            } else {
+                out.push(c);
+            }
+            out
+        })
 }
 
 fn text(value: &str) -> Option<String> {
@@ -338,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn values_that_do_not_read_are_kept_as_sent() {
+    fn values_that_do_not_read_are_kept_as_text() {
         let hub = DiscoveredHub::from_service(&answer(
             "Test Hub",
             "192.168.1.20",
@@ -431,6 +451,25 @@ mod tests {
                  MQTT: off\n  Logitech protocol: off\n  ram_mb: 32"
             )
         );
+    }
+
+    #[test]
+    fn text_escapes_the_control_characters_of_an_answer() {
+        let mut forged = test_hub();
+        forged.name = "\u{1b}[31mEvil\u{1b}[0m\n  unit id: forged".to_owned();
+        forged.mqtt_topic = Some("a\rb".to_owned());
+        forged
+            .other_txt
+            .insert("k\u{7}".to_owned(), "v\tw".to_owned());
+
+        let text = forged.render_text();
+        assert!(
+            text.starts_with("\\u{1b}[31mEvil\\u{1b}[0m\\n  unit id: forged\n  unit id: "),
+            "{text}"
+        );
+        assert!(text.contains("MQTT: on, topic a\\rb\n"), "{text}");
+        assert!(text.ends_with("\n  k\\u{7}: v\\tw"), "{text}");
+        assert!(!text.contains(['\u{1b}', '\r', '\t', '\u{7}']), "{text}");
     }
 
     #[test]
