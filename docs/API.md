@@ -43,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "activity_keys", "favorites"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -121,7 +121,10 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
-    and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events).
+    and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events),
+    `activity_keys` (a client presses a remote slot's keys, 4.12: `POST /api/activity-key`,
+    `GET /api/activity-keys`, the `activity_key` action 10.7f), `favorites` (4.13:
+    `GET /api/favorites`, `POST /api/favorite`, the `favorite` action 10.7g).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1934,6 +1937,119 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   `range` (5.1): it needs a value the answer does not give, so it answers `400` "value required
   (the command has a range)" and nothing goes out.
 
+### 4.12 Activity Keys: a Client as a Remote
+#### `POST /api/activity-key`
+Presses a key of a remote slot in the running activity, as that slot's remote would: the Hub looks
+the key up with the code a physical key goes through (`hub_rf`), so a client that drives the
+"TV" of an activity (the Home Assistant integration's media player, a voice assistant behind it,
+a script) sends what the remote sends without copying the key map's rules. Capability flag:
+`activity_keys`.
+- **Request Body**:
+  ```json
+  {
+    "slot": 1,
+    "button": "VolumeUp",
+    "action": "tap"
+  }
+  ```
+  - `slot`: 1 to 6, default 1. Its map is `remote_slot<slot>_map.json` (7.6); the slot needs no
+    remote paired. A slot with a touchscreen remote paired keeps the map that remote was last
+    sent until the next push (the API sees what the remote shows); any other slot reads a map
+    saved since at the next key.
+  - `button`: a key name of the map (letters, digits, `_` and `-`, under 64 bytes), the names
+    a remote's keys have: `VolumeUp`, `VolumeDown`, `VolumeMute`, `ChannelUp`, `ChannelDown`,
+    `DirectionUp`, `DirectionDown`, `DirectionLeft`, `DirectionRight`, `Select`, `Back`, `Menu`,
+    `Exit`, `Info`, `Guide`, `Live`, `Dvr`, `Play`, `Pause`, `Stop`, `Record`, `FastForward`,
+    `Rewind`, `Red`, `Green`, `Yellow`, `Blue`, `Number0` to `Number9`, `NumberPlus`,
+    `NumberEnter`, `PowerOffActivity`, and any other name the map binds. No Harmony RF remote has
+    skip keys: `SkipForward` and `SkipBackward` (and `PlayPause`, `Home`, `Search`, `Media`) are
+    keys of the Smart Keyboard, bound only in a map that names them.
+  - `action`: `tap` (default), `press` (or `down`), `hold` (or `repeat`), `release` (or `up`).
+    A `press` keeps the key held for the slot, a `hold` repeats the held key and a `release` ends
+    it, as a remote's key does. A held key ends 2 s after its last press or hold (send a `hold`
+    at least every 2 s). A `hold` or `release` with no key held does nothing (`200`, `kind`
+    `none`, never `unbound`). The held state is the slot's, shared with its remote.
+- **Lookup** (the same as a physical key, `docs/INPUT_MODEL.md` section 3): the slot's key
+  layer while one is on (`POST /api/rf/layer`, 7.6), then the running activity's binding, then
+  the map's `"-1"` entry, then `"default"`, then the map's only activity when it has exactly one.
+  `Number0` to `Number9`, `NumberPlus` and `NumberEnter` without a binding of their own go to the
+  activity's `numpadDevice`, unless it has `numpadDisabled`. Only the press of a binding runs:
+  its `longPress` and `doublePress` never do. A channel number is sent as its digits, one key
+  each (`"105"`: `Number1`, `Number0`, `Number5`).
+- **What runs**: `hub_rf` looks the key up and `hub_daemon` runs what the binding asks for, as
+  the client's own request: a device command as `send_command` with that action (10.3, `origin`
+  `api`); an activity start or stop and Help as the actions `start_activity`, `stop_activity`
+  and `activity_help` (10.4, 10.5, 10.6b); a sleep timer as `POST /api/sleep-timer` (4.4a). The
+  answer is theirs, with their fields (`state` of a start, the Help fields). A layer toggle turns
+  the slot's layer, as the remote's key does. A binding runs whatever the token's role: a `user`
+  may press a key bound to Help, as anyone may on the remote. A Home Assistant command (12.4) is
+  answered here when it is handed to the bridge; the WebSocket and MQTT actions (10.7f) wait for
+  its result. Off (`PowerOffActivity`) and Help with no activity running are `no_activity`.
+- **Response `200 OK`** (what the key resolved to; `kind` `command`, `activity_start`,
+  `activity_stop`, `help`, `sleep_timer`, `layer`, or `none` for a `hold` or `release` with no
+  key held):
+  ```json
+  {"ok": true, "slot": 1, "button": "VolumeUp", "kind": "command", "deviceId": "4", "command": "VolumeUp"}
+  {"ok": true, "slot": 1, "button": "Red", "kind": "activity_start", "activity": "2"}
+  {"ok": true, "slot": 1, "button": "Yellow", "kind": "sleep_timer", "minutes": 30}
+  ```
+- **Errors** `{"ok": false, "reason": "...", "error": "..."}`, `reason` for programs, `error` for
+  people:
+
+  | Status | `reason` | When |
+  | --- | --- | --- |
+  | `400` | `invalid_slot` | `slot` not an integer from 1 to 6 |
+  | `400` | `bad_request` | no `button`, a name with other characters, another `action`, a body that is not a JSON object |
+  | `404` | `no_map` | the slot has no map (or one that does not parse) |
+  | `409` | `no_activity` | no activity runs and no fallback entry binds the key |
+  | `409` | `unbound` | the key runs nothing in the running activity: nothing was sent |
+  | `503` | `rf_unavailable` | `hub_rf` is not running |
+  | the code of the action that ran | `failed` | what the key asked for was refused or failed: the code and `error` of 10.3, 10.4, 10.5, 10.6b or 4.4a, with the key's fields |
+
+  `unbound` is the answer a client falls back on, and it comes only when nothing ran: a voice
+  assistant's "next" can try `ChannelUp`, then `SkipForward` after `unbound`.
+- **Event**: a `button` event (10.13) with `source` `"activity_key"`, `slot`, `button`, the
+  `action`, and `deviceId` and `command` for a device command; none for a `hold` or a refusal.
+- **Not covered**: the Bluetooth remote (6.6) has its own key map and is not a slot. With no
+  remote paired and no map saved for the slot, every key is `no_map`.
+
+#### `GET /api/activity-keys?slot=1`
+The keys whose press runs something now in slot `slot` (default 1): the layer's, the running
+activity's, the fallback entry's, the number keys `numpadDevice` has a command for, and
+`PowerOffActivity` while an activity runs. Sorted by name; `layer` the name of the layer that is
+on (its activity for an unnamed one), `null` for none. Errors as above (`invalid_slot`, `no_map`,
+`rf_unavailable`).
+```json
+{"ok": true, "activity": "2", "layer": null, "keys": ["ChannelDown", "ChannelUp", "Number0", "PowerOffActivity", "VolumeUp"]}
+```
+
+### 4.13 Favorites
+#### `GET /api/favorites?slot=1&activity=2`
+The favorites (the channel buttons of a touchscreen remote's Favorites page) of an activity in
+slot `slot`'s map (default 1), the running activity's when `activity` is left out. `enabled` is
+the activity's `favoritesEnabled` (whether the remote shows them); the API uses them either way.
+`no_activity` when nothing runs and no `activity` is given. Capability flag: `favorites`.
+```json
+{"ok": true, "activity": "2", "enabled": true, "favorites": [
+  {"label": "BBC One", "icon": "bbc_one.png", "deviceId": "6", "command": "Channel101"}
+]}
+```
+Each favorite has `label` and, when set, `icon`, `deviceId`, `command` and `action`.
+
+#### `POST /api/favorite`
+Runs the running activity's favorite of that label: `{"slot": 1, "label": "BBC One"}` (ASCII case
+ignored; with two equal labels, the first in the list). Only the running activity's own list
+counts (no fallback entry, as on the remote). A favorite runs as a tap of the remote's button;
+the response and errors are those of 4.12, with `label` in place of `button`, `404`
+`unknown_favorite` for a label the list does not have and `409` `no_activity` when nothing runs.
+A favorite gives no `button` event (a remote's favorites give none).
+
+**Map changes.** A saved map gives `config_changed` with `remote_map` (10.10): a client that keeps
+the key or favorite list reads it again then, and after an `activity_state` change (10.8). A slot
+with a touchscreen remote paired keeps the map that remote was last sent: there a saved map
+counts from the next push to the remotes (7.4), which ends with the slot's `in_sync` true again
+in `rf_status` (10.12); read the lists again then too.
+
 ---
 
 ## 5. Hardware & IR Control
@@ -3342,7 +3458,9 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `bt_mouse`, `rf_wake` (`slot`), `rf_sleep` (`slot`), `sync`, `ir_raw` (fields of 5.4),
 `ir_capture` (`enabled`, 5.5; the reply carries `enabled`),
 `update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
-`device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer).
+`device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
+`activity_key` (`slot`, `button`, `cmdAction`, 10.7f) and `favorite` (`slot`, `label`, 10.7g; both
+replies carry the key's fields and `reason`).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -3966,6 +4084,27 @@ connection that upgraded with an admin token while authentication is on (the bri
 While a Home Assistant instance is stored, a report as `ha` is taken from the bridge's connection
 only: `POST /api/device-state` answers `403` then. 13.4 has the size and sender rules.
 
+#### 10.7f Activity Key
+```json
+{"action": "activity_key", "slot": 1, "button": "ChannelUp", "cmdAction": "tap", "msgId": 88}
+```
+A key of a remote slot in the running activity, as `POST /api/activity-key` (4.12): `slot`
+(default 1), `button`, and `cmdAction` for its action (`tap` default, `press`, `hold`,
+`release`, with the aliases of 10.3). The ack carries what the key resolved to, and on a
+refusal `reason` next to `code` and `error`:
+```json
+{"type": "ack", "action": "activity_key", "msgId": 88, "ok": true, "slot": 1, "button": "ChannelUp", "kind": "command", "deviceId": "6", "command": "ChannelUp"}
+{"type": "ack", "action": "activity_key", "msgId": 89, "ok": false, "code": 409, "error": "nothing is bound to it in the running activity: nothing was sent", "reason": "unbound"}
+```
+A device command is sent as `send_command` sends it (10.3, also its later ack for a Home Assistant
+device, with these fields); `reason` `failed` marks a refused or failed action, with the code and
+`error` of the action that ran.
+
+#### 10.7g Favorite
+`{"action": "favorite", "slot": 1, "label": "BBC One", "msgId": 90}` runs the running activity's
+favorite of that label, as `POST /api/favorite` (4.13). The ack is that of 10.7f with `label`
+in place of `button`; `404` `unknown_favorite` for a label the list does not have.
+
 ### Server-to-Client Messages (pushed events)
 
 Every state change the Hub knows about goes through its event bus and is pushed to every
@@ -4027,7 +4166,8 @@ marker of the transition before it: they are sent first, as steps named `Tail of
 #### 10.10 Configuration Changed
 Sent when a configuration file was written or replaced on disk (inotify watch on the config
 folders, read once a second):
-`devices`, `activities`, `settings` or `remote_map` (either slot's button map). Reload the
+`devices`, `activities`, `settings` or `remote_map` (any slot's button map, `remote_slot1_map.json`
+to `remote_slot6_map.json`; the event does not say which). Reload the
 affected inventory over REST. One event names every file seen in that second. A file that is
 written again with the same content, or only touched, gives an event too: the event does not mean
 that the content differs.
@@ -4056,7 +4196,9 @@ keymap knows it; `deviceId` and `command` are the device command the key was map
 current activity, absent when the key was not mapped to a device command. Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
-(8.1). `slot` is present only for a key of an RF remote. The device command a key results in
+(8.1). A key a client presses for a remote slot (4.12) gives it with `source` `"activity_key"` and
+that `slot`, for its tap, press and release. `slot` is present only for a key of an RF remote or
+of a slot. The device command a key results in
 will also give a `device_command` event (10.13g, proposed).
 ```json
 {
@@ -4174,7 +4316,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack", "activity_keys", "favorites"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4435,8 +4577,8 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/api/activity-keys`, `/api/favorites`, `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer`, `/api/activity-key`, `/api/favorite` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.
@@ -4446,7 +4588,7 @@ With authentication on, each request is checked before its route runs:
   REST twin is in the `POST` row: `send_command`/`ir_send` (`/api/ir-send`), `start_activity`
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
-  `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
+  `ir_raw`, `activity_key` (`/api/activity-key`), `favorite` (`/api/favorite`). `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
   which is admin only like every route not in the `POST` row) are admin only, and so is
   `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
@@ -5533,6 +5675,8 @@ both with one list.
   `origin` (`remote` or `bt_remote`), `slot` and `button` in the body. The route takes these
   three fields only from a caller on the Hub itself (`127.0.0.1`, `::1`); from any other client
   they are ignored and the origin is `api`.
+- An activity key or favorite (4.12, 4.13) is a client's command: `api` (`mqtt` on `<base>/cmd`),
+  not `remote`, although `hub_rf` looks it up as a remote's key.
 - A command queued behind others (a list, repeats or a hold of `send_command`, 10.3 and 8.1)
   keeps the origin and `requestId` of its request: every command of the job carries them.
 - `requestId` lets a client tell its own commands from others': every client gets every event.

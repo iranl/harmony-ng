@@ -62,6 +62,7 @@ stateDiagram-v2
 | **HTTP REST** (`/api/ir-send`, `/ir/send`) | `action`: `tap` (default), `press`/`down`, `hold`/`repeat`, `release`/`up`, or `hold_secs` | Direct target selection or explicit `action` | `live: true` skips inter-device/inter-key gaps. |
 | **WebSocket** (`send_command`, `ir_send`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` / `num_repeats` | Same as HTTP / `hub_cmd` | Multi-command/repeated requests use `hub_mqtt_queue_commands_ref()`. |
 | **MQTT** (`<base>/cmd`, `<base>/send_command`, `<base>/command/<dev>/<cmd>`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` (`hold` defaults to `0.5 s` if `hold_secs` omitted) | Same as `hub_cmd` | Enforces `commandClass` (`fire_once` commands never repeat). |
+| **Activity keys** (`POST /api/activity-key`, `POST /api/favorite`, `activity_key` and `favorite` on WebSocket and MQTT `<base>/cmd`) | `action` (`cmdAction`): `tap` (default), `press`, `hold`, `release` of a remote slot's key | None: the press binding only (`longPress` and `doublePress` never run) | Looked up by `rf_keymap.c` as the slot's physical key (layer, running activity, fallback entries, `numpadDevice`); the held key is the slot's, shared with its remote. API.md 4.12, 4.13. |
 | **Logitech HBUS Shim** (`holdAction`) | `press`, `hold`, `release` | N/A (legacy protocol) | Routes through `hw_device_command_send_action()`. |
 
 ## 4. Command Classes (`commandClass`)
