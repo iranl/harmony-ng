@@ -866,7 +866,13 @@ def main() -> None:
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
-        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
+        flag = " --start-fresh" if a.start_fresh else ""
+        if a.no_deploy and a.start_fresh:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG without the stock setup.")
+        elif a.no_deploy:
+            print("Done.")
+        else:
+            print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG.")
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
     # the Hub holds these images now (or held them already): no second comparison by the deploy,
