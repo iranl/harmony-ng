@@ -216,6 +216,7 @@ describe('emptyButtonMap', () => {
   it('ignores empty containers but preserves configured and legacy maps', () => {
     expect(
       emptyButtonMap({
+        remote: 'Harmony Companion',
         activities: { '4': { screen_buttons: [], favorites: [] } },
         devices: {},
         layers: {},
@@ -226,6 +227,9 @@ describe('emptyButtonMap', () => {
       { devices: { '1': { Power: {} } } },
       { layers: { tv: { Mute: {} } } },
       { '4': { Home: {} } },
+      { activities: { '1': null } },
+      { activities: { '1': '' } },
+      { activities: { '1': { screen_buttons: { length: 0 } } } },
     ]) {
       expect(emptyButtonMap({ activities: {}, ...map } as RemoteSlotMap)).toBe(false);
     }

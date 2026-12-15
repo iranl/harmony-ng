@@ -180,6 +180,12 @@
     !!remote && isRemote(remote) && !!draft && !dirty && !saving && emptyButtonMap(draft),
   );
 
+  // Unpaired slots can hold saved maps. Keep manual copy available in the
+  // toolbar, but only suggest it when another remote is paired.
+  const suggestCopy = $derived(
+    offerSetup && slots.some((other) => other.slot !== slot && isRemote(other)),
+  );
+
   function openCopy(): void {
     copyError = null;
     copying = true;
@@ -223,7 +229,7 @@
         onchange={(value) => void router.navigate(`/settings/remotes/${value}/buttons`)}
       />
       <div class="actions">
-        {#if !offerSetup}
+        {#if !suggestCopy}
           <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
             {t('remote_map.copy')}
           </Button>
@@ -250,8 +256,8 @@
     {#if offerSetup}
       <Banner
         tone="warning"
-        message={t('remote_map.setup_empty')}
-        action={{ label: t('remote_map.copy'), onclick: openCopy }}
+        message={suggestCopy ? t('remote_map.setup_empty') : t('remote_map.setup_here')}
+        action={suggestCopy ? { label: t('remote_map.copy'), onclick: openCopy } : undefined}
       />
     {/if}
     {#if dirty && pushable}

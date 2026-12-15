@@ -508,6 +508,8 @@ const fr: Catalog = {
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
+    no_buttons: 'Aucune touche attribuée.',
+    setup_here: 'Aucune touche attribuée. Attribuez des touches ci-dessous.',
     setup_empty:
       'Aucune touche attribuée. Copiez les touches d’un autre emplacement ou configurez-les ici.',
     slot_empty:

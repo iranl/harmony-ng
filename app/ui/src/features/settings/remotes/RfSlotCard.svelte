@@ -35,6 +35,7 @@
   interface Props {
     slot: RfSlot;
     http: RfHttp;
+    mapRevision: number;
     hubAddress: string | undefined;
     /** The version of the Hub's configuration, which an in-sync remote reports too. */
     hubConfigVersion: number | undefined;
@@ -55,6 +56,7 @@
     slot,
     http,
     hubAddress,
+    mapRevision,
     hubConfigVersion,
     hubVersion,
     ota,
@@ -64,10 +66,18 @@
     onaction,
   }: Props = $props();
 
-  // Recheck on pairing or a new configuration, not on every five-second battery poll.
+  // Check on pairing, a reported version change or a Hub map change.
+  // Link counter polls and battery updates keep the same identity.
   const mapIdentity = $derived(
     isRemote(slot)
-      ? JSON.stringify([hubAddress, slot.slot, slot.rf_address, slot.address, slot.config_version])
+      ? JSON.stringify([
+          hubAddress,
+          slot.slot,
+          slot.rf_address,
+          slot.address,
+          slot.config_version,
+          mapRevision,
+        ])
       : null,
   );
   const slotNumber = $derived(slot.slot);
@@ -263,7 +273,7 @@
     {#if isRemote(slot)}
       <ListRow
         title={t('screen.remote_buttons')}
-        subtitle={emptyMap ? t('remote_map.setup_empty') : undefined}
+        subtitle={emptyMap ? t('remote_map.no_buttons') : undefined}
         href={`#/settings/remotes/${slot.slot}/buttons`}
         chevron
       />

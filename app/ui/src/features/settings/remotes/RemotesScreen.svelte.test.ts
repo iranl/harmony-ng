@@ -6,6 +6,8 @@ import { setLocale } from '../../../lib/i18n/index.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { RfHttp } from '../../../lib/services/rf';
 import type {
+  ConfigChangedEvent,
+  ConfigFileName,
   HubServices,
   HubSnapshot,
   RfOtaState,
@@ -63,6 +65,8 @@ function setup({
   };
   const hub = $state({
     rfStatus: null as RfStatusEvent | null,
+    configChanged: null as ConfigChangedEvent | null,
+    staleFiles: [] as ConfigFileName[],
     snapshot: { hub: { version: hubVersion } } as HubSnapshot,
   });
   const snackbar = { show: vi.fn() };
@@ -176,13 +180,72 @@ describe('RemotesScreen', () => {
     hub.rfStatus = rf({ slots });
     const link = await within(slotGroup(4)).findByRole('link', { name: /No buttons assigned/ });
     expect(link).toHaveAttribute('href', '#/settings/remotes/4/buttons');
-    hub.rfStatus = rf({ slots: [...slots] });
+    hub.rfStatus = rf({
+      slots: slots.map((s) => ({
+        ...s,
+        battery: { ...ultimate.battery!, percent: 65 },
+        link: { ...ultimate.link!, frames_rx: 1720 },
+      })),
+    });
     await tick();
     expect(mapping.mock.calls.filter(([path]) => path.endsWith('=4'))).toHaveLength(1);
     expect(posts).toEqual(['/api/rf/pair?slot=4']);
     hub.rfStatus = rf();
     await tick();
     expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+  });
+
+  it('follows Hub map changes and reconnects for both touch and screenless slots', async () => {
+    let empty = true;
+    const mapping = vi.fn(() =>
+      empty ? { ok: true, mappings: [] } : { activities: { '1': { Home: {} } } },
+    );
+    const { hub } = setup({ mapping });
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    hub.configChanged = { type: 'config_changed', files: ['activities'], seq: 1, ts: 1 };
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    empty = false;
+    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(4));
+    expect(screen.queryByText('No buttons assigned.')).toBeNull();
+    empty = true;
+    hub.staleFiles = ['remote_map'];
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    expect(mapping).toHaveBeenCalledTimes(6);
+  });
+
+  it('invalidates each part of the remote identity and ignores a late response', async () => {
+    let resolve!: (map: unknown) => void;
+    const mapping = vi.fn<(path: string) => unknown>(() => ({ ok: true, mappings: [] }));
+    const { hub } = setup({ mapping, status: rf({ slots: [ultimate] }) });
+    await screen.findByText('No buttons assigned.');
+    let current = { ...ultimate };
+    mapping.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    current = { ...current, config_version: 35 };
+    hub.rfStatus = rf({ slots: [current] });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('No buttons assigned.')).toBeNull();
+    current = { ...current, rf_address: 'AABB1234' };
+    hub.rfStatus = rf({ slots: [current] });
+    await screen.findByText('No buttons assigned.');
+    expect(mapping).toHaveBeenCalledTimes(3);
+    resolve({ activities: { '1': { Home: {} } } });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.getByText('No buttons assigned.')).toBeTruthy();
+    current = { ...current, address: 'AABB1234' };
+    hub.rfStatus = rf({ slots: [current] });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(4);
+    hub.rfStatus = rf({ slots: [current], hub_rf_address: 'FF012345' });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(5);
   });
 
   it('does not interpret an unreadable map as an empty remote', async () => {

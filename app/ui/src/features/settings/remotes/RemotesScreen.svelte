@@ -49,7 +49,7 @@
    */
   interface Props {
     http?: RfHttp;
-    hub?: Pick<HubStore, 'rfStatus' | 'snapshot'>;
+    hub?: Pick<HubStore, 'rfStatus' | 'snapshot' | 'configChanged' | 'staleFiles'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     pollMs?: number;
   }
@@ -83,6 +83,24 @@
   const updating = $derived(updateLocked(status));
   const running = $derived(status?.running === true);
   const hubAddress = $derived(status?.hub_rf_address ?? status?.rf_address);
+
+  // Maps belong to the Hub. A save can precede a push, and screenless remotes
+  // never report a new version. The editor owns marking the full file fresh.
+  let mapRevision = $state(0);
+  let lastChange = untrack(() => hub.configChanged);
+  let lastStale = untrack(() => hub.staleFiles);
+  $effect(() => {
+    const change = hub.configChanged;
+    const stale = hub.staleFiles;
+    if (
+      (change !== lastChange && change?.files.includes('remote_map')) ||
+      (stale !== lastStale && stale.includes('remote_map'))
+    ) {
+      untrack(() => mapRevision++);
+    }
+    lastChange = change;
+    lastStale = stale;
+  });
 
   // Every pushed status is newer than what the page read before it, or is reading now. A null
   // after a status is the app leaving that Hub (resetHub): its slots are not the next Hub's.
@@ -343,6 +361,7 @@
       {slot}
       {http}
       {hubAddress}
+      {mapRevision}
       hubConfigVersion={status?.hub_config_version}
       hubVersion={hub.snapshot?.hub.version}
       {ota}
