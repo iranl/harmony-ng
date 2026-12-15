@@ -25,7 +25,8 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   the warm-up, five devices warming up at once
 - the cases of iranl's re-review (review2 part): only a power command that could not be sent
   counts (a failed input after the toggle does not); a failed power off puts back what the device
-  was counted as before it
+  was counted as before it; a job that sends none of the device's power steps (always on: the link
+  close only) does not count it as powered off
 - the texts of the steps (descriptions, command names) end on a whole UTF-8 character in the plan
   and the button events (utf8 part, #592)
 Everything is local: no LAN, no device.
@@ -1107,6 +1108,12 @@ def review2_devices():
         {"id": "73", "name": "Toggle73", "type": "MediaPlayer", "powerOnDelay": 3000, "interDeviceDelay": 300,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}],
          "powerOffSequence": [{"type": "Command", "deviceId": "73", "command": "PowerOff", "delay": 2000}]},
+        # always on, with a Bluetooth host: its power off only closes the link (point 3)
+        {"id": "72", "name": "AlwaysOn72", "type": "AudioReceiver", "isPowerAlwaysOn": True,
+         "bdaddr": "00:11:22:33:44:72", "commands": [{"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        # discrete commands, a long warm-up: another device warming up (point 3)
+        {"id": "74", "name": "Slow74", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
     ]}
 
 
@@ -1115,6 +1122,9 @@ REVIEW2_ACTS = {"activities": [
      "startSequence": [], "stopSequence": []},
     {"id": "82", "name": "UsesToggle73", "type": "Custom", "order": 2, "deviceIds": ["73"],
      "startSequence": [], "stopSequence": []},
+    # its stop sequence sends 72's PowerOff
+    {"id": "83", "name": "UsesAlwaysOn72", "type": "Custom", "order": 3, "deviceIds": ["72"],
+     "startSequence": [], "stopSequence": [{"type": "Command", "deviceId": "72", "command": "PowerOff"}]},
 ]}
 
 
@@ -1169,6 +1179,33 @@ def review2_checks():
                   "switch it off)", orch_steps(text))
             hub.http_post("/api/poweroff", {})
             check(wait_quiet(hub), "off")
+
+            print("[-] an always-on device asked off: no power command, not counted (re-review point 3)")
+            hub.http_post("/api/activity", {"activity": "83"})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "83", "in 83, whose stop sequence has 72's PowerOff")
+            st, pv = hub.http_post("/api/activity", {"activity": "-1", "dry_run": True})
+            stop = [x.get("description") for x in pv.get("steps", []) if str(x.get("deviceId")) == "72"]
+            check("Stop: PowerOff" in stop, "without a job, the power off sends it", pv)
+            mark = log_len(log_path)
+            st, r = power(hub, "74", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            check(st == 200 and w1 is not None, "74 on, its warm-up begins", r)
+            st, r = power(hub, "72", "off")
+            d72 = descs(r) or []
+            check(st == 200 and r.get("state") == "started" and r.get("reason") == "power_always_on" and
+                  d72[:1] == ["Power off AlwaysOn72: close the Bluetooth link"] and len(d72) == 2 and
+                  d72[1].startswith("Wait for the warm-up"), "72 off during 74's warm-up: taken over, the link close only", r)
+            st, r2 = power(hub, "72", "off")
+            check(st == 200 and r2.get("state") == "running" and r2.get("jobId") == r.get("jobId"),
+                  "72 off again during that job: running, nothing sent", r2)
+            st, r = hub.http_post("/api/poweroff", {})
+            check(st == 200, "83 powered off during the warm-up", r)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "-1", "then the power off runs")
+            text = log_since(log_path, mark)
+            check("Stop: PowerOff" in orch_steps(text) and "device 72 counted as off" not in text,
+                  "the power off sends 72's PowerOff: the job sent no power command, so 72 is not counted as off",
+                  [orch_steps(text), [ln for ln in text.splitlines() if "counted as" in ln]])
+            check("device 74 counted as on" in text, "74 still counted as on", [ln for ln in text.splitlines() if "counted as" in ln])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

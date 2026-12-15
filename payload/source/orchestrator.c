@@ -99,7 +99,9 @@ static uint64_t g_job_prev_ready;
  * warm-up is not over and only warm-up delays are left. A request for another device, or an
  * activity switch, takes over a job in its warm-up; the switch that takes the job over (in its
  * warm-up, or queued behind it, at its end) counts these devices as on or off, so their power
- * steps are not sent again. Cleared when the job ends, is cancelled or is taken over by a switch.
+ * steps are not sent again. Only a job that sends some of its device's power steps lists it (not
+ * one that only closes the Bluetooth link). Cleared when the job ends, is cancelled or is taken
+ * over by a switch.
  * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
@@ -1432,7 +1434,11 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
         uint64_t now = get_now_ms();
         int wi = g_device_job[0] ? warm_find(device_id) : -1;
         int full = wi < 0 && g_warm_n >= ORCH_WARM_MAX;
-        if (wi >= 0 && g_warm[wi].on == on) {
+        /* the running job's own device, which the job does not count (it sends none of the
+         * device's power steps: an always-on device's link close) */
+        int own_same = wi < 0 && g_device_job[0] && strcmp(g_device_job, device_id) == 0 && g_device_job_on == on &&
+                       !g_job_failed;
+        if ((wi >= 0 && g_warm[wi].on == on) || own_same) {
             /* The device already goes that way in the running job, or a job it took over powered
              * it that way (a power command that could not be sent does not count): nothing is
              * sent again, a second toggle would switch it back. The answer names that job. */
@@ -1508,8 +1514,11 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
             g_job_prev_ready = pi >= 0 ? g_warm[pi].ready_ms : 0;
             /* the device goes this way in the job; a power on's ready time is planned from the gaps
-             * and set again when its warm-up begins */
-            warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
+             * and set again when its warm-up begins. Only when the job sends some of the device's
+             * power steps: a job that only closes the Bluetooth link (an always-on device) does
+             * not count it as off, and a switch still sends its power off. */
+            if (info->power_steps > 0)
+                warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
             if (on && info->warmup_ms) {
                 g_job_warm_idx = own_steps - 1;
                 g_job_warm_ms = info->warmup_ms;
