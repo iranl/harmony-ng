@@ -23,6 +23,8 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   takeover, a switch queued behind a job knows which way it powered the device, a power on that
   failed is not counted, a power off's closing wait is not a warm-up, commands that overrun keep
   the warm-up, five devices warming up at once
+- the cases of iranl's re-review (review2 part): only a power command that could not be sent
+  counts (a failed input after the toggle does not)
 - the texts of the steps (descriptions, command names) end on a whole UTF-8 character in the plan
   and the button events (utf8 part, #592)
 Everything is local: no LAN, no device.
@@ -1091,6 +1093,57 @@ def review_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def review2_devices():
+    """The devices of iranl's re-review of #556 (2026-12-15), one per case"""
+    return {"devices": [
+        # a toggle, then an input the device no longer has: that step fails, the toggle went out (point 1)
+        {"id": "80", "name": "Toggle80", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "80", "command": "PowerToggle"},
+                             {"type": "Command", "deviceId": "80", "command": "InputGone"}]},
+    ]}
+
+
+REVIEW2_ACTS = {"activities": [
+    {"id": "81", "name": "UsesToggle80", "type": "Custom", "order": 1, "deviceIds": ["80"],
+     "startSequence": [], "stopSequence": []},
+]}
+
+
+def review2_checks():
+    """The cases of iranl's re-review of #556 (2026-12-15)"""
+    d = tempfile.mkdtemp(prefix="device_power_review2_")
+    json.dump(review2_devices(), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(REVIEW2_ACTS, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    log_path = os.path.join(d, "hub.log")
+    try:
+        with HubHarness(port=PORT_REVIEW2, config_dir=d, log_path=log_path) as hub:
+            print("[-] a failed step after the toggle (re-review point 1)")
+            mark = log_len(log_path)
+            st, r = power(hub, "80", "on")
+            check(st == 200 and r.get("state") == "started" and descs(r) == [
+                "Power on Toggle80: PowerToggle", "Power on Toggle80: InputGone", "Warmup delay 3000ms"],
+                "80 on: its toggle, its input, its warm-up", r)
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            check(w1 is not None and "step 'Power on Toggle80: InputGone' not sent" in log_since(log_path, mark),
+                  "its input could not be sent; its toggle went out",
+                  [ln for ln in log_since(log_path, mark).splitlines() if "Orch" in ln])
+            st, r = power(hub, "80", "on")
+            check(st == 200 and r.get("state") == "running",
+                  "asked on again during the warm-up: running (the toggle went out, the input does not count)", r)
+            st, r = hub.http_post("/api/activity", {"activity": "81"})
+            check(st == 200, "an activity that uses 80, during its warm-up", r)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "81", "then 81 runs")
+            text = log_since(log_path, mark)
+            check(orch_steps(text).count("Power on Toggle80: PowerToggle") == 1 and "device 80 counted as on" in text,
+                  "81 counts 80 as on: its toggle went out once (twice would switch it off)", orch_steps(text))
+            hub.http_post("/api/poweroff", {})
+            check(wait_quiet(hub), "off")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def role_checks():
     print("[-] the user role")
     users = {"auth_enabled": True, "users": [
@@ -1226,15 +1279,17 @@ def utf8_checks():
 
 
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,utf8,roles runs only those parts (for quick reruns);
-    # default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,utf8,roles").split(",") if x]
+    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,roles runs only those parts (for quick
+    # reruns); default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,roles").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
         rules_checks()
     if "review" in parts:
         review_checks()
+    if "review2" in parts:
+        review2_checks()
     if "utf8" in parts:
         utf8_checks()
     if "roles" in parts:

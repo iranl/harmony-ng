@@ -83,8 +83,9 @@ static uint32_t g_job_warm_ms;
  * the warm-up of a job it took over); the steps before it are the job's own commands and their
  * waits (a power off's closing Delay), which are not a warm-up. g_queue_len: none. */
 static size_t g_job_warm_from;
-/* the queue index past the running job's power commands, and whether one of them could not be
- * sent: then its device is not counted as powered (no "running" answer, not in g_warm) */
+/* the queue index past the running job's power-sequence steps, and whether one of its power
+ * commands (orch_step_is_power_cmd: a failed input does not count) could not be sent: then its
+ * device is not counted as powered (no "running" answer, not in g_warm) */
 static size_t g_job_cmd_end;
 static int g_job_failed;
 /* The devices the running job and the jobs it took over have powered, and which way: on (ready_ms:
@@ -896,8 +897,11 @@ static int orch_tick_locked(void) {
         int step_rc = execute_step(step);
         if (step_rc != 0) g_failed_steps++;
         /* a power command of a device-power job could not be sent: its device is not counted as
-         * powered (a retry is not answered "running", a switch sends its power on) */
-        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed) {
+         * powered (a retry is not answered "running", a switch sends its power on). Only a step
+         * named like a power command counts: a failed input after the toggle leaves the device
+         * counted (the toggle went out, sending it again would switch the device back). */
+        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed &&
+            orch_step_is_power_cmd(step, g_device_job_on)) {
             g_job_failed = 1;
             warm_remove(g_device_job);
             g_job_warm_idx = SIZE_MAX;

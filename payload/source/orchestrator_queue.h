@@ -18,6 +18,16 @@ static inline int orch_step_is_power_toggle(const orch_step_t *s) {
            (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
 }
 
+/* A power command for that direction: PowerToggle or Power, or PowerOn (on) or PowerOff (off).
+ * A device-power job counts its device as not powered only when such a step could not be sent
+ * (a failed input after the toggle does not count: the toggle went out). The steps are the
+ * device's own (a power sequence's steps always address their device, parse_steps() in
+ * config_store.c). */
+static inline int orch_step_is_power_cmd(const orch_step_t *s, int on) {
+    return orch_step_is_power_toggle(s) ||
+           (s->type == STEP_ACT_DEVICE_CMD && strcasecmp(s->command_name, on ? "PowerOn" : "PowerOff") == 0);
+}
+
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
 /* Devices a device-power job (and the jobs it took over) has just powered (roadmap 3.13): an

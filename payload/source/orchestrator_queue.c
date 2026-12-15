@@ -520,14 +520,6 @@ int orch_build_steps(const char *current_id, const char *target_id,
     return 0;
 }
 
-/* A power command for that direction: PowerToggle or Power, or PowerOn (on) or PowerOff (off).
- * The steps are the device's own (a power sequence's steps always address their device,
- * parse_steps() in config_store.c). */
-static int own_power_step(const orch_step_t *s, int on) {
-    if (s->type != STEP_ACT_DEVICE_CMD) return 0;
-    return orch_step_is_power_toggle(s) || strcasecmp(s->command_name, on ? "PowerOn" : "PowerOff") == 0;
-}
-
 /* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
  * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
  * state source (stateSource assumed) */
@@ -589,7 +581,7 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         size_t w = 0, cmds = 0;
         int after_skip = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && (on ? own_power_step(&steps[i], 1) : orch_step_is_power_toggle(&steps[i]))) {
+            if (matches && (on ? orch_step_is_power_cmd(&steps[i], 1) : orch_step_is_power_toggle(&steps[i]))) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 after_skip = 1;
                 continue;
