@@ -1839,8 +1839,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   the job.
 - **One at a time.** The steps go through the queue of the activity steps, so they never mix
   with an activity's. A job sends its commands, then waits the warm-up of the device it powered
-  on, if any (only a `Warmup delay` after a power on is a warm-up; a power off whose sequence ends
-  with a `Delay` is still sending until that delay is over):
+  on, if any (only a `Warmup delay` after a power on, or the wait for the warm-up of a job it took
+  over, is a warm-up; a power off whose sequence ends with a `Delay` is still sending until that
+  delay is over, also while a device powered on before it still warms up):
   - while an activity switch or Help runs, or the commands of one are still being sent
     (`busy` or `sending` in 4.2), the request is refused with `409`;
   - the job's own device asked the same way again (on during its power on, off during its power

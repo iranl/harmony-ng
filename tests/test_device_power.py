@@ -870,6 +870,11 @@ def review_devices():
          "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
         {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+        # a power off whose sequence ends with a wait (point 6)
+        {"id": "27", "name": "OffDelay", "type": "Switch", "powerOnDelay": 0, "interDeviceDelay": 300,
+         "commands": [{"name": "PowerOff", "raw": PRONTO, "port": 7}],
+         "powerOffSequence": [{"type": "Command", "deviceId": "27", "command": "PowerOff"},
+                              {"type": "Delay", "delay": 2500}]},
         # a toggle only, a warm-up: the configured PowerOff activity toggles it off (point 3)
         {"id": "42", "name": "Toggle42", "type": "MediaPlayer", "powerOnDelay": 3300, "interDeviceDelay": 300,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
@@ -897,6 +902,20 @@ def review_checks():
     log_path = os.path.join(d, "hub.log")
     try:
         with HubHarness(port=PORT_REVIEW, config_dir=d, log_path=log_path) as hub:
+            print("[-] a power off's closing wait while another device warms up (review point 6)")
+            mark = log_len(log_path)
+            st, r = power(hub, "20", "on")
+            w0, w1 = wait_log(log_path, mark, "Warmup delay 3000ms (type=0")
+            st, r = power(hub, "27", "off")
+            check(st == 200 and r.get("state") == "started" and descs(r)[:2] == [
+                "Power off OffDelay: PowerOff", "Power off OffDelay: Delay 2500ms"],
+                "27 off during the TV's warm-up: taken over", r)
+            wait_log(log_path, mark, "Power off OffDelay: Delay 2500ms (type=0")
+            st2, r2 = power(hub, "7", "on")
+            check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "27",
+                  "another device during 27's own closing wait: 409, though the TV still warms up", r2)
+            check(wait_quiet(hub), "the job ends")
+
             print("[-] the configured PowerOff activity during a warm-up (review point 3)")
             st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS_OFF)}, timeout=15)
             check(st == 200, "a configured PowerOff activity whose start sequence toggles 42", r)

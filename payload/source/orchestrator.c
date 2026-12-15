@@ -79,6 +79,10 @@ static uint32_t g_job_seq;
  * that step begins, the device's ready time is known exactly */
 static size_t g_job_warm_idx = SIZE_MAX;
 static uint32_t g_job_warm_ms;
+/* the queue index of the running job's first warm-up step (its own warm-up, or the wait added for
+ * the warm-up of a job it took over); the steps before it are the job's own commands and their
+ * waits (a power off's closing Delay), which are not a warm-up. g_queue_len: none. */
+static size_t g_job_warm_from;
 /* The devices the running job (or a job it took over) has powered on and whose warm-up is not
  * over: the job is in its warm-up while one is listed and only delays are left. A request for
  * another device, or an activity switch, takes over a job in its warm-up; a switch counts these
@@ -1308,11 +1312,14 @@ static uint32_t job_left_ms(void) {
 }
 
 /* The running device-power job has sent its commands and only waits the warm-up of a device it
- * (or a job it took over) powered on: the step that runs and every step after it are delays, and
- * a device's warm-up is not over. A job that only waits out its sequence's last delay (a power off
- * ending with a Delay) is not in a warm-up. *left_ms: the time the job still runs. Queue lock held. */
+ * (or a job it took over) powered on: the step that runs is a warm-up step and every step after it
+ * is a delay, and a device's warm-up is not over. A job that waits out its own sequence's delay (a
+ * power off ending with a Delay) is not in a warm-up, also while another device warms up.
+ * *left_ms: the time the job still runs. Queue lock held. */
 static int job_in_warmup(uint32_t *left_ms) {
     if (!g_device_job[0] || g_current_step == 0 || g_current_step > g_queue_len) return 0;
+    /* the step that runs is one of the job's own steps (a closing Delay included) */
+    if (g_current_step - 1 < g_job_warm_from) return 0;
     for (size_t i = g_current_step - 1; i < g_queue_len; i++) {
         if (g_queue[i].type != STEP_ACT_DELAY) return 0;
     }
@@ -1445,6 +1452,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
              * main loop sets the exact time when the warm-up step begins */
             g_job_warm_idx = SIZE_MAX;
             g_job_warm_ms = 0;
+            g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
             if (on && info->warmup_ms) {
                 warm_add(device_id, get_now_ms() + own_duration);
                 g_job_warm_idx = own_steps - 1;
