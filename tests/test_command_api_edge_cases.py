@@ -7,6 +7,8 @@
 2. POST /api/ir-send (and send_command) of an infrared command without a code answers 409 with
    the same error every time: by name, by id, and for a retry within the 90 ms duplicate filter,
    which answered 200 for a retry of the failed send.
+3. A command-save or device-save whose name holds only '<', '>' and control characters (cleaned
+   to nothing) is refused with 400. The command was dropped, the device renamed "Device".
 """
 
 import json
@@ -19,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import SAMPLE_CONFIG, HubHarness  # noqa: E402
 
 PORT = 8933
+NAME_MSG = "name must have a character other than <, > and control characters"
 NO_CODE_MSG = "The command has no code to send"
 PRONTO = "0000 006D 0000 0002 0001 0001 0001 0001"
 failed = 0
@@ -121,6 +124,38 @@ def main():
               "send_command of a command without a code: 409", ack)
         st, r = hub.http_post("/api/ir-send", {"deviceId": "30", "command": "Mute"})
         check(st == 200 and (r or {}).get("ok") is True, "a command with a code is still sent", (st, r))
+
+        # 3. a name cleaned to nothing is refused, the command or device is kept as it was
+        for cid, name in (("c_0", "<>"), ("c_1", "\u0001\u0002"), ("c_2", "<\u007f>")):
+            before = cmd("30", cid)
+            st, r = hub.http_post("/api/command-save", {"deviceId": "30", "commandId": cid, "name": name})
+            check(st == 400 and (r or {}).get("error") == NAME_MSG and cmd("30", cid) == before and before,
+                  "command-save rename to %r: 400, command kept" % name, (st, r, cmd("30", cid)))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "oldName": "Exit", "name": "<>"})
+        check(st == 400 and (cmd("30", "c_3") or {}).get("name") == "Exit", "rename by oldName to '<>': 400", (st, r))
+        n = len((dev("30") or {}).get("commands", []))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "name": "<<>>", "raw": PRONTO})
+        check(st == 400 and len((dev("30") or {}).get("commands", [])) == n, "new command '<<>>': 400, none added",
+              (st, r))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "commandId": "c_0", "name": ""})
+        check(st == 200 and (r or {}).get("ok") is False and (cmd("30", "c_0") or {}).get("name") == "Mute",
+              "an empty name still answers 200 ok false (documented)", (st, r))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "commandId": "c_0", "name": "<b>Mute</b>"})
+        check(st == 200 and (cmd("30", "c_0") or {}).get("name") == "bMute/b",
+              "a name with other characters is saved, cleaned", (st, r, cmd("30", "c_0")))
+
+        st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "<>"})
+        check(st == 400 and (r or {}).get("error") == NAME_MSG and (dev("2") or {}).get("name") == "Media Player",
+              "device-save rename to '<>': 400, name kept", (st, r, (dev("2") or {}).get("name")))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "\u0007"})
+        check(st == 400 and (dev("2") or {}).get("name") == "Media Player", "device-save rename to a bell: 400",
+              (st, r))
+        n = len(hub.http_get("/api/inventory")[1].get("devices", []))
+        st, r = hub.http_post("/api/device-save", {"name": "<>", "type": "Television"})
+        check(st == 400 and len(hub.http_get("/api/inventory")[1].get("devices", [])) == n,
+              "new device '<>': 400, none added", (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "Player 2"})
+        check(st == 200 and (dev("2") or {}).get("name") == "Player 2", "a plain rename is saved", (st, r))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))

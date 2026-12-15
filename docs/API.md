@@ -1230,6 +1230,9 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them (the device
+  was stored as "Device"). Nothing is changed.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1371,6 +1374,9 @@ Adds or updates a single command for a device.
   of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them, and such a
+  command was dropped. Nothing is changed.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
   commands on a Combined device without `commandId` or `transport`, and `"catalog being
   applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).

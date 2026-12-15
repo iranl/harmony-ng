@@ -237,6 +237,15 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             close(client_fd);
             return 1;
         }
+        /* a name the sanitizer cleans to nothing (only '<', '>' and control characters): the
+         * command would be dropped at the save. command_names_same() is 0 for such a name. */
+        const char *req_name = p ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "name")) : NULL;
+        if (req_name && req_name[0] && !command_names_same(req_name, req_name)) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "name must have a character other than <, > and control characters");
+            close(client_fd);
+            return 1;
+        }
         if (p && !cmd_class_request_ok(p)) {
             cJSON_Delete(p);
             send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");

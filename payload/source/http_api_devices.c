@@ -1839,6 +1839,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     snprintf(bad_msg, sizeof(bad_msg), "HomeAssistant devices are made by the Home Assistant catalog only");
                     goto device_save_done;
                 }
+                /* a name the sanitizer cleans to nothing (only '<', '>' and control characters)
+                 * was stored as "Device" */
+                if (cJSON_IsString(j_name) && j_name->valuestring[0] &&
+                    !command_names_same(j_name->valuestring, j_name->valuestring)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "name must have a character other than <, > and control characters");
+                    goto device_save_done;
+                }
                 if (cJSON_IsString(j_name) && j_name->valuestring[0] && ha_name_clash(root, j_name->valuestring, dev_id)) {
                     snprintf(bad_msg, sizeof(bad_msg), "\"%.100s\" is the name or id of a Home Assistant device",
                              j_name->valuestring);
