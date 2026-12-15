@@ -399,6 +399,7 @@ static void test_update_rules(void) {
     set_version(UPDATE_DIR, "7");
     write_file(UPDATE_DIR "/" START_FAILED_MARK, "", 0);
     assert(!mkdir(UPDATE_NEW, 0755));
+    write_file(UPDATE_NEW "/leftover", "x", 0);
     assert(!plugin_mgr_init());
     check_installed_version("6");
     no_leftovers();
