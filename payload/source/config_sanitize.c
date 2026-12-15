@@ -28,12 +28,13 @@
 static const char *clean_display_name(const char *in, char *out, size_t out_sz) {
     size_t j = 0;
     if (!out || out_sz == 0) return "";
-    const unsigned char *p = (const unsigned char *)(in ? in : "");
-    for (; *p && j + 1 < out_sz; p++) {
+    for (const unsigned char *p = (const unsigned char *)(in ? in : ""); *p && j + 1 < out_sz; p++) {
         if (*p == '<' || *p == '>' || *p < 0x20 || *p == 0x7f) continue;
         out[j++] = (char)*p;
     }
-    if (*p || j + 1 == out_sz) j = utf8_cut_len(out, j); /* also heals a name an older cut split */
+    /* out is full (the name was cut, or fills it exactly): end on a whole character, which also
+     * heals a name an older cut split */
+    if (j + 1 == out_sz) j = utf8_cut_len(out, j);
     out[j] = '\0';
     return out;
 }
