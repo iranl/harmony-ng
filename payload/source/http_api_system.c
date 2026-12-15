@@ -720,8 +720,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *j_p = cJSON_GetObjectItemCaseSensitive(params, "authPassword");
                 const char *uname = (j_u && cJSON_IsString(j_u)) ? j_u->valuestring : "";
                 const char *pass = (j_p && cJSON_IsString(j_p)) ? j_p->valuestring : "";
-                if ((uname[0] && !http_auth_valid_username(uname)) ||
-                    strlen(pass) > 128 || strchr(pass, '\r') || strchr(pass, '\n')) {
+                if (strlen(pass) > MAX_PASSWORD_BYTES || strchr(pass, '\r') || strchr(pass, '\n')) {
                     cJSON_Delete(params);
                     send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -), password at most 128 bytes without line breaks");
                     close(client_fd);
@@ -751,6 +750,15 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                         admin_idx = i;
                         break;
                     }
+                }
+
+                /* Apply the charset rule only when creating a new admin or renaming the existing one. */
+                int renaming_or_new = uname[0] && (admin_idx < 0 || strcmp(uname, ulist[admin_idx].username) != 0);
+                if (renaming_or_new && !http_auth_valid_username(uname)) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -), password at most 128 bytes without line breaks");
+                    close(client_fd);
+                    return 1;
                 }
 
                 if (admin_idx >= 0) {

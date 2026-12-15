@@ -15,7 +15,6 @@
 
 #include <pthread.h>
 
-#define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
 
 /* Delete the personal access tokens created by owner. Returns how many were removed. */
 static int remove_tokens_of(const char *owner) {
@@ -590,12 +589,6 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
             close(client_fd);
             return 1;
         }
-        if (!http_auth_valid_username(new_user)) {
-            cJSON_Delete(params);
-            send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -)");
-            close(client_fd);
-            return 1;
-        }
         if (strlen(new_pass) > MAX_PASSWORD_BYTES || strchr(new_pass, '\r') || strchr(new_pass, '\n')) {
             cJSON_Delete(params);
             send_json_error(client_fd, 400, "Password must be at most 128 bytes without line breaks");
@@ -614,6 +607,15 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
                 found_idx = i;
                 break;
             }
+        }
+
+        /* Apply the charset rule only to new accounts; existing accounts saved under an
+         * older name keep working so their password or role can still be updated. */
+        if (found_idx < 0 && !http_auth_valid_username(new_user)) {
+            cJSON_Delete(params);
+            send_json_error(client_fd, 400, "Username must be 1 to 63 characters (A-Z, a-z, 0-9, _ . @ + -)");
+            close(client_fd);
+            return 1;
         }
 
         int ends_sessions = 0;

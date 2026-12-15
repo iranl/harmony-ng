@@ -277,6 +277,18 @@ def test_operator_and_accounts():
         st, _ = call("DELETE", "/api/users?username=user%2Bhome%40example.com&_=1", headers=A)
         check(st == 200, "5.1 email username deleted cleanly", str(st))
 
+        max_name = "A.z_0-9@x+y" + ("a" * 52)  # exactly 63 bytes, covers every allowed symbol
+        max_pass = "p" * 128
+        st, _ = call("POST", "/api/users", {"username": max_name, "password": max_pass, "role": "user"}, A)
+        check(st in (200, 201), "5.1 63-byte username with all allowed symbols accepted", str(st))
+        st, _ = call("GET", "/api/auth/me", headers=basic(max_name, max_pass))
+        check(st == 200, "5.1 Basic auth accepts 63-byte name + 128-byte password", str(st))
+        st, _ = call("POST", "/api/users/delete", {"username": max_name}, A)
+        check(st == 200, "5.1 63-byte username deleted cleanly", str(st))
+        for bad_label, bad_name in [("empty", ""), ("multibyte", "Jos\u00e9"), ("space", "a b")]:
+            st, _ = call("POST", "/api/users", {"username": bad_name, "password": "pw123456", "role": "user"}, A)
+            check(st == 400, "5.1 %s name refused" % bad_label, str(st))
+
         st, r = call("GET", "/export/bundle", headers=A)
         check(st == 200 and isinstance(r, dict) and "users" in r, "5.2 backup bundle carries the accounts",
               str(r.keys() if isinstance(r, dict) else r)[:120])
@@ -322,6 +334,35 @@ def test_operator_and_accounts():
         call("POST", "/api/users", {"username": "x+y", "password": "xypass12", "role": "user"}, A)
         st, r = call("DELETE", "/api/users?username=x%2By&_=1", headers=A)
         check(st == 200, "5.11 URL-encoded name with an extra parameter deleted", "%s %s" % (st, r))
+
+
+def test_legacy_stored_usernames():
+    print("[-] 5.12 existing accounts with legacy names stay manageable")
+    import hashlib
+    def _ha1(u, p):
+        return hashlib.sha256(("%s:Harmony Hub:%s" % (u, p)).encode()).hexdigest()
+    legacy_users = json.dumps({
+        "auth_enabled": True,
+        "users": [
+            {"username": "my admin", "ha1": _ha1("my admin", "secret123"), "role": "admin"},
+            {"username": "old user", "ha1": _ha1("old user", "userpass1"), "role": "user"},
+        ],
+    })
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": legacy_users}):
+        tok = login("my admin", "secret123")
+        A = {"Authorization": "Bearer " + tok}
+        st, _ = call("POST", "/api/users", {"username": "old user", "password": "newpass12", "role": "admin"}, A)
+        check(st == 200, "5.12 POST /api/users updates password and role of stored legacy user", str(st))
+        st, _ = call("POST", "/api/system-action", {
+            "action": "auth", "authUsername": "my admin", "authPassword": "newadmin1", "authEnabled": True
+        }, A)
+        check(st == 200, "5.12 auth action updates password while keeping stored legacy admin name", str(st))
+        tok2 = login("my admin", "newadmin1")
+        A2 = {"Authorization": "Bearer " + tok2}
+        st, _ = call("POST", "/api/system-action", {
+            "action": "auth", "authUsername": "my admin", "authEnabled": False
+        }, A2)
+        check(st == 200, "5.12 auth action turns auth off while sending stored legacy admin name", str(st))
 
 
 def test_tokens_while_off():
@@ -398,6 +439,7 @@ def main():
     test_ws_role_race()
     test_basic_limit()
     test_operator_and_accounts()
+    test_legacy_stored_usernames()
     test_tokens_while_off()
     test_fail_closed()
     test_legacy_conf_counts()

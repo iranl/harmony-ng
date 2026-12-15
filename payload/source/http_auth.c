@@ -756,7 +756,7 @@ static int credential_while_off(const char *req, const struct user_account *user
     if (strncasecmp(hdr, "Basic ", 6) == 0) {
         hdr += 6;
         while (*hdr == ' ' || *hdr == '\t') hdr++;
-        char b64[256] = {0};
+        char b64[4 * ((MAX_USERNAME_LEN - 1 + 1 + MAX_PASSWORD_BYTES + 2) / 3) + 1] = {0};
         int bi = 0;
         while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && bi < (int)sizeof(b64) - 1) b64[bi++] = *hdr++;
         b64[bi] = '\0';
@@ -849,7 +849,7 @@ static enum http_role check_request(const char *req, const char *client_ip, char
         hdr += 6;
         while (*hdr == ' ' || *hdr == '\t') hdr++;
 
-        char b64[256] = {0};
+        char b64[4 * ((MAX_USERNAME_LEN - 1 + 1 + MAX_PASSWORD_BYTES + 2) / 3) + 1] = {0};
         int bi = 0;
         while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && bi < (int)sizeof(b64) - 1) {
             b64[bi++] = *hdr++;

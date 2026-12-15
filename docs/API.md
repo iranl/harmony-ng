@@ -4149,8 +4149,11 @@ admin (8.1), and port 8088 (1.12) is never authenticated.
 - **Basic** (`Authorization: Basic`) is accepted on every route, under the same failed-login limit as
   `POST /api/auth/token`: after 3 wrong passwords from one address, that address is locked for 2 s,
   then 4, 8, 16, up to 30 s, for both. Digest authentication is not offered.
-- Passwords are stored as SHA-256 of `user:Harmony Hub:password`; names must be 1 to 63 bytes
-  from `[A-Za-z0-9_.@+-]`, passwords at most 128 bytes without line breaks.
+- Passwords are stored as SHA-256 of `user:Harmony Hub:password`; new account names must be 1 to 63 bytes
+  from `[A-Za-z0-9_.@+-]` (accounts stored earlier under another name still load, sign in and can be
+  updated), passwords at most 128 bytes without line breaks. Earlier Hub firmware skips stored names of
+  32 bytes or more at load; before downgrading to an older build, rename any 32–63 byte admin account
+  or keep SSH access.
 - The account list always keeps at least one admin: `POST /api/users` answers `400` instead of
   demoting or replacing the last admin (no default account is ever created).
 - Deleting an account, changing its role or password ends its sessions; deleting it also deletes the
@@ -4407,7 +4410,8 @@ With authentication on, each request is checked before its route runs:
   password, or turning authentication on while no admin account exists and no password is given.
   `500` when the accounts could not be stored.
 - `DELETE /api/users?username=<name>` (also `POST /api/users/delete` `{"username"}`): `404` for an
-  unknown name, `400` for the only admin.
+  unknown name, `400` for the only admin. Percent-encode `+` as `%2B` in the query string (otherwise
+  query decoding turns `+` into a space).
 
 ---
 

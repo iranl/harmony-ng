@@ -8,6 +8,7 @@
 #define MAX_HTTP_USERS 16
 #define MAX_USERNAME_LEN 64
 #define MAX_PASSWORD_LEN 64
+#define MAX_PASSWORD_BYTES 128 /* compute_ha1 hashes "user:realm:password" from a 256-byte buffer */
 #define MAX_AUTH_SESSIONS 32
 #define AUTH_SESSION_TTL 86400  /* 24 hours */
 #define HARMONY_AUTH_REALM "Harmony Hub"
