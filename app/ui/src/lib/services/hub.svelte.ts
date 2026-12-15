@@ -264,21 +264,11 @@ export class HubStore {
   }
 
   /**
-   * Taps one key on a Bluetooth host (docs/API.md 10.7): a key name or a `HID:` or `PS3:` code, to
-   * the host at `target`, else to the one connected. Rejects with the Hub's reason when it refused.
+   * Sends one action that answers with an ack (docs/API.md 10), such as the Bluetooth keys, text
+   * and mouse of 10.7, which have no REST route. Rejects as {@link sendCommand} does.
    */
-  async sendBtKey(key: string, target?: string): Promise<void> {
-    const ack = await this.ws.request<HubAck>('bt_key', {
-      key,
-      keyAction: 'tap',
-      ...(target && { target }),
-    });
-    if (!ack.ok) {
-      throw new HubError('http', ack.error ?? 'The Hub refused the key', {
-        status: ack.code ?? null,
-        data: ack,
-      });
-    }
+  sendAction(action: string, payload: Record<string, unknown> = {}): Promise<HubAck> {
+    return this.ws.request<HubAck>(action, payload);
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */

@@ -1,3 +1,4 @@
+import type { HubStore } from './hub.svelte';
 import type { HubHttpClient } from './http';
 import type { BtPage, BtPairingRequest, BtStatus } from './types';
 
@@ -68,4 +69,73 @@ export function reconnectBtHost(
   { duration, delay }: { duration: number; delay: number },
 ): Promise<unknown> {
   return http.post('/api/bt/reconnect', { target: addr, duration, delay });
+}
+
+/** The socket the keys, the text and the mouse go out on: they have no REST route of their own. */
+export type BtSocket = Pick<HubStore, 'sendAction'>;
+
+/** A Bluetooth report the Hub refused: `503` when `hub_btstack` is not running, `400` when bad. */
+export class BtRefusedError extends Error {
+  constructor(
+    readonly code: number | undefined,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'BtRefusedError';
+  }
+}
+
+async function sendBtAction(
+  ws: BtSocket,
+  action: string,
+  payload: Record<string, unknown>,
+  target: string | undefined,
+): Promise<void> {
+  const ack = await ws.sendAction(action, target ? { ...payload, target } : payload);
+  if (!ack.ok) throw new BtRefusedError(ack.code, ack.error ?? `${action} refused (${ack.code})`);
+}
+
+/** `tap` presses and lets go; `down` holds the key until its `up` (or 10 s on the Hub). */
+export type BtKeyAction = 'tap' | 'down' | 'up';
+
+/**
+ * Sends a key to a host (docs/API.md 10.7): a name `hub_btstack` knows (`enter`, `vol_up`, `f5`),
+ * with `ctrl+`, `shift+`, `alt+` or `win+` in front. Without `target`, the Hub's default host.
+ */
+export function sendBtKey(
+  ws: BtSocket,
+  key: string,
+  keyAction: BtKeyAction = 'tap',
+  target?: string,
+): Promise<void> {
+  return sendBtAction(ws, 'bt_key', { key, keyAction }, target);
+}
+
+/** Lets go every key and mouse button held on the host. */
+export function releaseAllBtKeys(ws: BtSocket, target?: string): Promise<void> {
+  return sendBtKey(ws, 'release_all', 'tap', target);
+}
+
+/** The most a text may hold, in bytes (docs/API.md 10.7): `hub_daemon` refuses longer ones. */
+export const BT_TEXT_MAX_BYTES = 240;
+
+/** Types a text on the host; line breaks become spaces (docs/API.md 10.7a). */
+export function sendBtText(ws: BtSocket, text: string, target?: string): Promise<void> {
+  return sendBtAction(ws, 'bt_text', { text }, target);
+}
+
+export type BtMouseButton = 'left' | 'middle' | 'right';
+
+/** A move by `dx`, `dy` (each -127 to 127) and wheel steps, or a click of one button. */
+export type BtMouseReport =
+  | { readonly dx: number; readonly dy: number; readonly wheel: number }
+  | { readonly click: BtMouseButton };
+
+/** Sends one mouse report (docs/API.md 10.7a). */
+export function sendBtMouse(ws: BtSocket, report: BtMouseReport, target?: string): Promise<void> {
+  const payload =
+    'click' in report
+      ? { mouseAction: 'click', button: report.click }
+      : { dx: report.dx, dy: report.dy, buttons: 0, wheel: report.wheel };
+  return sendBtAction(ws, 'bt_mouse', payload, target);
 }
