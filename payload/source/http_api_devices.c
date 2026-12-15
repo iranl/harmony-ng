@@ -1699,7 +1699,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
-        char bad_msg[192] = "";
+        char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         cJSON *ha_old_dev = NULL; /* the device before this save, for the "ha" command rules */
@@ -2400,16 +2400,17 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     if (used) snprintf(bad_msg, sizeof(bad_msg), "The %s connection is still listed or used by a command", bk);
                     else cJSON_DeleteItemFromObjectCaseSensitive(found_dev, bk);
                 }
-                /* A combined device keeps each command name once (case ignored, names as stored):
-                 * checked on the device as it will be saved, after the merge with the stored one,
-                 * whenever this save sets its commands or makes it combined. A save of other
-                 * fields still works on a device that holds such a pair from before. */
+                /* A combined device keeps each command name once per (transport, plugin) slot
+                 * (case ignored, names as stored): checked on the device as it will be saved, after
+                 * the merge with the stored one, whenever this save sets its commands or makes it
+                 * combined. A save of other fields still works on a device that holds such a pair
+                 * from before. */
                 char dup_name[128];
                 if (bad_msg[0]) {
                     /* refused above: nothing saved */
                 } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
                            device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
-                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique per transport and plugin", dup_name);
                 } else if (device_is_combined(found_dev) &&
                            ha_combined_check(root, found_dev, ha_old_dev, bad_msg, sizeof(bad_msg)) != 0) {
                     /* an "ha" command that points nowhere, or "ha" first (API.md 12.3) */

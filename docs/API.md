@@ -1564,7 +1564,9 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   slot is refused with `400` and an
   `error` naming it. `command-save` and `commands-batch` match within the resolved
   `(name, transport, plugin)` slot (or by `commandId`); a rename onto another command's name in
-  the same slot is `400`.
+  the same slot is `400`, with an `error` naming that command. A device that holds such a pair from
+  before still takes a `command-save` of any other command; only a save into the pair's own slot
+  is `400` (rename one of the two to clear it).
 - Activity steps, device power sequence steps and remote key/screen button mappings may carry
   `commandId`, `transport` and `plugin` alongside `command`, so they survive renames and target a
   specific command in a pair. If a `commandId` is no longer present, lookup falls back to
