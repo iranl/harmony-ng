@@ -51,7 +51,7 @@ export function renderLauncher(container, app, activities) {
         <span class="activity-caption"><span><strong>${escapeHtml(name)}</strong>
           ${detail ? `<small>${escapeHtml(detail)}</small>` : ''}</span><i aria-hidden="true"></i></span>
       </button>`;
-    }).join('')}</div>` : `<div class="card muted">${t('no_activities_found')}</div>`}
+    }).join('')}</div>` : app.activitiesRead ? `<div class="card muted">${t('no_activities_found')}</div>` : ''}
     ${devices.length || manage ? heading('devices', 'ir', manage) : ''}
     ${devices.length ? `<div class="device-shortcuts">${devices.map(d => `
       <button type="button" data-device="${escapeHtml(d.id)}">

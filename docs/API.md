@@ -996,7 +996,9 @@ system. So programs, root file system and remote image change together, once, by
   are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
   sends its own version with Check and reads only the v4 branch, so it never shows the
   crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
-  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+  and Home Assistant show it. On a Hub with 32 MB of RAM the crossing by update can run out of
+  memory: move it with the release bundle (`build/deploy_hub.py`). Moving to the final 4.0.0 with
+  the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of

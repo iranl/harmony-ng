@@ -2,8 +2,10 @@ import lightbulb from '@phosphor-icons/core/assets/regular/lightbulb.svg?raw';
 import television from '@phosphor-icons/core/assets/regular/television.svg?raw';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { phosphorPaths } from '../../lib/icons/phosphor';
+import { routerContext } from '../../lib/router/context';
+import { createRouter } from '../../lib/router/router.svelte';
 import { HubError } from '../../lib/services/http';
 import type { UserRole } from '../../lib/services/types';
 import { inventoryFixture } from '../../test/fixtures/inventory';
@@ -11,13 +13,12 @@ import { devicesTab } from '../../test/harness/devices-tab.svelte';
 import DevicesScreen from './DevicesScreen.svelte';
 
 function renderScreen(tab = devicesTab(), role: UserRole = 'admin') {
+  const router = createRouter();
   render(DevicesScreen, {
-    inventory: tab.inventory,
-    hub: tab.hub,
-    sender: tab.sender,
-    session: { role },
+    props: { inventory: tab.inventory, hub: tab.hub, sender: tab.sender, session: { role } },
+    context: routerContext(router),
   });
-  return tab;
+  return { ...tab, router };
 }
 
 const deviceList = () => screen.findByRole('list', { name: 'Devices' });
@@ -55,10 +56,30 @@ describe('DevicesScreen', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
-  it('says so when the Hub has no device', async () => {
+  it('says so when the Hub has no device, and offers to add one', async () => {
     renderScreen(devicesTab([]));
 
     expect(await screen.findByText('There are no devices on this Hub yet.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Add device' })).toHaveAttribute(
+      'href',
+      '#/devices/new',
+    );
+  });
+
+  it('opens the device wizard from the round "+"', async () => {
+    const { router } = renderScreen();
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add device' }));
+    expect(navigate).toHaveBeenCalledWith('/devices/new');
+  });
+
+  it('offers the user role no way to add a device, which the Hub would refuse', async () => {
+    renderScreen(devicesTab([]), 'user');
+
+    expect(await screen.findByText('There are no devices on this Hub yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add device' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add device' })).toBeNull();
   });
 
   it('says why the list could not be read, and reads it again on Retry', async () => {

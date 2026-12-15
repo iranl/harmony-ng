@@ -1,6 +1,6 @@
 import { parseHubAddress } from '../hub_address.js';
 import { HarmonyClient } from '../api.js';
-import { setOtaSource, otaSource, officialSource, isOfficialSource, isReleaseChannel } from '../update_source.js';
+import { setOtaSource, otaSource, officialSource, isOfficialSource } from '../update_source.js';
 import { devInvolved, noWayBackText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { createAppToken, revokeAppToken, hubBaseUrl, loginFields, withLoginCheck, finishReplace } from '../app_token.js';
@@ -194,7 +194,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     // a release for the release bundle only: the page instead of an install the Hub would refuse.
     // Not for a mirror: the banner is worked out from the official branch, the mirror may hold a
     // release of this major version (the Hub refuses what it has to, update_error says why).
-    const official = !repo || isReleaseChannel(repo);
+    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(4|-beta)?(-time64)?(\/bin\/mips)?\/?$/.test(repo);
     if (this.bannerReleaseUrl && official) {
       if (log) log.textContent = `${t('update_open_release')}: ${this.bannerReleaseUrl}`;
       window.open(this.bannerReleaseUrl, '_blank', 'noopener');

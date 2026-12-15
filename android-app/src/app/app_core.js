@@ -61,6 +61,9 @@ export class HarmonyAppCore {
     this.activeHub = null;
     this.inventory = { devices: [] };
     this.activitiesData = { activities: [], currentId: '-1', currentName: 'PowerOff' };
+    // true only once the Hub's activity list was read: an empty list from a failed load (signed
+    // out, offline, no Hub) must not read as "no activities"
+    this.activitiesRead = false;
     this.deviceCommandsMap = {};
     this.currentTab = (typeof window !== 'undefined' && window.location.hash.replace('#', '')) || 'activity-remote';
     this.selectedDeviceId = null;

@@ -1,8 +1,10 @@
 import { isRecord } from '../util/guards';
 import { HubError, type HubHttpClient } from './http';
 import type {
+  DeviceCommand,
   InstalledPlugin,
   MarketplacePlugin,
+  PluginDeviceDefinition,
   PluginPairing,
   PluginList,
   PluginPairStatus,
@@ -248,4 +250,28 @@ export async function pairPlugin(
     }
     throw error;
   }
+}
+
+/**
+ * The commands a new device of the plugin starts with: its manifest's `default_commands`, each
+ * with its code (`PLUGIN:<id>:<name>` when the manifest gives none) and the range and infrared
+ * fallback it declares (docs/PLUGINS.md, docs/API.md 3.2).
+ */
+export function pluginDefaultCommands(
+  pluginId: string,
+  definition: PluginDeviceDefinition | undefined,
+): DeviceCommand[] {
+  return (definition?.default_commands ?? [])
+    .filter((command) => typeof command?.name === 'string' && command.name !== '')
+    .map(({ name, keyCode, raw, range, irKeyCode, irWhen }) => {
+      const code = keyCode || `PLUGIN:${pluginId}:${name}`;
+      return {
+        name,
+        keyCode: code,
+        raw: raw || code,
+        ...(Array.isArray(range) && { range }),
+        ...(irKeyCode && { irKeyCode }),
+        ...(irWhen && { irWhen }),
+      };
+    });
 }

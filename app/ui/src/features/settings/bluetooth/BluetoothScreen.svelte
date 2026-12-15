@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
@@ -31,7 +30,7 @@
   import BtHostCard from './BtHostCard.svelte';
   import BtLogView from './BtLogView.svelte';
   import BtPairingForm from './BtPairingForm.svelte';
-  import BtPinSheet from './BtPinSheet.svelte';
+  import BtPinPrompt from './BtPinPrompt.svelte';
   import BtServiceBanner from './BtServiceBanner.svelte';
 
   /**
@@ -57,8 +56,6 @@
 
   let status = $state.raw<BtStatus | null>(null);
   let forgetting = $state<BtHost | null>(null);
-  /** The PIN request was answered here: the sheet stays closed until the Hub's next request. */
-  let pinAnswered = $state(false);
   let reads = 0;
 
   const devices = $derived(inventory.devices ?? []);
@@ -86,10 +83,6 @@
       reads += 1;
       show(pushed);
     });
-  });
-
-  $effect(() => {
-    if (pin?.state !== 'waiting') pinAnswered = false;
   });
 
   /** Reads the status; only Refresh says when that fails, the connection banner covers the rest. */
@@ -175,23 +168,15 @@
     await inventory.load();
   }
 
-  function answerPin(call: () => Promise<unknown>, done?: string): void {
-    pinAnswered = true;
-    void act(call, done);
-  }
-
   onMount(() => void refresh());
 </script>
 
 <BtServiceBanner {http} {snackbar} running={status?.running} />
-{#if pin?.state === 'required'}
-  <Banner
-    tone="warning"
-    message={t(pin.reason === 'wrong_pin' ? 'bt.pin_wrong' : 'bt.pin_required', {
-      name: pin.name || pin.addr,
-    })}
-  />
-{/if}
+<BtPinPrompt
+  {pin}
+  onsend={(code) => void act(() => sendBtPin(http, code), t('bt.pin_sent'))}
+  oncancel={() => void act(() => cancelBtPin(http))}
+/>
 
 <SectionLabel label={t('bt.status')} id="bt-status" />
 <ListGroup labelledby="bt-status">
@@ -262,13 +247,6 @@
 {/if}
 
 <BtLogView entries={log.entries} onclear={() => log.clear()} />
-
-<BtPinSheet
-  open={pin?.state === 'waiting' && !pinAnswered}
-  name={pin?.name || pin?.addr || ''}
-  onsend={(code) => answerPin(() => sendBtPin(http, code), t('bt.pin_sent'))}
-  oncancel={() => answerPin(() => cancelBtPin(http))}
-/>
 
 {#if forgetting}
   <Dialog

@@ -6,11 +6,10 @@
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import {
     appSnackbar,
-    keepSnackbarAbove,
     showFailure,
     type SnackbarService,
   } from '../../lib/components/snackbar.svelte.js';
-  import WizardSteps from '../../lib/components/WizardSteps.svelte';
+  import WizardFrame from '../../lib/components/WizardFrame.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import type { ScreenProps } from '../../lib/router/routes';
@@ -239,17 +238,18 @@
   async function remove(): Promise<void> {
     confirmingDelete = false;
     const id = draft?.id;
-    if (!id) return;
+    if (!id || !saved) return;
+    // The Hub knows the activity by the name it stored, not by an edit not saved yet.
+    const { name } = saved;
     const deleted = $state.snapshot(draft) as ActivityDraft;
-    const failure = (why: string) =>
-      t('activities.delete_failed', { name: deleted.name, reason: why });
+    const failure = (why: string) => t('activities.delete_failed', { name, reason: why });
     await write(
       async () => {
         await deleteActivity(http, id);
         return deleted;
       },
       {
-        done: (stored) => t('activities.deleted', { name: stored.name }),
+        done: () => t('activities.deleted', { name }),
         refused: failure,
         failure,
       },
@@ -282,41 +282,37 @@
     {/snippet}
   </EmptyState>
 {:else if draft}
-  <div class="editor">
-    {#if inventory.devices === null && inventory.error}
-      <Banner
-        tone="error"
-        message={t('activity_editor.devices_failed')}
-        action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
-      />
-    {/if}
-    {#if configChanges.changedElsewhere}
-      <Banner
-        tone="warning"
-        message={t('activity_editor.changed_elsewhere')}
-        action={{ label: t('activity_editor.reload'), onclick: () => void configChanges.reload() }}
-      />
-    {/if}
-
-    <WizardSteps
-      label={t('activity_editor.steps')}
-      counter={t('activity_editor.step_counter', { step: current + 1, total: steps.length })}
-      steps={steps.map((id) => ({ id, label: t(STEP_TITLES[id].label) }))}
-      {current}
-      reachable={reached}
-      onselect={open}
-    />
-
-    <header class="question">
-      <h2 class="title">{t(STEP_TITLES[step].question)}</h2>
-      <p class="help">
-        {t(
-          powerOff && step === 'sequences'
-            ? 'activity_editor.power_off_help'
-            : STEP_TITLES[step].help,
-        )}
-      </p>
-    </header>
+  <WizardFrame
+    label={t('activity_editor.steps')}
+    counter={t('activity_editor.step_counter', { step: current + 1, total: steps.length })}
+    steps={steps.map((id) => ({ id, label: t(STEP_TITLES[id].label) }))}
+    {current}
+    reachable={reached}
+    onselect={open}
+    question={t(STEP_TITLES[step].question)}
+    help={t(
+      powerOff && step === 'sequences' ? 'activity_editor.power_off_help' : STEP_TITLES[step].help,
+    )}
+  >
+    {#snippet top()}
+      {#if inventory.devices === null && inventory.error}
+        <Banner
+          tone="error"
+          message={t('activity_editor.devices_failed')}
+          action={{ label: t('actions.retry'), onclick: () => void inventory.load() }}
+        />
+      {/if}
+      {#if configChanges.changedElsewhere}
+        <Banner
+          tone="warning"
+          message={t('activity_editor.changed_elsewhere')}
+          action={{
+            label: t('activity_editor.reload'),
+            onclick: () => void configChanges.reload(),
+          }}
+        />
+      {/if}
+    {/snippet}
 
     {#if beforeProposal !== null && (step === 'inputs' || step === 'review')}
       <Banner
@@ -347,13 +343,14 @@
       <Banner tone="error" message={saveError.say(saveError.reason)} />
     {/if}
 
-    <div class="bar" {@attach keepSnackbarAbove()}>
-      {#if draft.id !== undefined && !powerOff && step === 'review'}
+    {#snippet start()}
+      {#if draft?.id !== undefined && !powerOff && step === 'review'}
         <Button variant="text" disabled={saving} onclick={() => (confirmingDelete = true)}>
           {t('actions.delete')}
         </Button>
       {/if}
-      <span class="spacer"></span>
+    {/snippet}
+    {#snippet actions()}
       {#if advanced}
         <Button onclick={() => (advanced = false)}>{t('activity_editor.back_to_review')}</Button>
       {:else}
@@ -366,63 +363,17 @@
           {nextLabel}
         </Button>
       {/if}
-    </div>
-  </div>
+    {/snippet}
+  </WizardFrame>
 {/if}
 
 <Dialog
   open={confirmingDelete}
   destructive
-  title={t('activities.delete_title', { name: draft?.name ?? '' })}
+  title={t('activities.delete_title', { name: saved?.name ?? '' })}
   message={t('activities.delete_message')}
   confirmLabel={t('actions.delete')}
   cancelLabel={t('actions.cancel')}
   onconfirm={() => void remove()}
   oncancel={() => (confirmingDelete = false)}
 />
-
-<style>
-  .editor {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-  }
-
-  .question {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  /* UI_DESIGN.md 10.2 asks 26 px, which section 4 has no size for: the nearest one, 24. */
-  .title {
-    margin: 0;
-    font-size: var(--size-remote-title);
-    font-weight: 500;
-    line-height: 1.2;
-    color: var(--text);
-  }
-
-  .help {
-    margin: 0;
-    color: var(--text-variant);
-  }
-
-  /* Back and Next stay in reach at the bottom of the page (docs/UI_DESIGN.md 10.2). */
-  .bar {
-    position: sticky;
-    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
-    bottom: var(--shell-bottom-inset, 0px);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-top: 1px solid var(--divider);
-    background: var(--canvas);
-  }
-
-  .spacer {
-    flex: 1;
-  }
-</style>
