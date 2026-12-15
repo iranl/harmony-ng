@@ -406,7 +406,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             break;
                                         }
                                         if (cmd_tr == DEV_TR_PLUGIN && !target_pid[0]) {
-                                            cmd_resolve_plugin(dev_item, p, cand_count == 1 ? stored_cand : NULL, raw_data, target_pid, sizeof(target_pid));
+                                            cmd_resolve_plugin(dev_item, p, cand_count == 1 ? stored_cand : cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         }
                                         cJSON_ArrayForEach(ci, cmds) {
                                             if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {

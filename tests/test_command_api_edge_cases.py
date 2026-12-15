@@ -72,7 +72,15 @@ def devices():
              {"id": "p11", "name": "Next", "keyCode": "PLUGIN:beta:next", "raw": "PLUGIN:beta:next", "transport": "plugin"},
              # a pair in the other order: the device's plugin, not the first or the last of the two
              {"id": "p12", "name": "Fwd", "keyCode": "PLUGIN:alpha:fwd", "raw": "PLUGIN:alpha:fwd", "transport": "plugin"},
-             {"id": "p13", "name": "Fwd", "keyCode": "PLUGIN:beta:fwd", "raw": "PLUGIN:beta:fwd", "transport": "plugin"}]},
+             {"id": "p13", "name": "Fwd", "keyCode": "PLUGIN:beta:fwd", "raw": "PLUGIN:beta:fwd", "transport": "plugin"},
+             # a name on a code-only beta command and on an infrared command (the device's first
+             # transport is plugin): saved by name without transport, with it, and in a batch
+             {"id": "p14", "name": "Ch", "keyCode": "PLUGIN:beta:ch", "raw": "PLUGIN:beta:ch", "transport": "plugin"},
+             {"id": "i14", "name": "Ch", "keyCode": PRONTO, "raw": PRONTO, "transport": "ir"},
+             {"id": "p15", "name": "Guide", "keyCode": "PLUGIN:beta:guide", "raw": "PLUGIN:beta:guide", "transport": "plugin"},
+             {"id": "i15", "name": "Guide", "keyCode": PRONTO, "raw": PRONTO, "transport": "ir"},
+             {"id": "p16", "name": "Rew", "keyCode": "PLUGIN:beta:rew", "raw": "PLUGIN:beta:rew", "transport": "plugin"},
+             {"id": "i16", "name": "Rew", "keyCode": PRONTO, "raw": PRONTO, "transport": "ir"}]},
     ]
 
 
@@ -281,6 +289,17 @@ def main():
                                                     "commandClass": "fire_once"})
         check(st == 200 and named("Fwd") == [("p12", "alpha", "fire_once"), ("p13", "", "")],
               "Fwd on alpha and beta (alpha listed first), saved by name with transport: alpha's", (st, r, named("Fwd")))
+        # a name a code-only beta command shares with an infrared command: beta's is saved, no new command
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "name": "Ch", "commandClass": "fire_once"})
+        check(st == 200 and named("Ch") == [("i14", "", ""), ("p14", "beta", "fire_once")],
+              "Ch on beta and on IR, saved by name without transport: beta's", (st, r, named("Ch")))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "name": "Guide", "transport": "plugin",
+                                                    "commandClass": "fire_once"})
+        check(st == 200 and named("Guide") == [("i15", "", ""), ("p15", "beta", "fire_once")],
+              "Guide on beta and on IR, saved by name with transport plugin: beta's", (st, r, named("Guide")))
+        st, r = hub.http_post("/api/commands-batch", {"deviceId": "31", "commands": [{"name": "Rew", "raw": "rew2"}]})
+        check(st == 200 and (r or {}).get("count") == 1 and [x[:2] for x in named("Rew")] == [("i16", ""), ("p16", "beta")],
+              "Rew on beta and on IR, a commands-batch entry by name: beta's", (st, r, named("Rew")))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))
