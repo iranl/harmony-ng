@@ -263,24 +263,24 @@ export function pluginDefaultCommands(
 ): DeviceCommand[] {
   return (definition?.default_commands ?? [])
     .filter((command) => typeof command?.name === 'string' && command.name !== '')
-    .map(({ name, keyCode, raw, transport, commandClass, macroSteps, range, irKeyCode, irWhen }) => {
-      if (transport === 'macro') {
+    .map((cmd) => {
+      if (cmd.transport === 'macro') {
         return {
-          name,
+          name: cmd.name,
           transport: 'macro',
-          ...(commandClass && { commandClass }),
-          ...(Array.isArray(macroSteps) && { macroSteps }),
+          ...(cmd.commandClass && { commandClass: cmd.commandClass }),
+          ...(Array.isArray(cmd.macroSteps) && { macroSteps: cmd.macroSteps }),
         };
       }
-      const code = keyCode || `PLUGIN:${pluginId}:${name}`;
+      const code = cmd.keyCode || `PLUGIN:${pluginId}:${cmd.name}`;
       return {
-        name,
+        name: cmd.name,
         keyCode: code,
-        raw: raw || code,
-        ...(commandClass && { commandClass }),
-        ...(Array.isArray(range) && { range }),
-        ...(irKeyCode && { irKeyCode }),
-        ...(irWhen && { irWhen }),
+        raw: cmd.raw || code,
+        ...(cmd.commandClass && { commandClass: cmd.commandClass }),
+        ...(Array.isArray(cmd.range) && { range: cmd.range }),
+        ...(cmd.irKeyCode && { irKeyCode: cmd.irKeyCode }),
+        ...(cmd.irWhen && { irWhen: cmd.irWhen }),
       };
     });
 }
