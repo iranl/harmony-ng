@@ -98,7 +98,8 @@ fn from_folders(
 }
 
 /// The manifest of a release folder, once its signature and the channel
-/// rules pass.
+/// rules pass. Only a 404 on the manifest means that the folder has no
+/// release; a manifest without its signature is `release.file_missing`.
 fn signed_manifest(
     agent: &ureq::Agent,
     verifier: &Verifier,
@@ -106,7 +107,13 @@ fn signed_manifest(
     wanted: Wanted,
 ) -> Result<Manifest, Error> {
     let manifest = fetch_small(agent, &format!("{folder}/{MANIFEST_FILE}"), MANIFEST_MAX)?;
-    let signature = fetch_small(agent, &format!("{folder}/{SIGNATURE_FILE}"), SIGNATURE_MAX)?;
+    let signature = fetch_small(agent, &format!("{folder}/{SIGNATURE_FILE}"), SIGNATURE_MAX)
+        .map_err(|error| match error {
+            Error::Io(error) if error.kind() == io::ErrorKind::NotFound => {
+                rejected(Message::new("release.file_missing").with("file", SIGNATURE_FILE))
+            }
+            error => error,
+        })?;
     verifier.manifest(&manifest, &signature, wanted)
 }
 

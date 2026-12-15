@@ -263,15 +263,16 @@ impl fmt::Display for Source {
 }
 
 /// `url` as it may be shown, in a message or an output: without the
-/// `user:password@` of its host part, which a mirror may carry and the
-/// download sends as Basic authentication.
+/// `user:password@`, which a mirror may carry and the download sends as
+/// Basic authentication. Everything up to the last `@` is left out, even past
+/// the first `/`: a password may hold a `/`, and hiding a path's `@` part
+/// costs less than showing a password.
 pub(super) fn shown(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_owned();
     };
-    let host_end = rest.find('/').unwrap_or(rest.len());
-    match rest[..host_end].rfind('@') {
-        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+    match rest.rsplit_once('@') {
+        Some((_, after)) => format!("{scheme}://{after}"),
         None => url.to_owned(),
     }
 }
@@ -290,9 +291,10 @@ fn normalize_mirror(mirror: &str) -> Result<String, Error> {
             .all(|c| c.is_ascii_alphanumeric() || "-_./:@~".contains(c));
     if !valid {
         return Err(Error::InvalidArguments {
-            message: format!(
-                "{mirror:?} is not an update source: http:// or https:// and a host, URL characters only"
-            ),
+            // without the value, which may hold a password
+            message: "the update source is not valid: http:// or https:// and a host, \
+                      letters, digits and -_./:@~ only, under 256 characters"
+                .to_owned(),
         });
     }
 
@@ -435,6 +437,14 @@ mod tests {
             assert_eq!(error.exit_code(), 2, "{url}");
         }
         assert!(Source::for_channel(&Channel::Nightly, Platform::V4, Some("https://m")).is_err());
+
+        let refused = Source::for_channel(
+            &Channel::Stable,
+            Platform::V4,
+            Some("http://bob:hunter2!@127.0.0.1/x"),
+        )
+        .expect_err("a ! in the password");
+        assert!(!refused.to_string().contains("hunter2"), "{refused}");
     }
 
     #[test]
@@ -448,8 +458,12 @@ mod tests {
 
         assert_eq!(source.to_string(), "http://10.0.0.2:8080/ota4");
         assert_eq!(
-            shown("https://a@b@mirror.example/x@y/manifest.json"),
-            "https://mirror.example/x@y/manifest.json"
+            shown("https://a@b@mirror.example/x/manifest.json"),
+            "https://mirror.example/x/manifest.json"
+        );
+        assert_eq!(
+            shown("http://bob:hun/ter2@mirror.example/x"),
+            "http://mirror.example/x"
         );
         assert_eq!(
             shown("https://mirror.example/x"),

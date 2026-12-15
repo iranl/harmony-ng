@@ -431,10 +431,13 @@ fn a_folder_without_a_release_is_passed_over_but_a_refused_one_stops() {
     let empty = tempfile::tempdir().expect("a temporary folder");
     let stable = Folder::release(json!({"version": "4.0.2"}));
     let other_key = Folder::signed(OTHER_SEED, json!({"version": "4.9.0"}));
-    let (empty, stable, other_key) = (
+    let unsigned = Folder::release(json!({"version": "4.0.3"}));
+    fs::remove_file(unsigned.path("manifest.json.sig")).expect("removed");
+    let (empty, stable, other_key, unsigned) = (
         serve(empty.path().to_owned()),
         serve(stable.path("")),
         serve(other_key.path("")),
+        serve(unsigned.path("")),
     );
 
     let release = verifier(Channel::Beta)
@@ -442,10 +445,19 @@ fn a_folder_without_a_release_is_passed_over_but_a_refused_one_stops() {
         .expect("the stable folder");
     assert_eq!(release.version(), "4.0.2");
 
-    let reason = reason(
+    let refused = reason(
         verifier(Channel::Beta).download(&newest(vec![other_key, stable.clone()]), work().path()),
     );
-    assert!(reason.starts_with("release.signature_invalid"), "{reason}");
+    assert!(
+        refused.starts_with("release.signature_invalid"),
+        "{refused}"
+    );
+
+    // a half-published release is not a folder without a release
+    let half = reason(
+        verifier(Channel::Beta).download(&newest(vec![unsigned, stable.clone()]), work().path()),
+    );
+    assert_eq!(half, r#"release.file_missing (file="manifest.json.sig")"#);
 
     // a folder that cannot be reached is not a folder without a release
     // a port that was free a moment ago: its listener is closed again

@@ -81,7 +81,7 @@ current release of a channel's branch or of a mirror; a download must hold
 the version or the platform (`v4` by default) it asked for. It prints the
 version, the platform, the key that signed it and each file; a release that
 does not pass exits with code 10 (`verification_failed`). A mirror's user and
-password are never shown. The release zips
+password are never shown, not even when the mirror is refused. The release zips
 (`harmony-hub-v<version>.zip`) are not signed and are not accepted.
 
 `hng hub status` parses its options but is not implemented yet: it exits with
