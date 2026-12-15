@@ -121,6 +121,20 @@ describe('withCommand', () => {
     });
   });
 
+  it('keeps a fixed value for the same command and drops it for another', () => {
+    // docs/API.md 12.4: a step on a Home Assistant slider or select carries its value
+    const step: ActivityStep = {
+      type: 'Command',
+      deviceId: '3',
+      command: 'Input',
+      value: 'HDMI 2',
+    };
+    expect(readSequence([step])).toEqual([step]);
+    expect(withCommand(step, '3', 'Input')).toEqual(step);
+    expect(withCommand(step, '3', 'Volume')).not.toHaveProperty('value');
+    expect(withCommand(step, '4', 'Input')).not.toHaveProperty('value');
+  });
+
   it('turns a raw Bluetooth step into a device command step, and back', () => {
     const raw: ActivityStep = { type: 'BTCommand', deviceId: '4', command: 'HID:KEY_HOME' };
 

@@ -2,14 +2,16 @@
 //!
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. This first milestone parses the global contract (commands,
-//! `--json`, exit codes) and reports the device commands as not implemented
-//! yet.
+//! `--json`, exit codes), finds Hubs on the network, and reports the other
+//! device commands as not implemented yet.
 
 use std::io::{self, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use hng_core::error::Error;
+use hng_core::hub;
 use hng_core::output::{Output, OutputFormat};
 use hng_core::version::VersionInfo;
 
@@ -48,6 +50,18 @@ enum HubCommand {
         /// Talk to the Hub at this address, for example 192.168.1.10.
         #[arg(long, value_name = "ADDR")]
         ip: Option<String>,
+    },
+
+    /// List the Harmony-NG Hubs that answer on the local network (mDNS).
+    Discover {
+        /// How long to listen for answers, in seconds.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 3,
+            value_parser = clap::value_parser!(u64).range(1..=60)
+        )]
+        wait: u64,
     },
 }
 
@@ -108,10 +122,12 @@ fn first_error_line(error: &clap::Error) -> String {
 fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Version => print_result(&VersionInfo::current(), cli.json),
-        Command::Hub { command } => {
-            let HubCommand::Status { usb, ip } = command;
-            Err(hub_status_not_implemented(*usb, ip.as_deref()))
-        }
+        Command::Hub { command } => match command {
+            HubCommand::Status { usb, ip } => Err(hub_status_not_implemented(*usb, ip.as_deref())),
+            HubCommand::Discover { wait } => {
+                print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json)
+            }
+        },
     }
 }
 

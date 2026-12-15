@@ -67,8 +67,9 @@ export async function selectAppHub(id: string | null): Promise<boolean> {
  * change reconnects. Resolves once the session knows the Hub's answer.
  */
 export async function reloadAppHub(): Promise<void> {
-  const previousToken = appHubHttp.token;
   appHubHttp.setBaseUrl(appHubs().baseUrl);
+  // Changing origins clears the bearer without firing a token event. Compare after that reset.
+  const previousToken = appHubHttp.token;
   const answered = appSession().useHub();
   if (appHubHttp.token === previousToken) getHub().retry();
   await answered;

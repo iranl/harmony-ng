@@ -84,6 +84,7 @@ int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t 
 int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size_t why_sz);
 int device_command_name_count(const cJSON *dev, const char *name);
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz);
+int device_command_slot_shared(const cJSON *dev, const cJSON *cmd, char *dup, size_t dup_sz);
 
 /* Text a client gets back unchanged in JSON: valid UTF-8 without control characters (U+0000 to
  * U+001F, U+007F to U+009F). The rule of a reported input (docs/API.md 13.4) and of an input name. */

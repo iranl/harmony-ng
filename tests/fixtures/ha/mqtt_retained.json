@@ -2,7 +2,7 @@
   "harmony/hub/activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1797248242,
+    "ts": 1797378159,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -13,7 +13,7 @@
   "harmony/hub/bt": {
     "type": "bt_status",
     "seq": 3,
-    "ts": 1797248242,
+    "ts": 1797378159,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -82,17 +82,17 @@
   "harmony/hub/config": {
     "type": "config",
     "files": {
-      "devices": 1797248242,
-      "activities": 1797248242,
-      "settings": 1797248242,
-      "remote_map": 1797248242
+      "devices": 1797378159,
+      "activities": 1797378159,
+      "settings": 1797378159,
+      "remote_map": 1797378159
     },
-    "inventory_version": "906cd763",
-    "ts": 1797248242
+    "inventory_version": "d7a0f83c",
+    "ts": 1797378159
   },
   "harmony/hub/device_state": {
     "type": "device_state_list",
-    "ts": 1797248242,
+    "ts": 1797378159,
     "devices": [
       {
         "device": "1",
@@ -105,7 +105,7 @@
         "playing": null,
         "app": null,
         "level": null,
-        "since": 1797248243,
+        "since": 1797378159,
         "age": null
       }
     ]
@@ -147,18 +147,18 @@
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1797198671,
+    "boot_time": 1797345825,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 49571,
+    "uptime_sec": 32334,
     "ip": "192.0.2.10",
     "device_count": 2,
     "command_count": 8,
     "ha_discovery": true,
     "discovery_prefix": "homeassistant",
-    "ts": 1797248242
+    "ts": 1797378159
   },
   "harmony/hub/inventory/1": {
     "type": "inventory_device",
@@ -198,7 +198,7 @@
   },
   "harmony/hub/inventory/index": {
     "type": "inventory_index",
-    "inventory_version": "906cd763",
+    "inventory_version": "d7a0f83c",
     "devices": [
       {
         "id": "1",
@@ -233,7 +233,7 @@
   "harmony/hub/rf": {
     "type": "rf_status",
     "seq": 6,
-    "ts": 1797248244,
+    "ts": 1797378160,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",

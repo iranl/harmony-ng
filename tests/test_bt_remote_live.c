@@ -93,7 +93,11 @@ int main(void) {
     mkdir(TEST_DIR, 0755);
     FILE *f = fopen(MAP_FILE, "w");
     if (!f) return 2;
-    fprintf(f, "{\"activities\":{\"-1\":{\"up\":{\"action\":\"device_cmd\",\"deviceId\":\"63\",\"command\":\"Down\"}}}}\n");
+    /* "down": a command name with a quote and a backslash (a Home Assistant label, 12.2 allows
+     * both): the body must still be valid JSON with the name whole */
+    fprintf(f, "{\"activities\":{\"-1\":{\"up\":{\"action\":\"device_cmd\",\"deviceId\":\"63\",\"command\":\"Down\"},"
+               "\"down\":{\"action\":\"device_cmd\",\"deviceId\":\"64\",\"command\":\"Movie \\\"night\\\" \\\\ late\"},"
+               "\"left\":{\"action\":\"device_cmd\",\"deviceId\":\"65\",\"command\":\"Input\",\"value\":\"HDMI 2\"}}}}\n");
     fclose(f);
     unlink(CURRENT_ACT_FILE);
 
@@ -124,6 +128,26 @@ int main(void) {
     CHECK(release && strstr(release, "\"action\":\"release\"") && strstr(release, "\"live\":true"),
           "the release carries \"live\": true: %s", release ? release : "(none)");
     CHECK(find_body("/api/button-press", 0) != NULL, "the button event still goes to /api/button-press");
+    CHECK(press && strstr(press, "\"origin\":\"bt_remote\""), "the press names its origin bt_remote");
+
+    dispatch_button_event("down", 1);
+    wait_requests(6);
+    const char *quoted = find_body("/api/ir-send", 2);
+    cJSON *jq = quoted ? cJSON_Parse(quoted) : NULL;
+    const cJSON *jc = jq ? cJSON_GetObjectItemCaseSensitive(jq, "command") : NULL;
+    CHECK(cJSON_IsString(jc) && strcmp(jc->valuestring, "Movie \"night\" \\ late") == 0,
+          "a command name with a quote and a backslash arrives whole: %s", quoted ? quoted : "(none)");
+    cJSON_Delete(jq);
+
+    /* a binding's fixed value of a Home Assistant select (12.4) goes with the command */
+    dispatch_button_event("left", 1);
+    wait_requests(8);
+    const char *valued = find_body("/api/ir-send", 3);
+    cJSON *jvb = valued ? cJSON_Parse(valued) : NULL;
+    const cJSON *jv = jvb ? cJSON_GetObjectItemCaseSensitive(jvb, "value") : NULL;
+    CHECK(cJSON_IsString(jv) && strcmp(jv->valuestring, "HDMI 2") == 0,
+          "the binding's value goes with the command: %s", valued ? valued : "(none)");
+    cJSON_Delete(jvb);
 
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);

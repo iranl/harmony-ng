@@ -51,3 +51,4 @@ webui_node_test test_webui_rf_visual_improvements.mjs
 # Legacy UI: an activity's remote uses the activity's devices, also where the old default was saved (#473)
 webui_node_test test_webui_activity_scope.mjs
 webui_node_test test_webui_phase2_editors.mjs
+webui_node_test test_webui_binding_values.mjs
