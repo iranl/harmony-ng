@@ -263,12 +263,21 @@ export function pluginDefaultCommands(
 ): DeviceCommand[] {
   return (definition?.default_commands ?? [])
     .filter((command) => typeof command?.name === 'string' && command.name !== '')
-    .map(({ name, keyCode, raw, range, irKeyCode, irWhen }) => {
+    .map(({ name, keyCode, raw, transport, commandClass, macroSteps, range, irKeyCode, irWhen }) => {
+      if (transport === 'macro') {
+        return {
+          name,
+          transport: 'macro',
+          ...(commandClass && { commandClass }),
+          ...(Array.isArray(macroSteps) && { macroSteps }),
+        };
+      }
       const code = keyCode || `PLUGIN:${pluginId}:${name}`;
       return {
         name,
         keyCode: code,
         raw: raw || code,
+        ...(commandClass && { commandClass }),
         ...(Array.isArray(range) && { range }),
         ...(irKeyCode && { irKeyCode }),
         ...(irWhen && { irWhen }),

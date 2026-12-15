@@ -207,6 +207,9 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
             const char *tplug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "plugin"));
             if (tplug && tplug[0]) cJSON_AddStringToObject(cs, "plugin", tplug);
             if (hold_val > 0) cJSON_AddNumberToObject(cs, "hold", hold_val);
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"))) {
+                cJSON_AddBoolToObject(cs, "stopOnError", 1);
+            }
             cJSON_AddItemToArray(out_steps, cs);
         }
         count++;

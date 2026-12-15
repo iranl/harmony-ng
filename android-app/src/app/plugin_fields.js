@@ -55,11 +55,20 @@ export function pluginInputValue(inp) {
 
 // A device command made from a default_commands entry of the plugin's manifest
 export function pluginDefaultCommand(c, pluginId) {
+  if (c.transport === 'macro') {
+    return {
+      name: c.name,
+      transport: 'macro',
+      ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
+      ...(Array.isArray(c.macroSteps) ? { macroSteps: c.macroSteps } : {}),
+    };
+  }
   const code = c.keyCode || `PLUGIN:${pluginId}:${c.name}`;
   return {
     name: c.name,
     keyCode: code,
     raw: c.raw || code,
+    ...(typeof c.commandClass === 'string' && c.commandClass ? { commandClass: c.commandClass } : {}),
     ...(Array.isArray(c.range) ? { range: c.range } : {}),
     ...(typeof c.irKeyCode === 'string' && c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
     ...(typeof c.irWhen === 'string' && c.irWhen ? { irWhen: c.irWhen } : {}),

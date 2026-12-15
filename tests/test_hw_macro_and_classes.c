@@ -278,9 +278,32 @@ static void test_multi_transport_macro_execution_and_cancel(void) {
     printf("[+] test_multi_transport_macro_execution_and_cancel passed.\n");
 }
 
+static void test_macro_stop_on_error_flag_preserved(void) {
+    cJSON *cmds = cJSON_Parse(
+        "[{\"id\":\"p1\",\"name\":\"PortCheck\",\"transport\":\"plugin\",\"plugin\":\"ps5-remote\"},"
+        " {\"id\":\"c1\",\"name\":\"Home\",\"transport\":\"plugin\",\"plugin\":\"ps5-remote\"}]");
+    cJSON *steps = cJSON_Parse(
+        "[{\"type\":\"command\",\"command\":\"PortCheck\",\"stopOnError\":true},"
+        " {\"type\":\"command\",\"command\":\"Home\"}]");
+    cJSON *out = cJSON_CreateArray();
+    char err[128] = {0};
+
+    assert(sanitize_macro_steps(cmds, steps, out, "m1", err, sizeof(err)) == 2);
+    cJSON *s0 = cJSON_GetArrayItem(out, 0);
+    cJSON *s1 = cJSON_GetArrayItem(out, 1);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s0, "stopOnError")));
+    assert(cJSON_GetObjectItemCaseSensitive(s1, "stopOnError") == NULL);
+
+    cJSON_Delete(cmds);
+    cJSON_Delete(steps);
+    cJSON_Delete(out);
+    printf("[+] test_macro_stop_on_error_flag_preserved passed.\n");
+}
+
 int main(void) {
     test_command_class_matrix();
     test_macro_sanitize_rejects_recursion();
+    test_macro_stop_on_error_flag_preserved();
     test_multi_transport_macro_execution_and_cancel();
     assert(s_list_held == 0);
     if (s_mock_devs) cJSON_Delete(s_mock_devs);

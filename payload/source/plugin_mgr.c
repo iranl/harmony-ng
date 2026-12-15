@@ -1697,6 +1697,27 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
                 if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has an irWhen that must be a config key (letters, digits, _ or -, at most 63)", cmd_keys[i]);
                 return -1;
             }
+            const cJSON *tr = cJSON_GetObjectItemCaseSensitive(c, "transport");
+            if (tr && cJSON_IsString(tr) && strcmp(tr->valuestring, "macro") == 0) {
+                const cJSON *ms = cJSON_GetObjectItemCaseSensitive(c, "macroSteps");
+                int nsteps = cJSON_IsArray(ms) ? cJSON_GetArraySize(ms) : 0;
+                if (nsteps <= 0 || nsteps > 32) {
+                    if (err_msg) snprintf(err_msg, err_msg_sz, "A macro entry in %s must have 1..32 macroSteps", cmd_keys[i]);
+                    return -1;
+                }
+                const cJSON *st = NULL;
+                cJSON_ArrayForEach(st, ms) {
+                    if (!cJSON_IsObject(st)) {
+                        if (err_msg) snprintf(err_msg, err_msg_sz, "Every macroSteps entry in %s must be an object", cmd_keys[i]);
+                        return -1;
+                    }
+                    const cJSON *st_tr = cJSON_GetObjectItemCaseSensitive(st, "transport");
+                    if (st_tr && cJSON_IsString(st_tr) && strcmp(st_tr->valuestring, "macro") == 0) {
+                        if (err_msg) snprintf(err_msg, err_msg_sz, "A macroSteps entry in %s cannot call another macro", cmd_keys[i]);
+                        return -1;
+                    }
+                }
+            }
         }
     }
     return 0;

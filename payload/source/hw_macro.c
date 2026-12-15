@@ -3,6 +3,7 @@
 #include "hw_action.h"
 #include "net_device.h"
 #include "config_sanitize.h"
+#include "plugin_ipc.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 
 typedef struct {
     int is_delay;
+    int stop_on_error;
     uint32_t delay_ms;
     uint32_t hold_ms;
     char command_id[32];
@@ -28,6 +30,9 @@ typedef struct {
     int step_idx;
     int waiting_delay;
     uint64_t wait_until_ms;
+    int waiting_reply;
+    char reply_req_id[PLUGIN_IPC_REQ_ID_MAX];
+    uint64_t reply_until_ms;
     hw_hold_t hold;
     macro_step_t steps[HW_MACRO_MAX_STEPS];
 } macro_slot_t;
@@ -91,6 +96,7 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
             else if (jh->valuedouble > 0.0) hval = (int)jh->valuedouble;
         }
         st->hold_ms = hw_hold_clamp_ms(hval);
+        st->stop_on_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError")) ? 1 : 0;
         next.step_count++;
     }
     if (next.step_count == 0) return -1;
@@ -160,7 +166,47 @@ void hw_macro_tick(void) {
                 continue;
             }
 
-            /* 2. Active delay step */
+            /* 2. Active plugin reply wait (stopOnError step) */
+            if (sl->waiting_reply) {
+                char req_id[PLUGIN_IPC_REQ_ID_MAX];
+                uint64_t until_ms = sl->reply_until_ms;
+                snprintf(req_id, sizeof(req_id), "%s", sl->reply_req_id);
+                pthread_mutex_unlock(&s_macro_lock);
+
+                plugin_ipc_poll();
+                int ok = 1;
+                int rc = plugin_ipc_wait_reply(req_id, 0, &ok, NULL, 0);
+                now = hw_hold_now_ms();
+
+                pthread_mutex_lock(&s_macro_lock);
+                if (!sl->active || sl->gen != gen) {
+                    pthread_mutex_unlock(&s_macro_lock);
+                    break;
+                }
+                if (rc == 0) {
+                    sl->waiting_reply = 0;
+                    sl->reply_req_id[0] = '\0';
+                    if (!ok) {
+                        sl->active = 0;
+                        pthread_mutex_unlock(&s_macro_lock);
+                        break;
+                    }
+                    sl->step_idx++;
+                    pthread_mutex_unlock(&s_macro_lock);
+                    continue;
+                }
+                if (now >= until_ms) {
+                    sl->waiting_reply = 0;
+                    sl->reply_req_id[0] = '\0';
+                    sl->step_idx++;
+                    pthread_mutex_unlock(&s_macro_lock);
+                    continue;
+                }
+                pthread_mutex_unlock(&s_macro_lock);
+                break;
+            }
+
+            /* 3. Active delay step */
             if (sl->waiting_delay) {
                 if (now < sl->wait_until_ms) {
                     pthread_mutex_unlock(&s_macro_lock);
@@ -216,6 +262,37 @@ void hw_macro_tick(void) {
                 pthread_mutex_unlock(&s_macro_lock);
                 if (rc == 0 && h.active) break;
                 now = hw_hold_now_ms();
+            } else if (st.stop_on_error) {
+                char req_id[PLUGIN_IPC_REQ_ID_MAX] = "";
+                plugin_ipc_track_begin();
+                hw_device_command_send_ref(dev_id, 0, cid, cmd, tr, plug, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+                plugin_ipc_track_end();
+                hw_plugin_last_req_id(req_id, sizeof(req_id));
+                if (req_id[0]) {
+                    plugin_ipc_poll();
+                    int ok = 1;
+                    int rc = plugin_ipc_wait_reply(req_id, 0, &ok, NULL, 0);
+                    now = hw_hold_now_ms();
+                    pthread_mutex_lock(&s_macro_lock);
+                    if (sl->active && sl->gen == gen) {
+                        if (rc == 0) {
+                            if (!ok) sl->active = 0;
+                            else sl->step_idx++;
+                        } else {
+                            sl->waiting_reply = 1;
+                            snprintf(sl->reply_req_id, sizeof(sl->reply_req_id), "%s", req_id);
+                            sl->reply_until_ms = now + 1000;
+                        }
+                    }
+                    int wait_more = (sl->active && sl->gen == gen && sl->waiting_reply);
+                    pthread_mutex_unlock(&s_macro_lock);
+                    if (wait_more) break;
+                } else {
+                    pthread_mutex_lock(&s_macro_lock);
+                    if (sl->active && sl->gen == gen) sl->step_idx++;
+                    pthread_mutex_unlock(&s_macro_lock);
+                    now = hw_hold_now_ms();
+                }
             } else {
                 hw_device_command_send_ref(dev_id, 0, cid, cmd, tr, plug, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
                 pthread_mutex_lock(&s_macro_lock);

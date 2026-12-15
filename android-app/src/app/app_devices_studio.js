@@ -2144,6 +2144,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (st.plugin) out.plugin = st.plugin;
       const h = Math.max(0, Math.min(10000, Number(st.hold) || 0));
       if (h > 0) out.hold = h;
+      if (st.stopOnError) out.stopOnError = true;
       return out;
     });
     return { devId, cmdId, oldName, name, commandClass, steps };
