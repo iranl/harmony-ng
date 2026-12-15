@@ -516,7 +516,7 @@ Updates global hub settings.
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
-- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept).
+- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept). The Hub keeps up to 63 bytes of `hub_name`: a longer name is cut on a UTF-8 character boundary.
 - **Response `500`**: the settings could not be stored (flash full).
 
 #### `POST /api/bt/reconnect` or `POST /bt/reconnect`
@@ -998,7 +998,9 @@ system. So programs, root file system and remote image change together, once, by
   are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
   sends its own version with Check and reads only the v4 branch, so it never shows the
   crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
-  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+  and Home Assistant show it. On a Hub with 32 MB of RAM the crossing by update can run out of
+  memory: move it with the release bundle (`build/deploy_hub.py`). Moving to the final 4.0.0 with
+  the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
@@ -1048,7 +1050,7 @@ system. So programs, root file system and remote image change together, once, by
 
 ## 3. Inventory & Device Management
 
-Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept.
+Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept. A name longer than the Hub keeps (255 bytes for a device, activity, manufacturer or model name, 127 for a command name) is cut on a UTF-8 character boundary: a character that does not fit whole is left out, never split.
 
 ### 3.1 Get Inventory
 #### `GET /api/inventory`
@@ -1730,7 +1732,9 @@ Switches to or starts the target activity sequence.
     "backgroundSteps": []
   }
   ```
-  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`).
+  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
+  the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
+  too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
 - **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
   be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
@@ -1754,8 +1758,8 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   ```
 - While a transition runs, the power off is queued like a start (4.3):
   `{"success": true, "state": "queued"}`.
-- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`); while a transition
-  runs a dry run answers `409` (`"busy"`).
+- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
+  a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
 ### 4.4a Sleep Timer
@@ -1944,6 +1948,8 @@ Re-sends the running activity's start sequence, as if starting from Power Off, e
 - **Error `409 Conflict`**: `Interlock busy`, or `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
+- A dry run whose plan cannot be listed answers `500` with the errors of a dry run in 4.3, never a
+  reply without `preview`.
 
 #### `POST /api/activity/help/answer`
 Answers the question for one device of the last Help. `"on": false` sends that device's power toggle; `"on": true` sends nothing. Each device takes one answer.
@@ -3330,8 +3336,10 @@ Publish to `<base>/cmd`:
 ```json
 {"id": "c7d1", "action": "start_activity", "activity": "123456"}
 ```
-`id` is an opaque client string (up to 64 characters), echoed in the reply (a longer one is echoed
-whole here; only WebSocket replies cut it to 64); a request without `id`
+`id` is an opaque client string, echoed whole in the reply (WebSocket replies cut it to 64 bytes,
+10). A request that is not valid JSON is answered `400` "malformed JSON" when an `"id"` can still
+be read from it; that `id` is cut to 64 bytes on a UTF-8 character boundary (a character that does
+not fit whole is left out). A request without `id`
 is executed and not answered. Actions and fields mirror the WebSocket actions (section 10):
 `ping`, `get_state`, `get_snapshot` (the reply carries the snapshot), `start_activity` (`activity`),
 `stop_activity`, `cancel_activity`, `cancel_commands`, `send_command` (`deviceId`, `command`, `status` = `press`,
@@ -3613,7 +3621,7 @@ Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing li
 
 A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` or a `device_state` report on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
-**Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
+**Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 bytes on a UTF-8 character boundary: a character that does not fit whole is left out), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
 {"type": "ack", "action": "bt_key", "msgId": 7, "ok": false, "code": 503, "error": "Bluetooth stack not running"}
 ```
@@ -3666,8 +3674,8 @@ An action the Hub does not know is answered `{"type": "ack", "action": "<action>
   "msgId": 8
 }
 ```
-**Response**: a `snapshot` message (10.14) with the same `msgId`. One is also sent, without
-`msgId`, as the first frame after the upgrade.
+**Response**: a `snapshot` message (10.14) with the same `msgId`, and the request's `id` cut as in
+every reply (10). One is also sent, without `msgId`, as the first frame after the upgrade.
 
 #### 10.3 Send Device Command
 ```json
@@ -4353,7 +4361,8 @@ curl -H "Authorization: Bearer hht_..." http://192.168.1.1:8089/api/auth/tokens
 curl -X DELETE -H "Authorization: Bearer hht_..." "http://192.168.1.1:8089/api/auth/tokens?id=tok_6a1d8f3c"
 ```
 The token itself is shown only in the answer to its creation: the Hub stores a hash. `name`
-defaults to `Personal Access Token` (at most 63 characters); `role` is `admin` unless it is
+defaults to `Personal Access Token` (at most 63 bytes: a longer name is cut on a UTF-8
+character boundary); `role` is `admin` unless it is
 `"user"`, and always `user` for a token created by a `user` account.
 
 ### 11.4 WebSocket Token Authentication

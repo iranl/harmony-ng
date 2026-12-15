@@ -2,6 +2,7 @@
 # (moved from tests/run_mock_suite.sh; the suite sources this file)
 
 python3 "$SCRIPT_DIR/test_static_cache_key.py"
+python3 "$SCRIPT_DIR/test_static_cache_ram.py"
 python3 "$SCRIPT_DIR/test_ws_auth.py"
 python3 "$SCRIPT_DIR/test_ws_slow_frame.py"
 python3 "$SCRIPT_DIR/test_lan_request_guards.py"

@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + presisjonsblaster 1",
     "hub_plus_blaster_2": "Hub + presisjonsblaster 2",
     "hub_port": "HTTP-port",
-    "hub_poweroff_hint": "Vel ein aktivitet i feltet øvst for å slå på einingane og bruke fjernkontrollen.",
-    "hub_poweroff_state": "Huben er i PowerOff-tilstand",
     "hub_status_title": "Hubstatus",
     "hub_updated_rebooted": "Huben er oppdatert og har starta på nytt!",
     "hub_updating_desc": "Huben installerer oppdateringa og startar tenestene sine på nytt. Vent litt …",

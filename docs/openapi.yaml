@@ -1665,7 +1665,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (Interlock busy)
         '500':
-          description: The transition could not be built, for example an unknown activity id (Could not build the transition)
+          description: The transition could not be built, for example an unknown activity id (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/current_activity:
     get:
@@ -1728,7 +1728,7 @@ paths:
                 ok: false
                 error: "Interlock busy"
         '500':
-          description: The activity's commands could not be built, or no memory
+          description: The activity's commands could not be built, or no memory; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/activity/help/answer:
     post:
@@ -1800,7 +1800,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (busy)
         '500':
-          description: The transition could not be built
+          description: The transition could not be built; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/ha-bridge:
     get:
@@ -5066,7 +5066,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -5088,6 +5088,9 @@ paths:
                     size_bytes: 24576
                     size_formatted: 24.0 KB
                 storage:
+                  reuse_unchanged: true
+                  reserve_bytes: 262144
+                  update_window_bytes: 65536
                   total_bytes: 16777216
                   free_bytes: 8388608
                   used_bytes: 8388608
@@ -5162,7 +5165,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
       parameters:
         - name: refresh
           in: query

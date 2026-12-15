@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + Precision Blaster 1",
     "hub_plus_blaster_2": "Hub + Precision Blaster 2",
     "hub_port": "HTTP Port",
-    "hub_poweroff_hint": "Select an activity from the top banner to turn on devices and use the remote.",
-    "hub_poweroff_state": "Hub is in PowerOff State",
     "hub_status_title": "Hub Status",
     "hub_updated_rebooted": "Hub is updated and reboot complete!",
     "hub_updating_desc": "The Hub installs the update and restarts its services. Please wait...",

@@ -710,7 +710,41 @@ export interface Device {
   hasHttpPassword?: boolean;
   hasHttpToken?: boolean;
   transports?: string[];
+  /** A combined device's plugins and each one's `config` (docs/API.md 3.10). */
+  plugins?: Record<string, Record<string, unknown>>;
+  stateSource?: StateSource;
+  stateProbe?: StateProbe;
   [key: string]: unknown;
+}
+
+/** How the Hub knows a device's state (docs/API.md 13.1); no source means `assumed`. */
+export type StateSource = 'assumed' | 'bt_link' | 'probe' | 'ha' | 'plugin';
+
+/** What a `probe` source connects to (13.3): a TCP port, or an HTTP address it reads. */
+export type StateProbe = { host: string; port: number } | { url: string };
+
+/**
+ * What still uses a device the Hub refused to delete (docs/API.md 3.3, `409`): an activity and
+ * the fields that name the device, a device whose Bluetooth trigger names it, or the keys of a
+ * remote's map (a touchscreen slot, or the Bluetooth remote) counted per section.
+ */
+export type DeviceUser =
+  | { type: 'activity'; id: string; name?: string; fields?: string[] }
+  | { type: 'device'; id: string; name?: string; field?: string }
+  | {
+      type: 'remote_map' | 'bt_remote_map';
+      slot?: number;
+      count: number;
+      keys?: string[];
+      groups?: DeviceUserGroup[];
+    };
+
+/** The keys of one section of a remote map that use the device. */
+export interface DeviceUserGroup {
+  type: 'activity' | 'device_page' | 'no_activity' | 'other' | (string & {});
+  id?: string;
+  name?: string;
+  count: number;
 }
 
 /** docs/API.md 3.1. */
@@ -1202,6 +1236,8 @@ export interface PluginPairing {
   requires_host?: boolean;
   timeout_s?: number;
   title?: string;
+  /** What the pairing is for, under the device's settings. */
+  description?: string;
   button_label?: string;
   instructions?: string;
   host_label?: string;
@@ -1209,11 +1245,32 @@ export interface PluginPairing {
   pin_length?: number;
 }
 
+/** One setting of a plugin's device (docs/PLUGINS.md, `config_fields`). */
+export interface PluginConfigField {
+  key: string;
+  label?: string;
+  /** `string` when left out; also `number`, `password` and `boolean`. */
+  type?: string;
+  placeholder?: string;
+  default?: string | number | boolean;
+}
+
+/** A command a plugin's device starts with (docs/PLUGINS.md, `default_commands`). */
+export interface PluginDefaultCommand {
+  name: string;
+  keyCode?: string;
+  raw?: string;
+  range?: number[];
+  irKeyCode?: string;
+  irWhen?: string;
+}
+
 /** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */
 export interface PluginDeviceDefinition {
   device_type: string;
   display_name?: string;
-  config_fields?: { key: string; label?: string; type?: string }[];
+  config_fields?: PluginConfigField[];
+  default_commands?: PluginDefaultCommand[];
 }
 
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
@@ -1233,7 +1290,7 @@ export interface InstalledPlugin {
   incompatible_reason?: string;
   pid?: number;
   device_definition?: PluginDeviceDefinition;
-  manifest?: { pairing?: PluginPairing; homepage?: string };
+  manifest?: { pairing?: PluginPairing; homepage?: string; author?: string };
   size_formatted?: string;
 }
 
