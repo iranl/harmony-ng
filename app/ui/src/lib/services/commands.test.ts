@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   commandStep,
-  deleteMacro,
+  deleteCommand,
   macroTargets,
-  saveCommandClass,
+  saveCommand,
   saveMacro,
   type MacroDraft,
 } from './commands';
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 
 function hub(reply: unknown = { ok: true }) {
   const post = vi.fn(async () => reply);
@@ -39,24 +39,66 @@ describe('macroTargets', () => {
   });
 });
 
-describe('saveCommandClass', () => {
-  it('saves the hold behaviour of the command picked by its slot', async () => {
-    const { post, http } = hub();
+describe('saveCommand', () => {
+  it('saves a new command with the fields given and gives its id', async () => {
+    const { post, http } = hub({ ok: true, commandId: 'c_7' });
 
-    await saveCommandClass(
-      http,
-      '10',
-      { id: 'c_2', name: 'Home', transport: 'bt', plugin: '' },
-      'repeatable',
-    );
+    const id = await saveCommand(http, '10', {
+      name: 'Input HDMI 2',
+      raw: 'G:NEC1:(1)()():3',
+      transport: 'ir',
+    });
 
+    expect(id).toBe('c_7');
     expect(post).toHaveBeenCalledWith('/api/command-save', {
       deviceId: '10',
-      name: 'Home',
+      name: 'Input HDMI 2',
+      raw: 'G:NEC1:(1)()():3',
+      transport: 'ir',
+    });
+  });
+
+  it('lets the fields win over the saved command’s slot', async () => {
+    const { post, http } = hub({ ok: true });
+
+    await saveCommand(
+      http,
+      '10',
+      { name: 'Up', raw: 'PLUGIN:alpha:up', plugin: 'alpha' },
+      { id: 'p_1', name: 'Up', transport: 'plugin', plugin: 'beta' },
+    );
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ raw: 'PLUGIN:alpha:up', plugin: 'alpha', commandId: 'p_1' }),
+    );
+  });
+
+  it('renames a saved command picked by its slot and keeps its id', async () => {
+    const { post, http } = hub({ ok: true });
+
+    const id = await saveCommand(
+      http,
+      '10',
+      { name: 'Home screen', commandClass: 'repeatable' },
+      { id: 'c_2', name: 'Home', transport: 'bt', plugin: '' },
+    );
+
+    expect(id).toBe('c_2');
+    expect(post).toHaveBeenCalledWith('/api/command-save', {
+      deviceId: '10',
+      name: 'Home screen',
+      commandClass: 'repeatable',
+      oldName: 'Home',
       commandId: 'c_2',
       transport: 'bt',
-      commandClass: 'repeatable',
     });
+  });
+
+  it('fails when the Hub stored nothing', async () => {
+    const { http } = hub({ ok: false });
+
+    await expect(saveCommand(http, '99', { name: 'Home' })).rejects.toBeInstanceOf(HubError);
   });
 });
 
@@ -111,11 +153,11 @@ describe('saveMacro', () => {
   });
 });
 
-describe('deleteMacro', () => {
-  it('deletes the sequence by its name and id', async () => {
+describe('deleteCommand', () => {
+  it('deletes the command picked by its name and its slot', async () => {
     const { post, http } = hub();
 
-    await deleteMacro(http, '10', { oldName: 'TheaterMode', commandId: 'c_5' });
+    await deleteCommand(http, '10', { id: 'c_5', name: 'TheaterMode', transport: 'macro' });
 
     expect(post).toHaveBeenCalledWith('/api/command-delete', {
       deviceId: '10',
@@ -123,5 +165,13 @@ describe('deleteMacro', () => {
       commandId: 'c_5',
       transport: 'macro',
     });
+  });
+
+  it('fails when the Hub had no such command', async () => {
+    const { http } = hub({ ok: false });
+
+    await expect(deleteCommand(http, '10', { name: 'Gone' })).rejects.toThrow(
+      'The Hub has no such command',
+    );
   });
 });
