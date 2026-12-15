@@ -298,10 +298,9 @@ pub(crate) struct Recorded {
     pub(crate) steps: Vec<String>,
     pub(crate) state: JournalState,
     mode: Mode,
-    /// Every step of the run writes nothing: a reading such as `hub_status`,
-    /// which runs beside an open run and is never one, even when it was cut
-    /// before its journal was closed.
-    writes_nothing: bool,
+    /// The run's flow runs beside an open run (`Flow::runs_beside_open_run`)
+    /// and is never one, even when it was cut before its journal was closed.
+    beside_open_run: bool,
     closed: bool,
     path: PathBuf,
     next_seq: u64,
@@ -359,11 +358,11 @@ pub(crate) fn find_open(data_dir: &Path, unit_id: &UnitId) -> Result<Option<Reco
             continue;
         };
         // A journal for another device is never used (section 2.2, rule 4),
-        // even in this device's folder, and neither a dry run nor a reading
-        // is ever resumed.
+        // even in this device's folder, and neither a dry run nor a flow that
+        // runs beside an open run is ever resumed.
         if recorded.unit_id == unit_id.as_str()
             && recorded.mode == Mode::Normal
-            && !recorded.writes_nothing
+            && !recorded.beside_open_run
             && !recorded.closed
         {
             open.push(recorded);
@@ -439,8 +438,8 @@ struct ReadStep {
 }
 
 impl ReadStep {
-    fn writes_nothing(&self) -> bool {
-        Writes::deserialize(&self.writes).ok() == Some(Writes::Nothing)
+    fn runs_beside_open_run(&self) -> bool {
+        Writes::deserialize(&self.writes).is_ok_and(Writes::runs_beside_open_run)
     }
 }
 
@@ -487,7 +486,7 @@ impl Recorded {
                         flow,
                         flow_version,
                         unit_id: device.unit_id,
-                        writes_nothing: steps.iter().all(ReadStep::writes_nothing),
+                        beside_open_run: steps.iter().all(ReadStep::runs_beside_open_run),
                         steps: steps.into_iter().map(|step| step.id).collect(),
                         state: JournalState::default(),
                         mode,

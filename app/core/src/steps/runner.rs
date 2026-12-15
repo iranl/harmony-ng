@@ -117,12 +117,12 @@ impl<'r, D> Runner<'r, D> {
     ///
     /// A step whose state `observe` cannot tell stops here: an
     /// [`Error::Interrupted`] that says what it could not tell, with the
-    /// step's manual way back. A dry run never resumes, and a flow that
-    /// writes nothing runs beside an open run (see [`Runner::start`]), so
-    /// both get `None`.
+    /// step's manual way back. A dry run never resumes, and a flow that writes
+    /// nothing or only the host key records runs beside an open run (see
+    /// [`Runner::start`]), so both get `None`.
     pub fn open_run(&mut self, flow: &Flow<D>) -> Result<Option<OpenRun>, Error> {
         self.lock_device()?;
-        if self.mode == Mode::DryRun || flow.writes_nothing() {
+        if self.mode == Mode::DryRun || flow.runs_beside_open_run() {
             return Ok(None);
         }
         let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? else {
@@ -141,10 +141,12 @@ impl<'r, D> Runner<'r, D> {
     /// has a run that did not finish: that one is continued or rolled back
     /// first. A flow that writes nothing, such as a status, still runs: it
     /// cannot change what the open run left, and that is when the user most
-    /// needs it.
+    /// needs it. So does one that writes only the host key records, the
+    /// fingerprint confirmation, which a resume that stops on a changed host
+    /// key needs first.
     pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
         self.lock_device()?;
-        if self.mode == Mode::Normal && !flow.writes_nothing() {
+        if self.mode == Mode::Normal && !flow.runs_beside_open_run() {
             if let Some(recorded) = journal::find_open(self.data_dir, &self.unit_id)? {
                 return Err(unfinished(&recorded));
             }
@@ -706,8 +708,8 @@ fn failed<D>(
 /// rollback (section 2.4): an interrupted run writes nothing, and a run that
 /// failed or was cancelled after a step that changed the device, not undone
 /// since, writes `run_stopped`. Both stay open, so the next start offers to
-/// continue or to roll back. The journal of a flow that writes nothing is
-/// never an open run, so how it ends does not matter (`journal::find_open`).
+/// continue or to roll back. The journal of a flow that runs beside an open
+/// run is never an open run, so how it ends does not matter (`journal::find_open`).
 fn finish<D>(
     outcome: Result<RunResult, Error>,
     flow: &Flow<D>,

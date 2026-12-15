@@ -1564,29 +1564,32 @@ fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
 }
 
 #[test]
-fn a_flow_that_writes_nothing_runs_beside_an_open_run() {
-    let mut bench = Bench::new("read-only");
-    let install = flow(1, vec![backup(), on_device("a")]);
-    bench.interrupt_in(&install, "a");
+fn a_reading_or_a_host_key_record_runs_beside_an_open_run() {
+    for writes in [Writes::Nothing, Writes::HostKeys] {
+        let mut bench = Bench::new(&format!("beside-{writes:?}"));
+        let install = flow(1, vec![backup(), on_device("a")]);
+        bench.interrupt_in(&install, "a");
+        let beside = beside(writes);
 
-    // As a caller does: look for an open run first, then start.
-    assert!(bench
-        .open_run(&status())
-        .expect("journals readable")
-        .is_none());
-    bench.start(&status()).expect("the status runs");
-    // A status that is cut, or killed, leaves its journal open.
-    bench.cancel.cancel();
-    bench.start(&status()).expect_err("the status stops");
-    bench.restart();
-    bench.write_journal_named("20270101T000000Z-0002", &[status_run_started()]);
+        // As a caller does: look for an open run first, then start.
+        assert!(bench
+            .open_run(&beside)
+            .expect("journals readable")
+            .is_none());
+        bench.start(&beside).expect("the flow runs");
+        // A run that is cut, or killed, leaves its journal open.
+        bench.cancel.cancel();
+        bench.start(&beside).expect_err("the flow stops");
+        bench.restart();
+        bench.write_journal_named("20270101T000000Z-0002", &[beside_run_started(writes)]);
 
-    let open = bench
-        .open_run(&install)
-        .expect("journals readable")
-        .expect("the install is still open");
-    assert_eq!(open.continue_at(), None);
-    assert_eq!(bench.journal_files().len(), 4);
+        let open = bench
+            .open_run(&install)
+            .expect("journals readable")
+            .expect("the install is still open");
+        assert_eq!(open.continue_at(), None);
+        assert_eq!(bench.journal_files().len(), 4);
+    }
 }
 
 #[test]
@@ -1615,13 +1618,30 @@ fn a_run_with_a_reading_and_a_write_stays_the_open_run() {
 }
 
 #[test]
-fn a_status_cut_hard_does_not_hold_the_device() {
-    let mut bench = Bench::new("read-only-alone");
-    bench.write_journal(&[status_run_started()]);
+fn a_reading_or_a_host_key_record_cut_hard_does_not_hold_the_device() {
+    for writes in [Writes::Nothing, Writes::HostKeys] {
+        let mut bench = Bench::new(&format!("beside-alone-{writes:?}"));
+        bench.write_journal(&[beside_run_started(writes)]);
 
-    bench
-        .start(&flow(1, vec![backup(), on_device("a")]))
-        .expect("a writing flow starts");
+        bench
+            .start(&flow(1, vec![backup(), on_device("a")]))
+            .expect("a writing flow starts");
+    }
+}
+
+#[test]
+fn a_flow_that_writes_files_is_refused_beside_an_open_run() {
+    let mut bench = Bench::new("beside-computer");
+    bench.interrupt_in(&flow(1, vec![backup(), on_device("a")]), "a");
+    let files = flow(
+        1,
+        vec![step("files", Writes::Computer, WayBack::NotNeeded, None)],
+    );
+
+    assert_eq!(
+        bench.start(&files).expect_err("refused").kind(),
+        "interrupted"
+    );
 }
 
 #[test]
@@ -1642,18 +1662,16 @@ fn a_flow_with_one_step_that_writes_is_refused_beside_an_open_run() {
     assert!(bench.device.log.is_empty());
 }
 
-/// A flow that reads a status and writes nothing.
-fn status() -> Flow<Device> {
-    flow(
-        1,
-        vec![step("status", Writes::Nothing, WayBack::NotNeeded, None)],
-    )
+/// A one-step flow that runs beside an open run: a status that writes
+/// nothing, or a fingerprint confirmation that writes only the host keys.
+fn beside(writes: Writes) -> Flow<Device> {
+    flow(1, vec![step("beside", writes, WayBack::NotNeeded, None)])
 }
 
-/// The `run_started` line of a status run, written by hand.
-fn status_run_started() -> Value {
-    let mut line = hand_run_started(UNIT, 1, &["status"]);
-    line["steps"] = json!([{"id": "status", "writes": "nothing"}]);
+/// The `run_started` line of a [`beside`] run, written by hand.
+fn beside_run_started(writes: Writes) -> Value {
+    let mut line = hand_run_started(UNIT, 1, &["beside"]);
+    line["steps"] = json!([{"id": "beside", "writes": writes}]);
     line
 }
 

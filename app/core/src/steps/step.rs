@@ -70,6 +70,10 @@ pub enum Writes {
     Nothing,
     /// Files on this computer, such as a backup.
     Computer,
+    /// Only the SSH host key records on this computer: the fingerprint
+    /// confirmation step. Nothing a rollback needs, so such a step runs beside
+    /// a run that did not finish.
+    HostKeys,
     /// Settings or files on the device.
     Device,
     /// Partitions, the kernel or the root image of the device.
@@ -80,6 +84,12 @@ impl Writes {
     /// Whether the step changes the device, and so needs a way back.
     pub(crate) fn changes_device(self) -> bool {
         matches!(self, Self::Device | Self::Flash)
+    }
+
+    /// Whether a flow whose steps all write this runs beside an open run and
+    /// is never one itself (section 2.4).
+    pub(crate) fn runs_beside_open_run(self) -> bool {
+        matches!(self, Self::Nothing | Self::HostKeys)
     }
 }
 

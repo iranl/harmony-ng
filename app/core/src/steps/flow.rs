@@ -118,12 +118,12 @@ impl<D> Flow<D> {
             .find(|step| step.id() == id)
     }
 
-    /// Whether no step of the flow writes anything: a reading such as
-    /// `hub_status`, which runs beside a run that did not finish.
-    pub(crate) fn writes_nothing(&self) -> bool {
+    /// Whether the flow runs beside a run that did not finish: every step
+    /// writes nothing, as `hub_status`, or only the host key records.
+    pub(crate) fn runs_beside_open_run(&self) -> bool {
         self.steps
             .iter()
-            .all(|step| step.writes() == Writes::Nothing)
+            .all(|step| step.writes().runs_beside_open_run())
     }
 
     /// The step list of `run_started`.
