@@ -315,7 +315,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       },
       { timeoutMs: 12000 + 1300 },
     );
-    expect(snackbar.current?.message).toBe('The Hub ran 1 step.');
+    expect(snackbar.current?.message).toBe('The Hub ran the steps.');
     expect(saves).toEqual([]);
   });
 

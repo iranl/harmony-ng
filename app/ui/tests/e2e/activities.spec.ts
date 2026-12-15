@@ -174,7 +174,7 @@ test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => 
   await page.getByRole('button', { name: 'Delete step 2' }).click();
   await page.getByRole('button', { name: 'Test live' }).click();
 
-  await expect(page.getByText('The Hub ran 1 step.')).toBeVisible();
+  await expect(page.getByText('The Hub ran the steps.')).toBeVisible();
   expect(hub.posts).toEqual([
     {
       path: 'activity-test-sequence',

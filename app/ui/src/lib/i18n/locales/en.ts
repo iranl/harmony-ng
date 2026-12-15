@@ -1509,10 +1509,7 @@ const en = {
     test_live: 'Test live',
     testing: 'Testing…',
     test_help: 'Sends these steps to the devices now, without saving them.',
-    test_done: {
-      one: 'The Hub ran {count} step.',
-      other: 'The Hub ran {count} steps.',
-    },
+    test_done: 'The Hub ran the steps.',
     test_failed: 'The test did not run: {reason}',
     no_steps: 'No steps.',
     add_command: 'Add a command',

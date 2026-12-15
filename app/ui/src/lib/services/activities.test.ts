@@ -100,7 +100,7 @@ describe('Test Live', () => {
     const http = fakeHttp();
     http.post.mockResolvedValue({ ok: true, executed: 2 });
 
-    await expect(testSequence(http as unknown as ActivitiesHttp, steps)).resolves.toBe(2);
+    await testSequence(http as unknown as ActivitiesHttp, steps);
     expect(http.post.mock.calls).toEqual([
       ['/api/activity-test-sequence', { steps }, { timeoutMs: 12000 + 2500 + 1500 }],
     ]);
@@ -120,12 +120,5 @@ describe('Test Live', () => {
     // The Hub stops after 300 s, sending nothing more.
     const long = Array.from({ length: 64 }, () => ({ type: 'Command', hold: 10000, delay: 3000 }));
     expect(testSequenceTimeoutMs(long)).toBe(12000 + 300000);
-  });
-
-  it('reads an answer without a count as nothing run', async () => {
-    const http = fakeHttp();
-    http.post.mockResolvedValue({ ok: true });
-
-    await expect(testSequence(http as unknown as ActivitiesHttp, steps)).resolves.toBe(0);
   });
 });

@@ -1528,10 +1528,7 @@ const it: Catalog = {
     test_live: 'Prova dal vivo',
     testing: 'Prova in corso…',
     test_help: 'Invia subito questi passaggi ai dispositivi, senza salvarli.',
-    test_done: {
-      one: 'L’Hub ha eseguito {count} passaggio.',
-      other: 'L’Hub ha eseguito {count} passaggi.',
-    },
+    test_done: 'L’Hub ha eseguito i passaggi.',
     test_failed: 'La prova non è riuscita: {reason}',
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',

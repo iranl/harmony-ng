@@ -1922,8 +1922,8 @@
     "activity_editor.test_live",
     "activity_editor.testing",
     "activity_editor.test_help",
-    "activity_editor.test_done",
-    "activity_editor.test_failed"
+    "activity_editor.test_failed",
+    "activity_editor.test_done"
   ],
   "es": [
     "terms.activity",
@@ -3849,8 +3849,8 @@
     "activity_editor.test_live",
     "activity_editor.testing",
     "activity_editor.test_help",
-    "activity_editor.test_done",
-    "activity_editor.test_failed"
+    "activity_editor.test_failed",
+    "activity_editor.test_done"
   ],
   "fr": [
     "terms.activity",
@@ -5777,8 +5777,8 @@
     "activity_editor.test_live",
     "activity_editor.testing",
     "activity_editor.test_help",
-    "activity_editor.test_done",
-    "activity_editor.test_failed"
+    "activity_editor.test_failed",
+    "activity_editor.test_done"
   ],
   "it": [
     "terms.activity",
@@ -7704,8 +7704,8 @@
     "activity_editor.test_live",
     "activity_editor.testing",
     "activity_editor.test_help",
-    "activity_editor.test_done",
-    "activity_editor.test_failed"
+    "activity_editor.test_failed",
+    "activity_editor.test_done"
   ],
   "nl": [
     "terms.activity",
@@ -9632,7 +9632,7 @@
     "activity_editor.test_live",
     "activity_editor.testing",
     "activity_editor.test_help",
-    "activity_editor.test_done",
-    "activity_editor.test_failed"
+    "activity_editor.test_failed",
+    "activity_editor.test_done"
   ]
 }

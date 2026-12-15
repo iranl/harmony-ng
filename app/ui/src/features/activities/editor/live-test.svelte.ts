@@ -21,8 +21,8 @@ export class LiveTest {
     if (this.running || steps.length === 0) return;
     this.running = true;
     try {
-      const executed = await testSequence(this.http, steps);
-      this.snackbar.show(t('activity_editor.test_done', { count: executed }));
+      await testSequence(this.http, steps);
+      this.snackbar.show(t('activity_editor.test_done'));
     } catch (error) {
       showFailure(this.snackbar, t('activity_editor.test_failed', { reason: errorMessage(error) }));
     } finally {

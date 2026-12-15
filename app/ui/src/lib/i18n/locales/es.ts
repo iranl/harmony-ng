@@ -1523,10 +1523,7 @@ const es: Catalog = {
     test_live: 'Probar en vivo',
     testing: 'Probando…',
     test_help: 'Envía estos pasos a los dispositivos ahora, sin guardarlos.',
-    test_done: {
-      one: 'El Hub ejecutó {count} paso.',
-      other: 'El Hub ejecutó {count} pasos.',
-    },
+    test_done: 'El Hub ejecutó los pasos.',
     test_failed: 'La prueba no se ejecutó: {reason}',
     no_steps: 'Sin pasos.',
     add_command: 'Añadir un comando',

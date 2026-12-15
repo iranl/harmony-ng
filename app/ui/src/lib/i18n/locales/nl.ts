@@ -1536,10 +1536,7 @@ const nl: Catalog = {
     test_live: 'Live testen',
     testing: 'Bezig met testen…',
     test_help: 'Stuurt deze stappen nu naar de apparaten, zonder ze op te slaan.',
-    test_done: {
-      one: 'De Hub heeft {count} stap uitgevoerd.',
-      other: 'De Hub heeft {count} stappen uitgevoerd.',
-    },
+    test_done: 'De Hub heeft de stappen uitgevoerd.',
     test_failed: 'De test is mislukt: {reason}',
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',

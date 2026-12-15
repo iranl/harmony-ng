@@ -1539,10 +1539,7 @@ const fr: Catalog = {
     test_live: 'Tester en direct',
     testing: 'Test en cours…',
     test_help: 'Envoie ces étapes aux appareils maintenant, sans les enregistrer.',
-    test_done: {
-      one: 'Le Hub a exécuté {count} étape.',
-      other: 'Le Hub a exécuté {count} étapes.',
-    },
+    test_done: 'Le Hub a exécuté les étapes.',
     test_failed: 'Le test n’a pas abouti : {reason}',
     no_steps: 'Aucune étape.',
     add_command: 'Ajouter une commande',

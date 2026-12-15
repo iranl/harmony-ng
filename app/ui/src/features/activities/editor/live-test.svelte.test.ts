@@ -23,7 +23,7 @@ describe('LiveTest', () => {
       { steps },
       { timeoutMs: 12000 },
     );
-    expect(snackbar.current?.message).toBe('The Hub ran 1 step.');
+    expect(snackbar.current?.message).toBe('The Hub ran the steps.');
     expect(test.running).toBe(false);
   });
 

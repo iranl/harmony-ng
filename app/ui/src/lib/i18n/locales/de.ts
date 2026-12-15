@@ -1548,10 +1548,7 @@ const de: Catalog = {
     test_live: 'Live testen',
     testing: 'Test läuft…',
     test_help: 'Sendet diese Schritte jetzt an die Geräte, ohne sie zu speichern.',
-    test_done: {
-      one: 'Der Hub hat {count} Schritt ausgeführt.',
-      other: 'Der Hub hat {count} Schritte ausgeführt.',
-    },
+    test_done: 'Der Hub hat die Schritte ausgeführt.',
     test_failed: 'Der Test ist fehlgeschlagen: {reason}',
     no_steps: 'Keine Schritte.',
     add_command: 'Befehl hinzufügen',

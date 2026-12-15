@@ -153,16 +153,18 @@ export function testSequenceTimeoutMs(steps: readonly ActivityStep[]): number {
 
 /**
  * docs/API.md 4.8, Test Live: the Hub sends the steps at once, outside any activity and without
- * saving them, and answers with the number of steps it ran.
+ * saving them, and answers once they ran. Its `executed` is left out: a command with a delay
+ * counts twice there, so it is no number of steps to show.
  */
 export async function testSequence(
   http: ActivitiesHttp,
   steps: readonly ActivityStep[],
-): Promise<number> {
-  const reply = await http.post<{ executed?: unknown }>(
+): Promise<void> {
+  await http.post(
     '/api/activity-test-sequence',
     { steps },
-    { timeoutMs: testSequenceTimeoutMs(steps) },
+    {
+      timeoutMs: testSequenceTimeoutMs(steps),
+    },
   );
-  return typeof reply.executed === 'number' ? reply.executed : 0;
 }
