@@ -515,7 +515,7 @@ static void device_power_state(const char *device_id, char *out, size_t len) {
 }
 
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info) {
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
     if (count_out) *count_out = 0;
     if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
     memset(info, 0, sizeof(*info));
@@ -554,7 +554,7 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
          * switch the device the wrong way), and on a power on a PowerOn too (not needed). A
          * PowerOff is always sent: "everything off" must work when the state lags the device.
          * "unknown", or no state source, sends them, as an activity does. */
-        int known = strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0;
+        int known = use_state && (strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0);
         int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
         size_t w = 0, cmds = 0;
         int after_skip = 0;

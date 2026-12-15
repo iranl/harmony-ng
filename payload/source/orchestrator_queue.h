@@ -44,10 +44,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
  * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
  * already; off: the close of its Bluetooth host's link. When the measured device state already
  * shows the result, a toggle (and on a power on a PowerOn) is left out, with the delays right
- * after it; a PowerOff is always sent. Returns 0 (count_out
+ * after it; a PowerOff is always sent. use_state 0: the state leaves nothing out (it is still
+ * reported in info). Returns 0 (count_out
  * may be 0: nothing to send, info->reason says why), -5 for an unknown device id, -1 on error. */
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info);
+                            size_t *count_out, orch_device_power_info_t *info, int use_state);
 
 #ifdef __cplusplus
 }

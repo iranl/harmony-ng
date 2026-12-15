@@ -50,8 +50,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
 }
 void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
-                            size_t *count_out, orch_device_power_info_t *info) {
-    (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info;
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
     return -1;
 }
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,

@@ -863,9 +863,17 @@ def rules_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
-def review_devices():
-    """The devices of the review part (iranl's review of #556, 2026-12-14)"""
+def review_devices(probe_on, probe_off):
+    """The devices of the review part (iranl's review of #556, 2026-12-14). probe_on: a port that
+    answers (the probe says on), probe_off: one that does not (it says off)."""
     return {"devices": [
+        # toggles only, a probe that lags the device (point 2)
+        {"id": "40", "name": "ProbeOff", "type": "Television", "powerOnDelay": 3200, "interDeviceDelay": 1500,
+         "stateSource": "probe", "stateProbe": {"host": "127.0.0.1", "port": probe_off},
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+        {"id": "41", "name": "ProbeOn", "type": "Television", "powerOnDelay": 0, "interDeviceDelay": 1500,
+         "stateSource": "probe", "stateProbe": {"host": "127.0.0.1", "port": probe_on},
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
         {"id": "20", "name": "SlowTV", "type": "Television", "powerOnDelay": 3000, "interDeviceDelay": 1500,
          "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
         {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
@@ -916,13 +924,42 @@ REVIEW_ACTS_OFF = {"activities": REVIEW_ACTS["activities"] + [
 
 def review_checks():
     """The cases of iranl's review of #556 (2026-12-14), each on its own device"""
+    lsn = Listener()
+    dead = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    dead.bind(("127.0.0.1", 0))
+    dead_port = dead.getsockname()[1]
+    dead.close()  # nothing listens there: the probe says off
     d = tempfile.mkdtemp(prefix="device_power_review_")
-    json.dump(review_devices(), open(os.path.join(d, "devices.json"), "w"))
+    json.dump(review_devices(lsn.port, dead_port), open(os.path.join(d, "devices.json"), "w"))
     json.dump(REVIEW_ACTS, open(os.path.join(d, "activities.json"), "w"))
     shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
     log_path = os.path.join(d, "hub.log")
+    env = {"HARMONY_TEST_PROBE_INTERVAL_MS": "500",
+           "HARMONY_TEST_NET_LOOPBACK_PORTS": "%d,%d" % (lsn.port, dead_port)}
     try:
-        with HubHarness(port=PORT_REVIEW, config_dir=d, log_path=log_path) as hub:
+        with HubHarness(port=PORT_REVIEW, config_dir=d, log_path=log_path, env=env) as hub:
+            print("[-] the other way during a job, while the state still shows the old one (review point 2)")
+            check(wait_power(hub, "40", "off") and wait_power(hub, "41", "on"), "the probes say 40 off, 41 on")
+            mark = log_len(log_path)
+            st, r = power(hub, "40", "on")
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power on ProbeOff", "Warmup delay 3200ms"],
+                  "40 on: its toggle and warm-up", r)
+            st, r = power(hub, "40", "off")
+            check(st == 409 and r.get("busy") == "device_power" and r.get("busyId") == "40",
+                  "40 off while its toggle goes out, the probe still off: 409, not already_off", r)
+            wait_log(log_path, mark, "Warmup delay 3200ms (type=0")
+            st, r = power(hub, "40", "off")
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power off ProbeOff"] and
+                  r.get("powerState") == "off" and r.get("reason") is None,
+                  "40 off during its warm-up, the probe still off: taken over, the toggle sent", r)
+            check(wait_quiet(hub), "the job ends")
+            st, r = power(hub, "41", "off")
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power off ProbeOn"], "41 off: its toggle", r)
+            st, r = power(hub, "41", "on")
+            check(st == 409 and r.get("busy") == "device_power" and r.get("busyId") == "41",
+                  "41 on while its toggle goes out, the probe still on: 409, not already_on", r)
+            check(wait_quiet(hub), "the job ends")
+
             print("[-] a power off's closing wait while another device warms up (review point 6)")
             mark = log_len(log_path)
             st, r = power(hub, "20", "on")
@@ -1014,6 +1051,7 @@ def review_checks():
             st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS)}, timeout=15)
             check(st == 200, "the activities back", r)
     finally:
+        lsn.close()
         shutil.rmtree(d, ignore_errors=True)
 
 

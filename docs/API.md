@@ -1823,8 +1823,12 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   command keeps its place, and a power on that keeps other steps (an input) has no warm-up. Only
   a measured state counts: a `bt_link`, `probe`, `ha` or `plugin` source that gives `on` or `off`
   (13). With `unknown`, or a device without a state source (`assumed`), every power command is
-  sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s: two requests
-  close together, in two jobs, can both find the old state; within one job they cannot (below).
+  sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s, so the state
+  leaves nothing out for the device of the running job, or a device that job (or a job it took
+  over) powered on and which is still warming up: there it can still show what was before the
+  job's commands, and the rules of a running job decide (below; asked off during its warm-up, a TV
+  whose probe still says `off` is taken over and its toggle sent). Two requests close together,
+  in two jobs, can both find the old state.
 - **The device state is read, never set.** The state is read when the request comes; the Hub does
   not set it (only its sources do, 13). The activity keeps its own picture of which devices are
   on: an activity switch after the job has ended still powers a device on or off by its own lists
