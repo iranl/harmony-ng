@@ -203,7 +203,18 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             fseek(f, 0, SEEK_END);
             long sz = ftell(f);
             fseek(f, 0, SEEK_SET);
-            if (sz > 0 && sz < REMOTE_MAP_FILE_MAX) {
+            if (sz >= REMOTE_MAP_FILE_MAX) {
+                /* hub_rf does not load it either: an empty map here would invite an editor to
+                 * save over it */
+                fclose(f);
+                char msg[128];
+                snprintf(msg, sizeof(msg), "The stored map of slot %d is %ld bytes: the Hub reads maps below %d bytes",
+                         slot, sz, REMOTE_MAP_FILE_MAX);
+                send_json_error(client_fd, 500, msg);
+                close(client_fd);
+                return 1;
+            }
+            if (sz > 0) {
                 char *buf = (char *)malloc((size_t)sz + 1);
                 if (buf) {
                     size_t nr = fread(buf, 1, (size_t)sz, f);
@@ -757,9 +768,18 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             snprintf(src_name, sizeof(src_name), "remote_slot%d_map.json", from_slot);
             snprintf(dst_name, sizeof(dst_name), "remote_slot%d_map.json", to_slot);
             size_t flen = 0;
-            char *content = read_file_text_alloc(config_store_path(src_name), 500000, &flen);
+            /* a source map the Hub does not load is not copied as an empty one */
+            struct stat src_st;
+            if (stat(config_store_path(src_name), &src_st) == 0 && src_st.st_size >= REMOTE_MAP_FILE_MAX) {
+                cJSON_Delete(src_cfg);
+                map_save_end(0);
+                send_json_error(client_fd, 500, "The source slot's map is too large for the Hub to read");
+                close(client_fd);
+                return 1;
+            }
+            char *content = read_file_text_alloc(config_store_path(src_name), REMOTE_MAP_FILE_MAX - 1, &flen);
             if (!content && from_slot == 1) {
-                content = read_file_text_alloc(config_store_path("elite_remote_map.json"), 500000, &flen);
+                content = read_file_text_alloc(config_store_path("elite_remote_map.json"), REMOTE_MAP_FILE_MAX - 1, &flen);
             }
             if (!content) {
                 content = strdup("{\"activities\":{},\"devices\":{}}");
@@ -798,12 +818,15 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                     }
                 }
             }
-            int wrc = write_file_atomic(config_store_path(dst_name), content);
+            /* the copy without the screen keys is printed formatted: it may come out larger */
+            int too_big = strlen(content) >= REMOTE_MAP_FILE_MAX;
+            int wrc = too_big ? -1 : write_file_atomic(config_store_path(dst_name), content);
             free(content);
             if (wrc != 0) {
                 cJSON_Delete(src_cfg);
                 map_save_end(0);
-                send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
+                if (too_big) send_json_error(client_fd, 413, "Mapping too large");
+                else send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
                 close(client_fd);
                 return 1;
             }

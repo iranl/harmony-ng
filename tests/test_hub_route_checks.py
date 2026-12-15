@@ -20,6 +20,10 @@ Route checks of hub_daemon (port 9101, own mock root, clients bound to 127.0.0.2
     (RAM) as a plain archive only when the free RAM allows it, logged once either way; a plain
     tar.gz is unpacked whatever the RAM, by one extraction for 16 requests at once; the pack version of tools/icon_pack.py and the firmware
     match
+11  a key map at the size limit (REMOTE_MAP_FILE_MAX, payload/source/remote_slots.h, the HTTP
+    limit of the saves): GET /api/rf-mapping answers an error for a stored one, not an empty
+    map; a restore (one section, or in a bundle) and a slot copy refuse it; one byte less is
+    served, restored and copied
 """
 
 import base64
@@ -116,6 +120,54 @@ def test_map_saves():
         st, _ = raw("POST", "/api/rf-mapping-save?slot=2", json.dumps({"activities": {}}).encode())
         check(st == 200 and read(os.path.join(hub.data_dir, "remote_slot2_map.json")) is not None,
               "valid slot 2 map saved", str(st))
+
+
+MAP_MAX = 256 * 1024
+
+
+def map_text(size):
+    """A valid key map of exactly size bytes"""
+    head = '{"activities":{},"devices":{},"pad":"'
+    return head + "x" * (size - len(head) - 2) + '"}'
+
+
+def test_map_size_limit():
+    print("[-] 11 key maps at the size limit")
+    with HubHarness(port=PORT, host=HOST) as hub:
+        slot = lambda n: os.path.join(hub.data_dir, "remote_slot%d_map.json" % n)
+        with open(slot(1), "w") as f:
+            f.write(map_text(MAP_MAX))
+        st, r = raw("GET", "/api/rf-mapping?slot=1")
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "mappings" not in r,
+              "a stored map at the limit is an error, not an empty map", "%s %s" % (st, str(r)[:120]))
+        before = read(slot(2))
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": True}).encode())
+        check(st == 500 and read(slot(2)) == before, "a copy of it refused, the target kept",
+              "%s %s" % (st, str(r)[:120]))
+        with open(slot(1), "w") as f:
+            f.write(map_text(MAP_MAX - 1))
+        st, r = raw("GET", "/api/rf-mapping?slot=1")
+        check(st == 200 and isinstance(r, dict) and "pad" in r, "one byte less is served", str(st))
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": True}).encode())
+        check(st == 200 and len(read(slot(2)) or b"") == MAP_MAX - 1, "and copied", "%s %s" % (st, str(r)[:120]))
+        st, _ = raw("POST", "/api/rf-mapping-save?slot=3", map_text(MAP_MAX - 1).encode())
+        check(st == 200 and len(read(slot(3)) or b"") == MAP_MAX - 1, "and saved", str(st))
+        st, _ = raw("POST", "/api/rf-mapping-save?slot=3", map_text(MAP_MAX).encode())
+        check(st == 413, "a save at the limit refused", str(st))
+
+        before = read(slot(4))
+        st, r = raw("POST", "/import", json.dumps({"target": "remote_slot4_map", "payload": map_text(MAP_MAX)}).encode())
+        check(st == 413 and read(slot(4)) == before and "256 KB" in str(r),
+              "a restored map at the limit refused, nothing written", "%s %s" % (st, str(r)[:160]))
+        st, r = raw("POST", "/import", json.dumps({"target": "bundle", "payload": {
+            "remote_slot4_map": map_text(MAP_MAX - 1), "remote_slot5_map": map_text(MAP_MAX)}}).encode())
+        check(st == 413 and read(slot(4)) == before and "remote_slot5_map" in str(r),
+              "a bundle with one refused, nothing written", "%s %s" % (st, str(r)[:160]))
+        st, r = raw("POST", "/import", json.dumps({"target": "remote_slot4_map", "payload": map_text(MAP_MAX - 1)}).encode())
+        check(st == 200 and len(read(slot(4)) or b"") == MAP_MAX - 1, "one byte less is restored",
+              "%s %s" % (st, str(r)[:160]))
+        st, r = raw("POST", "/import", json.dumps({"target": "ui-remote-layout", "payload": map_text(MAP_MAX)}).encode())
+        check(st == 413 and "256 KB" in str(r), "a restored layout at the limit refused", "%s %s" % (st, str(r)[:160]))
 
 
 def upload(name, data):
@@ -398,6 +450,7 @@ def test_no_stock_resources_delete():
 
 def main():
     test_map_saves()
+    test_map_size_limit()
     test_icons()
     test_packed_icons()
     test_other_version_pack()

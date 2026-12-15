@@ -1258,7 +1258,7 @@ when `hub_rf` does not answer, when that file exists. Any other slot does not co
 activities deleted earlier, so a new activity given the id starts without them; named layers stay) from the maps; a device
 delete removes its page and pages of devices deleted earlier. Both only once the configuration in
 memory no longer has the activity or device. The maps are written compact (as the editors save
-them, so a large map stays under the 200000 bytes `GET /api/rf-mapping` reads), to a temporary
+them, so a large map stays under the 262144 bytes `GET /api/rf-mapping` and `hub_rf` read), to a temporary
 file compared with the map once more right before the rename: an editor save in the meantime is
 read again instead of being overwritten (one in the last instant before the rename can still be
 lost: the editors take no lock). The web remote layouts (`web_remote_layouts.json`) are not
@@ -3092,6 +3092,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
   keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
+- **Response `413`**: the copy would be 262144 bytes or more (the copy for a destination without a screen is written indented and can come out larger than its source). Nothing is written.
 - **Response `200 OK`**:
   ```json
   {
@@ -3107,13 +3108,16 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
   settings to a destination without a screen or from a source without stored settings. Nothing is
   written.
-- **Response `500`**: the destination file could not be written.
+- **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
 Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none.
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
-is, or `{"ok": true, "mappings": []}` when the slot has none. `POST /api/rf-mapping-save` and
+is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
+`{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save (`413`) and an
+import (9.2) refuse such a map, and `hub_rf` does not load it: the remote has no bindings from it.
+An editor must not offer to save over it as an empty map. `POST /api/rf-mapping-save` and
 `POST /api/ui-remote-layout` answer `{"ok": true}`, `500` when the file could not be written. In
 the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the query; the save marks the slot
 as waiting for a push (`sync_pending`, 7.1).
@@ -3561,7 +3565,9 @@ file, give the device another id in the file (and in the sections that name it),
   `{"ok": false, "message": "Import failed"}`.
 - **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
   Hub writes it (3.6, measured after the Hub's own clean-up, which for example stores every code
-  as both `keyCode` and `raw`); nothing was written, and no other section of a bundle is applied.
+  as both `keyCode` and `raw`), or a `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map` or
+  `ui_remote_layout` section 262144 bytes or more as written (the limit of their saves, 7.6, and
+  of their readers); nothing was written, and no other section of a bundle is applied.
   These two sections are written in the Hub's own layout (indented, as every later save writes
   them). A bundle from a Hub that was already over the limit restores once its `devices` section
   is taken out.

@@ -5,6 +5,7 @@
 #include "hub_key_channel.h"
 #include "hub_log.h"
 #include "key_disambig.h"
+#include "remote_slots.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -359,7 +360,7 @@ cJSON *get_remote_map_unlocked(uint8_t slot) {
         fseek(mf, 0, SEEK_END);
         long sz = ftell(mf);
         fseek(mf, 0, SEEK_SET);
-        if (sz > 0 && sz < 500000) {
+        if (sz > 0 && sz < REMOTE_MAP_FILE_MAX) { /* the size the API serves and saves */
             char *buf = malloc(sz + 1);
             if (buf) {
                 size_t n = fread(buf, 1, sz, mf);

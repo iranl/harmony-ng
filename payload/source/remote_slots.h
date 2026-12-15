@@ -6,4 +6,10 @@
  * 1 to 6. Used by hub_rf and hub_daemon. */
 #define REMOTE_SLOT_MAX 6
 
+/* A remote's button map (remote_slotN_map.json, bt_remote_map.json) and the web remote layouts
+ * (web_remote_layouts.json): every reader loads a file below this size, the saves refuse a body
+ * of this size or more (also the HTTP body limit of their routes, http_server.c), and so does a
+ * restore. http_api_remotes.c repeats the same definition (the compiler checks it is identical). */
+#define REMOTE_MAP_FILE_MAX (256 * 1024)
+
 #endif /* HARMONY_REMOTE_SLOTS_H */
