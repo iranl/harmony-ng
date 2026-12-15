@@ -1170,7 +1170,7 @@ gzip() { return 1; }
             (root / "data/harmony").mkdir(parents=True)
             (root / "data/harmony/test.sh").write_bytes(b"FAIL_INSTALLED")
         out, kept = self.check_room(
-            'wc() { _d=$(cat); case "$_d" in *FAIL_INSTALLED*) return 1;; *) printf "%s" "$_d" | /usr/bin/wc -c;; esac; }',
+            'wc() { _d=$(cat); case "$_d" in *FAIL_INSTALLED*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }',
             setup_fn=setup)
         self.assertIn("Could not measure", out)
         self.assertTrue(kept)
@@ -1180,10 +1180,30 @@ gzip() { return 1; }
             (root / "pkg/www").mkdir(parents=True)
             (root / "pkg/www/index.html.gz").write_bytes(b"FAIL_WWW")
         out, kept = self.check_room(
-            'wc() { _d=$(cat); case "$_d" in *FAIL_WWW*) return 1;; *) printf "%s" "$_d" | /usr/bin/wc -c;; esac; }',
+            'wc() { _d=$(cat); case "$_d" in *FAIL_WWW*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }',
             setup_fn=setup)
         self.assertIn("Could not measure", out)
         self.assertTrue(kept)
+
+    def test_installed_www_measurement_failed(self):
+        # Exercise both replacement and files removed by step E. Only the
+        # installed file has the marker, so the package scan still succeeds.
+        for name in ("index.html.gz", "assets/index-old.js.gz",
+                     "assets/icons/old.png", "app/old.js"):
+            with self.subTest(name=name):
+                def setup(root):
+                    (root / "pkg/www").mkdir(parents=True)
+                    (root / "pkg/www/index.html.gz").write_bytes(b"new")
+                    old = root / "cache/www" / name
+                    old.parent.mkdir(parents=True)
+                    old.write_bytes(b"FAIL_OLD")
+
+                out, kept = self.check_room(
+                    'wc() { _d=$(cat); case "$_d" in FAIL_OLD) return 1;; '
+                    '*) printf "%s" "$_d" | command wc -c;; esac; }',
+                    setup_fn=setup)
+                self.assertIn("Could not measure", out)
+                self.assertTrue(kept)
 
     def test_missing_reserve(self):
         out, kept = self.check_room('flash_reserve_kb() { :; }')
@@ -1214,7 +1234,7 @@ gzip() { return 1; }
             script = funcs + """
 _fb_bytes=99999999
 gzip() { return 1; }
-wc() { _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | /usr/bin/wc -c;; esac; }
+wc() { _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }
 drop_icons 10 100
 """
             r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
@@ -1252,7 +1272,7 @@ flash_reserve_kb() {{ echo 1; }}
 kpkg_hint() {{ :; }}
 df() {{ echo header; echo 'flash 1000 990 10'; }}
 gzip() {{ return 1; }}
-wc() {{ _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | /usr/bin/wc -c;; esac; }}
+wc() {{ _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }}
 """ + funcs + '\nkernel6_fetch\n'
             r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
             self.assertNotEqual(r.returncode, 0, r.stdout)

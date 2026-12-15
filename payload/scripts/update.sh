@@ -566,7 +566,8 @@ drop_icons() {
 # count as freed when the package does not bring them back. So an unchanged web UI adds 0 (du
 # compared 4 KB pages in /tmp with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
 # "over": unpacked over the installed files with nothing removed first (the modular fallback's
-# www.tar.gz).
+# www.tar.gz). A failed size check returns status 1 with no output. Never count space
+# reclaimed from installed files unless the entire measurement succeeds.
 www_room_bytes() {
   {
     (cd "$1" && find . -type f) | while read -r _wf; do
