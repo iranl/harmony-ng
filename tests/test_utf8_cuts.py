@@ -7,7 +7,8 @@ text frame that is not valid UTF-8.
 
  1  device, manufacturer, model and activity names (255 bytes) and command names (127 bytes),
     at load and at save: the stored file and /api/inventory are valid UTF-8; a command saved with
-    a longer name is still sent by that name (/api/ir-send cuts it the same way)
+    a longer name is still sent by that name (/api/ir-send and /api/device-net-test cut it the
+    same way)
  2  the Help answer names a device by its whole name (it was cut to 127 bytes)
  3  the request id of a WebSocket ack (64 bytes), also of a refused ha_catalog, and the id the
     MQTT command channel recovers from a malformed request
@@ -164,6 +165,11 @@ def test_names(hub, cfg_dev0):
     for sent, kept in CMD_NAMES:
         st, r = hub.http_post("/api/ir-send", {"deviceId": ids[0], "command": sent})
         check(st == 200, "command %s sent by the name it was saved with" % show(sent), "%s %s" % (st, str(r)[-80:]))
+    # /api/device-net-test cuts it the same way: the HTTP device 31 has a command saved as 126 'a'
+    # plus 'é' (126 'a' at load). Our device has no usable address: the answer after the lookup.
+    st, r = hub.http_post("/api/device-net-test", {"id": "31", "command": "a" * 126 + "é"}, timeout=15)
+    check(st == 200 and "no command" not in str(r), "/api/device-net-test finds the command by the name it was saved with",
+          "%s %s" % (st, str(r)[-80:]))
 
 
 def test_help_answer(hub):
@@ -419,6 +425,8 @@ def main():
     d0["commands"][1]["name"] = "@HEALCMD@"
     devs["devices"].append({"id": "30", "name": "é" * 40, "type": "MQTT", "mqttEnabled": True,
                             "commands": [{"name": "PowerToggle"}]})
+    devs["devices"].append({"id": "31", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": 9,
+                            "commands": [{"name": "a" * 126 + "é", "httpPath": "/on"}]})
     devs["devices"].append({"id": "33", "name": STEP_DEV, "type": "MQTT", "mqttEnabled": True,
                             "commands": [{"name": "PowerToggle"}]})
     for d in devs["devices"]:
