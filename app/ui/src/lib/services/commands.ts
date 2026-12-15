@@ -50,7 +50,7 @@ export interface CommandFields {
   readonly commandClass?: CommandClass;
   /**
    * The transport, and plugin, of a new command of a combined device (3.10); the plugin also of a
-   * saved one whose new code names a plugin, or that holds its plugin only in its code.
+   * saved one whose new code names a plugin, or that has no plugin field of its own.
    */
   readonly transport?: string;
   readonly plugin?: string;

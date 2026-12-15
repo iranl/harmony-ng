@@ -483,6 +483,7 @@ const fr: Catalog = {
     code_not_plugin:
       'Ce code appartient à un autre transport : utilisez PLUGIN: ou l’action seule.',
     code_plugin_id: 'Un identifiant de plugin ne contient que des lettres, des chiffres, - et _.',
+    plugin_not_on_device: 'Cet appareil n’a pas de plugin avec cet identifiant.',
     name_taken: 'Une autre commande de cet appareil porte ce nom.',
     test_after_save:
       'Un code Bluetooth part en Bluetooth une fois enregistré : Tester n’envoie que de l’infrarouge.',

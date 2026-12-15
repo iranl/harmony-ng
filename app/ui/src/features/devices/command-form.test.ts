@@ -5,6 +5,7 @@ import {
   commandFields,
   commandForm,
   formChanged,
+  missingPlugin,
   pluginToSend,
   testPress,
   testProblem,
@@ -154,6 +155,39 @@ describe('pluginToSend', () => {
   });
 });
 
+describe('missingPlugin', () => {
+  const ok = commandForm({ name: 'Ok', raw: 'PLUGIN:beta:ok' });
+  const bar: Device = {
+    id: '9',
+    name: 'Bar',
+    type: 'Combined',
+    plugins: { alpha: {}, beta: {} },
+    commands: [],
+  };
+
+  it('refuses a new code naming a plugin the combined device does not have, ids exact', () => {
+    expect(missingPlugin(bar, 'plugin', { ...ok, code: 'PLUGIN:ALPHA:ok' }, ok)).toBe(
+      'commands.plugin_not_on_device',
+    );
+    expect(missingPlugin(bar, 'plugin', { ...ok, code: 'PLUGIN:alpha:ok' }, ok)).toBeNull();
+  });
+
+  it('takes the device’s one plugin when it lists none', () => {
+    const one = { ...bar, plugins: {}, plugin: 'beta' };
+    expect(missingPlugin(one, 'plugin', { ...ok, code: 'PLUGIN:gamma:ok' }, ok)).toBe(
+      'commands.plugin_not_on_device',
+    );
+  });
+
+  it('leaves a stored code, an action alone and other devices alone', () => {
+    const gamma = { ...ok, code: 'PLUGIN:gamma:ok' };
+    expect(missingPlugin(bar, 'plugin', gamma, gamma)).toBeNull();
+    expect(missingPlugin(bar, 'plugin', { ...ok, code: 'volume_up' }, ok)).toBeNull();
+    expect(missingPlugin({ ...bar, type: 'plugin:beta' }, 'plugin', gamma, ok)).toBeNull();
+    expect(missingPlugin(bar, 'ir', gamma, ok)).toBeNull();
+  });
+});
+
 describe('typedCodeProblem', () => {
   it('checks a code to send, stored or not', () => {
     const stored = commandForm({ name: 'OK', raw: 'KEY_OK' });
@@ -165,6 +199,9 @@ describe('typedCodeProblem', () => {
       'commands.code_plugin_id',
     );
     expect(typedCodeProblem('plugin', { ...stored, code: 'plugin:alpha:ok' })).toBeNull();
+    expect(typedCodeProblem('plugin', { ...stored, code: 'plugin:al.pha:ok' })).toBe(
+      'commands.code_plugin_id',
+    );
   });
 });
 

@@ -28,13 +28,13 @@
     commandForm,
     editsCode,
     formChanged,
+    missingPlugin,
     pluginToSend,
     testPress,
     type CodeTransport,
     type CommandForm,
   } from './command-form';
   import {
-    commandPlugin,
     commandTransport,
     holdClassOptions,
     isLockedCommand,
@@ -100,13 +100,15 @@
     if (nameKey(form.name) === '') return 'commands.name_required';
     // The name is checked in the slot the command is saved to: its new code may name a plugin.
     const saved = plugin ? { ...command, plugin } : command;
-    const moves =
-      device.type === 'Combined' && !!plugin && plugin !== commandPlugin(device, command);
-    return nameTaken(device, saved, form.name, moves) ? 'commands.name_taken' : null;
+    return nameTaken(device, saved, form.name) ? 'commands.name_taken' : null;
   });
   const codeIssue = $derived.by(() => {
     if (checking === 'test') return testProblem(transport, form, sendsByCode(device));
-    return checking === 'save' ? codeProblem(transport, form, opened, sendsByCode(device)) : null;
+    if (checking !== 'save') return null;
+    return (
+      codeProblem(transport, form, opened, sendsByCode(device)) ??
+      missingPlugin(device, transport, form, opened)
+    );
   });
   // Commands go to the remotes with a push: one held here would be left out of it. A save in
   // flight still counts, until the sheet closes.

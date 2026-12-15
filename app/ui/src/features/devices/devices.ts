@@ -152,19 +152,15 @@ export function nameKey(name: string): string {
 }
 
 /**
- * Whether a new name for a command is another command's already: the Hub finds a command by its
- * name, cleaned and case ignored, so a send by name, or a step or key without an id, would reach
- * only one of them. A combined device keeps one name per slot, which `command` gives as it will
- * be saved. A name left as it opened is not checked, so a pair the Hub already holds can still be
- * saved, unless the command `movesSlot` (a new code naming another plugin).
+ * Whether a name for a command is another command's already: the Hub finds a command by its name,
+ * cleaned and case ignored, so a send by name, or a step or key without an id, would reach only
+ * one of them. On a device that is not Combined a name left as it opened is not checked, so a pair
+ * the Hub already holds can still be saved. A combined device keeps one name per slot, which
+ * `command` gives as it will be saved, and the Hub refuses any save that leaves a pair in a slot
+ * (http_api_commands.c, `device_commands_duplicate`): there the name is always checked.
  */
-export function nameTaken(
-  device: Device,
-  command: DeviceCommand,
-  name: string,
-  movesSlot = false,
-): boolean {
-  if (!movesSlot && name.trim() === command.name.trim()) return false;
+export function nameTaken(device: Device, command: DeviceCommand, name: string): boolean {
+  if (device.type !== 'Combined' && name.trim() === command.name.trim()) return false;
   const wanted = nameKey(name);
   return device.commands.map(commandOf).some(
     (other) =>

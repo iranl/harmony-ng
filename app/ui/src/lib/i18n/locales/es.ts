@@ -477,6 +477,7 @@ const es: Catalog = {
     code_not_bluetooth: 'No es un código Bluetooth: use HID:, G:HID o PS3:.',
     code_not_plugin: 'Este código pertenece a otro transporte: use PLUGIN: o solo la acción.',
     code_plugin_id: 'Un identificador de plugin solo tiene letras, dígitos, - y _.',
+    plugin_not_on_device: 'Este dispositivo no tiene ningún plugin con ese identificador.',
     name_taken: 'Otro comando de este dispositivo tiene este nombre.',
     test_after_save:
       'Un código Bluetooth se envía por Bluetooth una vez guardado: Probar solo envía infrarrojos.',

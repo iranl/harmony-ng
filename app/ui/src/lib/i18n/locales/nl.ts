@@ -477,6 +477,7 @@ const nl: Catalog = {
     code_not_bluetooth: 'Dit is geen Bluetooth-code: gebruik HID:, G:HID of PS3:.',
     code_not_plugin: 'Deze code hoort bij een ander transport: gebruik PLUGIN: of alleen de actie.',
     code_plugin_id: 'Een plugin-id bevat alleen letters, cijfers, - en _.',
+    plugin_not_on_device: 'Dit apparaat heeft geen plugin met die id.',
     name_taken: 'Een andere opdracht van dit apparaat heeft deze naam.',
     test_after_save:
       'Een Bluetooth-code gaat via Bluetooth zodra hij is opgeslagen: Testen verzendt alleen infrarood.',

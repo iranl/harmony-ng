@@ -241,6 +241,7 @@ describe('CommandEditor', () => {
       name: 'Soundbar',
       type: 'Combined',
       transports: ['plugin'],
+      plugins: { alpha: {}, beta: {} },
       plugin: 'beta',
       commands: [select],
     };
@@ -294,6 +295,17 @@ describe('CommandEditor', () => {
       expect(post).not.toHaveBeenCalled();
     });
 
+    it('refuses a code naming a plugin the device does not have', async () => {
+      const { post } = renderEditor(ok, soundbar([ok]));
+
+      const sheet = await moveTo('PLUGIN:ALPHA:ok');
+
+      expect(sheet.getByLabelText('Plugin keycode')).toHaveAccessibleDescription(
+        'This device has no plugin with that id.',
+      );
+      expect(post).not.toHaveBeenCalled();
+    });
+
     it('takes a name only the old plugin has', async () => {
       const betaMenu = { id: 'p3', name: 'Menu', transport: 'plugin', plugin: 'beta' };
       const { post } = renderEditor(ok, soundbar([ok, betaMenu]));
@@ -305,6 +317,46 @@ describe('CommandEditor', () => {
         expect.objectContaining({ name: 'Menu', plugin: 'alpha' }),
       );
     });
+  });
+
+  it('refuses on a combined device a name left as it opened that another command of its slot has', async () => {
+    const up: DeviceCommand = { id: 'u1', name: 'Up', transport: 'plugin', raw: 'PLUGIN:beta:up2' };
+    const betaUp: DeviceCommand = { id: 'u2', name: 'Up', transport: 'plugin', plugin: 'beta' };
+    const bar: Device = {
+      id: '14',
+      name: 'Bar',
+      type: 'Combined',
+      transports: ['plugin'],
+      plugins: { alpha: {}, beta: {} },
+      commands: [up, betaUp],
+    };
+    const { post } = renderEditor(up, bar);
+    const sheet = within(dialog('Up'));
+
+    await userEvent.click(sheet.getByRole('radio', { name: /Fire once/ }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(sheet.getByLabelText('Command name')).toHaveAccessibleDescription(
+      'Another command of this device has this name.',
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('saves one of a pair on a plugin device that is not combined', async () => {
+    const ok: DeviceCommand = { id: 'k1', name: 'Ok', raw: 'PLUGIN:alpha:ok' };
+    const twin: DeviceCommand = { id: 'k2', name: 'Ok', raw: 'PLUGIN:alpha:ok2' };
+    const box: Device = { id: '15', name: 'Box', type: 'plugin:alpha', commands: [ok, twin] };
+    const { post } = renderEditor(ok, box);
+    const sheet = within(dialog('Ok'));
+
+    await userEvent.clear(sheet.getByLabelText('Plugin keycode'));
+    await userEvent.type(sheet.getByLabelText('Plugin keycode'), 'PLUGIN:beta:ok');
+    await userEvent.click(sheet.getByRole('button', { name: 'Save' }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/api/command-save',
+      expect.objectContaining({ name: 'Ok', raw: 'PLUGIN:beta:ok' }),
+    );
   });
 
   it('labels port 0 as the device’s port, and the others as the device settings do', () => {
