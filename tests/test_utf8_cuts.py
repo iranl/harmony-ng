@@ -10,8 +10,9 @@ text frame that is not valid UTF-8.
     a longer name is still sent by that name (/api/ir-send and /api/device-net-test cut it the
     same way)
  2  the Help answer names a device by its whole name (it was cut to 127 bytes)
- 3  the request id of a WebSocket ack (64 bytes), also of a refused ha_catalog, and the id the
-    MQTT command channel recovers from a malformed request
+ 3  the request id of a WebSocket reply (64 bytes): an ack, a refused ha_catalog and the
+    snapshot of get_snapshot; and the id the MQTT command channel recovers from a malformed
+    request (a well-formed MQTT request gets its id back whole)
  4  a token name (63 bytes) and the Hub name (63 bytes)
  5  a device name copied to 63 bytes for a command (the MQTT topic of an MQTT-type device, also a
     plugin's datagram and an HTTP or TCP template) and activity names copied to 63 bytes for the
@@ -229,6 +230,13 @@ def test_ws_ack(hub):
         check(msg is not None, "ack for id %s is valid UTF-8" % show(sent), repr(data[-60:]))
         check(isinstance(msg, dict) and msg.get("id") == kept, "id %s answered as %s" % (show(sent), show(kept)),
               show((msg or {}).get("id")))
+    sent = "a" * 63 + "é" + "b" * 5
+    ws.drain(0.3)
+    ws.send_json({"action": "get_snapshot", "id": sent})
+    raws, msgs = ws_frames(ws, 5, lambda m: m.get("type") == "snapshot" and "id" in m)
+    check_frames(raws, "get_snapshot")
+    snap = next((m for m in msgs if m and m.get("type") == "snapshot" and "id" in m), {})
+    check(snap.get("id") == "a" * 63, "get_snapshot answers the id %s as 63 bytes" % show(sent), show(snap.get("id")))
     ws.close()
 
 
@@ -402,6 +410,15 @@ def test_mqtt(cfg):
             r = strict_json(payload, "the answer to a malformed request with id %s" % show(sent)) if m else None
             check(isinstance(r, dict) and r.get("code") == 400 and r.get("id") == kept,
                   "malformed request id %s answered as %s" % (show(sent), show(kept)), show((r or {}).get("id")))
+        # a well-formed request gets its id back whole (docs/API.md 8.1)
+        sent = "a" * 63 + "é" + "b" * 5
+        for action in ("ping", "get_snapshot"):
+            cmd.drain()
+            cmd.publish(BASE + "/cmd", json.dumps({"id": sent, "action": action}, ensure_ascii=False).encode("utf-8"), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5)
+            r = strict_json(m[1], "the answer to %s with id %s" % (action, show(sent))) if m else None
+            check(isinstance(r, dict) and r.get("id") == sent, "MQTT %s answers the id %s whole" % (action, show(sent)),
+                  show((r or {}).get("id")))
 
         print("[-] 5  names copied to 63 bytes: Home Assistant discovery and an MQTT device's topic")
         r = strict_json(broker.retained.get(disc) or b"", "the activity select discovery payload")

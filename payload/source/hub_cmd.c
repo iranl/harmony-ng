@@ -472,7 +472,11 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *snap = hub_ws_snapshot_object((mid && cJSON_IsNumber(mid)) ? mid->valueint : 0);
         if (!snap) return ack(req, action, 0, 500, "snapshot failed");
         const char *id = json_str(req, "id", NULL, NULL);
-        if (id && id[0]) cJSON_AddStringToObject(snap, "id", id);
+        if (id && id[0]) { /* cut as reply_base() cuts it */
+            char idbuf[65];
+            utf8_copy(idbuf, sizeof(idbuf), id);
+            cJSON_AddStringToObject(snap, "id", idbuf);
+        }
         return snap;
     }
     if (strcmp(action, "device_state") == 0) {

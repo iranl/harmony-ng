@@ -3294,8 +3294,10 @@ Publish to `<base>/cmd`:
 ```json
 {"id": "c7d1", "action": "start_activity", "activity": "123456"}
 ```
-`id` is an opaque client string (up to 64 characters), echoed in the reply (a longer one is echoed
-whole here; only WebSocket replies cut it to 64); a request without `id`
+`id` is an opaque client string, echoed whole in the reply (WebSocket replies cut it to 64 bytes,
+10). A request that is not valid JSON is answered `400` "malformed JSON" when an `"id"` can still
+be read from it; that `id` is cut to 64 bytes on a UTF-8 character boundary (a character that does
+not fit whole is left out). A request without `id`
 is executed and not answered. Actions and fields mirror the WebSocket actions (section 10):
 `ping`, `get_state`, `get_snapshot` (the reply carries the snapshot), `start_activity` (`activity`),
 `stop_activity`, `cancel_activity`, `cancel_commands`, `send_command` (`deviceId`, `command`, `status` = `press`,
@@ -3626,8 +3628,8 @@ An action the Hub does not know is answered `{"type": "ack", "action": "<action>
   "msgId": 8
 }
 ```
-**Response**: a `snapshot` message (10.14) with the same `msgId`. One is also sent, without
-`msgId`, as the first frame after the upgrade.
+**Response**: a `snapshot` message (10.14) with the same `msgId`, and the request's `id` cut as in
+every reply (10). One is also sent, without `msgId`, as the first frame after the upgrade.
 
 #### 10.3 Send Device Command
 ```json
