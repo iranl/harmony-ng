@@ -145,15 +145,23 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
 
   /* A button's command goes to Home Assistant (docs/API.md 12.3): a HomeAssistant device's
      command, or a Combined device's "ha" command (the inventory keeps both the device type and a
-     Combined command's transport) */
+     Combined command's transport). The button's own pointer decides as on the Hub
+     (find_device_command): its commandId when the device has a command stored with that id
+     (a text; the inventory's number for a command without one is its place in the list, which
+     the Hub never matches), else its transport when set, else any command of its name with
+     transport "ha". A HomeAssistant device sends every command to Home Assistant, whatever the
+     button's transport. */
   isHomeAssistantCommand(btn) {
     if (!btn) return false;
-    if (btn.transport === 'ha') return true;
     const devs = [...(this.availableDevices || []), ...(this.selectableDevices || []), this.currentTarget];
     const dev = devs.find(d => d && String(d.id) === String(btn.deviceId));
     if (dev && String(dev.type || '').toLowerCase() === 'homeassistant') return true;
-    const cmds = (this.deviceCommandsMap && this.deviceCommandsMap[btn.deviceId]) || [];
-    return cmds.some(c => c && typeof c === 'object' && c.name === btn.command && c.transport === 'ha');
+    const cmds = ((this.deviceCommandsMap && this.deviceCommandsMap[btn.deviceId]) || [])
+      .filter(c => c && typeof c === 'object');
+    const byId = btn.commandId ? cmds.find(c => typeof c.id === 'string' && c.id === String(btn.commandId)) : null;
+    if (byId) return byId.transport === 'ha';
+    if (btn.transport) return btn.transport === 'ha';
+    return cmds.some(c => c.name === btn.command && c.transport === 'ha');
   }
 
   createGridButtonEl(btn, slotIndex) {

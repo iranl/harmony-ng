@@ -270,9 +270,13 @@ await t.check('web remote: a screen button sends its value with the command', as
     // as the inventory gives them (api_activities_devices.js getInventory): the device type, and
     // a Combined device's command transport
     availableDevices: [{ id: '4', name: 'TV', type: 'HomeAssistant' }, { id: '5', name: 'Amp', type: 'IR' },
-      { id: '6', name: 'Combo', type: 'Combined' }],
+      { id: '6', name: 'Combo', type: 'Combined' }, { id: '8', name: 'Combo 2', type: 'Combined' },
+      { id: '9', name: 'Combo 3', type: 'Combined' }],
     deviceCommandsMap: { 4: [{ name: 'Input' }], 5: [{ name: 'Input' }],
-      6: [{ name: 'Dim', transport: 'ha' }, { name: 'Input', transport: 'ir' }] } });
+      6: [{ name: 'Dim', transport: 'ha' }, { name: 'Input', transport: 'ir' }],
+      8: [{ id: 'c1', name: 'Input', transport: 'ha' }, { id: 'c2', name: 'Input', transport: 'ir' }],
+      // ids as the inventory gives commands stored without one: their place in the list
+      9: [{ id: 0, name: 'Input', transport: 'ha' }, { id: 1, name: 'Input', transport: 'ir' }] } });
   let press = null;
   engine.attachHoldToRepeat = (node, fn) => { press = fn; return {}; };
   const pressOf = async (btn) => {
@@ -291,6 +295,21 @@ await t.check('web remote: a screen button sends its value with the command', as
     'an infrared command got the value');
   assert.equal('value' in (await pressOf({ label: 'In', deviceId: '6', command: 'Input', value: 2 })), false,
     'a Combined device\'s infrared command got the value');
+  // a Combined device with an "ha" and an "ir" command of the same name: the button's own
+  // pointer decides, as on the Hub (its commandId, else its transport); only a button with
+  // neither goes by the name (iranl's re-review of #553)
+  assert.equal('value' in (await pressOf({ label: 'In', deviceId: '8', command: 'Input', transport: 'ir', value: 'HDMI 2' })),
+    false, 'a button with transport ir got the value of the same name\'s ha command');
+  assert.equal('value' in (await pressOf({ label: 'In', deviceId: '8', command: 'Input', commandId: 'c2', value: 'HDMI 2' })),
+    false, 'a button pointing at the ir command by id got the value');
+  assert.equal((await pressOf({ label: 'In', deviceId: '8', command: 'Input', transport: 'ha', value: 'HDMI 2' })).value, 'HDMI 2');
+  assert.equal((await pressOf({ label: 'In', deviceId: '8', command: 'Input', commandId: 'c1', value: 'HDMI 2' })).value, 'HDMI 2');
+  assert.equal((await pressOf({ label: 'In', deviceId: '8', command: 'Input', value: 'HDMI 2' })).value, 'HDMI 2');
+  // a place in the list is no stored id: the Hub finds no command by it and goes by the name
+  assert.equal((await pressOf({ label: 'In', deviceId: '9', command: 'Input', commandId: '1', value: 'HDMI 2' })).value,
+    'HDMI 2', 'a list place taken as a command id');
+  // a HomeAssistant device sends every command to Home Assistant, whatever the button's transport
+  assert.equal((await pressOf({ label: 'In', deviceId: '4', command: 'Input', transport: 'ir', value: 'HDMI 2' })).value, 'HDMI 2');
   // and the client puts it in the request
   const client = new HarmonyClient();
   let wsBody = null;
