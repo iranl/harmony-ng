@@ -141,7 +141,8 @@ def test_map_size_limit():
         with open(slot(1), "w") as f:
             f.write(map_text(MAP_MAX))
         st, r = raw("GET", "/api/rf-mapping?slot=1")
-        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "mappings" not in r,
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "mappings" not in r
+              and "export a backup" in r.get("error", ""),
               "a stored map at the limit is an error, not an empty map", "%s %s" % (st, str(r)[:120]))
         before = read(slot(2))
         st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": True}).encode())
@@ -191,7 +192,8 @@ def test_map_size_limit():
         with open(bt, "w") as f:
             f.write(map_text(MAP_MAX))
         st, r = raw("GET", "/api/remote-mapping")
-        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "remote" not in r,
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "remote" not in r
+              and "export a backup" in r.get("error", ""),
               "a stored Bluetooth map at the limit is an error, not an empty map", "%s %s" % (st, str(r)[:120]))
         with open(bt, "w") as f:
             f.write(map_text(MAP_MAX - 1))
@@ -233,7 +235,8 @@ def test_map_size_limit():
         with open(lay, "w") as f:
             f.write(map_text(MAP_MAX))
         st, r = raw("GET", "/api/ui-remote-layout")
-        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "layouts" not in r,
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "layouts" not in r
+              and "export a backup" in r.get("error", ""),
               "stored layouts at the limit are an error, not empty layouts", "%s %s" % (st, str(r)[:120]))
         with open(lay, "w") as f:
             f.write(map_text(MAP_MAX - 1))

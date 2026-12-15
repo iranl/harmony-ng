@@ -169,8 +169,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                 /* hub_btstack does not load it either: the empty default map here would invite
                  * the editor to save over it */
                 fclose(f);
-                char msg[128];
-                snprintf(msg, sizeof(msg), "The stored Bluetooth remote map is %ld bytes: the Hub reads maps below %d bytes",
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored Bluetooth remote map is %ld bytes: the Hub reads maps below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
                          sz, REMOTE_MAP_FILE_MAX);
                 send_json_error(client_fd, 500, msg);
                 close(client_fd);
@@ -222,8 +223,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                 /* hub_rf does not load it either: an empty map here would invite an editor to
                  * save over it */
                 fclose(f);
-                char msg[128];
-                snprintf(msg, sizeof(msg), "The stored map of slot %d is %ld bytes: the Hub reads maps below %d bytes",
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored map of slot %d is %ld bytes: the Hub reads maps below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
                          slot, sz, REMOTE_MAP_FILE_MAX);
                 send_json_error(client_fd, 500, msg);
                 close(client_fd);
@@ -930,8 +932,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             if (!buf && stat(config_store_path("web_remote_layouts.json"), &lst) == 0 && lst.st_size >= REMOTE_MAP_FILE_MAX) {
                 /* the size a save and a restore refuse: not served, and not the empty default
                  * either (a save of it would drop every layout) */
-                char msg[128];
-                snprintf(msg, sizeof(msg), "The stored remote layouts are %ld bytes: the Hub reads them below %d bytes",
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored remote layouts are %ld bytes: the Hub reads them below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
                          (long)lst.st_size, REMOTE_MAP_FILE_MAX);
                 send_json_error(client_fd, 500, msg);
                 close(client_fd);

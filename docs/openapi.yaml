@@ -2974,7 +2974,7 @@ paths:
                   bdaddr: "11:22:33:44:55:66"
                 activities: {}
         '500':
-          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes"}. Not the empty map, so an editor does not save one over it.'
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it.'
 
   /api/remote-mapping-save:
     post:
@@ -4004,7 +4004,7 @@ paths:
                   "123456":
                     grid: []
         '500':
-          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes"}. Not the empty layouts, which a save would store over them.'
+          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty layouts, which a save would store over them.'
     post:
       tags:
         - UI Remote Layout
@@ -4060,7 +4060,7 @@ paths:
                     PowerOffActivity: {type: command, action: poweroff}
                 devices: {}
         '500':
-          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
 
   /api/rf-mapping-save:
     post:
