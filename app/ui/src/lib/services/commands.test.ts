@@ -4,6 +4,7 @@ import {
   deleteCommand,
   macroTargets,
   saveCommand,
+  saveCommands,
   saveMacro,
   type MacroDraft,
 } from './commands';
@@ -99,6 +100,23 @@ describe('saveCommand', () => {
     const { http } = hub({ ok: false });
 
     await expect(saveCommand(http, '99', { name: 'Home' })).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('saveCommands', () => {
+  it('adds commands in one write and gives how many the Hub stored', async () => {
+    const { post, http } = hub({ ok: true, count: 2 });
+    const commands = [
+      { name: 'Home', raw: 'PLUGIN:tv:home' },
+      { name: 'Volume', raw: 'PLUGIN:tv:vol', range: [0, 100] },
+    ];
+    await expect(saveCommands(http, '10', commands)).resolves.toBe(2);
+    expect(post).toHaveBeenCalledWith('/api/commands-batch', { deviceId: '10', commands });
+  });
+
+  it('fails when the Hub stored nothing for want of the device', async () => {
+    const { http } = hub({ ok: false, count: 0 });
+    await expect(saveCommands(http, '10', [])).rejects.toThrow('did not store');
   });
 });
 

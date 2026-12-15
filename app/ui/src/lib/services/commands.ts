@@ -62,6 +62,10 @@ export interface CommandFields {
   readonly httpHeaders?: readonly HttpHeader[];
   readonly tcpPayload?: string;
   readonly tcpFormat?: 'text' | 'hex';
+  /** A plugin command's value range and infrared alternative, from its manifest (3.5). */
+  readonly range?: readonly number[];
+  readonly irKeyCode?: string;
+  readonly irWhen?: string;
 }
 
 /**
@@ -104,6 +108,25 @@ export function saveCommand(
     },
     saved?.id === undefined ? '' : String(saved.id),
   );
+}
+
+/**
+ * Adds commands in one atomic write (docs/API.md 3.6) and resolves to how many the Hub stored; it
+ * skips an entry without a name or a code. `200 {"ok": false}`: no such device, nothing stored.
+ */
+export async function saveCommands(
+  http: CommandsHttp,
+  deviceId: string,
+  commands: readonly CommandFields[],
+): Promise<number> {
+  const reply = await http.post<{ ok?: boolean; count?: number } | null>('/api/commands-batch', {
+    deviceId,
+    commands,
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the commands', { status: 200, data: reply });
+  }
+  return reply?.count ?? 0;
 }
 
 /** Deletes a command, or a sequence, picked by its name and its slot (docs/API.md 3.7). */

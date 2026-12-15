@@ -1298,6 +1298,8 @@ export interface PluginDeviceDefinition {
   display_name?: string;
   config_fields?: PluginConfigField[];
   default_commands?: PluginDefaultCommand[];
+  /** Commands a device of the plugin may add, offered in its catalogue (docs/PLUGINS.md). */
+  optional_commands?: PluginDefaultCommand[];
 }
 
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
