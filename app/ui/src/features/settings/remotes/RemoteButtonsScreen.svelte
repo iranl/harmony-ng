@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { emptyButtonMap } from './button-map';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
@@ -175,6 +176,15 @@
     }
   }
 
+  const offerSetup = $derived(
+    !!remote && isRemote(remote) && !!draft && !dirty && !saving && emptyButtonMap(draft),
+  );
+
+  function openCopy(): void {
+    copyError = null;
+    copying = true;
+  }
+
   async function copy(from: number, what: SlotCopy): Promise<void> {
     busy = 'copy';
     copyError = null;
@@ -213,17 +223,11 @@
         onchange={(value) => void router.navigate(`/settings/remotes/${value}/buttons`)}
       />
       <div class="actions">
-        <Button
-          size="small"
-          variant="outlined"
-          disabled={!draft || saving}
-          onclick={() => {
-            copyError = null;
-            copying = true;
-          }}
-        >
-          {t('remote_map.copy')}
-        </Button>
+        {#if !offerSetup}
+          <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
+            {t('remote_map.copy')}
+          </Button>
+        {/if}
         {#if pushable}
           <Button
             size="small"
@@ -242,6 +246,13 @@
       <Banner tone="info" message={t('remote_map.no_remote_paired')} />
     {:else if remote && !remote.active}
       <p class="note">{t('remote_map.slot_empty', { slot })}</p>
+    {/if}
+    {#if offerSetup}
+      <Banner
+        tone="warning"
+        message={t('remote_map.setup_empty')}
+        action={{ label: t('remote_map.copy'), onclick: openCopy }}
+      />
     {/if}
     {#if dirty && pushable}
       <p class="note">{t('remote_map.push_after_save')}</p>

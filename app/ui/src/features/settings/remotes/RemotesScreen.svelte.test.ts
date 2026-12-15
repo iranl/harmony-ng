@@ -29,6 +29,7 @@ function ota(state: Partial<RfOtaState>): Partial<RfStatus> {
 
 function setup({
   status = rf(),
+  mapping = (): unknown => ({ activities: { '1': { Home: {} } } }),
   services = { ok: true, rf_enabled: true, rf_running: true, bt_enabled: true, bt_running: true },
   hubVersion = '4.0.1',
   refuse = null as HubError | null,
@@ -36,6 +37,7 @@ function setup({
   synced = { status: 'synced' } as unknown,
 }: {
   status?: RfStatus;
+  mapping?: (path: string) => unknown;
   services?: HubServices;
   hubVersion?: string;
   refuse?: HubError | null;
@@ -48,6 +50,7 @@ function setup({
   const http = {
     get: vi.fn(async (path: string) => {
       // A copy, as each read gets from the Hub.
+      if (path.startsWith('/api/rf-mapping?')) return mapping(path);
       if (path === '/api/services') return { ...services };
       return path === '/api/rf/sync' ? synced : status;
     }),
@@ -156,6 +159,40 @@ describe('RemotesScreen', () => {
     ).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel pairing' }));
     expect(posts).toEqual(['/api/rf/pair?slot=4', '/api/rf/stop-pair']);
+  });
+
+  it('offers button setup after pairing even when the new remote reports in sync', async () => {
+    const mapping = vi.fn((path: string) =>
+      path.endsWith('=4') ? { ok: true, mappings: [] } : { activities: { '1': { Home: {} } } },
+    );
+    const { hub, posts } = setup({ mapping });
+    await screen.findByText('Harmony Ultimate');
+    await userEvent.click(screen.getByRole('button', { name: 'Pair a remote to slot 4' }));
+    const slots = [
+      ultimate,
+      companion,
+      { ...ultimate, slot: 4, rf_address: 'ABCDEF01', in_sync: true },
+    ];
+    hub.rfStatus = rf({ slots });
+    const link = await within(slotGroup(4)).findByRole('link', { name: /No buttons assigned/ });
+    expect(link).toHaveAttribute('href', '#/settings/remotes/4/buttons');
+    hub.rfStatus = rf({ slots: [...slots] });
+    await tick();
+    expect(mapping.mock.calls.filter(([path]) => path.endsWith('=4'))).toHaveLength(1);
+    expect(posts).toEqual(['/api/rf/pair?slot=4']);
+    hub.rfStatus = rf();
+    await tick();
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+  });
+
+  it('does not interpret an unreadable map as an empty remote', async () => {
+    const mapping = vi.fn(() => {
+      throw new Error('offline');
+    });
+    setup({ mapping });
+    await screen.findByText('Harmony Ultimate');
+    await waitFor(() => expect(mapping).toHaveBeenCalled());
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
   });
 
   it('names no slot for a pairing window it did not open', async () => {

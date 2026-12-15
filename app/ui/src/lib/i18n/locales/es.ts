@@ -503,6 +503,7 @@ const es: Catalog = {
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',
+    setup_empty: 'No hay botones asignados. Copia los de otra ranura o configúralos aquí.',
     slot_empty:
       'Todavía no hay mando en la ranura {slot}: estas teclas se aplican al mando que se empareje allí.',
     load_failed: 'No se pudo leer el mapa de teclas de la ranura: {error}',

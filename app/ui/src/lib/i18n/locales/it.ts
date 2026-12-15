@@ -505,6 +505,7 @@ const it: Catalog = {
     slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",
+    setup_empty: 'Nessun tasto assegnato. Copia i tasti da un altro slot o configurali qui.',
     slot_empty:
       'Ancora nessun telecomando nello slot {slot}: questi tasti valgono per il telecomando che vi sarà associato.',
     load_failed: 'Impossibile leggere la mappa dei tasti dello slot: {error}',

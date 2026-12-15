@@ -37,6 +37,31 @@ export interface MapContext {
   layer: string;
 }
 
+/** Sync only confirms delivery. A slot can have no keys even after a successful sync.
+ * Keep unfamiliar fields (including legacy flat maps) out of the empty-map prompt. */
+export function emptyButtonMap(map: RemoteSlotMap): boolean {
+  return Object.entries(map).every(([key, section]) => {
+    if (key === 'remote') return true;
+    if (
+      !['activities', 'devices', 'layers'].includes(key) ||
+      !section ||
+      typeof section !== 'object'
+    )
+      return false;
+    return Object.values(section).every(
+      (bindings) =>
+        !!bindings &&
+        typeof bindings === 'object' &&
+        Object.entries(bindings).every(
+          ([name, value]) =>
+            (name === 'screen_buttons' || name === 'favorites') &&
+            Array.isArray(value) &&
+            !value.length,
+        ),
+    );
+  });
+}
+
 export function keyMapOf(map: RemoteSlotMap, at: MapContext): Record<string, RemoteKeyBinding> {
   if (at.scope === 'device') return map.devices?.[at.deviceId] ?? {};
   if (at.scope === 'layer') return at.layer ? (map.layers?.[at.layer] ?? {}) : {};

@@ -511,6 +511,8 @@ const de: Catalog = {
     slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
+    setup_empty:
+      'Keine Tasten zugewiesen. Übernimm die Belegung eines anderen Slots oder richte die Tasten hier ein.',
     slot_empty:
       'Noch keine Fernbedienung in Platz {slot}: Diese Tasten gelten für die dort gekoppelte Fernbedienung.',
     load_failed: 'Die Tastenbelegung des Platzes konnte nicht gelesen werden: {error}',

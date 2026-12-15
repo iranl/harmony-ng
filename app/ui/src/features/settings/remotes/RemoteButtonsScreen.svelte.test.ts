@@ -254,6 +254,15 @@ describe('RemoteButtonsScreen', () => {
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
   });
 
+  it('offers copying on an empty map without writing until the user confirms', async () => {
+    const { posts } = setup({ map: { ok: true, mappings: [] } });
+    await ready();
+    expect((await screen.findAllByText(/No buttons assigned/)).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    expect(await screen.findByRole('dialog', { name: 'Copy to slot 1' })).toBeTruthy();
+    expect(posts).toEqual([]);
+  });
+
   it("copies another slot's mappings to this one and shows the copy", async () => {
     const { posts, hubMap, snackbar } = setup();
     await ready();

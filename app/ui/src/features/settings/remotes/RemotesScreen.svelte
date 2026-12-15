@@ -341,6 +341,8 @@
   {#each slots as slot (slot.slot)}
     <RfSlotCard
       {slot}
+      {http}
+      {hubAddress}
       hubConfigVersion={status?.hub_config_version}
       hubVersion={hub.snapshot?.hub.version}
       {ota}
