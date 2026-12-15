@@ -204,6 +204,30 @@ export function sendDeviceCommand(
     : http.post('/api/ir-send', key);
 }
 
+/** How a code sent as it is goes out (docs/API.md 5.1, "Request by Raw Pronto"). */
+export interface CodePress {
+  /** The IR port mask: 1 the Hub, 2 and 4 the blasters, 7 all. */
+  readonly port: number;
+  /** N of the press; left out, the Hub sends 3. */
+  readonly repeats?: number;
+}
+
+/**
+ * Sends an infrared code that no command holds yet (Pronto hex, learned timings or a `G:`
+ * keycode), to try it before it is saved.
+ */
+export function sendIrCode(
+  http: Pick<HubHttpClient, 'post'>,
+  code: string,
+  { port, repeats }: CodePress,
+): Promise<unknown> {
+  return http.post('/api/ir-send', {
+    pronto: code,
+    port,
+    ...(repeats !== undefined && { repeats }),
+  });
+}
+
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */
 export type DeviceTransport = 'ir' | 'bluetooth' | 'network' | 'mqtt' | 'plugin' | 'ha';
 

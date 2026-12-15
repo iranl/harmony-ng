@@ -8,4 +8,10 @@ describe('Badge', () => {
 
     expect(screen.getByText('Bluetooth')).toBeInTheDocument();
   });
+
+  it('is lit for a state that is on', () => {
+    render(Badge, { props: { label: 'IR', active: true } });
+
+    expect(screen.getByText('IR')).toHaveClass('active');
+  });
 });

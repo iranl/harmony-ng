@@ -16,6 +16,7 @@ import {
   powerCommands,
   saveDevice,
   sendDeviceCommand,
+  sendIrCode,
 } from './devices';
 import type { Device } from './types';
 
@@ -217,6 +218,21 @@ describe('powerCommands', () => {
 
   it('has none for a device without power commands', () => {
     expect(powerCommands(lamp)).toEqual({});
+  });
+});
+
+describe('sendIrCode', () => {
+  it('sends a code as it is, on a port and with the press repeats given', async () => {
+    const http = { post: vi.fn(async () => ({ success: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendIrCode(client, '0000 006d 0001 0000 0010 0020', { port: 2, repeats: 0 });
+    await sendIrCode(client, 'G:NEC1:(1)()():3', { port: 7 });
+
+    expect(http.post.mock.calls).toEqual([
+      ['/api/ir-send', { pronto: '0000 006d 0001 0000 0010 0020', port: 2, repeats: 0 }],
+      ['/api/ir-send', { pronto: 'G:NEC1:(1)()():3', port: 7 }],
+    ]);
   });
 });
 
