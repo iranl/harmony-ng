@@ -5,9 +5,11 @@ test_migrate_map_size.py - remote maps written by tools/migrate_hub_configs.py
 The Hub reads a remote map file below REMOTE_MAP_FILE_MAX (payload/source/remote_slots.h, 256 KB):
 the tool wrote every slot map and the Bluetooth map indented (about 1.7 times the bytes) with no
 size check, and build/deploy_hub.py copies its output to the Hub as it is. It writes them compact
-now, and stops with a clear error for a map the Hub would not read.
+now, and leaves out (with a warning) a map the Hub would not read, migrating the rest.
 """
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -79,23 +81,58 @@ class MigrateMapSizeTest(unittest.TestCase):
             self.assertEqual((dest / "remote_slot2_map.json").read_text(), compact(m))
             self.assertEqual((dest / "bt_remote_map.json").read_text(), compact(m))
 
-    def test_a_map_the_hub_would_not_read_stops_the_migration(self):
+    def test_a_map_the_hub_would_not_read_is_skipped_the_rest_migrated(self):
+        # one generated or stored map too large must not cost the whole import (devices, activities,
+        # the other maps): that map alone is left out, with a warning naming it and its size
         m = big_map(7000)
+        small = big_map(3)
         self.assertGreaterEqual(len(compact(m)), MAX)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            src = self.source(root, {"remote_slot2_map.json": m})
-            with self.assertRaises(ValueError) as cm:
-                mig.migrate_directory(str(src), str(root / "dest"))
-            self.assertIn("remote_slot2_map.json", str(cm.exception))
-            self.assertIn(str(MAX), str(cm.exception))
-            self.assertFalse((root / "dest" / "remote_slot2_map.json").exists())
-            bundle = root / "bundle.json"
-            bundle.write_text(json.dumps({"bt_remote_map": m}))
-            with self.assertRaises(ValueError) as cm:
-                mig.migrate_bundle_file(str(bundle), str(root / "dest2"))
-            self.assertIn("bt_remote_map.json", str(cm.exception))
+            src = self.source(root, {"remote_slot1_map.json": small, "remote_slot2_map.json": m})
+            dest = root / "dest"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                stats = mig.migrate(str(src), str(dest))
+            self.assertTrue((dest / "config" / "devices.json").is_file())
+            self.assertEqual((dest / "remote_slot1_map.json").read_text(), compact(small))
+            self.assertTrue(stats["slot1_map"])
+            self.assertFalse((dest / "remote_slot2_map.json").exists())
+            self.assertFalse(stats["slot2_map"])
+            size = str(len(compact(m).encode()))
+            warned = [w for w in stats["warnings"] if "remote_slot2_map.json" in w]
+            self.assertEqual(len(warned), 1, stats["warnings"])
+            self.assertIn(size, warned[0])
+            self.assertIn(str(MAX), warned[0])
+            self.assertIn("remote_slot2_map.json", err.getvalue())
 
+            bundle = root / "bundle.json"
+            bundle.write_text(json.dumps({"bt_remote_map": m, "remote_slot2_map": small}))
+            dest2 = root / "dest2"
+            with contextlib.redirect_stderr(io.StringIO()):
+                stats = mig.migrate(str(bundle), str(dest2))
+            self.assertFalse((dest2 / "bt_remote_map.json").exists())
+            self.assertFalse(stats["bt_remote_map"])
+            self.assertEqual((dest2 / "remote_slot2_map.json").read_text(), compact(small))
+            self.assertTrue(any("bt_remote_map.json" in w for w in stats["warnings"]), stats["warnings"])
+
+    def test_the_exact_limit(self):
+        # a map of REMOTE_MAP_FILE_MAX bytes is one the Hub does not read; one byte less it reads
+        def of_size(n):
+            head = '{"activities":{},"devices":{},"pad":"'
+            obj = json.loads(head + "x" * (n - len(head) - 2) + '"}')
+            self.assertEqual(len(compact(obj).encode()), n)
+            return obj
+        with tempfile.TemporaryDirectory() as tmp:
+            warnings = []
+            at, under = Path(tmp) / "at.json", Path(tmp) / "under.json"
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertFalse(mig.write_remote_map(str(at), of_size(MAX), warnings))
+            self.assertFalse(at.exists())
+            self.assertEqual(len(warnings), 1)
+            self.assertTrue(mig.write_remote_map(str(under), of_size(MAX - 1), warnings))
+            self.assertEqual(len(under.read_bytes()), MAX - 1)
+            self.assertEqual(len(warnings), 1)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
