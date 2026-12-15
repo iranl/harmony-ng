@@ -211,6 +211,8 @@ export interface BtKeyBinding {
   plugin?: string;
   activityId?: string;
   targetActivity?: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
+  value?: number | string;
   [key: string]: unknown;
 }
 
@@ -587,9 +589,15 @@ export interface RemoteBindingAction {
   targetActivity?: string;
   minutes?: number;
   layer?: string;
-  on?: { deviceId?: string; command?: string };
-  off?: { deviceId?: string; command?: string };
+  on?: { deviceId?: string; command?: string; value?: number | string };
+  off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
+  /**
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
+   * yet; an edit keeps it while the binding names the same command (on a combined device, the
+   * same one of a name on two transports).
+   */
+  value?: number | string;
 }
 
 export interface RemoteKeyBinding extends RemoteBindingAction {

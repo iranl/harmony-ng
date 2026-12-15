@@ -1,0 +1,7 @@
+{"type": "ha_command", "requestId": "6574a610b01c7fa8", "ts": 1797245902, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}
+{"action": "ha_command_result", "requestId": "6574a610b01c7fa8", "ok": true}
+{"type": "ha_command", "requestId": "562551ba140904cb", "ts": 1797245903, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "Brightness", "commandKey": "brightness", "value": 0.6, "origin": "api"}
+{"action": "ha_command_result", "requestId": "562551ba140904cb", "ok": false, "error": "Entity light.living is unavailable"}
+{"type": "ha_command", "requestId": "b19e913769ed3b50", "ts": 1797245903, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "remote", "slot": 1}
+{"action": "ha_command_result", "requestId": "b19e913769ed3b50", "ok": true}
+{"type": "ha_command", "requestId": "e1dbd7be71ac5122", "ts": 1797245904, "device": "3", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "command": "PowerToggle", "commandKey": "toggle", "origin": "api"}

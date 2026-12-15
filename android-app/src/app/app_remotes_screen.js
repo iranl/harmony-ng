@@ -1,3 +1,4 @@
+import { keptValue } from './binding_value.js';
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -559,6 +560,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   _buildRemoteActionObjFromForm() {
     const type = document.getElementById('remoteActionType')?.value;
     let mapObj = null;
+    // the stage's binding before the edit: a fixed value (12.4) it had stays with the same command
+    const prev = this._remoteBtnStageTarget(this._remoteBtnDraft, this._remoteBtnStage || 'short');
     if (type === 'command') {
       const cmdSel = document.getElementById('remoteTargetCommand');
       const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel?.selectedIndex];
@@ -574,6 +577,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         ...(tr ? { transport: tr } : {}),
         ...(plug ? { plugin: plug } : {})
       };
+      Object.assign(mapObj, keptValue(prev, mapObj.deviceId, mapObj.command));
     } else if (type === 'activity_start') {
       mapObj = {
         type: 'activity_start',
@@ -592,10 +596,10 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       if (layer) mapObj.layer = layer;
       const onDev = document.getElementById('remoteLayerOnDevice')?.value;
       const onCmd = document.getElementById('remoteLayerOnCommand')?.value;
-      if (onDev && onCmd) mapObj.on = { deviceId: onDev, command: onCmd };
+      if (onDev && onCmd) mapObj.on = { deviceId: onDev, command: onCmd, ...keptValue(prev?.on, onDev, onCmd) };
       const offDev = document.getElementById('remoteLayerOffDevice')?.value;
       const offCmd = document.getElementById('remoteLayerOffCommand')?.value;
-      if (offDev && offCmd) mapObj.off = { deviceId: offDev, command: offCmd };
+      if (offDev && offCmd) mapObj.off = { deviceId: offDev, command: offCmd, ...keptValue(prev?.off, offDev, offCmd) };
     } else if (type === 'script') {
       mapObj = {
         type: 'script',
@@ -1288,7 +1292,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       for (const a of list) {
         const cmd = dev.commands.find(c => norm(c.name) === norm(a));
         if (cmd) {
-          target[btn] = { type: 'command', action: 'device_cmd', deviceId: devId, command: cmd.name };
+          target[btn] = { type: 'command', action: 'device_cmd', deviceId: devId, command: cmd.name,
+            ...keptValue(target[btn], devId, cmd.name) };
           mapped++;
           break;
         }
@@ -1642,6 +1647,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (wasSleep) this.dropSleepTimerDefaults(wList[idx]);
         delete wList[idx].action;
         delete wList[idx].minutes;
+        if (String(wList[idx].deviceId) !== String(newDevId)) delete wList[idx].value; // the old command's (12.4)
         wList[idx].deviceId = newDevId;
         const d = devs.find(x => String(x.id) === String(newDevId));
         if (cmdSel && d) {
@@ -1671,6 +1677,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           if (e.target.value === 'menu') delete wList[idx].minutes;
           else wList[idx].minutes = parseInt(e.target.value, 10) || 0;
         } else {
+          if (wList[idx].command !== e.target.value) delete wList[idx].value; // the old command's (12.4)
           wList[idx].command = e.target.value;
           const selOpt = cmdSel.selectedOptions?.[0] || cmdSel.options?.[cmdSel.selectedIndex];
           if (selOpt?.dataset?.cmdId) wList[idx].commandId = selOpt.dataset.cmdId;

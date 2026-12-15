@@ -32,12 +32,17 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[33]; /* STEP_VALUE_MAX (step_value.h): the step's fixed value (12.4), "" none */
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;
     uint32_t delay_ms;
     uint32_t hold_ms; /* STEP_ACT_DEVICE_CMD: the key is held this long (0 = a tap), then the delay */
     char description[128];
+    uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
+     * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
+    uint8_t power_cmd;
 } orch_step_t;
 
 typedef struct {

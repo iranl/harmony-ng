@@ -5,28 +5,10 @@
 #include "config_store.h"
 #include <stddef.h>
 #include <stdint.h>
-#include <strings.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* A power toggle (PowerToggle or Power, any case): Help asks about it, and a device-power job
- * leaves it out when the device state shows its result */
-static inline int orch_step_is_power_toggle(const orch_step_t *s) {
-    return s->type == STEP_ACT_DEVICE_CMD &&
-           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
-}
-
-/* A power command for that direction: PowerToggle or Power, or PowerOn (on) or PowerOff (off).
- * A device-power job counts its device as not powered only when such a step could not be sent
- * (a failed input after the toggle does not count: the toggle went out). The steps are the
- * device's own (a power sequence's steps always address their device, parse_steps() in
- * config_store.c). */
-static inline int orch_step_is_power_cmd(const orch_step_t *s, int on) {
-    return orch_step_is_power_toggle(s) ||
-           (s->type == STEP_ACT_DEVICE_CMD && strcasecmp(s->command_name, on ? "PowerOn" : "PowerOff") == 0);
-}
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
@@ -54,11 +36,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
 /* The steps that power one device on (on = 1) or off, as an activity switch builds them for it
  * (fills info's name, reason, power_state and duration_ms)
- * (append_device_power): its power sequence, else PowerOn or PowerOff, else PowerToggle or Power;
+ * (append_device_power): its power sequence, else PowerOn or PowerOff, else PowerToggle or Power
+ * (for a HomeAssistant device chosen by class, as an activity chooses it);
  * on: the device's warm-up (powerOnDelay) after them, unless the device state shows it on
  * already; off: the close of its Bluetooth host's link. When the measured device state already
  * shows the result, a toggle (and on a power on a PowerOn) is left out, with the delays right
- * after it; a PowerOff is always sent. use_state 0: the state leaves nothing out (it is still
+ * after it; a PowerOff is always sent. A power command is one by name, and for a HomeAssistant
+ * device by class (a scene named "Power" is not one); each step that is one for that direction
+ * has power_cmd set. use_state 0: the state leaves nothing out (it is still
  * reported in info). Returns 0 (count_out
  * may be 0: nothing to send, info->reason says why), -5 for an unknown device id, -1 on error. */
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,

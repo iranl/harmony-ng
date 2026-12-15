@@ -42,6 +42,21 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
+/* Home Assistant commands (12.4): none in these tests */
+__thread ha_send_ctx_t *g_ha_ctx;
+int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    if (cls && cls_len) cls[0] = '\0';
+    return 0;
+}
+int ha_command_bridge_connected(void) { return 0; }
+int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];
 static int s_count = 0;

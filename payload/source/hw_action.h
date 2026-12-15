@@ -198,15 +198,89 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 /* a Home Assistant device or command with exported false (an import took it, or it left the
  * export): not sent until a catalog lists it (12.3) */
 #define HW_ERR_HA_NOT_EXPORTED (-1013)
-/* a Home Assistant command: the bridge's commands (12.4) are not sent by this firmware yet */
-#define HW_ERR_HA_NOT_SENT (-1014)
+/* Home Assistant commands (12.1, 12.4): not sent */
+#define HW_ERR_HA_NO_BRIDGE (-1015)      /* 503: no bridge */
+#define HW_ERR_HA_AUTH_OFF (-1016)       /* 403: authentication is off */
+#define HW_ERR_HA_MQTT_LOGIN (-1017)     /* 403: over MQTT without a broker login */
+#define HW_ERR_HA_LEGACY (-1018)         /* 403: port 8088 */
+#define HW_ERR_HA_VALUE_REQUIRED (-1019) /* 400: a slider or select command without a value */
+#define HW_ERR_HA_TOO_MANY (-1020)       /* 503: a fifth REST request would wait for a result */
+/* 400: the caller's "value" is not an integer and the command is not a Home Assistant one */
+#define HW_ERR_VALUE_NOT_INT (-1021)
 #define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
-#define HW_ERR_HA_NOT_SENT_TEXT "Home Assistant commands are not sent yet (the bridge's command channel, 12.4, is not in this firmware)"
+#define HW_ERR_HA_NO_BRIDGE_TEXT "Home Assistant not connected"
+#define HW_ERR_HA_AUTH_OFF_TEXT "Home Assistant devices need authentication"
+#define HW_ERR_HA_MQTT_LOGIN_TEXT "Home Assistant devices take commands over MQTT only when the Hub logs in to the broker " \
+                                  "with a user name and a password (MQTT settings)"
+#define HW_ERR_HA_LEGACY_TEXT "Home Assistant devices are not available on port 8088"
+#define HW_ERR_HA_TOO_MANY_TEXT "too many waiting Home Assistant commands"
+
+/* The HTTP status and the error text of a sender's result (0: 200 and NULL). One table for
+ * POST /api/ir-send and the send_command action (WebSocket, MQTT). */
+int hw_send_result_http(int rc, const char **text);
+
+/*
+ * Home Assistant commands (docs/API.md 12.4) leave through ha_command.c. hub_daemon installs
+ * these at start (ha_command_daemon.c); without them (the unit tests that link this file alone)
+ * a Home Assistant command answers HW_ERR_HA_NO_BRIDGE.
+ */
+#include "ha_command.h"
+typedef struct {
+    int (*send)(const ha_cmd_t *cmd, int action); /* ha_command_send */
+    int (*connected)(void);                       /* ha_command_bridge_connected */
+    int (*auth_enabled)(void);                    /* NULL: not checked */
+} hw_ha_hooks_t;
+void hw_set_ha_hooks(const hw_ha_hooks_t *hooks);
+/* The refusal a send of this command would get from the gates of 12.1 and 12.4 (by name, not
+ * exported, authentication off, port 8088, MQTT without a login, a value required, no bridge),
+ * with the calling thread's context; 0 for a command that is not a Home Assistant one, or one
+ * that would go out. For the senders that queue (lists, repeats, holds): checked when queued. */
+int hw_device_command_ha_check_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id);
+/* 1 when the command goes to Home Assistant (a HomeAssistant device, a Combined device's "ha"
+ * command); its class (ha_command_class) in cls */
+int hw_device_command_ha_class_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   char *cls, size_t cls_len);
+/* The fixed value of a binding or step that names a Home Assistant slider or select (12.4
+ * "Fixed values in bindings"), checked as a save checks it: 0 (also for any other command, one not
+ * found, or no value given: such a binding saves and sends nothing at a press), or
+ * HW_ERR_VALUE_RANGE for a value the command does not take. */
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id_filter,
+                                      const cJSON *value);
+/* Every step of a sequence (JSON steps): the first refusal, or 0. own_device: a power sequence,
+ * whose steps are all that device's commands (its deviceIds are not read); NULL for an activity's.
+ * seq names the sequence in the refusal text written to why ("value out of range: seq[2] (device
+ * 4, command Input)"). */
+int hw_steps_value_check(const cJSON *steps, const char *own_device, const char *seq, char *why, size_t why_len);
+/* Every binding at any depth of a key map, Bluetooth remote map or screen layout (keys, screen
+ * buttons, favourites, longPress / doublePress, layer bindings): an object with a command and a
+ * deviceId (or targetDevice), or, under "devices.<id>", one without them (the device comes from
+ * the section key, as hub_rf reads a device page). The first refusal (text with the binding's
+ * path in why), or 0. */
+int hw_bindings_value_check(const cJSON *j, char *why, size_t why_len);
+/* Removes the "value" of every step whose command is found and takes none (a command other than a
+ * Home Assistant slider or select, a delay): a save stores a value only where it is used. A step
+ * whose command is not found keeps it (a command the same device save adds). */
+void hw_steps_drop_unused_values(cJSON *steps, const char *own_device);
+/* The kind (12.2: button, switch, slider, select) of the Home Assistant command a send of command
+ * on target lands on: 1 and out filled, or 0 when it is no Home Assistant command */
+int hw_device_command_ha_kind(const char *target, int match_mode, const char *command, char *out, size_t len);
+/* 1 when a command of this device must never go out as an infrared code: the device is a
+ * HomeAssistant device (whatever the command), or the command is a Combined device's "ha" one
+ * (12.4). The activity steps' fallback for a command name that is itself a code asks this. */
+int hw_device_command_never_ir(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id);
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a
  * send without a value would be refused. 0 while the command's infrared alternative is on: the
- * infrared send takes no value */
+ * infrared send takes no value. 2 for a Home Assistant slider or select command (12.4). */
 int hw_device_command_needs_value(const char *target, int match_mode, const char *command);
 int hw_device_command_needs_value_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,

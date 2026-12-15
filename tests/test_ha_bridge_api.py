@@ -729,8 +729,17 @@ def main():
         check(not os.path.exists(sync_flag(hub)), "a catalog starts no remote sync (CFG_CHANGED_DEVICES_HA)")
         backup_ha = [dict(d) for d in ha_devices(hub)]  # for the import on a Hub without them, below
         st, r = call("POST", "/api/ir-send", {"deviceId": lights_id, "command": "PowerOn"}, session)
-        check(st == 409 and "Home Assistant commands are not sent yet" in (r or {}).get("error", ""),
-              "a send to a Home Assistant device names Home Assistant (12.4 not in this firmware)", "%s %s" % (st, r))
+        check(st == 504 and (r or {}).get("error") == "Home Assistant did not answer",
+              "a send to a Home Assistant device goes to the bridge (12.4; this fake bridge never answers: 504)",
+              "%s %s" % (st, r))
+        got = None
+        deadline = time.time() + 2.0
+        while time.time() < deadline and got is None:
+            m = bridge.read(deadline - time.time())
+            if isinstance(m, dict) and m.get("type") == "ha_command":
+                got = m
+        check(got is not None and got.get("device") == lights_id and got.get("commandKey") == "on"
+              and got.get("origin") == "api", "the bridge got the ha_command", str(got))
         bc = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "brightness"), {})
         check(bc.get("transport") == "ha" and bc.get("kind") == "slider" and bc.get("stateField") == "level"
               and bc.get("id") and "keyCode" not in bc, "12.3 fields of a command", json.dumps(bc))

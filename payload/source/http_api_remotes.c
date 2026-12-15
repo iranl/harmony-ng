@@ -33,10 +33,14 @@ static int query_slot(const char *query, const char *name, int def) {
     return def;
 }
 
+#include "hw_action.h"
+
 /* The key map and layout saves store the body itself as the file. Their readers load at most
  * REMOTE_MAP_FILE_MAX bytes of valid JSON and fall back to an empty default otherwise, so a
  * body they would not load is refused: NULL when the body is fine, else the error (*code). */
 #define REMOTE_MAP_FILE_MAX (256 * 1024) /* = the HTTP limit of these routes (http_server.c) */
+/* the refusal text of map_body_problem(), per worker thread */
+static __thread char t_map_why[256];
 static const char *map_body_problem(const char *body, int *code) {
     *code = 400;
     if (!body || !body[0]) return "Request body required";
@@ -46,12 +50,16 @@ static const char *map_body_problem(const char *body, int *code) {
     }
     cJSON *j = cJSON_ParseWithOpts(body, NULL, 1);
     int ok = cJSON_IsObject(j);
+    /* a key, screen button or favourite (any stage or layer) on a Home Assistant slider or select
+     * carries a fixed value the command takes (12.4 "Fixed values in bindings") */
+    const char *problem = ok ? NULL : "Body must be a JSON object";
+    if (ok && hw_bindings_value_check(j, t_map_why, sizeof(t_map_why)) != 0) problem = t_map_why;
     cJSON_Delete(j);
-    return ok ? NULL : "Body must be a JSON object";
+    return problem;
 }
 #include <sys/un.h>
-#include "hw_action.h"
 #include "hub_key_channel.h"
+#include "ha_command.h"
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -1585,8 +1593,15 @@ static void key_channel_handle(const char *msg) {
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
+     * kept until the send is done */
+    j = cJSON_GetObjectItemCaseSensitive(o, "value");
+    cJSON *key_value = (j && (cJSON_IsNumber(j) || cJSON_IsString(j))) ? cJSON_Duplicate(j, 1) : NULL;
     cJSON_Delete(o);
-    if (!button[0] || !action[0]) return;
+    if (!button[0] || !action[0]) {
+        cJSON_Delete(key_value);
+        return;
+    }
 
     if (s_last_seq && seq > s_last_seq + 1) {
         printf("[!] Key channel: %u key event(s) before #%u never arrived\n", seq - s_last_seq - 1, seq);
@@ -1598,6 +1613,7 @@ static void key_channel_handle(const char *msg) {
     uint64_t age = (ts && now > ts) ? now - ts : 0;
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
+        cJSON_Delete(key_value);
         return;
     }
 
@@ -1610,11 +1626,20 @@ static void key_channel_handle(const char *msg) {
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
+        /* a Home Assistant command: origin remote with its slot; the key never waits (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
+        hctx.slot = slot;
+        hctx.value = key_value;
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
                                             cmd[0] ? cmd : NULL,
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        ha_ctx_pop(hprev);
+        cJSON_Delete(key_value);
+        key_value = NULL;
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
@@ -1640,6 +1665,7 @@ static void key_channel_handle(const char *msg) {
             hub_events_emit(HUB_EV_BUTTON, ev);
         }
     }
+    cJSON_Delete(key_value); /* NULL once the send above took it */
 }
 
 static void *key_channel_thread(void *arg) {
