@@ -258,6 +258,7 @@ describe('RemoteButtonsScreen', () => {
     setup({ slot: '3', map: {} });
     await ready();
     expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy from a slot' }).closest('.banner')).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy from a slot' })).toBeEnabled();
   });
 

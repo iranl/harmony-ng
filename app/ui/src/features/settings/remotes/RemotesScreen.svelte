@@ -49,7 +49,7 @@
    */
   interface Props {
     http?: RfHttp;
-    hub?: Pick<HubStore, 'rfStatus' | 'snapshot' | 'configChanged' | 'staleFiles'>;
+    hub?: Pick<HubStore, 'rfStatus' | 'snapshot' | 'configRevisions' | 'staleFiles'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     pollMs?: number;
   }
@@ -87,19 +87,24 @@
   // Maps belong to the Hub. A save can precede a push, and screenless remotes
   // never report a new version. The editor owns marking the full file fresh.
   let mapRevision = $state(0);
-  let lastChange = untrack(() => hub.configChanged);
-  let lastStale = untrack(() => hub.staleFiles);
+  function mapState() {
+    return {
+      revision: hub.configRevisions.remote_map ?? 0,
+      mtime: hub.snapshot?.config?.files.remote_map,
+      stale: hub.staleFiles.includes('remote_map'),
+    };
+  }
+  let previousMap = untrack(mapState);
   $effect(() => {
-    const change = hub.configChanged;
-    const stale = hub.staleFiles;
+    const current = mapState();
     if (
-      (change !== lastChange && change?.files.includes('remote_map')) ||
-      (stale !== lastStale && stale.includes('remote_map'))
+      current.revision !== previousMap.revision ||
+      current.mtime !== previousMap.mtime ||
+      (current.stale && !previousMap.stale)
     ) {
       untrack(() => mapRevision++);
     }
-    lastChange = change;
-    lastStale = stale;
+    previousMap = current;
   });
 
   // Every pushed status is newer than what the page read before it, or is reading now. A null

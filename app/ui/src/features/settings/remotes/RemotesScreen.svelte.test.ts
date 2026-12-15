@@ -6,7 +6,6 @@ import { setLocale } from '../../../lib/i18n/index.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { RfHttp } from '../../../lib/services/rf';
 import type {
-  ConfigChangedEvent,
   ConfigFileName,
   HubServices,
   HubSnapshot,
@@ -65,7 +64,7 @@ function setup({
   };
   const hub = $state({
     rfStatus: null as RfStatusEvent | null,
-    configChanged: null as ConfigChangedEvent | null,
+    configRevisions: { remote_map: 1, activities: 0 },
     staleFiles: [] as ConfigFileName[],
     snapshot: { hub: { version: hubVersion } } as HubSnapshot,
   });
@@ -202,17 +201,31 @@ describe('RemotesScreen', () => {
     );
     const { hub } = setup({ mapping });
     await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
-    hub.configChanged = { type: 'config_changed', files: ['activities'], seq: 1, ts: 1 };
+    hub.configRevisions.activities++;
     await tick();
     expect(mapping).toHaveBeenCalledTimes(2);
     empty = false;
-    hub.configChanged = { type: 'config_changed', files: ['remote_map'], seq: 2, ts: 2 };
+    hub.configRevisions.remote_map++;
     await waitFor(() => expect(mapping).toHaveBeenCalledTimes(4));
     expect(screen.queryByText('No buttons assigned.')).toBeNull();
     empty = true;
-    hub.staleFiles = ['remote_map'];
+    hub.staleFiles = ['activities', 'remote_map'];
     await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
     expect(mapping).toHaveBeenCalledTimes(6);
+    hub.staleFiles = ['remote_map'];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(6);
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 123 } } };
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(8));
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 123 } } };
+    hub.staleFiles = ['remote_map'];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(8);
+    hub.staleFiles = [];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(8);
+    hub.staleFiles = ['remote_map'];
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(10));
   });
 
   it('invalidates each part of the remote identity and ignores a late response', async () => {
