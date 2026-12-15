@@ -1950,7 +1950,8 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   (`403` authentication off or MQTT without a broker login, `409` not exported, `400`, `503` no
   bridge), and the question stays open for another answer. So does a plugin toggle with a
   `range` (5.1): it needs a value the answer does not give, so it answers `400` "value required
-  (the command has a range)" and nothing goes out.
+  (the command has a range)" and nothing goes out. So does an infrared toggle without a code:
+  `409` "The command has no code to send" (5.1).
 
 ---
 
@@ -4030,7 +4031,8 @@ A step whose command could not be sent (unknown device -5, unknown command -6, I
 send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
 required or out of range, as for an option a later catalog dropped; `400` for a plugin command
-with a `range`, which needs a value no step gives, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
+code, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json

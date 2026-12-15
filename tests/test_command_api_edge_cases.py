@@ -15,6 +15,10 @@
    without a name (it was counted, then dropped).
 4. A save by name (no commandId, no oldName) of the one code-only plugin command of that name
    keeps it on its plugin: it added a second command on the device's plugin.
+5. Every route that maps a send result through hw_send_result_http() answers a command without a
+   code as ir-send does (409): an activity step carries "error": 409 in activity_progress (it
+   carried -1030), and a Help answer for a power toggle without a code is refused with 409 and
+   stays open (it answered 200 "sent": true for a toggle that never went out).
 """
 
 import json
@@ -52,6 +56,9 @@ def devices():
     ir_cmds.append({"id": "c_once", "name": "Once", "keyCode": "", "raw": "", "commandClass": "fire_once"})
     return sample + [
         {"id": "30", "name": "Empty TV", "type": "Television", "controlPort": 7, "commands": ir_cmds},
+        # an activity device whose power toggle has no code (section 5)
+        {"id": "33", "name": "Dark TV", "type": "Television", "controlPort": 7,
+         "commands": [{"id": "t1", "name": "PowerToggle", "keyCode": "", "raw": ""}]},
         {"id": "31", "name": "Combo", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "alpha",
          "plugins": {"alpha": {}, "beta": {}},
          "commands": [
@@ -300,6 +307,41 @@ def main():
         st, r = hub.http_post("/api/commands-batch", {"deviceId": "31", "commands": [{"name": "Rew", "raw": "rew2"}]})
         check(st == 200 and (r or {}).get("count") == 1 and [x[:2] for x in named("Rew")] == [("i16", ""), ("p16", "beta")],
               "Rew on beta and on IR, a commands-batch entry by name: beta's", (st, r, named("Rew")))
+
+        # 5. an activity whose device's power toggle has no code: its step and a Help answer
+        def act_state():
+            st, a = hub.http_get("/api/activity")
+            return a if isinstance(a, dict) else {}
+
+        def wait_act(aid, timeout=10.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                a = act_state()
+                if str(a.get("activity")) == aid and a.get("state") in (0, 2) and not a.get("busy"):
+                    return True
+                time.sleep(0.05)
+            return False
+
+        st, r = hub.http_post("/api/activity-save", {"id": "41", "name": "Dark", "deviceIds": ["33"],
+                                                     "startSequence": [], "stopSequence": []})
+        check(st == 200, "activity 41 with the device saved", (st, r))
+        wsc = hub.ws()
+        st, _ = hub.http_post("/api/activity", {"activity": "41"})
+        prog, seen = wsc.wait_for("activity_progress", 5.0, lambda m: "error" in m)
+        wsc.close()
+        check(st == 200 and wait_act("41") and prog is not None and prog.get("error") == 409,
+              "the power toggle step without a code carries error 409 in activity_progress",
+              (st, [m for m in seen if m.get("type") == "activity_progress"]))
+        time.sleep(0.5)
+        st, r = hub.http_post("/api/activity/help", {"activity": "41"})
+        ids = [d.get("id") for d in (r.get("toggleDevices") or [])] if isinstance(r, dict) else []
+        check(st == 200 and "33" in ids and wait_act("41"), "Help in 41 asks about the device", (st, r))
+        time.sleep(0.5)
+        st, r = hub.http_post("/api/activity/help/answer", {"device": "33", "on": False})
+        check(st == 409 and (r or {}).get("error") == NO_CODE_MSG and (r or {}).get("sent") is not True,
+              "a Help answer for a power toggle without a code: 409, not 200 sent", (st, r))
+        st, r = hub.http_post("/api/activity/help/answer", {"device": "33", "on": False})
+        check(st == 409, "the refused answer stays open (409 again, not 404)", (st, r))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))

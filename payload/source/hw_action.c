@@ -978,6 +978,9 @@ int hw_send_result_http(int rc, const char **text) {
      * nothing went out, as POST /api/ir-send and send_command answer it */
     case HW_ERR_VALUE_MISSING: code = 400; t = "value required (the command has a range)"; break;
     case HW_ERR_VALUE_NOT_INT: code = 400; t = "value must be an integer"; break;
+    /* an infrared command without a code (an activity step, a Help answer): nothing went out,
+     * as POST /api/ir-send and send_command answer it */
+    case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
     default: break;
     }
     if (text) *text = t;
