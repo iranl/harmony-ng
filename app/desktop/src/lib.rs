@@ -2,6 +2,7 @@
 
 pub mod gallery;
 mod library;
+pub mod pebble;
 pub use library::{Example, PluginLibrary, Report, Target};
 
 use gpui::{
