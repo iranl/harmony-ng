@@ -51,6 +51,8 @@ function fakeHub(
     post: vi.fn(async (path: string, body: { id?: string } & ActivitySaveRequest) => {
       posts.push(path);
       if (options.refuse) throw new HubError('http', 'Activity file too large');
+      // Test Live (docs/API.md 4.8): the steps run, nothing is stored.
+      if (path === '/api/activity-test-sequence') return { ok: true, executed: 1 };
       if (path === '/api/activity-delete') {
         activities = activities.filter((activity) => activity.id !== body.id);
         return { ok: true };
@@ -293,6 +295,39 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].stopSequence).toEqual([
       { type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, delay: 50, extra: 'kept' },
     ]);
+  });
+
+  it('tests the turn-off steps live as edited, without saving them', async () => {
+    const { http, saves, snackbar } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
+    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      {
+        steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, extra: 'kept' }],
+      },
+      { timeoutMs: 12000 + 1300 },
+    );
+    expect(snackbar.current?.message).toBe('The Hub ran 1 step.');
+    expect(saves).toEqual([]);
+  });
+
+  it('offers no test for a sequence without steps', async () => {
+    open({ id: '2' }, fakeHub([{ ...music, stopSequence: [] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
   });
 
   it('will not save a step whose device was deleted', async () => {

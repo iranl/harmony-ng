@@ -127,3 +127,42 @@ export async function deleteActivity(http: ActivitiesHttp, id: string): Promise<
     throw new HubError('http', 'The Hub has no such activity', { status: 200, data: reply });
   }
 }
+
+/** How long the Hub takes at most per step of a Test Live (docs/API.md 4.8). */
+const TEST_DELAY_CAP_MS = 3000;
+const TEST_HOLD_CAP_MS = 10000;
+/** The Hub stops a Test Live after 300 s; the steps left are not sent. */
+const TEST_RUN_CAP_MS = 300000;
+/** What the web UIs wait on top of the steps' delays and holds (docs/API.md 4.8). */
+const TEST_ANSWER_MS = 12000;
+
+/** A step's delay or hold in milliseconds, cut to `cap`. */
+function cappedMs(ms: number | undefined, cap: number): number {
+  return Number.isFinite(ms) ? Math.min(Math.max(ms ?? 0, 0), cap) : 0;
+}
+
+/** How long to wait for a Test Live answer: the Hub answers once every step ran. */
+export function testSequenceTimeoutMs(steps: readonly ActivityStep[]): number {
+  const run = steps.reduce(
+    (sum, step) =>
+      sum + cappedMs(step.delay, TEST_DELAY_CAP_MS) + cappedMs(step.hold, TEST_HOLD_CAP_MS),
+    0,
+  );
+  return TEST_ANSWER_MS + Math.min(run, TEST_RUN_CAP_MS);
+}
+
+/**
+ * docs/API.md 4.8, Test Live: the Hub sends the steps at once, outside any activity and without
+ * saving them, and answers with the number of steps it ran.
+ */
+export async function testSequence(
+  http: ActivitiesHttp,
+  steps: readonly ActivityStep[],
+): Promise<number> {
+  const reply = await http.post<{ executed?: unknown }>(
+    '/api/activity-test-sequence',
+    { steps },
+    { timeoutMs: testSequenceTimeoutMs(steps) },
+  );
+  return typeof reply.executed === 'number' ? reply.executed : 0;
+}

@@ -79,6 +79,11 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
       },
     }),
   );
+  await page.route('**/api/activity-test-sequence', (route) => {
+    const body = route.request().postDataJSON() as { steps: unknown[] };
+    hub.posts.push({ path: 'activity-test-sequence', body });
+    return route.fulfill({ json: { ok: true, executed: body.steps.length } });
+  });
   for (const path of ['activity-save', 'activity-delete', 'activity-start', 'activity-stop']) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -157,6 +162,24 @@ test('saves an activity of an older generation without losing a step', async ({ 
   expect(hub.posts[0].body.startSequence).toEqual([
     { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
     { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+  ]);
+});
+
+test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+
+  await page.getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Delete step 2' }).click();
+  await page.getByRole('button', { name: 'Test live' }).click();
+
+  await expect(page.getByText('The Hub ran 1 step.')).toBeVisible();
+  expect(hub.posts).toEqual([
+    {
+      path: 'activity-test-sequence',
+      body: { steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 }] },
+    },
   ]);
 });
 

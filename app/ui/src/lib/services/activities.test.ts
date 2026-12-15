@@ -10,6 +10,8 @@ import {
   setSleepTimer,
   sleepTimerMinutesLeft,
   startActivity,
+  testSequence,
+  testSequenceTimeoutMs,
   type ActivitiesHttp,
 } from './activities';
 
@@ -85,5 +87,45 @@ describe('activity saves', () => {
       name: 'HubError',
       kind: 'http',
     });
+  });
+});
+
+describe('Test Live', () => {
+  const steps = [
+    { type: 'Command', deviceId: '3', command: 'PowerOn', hold: 2500 },
+    { type: 'Delay', delay: 1500 },
+  ];
+
+  it('sends the steps of docs/API.md 4.8 and waits for every delay and hold', async () => {
+    const http = fakeHttp();
+    http.post.mockResolvedValue({ ok: true, executed: 2 });
+
+    await expect(testSequence(http as unknown as ActivitiesHttp, steps)).resolves.toBe(2);
+    expect(http.post.mock.calls).toEqual([
+      ['/api/activity-test-sequence', { steps }, { timeoutMs: 12000 + 2500 + 1500 }],
+    ]);
+  });
+
+  it('counts each delay and hold as the Hub cuts them, and the whole test as it stops it', () => {
+    expect(testSequenceTimeoutMs([])).toBe(12000);
+    // A delay runs 3 s at most, a hold 10 s.
+    expect(
+      testSequenceTimeoutMs([
+        { type: 'Delay', delay: 120000 },
+        { type: 'Command', command: 'Up', hold: 20000 },
+        { type: 'Delay', delay: -5 },
+        { type: 'Command', command: 'Up', hold: Number.NaN },
+      ]),
+    ).toBe(12000 + 3000 + 10000);
+    // The Hub stops after 300 s, sending nothing more.
+    const long = Array.from({ length: 64 }, () => ({ type: 'Command', hold: 10000, delay: 3000 }));
+    expect(testSequenceTimeoutMs(long)).toBe(12000 + 300000);
+  });
+
+  it('reads an answer without a count as nothing run', async () => {
+    const http = fakeHttp();
+    http.post.mockResolvedValue({ ok: true });
+
+    await expect(testSequence(http as unknown as ActivitiesHttp, steps)).resolves.toBe(0);
   });
 });

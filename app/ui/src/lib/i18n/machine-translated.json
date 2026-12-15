@@ -100,9 +100,6 @@
     "activities.delete_message",
     "activities.deleted",
     "activities.icon_saved",
-    "activities.queued",
-    "activities.start_failed",
-    "activities.turn_off_failed",
     "activities.save_failed",
     "activities.delete_failed",
     "activities.copy_name",
@@ -1921,7 +1918,12 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "activity_editor.test_live",
+    "activity_editor.testing",
+    "activity_editor.test_help",
+    "activity_editor.test_done",
+    "activity_editor.test_failed"
   ],
   "es": [
     "terms.activity",
@@ -2025,9 +2027,6 @@
     "activities.delete_message",
     "activities.deleted",
     "activities.icon_saved",
-    "activities.queued",
-    "activities.start_failed",
-    "activities.turn_off_failed",
     "activities.save_failed",
     "activities.delete_failed",
     "activities.copy_name",
@@ -3846,7 +3845,12 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "activity_editor.test_live",
+    "activity_editor.testing",
+    "activity_editor.test_help",
+    "activity_editor.test_done",
+    "activity_editor.test_failed"
   ],
   "fr": [
     "terms.activity",
@@ -3951,9 +3955,6 @@
     "activities.delete_message",
     "activities.deleted",
     "activities.icon_saved",
-    "activities.queued",
-    "activities.start_failed",
-    "activities.turn_off_failed",
     "activities.save_failed",
     "activities.delete_failed",
     "activities.copy_name",
@@ -5772,7 +5773,12 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "activity_editor.test_live",
+    "activity_editor.testing",
+    "activity_editor.test_help",
+    "activity_editor.test_done",
+    "activity_editor.test_failed"
   ],
   "it": [
     "terms.activity",
@@ -5876,9 +5882,6 @@
     "activities.delete_message",
     "activities.deleted",
     "activities.icon_saved",
-    "activities.queued",
-    "activities.start_failed",
-    "activities.turn_off_failed",
     "activities.save_failed",
     "activities.delete_failed",
     "activities.copy_name",
@@ -7697,7 +7700,12 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "activity_editor.test_live",
+    "activity_editor.testing",
+    "activity_editor.test_help",
+    "activity_editor.test_done",
+    "activity_editor.test_failed"
   ],
   "nl": [
     "terms.activity",
@@ -7802,9 +7810,6 @@
     "activities.delete_message",
     "activities.deleted",
     "activities.icon_saved",
-    "activities.queued",
-    "activities.start_failed",
-    "activities.turn_off_failed",
     "activities.save_failed",
     "activities.delete_failed",
     "activities.copy_name",
@@ -9623,6 +9628,11 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "activity_editor.test_live",
+    "activity_editor.testing",
+    "activity_editor.test_help",
+    "activity_editor.test_done",
+    "activity_editor.test_failed"
   ]
 }

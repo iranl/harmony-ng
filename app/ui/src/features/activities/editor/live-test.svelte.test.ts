@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+import type { ActivitiesHttp } from '../../../lib/services/activities';
+import { HubError } from '../../../lib/services/http';
+import { LiveTest } from './live-test.svelte';
+
+const steps = [{ type: 'Command', deviceId: '1', command: 'PowerOn' }];
+
+function setup(answer: () => Promise<unknown>) {
+  const http = { get: vi.fn(), post: vi.fn(answer) };
+  const snackbar = new SnackbarService();
+  return { http, snackbar, test: new LiveTest(http as unknown as ActivitiesHttp, snackbar) };
+}
+
+describe('LiveTest', () => {
+  it('sends the steps and says how many the Hub ran', async () => {
+    const { http, snackbar, test } = setup(async () => ({ ok: true, executed: 1 }));
+
+    await test.run(steps);
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      { steps },
+      { timeoutMs: 12000 },
+    );
+    expect(snackbar.current?.message).toBe('The Hub ran 1 step.');
+    expect(test.running).toBe(false);
+  });
+
+  it('runs one test at a time, whichever sequence asks', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { http, test } = setup(() => new Promise((resolve) => (answer = resolve)));
+
+    const first = test.run(steps);
+    expect(test.running).toBe(true);
+    await test.run([{ type: 'Delay', delay: 500 }]);
+    expect(http.post).toHaveBeenCalledOnce();
+
+    answer({ ok: true, executed: 1 });
+    await first;
+    expect(test.running).toBe(false);
+  });
+
+  it('sends nothing for an empty sequence', async () => {
+    const { http, test } = setup(async () => ({ ok: true, executed: 0 }));
+
+    await test.run([]);
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('says why the Hub refused, and can be run again', async () => {
+    const { http, snackbar, test } = setup(async () => {
+      throw new HubError('http', 'Too many steps (limit 64)');
+    });
+
+    await test.run(steps);
+    expect(snackbar.current?.message).toBe('The test did not run: Too many steps (limit 64)');
+    expect(test.running).toBe(false);
+
+    await test.run(steps);
+    expect(http.post).toHaveBeenCalledTimes(2);
+  });
+});

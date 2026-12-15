@@ -30,6 +30,7 @@
   } from './draft';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
+  import { LiveTest } from './editor/live-test.svelte';
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
@@ -60,6 +61,8 @@
   }: Props = $props();
 
   const router = getRouter();
+  // svelte-ignore state_referenced_locally
+  const liveTest = new LiveTest(http, snackbar);
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));
@@ -328,7 +331,7 @@
     {:else if step === 'inputs'}
       <InputsStep bind:draft {devices} />
     {:else if step === 'sequences'}
-      <SequencesStep bind:draft {devices} {powerOff} />
+      <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
     {:else}
       <ReviewStep
         {draft}
