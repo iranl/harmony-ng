@@ -183,11 +183,14 @@ describe('DeviceScreen', () => {
     expect(await screen.findByText('Sent PowerOn to TV')).toBeTruthy();
   });
 
-  it('searches the commands', async () => {
+  it('searches the commands and counts what it keeps', async () => {
     renderDevice('#/devices/2001/commands');
     await commandList();
+    const search = screen.getByRole('searchbox', { name: 'Search commands' });
+    expect(search).toHaveAccessibleDescription('3 commands');
 
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'power');
+    await userEvent.type(search, 'power');
+    expect(search).toHaveAccessibleDescription('2 of 3 commands');
     expect(
       within(await commandList())
         .getAllByRole('button')
@@ -335,12 +338,13 @@ describe('DeviceScreen', () => {
       ]);
     });
 
-    it('lets an administrator set a hold behaviour and edit or add a sequence', async () => {
+    it('lets an administrator edit a command, and edit or add a sequence', async () => {
       renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
 
       await userEvent.click(await screen.findByRole('button', { name: 'Edit Home' }));
-      expect(screen.getByRole('dialog', { name: 'Edit hold behavior: Home' })).toBeTruthy();
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      const editor = screen.getByRole('dialog', { name: 'Edit Home' });
+      expect(within(editor).getByLabelText('Command name')).toHaveValue('Home');
+      await userEvent.click(within(editor).getByRole('button', { name: 'Close' }));
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit Movie' }));
       expect(screen.getByRole('dialog', { name: 'Edit sequence' })).toBeTruthy();
@@ -350,6 +354,37 @@ describe('DeviceScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'New sequence' }));
       expect(screen.getByRole('dialog', { name: 'New sequence' })).toBeTruthy();
       expect(screen.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('marks the commands of the Bluetooth link as locked', async () => {
+      renderDevice('#/devices/3002/commands', {
+        role: 'admin',
+        tab: devicesTab([
+          {
+            id: '3002',
+            name: 'Stick',
+            type: 'BT',
+            commands: [
+              { name: 'Home', raw: 'HID:0C:0223' },
+              { name: 'Connect', raw: 'HID:00:0000' },
+            ],
+          },
+        ]),
+      });
+
+      const rows = within(await commandList()).getAllByRole('button', { name: /^(Home|Connect)/ });
+      expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Home',
+        'Connect Locked',
+      ]);
+    });
+
+    it('offers no editor for the commands of a Home Assistant device', async () => {
+      renderDevice('#/devices/2005/commands', { role: 'admin' });
+      await commandList();
+
+      expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();
     });
 
     it('offers no editor to the user role', async () => {

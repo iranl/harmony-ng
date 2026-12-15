@@ -149,6 +149,21 @@ describe('ListRow', () => {
     );
   });
 
+  it('follows the badge with more pills, lit or not', () => {
+    render(ListRow, {
+      props: {
+        title: 'Play',
+        badge: 'Plugin',
+        badges: [{ label: 'Locked' }, { label: 'IR', active: true }],
+        onclick: () => {},
+      },
+    });
+
+    expect(screen.getByRole('button', { name: 'Play Plugin Locked IR' })).toBeInTheDocument();
+    expect(screen.getByText('IR')).toHaveClass('active');
+    expect(screen.getByText('Locked')).not.toHaveClass('active');
+  });
+
   it('draws the chevron after a trailing snippet', () => {
     const { container } = render(ListRow, {
       props: { title: 'Remotes', trailing, chevron: true },

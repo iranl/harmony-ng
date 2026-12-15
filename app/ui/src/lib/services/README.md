@@ -77,13 +77,15 @@ store. Feature-specific logic stays in `src/features/`.
 - `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen
   until a Hub is chosen. `canChooseHub()` in `hubs.svelte.ts` says whether another Hub than the
   page's can be reached at all.
-- `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommandClass()` (how a
-  held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
-  (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
+- `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommand()` (a new
+  command, or a saved one changed or renamed, picked by its slot) and `deleteCommand()`, both
+  refusing the Hub's `200 {"ok": false}`; `saveMacro()` for its sequences (`transport: "macro"`),
+  with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
   (`POST /api/ir-send`, a person's press with `live` by default, naming a combined device
   command's transport and plugin, and the `press`, `hold` and `release` of a held key;
-  `live: false` for a program's list, named by its id) and
+  `live: false` for a program's list, named by its id), `sendIrCode()` (a code no command holds
+  yet, on a port and with the press repeats given) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
   commands; `commandSlot()`, the id, transport and plugin that pick one command;
