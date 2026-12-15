@@ -5,6 +5,7 @@ import type { BtHost, BtStatus, Device } from '../../../lib/services/types';
 import {
   allowedPages,
   hasAddress,
+  hostConnected,
   hostPages,
   hostState,
   linkState,
@@ -43,6 +44,16 @@ describe('Bluetooth hosts', () => {
     expect(hostState(mediaPlayer)).toBe('connected');
     expect(hostState(television)).toBe('paired');
     expect(hostState({ ...television, paired: false })).toBe('no_key');
+  });
+
+  it('says whether the Hub is connected to a host, from the host list or the active host', () => {
+    const status = btStatusFixture as BtStatus;
+    expect(hostConnected(status, 'aa:bb:cc:dd:ee:ff')).toBe(true);
+    expect(hostConnected(status, 'AA:BB:CC:DD:EE:01')).toBe(false);
+    const active = { ...status, hosts: [] };
+    expect(hostConnected(active, 'AA:BB:CC:DD:EE:FF')).toBe(true);
+    expect(hostConnected(status, '00:00:00:00:00:00')).toBe(false);
+    expect(hostConnected(null, 'AA:BB:CC:DD:EE:FF')).toBe(false);
   });
 
   it('gives the keyboard link state', () => {

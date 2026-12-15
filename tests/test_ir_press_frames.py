@@ -46,6 +46,7 @@ Checks:
 14. MQTT harmony/ir/pronto: one press at N 3, a Pronto once sequence alone once
 """
 
+import errno
 import json
 import os
 import sys
@@ -187,6 +188,17 @@ def test_taps(hub, tx):
     st, fr = tap(hub, tx, "34")
     check(st == 200 and len(fr) == 2 and fr[0].marks != fr[1].marks,
           "a finish group with pressMinRepeats 0: the frame, then the finish (%d send(s))" % len(fr))
+
+    err_path = os.path.join(hub.mock_dir, "i2s_tx_drain_err")
+    with open(err_path, "w") as f:
+        f.write("%d 1\n" % errno.ETIMEDOUT)
+    tx.mark()
+    st, r = hub.http_post("/api/ir-send", {"deviceId": "34", "command": "Key"}, timeout=10)
+    fr = tx.wait_quiet()
+    if os.path.exists(err_path):
+        os.unlink(err_path)
+    check(st == 500 and r.get("ok") is False and len(fr) == 2 and fr[0].marks != fr[1].marks,
+          "a finish group whose finish drain fails returns 500 ok=false (st=%s, r=%s, frames=%d)" % (st, r, len(fr)))
 
 
 def test_quick_hold(hub, tx, keys):

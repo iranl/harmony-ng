@@ -415,11 +415,14 @@ describe('ActivityEditorScreen, an existing activity', () => {
       await next('Save activity');
     } else {
       await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-      const confirm = screen.getByRole('alertdialog', { name: 'Delete Music room?' });
+      // The Hub has Music: the rename is not saved.
+      const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
       await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
     }
     return {
       ...opened,
+      /** The name the answer gives: the save's new one, or the one the Hub has for a delete. */
+      named: action === 'save' ? 'Music room' : 'Music',
       answer: () => waiting.shift()!.answer(),
       refuse: () => waiting.shift()!.refuse(),
     };
@@ -427,7 +430,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
   it('says the delete failed when the Hub refuses it, on the editor the user is on', async () => {
     const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
-    await screen.findByDisplayValue('Music');
+    // A rename not saved yet: the banner still names the activity the Hub has.
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
@@ -438,6 +442,17 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/did not save/)).toBeNull();
     expect(back).not.toHaveBeenCalled();
+  });
+
+  it('names the activity as the Hub stored it when deleting it with an unsaved rename', async () => {
+    const { snackbar } = open({ id: '2' });
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music deleted'));
   });
 
   it('holds its changes until the Hub has saved them, so Push stays back meanwhile', async () => {
@@ -473,26 +488,26 @@ describe('ActivityEditorScreen, an existing activity', () => {
     });
 
     it(`leaves another activity's editor, opened during the ${action}, as it is`, async () => {
-      const { back, rerender, answer, snackbar } = await held(action);
+      const { back, rerender, answer, snackbar, named } = await held(action);
       await rerender({ params: { id: '4' } });
       expect(await screen.findByDisplayValue('Movie night')).toBeInTheDocument();
       // The new address is not waiting for that request.
       expect(screen.getByRole('button', { name: /^Next/ })).not.toHaveAttribute('aria-disabled');
 
       answer();
-      await vi.waitFor(() => expect(snackbar.current?.message).toMatch(/^Music room/));
+      await vi.waitFor(() => expect(snackbar.current?.message).toMatch(new RegExp(`^${named} `)));
       expect(back).not.toHaveBeenCalled();
       expect(screen.getByDisplayValue('Movie night')).toBeInTheDocument();
     });
 
     it(`says in a snackbar that the ${action} failed, once another activity is open`, async () => {
-      const { rerender, refuse, snackbar } = await held(action);
+      const { rerender, refuse, snackbar, named } = await held(action);
       await rerender({ params: { id: '4' } });
       await screen.findByDisplayValue('Movie night');
 
       refuse();
       await vi.waitFor(() =>
-        expect(snackbar.current?.message).toBe(`Could not ${action} Music room: flash full`),
+        expect(snackbar.current?.message).toBe(`Could not ${action} ${named}: flash full`),
       );
       expect(snackbar.current?.duration).toBe(SNACKBAR_ACTION_DURATION);
       expect(screen.queryByRole('alert')).toBeNull();

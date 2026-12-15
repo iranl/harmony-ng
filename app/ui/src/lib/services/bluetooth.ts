@@ -57,3 +57,15 @@ export function linkBtDevice(
 export function forgetBtHost(http: BluetoothHttp, addr: string): Promise<unknown> {
   return http.post('/api/bt-forget-host', { addr });
 }
+
+/**
+ * Has the Hub connect to a host again, waiting `delay` seconds first and trying for `duration`
+ * seconds (docs/API.md 1.9, `POST /api/bt/reconnect`), as a device's trigger command does.
+ */
+export function reconnectBtHost(
+  http: BluetoothHttp,
+  addr: string,
+  { duration, delay }: { duration: number; delay: number },
+): Promise<unknown> {
+  return http.post('/api/bt/reconnect', { target: addr, duration, delay });
+}
