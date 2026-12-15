@@ -307,12 +307,16 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         return { ok: true, ws: true };
       } catch (err) {
         if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        /* Again over HTTP only when the Hub did not get the request: the connection is gone, or
-           a Hub without send_command ("Unknown action"). A Hub that answered with an error (a
-           refusal, Home Assistant's own error, 502 or 504) got it: sending it again could run a
-           toggle or a script twice. Matching "failed" in the text did that for such answers. */
+        /* Again over HTTP only when the WebSocket frame never went out (no connection, or the
+           send threw), or for a Hub without send_command ("Unknown action"). Once it went out
+           the Hub may have got it: an answer with an error (a refusal, Home Assistant's own
+           error, 502 or 504), no answer within 4 s, or a connection closed before the answer.
+           Sending it again then could run a toggle or a script twice; waiting for Home
+           Assistant's result makes that window longer. A release without an answer is the
+           exception: sent twice it does nothing more, lost it can leave a key held down. */
         const unknownAction = Boolean(err?.message?.includes('Unknown action'));
-        if (!unknownAction && (err.hubAnswered || this.isWsConnected())) throw err;
+        const lostRelease = String(action) === 'release' && !err.hubAnswered;
+        if (!unknownAction && !lostRelease && (err.wsSent || err.hubAnswered)) throw err;
       }
     }
     return this.postJson('/api/ir-send', {
