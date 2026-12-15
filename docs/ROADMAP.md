@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.62 (2026-12-15). Status: proposal for review. It collects the
+Version 0.63 (2026-12-15). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -248,7 +248,7 @@ version.
 | 6.6 | Backup and restore: one bundle, checked before restore, secrets left out unless asked | P1 | M | in progress (`backup_hub.py`, complete archives only #131; remote backup #72; import checked before it is applied #195; slot table restore #277; import/export slot #400) |
 | 6.7 | Hub tests on the real MIPS binaries under emulation in CI | P2 | L | open |
 | 6.8 | Reproducible builds with pinned toolchains and published checksums | P2 | M | in progress (BTstack pinned #69, web UI archives without time stamps #141, BearSSL and BusyBox in the repository #312, reproducible BusyBox #323; toolchain upgrade to Bootlin 2026.08-1 #367 merged; published checksums open) |
-| 6.9 | Return to stock: one documented, tested command for Hub and remote | P2 | M | in progress (`restore_stock.py`, `factory_reset.py`, `rollback_kernel6.py` for 6.18 Hubs #309, #396; no end-to-end test) |
+| 6.9 | Return to stock: one documented, tested command for Hub and remote | P2 | M | in progress (`restore_stock.py`, `factory_reset.py`, `rollback_kernel6.py` for 6.18 Hubs #309, #396; a restore whose reboot cuts the SSH session no longer reported as failed #594 open; no end-to-end test) |
 | 6.10 | Container image that installs and updates a Hub for users without a development machine | P2 | M | open |
 | 6.11 | Recovery when the Hub is on no network: Wi-Fi set over USB from a computer, as the stock firmware did | P1 | M | done (#234, #236); emergency boot path and an Ethernet adapter on the port not yet tested on hardware; on 6.18 also after a factory reset (#396, not yet tested on hardware) |
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
@@ -361,3 +361,4 @@ state.
 | 0.60 | 2026-12-15 | Open pull request recorded: 4.11 in progress, activity keys and favorites API (#588, goes after #553 of 4.4); 4.12 stays open |
 | 0.61 | 2026-12-15 | #545 merged: 5.6 records a device's commands and stays in progress (the transport picker of a Combined device and the IR badge of plugin commands open). #560 merged: 5.14 records the translation keys of today's interface shipped once and stays in progress. Open pull request recorded: 4.4 aurelmarius's #450 for the `ha` transport, next to #553; 4.4 stays in progress |
 | 0.62 | 2026-12-15 | 4.4: aurelmarius's #450 for the `ha` transport closed without merge; #553 stays open and 4.4 stays in progress |
+| 0.63 | 2026-12-15 | Open pull request recorded: 6.9 a restore to stock whose reboot cuts the SSH session no longer reported as failed (#594); 6.9 stays in progress |
