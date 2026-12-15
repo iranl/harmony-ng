@@ -851,7 +851,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 cJSON_Delete(map);
                 break;
             }
-            /* compact, as the editors save it: the readers take maps up to 200000 bytes */
+            /* compact, as the editors save it: the readers load maps below REMOTE_MAP_FILE_MAX */
             char *out = cJSON_PrintUnformatted(map);
             cJSON_Delete(map);
             /* own temp file (one name per map: rewrites are serialized, and a file left by a power

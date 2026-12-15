@@ -21,10 +21,11 @@ Route checks of hub_daemon (port 9101, own mock root, clients bound to 127.0.0.2
     tar.gz is unpacked whatever the RAM, by one extraction for 16 requests at once; the pack version of tools/icon_pack.py and the firmware
     match
 11  a key map at the size limit (REMOTE_MAP_FILE_MAX, payload/source/remote_slots.h, the HTTP
-    limit of the saves): GET /api/rf-mapping answers an error for a stored one, not an empty
-    map; a restore (one section, or in a bundle) and a slot copy refuse it; one byte less is
-    served, restored and copied; an indented map is restored and copied compact; at the start
-    hub_daemon rewrites an indented map over the limit compact when it then fits
+    limit of the saves): GET /api/rf-mapping, /api/remote-mapping and /api/ui-remote-layout
+    answer an error for a stored one, not an empty map; a restore (one section, or in a bundle)
+    and a slot copy refuse it; one byte less is served, restored and copied; an indented map is
+    restored and copied compact; at the start hub_daemon rewrites an indented map over the
+    limit compact when it then fits
 """
 
 import base64
@@ -170,12 +171,44 @@ def test_map_size_limit():
               "%s %s" % (st, str(r)[:160]))
         st, r = raw("POST", "/import", json.dumps({"target": "ui-remote-layout", "payload": map_text(MAP_MAX)}).encode())
         check(st == 413 and "256 KB" in str(r), "a restored layout at the limit refused", "%s %s" % (st, str(r)[:160]))
+        bt = os.path.join(hub.data_dir, "bt_remote_map.json")
+        bt_before = read(bt)
+        st, r = raw("POST", "/import", json.dumps({"target": "bt_remote_map", "payload": map_text(MAP_MAX)}).encode())
+        check(st == 413 and read(bt) == bt_before and "256 KB" in str(r),
+              "a restored Bluetooth map at the limit refused, nothing written", "%s %s" % (st, str(r)[:160]))
+        st, r = raw("POST", "/import", json.dumps({"target": "bundle", "payload": {
+            "bt_remote_map": map_text(MAP_MAX - 1), "remote_slot5_map": map_text(MAP_MAX)}}).encode())
+        check(st == 413 and "remote_slot5_map" in str(r) and "256 KB" in str(r) and read(bt) == bt_before,
+              "a bundle's refused map says the map limit", "%s %s" % (st, str(r)[:160]))
         # an indented map over the limit only by its indentation is written compact (the file's size counts)
         st, r = raw("POST", "/import", json.dumps({"target": "remote_slot4_map", "payload": indented_map(300001)}).encode())
         stored = read(slot(4)) or b""
         check(st == 200 and stored == compact_of(indented_map(300001)).encode(),
               "a restored indented map over the limit that fits compact is written compact",
               "%s %s %d bytes" % (st, str(r)[:160], len(stored)))
+
+        # the Bluetooth map: GET answers an error at the limit, not the empty default map
+        with open(bt, "w") as f:
+            f.write(map_text(MAP_MAX))
+        st, r = raw("GET", "/api/remote-mapping")
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "remote" not in r,
+              "a stored Bluetooth map at the limit is an error, not an empty map", "%s %s" % (st, str(r)[:120]))
+        with open(bt, "w") as f:
+            f.write(map_text(MAP_MAX - 1))
+        st, r = raw("GET", "/api/remote-mapping")
+        check(st == 200 and isinstance(r, dict) and "pad" in r, "one byte less is served", str(st))
+
+        # the web remote layouts: the same
+        lay = os.path.join(hub.data_dir, "web_remote_layouts.json")
+        with open(lay, "w") as f:
+            f.write(map_text(MAP_MAX))
+        st, r = raw("GET", "/api/ui-remote-layout")
+        check(st == 500 and isinstance(r, dict) and r.get("ok") is False and "layouts" not in r,
+              "stored layouts at the limit are an error, not empty layouts", "%s %s" % (st, str(r)[:120]))
+        with open(lay, "w") as f:
+            f.write(map_text(MAP_MAX - 1))
+        st, r = raw("GET", "/api/ui-remote-layout")
+        check(st == 200 and isinstance(r, dict) and "pad" in r, "one byte less is served", str(st))
 
         # the copy to a slot without a screen is written compact: a compact source just under the
         # limit fits; one whose numbers print longer (1e9) does not and is refused
@@ -197,6 +230,21 @@ def test_map_size_limit():
               "a copy that comes out at the limit refused (413), the target kept",
               "%s %s source %d bytes" % (st, str(r)[:120], len(nums)))
 
+        # slot 1's old map file (elite_remote_map.json) is read as slot 1's: not copied as an empty
+        # map when it is too large for the Hub
+        os.unlink(slot(1))
+        elite = os.path.join(hub.data_dir, "elite_remote_map.json")
+        with open(elite, "w") as f:
+            f.write(map_text(MAP_MAX))
+        before = read(slot(2))
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": True}).encode())
+        check(st == 500 and read(slot(2)) == before, "a copy of slot 1's old map file at the limit refused",
+              "%s %s" % (st, str(r)[:120]))
+        with open(elite, "w") as f:
+            f.write(map_text(MAP_MAX - 1))
+        st, r = raw("POST", "/api/rf-mapping-copy", json.dumps({"from": 1, "to": 2, "targetHasScreen": True}).encode())
+        check(st == 200 and len(read(slot(2)) or b"") == MAP_MAX - 1, "one byte less is copied", "%s %s" % (st, str(r)[:120]))
+        os.unlink(elite)
     test_map_start_compact()
 
 

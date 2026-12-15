@@ -2489,6 +2489,7 @@ The Classic Bluetooth hosts (link keys, `devices.json`) are not touched.
 #### `GET /api/remote-mapping`
 Returns physical key bindings for BLE remote: the stored `bt_remote_map.json`. Without a map file
 the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}`.
+A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept.
@@ -3111,13 +3112,16 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
-Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none.
+Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more.
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
 is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
 `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save (`413`) and an
 import (9.2) refuse such a map, and `hub_rf` does not load it: the remote has no bindings from it.
-An editor must not offer to save over it as an empty map. `POST /api/rf-mapping-save` and
+An editor must not offer to save over it as an empty map. At its start `hub_daemon` rewrites a
+stored slot map, `bt_remote_map.json` or `web_remote_layouts.json` of 262144 bytes or more (up to
+500000, what the readers took before) compact when it then fits, and logs it: older versions wrote
+some maps indented, about 1.7 times their compact size. A map that does not fit is left and logged. `POST /api/rf-mapping-save` and
 `POST /api/ui-remote-layout` answer `{"ok": true}`, `500` when the file could not be written. In
 the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the query; the save marks the slot
 as waiting for a push (`sync_pending`, 7.1).
