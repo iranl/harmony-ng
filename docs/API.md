@@ -3747,7 +3747,8 @@ A list, repeats or a hold run as a job of the command sequencer, one job after t
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
-command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
+command, 409 queue full (and `not exported by Home Assistant`, and `The command has no code to
+send` for an infrared command without a code sent at once, 5.1), 500 `IR transmit failed` for a
 single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
 once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
