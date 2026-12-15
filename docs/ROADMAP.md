@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.64 (2026-12-15). Status: proposal for review. It collects the
+Version 0.65 (2026-12-15). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -130,7 +130,7 @@ toggle fires once from every input.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 2.1 | Input model note (`docs/INPUT_MODEL.md`): press, tap, hold, release, long press and double press across remotes, touchscreen buttons, gestures, BLE, API, WebSocket and MQTT | P1 | S | done (`docs/INPUT_MODEL.md`, #497) |
-| 2.2 | Hub `key` action and hold queue: hold cadence, release timing and multi-protocol dispatch across IR, BT, Plugin, HTTP/TCP, MQTT and device macros | P1 | M | done (key path #207, held IR keys #208, key loss counter #209, wake key #210, stock press on every route #288, #353, held sequence steps #301; the `key` action, hold queue and device macros across every transport #497); not yet tested on hardware; held IR frames sent without gaps between them #544 merged |
+| 2.2 | Hub `key` action and hold queue: hold cadence, release timing and multi-protocol dispatch across IR, BT, Plugin, HTTP/TCP, MQTT and device macros | P1 | M | done (key path #207, held IR keys #208, key loss counter #209, wake key #210, stock press on every route #288, #353, held sequence steps #301; the `key` action, hold queue and device macros across every transport #497); not yet tested on hardware; held IR frames sent without gaps between them #544 merged; a held IR key that steps once per hold on devices that opt in (`repeatPerHold`) #606 open |
 | 2.3 | Command classes (`auto`, `repeatable`, `fire_once`): protocol defaults and per-command overrides across Hub and editors | P1 | M | done (#497: `auto`, `repeatable` and `fire_once` with protocol defaults, overrides in the legacy and new app editors); not yet tested on hardware |
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
 | 2.5 | Long press: a second action per hard key, gesture, and on-screen/favorite button (`longPress`, RF screen-button `PRESS`/`HOLD`/`RELEASE`, `key_disambig.h`, editors) | P1 | L | done (#497: Hub, RF, Bluetooth remotes, legacy and new app editors); not yet tested on hardware |
@@ -227,7 +227,7 @@ removed.
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | in progress (first-load and whole-app size budgets of the new app in CI #524; on today's interface the translation keys shipped once, with a smaller static file cache on 32 MB Hubs, #560 merged; the measure at each release, the chosen language only and the remote preview's wasm open) |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
 | 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
-| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 open; the ssh module #550 merged; the step engine #551 open) |
+| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370: hng-core and the hng command line, M0; contracts of the step engine, journal, events and redaction #547 open; the ssh module #550 merged; the step engine #551 open; the ssh follow-up (host key recorded after the login, records file lock, exit code 14) #603, Hub discovery over mDNS #604 and signed release verification #605 open) |
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
 
@@ -363,3 +363,4 @@ state.
 | 0.62 | 2026-12-15 | 4.4: aurelmarius's #450 for the `ha` transport closed without merge; #553 stays open and 4.4 stays in progress |
 | 0.63 | 2026-12-15 | Open pull request recorded: 6.9 a restore to stock whose reboot cuts the SSH session no longer reported as failed (#594); 6.9 stays in progress |
 | 0.64 | 2026-12-15 | Open pull request recorded: 1.1 a storage fit hint on the marketplace cards of the new app, from `unpacked_bytes` of #570 (#601); 1.1 stays done |
+| 0.65 | 2026-12-15 | Open pull requests recorded: 2.2 a held IR key that steps once per hold on devices that opt in (`repeatPerHold`, #606), 2.2 stays done; 5.17 the ssh follow-up (#603), Hub discovery over mDNS (#604) and signed release verification with `hng release verify` (#605), 5.17 stays in progress |
