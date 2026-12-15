@@ -143,7 +143,7 @@ static cJSON *plan_parse(const char *buf, const char **err) {
 static void send_switch_plan(int client_fd, const char *act_id, const char *busy_msg) {
     char *preview = (char *)malloc(PLAN_JSON_MAX);
     if (!preview) {
-        send_json_error(client_fd, 500, "out of memory");
+        send_json_error(client_fd, 500, "Could not build the plan");
         return;
     }
     preview[0] = '\0';
