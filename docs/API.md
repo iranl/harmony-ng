@@ -3123,7 +3123,7 @@ is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
 import (9.2) refuse such a map, and `hub_rf` does not load it: the remote has no bindings from it.
 An editor must not offer to save over it as an empty map. At its start `hub_daemon` rewrites a
 stored slot map, `bt_remote_map.json` or `web_remote_layouts.json` of 262144 bytes or more (up to
-500000, what the readers took before) compact when it then fits, and logs it: older versions wrote
+500000, what `hub_rf` and `hub_btstack` took before) compact when it then fits, and logs it: older versions wrote
 some maps indented, about 1.7 times their compact size. A map that does not fit is left and logged. `POST /api/rf-mapping-save` and
 `POST /api/ui-remote-layout` answer `{"ok": true}`, `500` when the file could not be written. In
 the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the query; the save marks the slot

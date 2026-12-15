@@ -337,7 +337,8 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
 
   // Which of a device's commands a binding names, as the Hub finds it (find_device_command() in
   // payload/source/hw_action.c): by its id, else by its name (without case) with its transport
-  // and plugin, else the first of its name; -1 when none
+  // and plugin, else the first of its name (when the transport or plugin names no command, the
+  // Hub sends nothing; the editor shows this one, and a save binds it); -1 when none
   bindingCommandIndex(cmds, b, dev) {
     const named = c => String(c?.name || '').toLowerCase() === String(b?.command || '').toLowerCase();
     const tries = [

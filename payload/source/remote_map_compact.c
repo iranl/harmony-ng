@@ -20,7 +20,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
-/* What the readers took before (hub_rf below it, hub_btstack up to it): a larger file was never
+/* What hub_rf and hub_btstack took before (hub_rf below it, hub_btstack up to it; GET
+ * /api/ui-remote-layout served the layouts only up to 262144 bytes): a larger file was never
  * loaded, so it is not read here either */
 #define REMOTE_MAP_OLD_READ_MAX 500000
 

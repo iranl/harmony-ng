@@ -262,7 +262,8 @@ int main(int argc, char **argv) {
         }
     }
     /* a remote map over the size the Hub reads, from an older version that wrote maps indented:
-     * rewritten compact when it then fits (remote_map_compact.c), before anything reads it */
+     * rewritten compact when it then fits (remote_map_compact.c), before hub_daemon serves it;
+     * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
     remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
     struct hub_settings settings;
