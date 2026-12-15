@@ -32,5 +32,10 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
 zeroize = "1"
 
+# Hub discovery over mDNS (docs/APP_TOOLS_DESIGN.md, section 5): pure Rust,
+# its own thread rather than an async runtime. Without the default features:
+# no `log` facade (nothing here installs a logger) and no async receivers.
+mdns-sd = { version = "0.23", default-features = false }
+
 assert_cmd = "2.0"
 predicates = "3.1"
