@@ -140,7 +140,7 @@ The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a
 
 | Code | Kind | Returned when | From |
 |---:|---|---|---|
-| 4 | `io`, `ssh_connection`, `ssh_authentication`, `transfer_failed`, `timeout`, `host_key_unsupported` | a file or network operation on this computer failed; the `ssh` kinds keep 4 until 7.4 maps them to a device code, except `host_key_unsupported` (the device shows no Ed25519 host key), which keeps 4 | M0 and `ssh` |
+| 4 | `io`, `ssh_connection`, `transfer_failed`, `timeout`, `host_key_unsupported` | a file or network operation on this computer failed; the `ssh` kinds keep 4 until 7.4 maps them to a device code, except `host_key_unsupported` (the device shows no Ed25519 host key), which keeps 4 | M0 and `ssh` |
 | 6 | `device_not_found` | no Harmony device of the asked kind on USB (7.5 state A) | device steps |
 | 7 | `usb_access_denied` | the device is on USB, but this user may not open it | device steps |
 | 8 | `device_busy` | another program or a virtual machine holds the device, or the Hub runs an update or a restart; or another run of the engine holds the device's lock (2.2 rule 4) | device steps and engine |
@@ -149,7 +149,7 @@ The step engine returns codes 8 (its device lock, 2.2 rule 4), 9 to 11 and 17 (a
 | 11 | `interrupted` | the run was cancelled or cut, and the journal allows a resume; or the engine cannot tell which run to go on with (two open runs, a journal changed since it was read, 2.4) | engine |
 | 12 | `usb_driver_problem` | the OS sees the USB device but offers no working HID interface or network adapter for it | device steps, new |
 | 13 | `device_not_answering` | opened over USB or logged in over SSH, but no answer within the limit; or no return after a restart | device steps, new |
-| 14 | `device_refused` | the device answered no (a HID refusal frame, a refused key) | device steps, new |
+| 14 | `device_refused`, `ssh_authentication` (a login the device refuses, 7.7.13) | the device answered no (a HID refusal frame, a refused key) | device steps, new |
 | 15 | `network_unreachable` | this computer cannot reach the device's address | device steps, new |
 | 16 | `host_key_changed` | the device's SSH host key differs from the one recorded for its unit id, also at the fingerprint confirmation step when the device shows a key other than the confirmed one; the message names the fingerprint confirmation step (6.4 item 5) | device steps, new |
 | 16 | `host_key_unknown` | no host key is recorded for the unit id, at a step that may not record one, or at the fingerprint confirmation step when the device shows a key other than the confirmed one (6.4 item 5); the message names the fingerprint confirmation step | device steps, new |
@@ -857,7 +857,7 @@ How the module errors map:
 | 11 | `HubError::Interrupted`, `Interrupted` of the black boxes, `UsbError::Gone` and `WriteFailed` during a step |
 | 12 | `AccessProblem::NoHidInterface`, `DriverProblem`, `ArchUnsupported`; the remote's USB network adapter without a working driver |
 | 13 | `UsbError::NoAnswer` (7.5 state C), `HubError::NotAnswering`, `NotBack` (no return after a restart in time) |
-| 14 | `UsbError::Refused` (the HID refusal frame with its code), `HubError::Refused`, `SshRefused` |
+| 14 | `UsbError::Refused` (the HID refusal frame with its code), `HubError::Refused`, `SshRefused`; `ssh_authentication` (`ssh`): a login the device refuses (7.7.13) |
 | 15 | `HubError::Unreachable`, `NoUsbNetwork`, the remote's adapter without its address |
 | 16 | `HubError::HostKeyChanged` (`host_key_changed`): the recorded key and the offered one differ; an unknown key at a step that may not record one (`host_key_unknown`, 6.4 item 5). Both messages name the fingerprint confirmation step (`host_key_confirm`, 7.3.6), which records an unknown key or replaces a changed one after the user confirms |
 | 17 | `Declined` (power risk, import preview, firmware flash) |
@@ -1003,6 +1003,6 @@ Each fake takes a scenario (a list of events at steps or byte counts), so that e
 10. **`host_key_confirm` beside an open run**: decided on #547: it writes `host_keys` (2.1), and a flow whose steps write only `nothing` or `host_keys` runs beside an open run (2.4), so a Continue that stops with code 16 can confirm the key first. It touches no file of the open run, only the key record of this unit, after the identity check of 7.3.6, so a Roll back can only gain from it.
 11. **The user's key on a device set up elsewhere**: decided on #547: the app takes a user key from a file the user picks, an Ed25519 private key the device already takes (7.3.6). Otherwise: add this computer's key from a computer that still has access, or the hardware factory reset and the first access again.
 12. **A device-side way to read the host key fingerprint**: decided on #547: a Harmony-NG Hub's USB service answers a read of a new file, `/sys/ssh/host_key`, with the fingerprint; the cable is the trusted path, as for the key setup (a firmware change). Not the remote's screen or the web UI. Until then the comparisons listed in 7.3.6.
-13. **The exit code of a refused login**: decided on #547: `device_refused` (14, `SshRefused`) for a login the device refuses, 4 staying for input and output failures; `error.rs` changes in the `ssh` follow-up.
+13. **The exit code of a refused login**: decided on #547: `device_refused` (14, `SshRefused`) for a login the device refuses, 4 staying for input and output failures; `ssh` returns it as `ssh_authentication`, its kind since M0.
 14. **A provisional key without USB**: decided on #547: the device's address, for a Hub reached only over the network when no unit id is known before the login (mDNS off, the Hub's API behind a login the app does not have); the journal moves into the unit id's folder once the unit id is read (2.3).
 15. **`usb_access` beside an open run**: decided on #547: `usb_rule_install` writes `usb_rule` (2.1), and a flow in which each step writes `nothing`, `host_keys` or `usb_rule` runs beside an open run (2.4), so a Continue that stops with code 7 on Linux can install the rule first. It touches no file of the open run and only lets this computer open the Hub, which a Continue or a Roll back over USB needs too.
