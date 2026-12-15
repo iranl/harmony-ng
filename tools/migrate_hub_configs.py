@@ -306,9 +306,11 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
     "SmartHub" = Exit, delay, Exit, SmartHub), the earlier ones (Exit presses that close a menu,
     delays) are not kept, with a warning. An input whose earlier commands do more than close a
     menu, or whose command is a navigation key (a walk through a source menu: "Source,
-    DirectionDown, Select"), an input without actions, one whose command was not migrated, and
-    every input of a device that cycles through a Source key (InputType 4) are left out with a
-    warning: their steps still come from the activities (stock_input_steps)."""
+    DirectionDown, Select"), an input without actions, one whose command was not migrated, inputs
+    with different names that end up with the same command (HDMI 1 = Source, HDMI 2 = Source,
+    Source: that command cannot select each of them), and every input of a device that cycles
+    through a Source key (InputType 4) are left out with a warning: their steps still come from
+    the activities (stock_input_steps)."""
     feat = _stock_feature(item, "InputFeature")
     raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
     if not raw:
@@ -317,7 +319,7 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
         warnings.append(f"device '{dev_name}': {len(raw)} inputs not migrated as its input list "
                         f"(stock InputType 4 cycles through one key)")
         return []
-    out: List[Dict[str, str]] = []
+    cands: List[Tuple[str, str, List[str]]] = []  # (name, stored command, stock commands)
     seen: Dict[str, str] = {}
     for inp in raw:
         iname = str(inp.get("InputName") or "").strip()
@@ -348,13 +350,28 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
             warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
                             f"(command '{names[-1]}' not migrated)")
             continue
+        seen[_fold(iname)] = stored
+        cands.append((iname, stored, names))
+    # Inputs with different names that end up with the same command (HDMI 1 = Source, HDMI 2 =
+    # Source, Source) are all left out: that command cannot select each of them.
+    sharing: Dict[str, List[str]] = {}
+    for iname, stored, _ in cands:
+        sharing.setdefault(_fold(stored), []).append(iname)
+    out: List[Dict[str, str]] = []
+    for iname, stored, names in cands:
+        group = sharing[_fold(stored)]
+        if len(group) > 1:
+            if iname == group[0]:
+                listed = ", ".join("'" + n + "'" for n in group)
+                warnings.append(f"device '{dev_name}': inputs {listed} not in its "
+                                f"input list (all send {stored}: one command cannot select each of them)")
+            continue
         if len(out) >= DEVICE_INPUTS_MAX:
             warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
             continue
-        if len(distinct) > 1:
+        if len({_fold(n) for n in names}) > 1:
             warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
                             f"(stock sends {', '.join(names)}; the commands before it are not kept)")
-        seen[_fold(iname)] = stored
         out.append({"name": iname, "command": stored})
     return out
 

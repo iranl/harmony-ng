@@ -34,7 +34,8 @@ def press(*names):
 DEVICE_LIST = {"DevicesWithFeatures": [
     {"Device": {"Id-": TV, "Name": "TV", "Transport": 33, "ControlPort": 7, "PressMinRepeats": 1},
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
-                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT")]
+                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT",
+                                  "InputHdmi1")]
      + [ir("HIDDirectionUp", 32)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
@@ -50,7 +51,7 @@ DEVICE_LIST = {"DevicesWithFeatures": [
                      {"InputName": "Hdmi 2", "Actions": press("InputHdmi2")},
                      {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
                      {"InputName": "Tuner", "Actions": None},
-                     {"InputName": "Hub", "Actions": press("smarthub")}]},
+                     {"InputName": "HDMI 1", "Actions": press("inputhdmi1")}]},
          {"__type": "PowerFeature", "PowerTypeId": 1, "PowerOnDelay": 5000, "IsPowerAlwaysOn": False,
           "PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff"), "PowerToggleActions": None}]},
     {"Device": {"Id-": SOUNDBAR, "Name": "Soundbar", "Transport": 1, "ControlPort": 7, "PressMinRepeats": 0},
@@ -230,7 +231,7 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(self.devices["TV"].get("inputs"), [{"name": "TV", "command": "InputTv"},
                                                           {"name": "Smart Hub", "command": "SmartHub"},
                                                           {"name": "HDMI 2", "command": "InputHdmi2"},
-                                                          {"name": "Hub", "command": "SmartHub"}])
+                                                          {"name": "HDMI 1", "command": "InputHdmi1"}])
         self.assertTrue(self.warned("input 'TV' takes its last command, InputTv (stock sends Exit, Exit, InputTv; "
                                     "the commands before it are not kept)"))
         self.assertTrue(self.warned("input 'Smart Hub' takes its last command, SmartHub (stock sends Exit, Exit, "
