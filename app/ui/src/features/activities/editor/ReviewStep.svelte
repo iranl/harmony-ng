@@ -24,10 +24,12 @@
     devices: Device[];
     problems: DraftProblem[];
     powerOff: boolean;
-    onopen: (step: 'name' | 'devices' | 'inputs' | 'sequences') => void;
+    /** What the Buttons step sets on the remotes. */
+    buttons: string;
+    onopen: (step: 'name' | 'devices' | 'inputs' | 'buttons' | 'sequences') => void;
   }
 
-  let { draft, devices, problems, powerOff, onopen }: Props = $props();
+  let { draft, devices, problems, powerOff, buttons, onopen }: Props = $props();
 
   const problemKeys: Record<ProblemCode, MessageKey> = {
     name_missing: 'activity_editor.problem_name_missing',
@@ -96,6 +98,12 @@
         subtitle={inputs.join(' · ') || t('activity_editor.no_inputs_at_all')}
         chevron
         onclick={() => onopen('inputs')}
+      />
+      <ListRow
+        title={t('activity_editor.step_buttons')}
+        subtitle={buttons}
+        chevron
+        onclick={() => onopen('buttons')}
       />
     {/if}
     <ListRow

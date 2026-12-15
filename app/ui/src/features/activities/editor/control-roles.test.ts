@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import type { Device, RemoteSlotMap } from '../../../lib/services/types';
+import { lamp, receiver, streamer, tv } from '../../../test/fixtures/remote';
+import {
+  keepRoles,
+  proposeRoles,
+  ROLE_KEYS,
+  roleCount,
+  roleDevices,
+  roleKeys,
+  withRoles,
+} from './control-roles';
+
+const devices = [receiver, streamer, tv, lamp];
+const bind = (deviceId: string, command: string) => ({
+  type: 'command',
+  action: 'device_cmd',
+  deviceId,
+  command,
+});
+
+describe('control roles', () => {
+  it('finds each key’s command by the presets’ names', () => {
+    expect(roleKeys('volume', receiver)).toEqual([
+      { key: 'VolumeUp', command: 'VolumeUp' },
+      { key: 'VolumeDown', command: 'VolumeDown' },
+      { key: 'VolumeMute', command: 'Mute' },
+    ]);
+    // The streamer's "1" and "2" are number keys, its PlayPause both Play and Pause.
+    expect(roleKeys('numbers', streamer).map(({ key }) => key)).toEqual(['Number1', 'Number2']);
+    expect(roleKeys('playback', streamer)).toEqual([
+      { key: 'Rewind', command: 'Rewind' },
+      { key: 'Play', command: 'PlayPause' },
+      { key: 'FastForward', command: 'FastForward' },
+      { key: 'Pause', command: 'PlayPause' },
+    ]);
+    expect(roleKeys('channels', null)).toEqual([]);
+  });
+
+  it('proposes the device with most of each role’s commands, a source before the TV', () => {
+    expect(proposeRoles(devices)).toEqual({
+      volume: receiver.id,
+      navigation: streamer.id,
+      playback: streamer.id,
+      channels: tv.id,
+      numbers: tv.id,
+    });
+    // The TV and the receiver both have Mute only: the receiver, as a source, takes it.
+    const muteOnly = (device: Device): Device => ({ ...device, commands: [{ name: 'Mute' }] });
+    const television = { ...muteOnly(tv), type: 'Television' };
+    expect(proposeRoles([television, muteOnly(receiver)]).volume).toBe(receiver.id);
+    // Two sources alike: the one powered on first.
+    expect(proposeRoles([muteOnly(lamp), muteOnly(receiver)]).volume).toBe(lamp.id);
+    expect(proposeRoles([lamp])).toEqual(keepRoles());
+  });
+
+  it('counts the keys set of every role’s keys', () => {
+    const total = Object.values(ROLE_KEYS).flat().length;
+
+    expect(roleCount(proposeRoles(devices), devices)).toEqual({ set: 3 + 7 + 4 + 2 + 10, total });
+    expect(roleCount(keepRoles(), devices)).toEqual({ set: 0, total });
+    // A device the list no longer has sets nothing.
+    expect(roleCount({ ...keepRoles(), volume: 'gone' }, devices).set).toBe(0);
+  });
+
+  it('binds the chosen roles’ keys in the activity only, and leaves the map it was given', () => {
+    const map: RemoteSlotMap = {
+      activities: {
+        '1101': { VolumeUp: { ...bind(tv.id, 'Mute'), longPress: bind(tv.id, 'Mute') } },
+        '1102': { VolumeUp: bind(tv.id, 'Mute') },
+      },
+      devices: {},
+    };
+    const before = structuredClone(map);
+    const next = withRoles(map, '1101', { ...keepRoles(), volume: receiver.id }, devices);
+
+    expect(next.activities['1101']).toEqual({
+      VolumeUp: { ...bind(receiver.id, 'VolumeUp'), longPress: bind(tv.id, 'Mute') },
+      VolumeDown: bind(receiver.id, 'VolumeDown'),
+      VolumeMute: bind(receiver.id, 'Mute'),
+    });
+    expect(next.activities['1102']).toEqual(before.activities['1102']);
+    expect(map).toEqual(before);
+  });
+
+  it('leaves a key the device has no command for, and a map it binds nothing in', () => {
+    const empty: RemoteSlotMap = { activities: {} };
+    expect(withRoles(empty, '9', { ...keepRoles(), channels: lamp.id }, devices)).toBe(empty);
+    expect(
+      withRoles(empty, '9', { ...keepRoles(), volume: receiver.id }, devices).activities,
+    ).toHaveProperty('9.VolumeUp');
+
+    const kept = withRoles(
+      { activities: { '9': { Guide: bind(tv.id, 'Guide') } } },
+      '9',
+      { ...keepRoles(), navigation: receiver.id },
+      devices,
+    );
+    expect(kept.activities['9']!['Guide']).toEqual(bind(tv.id, 'Guide'));
+    expect(kept.activities['9']!['Select']).toEqual(bind(receiver.id, 'Enter'));
+  });
+
+  it('reads the devices a role’s keys go to now, also under the older field name', () => {
+    const map: RemoteSlotMap = {
+      activities: {
+        '1101': {
+          VolumeUp: bind(receiver.id, 'VolumeUp'),
+          VolumeDown: { targetDevice: tv.id, command: 'VolumeDown' },
+          VolumeMute: bind(receiver.id, 'Mute'),
+          Select: {},
+        },
+      },
+    };
+
+    expect(roleDevices(map, '1101', 'volume')).toEqual([receiver.id, tv.id]);
+    expect(roleDevices(map, '1101', 'navigation')).toEqual([]);
+    expect(roleDevices(map, '42', 'volume')).toEqual([]);
+  });
+});
