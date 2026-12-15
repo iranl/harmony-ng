@@ -433,7 +433,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (order && cJSON_IsNumber(order)) steps[cnt].order = order->valueint;
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(steps[cnt].command, cmd->valuestring, sizeof(steps[cnt].command) - 1);
+            utf8_copy(steps[cnt].command, sizeof(steps[cnt].command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(steps[cnt].command_id, cid, sizeof(steps[cnt].command_id) - 1);
@@ -490,15 +490,15 @@ int load_ir_inventory(struct ir_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(d, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(dev->name, name->valuestring, sizeof(dev->name) - 1);
+                utf8_copy(dev->name, sizeof(dev->name), name->valuestring);
             }
             const cJSON *mfg = cJSON_GetObjectItemCaseSensitive(d, "manufacturer");
             if (mfg && cJSON_IsString(mfg) && mfg->valuestring) {
-                strncpy(dev->manufacturer, mfg->valuestring, sizeof(dev->manufacturer) - 1);
+                utf8_copy(dev->manufacturer, sizeof(dev->manufacturer), mfg->valuestring);
             }
             const cJSON *model = cJSON_GetObjectItemCaseSensitive(d, "model");
             if (model && cJSON_IsString(model) && model->valuestring) {
-                strncpy(dev->model, model->valuestring, sizeof(dev->model) - 1);
+                utf8_copy(dev->model, sizeof(dev->model), model->valuestring);
             }
             const cJSON *type = cJSON_GetObjectItemCaseSensitive(d, "type");
             if (type && cJSON_IsString(type) && type->valuestring) {
@@ -641,7 +641,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
 
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(st->command, cmd->valuestring, sizeof(st->command) - 1);
+            utf8_copy(st->command, sizeof(st->command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
@@ -722,7 +722,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(act->name, name->valuestring, sizeof(act->name) - 1);
+                utf8_copy(act->name, sizeof(act->name), name->valuestring);
             } else if (id == -1) {
                 strncpy(act->name, "PowerOff", sizeof(act->name) - 1);
             }

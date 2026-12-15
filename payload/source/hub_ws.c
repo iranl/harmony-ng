@@ -14,6 +14,7 @@
 #include "cJSON.h"
 #include "hub_log.h"
 #include "ha_bridge.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -178,7 +179,14 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
     const char *st_str = (state == ORCH_STATE_STARTING) ? "starting" :
                          (state == ORCH_STATE_STOPPING) ? "stopping" :
                          (state == ORCH_STATE_RUNNING) ? "running" : "idle";
-    const char *desc = step_desc ? step_desc : "";
+    /* every description is at most 127 bytes (orch_step_t, POST /api/activity-progress), cut
+     * there on a byte: one that ends in a split character loses it (a browser closes a
+     * WebSocket that gets a frame that is not valid UTF-8) */
+    char desc[128];
+    const char *sd = step_desc ? step_desc : "";
+    size_t dl = utf8_cut_len(sd, strnlen(sd, sizeof(desc) - 1));
+    memcpy(desc, sd, dl);
+    desc[dl] = '\0';
 
     cJSON *root = cJSON_CreateObject();
     if (!root) return;

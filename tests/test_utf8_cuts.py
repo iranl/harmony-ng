@@ -15,6 +15,11 @@ text frame that is not valid UTF-8.
  5  a device name copied to 63 bytes for a command (the MQTT topic of an MQTT-type device, also a
     plugin's datagram and an HTTP or TCP template) and activity names copied to 63 bytes for the
     Home Assistant discovery
+ 6  names in activity progress, the activity plan and button events: an activity step's command
+    name (79 bytes) and a step's description (127 bytes, "Power on <device name>"), the
+    command name of a step (63 bytes), the description of POST /api/activity-progress (127
+    bytes), and a command name sent with send_command on the WebSocket and on MQTT (63 bytes),
+    each to an MQTT-type device (it takes any command name: its topic and its button event)
 A name an older firmware already stored with a split character at the limit loses it at load.
 
 Every check reads the raw bytes and decodes them strictly (the harness decodes with replacement,
@@ -55,6 +60,12 @@ CMD_NAMES = [
     ("b" * 124 + "😀x", "b" * 124),
     ("b" * 125 + "é", "b" * 125 + "é"),
 ]
+
+
+# an activity step to the MQTT-type device 33: its name and the step's command name are longer
+# than the step and description buffers, with a 2-byte character across each limit
+STEP_DEV = "x" + "é" * 69
+STEP_CMD = "PP" + "é" * 40
 
 
 def check(cond, name, detail=""):
@@ -211,6 +222,94 @@ def test_ws_ack(hub):
     ws.close()
 
 
+def ws_frames(ws, secs, until=None):
+    """(raw text frames, decoded messages) for secs, or until until(msg) is true"""
+    raws, msgs = [], []
+    end = time.time() + secs
+    while time.time() < end:
+        fr = ws.recv_frame(max(0.05, end - time.time()))
+        if fr is None:
+            break
+        op, data = fr
+        if op != 0x1:
+            continue
+        raws.append(data)
+        text = strict(data)
+        msg = json.loads(text) if text is not None else None
+        msgs.append(msg)
+        if msg is not None and until and until(msg):
+            break
+    return raws, msgs
+
+
+def check_frames(raws, what):
+    bad = [r for r in raws if strict(r) is None]
+    check(raws and not bad, "%s: %d text frames, all valid UTF-8" % (what, len(raws)), repr(bad[0][-80:]) if bad else "no frames")
+
+
+def wait_idle(hub, secs=10):
+    end = time.time() + secs
+    while time.time() < end:
+        st, s = hub.http_get("/api/activity")
+        if isinstance(s, dict) and not s.get("busy") and s.get("state") in (0, 2):
+            return s
+        time.sleep(0.05)
+    return None
+
+
+def test_progress(hub):
+    print("[-] 6  activity progress, the activity plan and button events")
+    wait_idle(hub)
+    hub.http_post("/api/poweroff", {})
+    wait_idle(hub)
+    on_desc = "Power on " + "x" + "é" * 58  # 126 bytes: the description holds 127
+    step_desc = "Starting: PP" + "é" * 38  # the step keeps 79 bytes of its command name
+    step_cmd = "PP" + "é" * 30  # a step to a device keeps 63
+    st, body = raw_http(hub, "POST", "/api/activity", {"activity": "11", "dry_run": True})
+    plan = strict_json(body, "the plan of activity 11")
+    steps = [s for s in (plan or {}).get("steps", []) if str(s.get("deviceId")) == "33"]
+    descs = [s.get("description") for s in steps]
+    check(on_desc in descs, "the plan describes powering device 33 on as %s" % show(on_desc), str([show(d) for d in descs]))
+    check(step_desc in descs, "the plan describes its step as %s" % show(step_desc), str([show(d) for d in descs]))
+    check(step_cmd in [s.get("command") for s in steps], "the plan names the step's command %s" % show(step_cmd),
+          str([show(s.get("command")) for s in steps]))
+
+    ws = hub.ws()
+    time.sleep(0.2)
+    ws.drain(0.3)
+    hub.http_post("/api/activity", {"activity": "11"})
+    raws, msgs = ws_frames(ws, 15, lambda m: m.get("type") == "activity_progress" and m.get("desc") == "Transition completed")
+    check_frames(raws, "starting activity 11")
+    pdescs = [m.get("desc") for m in msgs if m and m.get("type") == "activity_progress"]
+    check(on_desc in pdescs and step_desc in pdescs, "activity_progress describes both steps of device 33",
+          str([show(d) for d in pdescs]))
+    buttons = [m.get("button") for m in msgs if m and m.get("type") == "button" and str(m.get("deviceId")) == "33"]
+    check(step_cmd in buttons, "the step's button event names %s" % show(step_cmd), str([show(b) for b in buttons]))
+
+    # a progress report a client sends: its description is kept to 127 bytes
+    ws.drain(0.3)
+    st, _ = hub.http_post("/api/activity-progress", {"activity": "11", "desc": "d" * 126 + "é"})
+    raws, msgs = ws_frames(ws, 3, lambda m: m.get("type") == "activity_progress")
+    check_frames(raws, "POST /api/activity-progress")
+    pdescs = [m.get("desc") for m in msgs if m and m.get("type") == "activity_progress"]
+    check(st == 200 and "d" * 126 in pdescs, "a reported description of 126 'd' and 'é' sent as 126 'd'",
+          "%s %s" % (st, [show(d) for d in pdescs]))
+
+    # send_command on the WebSocket: a command name and a list
+    for req, want in (({"command": "a" * 62 + "é" + "zz"}, "a" * 62), ({"command": ["b" * 62 + "é"]}, "b" * 62)):
+        ws.drain(0.3)
+        req = dict(req, action="send_command", deviceId="30", id="s")
+        ws.send_json(req)
+        raws, msgs = ws_frames(ws, 3, lambda m: m.get("type") == "button")
+        check_frames(raws, "send_command %s" % ("list" if isinstance(req["command"], list) else "name"))
+        buttons = [m.get("button") for m in msgs if m and m.get("type") == "button"]
+        check(want in buttons, "send_command of %s gives the button %s" % (show(req["command"] if isinstance(req["command"], str) else req["command"][0]), show(want)),
+              str([show(b) for b in buttons]))
+    ws.close()
+    hub.http_post("/api/poweroff", {})
+    wait_idle(hub)
+
+
 def test_auth_names(hub):
     print("[-] 4  token name and Hub name")
     st, login = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
@@ -289,6 +388,19 @@ def test_mqtt(cfg):
             time.sleep(0.05)
         want = prefix + "é" * 31 + "/PowerToggle"
         check(topics and topics[0] == want, "its topic names it as 31 'é' (62 bytes)", repr(topics[:1]))
+
+        print("[-] 6  a command name sent on MQTT to an MQTT-type device")
+        for n, (cmdv, want) in enumerate(((("c" * 62 + "é" + "zz"), "c" * 62), (["d" * 62 + "é"], "d" * 62))):
+            cmd.publish(BASE + "/send_command", json.dumps({"device": "30", "command": cmdv}, ensure_ascii=False).encode("utf-8"), qos=1)
+            want_t = prefix + "é" * 31 + "/" + want
+            deadline = time.time() + 5
+            topics = []
+            while time.time() < deadline and want_t not in topics:
+                with broker.lock:
+                    topics = [t for (t, _p, _r, _q) in broker.log if t.startswith(prefix)]
+                time.sleep(0.05)
+            check(want_t in topics, "MQTT send_command %s: the topic ends in %s" % ("list" if n else "name", show(want)),
+                  repr([t[-12:] for t in topics]))
         cmd.close()
     broker.close()
 
@@ -307,6 +419,8 @@ def main():
     d0["commands"][1]["name"] = "@HEALCMD@"
     devs["devices"].append({"id": "30", "name": "é" * 40, "type": "MQTT", "mqttEnabled": True,
                             "commands": [{"name": "PowerToggle"}]})
+    devs["devices"].append({"id": "33", "name": STEP_DEV, "type": "MQTT", "mqttEnabled": True,
+                            "commands": [{"name": "PowerToggle"}]})
     for d in devs["devices"]:
         if str(d.get("id")) == "2":
             d["name"] = "ö" * 127
@@ -320,6 +434,8 @@ def main():
     with open(os.path.join(cfg, "activities.json")) as f:
         acts = json.load(f)
     acts["activities"][0]["name"] = "ü" * 130
+    a11 = next(a for a in acts["activities"] if str(a.get("id")) == "11")
+    a11["startSequence"].insert(1, {"type": "Command", "deviceId": "33", "command": STEP_CMD, "delay": 0})
     with open(os.path.join(cfg, "activities.json"), "w") as f:
         json.dump(acts, f, ensure_ascii=False)
 
@@ -327,6 +443,7 @@ def main():
         test_names(hub, str(d0.get("id")))
         test_help_answer(hub)
         test_ws_ack(hub)
+        test_progress(hub)
     with HubHarness(port=PORT + 1, host=HOST, config_dir=cfg, extra_config_files={"users.json": USERS}) as hub:
         test_auth_names(hub)
     test_mqtt(cfg)

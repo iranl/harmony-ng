@@ -499,13 +499,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (!j_cmd) j_cmd = cJSON_GetObjectItemCaseSensitive(req, "commands");
         if (j_cmd) {
             if (cJSON_IsString(j_cmd) && j_cmd->valuestring && j_cmd->valuestring[0]) {
-                snprintf(cmd_list[cmd_count++], 64, "%s", j_cmd->valuestring);
+                utf8_copy(cmd_list[cmd_count++], 64, j_cmd->valuestring);
             } else if (cJSON_IsArray(j_cmd)) {
                 const cJSON *item = NULL;
                 cJSON_ArrayForEach(item, j_cmd) {
                     if (cmd_count >= 32) break;
                     if (cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                        snprintf(cmd_list[cmd_count++], 64, "%s", item->valuestring);
+                        utf8_copy(cmd_list[cmd_count++], 64, item->valuestring);
                     }
                 }
             }
