@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.58 (2026-12-14). Status: proposal for review. It collects the
+Version 0.59 (2026-12-15). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -195,6 +195,8 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | done (in the integration's repository: ha-harmony-ng #43, #46, #86; release 0.1.17, not released yet) |
 | 4.9 | MQTT command roles (which account may send which command) and MQTT over TLS | P2 | M | open (deferred in #220) |
 | 4.10 | Home Assistant UI Control Primitives: the controls the remote's touchscreen needs for Home Assistant entities (momentary button, toggle, segmented action with optional PIN, slider or stepper, option list, text input and checklist, date and time picker; optional colour picker and D-pad mapping), with the entity domains each one serves (design in the board item; builds on 4.4 to 4.6) | P2 | L | open; step 2 of #351 (aurelmarius) |
+| 4.11 | Activity keys and favorites API: a client acts as a remote slot in the running activity, with the key lookup hub_rf uses for that slot's remote (the layer that is on, the activity's binding, the number pad device, the `"-1"` and `"default"` entries); the activity's favorites run by label; the keys bound now; machine-readable reasons (`unbound`, `no_activity`, `no_map`) and capability flags; for the integration's media player (4.12) | P1 | M | open |
+| 4.12 | Integration: one media player per Hub on 4.11 (volume, mute, transport keys, channel numbers, next and previous channel, favorites by name), so Alexa, Google Assistant and the media cards control the running activity as the remote does; in the integration's repository (needs 4.11) | P1 | M | open |
 
 ## Phase 5. One app
 
@@ -355,3 +357,4 @@ state.
 | 0.56 | 2026-12-14 | 3.14 records the agreed rule for a reported input outside the device's list (entry taken with `input` null, listed in `inputs_dropped`; #549) |
 | 0.57 | 2026-12-14 | #544 merged: 2.2 records the held IR frames sent without gaps between them and stays done. Open pull request recorded: 6.1 the update archive freed from RAM before the room check, for 32 MB Hubs (#578); 6.1 stays in progress |
 | 0.58 | 2026-12-14 | #570 merged: 1.1 records the optional `kind` of plugin manifests and `unpacked_bytes` of repository entries and stays done. #538 merged: 5.4 records the running remote with more keys and switch activity and stays in progress (keyboard open). #537 and #539 merged: 5.6 records add device and device settings and stays in progress (#545 open). #578 merged: 6.1 records the update archive freed from RAM before the room check and stays in progress |
+| 0.59 | 2026-12-15 | New tasks 4.11 (activity keys and favorites API: a client acts as a remote slot in the running activity) and 4.12 (the integration's media player on it), both open |
