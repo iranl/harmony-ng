@@ -27,7 +27,7 @@ public actor HubClient {
     private(set) var generation = 0
     var currentSocket: (any EventConnection)?
     var observing = false
-    private var expectedUnit: String?
+    private(set) var expectedUnit: String?
 
     /// When the host application uses a password provider, reserve its website for credentials only.
     public init(address: String, credentialSite: URL? = nil, accessStore: (any HubAccessStore)? = nil,

@@ -125,3 +125,35 @@ private final class SilentSocket: EventConnection, @unchecked Sendable {
     }
     #expect(socket.closed)
 }
+
+@Test func conflictingHubSnapshotCannotPublishActivityOrRetry() async throws {
+    let client = try fixture()
+    await client.resumeSession(token: "token", unitID: "12345678901234-123456")
+    let packet = snapshot.replacingOccurrences(of: #""type":"snapshot""#,
+        with: #""type":"snapshot","hub":{"hub_id":"12345678901234-999999"}"#)
+    let socket = SocketFixture(packet)
+    await #expect(throws: HubError.hubChanged) {
+        try await client.observe(open: { socket }, backoff: { _ in
+            throw HubError.invalidResponse
+        }, receive: { _ in Issue.record("Received an event from a different Hub") })
+    }
+    #expect(socket.closed)
+    #expect(await client.sessionToken() == nil)
+}
+
+@Test func olderSnapshotWithoutHubInfoStillRestoresState() async throws {
+    let client = try fixture()
+    await client.resumeSession(token: "token", unitID: "12345678901234-123456")
+    let socket = SocketFixture(snapshot)
+    let log = Recorder()
+    await #expect(throws: HubError.sessionReplaced) {
+        try await client.observe(open: { socket }, backoff: { _ in
+            throw HubError.invalidResponse
+        }, receive: { event in
+            await log.received(event)
+            await client.disconnect()
+        })
+    }
+    let expected = try #require(HubEvent(data: Data(snapshot.utf8)))
+    #expect(await log.events == [expected])
+}

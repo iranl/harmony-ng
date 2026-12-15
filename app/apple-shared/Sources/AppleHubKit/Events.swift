@@ -28,6 +28,10 @@ public enum HubEvent: Sendable, Equatable {
 
     public init?(data: Data) {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { return nil }
+        self.init(payload: json)
+    }
+
+    init?(payload json: Object) {
         switch json["type"] as? String {
         case "snapshot":
             guard let row = json["activity_state"] as? Object, let activity = ActivityState(payload: row) else {
@@ -148,7 +152,12 @@ extension HubClient {
                         while true {
                             let packet = try await connection.nextPacket()
                             try checkObservation(stamp)
-                            guard let event = HubEvent(data: packet) else { continue }
+                            guard let json = try? JSONSerialization.jsonObject(with: packet) as? Object else { continue }
+                            if let expectedUnit, json["type"] as? String == "snapshot",
+                               let hub = json["hub"] as? Object, let id = hub["hub_id"] {
+                                guard id as? String == expectedUnit else { throw HubError.hubChanged }
+                            }
+                            guard let event = HubEvent(payload: json) else { continue }
                             delay = 1
                             reconnecting = false
                             await receive(event)
@@ -157,6 +166,10 @@ extension HubClient {
                     } onCancel: { connection.close() }
                 } catch {
                     try checkObservation(stamp)
+                    if error as? HubError == .hubChanged {
+                        clearSession()
+                        throw error
+                    }
                     if let code = connection.statusCode, code >= 400 {
                         if code == 401 {
                             try rejectAccess()
