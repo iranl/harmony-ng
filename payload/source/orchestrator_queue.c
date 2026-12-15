@@ -573,9 +573,11 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
             w++;
         }
         count = w;
+        info->power_steps = count;
         /* a sequence left with delays only (or none at all) sends nothing */
         if (cmds == 0) {
             count = 0;
+            info->power_steps = 0;
             if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
         } else if (on && dev->power_on_delay > 0 && !matches) {
             /* the device's warm-up, as an activity waits for it before its own steps; not when

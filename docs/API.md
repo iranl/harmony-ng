@@ -1848,7 +1848,10 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     off), at any time of the job: `200` with `state` `running` and the running job's `jobId`;
     nothing is sent again, so a repeated request (an automation that asks twice, a retry) does
     not send a second toggle. A device the running job (or a job it took over, below) powered on
-    and which is still warming up, asked on, gets the same answer;
+    and which is still warming up, asked on, gets the same answer. A job one of whose power
+    commands could not be sent (its log line counts the steps not sent) does not count its device
+    as powered: asked the same way again, the request is handled as one asked the other way
+    (below), and an activity switch that takes the job over sends the device's power on;
   - while the job's commands go out (the commands and their gaps), any other request for a
     device, the job's own device asked the other way included, is refused with `409` (the
     latest request does not replace the job, as it does for activities: a power off left half

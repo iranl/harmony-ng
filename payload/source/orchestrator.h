@@ -65,6 +65,8 @@ typedef struct {
                            * it still runs */
     size_t step_count;    /* 0: nothing to send */
     uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
+    size_t power_steps;   /* the first steps that are the device's power commands and their waits
+                           * (before the warm-up and the close of the Bluetooth link) */
     /* the job that runs the request: a new one ("started"), or, when the device already goes that
      * way in the running job, that job (running = 1, nothing new is sent). 0: no job. */
     uint32_t job_id;

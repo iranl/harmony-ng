@@ -83,6 +83,10 @@ static uint32_t g_job_warm_ms;
  * the warm-up of a job it took over); the steps before it are the job's own commands and their
  * waits (a power off's closing Delay), which are not a warm-up. g_queue_len: none. */
 static size_t g_job_warm_from;
+/* the queue index past the running job's power commands, and whether one of them could not be
+ * sent: then its device is not counted as powered (no "running" answer, not in g_warm) */
+static size_t g_job_cmd_end;
+static int g_job_failed;
 /* The devices the running job (or a job it took over) has powered on and whose warm-up is not
  * over: the job is in its warm-up while one is listed and only delays are left. A request for
  * another device, or an activity switch, takes over a job in its warm-up; a switch counts these
@@ -95,6 +99,7 @@ static size_t g_warm_n;
 static int job_in_warmup(uint32_t *left_ms);
 static int warm_find(const char *id);
 static void warm_add(const char *id, uint64_t ready_ms);
+static void warm_remove(const char *id);
 static size_t warm_hint(orch_warm_t *hint);
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
 
@@ -886,6 +891,13 @@ static int orch_tick_locked(void) {
         }
         int step_rc = execute_step(step);
         if (step_rc != 0) g_failed_steps++;
+        /* a power command of a device-power job could not be sent: its device is not counted as
+         * powered (a retry is not answered "running", a switch sends its power on) */
+        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed) {
+            g_job_failed = 1;
+            warm_remove(g_device_job);
+            g_job_warm_idx = SIZE_MAX;
+        }
 
         /* The delay runs from the end of the step: a send blocks for the length of its signal,
          * and counting from before it shortened the gap to the next step (two equal commands
@@ -1382,7 +1394,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
         uint64_t now = get_now_ms();
         warm_prune(now);
         int own = g_device_job[0] && strcmp(g_device_job, device_id) == 0;
-        if (g_device_job[0] && ((own && g_device_job_on == on) || (on && warm_find(device_id) >= 0))) {
+        if (g_device_job[0] && ((own && g_device_job_on == on && !g_job_failed) || (on && warm_find(device_id) >= 0))) {
             /* The device already goes that way in the running job (or warms up after a power on
              * a job sent): nothing is sent again, a second toggle would switch it back. The
              * answer names that job. */
@@ -1455,6 +1467,8 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             g_job_warm_idx = SIZE_MAX;
             g_job_warm_ms = 0;
             g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
+            g_job_cmd_end = info->power_steps;
+            g_job_failed = 0;
             if (on && info->warmup_ms) {
                 warm_add(device_id, get_now_ms() + own_duration);
                 g_job_warm_idx = own_steps - 1;
