@@ -90,7 +90,8 @@ static int g_job_failed;
 /* The devices the running job (or a job it took over) has powered on and whose warm-up is not
  * over: the job is in its warm-up while one is listed and only delays are left. A request for
  * another device, or an activity switch, takes over a job in its warm-up; a switch counts these
- * devices as on. Cleared when the job ends, is cancelled or is taken over by a switch. Queue lock. */
+ * devices as on. Cleared when the job ends, is cancelled or is taken over by a switch. Room for
+ * every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
     uint64_t ready_ms;
@@ -1157,7 +1158,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * The devices the job powered on count as on: their power on is not sent again, and the
      * switch waits the rest of their warm-up when the activity uses them. A dry run lists what
      * such a switch sends, and touches nothing. */
-    orch_warm_t hint[ORCH_WARM_MAX];
+    /* static: room for every device, under the queue lock (not on a request thread's stack) */
+    static orch_warm_t hint[ORCH_WARM_MAX];
     size_t hint_n = 0;
     uint32_t job_left = 0;
     if (g_device_job[0] && job_in_warmup(&job_left)) {
@@ -1351,7 +1353,7 @@ static size_t warm_hint(orch_warm_t *hint) {
     warm_prune(now);
     size_t n = 0;
     for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++, n++) {
-        snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%s", g_warm[i].id);
+        snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
         hint[n].rest_ms = (uint32_t)(g_warm[i].ready_ms - now);
     }
     return n;

@@ -884,6 +884,12 @@ def review_devices():
         {"id": "43", "name": "Failing", "type": "Switch", "powerOnDelay": 3100,
          "commands": [{"name": "Other", "raw": PRONTO, "port": 7}],
          "powerOnSequence": [{"type": "Command", "deviceId": "43", "command": "PowerOn"}]},
+        # five devices powered on one after the other, each during the warm-up of the one before (point 8)
+    ] + [
+        {"id": str(i), "name": "Chain%d" % i, "type": "Switch", "powerOnDelay": 4000, "interDeviceDelay": 100,
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]}
+        for i in range(61, 66)
+    ] + [
         # a toggle only, a warm-up: the configured PowerOff activity toggles it off (point 3)
         {"id": "42", "name": "Toggle42", "type": "MediaPlayer", "powerOnDelay": 3300, "interDeviceDelay": 300,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
@@ -894,6 +900,8 @@ REVIEW_ACTS = {"activities": [
     {"id": "51", "name": "Empty", "type": "Custom", "order": 1, "deviceIds": [],
      "startSequence": [{"type": "Delay", "delay": 100}], "stopSequence": []},
     {"id": "54", "name": "UsesFailing", "type": "Custom", "order": 4, "deviceIds": ["43"],
+     "startSequence": [], "stopSequence": []},
+    {"id": "56", "name": "UsesChain", "type": "Custom", "order": 6, "deviceIds": [str(i) for i in range(61, 66)],
      "startSequence": [], "stopSequence": []},
     {"id": "55", "name": "UsesSlowSend", "type": "Custom", "order": 5, "deviceIds": ["45"],
      "startSequence": [], "stopSequence": []},
@@ -965,6 +973,28 @@ def review_checks():
                   "an activity that uses 43, during that warm-up, sends its power on (43 is not counted as on)", pdesc)
             check(wait_quiet(hub), "the job ends")
             check("device 43 powered on, 1 step(s) not sent" in log_since(log_path, mark), "the job counts the failed step")
+
+            print("[-] five devices warming up at once (review point 8)")
+            mark = log_len(log_path)
+            got = []
+            for i in range(61, 66):
+                end = time.time() + 5
+                mark_i = log_len(log_path)
+                st, r = power(hub, str(i), "on")
+                while st == 409 and time.time() < end:  # the command of the one before still goes out
+                    time.sleep(0.03)
+                    st, r = power(hub, str(i), "on")
+                got.append((i, st, r.get("state")))
+                wait_log(log_path, mark_i, "Warmup delay ")  # this one's warm-up begins
+            check(all(st == 200 and state == "started" for _, st, state in got),
+                  "each one taken over during the warm-up of the one before", got)
+            st, pv = hub.http_post("/api/activity", {"activity": "56", "dry_run": True})
+            pdesc = [x.get("description") for x in pv.get("steps", [])]
+            check(not [x for x in pdesc if x.startswith("Power on Chain")] and
+                  any(x.startswith("Warmup delay ") for x in pdesc),
+                  "an activity that uses all five counts all five as on: no power on sent again", pdesc)
+            hub.http_post("/api/activity-cancel", {})
+            check(wait_quiet(hub), "cancelled")
 
             print("[-] the configured PowerOff activity during a warm-up (review point 3)")
             st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS_OFF)}, timeout=15)

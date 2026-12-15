@@ -24,8 +24,9 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
  * activity switch that takes over such a job counts them as on. The builder leaves out their
  * power-on steps (section 3 and the start sequence's power steps) and, for those the target
  * activity uses, waits the rest of their warm-up before the start sequence. Set and cleared by
- * the orchestrator under its queue lock, around orch_build_steps(); n = 0 clears it. */
-#define ORCH_WARM_MAX 4
+ * the orchestrator under its queue lock, around orch_build_steps(); n = 0 clears it. A device is
+ * listed once, so the list has room for every device: none is ever dropped. */
+#define ORCH_WARM_MAX MAX_IR_DEVICES
 typedef struct {
     char device_id[32];
     uint32_t rest_ms;
