@@ -1232,7 +1232,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
   characters"}` when `name` has only those characters: names are stored without them (the device
-  was stored as "Device"). Nothing is changed.
+  was stored as "Device"). Nothing is changed. An entry of a `commands` list with such a name is
+  dropped, as one without a name or one that is not an object (no `400`).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1399,7 +1400,8 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  without `name`, with a `name` of only `<`, `>` and control characters, or without `raw` (or
+  `code`) is skipped; on a Combined device an entry with
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
@@ -1851,6 +1853,9 @@ Saves activity configuration with start and stop sequence steps.
     `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and
+  control characters"}` when `name` has only those characters: names are stored without them (the
+  activity was stored as "Activity"). Nothing is changed.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to

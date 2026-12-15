@@ -698,6 +698,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     const char *raw_data = (jr && cJSON_IsString(jr)) ? jr->valuestring : "";
                                     /* an HTTP or TCP command of a combined device has no code */
                                     if (!name[0] || (!raw_data[0] && !device_is_combined(dev_item))) continue;
+                                    /* a name the sanitizer cleans to nothing: skipped as one without a
+                                     * name (it was counted, then dropped at the save) */
+                                    if (!command_names_same(name, name)) continue;
                                     int is_ble_cmd = (strncmp(raw_data, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
                                     int is_plugin_cmd = dev_has_plugin || (strncmp(raw_data, "PLUGIN:", 7) == 0 || strncmp(raw_data, "plugin:", 7) == 0);
 

@@ -9,8 +9,10 @@
    which answered 200 for a retry of the failed send. A hold or release of it leaves the duplicate
    record of another command alone and is not logged (a release cleared it: a quick second tap of
    that command went out twice).
-3. A command-save or device-save whose name holds only '<', '>' and control characters (cleaned
-   to nothing) is refused with 400. The command was dropped, the device renamed "Device".
+3. A command-save, device-save or activity-save whose name holds only '<', '>' and control
+   characters (cleaned to nothing) is refused with 400. The command was dropped, the device and
+   the activity renamed "Device" and "Activity". commands-batch skips such an entry, as one
+   without a name (it was counted, then dropped).
 4. A save by name (no commandId, no oldName) of the one code-only plugin command of that name
    keeps it on its plugin: it added a second command on the device's plugin.
 """
@@ -210,6 +212,40 @@ def main():
               "device-save with an empty name: 200, the stored name kept", (st, r, (dev("2") or {}).get("name")))
         st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "Player 2"})
         check(st == 200 and (dev("2") or {}).get("name") == "Player 2", "a plain rename is saved", (st, r))
+
+        def acts():
+            a = hub.http_get("/api/activities")[1]
+            a = a.get("activities", []) if isinstance(a, dict) else (a or [])
+            return [(x.get("id"), x.get("name")) for x in a]
+
+        before = acts()
+        st, r = hub.http_post("/api/activity-save", {"name": "<>", "devices": []})
+        check(st == 400 and (r or {}).get("error") == NAME_MSG and acts() == before, "new activity '<>': 400, none added",
+              (st, r, acts()))
+        st, r = hub.http_post("/api/activity-save", {"id": before[0][0], "name": "\u0001"})
+        check(st == 400 and acts() == before, "activity rename to a control character: 400, name kept", (st, r, acts()))
+        st, r = hub.http_post("/api/activity-save", {"name": "Movie", "devices": []})
+        check(st == 200 and ("Movie" in [n for _, n in acts()]), "a plain new activity is saved", (st, r))
+
+        n = len((dev("30") or {}).get("commands", []))
+        st, r = hub.http_post("/api/commands-batch", {"deviceId": "30", "commands": [{"name": "<>", "raw": PRONTO},
+                                                                                     {"name": "Good", "raw": PRONTO}]})
+        names = [c.get("name") for c in (dev("30") or {}).get("commands", [])]
+        check(st == 200 and (r or {}).get("count") == 1 and len(names) == n + 1 and "Good" in names,
+              "commands-batch skips a '<>' entry and does not count it", (st, r, names))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "name": "<>",
+                                                    "macroSteps": [{"commandId": "c_0"}, {"commandId": "c_1"}]})
+        check(st == 400 and (r or {}).get("error") == NAME_MSG, "a macro named '<>': 400", (st, r))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "30", "name": "Both",
+                                                    "macroSteps": [{"commandId": "c_0"}, {"commandId": "c_1"}]})
+        check(st == 200 and "Both" in [c.get("name") for c in (dev("30") or {}).get("commands", [])],
+              "a macro with a plain name is saved", (st, r))
+        # a device-save's commands list drops such an entry as one without a name (documented)
+        st, r = hub.http_post("/api/device-save", {"name": "Lister", "type": "Television",
+                                                   "commands": [{"name": "<>", "raw": PRONTO}, {"name": "Kept", "raw": PRONTO}]})
+        new_id = str((r or {}).get("deviceId"))
+        check(st == 200 and [c.get("name") for c in (dev(new_id) or {}).get("commands", [])] == ["Kept"],
+              "device-save commands list: a '<>' entry is dropped, the others kept", (st, r, dev(new_id)))
 
         # 4. a save by name of the one code-only plugin command of that name keeps its plugin
         def named(name):
