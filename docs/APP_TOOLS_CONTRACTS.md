@@ -26,7 +26,7 @@ A step is one thing done to one device, small enough to check and to undo. It de
 | Part | Meaning |
 |---|---|
 | `id` | Stable `snake_case` name, unique in its flow (`wifi_provision`, `stock_backup`). Journals and events use it. |
-| `writes` | What it changes: `nothing`, `computer` (files on this computer, such as a backup), `host_keys` (only the SSH host key records on this computer: the fingerprint confirmation step, 6.4 item 5), `device` (settings, files on the device), or `flash` (partitions, kernel, root image). |
+| `writes` | What it changes: `nothing`, `computer` (files on this computer, such as a backup), `host_keys` (only the SSH host key records on this computer: the fingerprint confirmation step of 7.3.6 and `reset_host_key` of the factory reset path, M3.15; 6.4 item 5), `device` (settings, files on the device), or `flash` (partitions, kernel, root image). |
 | `preconditions` | Checks before anything happens (model, firmware version, free space, Wi-Fi up, LAN reachable, battery). One that fails stops the flow before the step: error `precondition_failed`, exit code 9. |
 | `observe` | Reads the device's real state for this step: `not_done`, `done`, or `unknown`. Used to resume (2.4) and to skip a step whose effect is already there. |
 | `run` | The action, with progress events. A write goes through the context (2.2), never around it, so the dry run and the journal see it. |
