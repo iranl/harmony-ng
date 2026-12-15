@@ -2973,6 +2973,8 @@ paths:
                   name: Homatics B25
                   bdaddr: "11:22:33:44:55:66"
                 activities: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes"}. Not the empty map, so an editor does not save one over it.'
 
   /api/remote-mapping-save:
     post:
@@ -4001,6 +4003,8 @@ paths:
                 layouts:
                   "123456":
                     grid: []
+        '500':
+          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes"}. Not the empty layouts, which a save would store over them.'
     post:
       tags:
         - UI Remote Layout
@@ -4055,6 +4059,8 @@ paths:
                     VolumeUp: {type: command, action: device_cmd, deviceId: "70321456", command: VolumeUp}
                     PowerOffActivity: {type: command, action: poweroff}
                 devices: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
 
   /api/rf-mapping-save:
     post:
@@ -4139,8 +4145,10 @@ paths:
                 sanitizedForScreenless: false
         '400':
           description: Nothing selected, or only the settings to a destination without a screen; nothing written
+        '413':
+          description: 'The copy would be 262144 bytes (256 KB) or more (Mapping too large); nothing written. The copy to a destination without a screen is printed again, compact: a number written short in the source (1e9) can come out longer.'
         '500':
-          description: The copy could not be written
+          description: The copy could not be written, or the source's map (slot 1 also its old elite_remote_map.json) is 262144 bytes or more, which the Hub does not read; nothing written
 
   /api/mqtt-status:
     get:
@@ -5044,7 +5052,7 @@ paths:
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
-          description: Body over 2 MB
+          description: 'Body over 2 MB, or a section the Hub would not read back; nothing was changed, no section of a bundle is applied: devices or activities of 1,000,000 bytes or more as the Hub writes them ("Import refused, nothing was changed: ''devices'' would take 1 MB or more, more than the Hub can read back"), or bt_remote_map, remote_slot1_map to remote_slot6_map or ui_remote_layout of 262144 bytes or more, written compact ("... would take 256 KB or more ..."). docs/API.md 9.2.'
         '500':
           description: 'The files could not be written (Import failed: could not write the files)'
 
