@@ -155,6 +155,7 @@ The look follows `docs/UI_DESIGN.md` (palette, type, components), so the tools a
 ## 10. Command-line tool
 
 ```
+hng hub discover [--wait <seconds>]
 hng hub status [--usb | --ip <addr>]
 hng hub wifi --ssid <name>                  (asks the password)
 hng hub root [--no-firmware-check]
