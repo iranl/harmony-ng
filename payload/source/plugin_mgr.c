@@ -1730,14 +1730,43 @@ static cJSON *installed_source(const char *plugin_id) {
     return src;
 }
 
-/* An installed catalog package stays bound to its repository. This does
- * not promote a checksum-only file to a trusted marketplace release. */
-static int check_repository(const char *id, const char *repo, char *err, size_t size) {
+static int installed_repo(const char *id, char repo[512]) {
+    repo[0] = '\0';
     cJSON *src = installed_source(id);
-    const char *old = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
-    int conflict = old && *old && (!repo || strcmp(old, repo));
+    const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
+    int ok = r && *r && strlen(r) < 512;
+    if (ok) strcpy(repo, r);
     cJSON_Delete(src);
-    return conflict ? pm_fail(err, size, "Installed plugin has another source") : 0;
+    return ok;
+}
+
+static int repo_is_configured(const char *repo) {
+    if (!repo || !*repo) return 0;
+    cJSON *repos = plugin_mgr_get_repositories();
+    int found = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, repos) {
+        if (cJSON_IsString(it) && it->valuestring && strcmp(it->valuestring, repo) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    cJSON_Delete(repos);
+    return found;
+}
+
+/* An installed catalog package stays bound to its repository while that
+ * repository is still configured. Switching to another configured repository is
+ * allowed once the previous repository has been removed. This does not promote a
+ * checksum-only file to a trusted marketplace release. */
+static int check_repository(const char *id, const char *repo, char *err, size_t size) {
+    char old[512];
+    if (!installed_repo(id, old)) return 0;
+    if (repo && *repo && strcmp(old, repo) == 0) return 0;
+    if (repo && *repo && !repo_is_configured(old)) return 0;
+    char msg[256];
+    snprintf(msg, sizeof(msg), "Installed plugin has another source (%.160s)", old);
+    return pm_fail(err, size, msg);
 }
 
 /* Browser proxy installs only carry the verified bytes and digest. Recover the
@@ -1746,7 +1775,9 @@ static cJSON *read_catalog_cache(const char *cache_path);
 static int proxy_source(const char *id, const char *version, const char *sha,
                          char url[512], char repo[512]) {
     cJSON *cat = read_catalog_cache(HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json");
-    int mismatch = 0;
+    char rec_repo[512];
+    int has_rec = installed_repo(id, rec_repo);
+    int mismatch = 0, matched_rec = 0, saw_sha = 0, matched_id_ver = 0;
     const cJSON *e;
     cJSON_ArrayForEach(e, cat) {
         const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "id"));
@@ -1755,17 +1786,37 @@ static int proxy_source(const char *id, const char *version, const char *sha,
         const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "download_url"));
         const char *r = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "repository"));
         if (!h || strcasecmp(sha, h)) continue;
-        /* The browser sends no repository ID. Never choose one by catalog order. */
-        if (!i || !v || !is_safe_url(u) || !r || !*r || strlen(r) >= 512 ||
-            strcmp(id, i) || strcmp(version, v) ||
-            (url[0] && (strcmp(url, u) || strcmp(repo, r)))) {
+        saw_sha = 1;
+        /* Skip entries for other plugin IDs or versions sharing the same archive. */
+        if (!i || !v || strcmp(id, i) || strcmp(version, v)) continue;
+        matched_id_ver = 1;
+        if (!is_safe_url(u) || !r || !*r || strlen(r) >= 512) {
             mismatch = 1;
             break;
+        }
+        /* When mirrored repositories list the same release, use the installed plugin's
+         * recorded repository as a tie-breaker instead of catalog order. */
+        if (has_rec && strcmp(r, rec_repo) == 0) {
+            if (matched_rec && strcmp(url, u)) {
+                mismatch = 1;
+                break;
+            }
+            strcpy(url, u);
+            strcpy(repo, r);
+            matched_rec = 1;
+            mismatch = 0;
+            continue;
+        }
+        if (matched_rec) continue;
+        if (url[0] && (strcmp(url, u) || strcmp(repo, r))) {
+            mismatch = 1;
+            continue;
         }
         strcpy(url, u);
         strcpy(repo, r);
     }
     cJSON_Delete(cat);
+    if (saw_sha && !matched_id_ver) return -1;
     return mismatch ? -1 : 0;
 }
 
@@ -1783,7 +1834,7 @@ struct plugin_release {
  * NULL matches anything. SHARED: the matches are one archive (URL and SHA-256)
  * under more than one plugin id or version; AMBIGUOUS: anything else that leaves
  * more than one choice. */
-enum { CATALOG_SHARED = -3, CATALOG_AMBIGUOUS = -2 };
+enum { CATALOG_MIRRORED = -4, CATALOG_SHARED = -3, CATALOG_AMBIGUOUS = -2 };
 static int catalog_lookup(const cJSON *cat, const char *url, const char *id, const char *version,
                           const char *repo, const char *sha, struct plugin_release *out) {
     int found = 0, plugins = 0, repos = 0;
@@ -1813,7 +1864,7 @@ static int catalog_lookup(const cJSON *cat, const char *url, const char *id, con
         found = 1;
     }
     if (plugins) return CATALOG_SHARED;
-    if (repos) return CATALOG_AMBIGUOUS;
+    if (repos) return CATALOG_MIRRORED;
     return found ? 0 : -1;
 }
 
@@ -1914,8 +1965,15 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             struct plugin_release listed = {0};
             int match = 0;
             if (download && download->catalog) {
+                const char *pinned_repo = download->repo[0] ? download->repo : NULL;
                 match = catalog_lookup(download->catalog, download->url, plug_id, version,
-                                       NULL, download->sha, &listed);
+                                       pinned_repo, download->sha, &listed);
+                if (match == CATALOG_MIRRORED && !pinned_repo) {
+                    char rec_repo[512];
+                    if (installed_repo(plug_id, rec_repo))
+                        match = catalog_lookup(download->catalog, download->url, plug_id, version,
+                                               rec_repo, download->sha, &listed);
+                }
                 if (match) rc = -1;
                 else {
                     strcpy(proxy_repo, listed.repo);
@@ -1928,8 +1986,8 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
                 source_url = proxy_url;
                 source_repo = proxy_repo;
             }
-            if (rc) rc = pm_fail(err_msg, err_msg_sz, match == CATALOG_AMBIGUOUS ? AMBIGUOUS_RELEASE :
-                                 "Plugin ID or version differs from the selected release");
+            if (rc) rc = pm_fail(err_msg, err_msg_sz, (match == CATALOG_AMBIGUOUS || match == CATALOG_MIRRORED)
+                                 ? AMBIGUOUS_RELEASE : "Plugin ID or version differs from the selected release");
             else rc = check_repository(plug_id, source_repo, err_msg, err_msg_sz);
         }
         if (rc == 0)
@@ -1979,6 +2037,11 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
     if (is_safe_url(url)) {
         cat = plugin_mgr_get_marketplace_catalog(0);
         match = catalog_lookup(cat, url, NULL, NULL, NULL, sha256_hex, &selected);
+        if (match == CATALOG_MIRRORED) {
+            char rec_repo[512];
+            if (installed_repo(selected.id, rec_repo))
+                match = catalog_lookup(cat, url, selected.id, selected.version, rec_repo, sha256_hex, &selected);
+        }
     }
     if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
     else if (!match || match == CATALOG_SHARED) {
@@ -1987,7 +2050,7 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
             selected.catalog = cat;
         }
         rc = download_release(&selected, err_msg, err_msg_sz);
-    } else if (match == CATALOG_AMBIGUOUS)
+    } else if (match == CATALOG_AMBIGUOUS || match == CATALOG_MIRRORED)
         rc = pm_fail(err_msg, err_msg_sz, AMBIGUOUS_RELEASE);
     else if (sha256_hex && strlen(sha256_hex) == 64) {
         /* Direct checksum-pinned download. It has no catalog authority. */
@@ -2189,10 +2252,22 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
         if (!repo[0]) {
             if (err_msg) snprintf(err_msg, err_msg_sz, "Where '%s' came from is not known (uploaded, or installed by an older version): install it again from the marketplace", plugin_id);
             rc = -1;
-        } else if (catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "Its repository no longer lists '%s'", plugin_id);
-            rc = -1;
-        } else rc = download_release(&selected, err_msg, err_msg_sz);
+        } else {
+            int pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected);
+            if (!pmatch || pmatch == CATALOG_SHARED) {
+                if (pmatch == CATALOG_SHARED) {
+                    selected.id[0] = selected.version[0] = '\0';
+                    strcpy(selected.repo, repo);
+                    selected.catalog = cat;
+                }
+                rc = download_release(&selected, err_msg, err_msg_sz);
+            } else if (pmatch == CATALOG_AMBIGUOUS || pmatch == CATALOG_MIRRORED) {
+                rc = pm_fail(err_msg, err_msg_sz, AMBIGUOUS_RELEASE);
+            } else {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Its repository no longer lists '%s'", plugin_id);
+                rc = -1;
+            }
+        }
     }
     cJSON_Delete(cat);
     pthread_mutex_unlock(&s_install_lock);

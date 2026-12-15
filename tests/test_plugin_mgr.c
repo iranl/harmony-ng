@@ -1069,8 +1069,8 @@ int main(void) {
     file_sha("/tmp/test_repo_srv/b.tar.gz", proxy_sha);
     assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
-    /* Two mirrors point at the same archive. A URL or digest alone does not
-     * select one of them. Preserve the previous binding on both paths. */
+    /* Two mirrors point at the same archive. For an already-installed plugin,
+     * its recorded repository breaks the tie on both URL and proxy upload paths. */
     {
         char catalog[832];
         const char *url = "http://127.0.0.1:9990/b.tar.gz";
@@ -1080,12 +1080,49 @@ int main(void) {
                  "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
                  "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
         write_file(RUN "/marketplace_cache.json", catalog, 0);
-        int pid = installed_field("twin", "pid");
-        assert(pid > 1);
-        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
-        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) < 0);
-        assert(strstr(err, "selected release") && installed_field("twin", "pid") == pid);
+        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) == 0);
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
         assert(!plugin_mgr_pull("twin", err, sizeof(err)));
+        /* A fresh install (not yet installed) still refuses ambiguous mirrors. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"fresh_m\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/b.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"fresh_m\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+    }
+    /* Pull handles CATALOG_SHARED (same archive under two versions) and reports Multiple on
+     * CATALOG_AMBIGUOUS (two different archives for the same id in one repository). */
+    {
+        char catalog[1024];
+        const char *url = "http://127.0.0.1:9990/b.tar.gz", *b = "http://127.0.0.1:9990/b.json";
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"2.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", b, url, proxy_sha, b, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) == 0);
+        /* Browser upload also skips entries for other plugin IDs sharing the same archive. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"other\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", b, url, proxy_sha, b, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
+        /* Two different archives for twin in repo b => Multiple (not "no longer lists"). */
+        char a_sha[65];
+        file_sha("/tmp/test_repo_srv/a.tar.gz", a_sha);
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"9.9.9\",\"repository\":\"%s\","
+                 "\"download_url\":\"http://127.0.0.1:9990/a.tar.gz\",\"sha256\":\"%s\"}]",
+                 b, url, proxy_sha, b, a_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "Multiple"));
     }
     /* Several plugins may list one archive: its manifest (twin 1.0.0) picks the entry. */
     {
@@ -1099,7 +1136,7 @@ int main(void) {
             {{"other", "another"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
             {{"other", "twin"}, {"1.0.0", "9.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
             {{"twin", "twin", "other"}, {"1.0.0", "1.0.0", "1.0.0"}, {"b", "a", "b"},
-             {proxy_sha, proxy_sha, proxy_sha}, "Multiple"},
+             {proxy_sha, proxy_sha, proxy_sha}, NULL},
             {{"twin", "other"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, other_sha}, "Multiple"},
         };
         for (size_t c = 0; c < sizeof(shared) / sizeof(shared[0]); c++) {
@@ -1144,10 +1181,17 @@ int main(void) {
         assert(strstr(err, "selected release") && access(ROOT "/plugins/other-audio", F_OK));
         assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
     }
+    /* Once repository b is removed from repositories.json, twin can switch cleanly to a. */
+    {
+        write_file(ROOT "/config/repositories.json", "[\"http://127.0.0.1:9990/a.json\"]\n", 0);
+        unlink(RUN "/marketplace_cache.json");
+        assert(plugin_mgr_install_from_url("http://127.0.0.1:9990/a.tar.gz", NULL, err, sizeof(err)) == 0);
+        assert(manifest_has("twin", "9.9.9"));
+    }
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_repo_srv");
     if (rc_twin != 0 || rc_twin_pull != 0) fprintf(stderr, "twin: %d %d %s\n", rc_twin, rc_twin_pull, err);
     assert(rc_twin == 0 && had_b && rc_twin_pull == 0);
-    assert(manifest_has("twin", "1.0.0") && !manifest_has("twin", "9.9.9"));
+    assert(manifest_has("twin", "9.9.9"));
     write_file(ROOT "/config/repositories.json", "[]\n", 0);
     unlink(RUN "/marketplace_cache.json");
     assert(plugin_mgr_uninstall("twin") == 0);
