@@ -1,0 +1,14 @@
+{
+  "stage": "offline review only",
+  "version": "4.0.3",
+  "firmware_commit": "ab1cb3d3b4414dad344b03124d62b445d596fd11",
+  "runtime_sha256": "90cf15b0ec459b3617cf8501fe7b848da5c410665eb1e6b42b9da7b075cd3059",
+  "hub_sha256": "5df2f8da216f005c2d66dc7f27cd51844bbf0344ff75b616837d5c26e5b8fca7",
+  "remote_sha256": "ff462043b5966736a11dab16b493c5d995463b44124d08101af7d5bfe417798a",
+  "hub_files": 58,
+  "touchscreen_files": 255,
+  "kernel_bytes": 1472784,
+  "recovery_bytes": 2173055,
+  "rootfs_bytes": 3321856,
+  "matched_theme_files": 240
+}

@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.avias8.harmonyng.gpui" android:versionCode="1" android:versionName="0.60.0-proof">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <application android:hasCode="false" android:label="Harmony-NG GPUI" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <meta-data android:name="com.oculus.application_type" android:value="panel"/>
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest3"/>
+        <activity android:name="android.app.NativeActivity" android:exported="true"
+            android:resizeableActivity="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|density|uiMode">
+            <meta-data android:name="android.app.lib_name" android:value="hng_quest"/>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

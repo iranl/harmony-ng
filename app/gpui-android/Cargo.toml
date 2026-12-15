@@ -1,0 +1,58 @@
+[workspace]
+members = ["companion", "desktop", "setup", "platform", "handset"]
+default-members = ["."]
+resolver = "3"
+
+[workspace.dependencies]
+gpui = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
+hng-android-platform = { path = "platform" }
+hng-core = { path = "../core", features = ["stock-export-preview", "remote-update-only"] }
+hng-desktop = { path = "desktop" }
+ureq = { version = "3.6", default-features = false, features = ["json", "rustls-no-provider", "rustls-webpki-roots"] }
+
+
+[package]
+name = "hng-quest"
+version = "0.60.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+smoke = []
+runtime-403 = ["suite", "hng-android-platform/runtime-403"]
+lab = ["suite", "hng-setup/lab", "hng-companion/lab", "hng-android-platform/lab"]
+suite = ["dep:hng-android-platform", "dep:hng-setup", "dep:hng-companion"]
+
+[dependencies]
+hng-plugins = { path = "../plugins" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+gpui.workspace = true
+hng-android-platform = { workspace = true, optional = true }
+hng-setup = { path = "setup", optional = true }
+hng-companion = { path = "companion", optional = true }
+gpui_platform = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
+gpui_platform_android = { git = "https://github.com/theoparis/gpui", rev = "33c30724f18ecf88e0a6543887b826f44a687d7d", default-features = false }
+
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+hng-remotes = { path = "../remotes" }
+hng-input-editor = { path = "../input-editor" }
+log = "0.4"
+async-channel = "2"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+ureq = { version = "3.6", default-features = false, features = ["json"] }
+
+[profile.dev]
+debug = 0
+strip = "debuginfo"
+
+# API 36 emulator's vulkan.ranchu crashes in vkSetDebugUtilsObjectNameEXT.
+# Use wgpu's release instance defaults without disabling app assertions.
+[profile.dev.package.wgpu-types]
+debug-assertions = false

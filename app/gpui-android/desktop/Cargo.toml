@@ -1,0 +1,25 @@
+[package]
+name = "hng-desktop"
+version = "0.60.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "../../desktop/src/lib.rs"
+
+[dependencies]
+gpui.workspace = true
+hng-android-platform.workspace = true
+hng-core.workspace = true
+serde_json = "1"
+sha2 = "0.10"
+zeroize = "1"
+ureq.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+unicode-segmentation = "1.14"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[build-dependencies]
+serde_json = "1"
+sha2 = "0.10"

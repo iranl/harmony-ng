@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.avias8.harmonyng.android.probe">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <application android:label="Harmony-NG panel tests" android:allowBackup="false"/>
+    <instrumentation android:name="proof.Probe" android:targetPackage="io.github.avias8.harmonyng.android"/>
+</manifest>

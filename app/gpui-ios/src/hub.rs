@@ -87,7 +87,17 @@ pub struct Hub {
     token: Option<String>,
     agent: ureq::Agent,
     rejected: Arc<AtomicBool>,
+    #[cfg(target_os = "android")]
+    unit: Arc<std::sync::OnceLock<String>>,
 }
+
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/access.rs"]
+mod android_access;
+
+#[cfg(any(target_os = "android", all(test, not(target_vendor = "apple"))))]
+#[path = "../../gpui-android/companion/updates.rs"]
+mod android_updates;
 
 #[path = "../../companion_ram.rs"]
 mod ram;
@@ -104,6 +114,8 @@ impl Hub {
             token,
             agent: agent(Duration::from_secs(8)),
             rejected: Default::default(),
+            #[cfg(target_os = "android")]
+            unit: Default::default(),
         }
     }
 
@@ -214,10 +226,17 @@ impl Hub {
     }
 
     pub fn get(&self, path: &str) -> HubResult<Value> {
-        self.call("GET", path, None, None)
+        let value = self.call("GET", path, None, None)?;
+        #[cfg(target_os = "android")]
+        if path == "/api/status" {
+            self.check_unit(value["hub_id"].as_str())?;
+        }
+        Ok(value)
     }
 
     pub fn post(&self, path: &str, body: Value) -> HubResult<Value> {
+        #[cfg(target_os = "android")]
+        self.check_edit(path, Some(&body))?;
         self.call("POST", path, Some(&body), None)
     }
 
@@ -258,6 +277,10 @@ impl Hub {
     ) -> Result<(u16, Vec<u8>), String> {
         if self.rejected() {
             return Ok((401, Vec::new()));
+        }
+        #[cfg(target_os = "android")]
+        if !get {
+            self.check_edit(path, None).map_err(|e| e.to_string())?;
         }
         let agent = agent(timeout);
         let url = self.url(path);
@@ -501,15 +524,28 @@ impl Hub {
             .or_else(|| str_field(&login, "role"))
             .unwrap_or_else(|| "user".into());
 
-        let unit = if token_name.is_some() {
+        let unit = if token_name.is_some() || cfg!(target_os = "android") {
             let status = anon.call("GET", "/api/status", None, Some(&session))?;
             str_field(&status, "hub_id").filter(|id| crate::store::factory_id(id))
         } else {
             None
         };
+        #[cfg(target_os = "android")]
+        if let Some(expected) = crate::store::saved_hubs().into_iter()
+            .find(|h| h.origin == self.origin).and_then(|h| h.unit)
+            && unit.as_deref() != Some(expected.as_str())
+        {
+            let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+            return Err(HubError::Bad("This address belongs to a different Hub. Check the address and select your Hub again.".into()));
+        }
+        #[cfg(target_os = "android")]
+        if let Err(e) = self.check_unit(unit.as_deref()) {
+            let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
+            return Err(e);
+        }
         let Some(token_name) = token_name.filter(|_| unit.is_some()) else {
             return Ok(Some(StoredLogin {
-                unit: None,
+                unit,
                 policy,
                 issued_seconds,
                 token: session,
@@ -518,13 +554,30 @@ impl Hub {
                 role,
             }));
         };
+        let temporary = StoredLogin {
+            unit, policy, issued_seconds, token: session, token_id: None, username, role,
+        };
+        let result = self.personal_login(&temporary, token_name);
+        if matches!(&result, Err(HubError::Status(403, _))) {
+            return Ok(Some(StoredLogin {
+                unit: if cfg!(target_os = "android") { temporary.unit } else { None },
+                ..temporary
+            }));
+        }
+        let _ = anon.revoke(&temporary);
+        result
+    }
+
+    fn personal_login(&self, temporary: &StoredLogin, token_name: &str) -> HubResult<Option<StoredLogin>> {
+        let anon = self.with_token(None);
+        let StoredLogin { unit, policy, token: session, username, role, .. } = temporary.clone();
         let made = anon.call(
             "POST",
             "/api/auth/tokens",
             Some(&json!({ "name": token_name, "role": role })),
             Some(&session),
         );
-        let result = match made {
+        match made {
             Ok(made) => {
                 let token = str_field(&made, "token")
                     .ok_or_else(|| HubError::Bad("The Hub sent no token".into()));
@@ -544,7 +597,7 @@ impl Hub {
                 {
                     return Err(HubError::Bad("Invalid device token.".into()));
                 }
-                Ok(Some(StoredLogin {
+                let grant = StoredLogin {
                     unit,
                     token,
                     policy,
@@ -552,28 +605,35 @@ impl Hub {
                     token_id: Some(id),
                     role: str_field(&made, "role").unwrap_or(role.clone()),
                     username: username.clone(),
-                }))
+                };
+                #[cfg(target_os = "android")]
+                {
+                    // A successful issue response alone is not a usable grant.
+                    let check = anon.with_token(Some(grant.token.clone()));
+                    let verified = check.me().is_ok_and(|me| me.verified() && me.role.as_deref() == Some(grant.role.as_str()))
+                        && check.get("/api/status").is_ok_and(|s| s["hub_id"].as_str() == grant.unit.as_deref());
+                    if !verified {
+                        let _ = anon.revoke(&grant);
+                        return Err(HubError::Bad("Couldn’t verify the new login on this Hub. Try signing in once.".into()));
+                    }
+                }
+                Ok(Some(grant))
             }
-            // The Hub declined a personal token. Session lifetime is set by the Hub.
-            Err(HubError::Status(403, _)) => {
-                return Ok(Some(StoredLogin {
-                    unit: None,
-                    policy,
-                    issued_seconds,
-                    token: session,
-                    token_id: None,
-                    username,
-                    role,
-                }));
-            }
-            Err(HubError::Status(409, msg)) if msg.to_lowercase().contains("authentication") => {
-                Ok(None)
-            }
+            Err(HubError::Status(409, msg)) if msg.to_lowercase().contains("authentication") => Ok(None),
             Err(e) => Err(e),
-        };
-        // The session was only needed to make the token.
-        let _ = anon.call("POST", "/api/auth/logout", None, Some(&session));
-        result
+        }
+    }
+
+    /// Android postpones issuance until the selected screen still owns the session.
+    /// Call this on a worker, after the UI has rechecked its generation.
+    pub fn persist_login(&self, login: StoredLogin) -> (StoredLogin, Result<(), String>) {
+        #[cfg(target_os = "android")]
+        { self.android_remember(login) }
+        #[cfg(not(target_os = "android"))]
+        {
+            let saved = crate::store::save_login(&self.origin, &login);
+            (login, saved)
+        }
     }
 
     /// A local deletion, an empty response or a rejected bearer cannot confirm revocation.
@@ -611,6 +671,9 @@ pub struct ToggleDevice {
 
 pub fn token_name(device: &str, date: &str) -> String {
     const MAX: usize = 63;
+    if cfg!(target_os = "android") {
+        return format!("Harmony-NG Companion (Android {date})");
+    }
     let fixed = format!("Harmony-NG app (, {date})").len();
     let mut room = MAX.saturating_sub(fixed + 1);
     let mut cut = String::new();
@@ -733,6 +796,10 @@ impl UpdateStatus {
 
     /// A release this phone can install: newer by the Hub's rule, and an online update.
     pub fn installable(&self) -> bool {
+        #[cfg(target_os = "android")]
+        if !self.android_forward() || self.state() != "idle" {
+            return false;
+        }
         self.update_available && self.ota_installable && !self.updating
     }
 
@@ -795,57 +862,10 @@ fn yes() -> bool {
     true
 }
 
-/// Ids are strings in the API, but older files may hold numbers.
-fn id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::String(s) => s,
-        Value::Number(n) => n.to_string(),
-        _ => String::new(),
-    })
-}
-
-fn optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::String(s) => Some(s),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    })
-}
-
-fn ids<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::Array(items) => items
-            .into_iter()
-            .filter_map(|v| match v {
-                Value::String(s) => Some(s),
-                Value::Number(n) => Some(n.to_string()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    })
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Activity {
-    #[serde(deserialize_with = "id")]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub order: Option<f64>,
-    /// The icon picked in the activity editor (a name such as `tv` or `music`), if any.
-    #[serde(default, rename = "icon")]
-    pub icon: Option<String>,
-    #[serde(default, rename = "deviceIds", deserialize_with = "ids")]
-    pub device_ids: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct ActivityList {
-    #[serde(default)]
-    pub activities: Vec<Activity>,
-}
+#[path = "hub/activities.rs"]
+mod activities;
+pub use activities::{Activity, ActivityList, sorted_activities};
+use activities::{id, optional_id};
 
 /// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2). Also the `activity_state`
 /// event of the WebSocket (10.8), which has the same shape.
@@ -981,17 +1001,6 @@ impl Device {
     }
 }
 
-/// Display Order, lowest first; equal orders keep their place (docs/API.md 4.1).
-pub fn sorted_activities(mut list: Vec<Activity>) -> Vec<Activity> {
-    list.sort_by(|a, b| {
-        a.order
-            .unwrap_or(99.)
-            .partial_cmp(&b.order.unwrap_or(99.))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    list
-}
-
 /// The activity's devices in its own order, without those hidden on the remote.
 pub fn activity_devices(activity: &Activity, devices: &[Device]) -> Vec<Device> {
     let mut out: Vec<Device> = Vec::new();
@@ -1009,6 +1018,8 @@ pub fn activity_devices(activity: &Activity, devices: &[Device]) -> Vec<Device> 
 /// Turns what a person typed into an origin: `10.0.0.5` → `http://10.0.0.5:8089`.
 pub fn normalize_origin(input: &str) -> Option<String> {
     let s = input.trim().trim_end_matches('/');
+    #[cfg(all(target_os = "android", feature = "lab"))]
+    if !matches!(s, "http://127.0.0.1:18189" | "127.0.0.1:18189") { return None; }
     if s.is_empty() || s.contains(' ') {
         return None;
     }
@@ -1019,6 +1030,10 @@ pub fn normalize_origin(input: &str) -> Option<String> {
     };
     let after = with_scheme.split_once("://")?.1;
     let uri = with_scheme.parse::<ureq::http::Uri>().ok()?;
+    #[cfg(all(target_os = "android", not(feature = "lab")))]
+    if !crate::android::hub_address(uri.host()?) {
+        return None;
+    }
     if uri
         .host()?
         .trim_end_matches('.')

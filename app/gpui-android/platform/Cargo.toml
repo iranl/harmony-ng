@@ -1,0 +1,25 @@
+[package]
+name = "hng-android-platform"
+version = "0.60.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+lab = ["hng-core/android-lab"]
+runtime-403 = ["hng-handset/runtime-403"]
+
+[dependencies]
+hng-handset = { path = "../handset" }
+socket2 = "0.6"
+tempfile = "3"
+hng-core.workspace = true
+gpui.workspace = true
+serde_json = "1"
+jni = "0.21"
+async-channel = "2"
+sha2 = "0.10"
+zeroize = "1"

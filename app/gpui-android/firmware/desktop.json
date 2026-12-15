@@ -1,0 +1,8 @@
+{
+  "stage": "published desktop runtime",
+  "version": "4.0.2",
+  "runtime_sha256": "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc",
+  "remote_sha256": "e1464ee5e2be1c620a66bcfadb92c16ffdfec50ceedfa383a1d16b7d4bfd17fb",
+  "hub_files": 54,
+  "touchscreen_files": 253
+}
