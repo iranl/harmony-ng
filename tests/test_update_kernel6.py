@@ -1108,16 +1108,20 @@ class PruneWww(unittest.TestCase):
     def test_unused_bundles_go_used_ones_stay(self):
         self.gz("index.html.gz", '<script src="./assets/index-CURRENT1.js"></script>'
                                  '<link href="./assets/index-CSSNOW12.css">')
-        self.gz("assets/index-CURRENT1.js.gz", 'import("./web-LAZYNOW1.js"); fetch("remote_render.wasm")')
-        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "remote_render.wasm.gz", "favicon-X.png"):
+        # the bundle imports the language chunk statically (android-app/vite.config.js)
+        self.gz("assets/index-CURRENT1.js.gz", 'import "./web-languages-LANGNOW1.js"; import("./web-LAZYNOW1.js"); '
+                                               'fetch("remote_render.wasm")')
+        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "web-languages-LANGNOW1.js.gz",
+                     "remote_render.wasm.gz", "favicon-X.png"):
             (self.assets / keep).write_bytes(b"k" * 100)
-        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz"):
+        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz",
+                    "web-languages-LANGOLD1.js.gz"):
             (self.assets / old).write_bytes(b"o" * 2048)
         out = self.run_it()
         self.assertEqual(sorted(p.name for p in self.assets.iterdir()),
                          ["favicon-X.png", "index-CSSNOW12.css.gz", "index-CURRENT1.js.gz", "remote_render.wasm.gz",
-                          "web-LAZYNOW1.js.gz"])
-        self.assertIn("Removed web UI files no page loads (8 KB)", out)
+                          "web-LAZYNOW1.js.gz", "web-languages-LANGNOW1.js.gz"])
+        self.assertIn("Removed web UI files no page loads (10 KB)", out)
         self.assertFalse(list((self.root / "tmp").iterdir()), "its temporary file is removed")
 
     def test_no_page_removes_nothing(self):
