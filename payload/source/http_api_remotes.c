@@ -387,12 +387,18 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                             cJSON_AddStringToObject(rem, "bdaddr", bdaddr);
                             /* compact, as the editor saves it: the readers load less than REMOTE_MAP_FILE_MAX */
                             char *up = cJSON_PrintUnformatted(mj);
-                            if (up) {
+                            if (up && strlen(up) >= REMOTE_MAP_FILE_MAX) {
+                                /* with the address the map would be one the Hub does not read: kept
+                                 * as it is (hub_btstack keeps the address in its own target file) */
+                                fprintf(stderr, "[!] bt_remote_map.json kept without the new address: with it the map "
+                                        "would be %zu bytes, the Hub reads maps below %d bytes\n",
+                                        strlen(up), REMOTE_MAP_FILE_MAX);
+                            } else if (up) {
                                 if (write_file_atomic(config_store_path("bt_remote_map.json"), up) != 0) {
                                     fprintf(stderr, "[-] Could not save bt_remote_map.json (flash full?)\n");
                                 }
-                                free(up);
                             }
+                            free(up);
                             cJSON_Delete(mj);
                         }
                     }
@@ -432,10 +438,12 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             if (rem && cJSON_GetObjectItemCaseSensitive(rem, "bdaddr")) {
                 cJSON_DeleteItemFromObject(rem, "bdaddr");
                 char *up = cJSON_PrintUnformatted(mj); /* compact, as the editor saves it */
-                if (up) {
+                if (up && strlen(up) >= REMOTE_MAP_FILE_MAX) /* printed larger (numbers): not written */
+                    fprintf(stderr, "[!] bt_remote_map.json kept: without the address it would be %zu bytes, "
+                            "the Hub reads maps below %d bytes\n", strlen(up), REMOTE_MAP_FILE_MAX);
+                else if (up)
                     map_cleared = (write_file_atomic(config_store_path("bt_remote_map.json"), up) == 0);
-                    free(up);
-                }
+                free(up);
             }
             cJSON_Delete(mj);
         }

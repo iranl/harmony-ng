@@ -198,6 +198,36 @@ def test_map_size_limit():
         st, r = raw("GET", "/api/remote-mapping")
         check(st == 200 and isinstance(r, dict) and "pad" in r, "one byte less is served", str(st))
 
+        # pair and unpair write the Bluetooth map compact, and never one the Hub does not read
+        addr = "AA:BB:CC:DD:EE:01"
+        small = '{"activities": {"10": {"VolumeUp": {"deviceId": "1", "command": "VolumeUp"}}},\n  "remote": {}\n}'
+        with open(bt, "w") as f:
+            f.write(small)
+        st, r = raw("POST", "/api/remote-pair", json.dumps({"bdaddr": addr}).encode())
+        got = read(bt) or b""
+        check(st == 200 and json.loads(got).get("remote", {}).get("bdaddr") == addr and b"\n" not in got
+              and b": " not in got, "a pair writes the Bluetooth map compact", "%s %s %r" % (st, str(r)[:120], got[:120]))
+        st, r = raw("POST", "/api/remote-unpair")
+        got = read(bt) or b""
+        check(st == 200 and isinstance(r, dict) and r.get("map_cleared") is True and b"bdaddr" not in got
+              and got == compact_of(small).encode(), "an unpair writes it compact without the address",
+              "%s %s %r" % (st, str(r)[:120], got[:120]))
+        near = '{"activities":{},"devices":{},"remote":{},"pad":"'
+        near += "x" * (MAP_MAX - 10 - len(near) - 2) + '"}'
+        with open(bt, "w") as f:
+            f.write(near)
+        st, r = raw("POST", "/api/remote-pair", json.dumps({"bdaddr": addr}).encode())
+        check(st == 200 and read(bt) == near.encode(),
+              "a pair that would bring the map to the limit keeps the map as it was",
+              "%s %s %d bytes" % (st, str(r)[:120], len(read(bt) or b"")))
+        nums = '{"remote":{"bdaddr":"%s"},"n":[' % addr + ",".join(["1e9"] * 30000) + "]}"
+        with open(bt, "w") as f:
+            f.write(nums)
+        st, r = raw("POST", "/api/remote-unpair")
+        check(st == 200 and isinstance(r, dict) and r.get("map_cleared") is False and read(bt) == nums.encode(),
+              "an unpair that would print the map at the limit keeps it, map_cleared false",
+              "%s %s %d bytes" % (st, str(r)[:120], len(read(bt) or b"")))
+
         # the web remote layouts: the same
         lay = os.path.join(hub.data_dir, "web_remote_layouts.json")
         with open(lay, "w") as f:

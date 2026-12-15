@@ -2467,7 +2467,9 @@ Stops a running BLE remote scan. Reply `{"ok": true, "state": "idle", "message":
 Pairs with target BLE remote MAC address.
 - **Request Body**: `{"bdaddr": "11:22:33:44:55:66"}`
 - **Response `200 OK`**: `{"ok": true, "message": "Pair command issued to BTstack"}`. The answer is
-  the same without `bdaddr`; nothing is done then.
+  the same without `bdaddr`; nothing is done then. The address is also written into
+  `bt_remote_map.json` (compact), unless the map would then reach 262144 bytes, the size the Hub
+  reads (6.7): the map is kept as it was then, and `hub_btstack` keeps the address in its own file.
 
 The Hub connects only to the remote paired this way (the scan lists the remotes in range, the pair
 request pins one). With no remote pinned it does not scan and does not connect to any BLE device on
@@ -2483,7 +2485,8 @@ pair the remote again with this request. Remote buttons count only on an encrypt
 Forgets the pinned BLE remote: removes its address from `bt_remote_map.json`, and `hub_btstack`
 disconnects it, deletes its target file, its LE bond and its stored HOGD record, then stays idle.
 The Classic Bluetooth hosts (link keys, `devices.json`) are not touched.
-- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote)
+- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote, or could not be written: also when, printed
+  compact, it would reach 262144 bytes)
 
 ### 6.7 Remote Key Mappings
 #### `GET /api/remote-mapping`
