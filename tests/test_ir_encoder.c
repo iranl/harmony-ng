@@ -609,10 +609,11 @@ int main(void) {
     wave_add_segment(&xr, &TOSHIBA_REPEAT, 0, 0);
     check("G:Toshiba 32 Bit:(0x011B946B)(Repeat)():3", 38000, &xs, &xr);
 
-    /* Size limits: a sequence over 10 s is refused (four 0x1FFF8064 us timings also wrapped
+    /* Size limits: a sequence over 9.5 s is refused (four 0x1FFF8064 us timings also wrapped
      * the 16-bit word count to 0, which played every word), and so is a bit stream over the
-     * blaster's limit (600 MHz carrier: 1 ns period). Before the limits the last case built a
-     * 31 MB stream; the alarm stops a build that runs away. */
+     * blaster's size limit (600 MHz carrier: 1 ns period) or over 9.5 s of TX air time
+     * (including lead-in and 500 trailing carrier periods). Before the limits the high-carrier
+     * case built a 31 MB stream; the alarm stops a build that runs away. */
     alarm(20);
     buf = NULL;
     assert(ir_encode_harmony_keycode("F9470P1FFF8064S1FFF8064P1FFF8064S1FFF8064", 1, &buf, &len) != 0);
@@ -623,10 +624,44 @@ int main(void) {
     assert(ir_encode_raw(2000000000U, long_timings, 4, 1, &buf, &len) != 0);
     uint16_t short_words[4] = { 0x8000 | 9000, 4500, 0x8000 | 560, 30000 };
     assert(ir_i2s_blast_words(2000000000U, 50, short_words, 4, 7) == -1);
+    assert(ir_i2s_blast_words(31U, 50, short_words, 4, 7) == -E2BIG);
+    assert(ir_i2s_blast_words(1U, 50, short_words, 4, 7) == -E2BIG);
     assert(ir_encode_harmony_keycode("F23C34600P7FFFS7FFFP7FFFS7FFF", 1, &buf, &len) == 0 && len > 0);
     assert(ir_i2s_blast_blob(buf, len, 7) == -E2BIG);
     ir_free_encoded(buf);
     buf = NULL;
+
+    /* Exact 9.5 s sequence cap and 20 kHz lowest normal carrier vs slow-carrier air-time cap */
+    uint32_t bound_timings[317];
+    for (int i = 0; i < 316; i++) bound_timings[i] = 30000;
+    bound_timings[316] = 20000; /* 9,500,000 us total -> longest sequence accepted */
+    assert(ir_encode_raw(20000, bound_timings, 317, 1, &buf, &len) == 0 && len > 0);
+    ir_free_encoded(buf);
+    buf = NULL;
+    bound_timings[316] = 20001; /* 9,500,001 us total -> over 9.5 s, refused */
+    assert(ir_encode_raw(20000, bound_timings, 317, 1, &buf, &len) != 0);
+
+    /* Longest 20 kHz raw send within 9.5 s total air time (9.42 s ending on space + 25 ms tail <= 9.5 s) */
+    assert(ir_encode_raw(20000, bound_timings, 314, 1, &buf, &len) == 0 && len > 0);
+    assert(ir_i2s_blast_blob(buf, len, 7) != -E2BIG);
+    ir_free_encoded(buf);
+    buf = NULL;
+
+    /* Low carriers (~506 Hz and ~63 Hz Pronto): sequence <= 9.5 s, but 500 carrier cycles of
+     * trailing silence push air time over 9.5 s -> encoder accepts, i2s refuses with -E2BIG */
+    assert(ir_encode_pronto("0000 2000 0002 0000 007E 08E3 007E 08E3", 1, 500, &buf, &len) == 0 && len > 0);
+    assert(ir_i2s_blast_blob(buf, len, 7) == -E2BIG);
+    ir_free_encoded(buf);
+    buf = NULL;
+    assert(ir_encode_pronto("0000 FFFF 0001 0000 0004 0004", 1, 500, &buf, &len) == 0 && len > 0);
+    assert(ir_i2s_blast_blob(buf, len, 7) != -E2BIG);
+    ir_free_encoded(buf);
+    buf = NULL;
+    assert(ir_encode_pronto("0000 FFFF 0001 0000 0040 0040", 1, 500, &buf, &len) == 0 && len > 0);
+    assert(ir_i2s_blast_blob(buf, len, 7) == -E2BIG);
+    ir_free_encoded(buf);
+    buf = NULL;
+
     /* a normal frame is not refused for its size (here it fails later: no /dev/i2s) */
     assert(ir_encode_harmony_keycode("G:NEC1:()(0x20DF10EF)():3", 3, &buf, &len) == 0);
     assert(ir_i2s_blast_blob(buf, len, 7) != -E2BIG);

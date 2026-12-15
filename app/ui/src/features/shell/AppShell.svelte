@@ -255,7 +255,7 @@
           onturnedoff={() =>
             shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
-        <RfBanners {hub} canPush={session.role === 'admin'} />
+        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
         <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
         {#if !signInNeeded}
           <ActivityBanner
@@ -265,7 +265,11 @@
           />
         {/if}
       {/if}
-      <div class="shell__frame" bind:this={frameElement}>
+      <div
+        class="shell__frame"
+        class:shell__frame--wide={router.route?.wide === true}
+        bind:this={frameElement}
+      >
         {@render screen()}
       </div>
     </main>
@@ -289,10 +293,12 @@
   oncancel={() => router.cancelLeave()}
 />
 
+<!-- A bar at the end of a page rests on the content's bottom padding (.shell__content). -->
 <Snackbar
   dismissLabel={t('actions.close')}
   --snackbar-inset-left="{shellWidth - mainWidth}px"
   --snackbar-inset-bottom="{shellHeight - mainHeight}px"
+  --snackbar-bar-rest="var(--space-5)"
 />
 
 {#snippet screen()}
@@ -378,6 +384,11 @@
     width: 100%;
     max-width: 720px;
     margin-inline: auto;
+  }
+
+  /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
+  .shell__frame--wide {
+    max-width: 920px;
   }
 
   .shell__status,

@@ -207,6 +207,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     "wifi_mask": "255.255.255.0",
     "wifi_mac": "02:00:00:00:00:02",
     "wifi_ssid": "ExampleSSID",
+    "wifi_country": "DE",
     "config": {
       "eth_enabled": true,
       "eth_fallback_wifi": true,
@@ -231,6 +232,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config.usb_wifi_adapter` (Linux 6.18 system only): the USB Wi-Fi adapter switch
     (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
+  - `wifi_country`: the stored Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf`), or `""` when unset / default world domain (`00`). Set with `POST /api/wifi-country` or `country` in `POST /api/wifi-save`.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
     (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
     there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
@@ -512,7 +514,7 @@ Updates global hub settings.
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
-- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept).
+- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept). The Hub keeps up to 63 bytes of `hub_name`: a longer name is cut on a UTF-8 character boundary.
 - **Response `500`**: the settings could not be stored (flash full).
 
 #### `POST /api/bt/reconnect` or `POST /bt/reconnect`
@@ -994,7 +996,9 @@ system. So programs, root file system and remote image change together, once, by
   are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
   sends its own version with Check and reads only the v4 branch, so it never shows the
   crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
-  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+  and Home Assistant show it. On a Hub with 32 MB of RAM the crossing by update can run out of
+  memory: move it with the release bundle (`build/deploy_hub.py`). Moving to the final 4.0.0 with
+  the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
@@ -1044,7 +1048,7 @@ system. So programs, root file system and remote image change together, once, by
 
 ## 3. Inventory & Device Management
 
-Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept.
+Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept. A name longer than the Hub keeps (255 bytes for a device, activity, manufacturer or model name, 127 for a command name) is cut on a UTF-8 character boundary: a character that does not fit whole is left out, never split.
 
 ### 3.1 Get Inventory
 #### `GET /api/inventory`
@@ -1689,7 +1693,9 @@ Switches to or starts the target activity sequence.
     "backgroundSteps": []
   }
   ```
-  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`).
+  A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
+  the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
+  too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
 - **Error `500`**: unknown activity (nothing is queued for it either), or the transition could not
   be built: `{"ok": false, "error": "Could not build the transition"}`. Errors of this route and of
@@ -1713,8 +1719,8 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   ```
 - While a transition runs, the power off is queued like a start (4.3):
   `{"success": true, "state": "queued"}`.
-- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`); while a transition
-  runs a dry run answers `409` (`"busy"`).
+- With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`, and its `500`); while
+  a transition runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
 ### 4.4a Sleep Timer
@@ -1910,6 +1916,8 @@ Re-sends the running activity's start sequence, as if starting from Power Off, e
 - **Error `409 Conflict`**: `Interlock busy`, or `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
+- A dry run whose plan cannot be listed answers `500` with the errors of a dry run in 4.3, never a
+  reply without `preview`.
 
 #### `POST /api/activity/help/answer`
 Answers the question for one device of the last Help. `"on": false` sends that device's power toggle; `"on": true` sends nothing. Each device takes one answer.
@@ -3317,8 +3325,10 @@ Publish to `<base>/cmd`:
 ```json
 {"id": "c7d1", "action": "start_activity", "activity": "123456"}
 ```
-`id` is an opaque client string (up to 64 characters), echoed in the reply (a longer one is echoed
-whole here; only WebSocket replies cut it to 64); a request without `id`
+`id` is an opaque client string, echoed whole in the reply (WebSocket replies cut it to 64 bytes,
+10). A request that is not valid JSON is answered `400` "malformed JSON" when an `"id"` can still
+be read from it; that `id` is cut to 64 bytes on a UTF-8 character boundary (a character that does
+not fit whole is left out). A request without `id`
 is executed and not answered. Actions and fields mirror the WebSocket actions (section 10):
 `ping`, `get_state`, `get_snapshot` (the reply carries the snapshot), `start_activity` (`activity`),
 `stop_activity`, `cancel_activity`, `cancel_commands`, `send_command` (`deviceId`, `command`, `status` = `press`,
@@ -3376,9 +3386,11 @@ Tests the connection to an AP by switching to it: the Hub writes the network to 
     "password": "WiFiPassword",
     "open": 0,
     "hidden": 0,
-    "keep_password": 0
+    "keep_password": 0,
+    "country": "DE"
   }
   ```
+- Optional `country`: `""` or `"00"` clears the stored country (world domain); a 2-letter uppercase ISO 3166-1 alpha-2 code (e.g. `"DE"`, `"PT"`, `"GB"`, `"US"`) tests with `country=XX` and saves it if the test succeeds. Omitting `country` preserves the stored value.
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi test connection successful"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Incorrect Wi-Fi password"}`. The Hub reports a wrong password when the key handshake starts and fails twice, or never completes. Other texts: `"Wi-Fi network not found (check the name; 2.4 GHz networks only)"` (the network was never seen), `"Connection timed out (AP unreachable or handshake failed)"`, `"Another Wi-Fi test is running, try again in a few seconds"`, and the reason when the SSID or the password cannot be used (see `POST /api/wifi-save`).
 
@@ -3394,9 +3406,11 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
     "keep_password": 1,
     "open": 0,
     "hidden": 0,
-    "force": 0
+    "force": 0,
+    "country": "DE"
   }
   ```
+- Optional `country`: `""` or `"00"` clears the stored country; a 2-letter uppercase ISO code tests and sets `country=XX` atomically with the network when `apply` tests the connection (`reconfigure`, `apply`, `1`, `reboot` without `force`). Passing a `country` that differs from the stored one with `apply: "save"` or `force: 1` is refused with `400` (`"apply the country with POST /api/wifi-country"`). Omitting `country` preserves the stored value.
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi settings verified and applied"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
 - **Response `409`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test is running, try again in a few seconds"`); nothing was written.
@@ -3414,6 +3428,15 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
   is used (the file holds the fallbacks' keys too). When none is stored for it: `400`
   `"No password is stored for this network: enter its password"` (also on `POST /api/wifi-test`).
 - **Values**: the SSID and the password are written as typed (wpa_supplicant reads a quoted value without escapes). Refused with `400` and the reason: an SSID that is empty or longer than 32 bytes, a password outside 8 to 63 characters (unless the network is open, or the password is the 64 hex digit raw key, which is written unquoted), and a line break or another control character in either.
+
+#### `POST /api/wifi-country`
+Sets or clears the Hub's Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`). Admin only.
+When `wpa_supplicant` is running, applies the country via `wpa_cli set country` + `reconfigure` and, if Wi-Fi was connected before, waits for the link to return to `COMPLETED`; if the link fails to reconnect (for example, choosing `US` while connected on channel 13), the previous files and country are restored and `400` is returned. If the requested country already matches the stored one, returns `200` as a no-op without reconfiguring or dropping Wi-Fi.
+- **Request Body**: `{"country": "DE"}` (`""` or `"00"` clears the stored country back to the default world domain)
+- **Response `200 OK`**: `{"ok": true, "country": "DE"}` (`"country": ""` when cleared)
+- **Response `400 Bad Request`**: invalid country format (`"country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)"`), or `"Wi-Fi connection failed with this country setting; previous country restored"`.
+- **Response `409 Conflict`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test or save is running, try again in a few seconds"`).
+- **Response `500 Internal Server Error`**: `"Could not save Wi-Fi country (flash full?)"`, `"Could not back up the Wi-Fi configuration (flash full?)"`, `"Could not write the Wi-Fi configuration (flash full?)"`, `"Wi-Fi configuration is too long"`, or `"Out of memory"`.
 
 #### `POST /api/wifi-forget`
 Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
@@ -3583,7 +3606,7 @@ Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing li
 
 A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` or a `device_state` report on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
-**Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
+**Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 bytes on a UTF-8 character boundary: a character that does not fit whole is left out), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
 {"type": "ack", "action": "bt_key", "msgId": 7, "ok": false, "code": 503, "error": "Bluetooth stack not running"}
 ```
@@ -3636,8 +3659,8 @@ An action the Hub does not know is answered `{"type": "ack", "action": "<action>
   "msgId": 8
 }
 ```
-**Response**: a `snapshot` message (10.14) with the same `msgId`. One is also sent, without
-`msgId`, as the first frame after the upgrade.
+**Response**: a `snapshot` message (10.14) with the same `msgId`, and the request's `id` cut as in
+every reply (10). One is also sent, without `msgId`, as the first frame after the upgrade.
 
 #### 10.3 Send Device Command
 ```json
@@ -4333,7 +4356,8 @@ curl -H "Authorization: Bearer hht_..." http://192.168.1.1:8089/api/auth/tokens
 curl -X DELETE -H "Authorization: Bearer hht_..." "http://192.168.1.1:8089/api/auth/tokens?id=tok_6a1d8f3c"
 ```
 The token itself is shown only in the answer to its creation: the Hub stores a hash. `name`
-defaults to `Personal Access Token` (at most 63 characters); `role` is `admin` unless it is
+defaults to `Personal Access Token` (at most 63 bytes: a longer name is cut on a UTF-8
+character boundary); `role` is `admin` unless it is
 `"user"`, and always `user` for a token created by a `user` account.
 
 ### 11.4 WebSocket Token Authentication

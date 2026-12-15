@@ -376,6 +376,7 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
+                wifi_country: DE
                 config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
                 wifi_usb_adapter: false
                 wifi_fallbacks: [OldNetwork]
@@ -1651,7 +1652,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (Interlock busy)
         '500':
-          description: The transition could not be built, for example an unknown activity id (Could not build the transition)
+          description: The transition could not be built, for example an unknown activity id (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/current_activity:
     get:
@@ -1714,7 +1715,7 @@ paths:
                 ok: false
                 error: "Interlock busy"
         '500':
-          description: The activity's commands could not be built, or no memory
+          description: The activity's commands could not be built, or no memory; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/activity/help/answer:
     post:
@@ -1792,7 +1793,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (busy)
         '500':
-          description: The transition could not be built
+          description: The transition could not be built; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/ha-bridge:
     get:
@@ -4390,6 +4391,7 @@ paths:
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -4409,6 +4411,38 @@ paths:
               example:
                 ok: false
                 error: "Incorrect Wi-Fi password"
+
+  /api/wifi-country:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Set or clear the Wi-Fi regulatory country code
+      description: Admin only. Updates country=XX in both wpa_supplicant files. When wpa_supplicant is running and connected, verifies the link stays COMPLETED after reconfiguring and restores the previous country on failure. Returns 200 as a no-op without reconfiguring when the country is already stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                country: {type: string, description: "2-letter uppercase ISO code (e.g. DE, PT, US), or \"\" / \"00\" to reset to default world domain"}
+              required: [country]
+            example:
+              country: DE
+      responses:
+        '200':
+          description: Country updated
+          content:
+            application/json:
+              example:
+                ok: true
+                country: DE
+        '400':
+          description: Invalid country code, or Wi-Fi connection failed with the new country (previous country restored)
+        '409':
+          description: Another Wi-Fi test or save is running
+        '500':
+          description: Could not write wpa_supplicant files
 
   /api/wifi-forget:
     post:
@@ -4464,6 +4498,7 @@ paths:
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -5052,7 +5087,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -5074,6 +5109,9 @@ paths:
                     size_bytes: 24576
                     size_formatted: 24.0 KB
                 storage:
+                  reuse_unchanged: true
+                  reserve_bytes: 262144
+                  update_window_bytes: 65536
                   total_bytes: 16777216
                   free_bytes: 8388608
                   used_bytes: 8388608
@@ -5148,7 +5186,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
       parameters:
         - name: refresh
           in: query

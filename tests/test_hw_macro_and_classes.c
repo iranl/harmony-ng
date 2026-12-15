@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -8,6 +9,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "../payload/source/ir_i2s.h"
 
 #include "../payload/source/cJSON.h"
 #include "../payload/source/cmd_class.h"
@@ -135,6 +138,31 @@ int ir_i2s_blast_blob_part(const uint8_t *blob, size_t len, int part, uint8_t po
     usleep(20 * 1000);
     return 0;
 }
+struct ir_i2s_part { int part; };
+struct ir_i2s_tx { int dummy; };
+int ir_i2s_part_encode(const uint8_t *blob, size_t len, int part, ir_i2s_part_t **out) {
+    (void)blob; (void)len;
+    if (part == IR_BLOB_FINISH) return -ENOENT;
+    ir_i2s_part_t *p = (ir_i2s_part_t *)malloc(sizeof(*p));
+    if (!p) return -2;
+    p->part = part;
+    *out = p;
+    return 0;
+}
+void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
+    (void)port_mask;
+    *out = (ir_i2s_tx_t *)calloc(1, sizeof(**out));
+    return *out ? 0 : -2;
+}
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
+    (void)tx;
+    record_ev("ir", "blast", p->part == IR_BLOB_START ? "press_start" : "repeat_frame", "ir");
+    usleep(20 * 1000);
+    return 0;
+}
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) { (void)tx; return 0; }
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) { free(tx); }
 void ir_i2s_tx_hold(int on) { (void)on; }
 void ir_free_encoded(uint8_t *p) { free(p); }
 

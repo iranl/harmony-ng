@@ -2,13 +2,50 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 
 const activities = [
-  { id: '1001', name: 'Watch TV', type: 'WatchTV', order: 1, deviceIds: ['2001'] },
+  { id: '1001', name: 'Watch TV', type: 'WatchTV', order: 1, deviceIds: ['2001', '2002'] },
   { id: '1002', name: 'Listen to Music', type: 'ListenToMusic', order: 2, deviceIds: ['2002'] },
 ].map((activity) => ({ ...activity, startSequence: [], stopSequence: [] }));
 
+const named = (...names: string[]) => names.map((name) => ({ name }));
+
 const devices = [
-  { id: '2001', name: 'Living Room TV', type: 'IR', commands: [] },
-  { id: '2002', name: 'Amplifier', type: 'IR', commands: [] },
+  {
+    id: '2001',
+    name: 'Living Room TV',
+    type: 'IR',
+    commands: named(
+      'PowerToggle',
+      'DirectionUp',
+      'DirectionDown',
+      'DirectionLeft',
+      'DirectionRight',
+      'Select',
+      'Back',
+      'Home',
+      'Menu',
+      'Exit',
+      'ChannelUp',
+      'ChannelDown',
+      'Play',
+      'Pause',
+      'Rewind',
+      'FastForward',
+      'Guide',
+      'Info',
+      'Red',
+      'Green',
+      'Yellow',
+      'Blue',
+      'Source',
+      ...Array.from({ length: 10 }, (_, digit) => `Number${digit}`),
+    ),
+  },
+  {
+    id: '2002',
+    name: 'Amplifier',
+    type: 'IR',
+    commands: named('PowerToggle', 'VolumeUp', 'VolumeDown', 'Mute', 'InputHdmi1'),
+  },
 ];
 
 type StateCode = 0 | 1 | 2 | 3;
@@ -96,7 +133,19 @@ export async function fakeHub(page: Page, state = activityState('-1', 0)) {
     return route.fulfill({ json: { activities, currentId: state.activity, state: state.state } });
   });
   await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
-  for (const path of ['activity-start', 'activity-stop', 'activity-cancel', 'sleep-timer']) {
+  // The on-screen buttons saved for Watch TV, as the legacy remote stores them; one of them
+  // names a device that is gone.
+  const layout = {
+    grid: [
+      { deviceId: '2001', command: 'Source', label: 'TV input' },
+      { deviceId: '2999', command: 'Power', label: 'Old projector' },
+    ],
+  };
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({ json: { ok: true, layouts: { activity_1001: layout } } }),
+  );
+  const paths = ['activity-start', 'activity-stop', 'activity-cancel', 'sleep-timer', 'ir-send'];
+  for (const path of paths) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as unknown;
       posts.push({ path, body });

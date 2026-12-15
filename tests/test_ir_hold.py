@@ -31,16 +31,19 @@ Checks:
     send nothing
  7. hold_secs of the send_command action (WebSocket, MQTT) holds the command for that long
  8. a code without a repeat sequence repeats its whole frame at the frame's own length; an NEC
-    type code ("Toshiba 32 Bit") repeats its 108 ms repeat code; a Sony code sends single
-    frames, at least three for a press
+    type code ("Toshiba 32 Bit") repeats its 108 ms repeat code, and "NEC 32 Bit" its 42.4 ms
+    repeat code; a Sony code sends single frames, at least three for a press
  9. capture mode on: light read during the whole hold gives no ir_received event; the next
     real press after the release does
 10. pressMinRepeats 0, as a stock Hub's min_repeat 0: a held key sends its start sequence, then
     nothing until the remote's first hold, then repeats back to back until the release; a release
     or no hold by the deadline ends the press with the start sequence alone; a key pressed while
     the first waits starts at once
+11. transmit errors stop held keys cleanly without extra frames: drain errors and I2S_START
+    queue errors on start, repeat, and finish parts each log exact queued frame counts
 """
 
+import errno
 import json
 import os
 import re
@@ -69,6 +72,7 @@ PRONTO_REPEAT_MS = (0x0157 + 0x0056 + 0x0016 + 0x0E6C) * 0x6D * 0.241246 / 1000.
 WHOLE_CODE = 0xE0E0E01F
 WHOLE_MS = (4500 + 4500 + sum(560 + (1690 if (WHOLE_CODE >> i) & 1 else 560) for i in range(32)) + 560 + 45000) / 1000.0
 NEC_REPEAT_MS = (8990 + 2230 + 568 + 96077) / 1000.0
+NEC32_REPEAT_MS = (8993 + 2230 + 582 + 30643) / 1000.0
 
 
 def check(cond, name, detail=""):
@@ -89,7 +93,9 @@ def devices():
         "commands": [
             {"name": "Whole", "keyCode": "G:GoVideoO1 32 Bit:()(0x%08X)():1" % WHOLE_CODE, "repeats": 1},
             {"name": "Nec", "keyCode": "G:Toshiba 32 Bit:()(0x20DF40BF)():1", "repeats": 1},
+            {"name": "Nec32", "keyCode": "G:NEC 32 Bit:(0x7A851AE5)(Repeat)():1", "repeats": 1},
             {"name": "Sony", "keyCode": "G:Sony 12 Bit:()(0x481)():3", "repeats": 3},
+            {"name": "Finish", "keyCode": "G:Microsoft 36 Bit:()(0x414003D04)(1x400000000):3", "repeats": 1},
         ],
     })
     for dev in d["devices"]:
@@ -432,6 +438,17 @@ def test_repeat_formats(hub, tx, keys):
     check(rep and NEC_REPEAT_MS - 1.5 <= median(rep) <= NEC_REPEAT_MS + 10,
           "the repeat code every %.1f ms (median %.1f ms)" % (NEC_REPEAT_MS, median(rep)))
 
+    tx.mark()
+    keys.play([(0, "press", "Nec32", "9"), (300, "hold", "Nec32", "9"), (500, "release", "Nec32", "9")])
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    rep = [(b.start - a.start) / 1000.0 for a, b in zip(fr[1:], fr[2:])]
+    check(len(fr) >= 6 and k[0] == "S" and set(k[1:]) == {"r"},
+          "NEC 32 Bit (<45 ms repeat): start then repeats (%s)" % k)
+    check(rep and NEC32_REPEAT_MS - 1.5 <= median(rep) <= NEC32_REPEAT_MS + 1.5,
+          "NEC 32 Bit repeat every %.1f ms (not padded >=45 ms; median %.1f ms)"
+          % (NEC32_REPEAT_MS, median(rep)))
+
     # Sony: single 45 ms frames (13 marks each), at least three for a press
     tx.mark()
     keys.play([(0, "press", "Sony", "9"), (300, "hold", "Sony", "9"), (500, "release", "Sony", "9")])
@@ -527,6 +544,76 @@ def test_wait_for_hold(hub, tx, keys, log_path):
           "a key pressed while the first waits starts at once (%s, the second at %.0f ms, pressed at 200)" % (k, b_ms))
 
 
+def test_drain_error_stops_hold(hub, tx, keys, log_path):
+    print("[*] 11. a drain error ends the held key cleanly")
+    with open(log_path, "rb") as f:
+        log_off = len(f.read())
+    tx.mark()
+    err_path = os.path.join(hub.mock_dir, "i2s_tx_drain_err")
+    with open(err_path, "w") as f:
+        f.write("%d\n" % errno.ETIMEDOUT)
+    keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "release", "VolumeUp")], dev=HELD)
+    fr = tx.wait_quiet(quiet=0.5)
+    if os.path.exists(err_path):
+        os.unlink(err_path)
+    with open(log_path, "rb") as f:
+        f.seek(log_off)
+        new_log = f.read().decode("utf-8", "replace")
+    check(len(fr) == 1 and ("send failed (%d) after 1 frame(s)" % -errno.ETIMEDOUT) in new_log,
+          "held key stops after failed start frame and logs send failed (%d frame(s))" % len(fr), new_log.strip())
+
+    time.sleep(0.3)
+    with open(log_path, "rb") as f:
+        log_off = len(f.read())
+    tx.mark()
+    with open(err_path, "w") as f:
+        f.write("%d 2\n" % errno.ETIMEDOUT)
+    keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "release", "VolumeUp")], dev=HELD)
+    fr = tx.wait_quiet(quiet=0.5)
+    if os.path.exists(err_path):
+        os.unlink(err_path)
+    with open(log_path, "rb") as f:
+        f.seek(log_off)
+        new_log = f.read().decode("utf-8", "replace")
+    check(len(fr) == 3 and kinds(fr) == "Srr" and ("send failed (%d) after 3 frame(s)" % -errno.ETIMEDOUT) in new_log,
+          "held key stops after failed second repeat and logs send failed (%s)" % kinds(fr), new_log.strip())
+
+    time.sleep(0.3)
+    with open(log_path, "rb") as f:
+        log_off = len(f.read())
+    tx.mark()
+    with open(err_path, "w") as f:
+        f.write("%d 3\n" % errno.ETIMEDOUT)
+    keys.play([(0, "press", "Finish"), (20, "release", "Finish")], dev="9")
+    fr = tx.wait_quiet(quiet=0.5)
+    if os.path.exists(err_path):
+        os.unlink(err_path)
+    with open(log_path, "rb") as f:
+        f.seek(log_off)
+        new_log = f.read().decode("utf-8", "replace")
+    check(len(fr) == 4 and fr[0].marks != fr[3].marks and ("send failed (%d) after 4 frame(s)" % -errno.ETIMEDOUT) in new_log,
+          "held finish key counts finish frame on failed drain (%d frame(s))" % len(fr), new_log.strip())
+
+    start_err_path = os.path.join(hub.mock_dir, "i2s_tx_start_err")
+    for skip, want in ((0, 0), (1, 1), (3, 3)):
+        time.sleep(0.3)
+        with open(log_path, "rb") as f:
+            log_off = len(f.read())
+        tx.mark()
+        with open(start_err_path, "w") as f:
+            f.write("%d %d\n" % (errno.EIO, skip))
+        keys.play([(0, "press", "Finish"), (20, "release", "Finish")], dev="9")
+        fr = tx.wait_quiet(quiet=0.5)
+        if os.path.exists(start_err_path):
+            os.unlink(start_err_path)
+        with open(log_path, "rb") as f:
+            f.seek(log_off)
+            new_log = f.read().decode("utf-8", "replace")
+        check(len(fr) == want and ("send failed (-6) after %d frame(s)" % want) in new_log,
+              "held finish key stops without counting unqueued part (skip=%d, frames=%d)" % (skip, len(fr)),
+              new_log.strip())
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="irhold_", dir="/tmp" if os.path.isdir("/tmp") else None) as tmp:
         sock_path = os.path.join(tmp, "keys.sock")
@@ -560,6 +647,8 @@ def main():
             test_capture_mode(hub, tx, keys)
             time.sleep(0.3)
             test_wait_for_hold(hub, tx, keys, log_path)
+            time.sleep(0.3)
+            test_drain_error_stops_hold(hub, tx, keys, log_path)
             ws.close()
     if failed:
         print("[-] test_ir_hold: %d check(s) failed" % failed)

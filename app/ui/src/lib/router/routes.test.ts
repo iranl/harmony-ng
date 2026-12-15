@@ -33,6 +33,9 @@ describe('route table', () => {
       'activity-new',
       'bt-remote',
       'capture-monitor',
+      'device-new',
+      'device-new-plugin',
+      'device-settings',
       'remote-buttons',
       'remote-settings',
       'settings-backup',
@@ -47,6 +50,10 @@ describe('route table', () => {
     ]);
   });
 
+  it('widens the Remote tab alone, for More keys beside the keypad', () => {
+    expect(routes.filter((route) => route.wide).map((route) => route.name)).toEqual(['remote']);
+  });
+
   it('makes every admin page a sub-page, whose top bar has Back for "Admin only"', () => {
     for (const route of routes.filter((candidate) => candidate.adminOnly)) {
       expect(route.subPage, route.name).toBe(true);
@@ -58,6 +65,8 @@ describe('route table', () => {
       ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
       ['/activities/new', 'activity-new', {}],
       ['/activities/new/sunset', 'activity-copy', { from: 'sunset' }],
+      ['/devices/new', 'device-new', {}],
+      ['/devices/new/plugin/demo-tv', 'device-new-plugin', { plugin: 'demo-tv' }],
       ['/devices/tv-1', 'device', { id: 'tv-1' }],
       ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
       ['/devices/tools/ir-lab', 'ir-lab', {}],
@@ -227,6 +236,28 @@ describe('lazy loading', () => {
 
     expect(commands).toBe(device);
     expect(routeNamed('device-commands').parent).toBe('/devices');
+  });
+
+  it("opens a device's settings, Back going to the device", () => {
+    const route = routeNamed('device-settings');
+
+    expect(resolvePath('/devices/7/settings')).toMatchObject({
+      kind: 'route',
+      route,
+      params: { id: '7' },
+    });
+    expect(route.parent).toBe('/devices/:id');
+  });
+
+  it('opens the device wizard with one screen, from Devices or from a plugin', async () => {
+    const [wizard, forPlugin] = await Promise.all(
+      ['device-new', 'device-new-plugin'].map(
+        async (name) => (await routeNamed(name).load()).default,
+      ),
+    );
+
+    expect(forPlugin).toBe(wizard);
+    expect(routeNamed('device-new-plugin').adminOnly).toBe(true);
   });
 
   it('gives each tab its own component', async () => {
