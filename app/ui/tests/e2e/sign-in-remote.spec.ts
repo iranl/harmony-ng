@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { activityState, completed } from './fake-hub.ts';
 
 /**
  * A fake Hub with authentication on (docs/API.md 11): the page signs in on the sign-in card,
@@ -14,18 +15,16 @@ interface FakeHub {
 
 async function fakeHub(page: Page): Promise<FakeHub> {
   const calls: FakeHub['calls'] = [];
-  const sockets: WebSocketRoute[] = [];
-  let current = { activity: '-1', state: 0 };
+  let socket: WebSocketRoute | null = null;
+  let current = activityState('-1', 0);
   let seq = 10;
 
-  const activityState = () => ({
-    type: 'activity_state',
-    ...current,
-    busy: false,
-    sending: false,
-    queued: null,
-    seq: ++seq,
-  });
+  function finish(activity: string) {
+    current = activityState(activity, activity === '-1' ? 0 : 2);
+    for (const event of [current, completed(activity)]) {
+      socket?.send(JSON.stringify({ ...event, seq: ++seq }));
+    }
+  }
 
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
@@ -55,24 +54,34 @@ async function fakeHub(page: Page): Promise<FakeHub> {
 
     switch (url.pathname) {
       case '/api/auth/me':
-        return route.fulfill({ json: { ok: true, auth_enabled: true, username: 'avi' } });
+        return route.fulfill({
+          json: {
+            ok: true,
+            auth_enabled: true,
+            authenticated: true,
+            role: 'admin',
+            username: 'avi',
+          },
+        });
+      case '/api/auth/logout':
+        return route.fulfill({ json: { ok: true } });
       case '/api/activities':
         return route.fulfill({
           json: {
             activities: [
               {
-                id: '2',
-                name: 'Play Music',
-                order: 2,
-                deviceIds: ['amp'],
-                startSequence: [],
-                stopSequence: [],
-              },
-              {
                 id: '1',
                 name: 'Watch TV',
                 order: 1,
                 deviceIds: ['tv', 'amp'],
+                startSequence: [],
+                stopSequence: [],
+              },
+              {
+                id: '2',
+                name: 'Play Music',
+                order: 2,
+                deviceIds: ['amp'],
                 startSequence: [],
                 stopSequence: [],
               },
@@ -89,19 +98,17 @@ async function fakeHub(page: Page): Promise<FakeHub> {
                 id: 'tv',
                 name: 'LG TV',
                 type: 'Television',
-                commands: [{ name: 'PowerOn' }, { name: 'Netflix' }],
+                commands: [{ name: 'PowerOn' }, { name: 'Select' }],
               },
               { id: 'amp', name: 'Denon AVR', type: 'Amplifier', commands: [{ name: 'VolumeUp' }] },
             ],
           },
         });
-      case '/api/activity':
-        current = { activity: String((body as Record<string, unknown>).activity), state: 2 };
-        for (const socket of sockets) socket.send(JSON.stringify(activityState()));
+      case '/api/activity-start':
+        finish(String((body as Record<string, unknown>).activity));
         return route.fulfill({ json: { success: true, state: 'starting' } });
-      case '/api/poweroff':
-        current = { activity: '-1', state: 0 };
-        for (const socket of sockets) socket.send(JSON.stringify(activityState()));
+      case '/api/activity-stop':
+        finish('-1');
         return route.fulfill({ json: { success: true, state: 'stopping' } });
       case '/api/ir-send':
         return route.fulfill({ json: { ok: true } });
@@ -113,18 +120,25 @@ async function fakeHub(page: Page): Promise<FakeHub> {
   await page.routeWebSocket(
     (url) => url.pathname === '/ws' && url.searchParams.get('token') === SESSION,
     (ws) => {
-      sockets.push(ws);
+      socket = ws;
       ws.onMessage((raw) => {
         const frame = JSON.parse(String(raw)) as Record<string, unknown>;
         if (frame.action === 'ping' || frame.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', msgId: frame.msgId, ...current }));
+          ws.send(
+            JSON.stringify({
+              type: 'pong',
+              msgId: frame.msgId,
+              activity: current.activity,
+              state: current.state,
+            }),
+          );
         }
       });
       ws.send(
         JSON.stringify({
           type: 'snapshot',
           hub: {
-            hub_name: 'Theatre Hub',
+            hub_name: 'Demo Hub',
             hub_id: 'e2e',
             version: '4.0.0',
             api_version: 2,
@@ -138,7 +152,8 @@ async function fakeHub(page: Page): Promise<FakeHub> {
             auth_enabled: true,
             uptime_sec: 1,
           },
-          activity_state: { ...activityState(), type: 'activity_state' },
+          activity_state: current,
+          sleep_timer: null,
           bt_status: null,
           rf_status: null,
           mqtt_status: null,
@@ -170,39 +185,49 @@ test('signs in, starts an activity and sends a key', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   // Signed in: the Remote tab lists the activities in Display Order.
-  await expect(page.getByRole('heading', { name: 'Choose an activity' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible({
     timeout: 15_000,
   });
-  const rows = page.getByRole('list', { name: 'Choose an activity' }).getByRole('listitem');
+  const cards = page.getByRole('list', { name: 'Activities' });
+  const rows = cards.getByRole('listitem');
   await expect(rows).toHaveText([/Watch TV/, /Play Music/]);
 
-  await page.getByText('Watch TV').click();
-  await expect(page.getByRole('heading', { name: 'Watch TV' })).toBeVisible();
+  await cards.getByRole('button', { name: /Watch TV/ }).click();
+  await expect(page.getByRole('heading', { name: 'Watch TV', exact: true })).toBeVisible();
   expect(hub.calls).toContainEqual({
     method: 'POST',
-    path: '/api/activity',
+    path: '/api/activity-start',
     body: { activity: '1' },
   });
 
   // The running activity's devices, in its order, with their commands as keys.
-  await expect(page.getByRole('heading', { name: 'LG TV' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Denon AVR' })).toBeVisible();
-  await page.getByRole('button', { name: 'Netflix' }).click();
+  await expect(page.getByText('LG TV, Denon AVR')).toBeVisible();
+  await page.getByRole('group', { name: 'Keypad' }).getByRole('button', { name: 'OK' }).click();
   await expect
     .poll(() => hub.calls.find((call) => call.path === '/api/ir-send')?.body)
-    .toEqual({ deviceId: 'tv', command: 'Netflix', live: true });
+    .toEqual({ deviceId: 'tv', command: 'Select', live: true });
 
   // The session is kept: a reload goes straight to the remote.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Watch TV' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Watch TV', exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
 
-  await page.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose an activity' })).toBeVisible();
+  await page.getByRole('button', { name: 'Power Off' }).click();
+  await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
 
   // Sign out from Settings: the card comes back.
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByText('Signed in as avi')).toBeVisible();
+  await page.getByRole('link', { name: /Users and access/ }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
+  await page
+    .getByRole('dialog', { name: 'Sign out?' })
+    .getByRole('button', { name: 'Sign out' })
+    .click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 20_000 });
-  expect(hub.calls.some((call) => call.path === '/api/auth/logout')).toBe(true);
+  await expect.poll(() => hub.calls.some((call) => call.path === '/api/auth/logout')).toBe(true);
+  // Reopening the remote must restore its state without replaying a command.
+  expect(hub.calls.filter((call) => call.path === '/api/activity-start')).toHaveLength(1);
+  expect(hub.calls.filter((call) => call.path === '/api/ir-send')).toHaveLength(1);
 });

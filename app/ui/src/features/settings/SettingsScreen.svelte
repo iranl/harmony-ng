@@ -43,7 +43,8 @@
   }));
   const sections = $derived(
     allSections.filter(
-      (section) => !(native && section.id === 'hubs') && !(section.adminOnly && session.role === 'user'),
+      (section) =>
+        !(native && section.id === 'hubs') && !(section.adminOnly && session.role === 'user'),
     ),
   );
   const markAdminOnly = $derived(session.status === 'signed-in' && session.role === 'admin');

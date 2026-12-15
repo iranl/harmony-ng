@@ -15,5 +15,6 @@
 </script>
 
 <Button variant="text" size="small" onclick={switchHub}>
-  {t('auth.switch_hub')}{#if origin} · {origin}{/if}
+  {t('auth.switch_hub')}{#if origin}
+    · {origin}{/if}
 </Button>

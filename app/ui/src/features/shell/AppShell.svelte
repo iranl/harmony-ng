@@ -61,7 +61,10 @@
   }: {
     hub?: ShellHub;
     session?: ShellSession;
-    auth?: (Pick<AuthSession, 'signIn'> & Partial<Pick<AuthSession, 'windows' | 'notice' | 'pickPassword'>>) | null;
+    auth?:
+      | (Pick<AuthSession, 'signIn'> &
+          Partial<Pick<AuthSession, 'windows' | 'notice' | 'pickPassword'>>)
+      | null;
     dryRun?: DryRunState;
     activities?: ActivityControl;
     hubs?: Pick<HubsStore, 'active'>;

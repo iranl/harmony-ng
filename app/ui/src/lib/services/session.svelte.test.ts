@@ -38,9 +38,12 @@ const me = (body: object) => () => json(200, { ok: true, ...body });
 
 describe('SessionStore', () => {
   it('keeps native grants isolated from saved browser sessions on start and sign-out', async () => {
-    const { http, storage } = setup({
-      'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, role: 'user' }),
-    }, 'browser-only');
+    const { http, storage } = setup(
+      {
+        'GET /api/auth/me': me({ auth_enabled: true, authenticated: true, role: 'user' }),
+      },
+      'browser-only',
+    );
     http.setToken('native-only');
     const native = { signOut: vi.fn(async () => http.setToken(null)) };
     const session = new SessionStore(http, storage, undefined, native);
