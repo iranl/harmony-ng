@@ -175,7 +175,44 @@ describe('RunningRemote', () => {
     await drag(stage, 80, 0);
     expect(stage).toHaveAccessibleName('Navigation');
     await drag(keypad.getByRole('button', { name: 'OK' }), 5, 1);
+    await drag(keypad.getByRole('button', { name: 'OK' }), 20, 40);
+    expect(sends().map((s) => s.command)).toEqual(['Select', 'Select']);
+  });
+
+  it('accepts a fresh swipe when a tab switch detached the original touch target', async () => {
+    initRemoteLayout().setPreference('split');
+    const { user } = setup();
+    const keypad = within(await findKeypad());
+    const ok = keypad.getByRole('button', { name: 'OK' });
+    const first = { identifier: 1, clientX: 120, clientY: 90 };
+    await fireEvent.touchStart(ok, { changedTouches: [first] });
+    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
+    expect(ok).not.toBeInTheDocument();
+    await fireEvent.touchEnd(ok, { changedTouches: [first] });
+    const stage = keypad.getByRole('tabpanel', { name: 'Playback' });
+    await fireEvent.touchStart(stage, { changedTouches: [{ ...first, identifier: 2 }] });
+    await fireEvent.touchEnd(stage, {
+      changedTouches: [{ ...first, identifier: 2, clientX: 230 }],
+    });
+    expect(stage).toHaveAccessibleName('Navigation');
+  });
+
+  it('clears a cancelled swipe without paging and takes Enter on the stage as OK', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const stage = within(await findKeypad()).getByRole('tabpanel');
+    await fireEvent.keyDown(stage, { key: 'Enter' });
+    await fireEvent.keyUp(stage, { key: 'Enter' });
     expect(sends().map((s) => s.command)).toEqual(['Select']);
+    const start = { identifier: 1, clientX: 150, clientY: 100 };
+    const end = { ...start, clientX: 50 };
+    await fireEvent.touchStart(stage, { changedTouches: [start] });
+    await fireEvent.touchMove(stage, { changedTouches: [end] });
+    await fireEvent.touchCancel(stage, { changedTouches: [end] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchStart(stage, { changedTouches: [{ ...start, identifier: 2 }] });
+    await fireEvent.touchEnd(stage, { changedTouches: [{ ...end, identifier: 2 }] });
+    expect(stage).toHaveAccessibleName('Playback');
   });
 
   it('tracks only the finger that started on the stage while volume is held', async () => {

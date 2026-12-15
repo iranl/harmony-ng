@@ -51,6 +51,9 @@
   function changePage(next: string): void {
     if (next !== 'navigation' && next !== 'playback') return;
     letGoAll();
+    // Removing the touched key can detach it before its touchend reaches the stage.
+    touchStart = null;
+    swipeKey = null;
     page = next;
   }
   function swipeStart(event: TouchEvent): void {
@@ -108,7 +111,7 @@
 
   /**
    * The keyboard keys that press remote keys while the keypad has the focus (docs/UI_DESIGN.md
-   * 10.1). Enter is OK only on the keypad itself: on one of its keys it presses that key.
+   * 10.1). Enter is OK on the keypad or its stage: on one of its keys it presses that key.
    */
   const KEYBOARD: Readonly<Record<string, KeyRole>> = {
     PageUp: 'pageUp',
@@ -150,7 +153,12 @@
     const role = KEYBOARD[event.key];
     // A shortcut is the browser's: Alt+Left goes back, Ctrl+Backspace deletes a word.
     if (!role || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Enter' && event.target !== event.currentTarget) return;
+    if (
+      event.key === 'Enter' &&
+      event.target !== event.currentTarget &&
+      !(event.target instanceof HTMLElement && event.target.id === panelId)
+    )
+      return;
     const { binding, label, repeats } = key(role);
     if (!binding && (role === 'pageUp' || role === 'pageDown')) return;
     event.preventDefault();
