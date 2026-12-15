@@ -2,7 +2,7 @@
  * test_rf_keymap_map_size.c - hub_rf loads a slot's key map below REMOTE_MAP_FILE_MAX
  * (remote_slots.h), the size the Hub's API serves, saves and restores. It loaded up to 500000
  * bytes, so a restored map the API answered as empty still worked on the remote. Its log says
- * "Loaded" only for a map it loaded, and why it did not load one, once per file.
+ * "Loaded" only for a map it loaded, and why it did not load one (too large, not JSON), once per file.
  *
  * The map is a private file: fopen() is wrapped (-Wl,--wrap=fopen) and redirected for
  * remote_slot1_map.json.
@@ -98,6 +98,22 @@ int main(void) {
     check("a map one byte under the limit is loaded", REMOTE_MAP_FILE_MAX - 1, 1);
     check("a map at the limit is not (the API does not serve it)", REMOTE_MAP_FILE_MAX, 0);
     check("nor one between the limit and the old 500000", 400000, 0);
+
+    /* a map under the limit that is not JSON: not loaded, said once, and why */
+    FILE *bf = __real_fopen(s_map_path, "w");
+    if (!bf) { perror(s_map_path); return 1; }
+    fputs("{\"activities\":{\"10\":", bf);
+    fclose(bf);
+    rf_keymap_invalidate_map(1);
+    int bad_loaded = load_logged() != NULL;
+    int bad_said = strstr(s_out, "map not loaded") != NULL && strstr(s_out, "is not valid JSON") != NULL &&
+                   strstr(s_out, "Loaded remote slot 1 map") == NULL;
+    printf("[%s] a map that is not JSON is not loaded, and the log says why: %s", !bad_loaded && bad_said ? "+" : "-",
+           s_out[0] ? s_out : "(nothing)\n");
+    if (bad_loaded || !bad_said) failures++;
+    load_logged();
+    printf("[%s] a key after it does not log it again%s", s_out[0] ? "-" : "+", s_out[0] ? ": " : "\n");
+    if (s_out[0]) { printf("%s", s_out); failures++; }
 
     rf_keymap_invalidate_map(1);
     unlink(s_map_path);

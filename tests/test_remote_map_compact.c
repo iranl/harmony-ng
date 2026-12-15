@@ -166,6 +166,30 @@ int main(void) {
     check(rc == -1 && unchanged("bt_remote_map.json", bad) && strstr(g_log, "not valid JSON"),
           "one that is not valid JSON is left as it is and logged");
 
+    /* text after the map (a hand edit): hub_rf and hub_btstack parse the first value and ignore
+     * the rest, so the rewrite keeps that value too */
+    char *first = map_text(300000 - 2, 100);
+    char *trail = (char *)malloc(300000 + 1);
+    snprintf(trail, 300000 + 1, "%s\n}", first);
+    put("bt_remote_map.json", trail);
+    rc = remote_map_compact_file(full("bt_remote_map.json"), test_log);
+    check(rc == 1 && is_compact_of("bt_remote_map.json", first),
+          "one with text after the map is rewritten as the readers load it");
+
+    /* the rewrite cannot be written (flash full, read-only): the map stays as it was, logged as
+     * not rewritten. The temporary file's name is taken by a folder, which fails the write for
+     * root too (the suite runs as root in its namespace) */
+    put("remote_slot4_map.json", indented);
+    char blocker[600];
+    snprintf(blocker, sizeof(blocker), "%s/remote_slot4_map.json.tmp.%d.%d", g_dir, (int)getpid(), (int)getpid());
+    if (mkdir(blocker, 0700) != 0) { perror(blocker); return 1; }
+    g_log[0] = '\0';
+    rc = remote_map_compact_file(full("remote_slot4_map.json"), test_log);
+    check(rc == -1 && unchanged("remote_slot4_map.json", indented), "a rewrite that cannot be written leaves the map");
+    check(strstr(g_log, "could not be rewritten") != NULL && strstr(g_log, "rewritten compact,") == NULL,
+          "and is logged as not rewritten");
+    rmdir(blocker);
+
     /* the whole folder: every slot, the Bluetooth map and the layouts */
     put("remote_slot1_map.json", indented);
     put("remote_slot6_map.json", indented);
@@ -190,7 +214,7 @@ int main(void) {
         unlink(p);
     }
     rmdir(g_dir);
-    free(indented); free(at); free(below); free(big); free(edge); free(huge); free(b500); free(bad);
+    free(indented); free(at); free(below); free(big); free(edge); free(huge); free(b500); free(bad); free(trail); free(first);
     if (failures) {
         printf("[-] test_remote_map_compact: %d failure(s)\n", failures);
         return 1;

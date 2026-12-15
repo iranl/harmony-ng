@@ -54,7 +54,7 @@ int remote_map_compact_file(const char *path, remote_map_compact_log_fn log_fn) 
         return -1;
     }
     buf[rd] = '\0';
-    cJSON *j = cJSON_ParseWithOpts(buf, NULL, 1);
+    cJSON *j = cJSON_Parse(buf); /* as hub_rf and hub_btstack parse it: text after the map is ignored */
     free(buf);
     char *out = j ? cJSON_PrintUnformatted(j) : NULL;
     cJSON_Delete(j);
