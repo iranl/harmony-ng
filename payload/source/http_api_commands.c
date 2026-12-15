@@ -588,7 +588,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
         else if (dup_name) {
             char dup_msg[224];
-            snprintf(dup_msg, sizeof(dup_msg), "Another command of the device is named \"%s\": a name must be unique on a device", dup_slot_name);
+            snprintf(dup_msg, sizeof(dup_msg), "Another command of the device is named \"%s\": a name must be unique per transport and plugin", dup_slot_name);
             cJSON_AddStringToObject(resp, "error", dup_msg);
         }
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");

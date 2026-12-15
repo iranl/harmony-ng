@@ -405,6 +405,22 @@ def main():
                     {"name": "Home", "transport": "ir", "keyCode": ir2},
                     {"name": other, "transport": "ir", "keyCode": pronto}]))
                 check(st == 400 and dev_by_id(did) is None, "new device with same-transport 'Home' and %r: 400" % other, (st, r))
+            # the error names the command whole, also at the longest command name (127 bytes), and
+            # says the rule: one name per transport and plugin, not per device (iranl on #589)
+            long_name = "N" + "\u00e9" * 63
+            st, r = hub.http_post("/api/device-save", tv("68", [
+                {"name": long_name, "transport": "ir", "keyCode": ir2},
+                {"name": long_name, "transport": "ir", "keyCode": pronto}]))
+            check(st == 400 and r.get("error") == "Two commands are named \"%s\": a name must be unique per transport "
+                  "and plugin" % long_name and dev_by_id("68") is None,
+                  "device-save of a same-slot pair: 400, the whole name and the rule in the error", (st, r))
+            hub.http_post("/api/device-save", tv("68", [{"name": long_name, "transport": "ir", "keyCode": ir2},
+                                                        {"name": "Mute", "transport": "ir", "keyCode": pronto}]))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "68", "oldName": "Mute", "name": long_name,
+                                                        "raw": pronto, "transport": "ir"})
+            check(st == 400 and r.get("error") == "Another command of the device is named \"%s\": a name must be unique "
+                  "per transport and plugin" % long_name,
+                  "command-save onto a name in its slot: 400, the whole name and the rule in the error", (st, r))
             hub.http_post("/api/device-save", {"id": "75", "name": "Plain pair", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
                                                "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                                                             {"name": "HDMI 2", "keyCode": ir2}]})
