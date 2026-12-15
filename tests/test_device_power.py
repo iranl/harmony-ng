@@ -892,6 +892,9 @@ def review_devices(probe_on, probe_off):
         {"id": "43", "name": "Failing", "type": "Switch", "powerOnDelay": 3100,
          "commands": [{"name": "Other", "raw": PRONTO, "port": 7}],
          "powerOnSequence": [{"type": "Command", "deviceId": "43", "command": "PowerOn"}]},
+        # a toggle only, no warm-up, no state source, a long gap (point 4)
+        {"id": "44", "name": "Toggle44", "type": "MediaPlayer", "powerOnDelay": 0, "interDeviceDelay": 1500,
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
         # five devices powered on one after the other, each during the warm-up of the one before (point 8)
     ] + [
         {"id": str(i), "name": "Chain%d" % i, "type": "Switch", "powerOnDelay": 4000, "interDeviceDelay": 100,
@@ -907,6 +910,8 @@ def review_devices(probe_on, probe_off):
 REVIEW_ACTS = {"activities": [
     {"id": "51", "name": "Empty", "type": "Custom", "order": 1, "deviceIds": [],
      "startSequence": [{"type": "Delay", "delay": 100}], "stopSequence": []},
+    {"id": "53", "name": "UsesToggle44", "type": "Custom", "order": 3, "deviceIds": ["44"],
+     "startSequence": [], "stopSequence": []},
     {"id": "54", "name": "UsesFailing", "type": "Custom", "order": 4, "deviceIds": ["43"],
      "startSequence": [], "stopSequence": []},
     {"id": "56", "name": "UsesChain", "type": "Custom", "order": 6, "deviceIds": [str(i) for i in range(61, 66)],
@@ -1032,6 +1037,26 @@ def review_checks():
                   "an activity that uses all five counts all five as on: no power on sent again", pdesc)
             hub.http_post("/api/activity-cancel", {})
             check(wait_quiet(hub), "cancelled")
+
+            print("[-] a switch queued behind a job without a warm-up (review point 4)")
+            mark = log_len(log_path)
+            st, r = power(hub, "44", "on")
+            check(st == 200 and descs(r) == ["Power on Toggle44"], "44 on: its toggle, no warm-up", r)
+            st, r = hub.http_post("/api/activity", {"activity": "53"})
+            check(st == 200 and r.get("state") == "queued", "an activity that uses 44, queued behind the job", r)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "53", "then 53 runs")
+            text = log_since(log_path, mark)
+            check(orch_steps(text).count("Power on Toggle44") == 1 and "device 44 counted as on" in text,
+                  "53 counts 44 as on: its toggle went out once (twice would switch it off)", orch_steps(text))
+            mark = log_len(log_path)
+            st, r = power(hub, "44", "off")
+            check(st == 200 and descs(r) == ["Power off Toggle44"], "44 off in 53: its toggle", r)
+            st, r = hub.http_post("/api/poweroff", {})
+            check(st == 200 and r.get("state") == "queued", "53 powered off, queued behind the job", r)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "-1", "then the power off runs")
+            text = log_since(log_path, mark)
+            check(orch_steps(text).count("Power off Toggle44") == 1 and "device 44 counted as off" in text,
+                  "the power off counts 44 as off: its toggle went out once (twice would switch it on)", orch_steps(text))
 
             print("[-] the configured PowerOff activity during a warm-up (review point 3)")
             st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(REVIEW_ACTS_OFF)}, timeout=15)

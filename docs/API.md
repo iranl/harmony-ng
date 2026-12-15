@@ -1825,14 +1825,13 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   (13). With `unknown`, or a device without a state source (`assumed`), every power command is
   sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s, so the state
   leaves nothing out for the device of the running job, or a device that job (or a job it took
-  over) powered on and which is still warming up: there it can still show what was before the
-  job's commands, and the rules of a running job decide (below; asked off during its warm-up, a TV
+  over) powered: there it can still show what was before the job's commands, and the rules of a running job decide (below; asked off during its warm-up, a TV
   whose probe still says `off` is taken over and its toggle sent). Two requests close together,
   in two jobs, can both find the old state.
 - **The device state is read, never set.** The state is read when the request comes; the Hub does
   not set it (only its sources do, 13). The activity keeps its own picture of which devices are
   on: an activity switch after the job has ended still powers a device on or off by its own lists
-  (4.3), whatever this request did (for a switch during the job's warm-up, see below).
+  (4.3), whatever this request did (for the switch that takes the job over, see below).
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
@@ -1851,8 +1850,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   - the job's own device asked the same way again (on during its power on, off during its power
     off), at any time of the job: `200` with `state` `running` and the running job's `jobId`;
     nothing is sent again, so a repeated request (an automation that asks twice, a retry) does
-    not send a second toggle. A device the running job (or a job it took over, below) powered on
-    and which is still warming up, asked on, gets the same answer. A job one of whose power
+    not send a second toggle. A device a job the running job took over (below) powered on or off,
+    asked the same way again, gets the same answer. A job one of whose power
     commands could not be sent (its log line counts the steps not sent) does not count its device
     as powered: asked the same way again, the request is handled as one asked the other way
     (below), and an activity switch that takes the job over sends the device's power on;
@@ -1872,14 +1871,20 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     behind them (`queued` in 4.2, in the reply and in the `activity_state` event) and starts as
     soon as the job's warm-up begins, or when the job ends if it has none; one asked during the
     warm-up starts at once. Either way the switch takes the job over (design 0.8: a new
-    transition takes over at the next step boundary): the devices the job powered on and that
-    are still warming up count as on. Their power on is not sent again (neither the switch's own
-    power steps for them nor the power steps of the activity's start sequence; the start sequence
-    of a configured PowerOff activity, where a toggle switches a device off, is sent as it is),
-    and when the
-    activity uses such a device the switch waits the rest of its warm-up (a `Warmup delay` step)
-    before the start sequence; a device the activity does not use is left as it is. A dry run of
-    the switch during the warm-up lists these steps. While a switch waits behind a job, no other
+    transition takes over at the next step boundary): the devices the job (and the jobs it took
+    over) powered count as on or off, so their power commands are not sent again (a second
+    toggle would switch a device back; a power command that could not be sent does not count):
+    - a device powered on: its power on is not sent again (neither the switch's own power steps
+      for it nor the power steps of the activity's start sequence; the start sequence of a
+      configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
+      when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
+      before the start sequence;
+    - a device powered off: its power off is not sent again (neither the switch's own power steps
+      for it, nor the power steps of the stop sequence or of a configured PowerOff activity's
+      start sequence); its Bluetooth link is still closed. An activity that uses it and that the
+      activity left did not use powers it on;
+    - a device the activity does not use is left as it is. A dry run of the switch during the
+      warm-up lists these steps. While a switch waits behind a job, no other
     device's request is taken over: it gets `409`. Asking for the activity the Hub is already in
     drops a waiting request (the latest request wins, 4.3);
   - Help (4.11) and an update (`/api/update-apply`) are refused (`409`) for the whole job, its

@@ -87,19 +87,22 @@ static size_t g_job_warm_from;
  * sent: then its device is not counted as powered (no "running" answer, not in g_warm) */
 static size_t g_job_cmd_end;
 static int g_job_failed;
-/* The devices the running job (or a job it took over) has powered on and whose warm-up is not
- * over: the job is in its warm-up while one is listed and only delays are left. A request for
- * another device, or an activity switch, takes over a job in its warm-up; a switch counts these
- * devices as on. Cleared when the job ends, is cancelled or is taken over by a switch. Room for
- * every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
+/* The devices the running job and the jobs it took over have powered, and which way: on (ready_ms:
+ * the end of its warm-up, 0 without one) or off. The job is in its warm-up while a device's
+ * warm-up is not over and only warm-up delays are left. A request for another device, or an
+ * activity switch, takes over a job in its warm-up; the switch that takes the job over (in its
+ * warm-up, or queued behind it, at its end) counts these devices as on or off, so their power
+ * steps are not sent again. Cleared when the job ends, is cancelled or is taken over by a switch.
+ * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
 static struct {
     char id[32];
     uint64_t ready_ms;
+    int on;
 } g_warm[ORCH_WARM_MAX];
 static size_t g_warm_n;
 static int job_in_warmup(uint32_t *left_ms);
 static int warm_find(const char *id);
-static void warm_add(const char *id, uint64_t ready_ms);
+static void warm_set(const char *id, int on, uint64_t ready_ms);
 static void warm_remove(const char *id);
 static size_t warm_hint(orch_warm_t *hint);
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
@@ -915,7 +918,7 @@ static int orch_tick_locked(void) {
         }
         /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
          * before it may have taken longer than their gaps) */
-        if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_add(g_device_job, get_now_ms() + g_job_warm_ms);
+        if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
         g_current_step++;
         /* a device-power job whose commands are out and whose warm-up has begun: an activity
          * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
@@ -940,7 +943,6 @@ static int orch_tick_locked(void) {
             HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
         }
         g_device_job[0] = '\0';
-        g_warm_n = 0;
         pthread_mutex_lock(&g_act_lock);
         set_state(g_state);
         pthread_mutex_unlock(&g_act_lock);
@@ -948,7 +950,10 @@ static int orch_tick_locked(void) {
             g_recheck_current = 0;
             orch_check_current_known();
         }
+        /* a switch queued behind the job takes over the devices it powered (g_warm, kept until
+         * here: switch_activity_locked() counts them as on or off), then the list ends */
         orch_start_queued();
+        g_warm_n = 0;
         return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
     }
     pthread_mutex_lock(&g_act_lock);
@@ -1154,16 +1159,20 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         return 0;
     }
     /* A device-power job in its warm-up: the switch takes it over now (design 0.8: a new
-     * transition takes over at the next step boundary), as a request for another device does.
-     * The devices the job powered on count as on: their power on is not sent again, and the
-     * switch waits the rest of their warm-up when the activity uses them. A dry run lists what
-     * such a switch sends, and touches nothing. */
+     * transition takes over at the next step boundary), as a request for another device does;
+     * a switch queued behind a job that has just ended takes it over too. The devices the job
+     * powered count as on or off: their power commands are not sent again, and the switch waits
+     * the rest of a warm-up when the activity uses the device. A dry run lists what such a
+     * switch sends, and touches nothing. */
     /* static: room for every device, under the queue lock (not on a request thread's stack) */
     static orch_warm_t hint[ORCH_WARM_MAX];
     size_t hint_n = 0;
     uint32_t job_left = 0;
     if (g_device_job[0] && job_in_warmup(&job_left)) {
         hint_n = dry_run ? warm_hint(hint) : job_hand_over(target_activity_id, hint);
+    } else if (!dry_run && !g_device_job[0] && g_warm_n > 0) {
+        /* the switch queued behind a job that has just ended (orch_tick_locked) */
+        hint_n = job_hand_over(target_activity_id, hint);
     }
     /* A device-power job sends its commands: the switch waits behind it, as behind a transition
      * (the latest request wins), so the two never send at the same time and the job's steps are
@@ -1282,17 +1291,18 @@ int orch_power_off_if_in(const char *act_id) {
     return rc;
 }
 
-/* Drops the devices whose warm-up is over. The running job's own device stays until its warm-up
- * has begun: its ready time is planned from the gaps, and the commands can take longer. Queue
- * lock held. */
-static void warm_prune(uint64_t now) {
-    size_t w = 0;
-    int before_own = g_device_job[0] && g_job_warm_idx != SIZE_MAX && g_current_step <= g_job_warm_idx;
+/* The latest end of a warm-up still running, of a device other than skip (NULL: any); 0: none.
+ * An entry stays until the list ends, also once its warm-up is over (a switch that takes the job
+ * over still counts the device as on), and the ready time of the running job's own device is set
+ * again when its warm-up begins (the commands can take longer than planned). Queue lock held. */
+static uint64_t warm_last_ready(uint64_t now, const char *skip) {
+    uint64_t last = 0;
     for (size_t i = 0; i < g_warm_n; i++) {
-        if (g_warm[i].ready_ms > now || (before_own && strcmp(g_warm[i].id, g_device_job) == 0))
-            g_warm[w++] = g_warm[i];
+        if (g_warm[i].on && g_warm[i].ready_ms > now && g_warm[i].ready_ms > last &&
+            !(skip && strcmp(g_warm[i].id, skip) == 0))
+            last = g_warm[i].ready_ms;
     }
-    g_warm_n = w;
+    return last;
 }
 
 static int warm_find(const char *id) {
@@ -1308,12 +1318,13 @@ static void warm_remove(const char *id) {
     g_warm[i] = g_warm[--g_warm_n];
 }
 
-static void warm_add(const char *id, uint64_t ready_ms) {
+static void warm_set(const char *id, int on, uint64_t ready_ms) {
     int i = warm_find(id);
     if (i < 0 && g_warm_n < ORCH_WARM_MAX) i = (int)g_warm_n++;
     if (i < 0) return;
     snprintf(g_warm[i].id, sizeof(g_warm[i].id), "%s", id);
-    g_warm[i].ready_ms = ready_ms;
+    g_warm[i].on = on;
+    g_warm[i].ready_ms = on ? ready_ms : 0;
 }
 
 /* The time the running job still runs: what is left of the step that runs, and every step after
@@ -1339,32 +1350,37 @@ static int job_in_warmup(uint32_t *left_ms) {
     for (size_t i = g_current_step - 1; i < g_queue_len; i++) {
         if (g_queue[i].type != STEP_ACT_DELAY) return 0;
     }
-    warm_prune(get_now_ms());
-    if (g_warm_n == 0) return 0;
+    if (!warm_last_ready(get_now_ms(), NULL)) return 0;
     *left_ms = job_left_ms();
     return 1;
 }
 
-/* A switch takes over the running job in its warm-up: the job ends now (its remaining delays are
- * dropped when the switch's steps are queued), and the switch counts the devices still warming up
- * as on. Fills hint (the builder's warm list). Queue lock held. */
+/* A switch takes over the running job in its warm-up (the job ends now: its remaining delays are
+ * dropped when the switch's steps are queued), or the job that has just ended: the switch counts
+ * the devices the job (and the jobs it took over) powered as on, with the rest of their warm-up,
+ * or as off. Fills hint (the builder's list). Queue lock held. */
 static size_t warm_hint(orch_warm_t *hint) {
     uint64_t now = get_now_ms();
-    warm_prune(now);
     size_t n = 0;
     for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++, n++) {
         snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
-        hint[n].rest_ms = (uint32_t)(g_warm[i].ready_ms - now);
+        hint[n].off = !g_warm[i].on;
+        hint[n].rest_ms = g_warm[i].on && g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : 0;
     }
     return n;
 }
 
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
     size_t n = warm_hint(hint);
-    ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; activity %s takes over its warm-up",
-             g_device_job, g_device_job_on ? "on" : "off", g_failed_steps, activity_id);
+    if (g_device_job[0]) {
+        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; activity %s takes over its warm-up",
+                 g_device_job, g_device_job_on ? "on" : "off", g_failed_steps, activity_id);
+    } else {
+        ORCH_LOG("Orch: activity %s takes over the devices the device-power job powered", activity_id);
+    }
     for (size_t i = 0; i < n; i++) {
-        ORCH_LOG("Orch: device %s counted as on, %u ms of its warm-up left", hint[i].device_id, hint[i].rest_ms);
+        if (hint[i].off) ORCH_LOG("Orch: device %s counted as off", hint[i].device_id);
+        else ORCH_LOG("Orch: device %s counted as on, %u ms of its warm-up left", hint[i].device_id, hint[i].rest_ms);
     }
     g_device_job[0] = '\0';
     g_job_id = 0;
@@ -1382,10 +1398,9 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     if (!steps) return -1;
     queue_lock();
     size_t n = 0;
-    /* The device of the running job, or one that job (or a job it took over) powered on: the
-     * state can still show what was before the job's commands (a probe lags 10 to 20 s), so it
-     * leaves nothing out here; the rules below decide (running, 409, takeover). */
-    warm_prune(get_now_ms());
+    /* The device of the running job, or one that job (or a job it took over) powered: the state
+     * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
+     * nothing out here; the rules below decide (running, 409, takeover). */
     int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
     int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
     if (rc == 0) info->step_count = n;
@@ -1399,18 +1414,18 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     if (rc == 0 && !dry_run && n > 0) {
         pthread_mutex_lock(&g_act_lock);
         uint64_t now = get_now_ms();
-        warm_prune(now);
-        int own = g_device_job[0] && strcmp(g_device_job, device_id) == 0;
-        if (g_device_job[0] && ((own && g_device_job_on == on && !g_job_failed) || (on && warm_find(device_id) >= 0))) {
-            /* The device already goes that way in the running job (or warms up after a power on
-             * a job sent): nothing is sent again, a second toggle would switch it back. The
-             * answer names that job. */
+        int wi = g_device_job[0] ? warm_find(device_id) : -1;
+        int full = wi < 0 && g_warm_n >= ORCH_WARM_MAX;
+        if (wi >= 0 && g_warm[wi].on == on) {
+            /* The device already goes that way in the running job, or a job it took over powered
+             * it that way (a power command that could not be sent does not count): nothing is
+             * sent again, a second toggle would switch it back. The answer names that job. */
             info->running = 1;
             info->job_id = g_job_id;
             info->step_count = 0;
             info->duration_ms = job_left_ms();
             info->reason[0] = '\0';
-        } else if (g_device_job[0] && !g_queued_act[0] && job_in_warmup(&takeover_ms)) {
+        } else if (g_device_job[0] && !g_queued_act[0] && !full && job_in_warmup(&takeover_ms)) {
             /* Refused, not queued, while something else sends: the job would interleave with a
              * switch's or Help's commands, and a second job would drop the first one's steps. A
              * job in its warm-up gives way: the new job's commands go out at once and it lasts as
@@ -1421,11 +1436,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
              * next (the main loop starts it as soon as the warm-up begins). */
             snprintf(prev_job, sizeof(prev_job), "%s", g_device_job);
             prev_on = g_device_job_on;
-            if (!on) warm_remove(device_id);
-            uint64_t ready = 0;
-            for (size_t i = 0; i < g_warm_n; i++) {
-                if (g_warm[i].ready_ms > ready) ready = g_warm[i].ready_ms;
-            }
+            uint64_t ready = warm_last_ready(now, device_id);
             takeover_ms = ready > now ? (uint32_t)(ready - now) : 0;
         } else if (g_device_job[0]) {
             snprintf(info->busy, sizeof(info->busy), "device_power");
@@ -1476,8 +1487,10 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
             g_job_cmd_end = info->power_steps;
             g_job_failed = 0;
+            /* the device goes this way in the job; a power on's ready time is planned from the gaps
+             * and set again when its warm-up begins */
+            warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
             if (on && info->warmup_ms) {
-                warm_add(device_id, get_now_ms() + own_duration);
                 g_job_warm_idx = own_steps - 1;
                 g_job_warm_ms = info->warmup_ms;
             }

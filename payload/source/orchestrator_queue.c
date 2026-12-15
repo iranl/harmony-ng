@@ -168,12 +168,26 @@ void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
     s_warm_n = warm ? n : 0;
 }
 
-/* The entry of a device the takeover hint counts as on, or NULL */
-static const orch_warm_t *warm_entry(const char *dev_id) {
+/* The entry of a device the takeover hint counts as on (off = 0) or off (off = 1), or NULL */
+static const orch_warm_t *hint_entry(const char *dev_id, int off) {
     for (size_t i = 0; dev_id && i < s_warm_n; i++) {
-        if (strcmp(s_warm[i].device_id, dev_id) == 0) return &s_warm[i];
+        if (strcmp(s_warm[i].device_id, dev_id) == 0) return s_warm[i].off == off ? &s_warm[i] : NULL;
     }
     return NULL;
+}
+
+static const orch_warm_t *warm_entry(const char *dev_id) { return hint_entry(dev_id, 0); }
+
+/* A power step (PowerOff, PowerToggle, Power) of a stop sequence, or of a configured PowerOff
+ * activity's start sequence, for a device the hint counts as off: left out, it would send the
+ * power off again (a toggle would switch it on) */
+static int cold_power_off_step(const struct activity_step *st) {
+    if (!st->device_id[0] || !hint_entry(st->device_id, 1)) return 0;
+    if (strcasecmp(st->command, "PowerOff") != 0 && strcasecmp(st->command, "PowerToggle") != 0 &&
+        strcasecmp(st->command, "Power") != 0) return 0;
+    printf("[*] Orch: %s of device %s left out: a device-power job has just powered it off\n", st->command,
+           st->device_id);
+    return 1;
 }
 
 /* A start-sequence power step (PowerOn, PowerToggle, Power) of a device the hint counts as on:
@@ -261,7 +275,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
         int stop_limit = (sw1_idx >= 0) ? sw1_idx : leaving_act->stop_count;
         for (int k = 0; k < stop_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(&leaving_act->stop_steps[k], leaving_devs, entering_devs, 0)) continue;
+            if (shared_device_power_step(&leaving_act->stop_steps[k], leaving_devs, entering_devs, 0) ||
+                cold_power_off_step(&leaving_act->stop_steps[k])) continue;
             append_orch_step(main_steps, &main_count, &leaving_act->stop_steps[k], "Stop");
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -282,7 +297,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 0)) {
+                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 0) || cold_power_off_step(st)) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
@@ -338,7 +353,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         break;
                     }
                 }
-                if (in_stop_seq) {
+                /* powered off by the device-power job this switch takes over: not sent again (a
+                 * toggle would switch it on); the link is still closed, as after a stop sequence's */
+                if (in_stop_seq || hint_entry(dev_id, 1)) {
                     if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
@@ -423,7 +440,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
             if (shared_device_power_step(&entering_act->start_steps[k], leaving_devs, entering_devs, 1) ||
-                (entering_devs && warm_power_on_step(&entering_act->start_steps[k]))) continue;
+                (entering_devs ? warm_power_on_step(&entering_act->start_steps[k])
+                               : cold_power_off_step(&entering_act->start_steps[k]))) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -446,7 +464,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 if (is_dl) {
                     cur_offset += dl;
                 } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1) ||
-                           (entering_devs && warm_power_on_step(st))) {
+                           (entering_devs ? warm_power_on_step(st) : cold_power_off_step(st))) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];

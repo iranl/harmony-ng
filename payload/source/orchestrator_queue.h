@@ -20,16 +20,20 @@ static inline int orch_step_is_power_toggle(const orch_step_t *s) {
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
-/* Devices a device-power job has just powered on, whose warm-up is not over (roadmap 3.13): an
- * activity switch that takes over such a job counts them as on. The builder leaves out their
- * power-on steps (section 3 and the start sequence's power steps) and, for those the target
- * activity uses, waits the rest of their warm-up before the start sequence. Set and cleared by
- * the orchestrator under its queue lock, around orch_build_steps(); n = 0 clears it. A device is
- * listed once, so the list has room for every device: none is ever dropped. */
+/* Devices a device-power job (and the jobs it took over) has just powered (roadmap 3.13): an
+ * activity switch that takes over such a job, in its warm-up or queued behind it, counts them as
+ * on or off. For a device counted as on the builder leaves out its power-on steps (section 3 and
+ * the start sequence's power steps) and, when the target activity uses it, waits the rest of its
+ * warm-up (rest_ms) before the start sequence. For a device counted as off (off = 1) it leaves
+ * out its power-off steps (section 2 and the stop sequence's power steps, and those of a
+ * configured PowerOff activity's start sequence). Set and cleared by the orchestrator under its
+ * queue lock, around orch_build_steps(); n = 0 clears it. A device is listed once, so the list
+ * has room for every device: none is ever dropped. */
 #define ORCH_WARM_MAX MAX_IR_DEVICES
 typedef struct {
     char device_id[32];
     uint32_t rest_ms;
+    int off;
 } orch_warm_t;
 void orch_build_set_warm(const orch_warm_t *warm, size_t n);
 
