@@ -1685,7 +1685,10 @@ fn beside(writes: Writes) -> Flow<Device> {
 
 /// The `writes` values of the flows that run beside an open run, with their
 /// stable names in a journal.
-const BESIDE: [(Writes, &str); 2] = [(Writes::Nothing, "nothing"), (Writes::HostKeys, "host_keys")];
+const BESIDE: [(Writes, &str); 2] = [
+    (Writes::Nothing, "nothing"),
+    (Writes::HostKeys, "host_keys"),
+];
 
 /// The `run_started` line of a [`beside`] run, written by hand with the
 /// `writes` name a journal holds.
