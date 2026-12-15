@@ -68,7 +68,8 @@ typedef struct {
     size_t power_steps;   /* the first steps that are the device's power commands and their waits
                            * (before the warm-up and the close of the Bluetooth link) */
     /* the job that runs the request: a new one ("started"), or, when the device already goes that
-     * way in the running job, that job (running = 1, nothing new is sent). 0: no job. */
+     * way in the running job or a job it took over, the running job (running = 1, nothing new is
+     * sent). 0: no job. */
     uint32_t job_id;
     int running;
     /* when refused as busy: "activity_switch" (an activity switch or Help, or the commands of one

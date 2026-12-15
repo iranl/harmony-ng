@@ -888,8 +888,9 @@ def review_devices(probe_on, probe_off):
          "commands": [{"name": "PowerOff", "raw": PRONTO, "port": 7}],
          "powerOffSequence": [{"type": "Command", "deviceId": "27", "command": "PowerOff"},
                               {"type": "Delay", "delay": 2500}]},
-        # 60 commands 1 ms apart: the main loop sends one step per 40 ms tick, so they take far longer
-        # than planned, longer than the warm-up (point 7)
+        # 60 equal commands 1 ms apart: the send path keeps the device's gap between two equal
+        # commands (holdInterKeyDelay, 200 ms), so they take about 12 s instead of the 60 ms planned,
+        # far longer than the warm-up (point 7)
         {"id": "45", "name": "SlowSend", "type": "MediaPlayer", "powerOnDelay": 500,
          "commands": [{"name": "Input", "raw": PRONTO, "port": 7}],
          "powerOnSequence": [{"type": "Command", "deviceId": "45", "command": "Input", "delay": 1}] * 60},
@@ -993,7 +994,7 @@ def review_checks():
             time.sleep(0.9)
             st2, r2 = power(hub, "7", "on")
             check(st2 == 409, "another device while 45's commands still go out (past their planned end): 409", r2)
-            check(wait_quiet(hub, 20) and activity(hub).get("activity") == "55", "then 55 runs")
+            check(wait_quiet(hub, 40) and activity(hub).get("activity") == "55", "then 55 runs")
             text = log_since(log_path, mark)
             check(orch_steps(text).count("Power on SlowSend: Input") == 60 and
                   "activity 55 takes over its warm-up" in text and "device 45 counted as on" in text,

@@ -1796,7 +1796,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
    ]}
   ```
   - `state`: `started` (the steps run now), `running` (the device already goes that way in the
-    job that runs: nothing is sent again, below), `nothing_to_send` (no step: `reason` says why)
+    job that runs, or in a job it took over: nothing is sent again, below), `nothing_to_send` (no
+    step: `reason` says why)
     or `dry_run`. `steps` has the fields of a dry-run step (4.3), and is empty for `running`.
     `durationMs` is the time the steps take together (their delays and holds); for `running`,
     the time the running job still takes.
@@ -1869,7 +1870,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     Hub's log ends the first job there (`... takes over its warm-up`);
   - an activity start or power off (4.3, 4.4) asked while the job's commands go out waits
     behind them (`queued` in 4.2, in the reply and in the `activity_state` event) and starts as
-    soon as the job's warm-up begins, or when the job ends if it has none; one asked during the
+    soon as the job's warm-up begins, or when the job ends if it has none (or its power command
+    could not be sent); one asked during the
     warm-up starts at once. Either way the switch takes the job over (design 0.8: a new
     transition takes over at the next step boundary): the devices the job (and the jobs it took
     over) powered count as on or off, so their power commands are not sent again (a second
