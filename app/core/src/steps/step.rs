@@ -87,8 +87,9 @@ impl Writes {
         matches!(self, Self::Device | Self::Flash)
     }
 
-    /// Whether a flow whose steps all write this runs beside an open run and
-    /// is never one itself (section 2.4).
+    /// Whether a step that writes this lets its flow run beside an open run.
+    /// A flow whose every step passes, mixing `Nothing` and `HostKeys` or
+    /// not, runs there and is never an open run itself (section 2.4).
     pub(crate) fn runs_beside_open_run(self) -> bool {
         matches!(self, Self::Nothing | Self::HostKeys)
     }
