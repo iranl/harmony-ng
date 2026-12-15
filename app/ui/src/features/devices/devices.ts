@@ -8,6 +8,7 @@ import {
 } from '../../lib/services/devices';
 import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
+import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type {
   CommandClass,
@@ -62,6 +63,117 @@ export function commandBadge(device: Device, command: DeviceCommand): string | u
   if (device.type !== 'Combined' || typeof command.transport !== 'string') return undefined;
   const transport = combinedTransport(command.transport);
   return transport && t(TRANSPORT_LABELS[transport]);
+}
+
+/** The commands the Hub adds to a Bluetooth device for its link, by name with case ignored. */
+const LOCKED_NAMES: readonly string[] = ['connect', 'disconnect'];
+
+/**
+ * The transport a command goes over: on a combined device its own, or the device's first for
+ * one that names none or one the app does not know (docs/API.md 3.10); on an infrared device,
+ * Bluetooth for a command the Hub sends that way by its code or name.
+ */
+export function commandTransport(device: Device, command: DeviceCommand): DeviceTransport {
+  if (device.type === 'Combined') {
+    const own = typeof command.transport === 'string' && combinedTransport(command.transport);
+    return own || deviceTransports(device)[0];
+  }
+  return sendsByCode(device) && sentOverBluetooth(command)
+    ? 'bluetooth'
+    : deviceTransports(device)[0];
+}
+
+/**
+ * Whether the Hub picks the sender of the device's commands by their code (an infrared device
+ * that is not Combined): a command changes kind with its code. A combined device stores each
+ * command's transport instead.
+ */
+export function sendsByCode(device: Device): boolean {
+  return device.type !== 'Combined' && deviceTransports(device)[0] === 'ir';
+}
+
+/**
+ * Connect and Disconnect of a Bluetooth device's link can be neither deleted nor renamed (legacy
+ * `renderStudioCommandsList`): the Hub knows them by name and adds a missing one back, which it
+ * does not for an infrared device's own (config_sanitize.c).
+ */
+export function isLockedCommand(device: Device, command: DeviceCommand): boolean {
+  const link =
+    device.type === 'Combined' ? commandTransport(device, command) : deviceTransports(device)[0];
+  return LOCKED_NAMES.includes(command.name.toLowerCase()) && link === 'bluetooth';
+}
+
+/** The plugin a command goes to: its own, the one its code names, else the device's. */
+export function commandPlugin(device: Device, command: DeviceCommand): string {
+  if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
+  const named = codePlugin(command.keyCode || command.raw || '');
+  if (named) return named;
+  // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
+  if (typeof device.plugin === 'string' && device.plugin)
+    return device.plugin.replace(/^plugin:/i, '');
+  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+}
+
+/**
+ * The slot of a combined device's command, as the Hub's `device_command_transport` gives it: a
+ * sequence's own; the transport it names while the device lists it, none (one slot for all) once
+ * unlisted; else the device's first, for a command naming no transport or one the Hub does not know.
+ */
+function slotOf(device: Device, command: DeviceCommand): string {
+  if (isMacro(command)) return 'macro';
+  const listed = (device.transports ?? []).filter((name) => combinedTransport(name));
+  const own = command.transport;
+  if (typeof own === 'string' && combinedTransport(own)) return listed.includes(own) ? own : '';
+  return listed[0] ?? 'ir';
+}
+
+/**
+ * Whether two commands of a combined device sit in one slot (config_sanitize.c,
+ * `command_same_slot`): http and tcp apart; for plugins, by the plugin each resolves to, when both
+ * resolve.
+ */
+function sameSlot(device: Device, a: DeviceCommand, b: DeviceCommand): boolean {
+  const slot = slotOf(device, a);
+  if (slot !== slotOf(device, b)) return false;
+  if (slot !== 'plugin') return true;
+  const [pa, pb] = [commandPlugin(device, a), commandPlugin(device, b)];
+  return !pa || !pb || pa === pb;
+}
+
+/**
+ * A name as the Hub compares names (config_sanitize.c, `command_names_same`): without `<`, `>`
+ * and control characters, which it drops when storing one, and with A to Z folded as `strcasecmp`
+ * does, accented letters kept apart.
+ */
+export function nameKey(name: string): string {
+  // eslint-disable-next-line no-control-regex -- the Hub drops control characters
+  const cleaned = name.trim().replace(/[<>\u0000-\u001f\u007f]/g, '');
+  return cleaned.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/**
+ * Whether a name for a command is another command's already: the Hub finds a command by its name,
+ * cleaned and case ignored, so a send by name, or a step or key without an id, would reach only
+ * one of them. On a device that is not Combined a name left as it opened is not checked, so a pair
+ * the Hub already holds can still be saved. A combined device keeps one name per slot, which
+ * `command` gives as it will be saved, and the Hub refuses any save that leaves a pair in a slot
+ * (http_api_commands.c, `device_commands_duplicate`): there the name is always checked.
+ */
+export function nameTaken(device: Device, command: DeviceCommand, name: string): boolean {
+  if (device.type !== 'Combined' && name.trim() === command.name.trim()) return false;
+  const wanted = nameKey(name);
+  return device.commands.map(commandOf).some(
+    (other) =>
+      nameKey(other.name) === wanted &&
+      // Itself, by its id, else by the name it is stored under.
+      (command.id === undefined ? other.name !== command.name : other.id !== command.id) &&
+      (device.type !== 'Combined' || sameSlot(device, command, other)),
+  );
+}
+
+/** The Hub refuses to change a Home Assistant device's commands: they come from its catalog (12.3). */
+export function commandsEditable(device: Device): boolean {
+  return device.type !== 'HomeAssistant';
 }
 
 const HOLD_CLASSES: Readonly<Record<CommandClass, MessageKey>> = {

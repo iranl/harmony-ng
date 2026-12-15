@@ -105,6 +105,10 @@ const de: Catalog = {
       'Die Fernbedienung für dieses Gerät ist noch nicht verfügbar. Senden Sie seine Befehle unter Befehle.',
     show_commands: 'Befehle anzeigen',
     edit_command: '{command} bearbeiten',
+    commands_matching: {
+      one: '{shown} von {count} Befehl',
+      other: '{shown} von {count} Befehlen',
+    },
   },
   device_new: {
     add: 'Gerät hinzufügen',
@@ -427,7 +431,6 @@ const de: Catalog = {
   commands: {
     new_macro: 'Neue Sequenz',
     edit_macro: 'Sequenz bearbeiten',
-    edit_behavior: 'Halteverhalten bearbeiten',
     remove: 'Löschen',
     remove_step: 'Schritt entfernen',
     macro_badge: 'Makro',
@@ -439,7 +442,7 @@ const de: Catalog = {
     hold_class_auto: 'Auto (Protokoll-Standard)',
     hold_class_repeatable: 'Wiederholbar (bei Halten wiederholen)',
     hold_class_fire_once: 'Einmalig auslösen',
-    macro_name_label: 'Befehlsname',
+    name_label: 'Befehlsname',
     macro_name_placeholder: 'z. B. KinoModus',
     macro_steps_hint:
       'Befehle über alle Transporte mit Pausen (ms) und Haltezeiten (ms) kombinieren.',
@@ -456,6 +459,43 @@ const de: Catalog = {
     need_name_and_step:
       'Geben Sie einen Befehlsnamen ein und fügen Sie mindestens einen Schritt hinzu.',
     no_base_commands: 'Fügen Sie zuerst mindestens einen Gerätebefehl hinzu.',
+    protocol_label: 'Protokoll',
+    protocol_raw: 'Rohcode',
+    protocol_keycode: 'Keycode',
+    code_ir: 'Infrarotcode',
+    code_bluetooth: 'Bluetooth-HID-Code',
+    code_plugin: 'Plugin-Keycode',
+    code_hint_raw: 'Pronto-Hex (0000 006D …) oder gelernte Zeiten (F…P…S…).',
+    code_hint_keycode: 'Ein Harmony-Keycode: G:<Protokoll>:…',
+    code_hint_bluetooth: 'Zum Beispiel HID:07:0028 (Eingabe) oder HID:0C:0223 (Home).',
+    code_hint_plugin: 'PLUGIN:<Plugin>:<Aktion> oder nur die Aktion.',
+    repeats_label: 'Wiederholungen',
+    repeats_less: 'Weniger Wiederholungen',
+    repeats_more: 'Mehr Wiederholungen',
+    repeats_hint:
+      'Wird mit dem Befehl gespeichert: Ein Druck sendet die am Gerät eingestellten Wiederholungen.',
+    port_label: 'Sendeanschluss',
+    test: 'Testen',
+    code_sent: 'Code gesendet.',
+    test_saved_hint: 'Testen sendet den Befehl so, wie er gespeichert ist.',
+    name_required: 'Geben Sie einen Befehlsnamen ein.',
+    code_required: 'Geben Sie den Code des Befehls ein.',
+    code_not_raw: 'Das ist kein Rohcode: Verwenden Sie Pronto-Hex oder gelernte Zeiten.',
+    code_not_keycode: 'Ein Keycode beginnt mit G: und seinem Protokoll.',
+    code_not_bluetooth: 'Das ist kein Bluetooth-Code: Verwenden Sie HID:, G:HID oder PS3:.',
+    code_not_plugin:
+      'Dieser Code gehört zu einer anderen Übertragung: Verwenden Sie PLUGIN: oder nur die Aktion.',
+    code_plugin_id: 'Eine Plugin-ID enthält nur Buchstaben, Ziffern, - und _.',
+    plugin_not_on_device: 'Dieses Gerät hat kein Plugin mit dieser ID.',
+    name_taken: 'Ein anderer Befehl dieses Geräts hat diesen Namen.',
+    test_after_save:
+      'Ein Bluetooth-Code wird nach dem Speichern per Bluetooth gesendet: Testen sendet nur Infrarot.',
+    delete_title: '{command} löschen?',
+    delete_message: 'Er wird endgültig von diesem Gerät entfernt.',
+    locked_badge: 'Gesperrt',
+    locked_hint:
+      'Connect und Disconnect steuern die Bluetooth-Verbindung: Sie können weder umbenannt noch gelöscht werden.',
+    port_0: 'Standard (Geräteeinstellung)',
   },
   remotes: {
     input_settings: 'Eingabe & RF-Zuverlässigkeit',
