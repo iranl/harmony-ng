@@ -18,6 +18,25 @@ const plug: Device = {
   mqttEnabled: true,
   commands: [{ name: 'PowerToggle', keyCode: 'G:MQTT:PowerToggle' }],
 };
+const lights: Device = {
+  id: '3030',
+  name: 'Lights',
+  type: 'HTTP',
+  netHost: 'hue.lan',
+  netTls: true,
+  netTlsVerify: 'pin',
+  httpAuthType: 'bearer',
+  hasHttpToken: true,
+  commands: [{ name: 'Off', keyCode: 'HTTP:Off', httpMethod: 'PUT', httpPath: '/off' }],
+};
+const avr: Device = {
+  id: '3040',
+  name: 'Receiver',
+  type: 'Combined',
+  transports: ['tcp', 'ir'],
+  tcp: { netHost: 'avr.lan', netPort: 23 },
+  commands: [],
+};
 const den: Device = {
   id: '3020',
   name: 'Den',
@@ -36,7 +55,7 @@ function renderScreen(
   transport: string,
   post: (path: string, body: unknown) => Promise<unknown> = async () => mqttTestPulseFixture,
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plug, den].map((device) => ({
+  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den].map((device) => ({
     ...device,
   }));
   const tab = devicesTab(devices);
@@ -262,6 +281,173 @@ describe('AddCommandScreen', () => {
       );
       await userEvent.click(screen.getByRole('button', { name: 'Test publish' }));
       expect(status()).toHaveTextContent('MQTT broker not connected');
+    });
+  });
+
+  describe('HTTP and TCP', () => {
+    const command = () => screen.getByRole('form', { name: 'New command' });
+
+    it('saves the connection, keeps a secret left empty and forgets it once sent', async () => {
+      const { http, inventoryHttp } = renderScreen('3030', 'http', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      expect(form.getByLabelText('Host or IP address')).toHaveValue('hue.lan');
+      expect(form.getByLabelText('Token')).toHaveAccessibleDescription(
+        'Left empty, the stored one is kept.',
+      );
+      await userEvent.type(form.getByLabelText('Port'), '8443');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '3030',
+        netHost: 'hue.lan',
+        netPort: 8443,
+        netTls: true,
+        netTlsVerify: 'pin',
+        netTimeoutMs: 3000,
+        httpHeaders: [],
+        httpAuthType: 'bearer',
+        httpUser: '',
+      });
+      await waitFor(() => expect(form.getByRole('status')).toHaveTextContent('Connection saved.'));
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+
+      await userEvent.type(form.getByLabelText('Token'), 's3cret');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(http.post).toHaveBeenLastCalledWith(
+        '/api/device-save',
+        expect.objectContaining({ httpToken: 's3cret' }),
+      );
+      await waitFor(() => expect(form.getByLabelText('Token')).toHaveValue(''));
+    });
+
+    it('tests the connection after saving it, and shows a refused key as a failure', async () => {
+      const { http } = renderScreen('3030', 'http', async (path) =>
+        path === '/api/device-net-test' ? { ok: false, error: 'pinned key changed' } : { ok: true },
+      );
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+
+      expect(http.post.mock.calls.map(([path]) => path)).toEqual([
+        '/api/device-save',
+        '/api/device-net-test',
+      ]);
+      expect(http.post).toHaveBeenLastCalledWith(
+        '/api/device-net-test',
+        { id: '3030' },
+        { timeoutMs: 65000 },
+      );
+      await waitFor(() =>
+        expect(form.getByRole('status')).toHaveTextContent('Test failed. · pinned key changed'),
+      );
+    });
+
+    it('forgets a pinned key, offered only while the check is a pin', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true, removed: false }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.click(form.getByRole('button', { name: 'Forget pinned key' }));
+      expect(http.post).toHaveBeenCalledWith('/api/device-net-pin-forget', { id: '3030' });
+      expect(form.getByRole('status')).toHaveTextContent('No key was pinned.');
+
+      await userEvent.selectOptions(form.getByLabelText('Certificate check'), 'verify');
+      expect(form.queryByRole('button', { name: 'Forget pinned key' })).toBeNull();
+      await userEvent.click(form.getByRole('switch', { name: 'Use TLS' }));
+      expect(form.queryByLabelText('Certificate check')).toBeNull();
+    });
+
+    it('refuses a connection without a host, and saves nothing', async () => {
+      const { http } = renderScreen('3030', 'http');
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.clear(form.getByLabelText('Host or IP address'));
+      await userEvent.type(form.getByLabelText('Headers'), 'no colon');
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+      expect(form.getByLabelText('Host or IP address')).toHaveAccessibleDescription(
+        'Enter a host.',
+      );
+      expect(form.getByLabelText('Headers')).toHaveAccessibleDescription(
+        'Each line is “Name: value”.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+    });
+
+    it('saves an HTTP command, then runs it by name', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true, status: 204 }));
+      const form = within(await screen.findByRole('form', { name: 'New command' }));
+      await userEvent.type(form.getByLabelText('Command name'), 'off');
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+      expect(form.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+
+      await userEvent.clear(form.getByLabelText('Command name'));
+      await userEvent.type(form.getByLabelText('Command name'), 'Scene');
+      await userEvent.selectOptions(form.getByLabelText('Method'), 'PUT');
+      await userEvent.type(form.getByLabelText('Path'), '/scene/{{command}');
+      await userEvent.type(form.getByLabelText('Body'), 'on');
+      await userEvent.click(form.getByRole('radio', { name: /Fire once/ }));
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3030',
+        name: 'Scene',
+        commandClass: 'fire_once',
+        httpMethod: 'PUT',
+        httpPath: '/scene/{command}',
+        httpBody: 'on',
+        httpContentType: '',
+        httpHeaders: [],
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith(
+          '/api/device-net-test',
+          { id: '3030', command: 'Scene' },
+          { timeoutMs: 65000 },
+        ),
+      );
+      expect(form.getByRole('status')).toHaveTextContent('Test passed. · HTTP 204');
+      expect(form.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('saves a combined device’s TCP connection and command over its transport', async () => {
+      const { http } = renderScreen('3040', 'tcp', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      expect(form.queryByLabelText('Headers')).toBeNull();
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '3040',
+        tcp: {
+          netHost: 'avr.lan',
+          netPort: 23,
+          netTls: false,
+          netTlsVerify: 'verify',
+          netTimeoutMs: 3000,
+        },
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith(
+          '/api/device-net-test',
+          { id: '3040', transport: 'tcp' },
+          { timeoutMs: 65000 },
+        ),
+      );
+
+      const editor = within(command());
+      await userEvent.type(editor.getByLabelText('Command name'), 'PowerOn');
+      await userEvent.selectOptions(editor.getByLabelText('Format'), 'hex');
+      await userEvent.type(editor.getByLabelText('Data to send'), '50 57 4');
+      await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+      expect(editor.getByLabelText('Data to send')).toHaveAccessibleDescription(
+        'Hex digits in pairs only.',
+      );
+      await userEvent.type(editor.getByLabelText('Data to send'), 'F');
+      await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '3040',
+        name: 'PowerOn',
+        commandClass: 'auto',
+        tcpPayload: '50 57 4F',
+        tcpFormat: 'hex',
+        transport: 'tcp',
+      });
     });
   });
 

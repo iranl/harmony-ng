@@ -97,6 +97,9 @@ interface FakeHub {
   keys: unknown[];
   /** The bodies of `POST /api/device-mqtt-test`. */
   pulses: unknown[];
+  /** The bodies of `POST /api/device-save` and `POST /api/device-net-test`. */
+  deviceSaves: unknown[];
+  netTests: unknown[];
 }
 
 /**
@@ -110,6 +113,8 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
   let reads = 0;
   const keys: unknown[] = [];
   const pulses: unknown[] = [];
+  const deviceSaves: unknown[] = [];
+  const netTests: unknown[] = [];
   let socket: { send(message: string): void } | null = null;
   await page.routeWebSocket('**/ws', (ws) => {
     socket = ws;
@@ -148,6 +153,14 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
       json: { ok: true, pulseMs: 1000, topic: 'harmony/hub/button/Plug/PowerOn' },
     });
   });
+  await page.route('**/api/device-save', (route) => {
+    deviceSaves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/device-net-test', (route) => {
+    netTests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, status: 200, response: '{"done":true}' } });
+  });
   await page.route('**/api/command-delete', (route) => {
     deleted.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });
@@ -160,6 +173,8 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     push: (frame) => socket!.send(JSON.stringify(frame)),
     keys,
     pulses,
+    deviceSaves,
+    netTests,
   };
 }
 
@@ -459,6 +474,53 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
     { deviceId: '2002', name: 'VolumeUp', raw: 'HID:0C:00E9' },
     { deviceId: '2050', name: 'PowerOn', raw: 'G:MQTT:PowerOn' },
   ]);
+});
+
+test('saves an HTTP device’s connection and a command, and runs it', async ({ page }) => {
+  const lights: Device = { id: '2070', name: 'Lights', type: 'HTTP', commands: [] };
+  const hub = await fakeHub(page, () => [...inventory, lights]);
+  await page.goto('/#/devices/2070/commands');
+  await page.getByRole('link', { name: 'Add command' }).click();
+
+  const connection = page.getByRole('form', { name: 'Connection' });
+  await connection.getByLabel('Host or IP address').fill('hue.lan');
+  await connection.getByRole('button', { name: 'Test connection' }).click();
+  await expect(connection.getByRole('status')).toHaveText(
+    'Test passed. · HTTP 200 · {"done":true}',
+  );
+
+  const command = page.getByRole('form', { name: 'New command' });
+  await command.getByLabel('Command name').fill('Scene');
+  await command.getByLabel('Path').fill('/scene');
+  await command.getByRole('button', { name: 'Save and test' }).click();
+  await expect(command.getByRole('status')).toHaveText(/Test passed/);
+
+  expect(hub.deviceSaves).toEqual([
+    {
+      deviceId: '2070',
+      netHost: 'hue.lan',
+      netPort: 0,
+      netTls: false,
+      netTlsVerify: 'verify',
+      netTimeoutMs: 3000,
+      httpHeaders: [],
+      httpAuthType: 'none',
+      httpUser: '',
+    },
+  ]);
+  expect(hub.saved).toEqual([
+    {
+      deviceId: '2070',
+      name: 'Scene',
+      commandClass: 'auto',
+      httpMethod: 'GET',
+      httpPath: '/scene',
+      httpBody: '',
+      httpContentType: '',
+      httpHeaders: [],
+    },
+  ]);
+  expect(hub.netTests).toEqual([{ id: '2070' }, { id: '2070', command: 'Scene' }]);
 });
 
 test('reads the list again when the Hub changes its devices', async ({ page }) => {

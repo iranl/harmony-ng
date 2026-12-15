@@ -17,7 +17,7 @@ export interface NewCommand {
 }
 
 /** The transports the add-command screen has creators for. */
-const CREATED: readonly CombinedTransport[] = ['bt', 'mqtt'];
+const CREATED: readonly CombinedTransport[] = ['bt', 'mqtt', 'http', 'tcp'];
 
 /** The transports a new command of the device can be made for here, in the device's order. */
 export function creatableChoices(device: Device): TransportChoice[] {
@@ -30,18 +30,17 @@ function slotStub({ transport, plugin }: TransportChoice): DeviceCommand {
 }
 
 /**
- * What a save of a new command sends: its name and code and, on a combined device, the transport
- * and plugin it goes over (docs/API.md 3.10). Another device's kind tells its transport.
+ * What a save of a new command sends: its fields and, on a combined device, the transport and
+ * plugin it goes over (docs/API.md 3.10). Another device's kind tells its transport.
  */
 export function newCommandFields(
   device: Device,
-  choice: TransportChoice,
-  { name, code }: NewCommand,
+  { transport, plugin }: TransportChoice,
+  fields: CommandFields,
 ): CommandFields {
-  const { transport, plugin } = choice;
   return {
-    name: name.trim(),
-    raw: code,
+    ...fields,
+    name: fields.name.trim(),
     ...(device.type === 'Combined' && { transport, ...(plugin && { plugin }) }),
   };
 }
