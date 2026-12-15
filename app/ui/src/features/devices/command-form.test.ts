@@ -179,6 +179,13 @@ describe('missingPlugin', () => {
     );
   });
 
+  it('refuses any plugin on a combined device that has none', () => {
+    const none = { ...bar, plugins: undefined };
+    expect(missingPlugin(none, 'plugin', { ...ok, code: 'PLUGIN:alpha:ok' }, ok)).toBe(
+      'commands.plugin_not_on_device',
+    );
+  });
+
   it('leaves a stored code, an action alone and other devices alone', () => {
     const gamma = { ...ok, code: 'PLUGIN:gamma:ok' };
     expect(missingPlugin(bar, 'plugin', gamma, gamma)).toBeNull();

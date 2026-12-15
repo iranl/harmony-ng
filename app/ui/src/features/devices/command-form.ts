@@ -146,7 +146,8 @@ export function pluginToSend(
 
 /**
  * Why a combined device cannot take the plugin a new code names: the Hub stores any id, compared
- * exactly, but sends only to the plugins the device has (its `plugins`, else its one `plugin`).
+ * exactly, but sends only to the plugins the device has (its `plugins`, else its one `plugin`),
+ * and to none on a device that has none (hw_action.c, `device_has_plugin_id`).
  */
 export function missingPlugin(
   device: Device,
@@ -162,9 +163,7 @@ export function missingPlugin(
   const own = typeof device.plugin === 'string' && device.plugin ? [device.plugin] : [];
   const keys = Object.keys(device.plugins ?? {});
   const listed = keys.length > 0 ? keys : own;
-  return named && listed.length > 0 && !listed.includes(named)
-    ? 'commands.plugin_not_on_device'
-    : null;
+  return named && !listed.includes(named) ? 'commands.plugin_not_on_device' : null;
 }
 
 /** What a save sends: the fields of the command's transport only, the code when it changed. */
