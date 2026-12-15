@@ -103,9 +103,9 @@ export function roleCount(
 const KEPT = ['longPress', 'doublePress', 'longPressMs', 'doublePressMs'] as const;
 
 /**
- * The map with the activity's keys of each chosen role bound to that device. A key the device
- * has no command for keeps its binding, as the presets do; a rebound key keeps its long and
- * double press. The map it was given is left as it was, and returned when no key changes.
+ * The map with the activity's keys of each chosen role bound to that device, as the presets bind
+ * them (a key already on that command keeps its fixed value). A key the device has no command for
+ * keeps its binding; a rebound key keeps its long and double press. The map it was given is left as it was, and returned when no key changes.
  */
 export function withRoles(
   map: RemoteSlotMap,
@@ -119,9 +119,12 @@ export function withRoles(
     const device = deviceOf(devices, choice[role]);
     if (!device) continue;
     for (const { key, command } of roleKeys(role, device)) {
-      const old = (entry[key] ?? {}) as RemoteKeyBinding;
-      const kept = Object.fromEntries(KEPT.filter((field) => old[field]).map((f) => [f, old[f]]));
-      entry[key] = { ...presetBinding(String(device.id), command), ...kept };
+      const old = (entry[key] ?? null) as RemoteKeyBinding | null;
+      const kept = Object.fromEntries(
+        KEPT.flatMap((field) => (old?.[field] ? [[field, old[field]]] : [])),
+      );
+      const binding = presetBinding(device, String(device.id), { command, replaces: old });
+      entry[key] = { ...binding, ...kept };
       bound += 1;
     }
   }
