@@ -2,6 +2,7 @@
 // save. Save posts the whole map and the Hub replaces remote_slotN_map.json with it, so a save
 // after a failed read would drop every other binding of the slot.
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
+import { mapFixture } from './map_fixture.mjs';
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker, texts, buttonByText } from './webui_fake_dom.mjs';
 
@@ -15,8 +16,9 @@ let mapReply = { status: 503, body: { ok: false, error: 'Service Unavailable' } 
 globalThis.fetch = async (url, opts = {}) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
   calls.push({ path, method: opts.method || 'GET', body: opts.body });
-  let r = { body: { ok: true } };
+  let r = { body: mapFixture(path) };
   if (path.startsWith('/api/rf-mapping?')) r = mapReply;
+  else if (path.startsWith('/api/rf-mapping-save?')) mapReply = { body: JSON.parse(opts.body) };
   else if (path.startsWith('/api/devices')) r = { body: { devices: [{ id: '3', name: 'TV', commands: [{ name: 'VolumeUp' }] }] } };
   return new Response(JSON.stringify(r.body), { status: r.status || 200 });
 };

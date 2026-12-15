@@ -371,7 +371,7 @@ await t.check('plugin step: the status waits for the dialog, a failed install st
     installPluginWithFallback: HarmonyAppPlugins.prototype.installPluginWithFallback,
     installedPlugins: [], updateDeviceStudioPluginTypes() {}, async refreshPluginsList() {}, switchPluginTab() {}
   });
-  app.client.getPluginMarketplace = async () => [{ id: 'demo-plug', download_url: 'https://example.invalid/p.tgz' }];
+  app.client.getPluginMarketplace = async () => [{ id: 'demo-plug', version: '1.0.0', sha256: '1'.repeat(64), download_url: 'https://example.invalid/p.tgz' }];
   app.client.getPlugins = async () => [];
   app.client.installPlugin = async () => { const e = new Error('Not enough flash space'); e.status = 507; throw e; };
   const stat = document.getElementById('tplSetupStatus');

@@ -1,0 +1,282 @@
+{
+  "schema_version": 1,
+  "contract_status": "proposed_client_contract_not_firmware_conformance",
+  "baseline": {
+    "commit": "c3b28ae292f6bb945a3160376515eb5909e7fd1e",
+    "hub_version": "4.0.2",
+    "touchscreen_ui_version": "4.0.2",
+    "http_role_names": {
+      "operator": "user",
+      "owner": "admin"
+    },
+    "session": {
+      "ttl_seconds": 86400,
+      "sliding": false,
+      "hub_storage": "ram",
+      "refresh_grant": false,
+      "password_change_ends": true,
+      "daemon_restart_ends": true
+    },
+    "account_owned_pat": {
+      "automatic_expiry_seconds": null,
+      "hub_storage": "hash_and_metadata",
+      "password_change_ends": false,
+      "owner_deletion_ends": true,
+      "current_owner_role_caps": true
+    },
+    "rf": {
+      "human_account_credential": false,
+      "cloud_required_for_local_control": false,
+      "owner_management_enforced": false,
+      "pair_window_seconds": 30,
+      "reset_erases_radio_bond": "unverified"
+    }
+  },
+  "initial_states": {
+    "http": {
+      "status": "signed_out",
+      "credential": "none",
+      "role": "none",
+      "epoch": 0,
+      "reconnect": "paused",
+      "prompt_count": 0,
+      "pending_controls": 0,
+      "revocation": "none"
+    },
+    "rf_target": {
+      "paired": "yes",
+      "link": "up",
+      "credential": "none",
+      "window": "closed",
+      "management": "idle",
+      "pending_controls": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "operator_control_and_owner_handoff",
+      "model": "http",
+      "steps": [
+        {"event":{"type":"signed_in","credential":"session","role":"operator"},"expect":{"status":"ready","epoch":1,"credential":"session","role":"operator"},"effects":["refresh_snapshot","connect_events"]},
+        {"event":{"type":"control_requested"},"expect":{},"effects":["send_control_once"]},
+        {"event":{"type":"management_requested"},"expect":{"credential":"session","status":"ready"},"effects":["show_owner_required"]},
+        {"event":{"type":"management_forbidden","epoch":1},"expect":{"credential":"session","prompt_count":0},"effects":["show_owner_required"]}
+      ]
+    },
+    {
+      "id": "owner_management_still_requires_explicit_action",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"owner","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"management_requested"},"expect":{"status":"ready"},"effects":["confirm_management"]}
+      ]
+    },
+    {
+      "id": "session_expiry_deduplicates_api_and_event_rejections",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"session_elapsed","epoch":1},"expect":{"status":"sign_in_required","credential":"none","role":"none","reconnect":"paused","prompt_count":1},"effects":["stop_connections","discard_pending_controls","forget_rejected_credential","show_sign_in"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"prompt_count":1},"effects":[]},
+        {"event":{"type":"signed_in","credential":"session","role":"operator"},"expect":{"status":"ready","epoch":2},"effects":["refresh_snapshot","connect_events"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"ready","credential":"session","epoch":2,"prompt_count":1},"effects":[]},
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"status":"ready","credential":"session","epoch":2},"effects":[]}
+      ]
+    },
+    {
+      "id": "saved_session_survives_app_reload_when_hub_accepts",
+      "model": "http",
+      "steps": [
+        {"event":{"type":"restore","credential":"session"},"expect":{"status":"checking","epoch":1,"role":"none"},"effects":["verify_saved_credential"]},
+        {"event":{"type":"control_requested"},"expect":{"pending_controls":0},"effects":["show_connection_unavailable"]},
+        {"event":{"type":"accepted","epoch":1,"role":"owner"},"expect":{"status":"ready","credential":"session","role":"owner"},"effects":["refresh_snapshot","connect_events"]}
+      ]
+    },
+    {
+      "id": "hub_restart_ends_ram_session",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"operator","epoch":1,"reconnect":"connect","pending_controls":2},
+      "steps": [
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"status":"checking","credential":"session","pending_controls":0,"reconnect":"paused"},"effects":["stop_connections","discard_pending_controls","verify_current_credential"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"sign_in_required","credential":"none","prompt_count":1},"effects":["stop_connections","discard_pending_controls","forget_rejected_credential","show_sign_in"]}
+      ]
+    },
+    {
+      "id": "late_probe_cannot_restore_rejected_access",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"status":"checking"},"effects":["stop_connections","discard_pending_controls","verify_current_credential"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"sign_in_required","credential":"none"},"effects":["stop_connections","discard_pending_controls","forget_rejected_credential","show_sign_in"]},
+        {"event":{"type":"accepted","epoch":1,"role":"operator"},"expect":{"status":"sign_in_required","credential":"none","reconnect":"paused","prompt_count":1},"effects":[]}
+      ]
+    },
+    {
+      "id": "remembered_pat_survives_app_and_hub_restart_if_accepted",
+      "model": "http",
+      "steps": [
+        {"event":{"type":"restore","credential":"pat"},"expect":{"status":"checking","credential":"pat","epoch":1},"effects":["verify_saved_credential"]},
+        {"event":{"type":"accepted","epoch":1,"role":"operator"},"expect":{"status":"ready","credential":"pat"},"effects":["refresh_snapshot","connect_events"]}
+      ]
+    },
+    {
+      "id": "socket_close_and_offline_keep_credential_and_never_replay",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect","pending_controls":2},
+      "steps": [
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"status":"checking","credential":"pat","role":"none","pending_controls":0},"effects":["stop_connections","discard_pending_controls","verify_current_credential"]},
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"status":"checking"},"effects":[]},
+        {"event":{"type":"unavailable","epoch":1},"expect":{"status":"offline","credential":"pat","reconnect":"backoff","prompt_count":0},"effects":["show_connection_unavailable"]},
+        {"event":{"type":"control_requested"},"expect":{"pending_controls":0},"effects":["show_connection_unavailable"]},
+        {"event":{"type":"retry_due"},"expect":{"status":"checking"},"effects":["verify_current_credential"]},
+        {"event":{"type":"accepted","epoch":1,"role":"operator"},"expect":{"status":"ready","pending_controls":0,"prompt_count":0},"effects":["refresh_snapshot","connect_events"]}
+      ]
+    },
+    {
+      "id": "pat_revalidation_after_password_change",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"credential":"pat"},"effects":["stop_connections","discard_pending_controls","verify_current_credential"]},
+        {"event":{"type":"accepted","epoch":1,"role":"operator"},"expect":{"status":"ready","credential":"pat","prompt_count":0},"effects":["refresh_snapshot","connect_events"]}
+      ]
+    },
+    {
+      "id": "session_rejected_after_password_or_role_change",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"owner","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"sign_in_required","credential":"none","prompt_count":1},"effects":["stop_connections","discard_pending_controls","forget_rejected_credential","show_sign_in"]}
+      ]
+    },
+    {
+      "id": "revoked_pat_or_deleted_owner_requires_one_sign_in",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"sign_in_required","credential":"none","reconnect":"paused","prompt_count":1},"effects":["stop_connections","discard_pending_controls","forget_rejected_credential","show_sign_in"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"prompt_count":1},"effects":[]}
+      ]
+    },
+    {
+      "id": "demoted_pat_keeps_ordinary_control",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"owner","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"connection_lost","epoch":1},"expect":{"role":"none"},"effects":["stop_connections","discard_pending_controls","verify_current_credential"]},
+        {"event":{"type":"accepted","epoch":1,"role":"operator"},"expect":{"role":"operator","credential":"pat"},"effects":["refresh_snapshot","connect_events"]},
+        {"event":{"type":"management_requested"},"expect":{"status":"ready"},"effects":["show_owner_required"]},
+        {"event":{"type":"control_requested"},"expect":{},"effects":["send_control_once"]}
+      ]
+    },
+    {
+      "id": "session_sign_out_uses_logout_and_ignores_late_rejection",
+      "model": "http",
+      "initial": {"status":"ready","credential":"session","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"sign_out"},"expect":{"status":"signed_out","credential":"none","epoch":2,"revocation":"pending"},"effects":["stop_connections","discard_pending_controls","forget_local_credential","request_session_logout"]},
+        {"event":{"type":"rejected","epoch":1},"expect":{"status":"signed_out","prompt_count":0},"effects":[]},
+        {"event":{"type":"revocation_result","epoch":2,"result":"confirmed"},"expect":{"revocation":"confirmed"},"effects":["show_signed_out"]}
+      ]
+    },
+    {
+      "id": "pat_sign_out_offline_reports_unconfirmed_revocation",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"sign_out"},"expect":{"credential":"none","revocation":"pending","epoch":2},"effects":["stop_connections","discard_pending_controls","forget_local_credential","request_own_pat_revocation"]},
+        {"event":{"type":"revocation_result","epoch":2,"result":"unconfirmed"},"expect":{"status":"signed_out","revocation":"unconfirmed"},"effects":["show_revocation_unconfirmed"]}
+      ]
+    },
+    {
+      "id": "late_sign_out_receipt_does_not_change_new_login",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"sign_out"},"expect":{"epoch":2},"effects":["stop_connections","discard_pending_controls","forget_local_credential","request_own_pat_revocation"]},
+        {"event":{"type":"signed_in","credential":"session","role":"operator"},"expect":{"epoch":3,"revocation":"none"},"effects":["refresh_snapshot","connect_events"]},
+        {"event":{"type":"revocation_result","epoch":2,"result":"confirmed"},"expect":{"status":"ready","credential":"session","revocation":"none"},"effects":[]}
+      ]
+    },
+    {
+      "id": "changed_hub_identity_detaches_old_profile",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"identity_changed"},"expect":{"status":"choose_hub","credential":"none","role":"none","epoch":2,"reconnect":"paused"},"effects":["stop_connections","discard_pending_controls","detach_old_profile","show_choose_hub"]},
+        {"event":{"type":"accepted","epoch":1,"role":"owner"},"expect":{"status":"choose_hub","role":"none"},"effects":[]}
+      ]
+    },
+    {
+      "id": "confirmed_reset_forgets_selected_local_access",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"operator","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"reset_confirmed"},"expect":{"status":"choose_hub","credential":"none","epoch":2,"revocation":"none"},"effects":["stop_connections","discard_pending_controls","forget_local_credential","show_reset_recovery"]}
+      ]
+    },
+    {
+      "id": "auth_disabled_is_not_verified_owner_login",
+      "model": "http",
+      "initial": {"status":"ready","credential":"pat","role":"owner","epoch":1,"reconnect":"connect"},
+      "steps": [
+        {"event":{"type":"auth_disabled","epoch":1},"expect":{"status":"unprotected","credential":"none","role":"none","epoch":2,"prompt_count":0},"effects":["stop_connections","discard_pending_controls","detach_old_profile","show_auth_disabled"]}
+      ]
+    },
+    {
+      "id": "rf_control_is_password_free_without_internet",
+      "model": "rf_target",
+      "steps": [
+        {"event":{"type":"cloud_lost"},"expect":{"paired":"yes","credential":"none","link":"up"},"effects":["show_local_control"]},
+        {"event":{"type":"control_requested"},"expect":{"credential":"none"},"effects":["send_control_once"]},
+        {"event":{"type":"management_requested"},"expect":{"management":"awaiting_owner","credential":"none"},"effects":["show_owner_handoff"]}
+      ]
+    },
+    {
+      "id": "rf_link_recovery_discards_old_controls",
+      "model": "rf_target",
+      "initial": {"pending_controls":2},
+      "steps": [
+        {"event":{"type":"link_lost"},"expect":{"paired":"yes","link":"down","pending_controls":0},"effects":["discard_pending_controls","show_hub_unavailable"]},
+        {"event":{"type":"control_requested"},"expect":{"pending_controls":0},"effects":["show_hub_unavailable"]},
+        {"event":{"type":"link_restored"},"expect":{"link":"up","pending_controls":0},"effects":["refresh_snapshot"]},
+        {"event":{"type":"control_requested"},"expect":{},"effects":["send_control_once"]}
+      ]
+    },
+    {
+      "id": "rf_restart_keeps_binding_but_checks_link",
+      "model": "rf_target",
+      "steps": [
+        {"event":{"type":"remote_restart"},"expect":{"paired":"yes","link":"down","credential":"none"},"effects":["discard_pending_controls","show_reconnecting"]},
+        {"event":{"type":"link_restored"},"expect":{"link":"up","credential":"none"},"effects":["refresh_snapshot"]}
+      ]
+    },
+    {
+      "id": "rf_owner_pairing_window_is_not_a_pairing_result",
+      "model": "rf_target",
+      "initial": {"paired":"no","link":"down"},
+      "steps": [
+        {"event":{"type":"owner_window_opened"},"expect":{"paired":"no","window":"open"},"effects":["show_pairing_window"]},
+        {"event":{"type":"window_closed"},"expect":{"paired":"no","window":"closed"},"effects":["show_pairing_retry"]},
+        {"event":{"type":"owner_window_opened"},"expect":{"paired":"no","window":"open"},"effects":["show_pairing_window"]},
+        {"event":{"type":"pair_confirmed"},"expect":{"paired":"yes","link":"up","window":"closed","credential":"none"},"effects":["refresh_snapshot"]}
+      ]
+    },
+    {
+      "id": "rf_unpair_ends_control_without_human_logout",
+      "model": "rf_target",
+      "steps": [
+        {"event":{"type":"unpair_confirmed"},"expect":{"paired":"no","link":"down","credential":"none"},"effects":["discard_pending_controls","forget_remote_configuration","show_pairing_required"]},
+        {"event":{"type":"control_requested"},"expect":{"pending_controls":0},"effects":["show_pairing_required"]}
+      ]
+    },
+    {
+      "id": "rf_reset_requires_radio_ownership_verification",
+      "model": "rf_target",
+      "steps": [
+        {"event":{"type":"reset_confirmed"},"expect":{"paired":"unknown","link":"down","credential":"none"},"effects":["discard_pending_controls","show_radio_ownership_check"]},
+        {"event":{"type":"control_requested"},"expect":{"paired":"unknown"},"effects":["show_radio_ownership_check"]}
+      ]
+    }
+  ]
+}

@@ -31,7 +31,7 @@ const INVENTORY = { devices: [
 globalThis.fetch = async (url, opts = {}) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
   calls.push({ path, body: opts.body });
-  const r = path.startsWith('/api/inventory') ? INVENTORY : { ok: true, deviceId: '9' };
+  const r = path === '/api/status' ? { hub_id: 'desk', role: 'admin' } : path.startsWith('/api/inventory') ? INVENTORY : { ok: true, deviceId: '9' };
   return new Response(JSON.stringify(r), { status: 200 });
 };
 const bodyOf = c => {
@@ -68,6 +68,7 @@ await t.check('a type of combined in any case is a combined device', async () =>
 
 const app = Object.create(HarmonyAppDevicesStudio.prototype);
 app.client = new HarmonyClient();
+await app.client.getStatus();
 app.inventory = { devices: [] };
 app.installedPlugins = [{ id: 'kodi', name: 'Kodi', device_definition: {
   display_name: 'Kodi', config_fields: [{ key: 'host', type: 'string', default: '' }],
@@ -268,6 +269,7 @@ await t.check('device edit box prefill and save keeps all plugins of a multi-plu
   navApp.studioPlugins = {};
   navApp.fetchInstalledPluginsOnce = () => {};
   navApp.client = new HarmonyClient();
+  await navApp.client.getStatus();
   navApp.installedPlugins = [
     { id: 'kodi', name: 'Kodi', device_definition: { display_name: 'Kodi', config_fields: [{ key: 'host', type: 'string', default: '' }] } },
     { id: 'plex', name: 'Plex', device_definition: { display_name: 'Plex', config_fields: [{ key: 'token', type: 'string', default: '' }] } }
