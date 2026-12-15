@@ -5,6 +5,7 @@
 #include "cmd_ir_alt.h"
 #include "cmd_class.h"
 #include "resource_cache.h"
+#include "utf8_cut.h"
 #include "ir_encoder.h"
 #include "ir_i2s.h"
 #include "config_store.h"
@@ -1019,7 +1020,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     char dev_name[64] = {0};
     cJSON *j_dname = cJSON_GetObjectItemCaseSensitive(target_dev, "name");
     if (j_dname && cJSON_IsString(j_dname) && j_dname->valuestring) {
-        strncpy(dev_name, j_dname->valuestring, sizeof(dev_name) - 1);
+        utf8_copy(dev_name, sizeof(dev_name), j_dname->valuestring);
     }
 
     cJSON *j_bta = cJSON_GetObjectItemCaseSensitive(target_dev, "bdaddr");

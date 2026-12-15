@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""
+A text the Hub cuts to a byte limit is cut on a UTF-8 character boundary: a character that does
+not fit whole is left out, never split (docs/API.md 1.9, 3, 11.3). A split character made the
+stored configuration and the answers invalid UTF-8, and a browser closes a WebSocket that gets a
+text frame that is not valid UTF-8.
+
+ 1  device, manufacturer, model and activity names (255 bytes) and command names (127 bytes),
+    at load and at save: the stored file and /api/inventory are valid UTF-8; a command saved with
+    a longer name is still sent by that name (/api/ir-send cuts it the same way)
+ 2  the Help answer names a device by its whole name (it was cut to 127 bytes)
+ 4  a token name (63 bytes) and the Hub name (63 bytes)
+ 5  a device name copied to 63 bytes for a command (the MQTT topic of an MQTT-type device, also a
+    plugin's datagram and an HTTP or TCP template) and activity names copied to 63 bytes for the
+    Home Assistant discovery
+A name an older firmware already stored with a split character at the limit loses it at load.
+
+Every check reads the raw bytes and decodes them strictly (the harness decodes with replacement,
+which would hide a split character).
+"""
+
+import http.client
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import HubHarness, SAMPLE_CONFIG, source_address_for  # noqa: E402
+from mock_mqtt import MockBroker  # noqa: E402
+
+PORT = 9417
+BASE = "harmony/hub"
+HOST = "127.0.0.2"
+USERS = {
+    "auth_enabled": True,
+    "users": [{"username": "admin", "password": "secret123", "role": "admin"}],
+}
+failed = 0
+
+# (sent, kept): a 2, 3 and 4 byte character across the limit, and one that ends on it
+DEV_NAMES = [
+    ("a" * 254 + "é", "a" * 254),
+    ("a" * 253 + "€", "a" * 253),
+    ("a" * 252 + "😀", "a" * 252),
+    ("a" * 253 + "é", "a" * 253 + "é"),
+]
+CMD_NAMES = [
+    ("b" * 126 + "é", "b" * 126),
+    ("b" * 125 + "€", "b" * 125),
+    ("b" * 124 + "😀x", "b" * 124),
+    ("b" * 125 + "é", "b" * 125 + "é"),
+]
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def strict(data):
+    """data decoded as UTF-8, or None when it is not valid UTF-8"""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def raw_http(hub, method, path, payload=None, headers=None):
+    """(status, raw body bytes)"""
+    conn = http.client.HTTPConnection(hub.host, hub.port, timeout=5, source_address=source_address_for(hub.host))
+    hdrs = {"Content-Type": "application/json"}
+    hdrs.update(headers or {})
+    conn.request(method, path, body=json.dumps(payload).encode("utf-8") if payload is not None else None, headers=hdrs)
+    r = conn.getresponse()
+    body = r.read()
+    conn.close()
+    return r.status, body
+
+
+def strict_json(data, what):
+    text = strict(data)
+    check(text is not None, "%s is valid UTF-8" % what, repr(data[-40:]))
+    try:
+        return json.loads(text) if text is not None else None
+    except ValueError:
+        check(False, "%s is JSON" % what, repr(data[:80]))
+        return None
+
+
+def show(s):
+    return "%d bytes, ends %r" % (len(s.encode("utf-8", "surrogatepass")), s[-3:]) if isinstance(s, str) else repr(s)
+
+
+def saved_devices(hub):
+    with open(os.path.join(hub.data_dir, "config", "devices.json"), "rb") as f:
+        return strict_json(f.read(), "saved devices.json")
+
+
+def test_names(hub, cfg_dev0):
+    print("[-] 1  names cut on a character at load")
+    st, body = raw_http(hub, "GET", "/api/inventory")
+    inv = strict_json(body, "/api/inventory")
+    devs = inv.get("devices", []) if isinstance(inv, dict) else []
+    d0 = next((d for d in devs if str(d.get("id")) == cfg_dev0), {})
+    check(d0.get("name") == "é" * 127, "device name of 130 'é' listed as 127", show(d0.get("name")))
+    check(d0.get("manufacturer") == "a" * 252, "manufacturer with a 4-byte character on the limit", show(d0.get("manufacturer")))
+    names = [c.get("name") if isinstance(c, dict) else c for c in d0.get("commands", [])]
+    check("c" * 126 in names, "command name with a 2-byte character on the limit", str([show(n) for n in names[:3]]))
+    check(d0.get("model") == "m" * 254, "a stored model of 254 'm' and a split character loses the byte", show(d0.get("model")))
+    check("k" * 126 in names, "a stored command name of 126 'k' and a split character loses the byte",
+          str([show(n) for n in names[:3]]))
+    st, body = raw_http(hub, "GET", "/api/activities")
+    acts = strict_json(body, "/api/activities")
+    alist = acts.get("activities", acts) if isinstance(acts, dict) else acts
+    anames = [a.get("name") for a in alist] if isinstance(alist, list) else []
+    check("ü" * 127 in anames, "activity name of 130 'ü' listed as 127", str([show(n) for n in anames]))
+
+    print("[-] 1  names cut on a character at save")
+    ids = []
+    for sent, kept in DEV_NAMES:
+        st, r = hub.http_post("/api/device-save", {"name": sent, "manufacturer": sent, "model": sent,
+                                                    "type": "IR", "commands": []})
+        ids.append(str(r.get("deviceId")) if isinstance(r, dict) else "")
+        check(st == 200 and ids[-1], "device %s saved" % show(sent), "%s %s" % (st, r))
+    saved = saved_devices(hub) or {"devices": []}
+    by_id = {str(d.get("id")): d for d in saved.get("devices", [])}
+    for (sent, kept), did in zip(DEV_NAMES, ids):
+        d = by_id.get(did, {})
+        check(d.get("name") == kept and d.get("manufacturer") == kept and d.get("model") == kept,
+              "device %s stored as %s" % (show(sent), show(kept)),
+              "name %s, manufacturer %s, model %s" % (show(d.get("name")), show(d.get("manufacturer")), show(d.get("model"))))
+    raw = "0000 006D 0000 0002 0157 00AB 0015 0040"
+    st, r = hub.http_post("/api/commands-batch", {"deviceId": ids[0], "commands": [{"name": s, "raw": raw}
+                                                                                for s, _ in CMD_NAMES]})
+    check(st == 200, "commands-batch accepted", "%s %s" % (st, r))
+    saved = saved_devices(hub) or {"devices": []}
+    d = next((x for x in saved.get("devices", []) if str(x.get("id")) == ids[0]), {})
+    snames = [c.get("name") for c in d.get("commands", [])]
+    for sent, kept in CMD_NAMES:
+        check(kept in snames, "command %s stored as %s" % (show(sent), show(kept)), str([show(n) for n in snames]))
+    st, body = raw_http(hub, "GET", "/api/inventory")
+    strict_json(body, "/api/inventory after the saves")
+    # /api/ir-send cuts the name it is given as the sanitizer cut it: the name as saved still sends
+    for sent, kept in CMD_NAMES:
+        st, r = hub.http_post("/api/ir-send", {"deviceId": ids[0], "command": sent})
+        check(st == 200, "command %s sent by the name it was saved with" % show(sent), "%s %s" % (st, str(r)[-80:]))
+
+
+def test_help_answer(hub):
+    print("[-] 2  the Help answer names the device whole")
+    st, _ = hub.http_post("/api/activity", {"activity": "11"})
+    end = time.time() + 10
+    while time.time() < end:
+        st, s = hub.http_get("/api/activity")
+        if isinstance(s, dict) and str(s.get("activity")) == "11" and s.get("state") == 2 and not s.get("busy"):
+            break
+        time.sleep(0.05)
+    st, body = raw_http(hub, "POST", "/api/activity/help", {"activity": "11"})
+    r = strict_json(body, "the Help answer")
+    tds = (r or {}).get("toggleDevices") or []
+    d2 = next((d for d in tds if str(d.get("id")) == "2"), {})
+    check(d2.get("name") == "ö" * 127, "device 2 named whole (127 'ö', 254 bytes)", "%s %s" % (st, show(d2.get("name"))))
+    hub.http_post("/api/poweroff", {})
+
+
+def test_auth_names(hub):
+    print("[-] 4  token name and Hub name")
+    st, login = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
+    session = login.get("access_token") if isinstance(login, dict) else None
+    check(st == 200 and session, "admin logs in", "%s %s" % (st, login))
+    auth = {"Authorization": "Bearer %s" % session}
+    st, body = raw_http(hub, "POST", "/api/auth/tokens", {"name": "t" * 62 + "é", "role": "user"}, headers=auth)
+    r = strict_json(body, "the token creation answer")
+    check(st in (200, 201) and (r or {}).get("name") == "t" * 62, "token name cut to 62 bytes", "%s %s" % (st, show((r or {}).get("name"))))
+    st, body = raw_http(hub, "GET", "/api/auth/tokens", headers=auth)
+    r = strict_json(body, "the token list")
+    names = [t.get("name") for t in (r or {}).get("tokens", [])]
+    check("t" * 62 in names, "token listed with the cut name", str([show(n) for n in names]))
+
+    # settings.json holds a name an older cut split (63 bytes, the last a first byte): healed at load
+    st, body = raw_http(hub, "GET", "/api/settings", headers=auth)
+    r = strict_json(body, "GET /api/settings with a split stored name")
+    check((r or {}).get("hub_name") == "h" * 62, "stored Hub name of 62 'h' and a split character read as 62 bytes",
+          "%s %s" % (st, show((r or {}).get("hub_name"))))
+    st, body = raw_http(hub, "POST", "/api/settings", {"hub_name": "h" * 61 + "€"}, headers=auth)
+    strict_json(body, "the settings answer")
+    st, body = raw_http(hub, "GET", "/api/settings", headers=auth)
+    r = strict_json(body, "GET /api/settings")
+    check((r or {}).get("hub_name") == "h" * 61, "Hub name cut to 61 bytes", "%s %s" % (st, show((r or {}).get("hub_name"))))
+
+
+def test_mqtt(cfg):
+    print("[-] 5  names copied to 63 bytes: Home Assistant discovery and an MQTT device's topic")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "harmony-test", "discoveryPrefix": "homeassistant", "haDiscovery": True}
+    disc = "homeassistant/select/harmony-test_activity/config"
+    with HubHarness(port=PORT + 2, config_dir=cfg, env={"HARMONY_MQTT_LIVE": "1"},
+                    extra_data_files={"mqtt.json": mqtt_cfg}) as hub:
+        deadline = time.time() + 10
+        while time.time() < deadline and (broker.retained.get(BASE + "/status") != b"online" or disc not in broker.retained):
+            time.sleep(0.1)
+        check(broker.retained.get(BASE + "/status") == b"online", "the Hub is connected to the broker")
+        r = strict_json(broker.retained.get(disc) or b"", "the activity select discovery payload")
+        opts = (r or {}).get("options") or []
+        check("ü" * 31 in opts, "activity of 127 'ü' offered as 31 'ü' (62 bytes)", str([show(o) for o in opts]))
+        # read on the broker: mock_mqtt.py forwards a topic that is not ASCII with a wrong length
+        st, r = hub.http_post("/api/ir-send", {"deviceId": "30", "command": "PowerToggle"}, timeout=5)
+        check(st == 200, "command to the MQTT device of 40 'é' accepted", "%s %s" % (st, r))
+        prefix = BASE + "/button/"
+        deadline = time.time() + 5
+        topics = []
+        while time.time() < deadline and not topics:
+            with broker.lock:
+                topics = [t for (t, _p, _r, _q) in broker.log if t.startswith(prefix)]
+            time.sleep(0.05)
+        want = prefix + "é" * 31 + "/PowerToggle"
+        check(topics and topics[0] == want, "its topic names it as 31 'é' (62 bytes)", repr(topics[:1]))
+    broker.close()
+
+
+def main():
+    cfg = tempfile.mkdtemp(prefix="utf8_cuts_")
+    for f in os.listdir(SAMPLE_CONFIG):
+        shutil.copy(os.path.join(SAMPLE_CONFIG, f), cfg)
+    with open(os.path.join(cfg, "devices.json")) as f:
+        devs = json.load(f)
+    d0 = devs["devices"][0]
+    d0["name"] = "é" * 130
+    d0["manufacturer"] = "a" * 252 + "😀"
+    d0["commands"][0]["name"] = "c" * 126 + "é"
+    d0["model"] = "@HEALDEV@"
+    d0["commands"][1]["name"] = "@HEALCMD@"
+    devs["devices"].append({"id": "30", "name": "é" * 40, "type": "MQTT", "mqttEnabled": True,
+                            "commands": [{"name": "PowerToggle"}]})
+    for d in devs["devices"]:
+        if str(d.get("id")) == "2":
+            d["name"] = "ö" * 127
+    # names an older firmware stored split at the limit: the first byte of a character alone
+    text = json.dumps(devs, ensure_ascii=False).encode("utf-8")
+    text = text.replace(b"@HEALDEV@", b"m" * 254 + b"\xc3").replace(b"@HEALCMD@", b"k" * 126 + b"\xc3")
+    with open(os.path.join(cfg, "devices.json"), "wb") as f:
+        f.write(text)
+    with open(os.path.join(cfg, "settings.json"), "wb") as f:
+        f.write(b'{"hub_name": "' + b"h" * 62 + b'\xc3", "timezone": "UTC"}')
+    with open(os.path.join(cfg, "activities.json")) as f:
+        acts = json.load(f)
+    acts["activities"][0]["name"] = "ü" * 130
+    with open(os.path.join(cfg, "activities.json"), "w") as f:
+        json.dump(acts, f, ensure_ascii=False)
+
+    with HubHarness(port=PORT, config_dir=cfg) as hub:
+        test_names(hub, str(d0.get("id")))
+        test_help_answer(hub)
+    with HubHarness(port=PORT + 1, host=HOST, config_dir=cfg, extra_config_files={"users.json": USERS}) as hub:
+        test_auth_names(hub)
+    test_mqtt(cfg)
+    shutil.rmtree(cfg, ignore_errors=True)
+    if failed:
+        print("[-] %d check(s) failed" % failed)
+        sys.exit(1)
+    print("[+] all checks passed")
+
+
+if __name__ == "__main__":
+    main()

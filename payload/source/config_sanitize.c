@@ -11,6 +11,7 @@
 #include "net_device.h"
 #include "ble_adv_payload.h"
 #include "ir_encoder.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,14 +24,16 @@
 
 /* Names end up in HTML (both web UIs, Home Assistant cards, other clients): keep '<', '>'
  * and control characters out of them, so a name can never become markup. Every other
- * character is kept. Returns out. */
+ * character is kept. A name longer than out holds is cut on a UTF-8 character. Returns out. */
 static const char *clean_display_name(const char *in, char *out, size_t out_sz) {
     size_t j = 0;
     if (!out || out_sz == 0) return "";
-    for (const unsigned char *p = (const unsigned char *)(in ? in : ""); *p && j + 1 < out_sz; p++) {
+    const unsigned char *p = (const unsigned char *)(in ? in : "");
+    for (; *p && j + 1 < out_sz; p++) {
         if (*p == '<' || *p == '>' || *p < 0x20 || *p == 0x7f) continue;
         out[j++] = (char)*p;
     }
+    if (*p || j + 1 == out_sz) j = utf8_cut_len(out, j); /* also heals a name an older cut split */
     out[j] = '\0';
     return out;
 }

@@ -514,7 +514,7 @@ Updates global hub settings.
   *Note: `timezone` accepts standard IANA timezone identifiers (e.g. `"Europe/Amsterdam"`, `"America/New_York"`, `"Asia/Tokyo"`) or explicit POSIX TZ strings (e.g. `"CET-1CEST,M3.5.0,M10.5.0/3"`). An `Area/City` name the Hub's table does not know is refused with `400` (it used to run as Central European time).*
   *Note: `led_mode` is stored as sent, without a check: a value the Hub does not know shows green. Fields left out keep their stored values.*
   *Note: `hub_name` also updates the Hub's system hostname (`/etc/hostname`) and DHCP client hostname (`udhcpc -x hostname:...`). ASCII alphanumerics are kept, runs of other characters become `-`, leading/trailing `-` are stripped, and the result is capped at 63 characters (empty or `"Harmony Hub"` becomes `"HarmonyHub"`). When the resulting hostname changes, `udhcpc` is restarted in the background after a 1 s delay so the HTTP response is sent first.*
-- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept).
+- **Response `200 OK`**: `ok` plus every setting after the save, in the same form as `GET /api/settings`. An empty `hub_name` is ignored (the stored name is kept). The Hub keeps up to 63 bytes of `hub_name`: a longer name is cut on a UTF-8 character boundary.
 - **Response `500`**: the settings could not be stored (flash full).
 
 #### `POST /api/bt/reconnect` or `POST /bt/reconnect`
@@ -1048,7 +1048,7 @@ system. So programs, root file system and remote image change together, once, by
 
 ## 3. Inventory & Device Management
 
-Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept.
+Device, command and activity names (and a device's manufacturer and model) never contain `<`, `>` or control characters: the Hub drops them when it loads or saves the configuration, so a name cannot become markup in a client that shows it without escaping. Every other character is kept. A name longer than the Hub keeps (255 bytes for a device, activity, manufacturer or model name, 127 for a command name) is cut on a UTF-8 character boundary: a character that does not fit whole is left out, never split.
 
 ### 3.1 Get Inventory
 #### `GET /api/inventory`
@@ -4312,7 +4312,8 @@ curl -H "Authorization: Bearer hht_..." http://192.168.1.1:8089/api/auth/tokens
 curl -X DELETE -H "Authorization: Bearer hht_..." "http://192.168.1.1:8089/api/auth/tokens?id=tok_6a1d8f3c"
 ```
 The token itself is shown only in the answer to its creation: the Hub stores a hash. `name`
-defaults to `Personal Access Token` (at most 63 characters); `role` is `admin` unless it is
+defaults to `Personal Access Token` (at most 63 bytes: a longer name is cut on a UTF-8
+character boundary); `role` is `admin` unless it is
 `"user"`, and always `user` for a token created by a `user` account.
 
 ### 11.4 WebSocket Token Authentication
