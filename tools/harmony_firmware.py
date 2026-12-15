@@ -679,10 +679,24 @@ REMOTE_ICON_DIR = "opt/luadraws/appscommon/asset/"
 
 def remote_backup_candidates(base: Optional[pathlib.Path] = None) -> list[pathlib.Path]:
     """Backups of a rooted remote on this computer, newest first: backups/remote/*.tar in this
-    folder and in a remote release bundle next to it (harmony-remote-*). setup_remote.py writes
-    them, with the remote's /opt/luadraws, which holds the stock icons."""
+    folder, the configured backup location (HNG_BACKUP_DIR / backup_location), and in a remote
+    release bundle next to it (harmony-remote-*). setup_remote.py writes them, with the remote's
+    /opt/luadraws, which holds the stock icons."""
     base = base or REPO_DIR
     dirs = [base / "backups" / "remote"]
+    try:
+        from tools import backup_location  # type: ignore
+    except ImportError:
+        try:
+            import backup_location  # type: ignore
+        except ImportError:
+            backup_location = None
+    if backup_location is not None:
+        try:
+            resolved = backup_location.resolve(base / "backups", in_place=backup_location.runs_in_place(base))
+            dirs.append(resolved / "remote")
+        except Exception:
+            pass
     dirs += sorted(base.parent.glob("harmony-remote-*/backups/remote"))
     found = {p.resolve() for d in dirs if d.is_dir() for p in d.glob("*.tar") if p.is_file()}
     return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1038,8 +1052,8 @@ def main():
     )
     sub_icons.add_argument(
         "--out-dir",
-        default=str(REPO_DIR / "data" / "remote_icons" / "extracted"),
-        help="Output directory for extracted icons",
+        default=None,
+        help="Output directory for extracted icons (default: data/remote_icons/extracted)",
     )
     sub_icons.add_argument(
         "--archive",
@@ -1155,8 +1169,12 @@ def main():
         fw_path = None
         backups: list[pathlib.Path] = []
         if args.from_backup:
+            if args.out_dir is not None or args.android:
+                print("[-] --from-backup builds --archive only (cannot be combined with --out-dir or --android).",
+                      file=sys.stderr)
+                sys.exit(2)
             backups = [pathlib.Path(args.from_backup)]
-        elif args.archive and not args.firmware:
+        elif args.archive and not args.firmware and args.out_dir is None and not args.android:
             backups = remote_backup_candidates()
         if backups and not args.archive:
             print("[-] --from-backup builds an archive: pass --archive PATH too.", file=sys.stderr)
@@ -1198,7 +1216,7 @@ def main():
                 if not download_file(res["URI"], fw_path, progress_desc="Downloading remote firmware"):
                     sys.exit(1)
 
-        out_dir = pathlib.Path(args.out_dir)
+        out_dir = pathlib.Path(args.out_dir) if args.out_dir else (REPO_DIR / "data" / "remote_icons" / "extracted")
         arc_path = pathlib.Path(args.archive) if args.archive else None
         extract_remote_icons(fw_path, out_dir, archive_path=arc_path, android_sync=args.android)
 

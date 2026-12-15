@@ -1325,16 +1325,10 @@ class HubDeployer:
             question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "
                         "remote backup on this computer when there is one, else from Logitech's remote "
                         "firmware)? [Y/n] ")
-            if sys.stdin is None or not sys.stdin.isatty():
-                # nobody to answer: build it. A remote backup needs no download, and Logitech's
-                # server is probed once, briefly, so a server that is down costs seconds
-                print(question + "(no terminal to ask: yes)")
+            try:
+                reply = input(question)
+            except EOFError:
                 reply = "y"
-            else:
-                try:
-                    reply = input(question)
-                except EOFError:
-                    reply = "y"
             if not reply.strip() or reply.strip().lower().startswith("y"):
                 print(f"[*] Building {self.icons_tar.name}...")
                 subprocess.run([sys.executable, str(self.fw_tool), "extract-icons", "--archive", str(self.icons_tar)])

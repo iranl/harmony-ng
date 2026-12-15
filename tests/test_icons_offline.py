@@ -109,6 +109,35 @@ class FromBackup(unittest.TestCase):
             fw.main()
         self.assertTrue(archive.is_file())
 
+    def test_archive_with_android_or_out_dir_does_not_skip_firmware_extraction(self):
+        hub = self.tmp / "harmony-hub-v4.0.0"
+        remote_backup(hub / "backups" / "remote" / "g.tar", BACKUP_FILES)
+        fw_file = hub / "firmware" / "remote_111_4.15.330.hfw2"
+        fw_file.parent.mkdir(parents=True, exist_ok=True)
+        fw_file.write_bytes(b"fake")
+        archive = hub / "icons.tar.gz"
+        calls = []
+
+        def fake_extract(fw_path, out_dir, archive_path=None, android_sync=False):
+            calls.append((fw_path, out_dir, archive_path, android_sync))
+            return 1
+
+        for extra in (["--android"], ["--out-dir", str(self.tmp / "loose")]):
+            calls.clear()
+            argv = ["harmony_firmware.py", "extract-icons", "--archive", str(archive), *extra]
+            with patch.object(fw, "REPO_DIR", hub), patch.object(sys, "argv", argv), \
+                    patch.object(fw, "extract_remote_icons", fake_extract):
+                fw.main()
+            self.assertEqual(len(calls), 1, extra)
+
+    def test_hng_backup_dir_is_searched(self):
+        hub = self.tmp / "harmony-hub-v4.0.0"
+        custom = self.tmp / "custom-backups"
+        bk = remote_backup(custom / "remote" / "env.tar", BACKUP_FILES)
+        with patch.dict(os.environ, {"HNG_BACKUP_DIR": str(custom)}):
+            found = fw.remote_backup_candidates(hub)
+        self.assertIn(bk.resolve(), found)
+
 
 class LogitechDown(unittest.TestCase):
     def setUp(self):
