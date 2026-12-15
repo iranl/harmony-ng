@@ -90,8 +90,8 @@ The contract of the device modules (the USB transport, the device steps of M1, M
 
 ## 6. SSH, files and releases
 
-- **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, `sha256sum`, the way the Python tools already work with BusyBox), never `scp` from the system.
-- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device (by unit id) on first contact; a change is shown, not ignored.
+- **SSH client:** `russh` (pure Rust): Ed25519 keys, works with the Hub's and remote's Dropbear. Dropbear has no SFTP server, so files go over plain `exec` channels (`cat > file`, then `md5sum` by default and `sha256sum` on request, the way the Python tools already work with BusyBox; `docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 9), never `scp` from the system.
+- **Keys:** the app makes one Ed25519 key per installation, kept in the app's data folder with the operating system's protection (Keychain, DPAPI, file mode 600), or uses a key the user points to. Host keys are pinned per device, by unit id: the first access records the key after its login, under the unit id the device reports; the factory reset path replaces it over the USB cable; any other new or changed key stops with exit code 16 until the user confirms its fingerprint (`host_key_confirm`). A key is never replaced silently (`docs/APP_TOOLS_CONTRACTS.md`, 6.4 item 5).
 - **Releases:** the app downloads the release assets from GitHub (or a mirror, as the update source setting allows), and checks them before use: the SHA-256 list and the Ed25519 signature of the release manifest with the project's release key (the same key the Hub's own updater trusts). An offline bundle (a release zip on disk) works the same way, for Hubs without internet during the install.
 - **Archives:** `tar` and `flate2` crates for bundles and backups.
 
