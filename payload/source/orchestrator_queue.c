@@ -8,11 +8,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "utf8_cut.h"
 
 /* A step's hold, at most HW_HOLD_MAX_MS */
 static uint32_t step_hold_ms(const struct activity_step *st) {
     if (st->hold_ms <= 0) return 0;
     return st->hold_ms > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : (uint32_t)st->hold_ms;
+}
+
+/* A step's texts reach clients (activity progress, the plan, a button event, an MQTT topic).
+ * The steps are built with byte cuts (a description of 127 bytes, a command name of 63):
+ * orch_build_steps() ends both on a whole UTF-8 character with this, never on a split one */
+static void step_texts_whole(orch_step_t *s) {
+    s->description[utf8_cut_len(s->description, strlen(s->description))] = '\0';
+    s->command_name[utf8_cut_len(s->command_name, strlen(s->command_name))] = '\0';
 }
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix) {
@@ -490,6 +499,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
     if (true_end_ms) *true_end_ms = calculated_end;
+    for (size_t i = 0; i < main_count; i++) step_texts_whole(&main_steps[i]);
+    for (size_t b = 0; bg_steps && b < bg_count; b++) step_texts_whole(&bg_steps[b].step);
 
     if (main_count_out) *main_count_out = main_count;
     if (bg_count_out) *bg_count_out = bg_count;

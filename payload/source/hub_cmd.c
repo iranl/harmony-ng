@@ -2,6 +2,7 @@
  * tick (also the main loop); the hub_rf calls go over its loopback HTTP API. */
 #define _GNU_SOURCE
 #include "hub_cmd.h"
+#include "utf8_cut.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "hub_ws.h"
@@ -82,7 +83,7 @@ static cJSON *reply_base(const cJSON *req, const char *type, const char *action)
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(req, "id");
     if (id && cJSON_IsString(id) && id->valuestring[0]) {
         char idbuf[65];
-        snprintf(idbuf, sizeof(idbuf), "%s", id->valuestring);
+        utf8_copy(idbuf, sizeof(idbuf), id->valuestring);
         cJSON_AddStringToObject(r, "id", idbuf);
     }
     return r;
@@ -471,7 +472,11 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *snap = hub_ws_snapshot_object((mid && cJSON_IsNumber(mid)) ? mid->valueint : 0);
         if (!snap) return ack(req, action, 0, 500, "snapshot failed");
         const char *id = json_str(req, "id", NULL, NULL);
-        if (id && id[0]) cJSON_AddStringToObject(snap, "id", id);
+        if (id && id[0]) { /* cut as reply_base() cuts it */
+            char idbuf[65];
+            utf8_copy(idbuf, sizeof(idbuf), id);
+            cJSON_AddStringToObject(snap, "id", idbuf);
+        }
         return snap;
     }
     if (strcmp(action, "device_state") == 0) {
@@ -498,13 +503,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (!j_cmd) j_cmd = cJSON_GetObjectItemCaseSensitive(req, "commands");
         if (j_cmd) {
             if (cJSON_IsString(j_cmd) && j_cmd->valuestring && j_cmd->valuestring[0]) {
-                snprintf(cmd_list[cmd_count++], 64, "%s", j_cmd->valuestring);
+                utf8_copy(cmd_list[cmd_count++], 64, j_cmd->valuestring);
             } else if (cJSON_IsArray(j_cmd)) {
                 const cJSON *item = NULL;
                 cJSON_ArrayForEach(item, j_cmd) {
                     if (cmd_count >= 32) break;
                     if (cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                        snprintf(cmd_list[cmd_count++], 64, "%s", item->valuestring);
+                        utf8_copy(cmd_list[cmd_count++], 64, item->valuestring);
                     }
                 }
             }
