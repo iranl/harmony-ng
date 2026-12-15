@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.65 (2026-12-15). Status: proposal for review. It collects the
+Version 0.66 (2026-12-15). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 and versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 merged; a storage fit hint in the new app's marketplace #601 open |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged; updates staged with little free space #561 merged, not yet tested on hardware; versioned corrections of plugin device settings #563 open; optional `kind` in the manifest and `unpacked_bytes` in the repository index #570 merged; a storage fit hint in the new app's marketplace #601 open |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | done (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; the signed `repository.json` of the official repository checked on the Hub #489, signed by `release.yml` of `iranl/harmony-ng-plugins`) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | done (#489: reply datagrams on `HARMONY_HUB_SOCKET`, `"wait"` on `/api/ir-send`, the capability `plugin_reply`) |
@@ -364,3 +364,4 @@ state.
 | 0.63 | 2026-12-15 | Open pull request recorded: 6.9 a restore to stock whose reboot cuts the SSH session no longer reported as failed (#594); 6.9 stays in progress |
 | 0.64 | 2026-12-15 | Open pull request recorded: 1.1 a storage fit hint on the marketplace cards of the new app, from `unpacked_bytes` of #570 (#601); 1.1 stays done |
 | 0.65 | 2026-12-15 | Open pull requests recorded: 2.2 a held IR key that steps once per hold on devices that opt in (`repeatPerHold`, #606), 2.2 stays done; 5.17 the ssh follow-up (#603), Hub discovery over mDNS (#604) and signed release verification with `hng release verify` (#605), 5.17 stays in progress |
+| 0.66 | 2026-12-15 | #561 merged: 1.1 records the plugin updates staged with little free space, not yet tested on hardware, and stays done (#563 open) |
