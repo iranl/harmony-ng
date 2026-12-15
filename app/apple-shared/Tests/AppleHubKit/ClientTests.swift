@@ -98,7 +98,7 @@ private final class Fixture: URLProtocol, @unchecked Sendable {
     }
 }
 
-private func fixture(_ address: String = "hub.invalid") throws -> HubClient {
+func fixture(_ address: String = "hub.invalid") throws -> HubClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [Fixture.self]
     return try HubClient(address: address, session: URLSession(configuration: config))

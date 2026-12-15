@@ -22,7 +22,9 @@ public actor HubClient {
     private var checkedAccount = false
     private var policy: AccessPolicy?
     public private(set) var issuedLifetimeSeconds: Int?
-    private var generation = 0
+    private(set) var generation = 0
+    var currentSocket: (any EventConnection)?
+    var observing = false
     private var expectedUnit: String?
 
     /// When the host application uses a password provider, reserve its website for credentials only.
@@ -78,11 +80,7 @@ public actor HubClient {
         if http.statusCode == 401 {
             // A delayed response must never invalidate a newer login.
             if let credential, credential == token {
-                let expired = remembered
-                clearSession()
-                if let expired, expired.token == credential {
-                    try accessStore?.forget(expired, at: origin.absoluteString)
-                }
+                try rejectAccess()
             }
             throw signingIn ? HubError.invalidLogin : HubError.unauthorized
         }
@@ -308,7 +306,17 @@ public actor HubClient {
 }
 
 extension HubClient {
+    func rejectAccess() throws {
+        let expired = remembered
+        let credential = token
+        clearSession()
+        if let expired, expired.token == credential {
+            try accessStore?.forget(expired, at: origin.absoluteString)
+        }
+    }
+
     func clearSession() {
+        currentSocket?.close()
         generation += 1
         token = nil
         rejected = true
@@ -323,6 +331,7 @@ extension HubClient {
 
     func sessionToken() -> String? { token }
     func resumeSession(token: String, unitID: String? = nil) {
+        currentSocket?.close()
         expectedUnit = unitID
         generation += 1
         policy = nil
@@ -334,7 +343,7 @@ extension HubClient {
         rejected = false
     }
 
-    public func eventSocket() throws -> URLSessionWebSocketTask {
+    func eventSocket() throws -> URLSessionWebSocketTask {
         guard !rejected else { throw HubError.unauthorized }
         guard var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { throw HubError.invalidAddress }
         parts.scheme = parts.scheme == "https" ? "wss" : "ws"
