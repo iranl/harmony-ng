@@ -240,17 +240,26 @@ fn parsed<T>(field: &mut Option<T>, value: Option<T>) -> bool {
 
 /// A text from the network as the terminal should show it. Any machine on the
 /// network can answer for [`SERVICE_TYPE`], so a control character, which
-/// could drive the terminal or start a forged line, is written escaped.
+/// could drive the terminal or start a forged line, and a direction mark,
+/// which could show the text in another order, are written escaped.
 fn shown(text: &str) -> String {
     text.chars()
         .fold(String::with_capacity(text.len()), |mut out, c| {
-            if c.is_control() {
+            if c.is_control() || is_direction_mark(c) {
                 out.extend(c.escape_default());
             } else {
                 out.push(c);
             }
             out
         })
+}
+
+/// The Unicode marks and controls of the bidirectional algorithm (UAX #9).
+fn is_direction_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 fn text(value: &str) -> Option<String> {
@@ -470,6 +479,20 @@ mod tests {
         assert!(text.contains("MQTT: on, topic a\\rb\n"), "{text}");
         assert!(text.ends_with("\n  k\\u{7}: v\\tw"), "{text}");
         assert!(!text.contains(['\u{1b}', '\r', '\t', '\u{7}']), "{text}");
+    }
+
+    #[test]
+    fn text_escapes_the_direction_marks_of_an_answer() {
+        let mut reversed = test_hub();
+        reversed.name = "Hub \u{202e}gnp.exe\u{2069}\u{200f}".to_owned();
+
+        assert!(
+            reversed
+                .render_text()
+                .starts_with("Hub \\u{202e}gnp.exe\\u{2069}\\u{200f}\n"),
+            "{}",
+            reversed.render_text()
+        );
     }
 
     #[test]
