@@ -816,6 +816,8 @@ const fr: Catalog = {
     update_to: 'Mettre à jour vers v{version}',
     installed_badge: 'Installé',
     needs_version: 'Nécessite Harmony-NG {version}',
+    fit_likely: 'Devrait tenir',
+    fit_needs_space: 'Espace insuffisant',
     docs: 'Documentation',
     installed_done: '{name} installé',
     installed_browser: '{name} installé : ce navigateur l’a téléchargé pour le Hub',

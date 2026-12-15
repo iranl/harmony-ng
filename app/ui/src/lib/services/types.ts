@@ -1324,6 +1324,10 @@ export interface MarketplacePlugin {
   repository?: string;
   /** False for a community repository without a signature (docs/PLUGINS.md, Security). */
   verified?: boolean;
+  /** `'device'` (default) or `'input'` (docs/PLUGINS.md). */
+  kind?: 'device' | 'input';
+  /** Unpacked plugin size in bytes, optional in repository.json (docs/PLUGINS.md). */
+  unpacked_bytes?: number;
   version?: string;
   download_url?: string;
   sha256?: string;
