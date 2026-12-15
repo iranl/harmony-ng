@@ -21,6 +21,8 @@ text frame that is not valid UTF-8.
     command name of a step (63 bytes), the description of POST /api/activity-progress (127
     bytes), and a command name sent with send_command on the WebSocket and on MQTT (63 bytes),
     each to an MQTT-type device (it takes any command name: its topic and its button event)
+ 7  a Bluetooth device whose reconnect trigger names a device by a name with a 2-byte character
+    across byte 63: both names are cut the same way (63 bytes), so the trigger still fires
 A name an older firmware already stored with a split character at the limit loses it at load.
 
 Every check reads the raw bytes and decodes them strictly (the harness decodes with replacement,
@@ -67,6 +69,8 @@ CMD_NAMES = [
 # than the step and description buffers, with a 2-byte character across each limit
 STEP_DEV = "x" + "é" * 69
 STEP_CMD = "PP" + "é" * 40
+# device 32, named by the reconnect trigger of the Bluetooth device 40 (device 41 names it by id)
+TRIG_DEV = "x" * 62 + "é" + "yz"
 
 
 def check(cond, name, detail=""):
@@ -316,6 +320,27 @@ def test_progress(hub):
     wait_idle(hub)
 
 
+def test_bt_trigger(hub, log):
+    print("[-] 7  a Bluetooth reconnect trigger that names a device by a long name")
+    st, _ = hub.http_post("/api/system-action", {"action": "log_level", "logLevel": 2})
+    check(st == 200, "developer log level")
+    hub.http_post("/api/activity", {"activity": "11"})
+    s = wait_idle(hub)
+    check(isinstance(s, dict) and str(s.get("activity")) == "11", "activity 11 runs", str(s))
+    with open(log, "rb") as f:
+        before = f.read()
+    st, r = hub.http_post("/api/ir-send", {"deviceId": "32", "command": "Home"})
+    check(st == 200, "Home sent to device 32", "%s %s" % (st, r))
+    time.sleep(0.5)
+    with open(log, "rb") as f:
+        new = f.read()[len(before):]
+    lines = [l for l in new.splitlines() if b"BT reconnect trigger" in l]
+    check(any(b"device='BT Ctl'" in l for l in lines), "the trigger by id fires (control)", repr(lines))
+    check(any(b"device='BT Box'" in l for l in lines), "the trigger by the name %s fires" % show(TRIG_DEV), repr(lines))
+    hub.http_post("/api/poweroff", {})
+    wait_idle(hub)
+
+
 def test_auth_names(hub):
     print("[-] 4  token name and Hub name")
     st, login = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
@@ -427,6 +452,12 @@ def main():
                             "commands": [{"name": "PowerToggle"}]})
     devs["devices"].append({"id": "31", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": 9,
                             "commands": [{"name": "a" * 126 + "é", "httpPath": "/on"}]})
+    devs["devices"].append({"id": "32", "name": TRIG_DEV, "type": "IR",
+                            "commands": [{"name": "Home", "raw": "0000 006D 0000 0002 0157 00AB 0015 0040"}]})
+    for did, trig in (("40", TRIG_DEV), ("41", "32")):
+        devs["devices"].append({"id": did, "name": "BT Box" if did == "40" else "BT Ctl", "type": "BT",
+                                "bdaddr": "AA:BB:CC:DD:EE:%s" % did, "btAutoReconnect": 1, "btTriggerDeviceId": trig,
+                                "btTriggerCommandName": "Home", "commands": [{"name": "Select", "keyCode": "HID:0x07:0x28"}]})
     devs["devices"].append({"id": "33", "name": STEP_DEV, "type": "MQTT", "mqttEnabled": True,
                             "commands": [{"name": "PowerToggle"}]})
     for d in devs["devices"]:
@@ -447,11 +478,13 @@ def main():
     with open(os.path.join(cfg, "activities.json"), "w") as f:
         json.dump(acts, f, ensure_ascii=False)
 
-    with HubHarness(port=PORT, config_dir=cfg) as hub:
+    log = os.path.join(cfg, "hub.log")
+    with HubHarness(port=PORT, config_dir=cfg, log_path=log) as hub:
         test_names(hub, str(d0.get("id")))
         test_help_answer(hub)
         test_ws_ack(hub)
         test_progress(hub)
+        test_bt_trigger(hub, log)
     with HubHarness(port=PORT + 1, host=HOST, config_dir=cfg, extra_config_files={"users.json": USERS}) as hub:
         test_auth_names(hub)
     test_mqtt(cfg)

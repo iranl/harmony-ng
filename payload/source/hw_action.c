@@ -699,7 +699,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         char cur_name[64] = {0};
         cJSON *jnm = cJSON_GetObjectItemCaseSensitive(dev, "name");
         if (jnm && cJSON_IsString(jnm) && jnm->valuestring) {
-            strncpy(cur_name, jnm->valuestring, sizeof(cur_name) - 1);
+            utf8_copy(cur_name, sizeof(cur_name), jnm->valuestring); /* cut as dev_name of a command */
         }
 
         int target_dev_delay = -1;
@@ -721,7 +721,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         cJSON *j_trig_dev = cJSON_GetObjectItemCaseSensitive(dev, "btTriggerDeviceId");
         if (j_trig_dev) {
             if (cJSON_IsString(j_trig_dev) && j_trig_dev->valuestring) {
-                strncpy(trig_did_buf, j_trig_dev->valuestring, sizeof(trig_did_buf) - 1);
+                utf8_copy(trig_did_buf, sizeof(trig_did_buf), j_trig_dev->valuestring);
             } else if (cJSON_IsNumber(j_trig_dev)) {
                 snprintf(trig_did_buf, sizeof(trig_did_buf), "%ld", (long)j_trig_dev->valuedouble);
             }
