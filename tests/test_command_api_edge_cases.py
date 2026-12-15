@@ -69,7 +69,10 @@ def devices():
              {"id": "p8", "name": "Pause", "keyCode": "PLUGIN:beta:pause", "raw": "PLUGIN:beta:pause", "transport": "plugin"},
              {"id": "p9", "name": "Rec", "keyCode": "PLUGIN:beta:rec", "raw": "PLUGIN:beta:rec", "transport": "plugin"},
              {"id": "p10", "name": "Rec", "keyCode": "PLUGIN:alpha:rec", "raw": "PLUGIN:alpha:rec", "transport": "plugin"},
-             {"id": "p11", "name": "Next", "keyCode": "PLUGIN:beta:next", "raw": "PLUGIN:beta:next", "transport": "plugin"}]},
+             {"id": "p11", "name": "Next", "keyCode": "PLUGIN:beta:next", "raw": "PLUGIN:beta:next", "transport": "plugin"},
+             # a pair in the other order: the device's plugin, not the first or the last of the two
+             {"id": "p12", "name": "Fwd", "keyCode": "PLUGIN:alpha:fwd", "raw": "PLUGIN:alpha:fwd", "transport": "plugin"},
+             {"id": "p13", "name": "Fwd", "keyCode": "PLUGIN:beta:fwd", "raw": "PLUGIN:beta:fwd", "transport": "plugin"}]},
     ]
 
 
@@ -226,6 +229,10 @@ def main():
         check(st == 400 and acts() == before, "activity rename to a control character: 400, name kept", (st, r, acts()))
         st, r = hub.http_post("/api/activity-save", {"name": "Movie", "devices": []})
         check(st == 200 and ("Movie" in [n for _, n in acts()]), "a plain new activity is saved", (st, r))
+        movie = [i for i, n in acts() if n == "Movie"]
+        st, r = hub.http_post("/api/activity-save", {"id": movie[0] if movie else "", "name": ""})
+        check(st == 200 and movie and dict(acts()).get(movie[0]) == "Movie",
+              "activity-save with an empty name: 200, the stored name kept", (st, r, acts()))
 
         n = len((dev("30") or {}).get("commands", []))
         st, r = hub.http_post("/api/commands-batch", {"deviceId": "30", "commands": [{"name": "<>", "raw": PRONTO},
@@ -270,6 +277,10 @@ def main():
             check(st == 200 and named("Rec") == [("p10", "alpha", "fire_once"), ("p9", "", "")],
                   "Rec on alpha and beta, saved by name%s: alpha's" % (" with transport" if "transport" in body else ""),
                   (st, r, named("Rec")))
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "name": "Fwd", "transport": "plugin",
+                                                    "commandClass": "fire_once"})
+        check(st == 200 and named("Fwd") == [("p12", "alpha", "fire_once"), ("p13", "", "")],
+              "Fwd on alpha and beta (alpha listed first), saved by name with transport: alpha's", (st, r, named("Fwd")))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))
