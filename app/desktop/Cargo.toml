@@ -1,0 +1,25 @@
+[package]
+name = "hng-desktop-views"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Native desktop view prototypes for Harmony-NG"
+
+# Keep GPUI and its platform dependencies out of the device tools workspace.
+[workspace]
+resolver = "3"
+
+[dependencies]
+hng-core = { path = "../core" }
+gpui = "=0.3.0"
+serde_json = "1"
+
+[dev-dependencies]
+gpui_platform = "=0.3.0"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
