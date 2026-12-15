@@ -84,6 +84,18 @@ fn hub_status_rejects_usb_and_ip_together() {
 }
 
 #[test]
+fn hub_discover_rejects_a_wait_outside_one_to_sixty_seconds() {
+    for wait in ["0", "61"] {
+        hng()
+            .args(["hub", "discover", "--wait", wait])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("--wait"));
+    }
+}
+
+#[test]
 fn json_usage_error_is_a_json_object_on_stderr() {
     let assert = hng()
         .args(["--json", "hub", "status", "--usb", "--ip", "1.2.3.4"])
