@@ -43,7 +43,7 @@ signature, digest, platform, minimum firmware, archive and runtime checks.
 Inspect each exact release, including platform-specific candidates. Never
 copy metadata from an older catalog entry onto a promoted version. An old
 archive must retain its original identity. Publish a fresh digest for a new
-version only after its measured resource evidence passes review.
+version only after its [measured resource evidence](PLUGIN_MEASUREMENTS.md) passes review.
 
 Run `plugin_contract::review` only on a fresh administrator-authorized
 `GET /api/plugins` response. Determine access from the current connection.

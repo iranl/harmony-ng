@@ -1,0 +1,144 @@
+[
+  {
+    "schema_version": 1,
+    "key": {
+      "plugin_id": "desk-lamp",
+      "version": "1.0.0",
+      "package_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "ram_mb": 32,
+      "firmware_build": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "source": "fixture",
+    "sample": {
+      "scenario": "lamp-local-v1",
+      "sampled_at_unix_s": 1800000000,
+      "duration_s": 60,
+      "interval_ms": 1000,
+      "repeat_count": 3
+    },
+    "mem_total_kb": 30720,
+    "download_bytes": 12288,
+    "unpacked_bytes": 49152,
+    "installed_bytes": 49152,
+    "peak_temp_install_bytes": 61440,
+    "hub_used_bytes": null,
+    "process_rss_bytes": null,
+    "baseline": {
+      "idle_bytes": 18874368,
+      "peak_active_bytes": 19005440
+    },
+    "enabled": {
+      "idle_bytes": 19136512,
+      "peak_active_bytes": 19529728
+    },
+    "process_rss": {
+      "idle_bytes": 786432,
+      "peak_active_bytes": 1048576
+    }
+  },
+  {
+    "schema_version": 1,
+    "key": {
+      "plugin_id": "desk-lamp",
+      "version": "1.0.0",
+      "package_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "ram_mb": 64,
+      "firmware_build": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": "fixture",
+    "sample": {
+      "scenario": "lamp-local-v1",
+      "sampled_at_unix_s": 1800000000,
+      "duration_s": 60,
+      "interval_ms": 1000,
+      "repeat_count": 3
+    },
+    "mem_total_kb": 60416,
+    "download_bytes": 12288,
+    "unpacked_bytes": 49152,
+    "installed_bytes": 49152,
+    "peak_temp_install_bytes": 61440,
+    "hub_used_bytes": null,
+    "process_rss_bytes": null,
+    "baseline": {
+      "idle_bytes": 25165824,
+      "peak_active_bytes": 25296896
+    },
+    "enabled": {
+      "idle_bytes": 25427968,
+      "peak_active_bytes": 25821184
+    },
+    "process_rss": {
+      "idle_bytes": 786432,
+      "peak_active_bytes": 1048576
+    }
+  },
+  {
+    "schema_version": 1,
+    "key": {
+      "plugin_id": "studio-keypad",
+      "version": "2.1.0",
+      "package_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ram_mb": 32,
+      "firmware_build": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "source": "fixture",
+    "sample": {
+      "scenario": "studio-keys-v1",
+      "sampled_at_unix_s": 1800000000,
+      "duration_s": 60,
+      "interval_ms": 1000,
+      "repeat_count": 3
+    },
+    "mem_total_kb": 30720,
+    "download_bytes": 1536,
+    "unpacked_bytes": 4096,
+    "installed_bytes": 4096,
+    "peak_temp_install_bytes": 5632,
+    "hub_used_bytes": null,
+    "process_rss_bytes": null,
+    "baseline": {
+      "idle_bytes": 18874368,
+      "peak_active_bytes": 19005440
+    },
+    "enabled": {
+      "idle_bytes": 18890752,
+      "peak_active_bytes": 19038208
+    },
+    "process_rss": null
+  },
+  {
+    "schema_version": 1,
+    "key": {
+      "plugin_id": "studio-keypad",
+      "version": "2.1.0",
+      "package_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ram_mb": 64,
+      "firmware_build": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "source": "fixture",
+    "sample": {
+      "scenario": "studio-keys-v1",
+      "sampled_at_unix_s": 1800000000,
+      "duration_s": 60,
+      "interval_ms": 1000,
+      "repeat_count": 3
+    },
+    "mem_total_kb": 60416,
+    "download_bytes": 1536,
+    "unpacked_bytes": 4096,
+    "installed_bytes": 4096,
+    "peak_temp_install_bytes": 5632,
+    "hub_used_bytes": null,
+    "process_rss_bytes": null,
+    "baseline": {
+      "idle_bytes": 25165824,
+      "peak_active_bytes": 25296896
+    },
+    "enabled": {
+      "idle_bytes": 25182208,
+      "peak_active_bytes": 25329664
+    },
+    "process_rss": null
+  }
+]
