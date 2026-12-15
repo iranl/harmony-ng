@@ -4,6 +4,9 @@
 1. POST /api/command-save without "raw" (a rename) on a Combined device keeps a plugin command
    whose plugin is only in its code (PLUGIN:<id>:..., no "plugin" field) on that plugin, as the
    sender reads it. It was given the device's plugin and then sent there.
+2. POST /api/ir-send (and send_command) of an infrared command without a code answers 409 with
+   the same error every time: by name, by id, and for a retry within the 90 ms duplicate filter,
+   which answered 200 for a retry of the failed send.
 """
 
 import json
@@ -16,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import SAMPLE_CONFIG, HubHarness  # noqa: E402
 
 PORT = 8933
+NO_CODE_MSG = "The command has no code to send"
 PRONTO = "0000 006D 0000 0002 0001 0001 0001 0001"
 failed = 0
 
@@ -96,6 +100,27 @@ def main():
         time.sleep(0.2)
         check(st == 200 and "plugin=beta dev=31 (Combo) cmd=ok" in log_text(),
               "the renamed command goes to beta", (st, r))
+
+        # 2. an infrared command without a code: 409, the same answer every time
+        # live first: no gap before them, so the second arrives within the 90 ms of the first
+        sends = [{"deviceId": "30", "command": "Blank", "live": True},
+                 {"deviceId": "Empty TV", "command": "Blank", "live": True},
+                 {"deviceId": "30", "commandId": "c_blank"}, {"deviceId": "30", "command": "Blank"},
+                 {"deviceId": "30", "command": "Blank", "action": "release"}]
+        got = [hub.http_post("/api/ir-send", b) for b in sends]
+        check(all(st == 409 and (r or {}).get("error") == NO_CODE_MSG for st, r in got),
+              "ir-send of a command without a code: 409 by id, by name and for a retry", got)
+        time.sleep(0.2)
+        st, r = hub.http_post("/api/ir-send", {"deviceId": "30", "command": "Blank"})
+        check(st == 409, "and after the duplicate filter's 90 ms", (st, r))
+        ws = hub.ws()
+        ws.send_json({"action": "send_command", "device": "30", "command": "Blank", "requestId": "nc"})
+        ack, _ = ws.wait_for("ack", timeout=3)
+        ws.close()
+        check(ack and ack.get("code") == 409 and ack.get("error") == NO_CODE_MSG and ack.get("ok") is False,
+              "send_command of a command without a code: 409", ack)
+        st, r = hub.http_post("/api/ir-send", {"deviceId": "30", "command": "Mute"})
+        check(st == 200 and (r or {}).get("ok") is True, "a command with a code is still sent", (st, r))
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))

@@ -1700,6 +1700,12 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         ret = 0;
     } else if (keycode_str[0]) {
         ret = send_ir_command(target_dev, target_cmd, keycode_str, ir_ports, actual_dev_id, command, action, 1);
+    } else {
+        /* an infrared command without a code: nothing went out. Not a press for the duplicate
+         * filter either: a retry within 90 ms answered 0 as if it had been sent. */
+        printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
+        s_last_press_ms = 0;
+        ret = HW_ERR_NO_CODE;
     }
 
     clock_gettime(CLOCK_MONOTONIC, &ts);

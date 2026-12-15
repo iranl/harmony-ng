@@ -1272,6 +1272,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             } else if (bt_req) {
                 bt_ack_release(bt_req);
             }
+            /* the same answer by name, by id and for a retry (the duplicate filter, hw_action.c) */
+            if (rc == HW_ERR_NO_CODE) {
+                send_json_error(client_fd, 409, HW_ERR_NO_CODE_TEXT);
+                close(client_fd);
+                return 1;
+            }
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
                                                                          : "value required (the command has a range)");

@@ -2102,11 +2102,17 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
-  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`.
+  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
+  without a code (`409` below) does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
   request has neither a device command nor a code.
+- **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
+  command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
+  and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
+  answers `200`, 3.5); the WebSocket and MQTT `send_command` of a single command answer it with
+  code `409` too (10.3).
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
   when the send failed: an unknown device or command, a code the encoder does not understand, or
   a transmit error (the text is the same for a Bluetooth or MQTT device).
@@ -5640,7 +5646,8 @@ range", "value required (the command has a range)", "send queue full", "the comm
 is not on the device's list", "Multiple commands match that name; specify commandId or
 transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
 devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
-integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+integration's error, "The command has no code to send", "IR transmit failed", "Bluetooth key
+not handed to hub_btstack", the
 texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
 `refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
 "HTTP <status>", "timed out".
