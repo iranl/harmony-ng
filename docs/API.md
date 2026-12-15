@@ -2124,8 +2124,11 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
   command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
   and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
-  answers `200`, 3.5); the WebSocket and MQTT `send_command` of a single command answer it with
-  code `409` too (10.3).
+  answers `200`, 3.5). The WebSocket and MQTT `send_command` answer it with code `409` too when
+  they send the command at once (a single command with no repeat or hold while no job runs,
+  10.3); one they queue (in a list, with repeats or a hold, or behind a running job) is acked
+  `"ok": true` when it is queued, and is then not sent. The Hub logs one line for a `tap` or
+  `press` of such a command, none for its `hold` or `release`.
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
   when the send failed: an unknown device or command, a code the encoder does not understand, or
   a transmit error (the text is the same for a Bluetooth or MQTT device).
