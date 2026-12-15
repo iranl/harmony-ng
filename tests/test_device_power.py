@@ -23,9 +23,12 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   takeover, a switch queued behind a job knows which way it powered the device, a power on that
   failed is not counted, a power off's closing wait is not a warm-up, commands that overrun keep
   the warm-up, five devices warming up at once
+- the texts of the steps (descriptions, command names) end on a whole UTF-8 character in the plan
+  and the button events (utf8 part, #592)
 Everything is local: no LAN, no device.
 """
 
+import http.client
 import json
 import os
 import shutil
@@ -36,7 +39,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
+from hub_harness import HubHarness, SAMPLE_CONFIG, source_address_for  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 from key_pipe_reader import KeyPipeReader  # noqa: E402
 
@@ -46,6 +49,8 @@ PRONTO = json.load(open(os.path.join(SAMPLE_CONFIG, "devices.json")))["devices"]
 PORT_AUTH = 9352
 PORT_RULES = 9353
 PORT_REVIEW = 9354
+PORT_REVIEW2 = 9355
+PORT_UTF8 = 9356
 BASE = "harmony"
 STREAMER = "00:11:22:33:44:55"  # placeholder
 SPEAKER = "00:11:22:33:44:66"   # placeholder
@@ -1107,15 +1112,131 @@ def role_checks():
         ws.close()
 
 
+# A name longer than a step's buffers, with a 2-byte character across each limit: the description
+# holds 127 bytes, the command name 63
+UTF8_DEV_ON = "x" + "é" * 69
+UTF8_DEV_OFF = "yy" + "é" * 69
+UTF8_CMD = "PP" + "é" * 40
+
+
+def strict(data):
+    """data decoded as UTF-8, or None when it is not valid UTF-8"""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def raw_post(hub, path, payload):
+    """(status, raw body bytes): the harness decodes with replacement, which would hide a split
+    character"""
+    conn = http.client.HTTPConnection(hub.host, hub.port, timeout=5, source_address=source_address_for(hub.host))
+    conn.request("POST", path, body=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+    r = conn.getresponse()
+    body = r.read()
+    conn.close()
+    return r.status, body
+
+
+def strict_json(data, what):
+    text = strict(data)
+    check(text is not None, "%s is valid UTF-8" % what, repr(data[-60:]))
+    try:
+        return json.loads(text) if text is not None else {}
+    except ValueError:
+        check(False, "%s is JSON" % what, repr(data[:80]))
+        return {}
+
+
+def show(s):
+    return "%d bytes, ends %r" % (len(s.encode("utf-8", "surrogatepass")), s[-3:]) if isinstance(s, str) else repr(s)
+
+
+def utf8_checks():
+    """The texts of a device-power job's steps end on a whole UTF-8 character (#592: the steps are
+    built with byte cuts; orch_build_steps() trims them for an activity, and the device-power
+    builder must too). Its plan (HTTP and WebSocket) and its button events reach clients."""
+    print("[-] names cut on a whole UTF-8 character (#592)")
+    d = tempfile.mkdtemp(prefix="device_power_utf8_")
+    devs = {"devices": [
+        # an MQTT-type device takes any command name; its power-on sequence names a long one
+        {"id": "33", "name": UTF8_DEV_ON, "type": "MQTT", "mqttEnabled": True, "powerOnDelay": 0,
+         "commands": [{"name": "PowerToggle"}, {"name": UTF8_CMD}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "33", "command": UTF8_CMD, "delay": 100}]},
+        # its power off: the toggle ("Power off <name>") and the close of its Bluetooth link
+        {"id": "34", "name": UTF8_DEV_OFF, "type": "MediaPlayer", "powerOnDelay": 0, "bdaddr": "00:11:22:33:44:88",
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
+    ]}
+    json.dump(devs, open(os.path.join(d, "devices.json"), "w"), ensure_ascii=False)
+    json.dump({"activities": []}, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    on_desc = "Power on x" + "é" * 58     # 126 bytes: the next 'é' would cross byte 127
+    off_desc = "Power off yy" + "é" * 57  # 126 bytes
+    cmd = "PP" + "é" * 30                 # 62 bytes: the next 'é' would cross byte 63
+    try:
+        with HubHarness(port=PORT_UTF8, config_dir=d, log_path=os.path.join(d, "hub.log")) as hub:
+            st, body = raw_post(hub, "/api/device-power", {"device": "33", "power": "on", "dry_run": True})
+            r = strict_json(body, "the plan of 33 on (dry run)")
+            check(st == 200 and descs(r) == [on_desc], "it describes the step as %s" % show(on_desc),
+                  [show(x) for x in descs(r) or []])
+            check([s.get("command") for s in r.get("steps", [])] == [cmd], "it names the command %s" % show(cmd),
+                  [show(s.get("command")) for s in r.get("steps", [])])
+            st, body = raw_post(hub, "/api/device-power", {"device": "34", "power": "off", "dry_run": True})
+            r = strict_json(body, "the plan of 34 off (dry run)")
+            check(st == 200 and descs(r) == [off_desc, off_desc],
+                  "its toggle and its link close both described as %s" % show(off_desc), [show(x) for x in descs(r) or []])
+
+            ws = hub.ws()
+            time.sleep(0.2)
+            ws.drain(0.3)
+            ws.send_json({"action": "device_power", "device": "33", "power": "on", "msgId": 7})
+            raws, msgs = [], []
+            end = time.time() + 5
+            while time.time() < end:
+                fr = ws.recv_frame(max(0.05, end - time.time()))
+                if fr is None:
+                    break
+                op, data = fr
+                if op != 0x1:
+                    continue
+                raws.append(data)
+                text = strict(data)
+                m = json.loads(text) if text is not None else None
+                msgs.append(m)
+                if m and m.get("type") == "activity_state" and m.get("sending") is False and \
+                        any(x and x.get("type") == "button" for x in msgs):
+                    break
+            ws.close()
+            bad = [x for x in raws if strict(x) is None]
+            check(raws and not bad, "33 on over the WebSocket: %d text frames, all valid UTF-8" % len(raws),
+                  repr(bad[0][-80:]) if bad else "no frames")
+            ack = next((m for m in msgs if m and m.get("type") == "ack" and m.get("msgId") == 7), None)
+            check(ack and ack.get("state") == "started" and descs(ack) == [on_desc],
+                  "the reply's plan describes the step as %s" % show(on_desc), ack)
+            buttons = [m.get("button") for m in msgs if m and m.get("type") == "button" and str(m.get("deviceId")) == "33"]
+            check(cmd in buttons, "the step's button event names %s" % show(cmd), [show(b) for b in buttons])
+            check(wait_quiet(hub), "the job ends")
+            st, body = raw_post(hub, "/api/device-power", {"device": "34", "power": "off"})
+            r = strict_json(body, "the answer of 34 off")
+            check(st == 200 and r.get("state") == "started" and descs(r) == [off_desc, off_desc],
+                  "started, both steps described as %s" % show(off_desc), [show(x) for x in descs(r) or []])
+            check(wait_quiet(hub), "the job ends")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,roles runs only those parts (for quick reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,roles").split(",") if x]
+    # DEVICE_POWER_PARTS=main,rules,review,utf8,roles runs only those parts (for quick reruns);
+    # default: all
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,utf8,roles").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
         rules_checks()
     if "review" in parts:
         review_checks()
+    if "utf8" in parts:
+        utf8_checks()
     if "roles" in parts:
         role_checks()
     if failures:

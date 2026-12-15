@@ -19,7 +19,8 @@ static uint32_t step_hold_ms(const struct activity_step *st) {
 
 /* A step's texts reach clients (activity progress, the plan, a button event, an MQTT topic).
  * The steps are built with byte cuts (a description of 127 bytes, a command name of 63):
- * orch_build_steps() ends both on a whole UTF-8 character with this, never on a split one */
+ * orch_build_steps() and orch_build_device_power() end both on a whole UTF-8 character with this,
+ * never on a split one */
 static void step_texts_whole(orch_step_t *s) {
     s->description[utf8_cut_len(s->description, strlen(s->description))] = '\0';
     s->command_name[utf8_cut_len(s->command_name, strlen(s->command_name))] = '\0';
@@ -624,7 +625,11 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
     /* the link close after the power off, as an activity closes it (orch_build_steps section 2) */
     if (!on && bt_disconnect) append_bt_disconnect(steps, &count, max, dev, &t_sim);
     uint32_t total = 0;
-    for (size_t i = 0; i < count; i++) total += steps[i].delay_ms + steps[i].hold_ms;
+    for (size_t i = 0; i < count; i++) {
+        /* built here, not by orch_build_steps(): their texts reach the plan and the button events too */
+        step_texts_whole(&steps[i]);
+        total += steps[i].delay_ms + steps[i].hold_ms;
+    }
     info->duration_ms = total;
     free_ir_inventory(ir_inv);
     free(ir_inv);
