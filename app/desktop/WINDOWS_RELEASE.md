@@ -42,16 +42,13 @@ For 4.0.2 the expected asset is `setup-runtime-v4.0.2.zip` under `setup-runtime-
 
 ## Local rehearsal
 
-Use Windows x64, the Windows SDK, stable Rust with Clippy, Python 3.14 and PyInstaller 6.22.0. Use a full clone with the fork’s `spike/gpui-ios` history available, including `69616092`. Run from the repository root with the approved runtime in `$dest` and a private, empty output directory in `$download`. Stop on any nonzero exit. These checks use no physical equipment.
+Use Windows x64, the Windows SDK, stable Rust with Clippy, and Python 3.14. Use a full clone with the fork’s `spike/gpui-ios` history available, including `69616092`. Run from the repository root with the approved runtime in `$dest` and a private, empty output directory in `$download`. Stop on any nonzero exit. These checks use no physical equipment.
 
 ```powershell
 python -B app/desktop/scripts/test_windows_release.py
 python -B app/desktop/scripts/test_package_setup.py
-python -B app/desktop/scripts/test_remote_update.py
 python -B app/desktop/scripts/windows_release.py photos --folder app/desktop/target/remote-photos
 $env:HNG_REMOTE_PHOTOS = (Resolve-Path app/desktop/target/remote-photos).Path
-python -B app/desktop/scripts/upgrade_runtime.py helper --source $dest
-$env:HNG_REMOTE_SHA256 = (Get-Content app/desktop/target/upgrade-helper/sha256 -Raw).Trim()
 $flags = @('--locked', '--release', '--features', 'owner-setup', '--manifest-path', 'app/desktop/Cargo.toml')
 cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
 cargo test @flags -- --skip live_scan

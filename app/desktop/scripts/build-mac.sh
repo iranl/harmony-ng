@@ -31,7 +31,6 @@ export MACOSX_DEPLOYMENT_TARGET=12.0
 # GPUI 0.3 uses NoopTextSystem on macOS without this platform feature.
 features=gpui_platform/font-kit
 if [ -n "$owner_setup" ]; then
-  : "${HNG_REMOTE_SHA256:?Pin the final update-only helper before building owner Setup}"
   export HNG_EXISTING_REMOTES_ONLY=1
   features=$features,owner-setup
 fi

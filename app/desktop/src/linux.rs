@@ -125,7 +125,7 @@ fn remote_report(result: Result<hng_core::remote::Handset, String>) -> Summary {
                 "access" => ("USB access needed", 7),
                 "multiple" => ("Multiple USB devices detected", 1),
                 "stock_identity" | "identity" | "unsupported" => ("Cannot verify this remote", 1),
-                "bundle" => ("Remote helper unavailable", 1),
+                "bundle" => ("Remote files unavailable", 1),
                 _ => ("USB check incomplete", 1),
             };
             (None, title.to_string(), title, handset::help(&code), status)

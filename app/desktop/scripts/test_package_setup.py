@@ -8,21 +8,18 @@ import unittest.mock
 from unittest.mock import patch
 import zipfile
 
-import build_remote_helper
 import package_setup as setup
 import sign_windows_test as local
+import upgrade_runtime as runtime
 
 
 class PackagingTests(unittest.TestCase):
-    def test_windows_helper_identifies_setup_version(self):
-        text = build_remote_helper.windows_version("1.23.4-beta.1+local")
-        self.assertIn("filevers=(1, 23, 4, 0), prodvers=(1, 23, 4, 0)", text)
-        for name, value in (("ProductName", "Harmony-NG"), ("ProductVersion", "1.23.4.0"),
-                            ("FileVersion", "1.23.4.0"), ("OriginalFilename", "hng-remote.exe")):
-            self.assertIn(f"StringStruct('{name}', '{value}')", text)
-        for invalid in ("1.2", "1.2.65536", "1.2.x", "1.2.3.4"):
-            with self.assertRaises(ValueError):
-                build_remote_helper.windows_version(invalid)
+    def test_remote_inventory_has_no_python_tools(self):
+        pins = runtime.remote_pins()
+        self.assertIn("VERSION", pins)
+        self.assertIn("bin/remote_ui", pins)
+        self.assertIn("bin/busybox", pins)
+        self.assertFalse(any(key.endswith(".py") for key in pins))
 
     def test_digest_checked_before_extracting(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -82,17 +79,9 @@ class WindowsTestSigningTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "bundle"
         self.root.mkdir()
-        helper = self.root.parent / local.HELPER
-        helper.write_bytes(b"reviewed")
-        self.signer = local.TestSigner("signtool", "a" * 40, helper, local.digest(helper))
+        self.signer = local.TestSigner("signtool", "a" * 40)
 
-    def test_wrong_input_stops_before_signing(self):
-        self.signer.source.write_bytes(b"different")
-        with patch.object(local.subprocess, "run") as run, self.assertRaisesRegex(ValueError, "Wrong helper"):
-            self.signer.build(self.root)
-        run.assert_not_called()
-
-    def test_sign_then_pin_and_detect_replacement(self):
+    def test_sign_and_detect_replacement(self):
         commands = []
 
         def run(args, **kwargs):
@@ -105,23 +94,22 @@ class WindowsTestSigningTests(unittest.TestCase):
                 env = kwargs["env"]
                 self.assertEqual(env["HNG_EXISTING_REMOTES_ONLY"], "1")
                 self.assertEqual(args[args.index("--features") + 1], "upgrade-only")
-                self.assertEqual(env["HNG_REMOTE_SHA256"], hashlib.sha256(b"reviewed signed").hexdigest())
+                self.assertNotIn("HNG_REMOTE_SHA256", env)
                 release = Path(env["CARGO_TARGET_DIR"]) / "release"
                 release.mkdir(parents=True)
                 (release / "harmony-ng-setup.exe").write_bytes(b"app")
 
         with patch.object(local, "check_certificate") as cert, patch.object(local.subprocess, "run", run):
             self.signer.build(self.root)
-            self.assertEqual(commands, [local.HELPER, "cargo", setup.WIN_EXE.name])
+            self.assertEqual(commands, ["cargo", setup.WIN_EXE.name])
             self.signer.verify_bundle(self.root)
             self.assertEqual(cert.call_count, 2)
-            for name in (local.HELPER, setup.WIN_EXE):
-                path = self.root / name
-                original = path.read_bytes()
-                path.write_bytes(b"other")
-                with self.assertRaisesRegex(ValueError, "changed"):
-                    self.signer.verify_bundle(self.root)
-                path.write_bytes(original)
+            path = self.root / setup.WIN_EXE
+            original = path.read_bytes()
+            path.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.signer.verify_bundle(self.root)
+            path.write_bytes(original)
 
     def test_signed_package_is_checked_as_upgrade_only_and_labelled(self):
         signer = unittest.mock.Mock()

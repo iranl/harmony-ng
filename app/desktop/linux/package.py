@@ -1,4 +1,4 @@
-"""Build a pinned touchscreen helper and package the two native Linux apps."""
+"""Package the two native Linux apps and verified Hub/remote runtime files."""
 import argparse
 import gzip
 import hashlib
@@ -21,7 +21,6 @@ import upgrade_runtime as runtime
 
 RUNTIME_SHA256 = "1f39a45aed4d9bcb5c606ebfe65cc991a08375041a8f53a0e093b389475de4cc"
 NAMES = ("harmony-ng-setup", "harmony-ng-companion")
-HELPER = DESKTOP / "target" / "remote"
 VERSION = runtime.setup.VERSION + "~preview1"
 RULE = "70-harmony-ng.rules"
 
@@ -34,7 +33,7 @@ def payload(path):
 
 
 def validate(path):
-    for name in (*NAMES, "hng-remote"):
+    for name in NAMES:
         native(path / name)
     subprocess.run([path / NAMES[0], "--check-bundle", "--require-stock-hub", "--require-stock-remote"],
                    check=True, timeout=60)
@@ -91,7 +90,7 @@ Priority: optional
 Maintainer: Harmony-NG <avias8@users.noreply.github.com>
 Homepage: https://github.com/avias8/harmony-ng
 Installed-Size: {size}
-Depends: libc6 (>= 2.39), libgcc-s1, zlib1g, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libxcb-xkb1, libx11-6, libx11-xcb1, libwayland-client0, libwayland-cursor0, libvulkan1, openssh-client, iproute2, udev
+Depends: libc6 (>= 2.39), libgcc-s1, zlib1g, libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libxcb-xkb1, libx11-6, libx11-xcb1, libwayland-client0, libwayland-cursor0, libvulkan1, udev
 Recommends: mesa-vulkan-drivers, fonts-noto-core, xdg-utils
 Suggests: network-manager
 Description: Harmony-NG Setup and Companion for Linux
@@ -109,10 +108,9 @@ def package(data, build, output):
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp)
         folder = stage / "Harmony-NG"
-        runtime.verify(data, folder / "Hub files")
+        runtime.verify(data, folder / "Hub files", folder / "Remote files")
         for name in NAMES:
             copy_file(build / name, folder / name, True)
-        copy_file(HELPER / "hng-remote", folder / "hng-remote", True)
         copy_file(ROOT / "LICENSE", folder / "LICENSE")
         for name in ("LINUX.md", RULE):
             copy_file(HERE / name, folder / name)
@@ -124,13 +122,10 @@ def package(data, build, output):
 if __name__ == "__main__":
     os.umask(0o022)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("helper", "package"))
+    parser.add_argument("action", choices=("package",))
     parser.add_argument("archive", type=Path)
     parser.add_argument("--build", type=Path, default=Path(os.getenv("CARGO_TARGET_DIR", DESKTOP / "target")) / "release")
     parser.add_argument("--output", type=Path, default=DESKTOP / "target/downloads")
     args = parser.parse_args()
     data = payload(args.archive)
-    if args.action == "helper":
-        runtime.remote.build(runtime.verify(data))
-    else:
-        package(data, args.build.resolve(), args.output.resolve())
+    package(data, args.build.resolve(), args.output.resolve())

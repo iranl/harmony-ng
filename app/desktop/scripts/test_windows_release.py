@@ -22,7 +22,15 @@ class ReleaseTests(unittest.TestCase):
                 release.plan(invalid)
 
     def test_checked_runtime_is_exact_and_verified_before_writing(self):
-        def archive(hub=b"hub", remote=b"remote", extra=None):
+        def remote_archive(ui=b"remote-ui"):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr("bin/remote_ui", ui)
+            return buf.getvalue()
+
+        rem_bytes = remote_archive()
+
+        def archive(hub=b"hub", remote=rem_bytes, extra=None):
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w") as z:
                 z.writestr("bin/hub_rf", hub)
@@ -33,15 +41,19 @@ class ReleaseTests(unittest.TestCase):
 
         with (tempfile.TemporaryDirectory() as tmp,
               patch.object(runtime, "pins", return_value={"bin/hub_rf": sha256(b"hub").hexdigest()}),
-              patch.object(runtime.remote, "REMOTE_SHA", sha256(b"remote").hexdigest())):
+              patch.object(runtime, "remote_pins", return_value={"bin/remote_ui": sha256(b"remote-ui").hexdigest()}),
+              patch.object(runtime, "REMOTE_SHA", sha256(rem_bytes).hexdigest())):
             folder = Path(tmp) / "hub"
+            remote_folder = Path(tmp) / "remote"
             for bad in [archive(hub=b""), archive(remote=b"old"), archive(extra="../x"),
                         archive(extra="tools/host.py"), archive(extra="backups/private")]:
                 with self.assertRaises(ValueError):
-                    runtime.verify(bad, folder)
+                    runtime.verify(bad, folder, remote_folder)
                 self.assertFalse(folder.exists())
-            self.assertEqual(runtime.verify(archive(), folder), b"remote")
+                self.assertFalse(remote_folder.exists())
+            self.assertEqual(runtime.verify(archive(), folder, remote_folder), rem_bytes)
             self.assertEqual((folder / "bin/hub_rf").read_bytes(), b"hub")
+            self.assertEqual((remote_folder / "bin/remote_ui").read_bytes(), b"remote-ui")
             self.assertFalse((folder / "remote.zip").exists())
 
     def test_inventory_keeps_deployed_binaries_no_python_tools(self):
@@ -95,26 +107,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("Show in Finder", intel_guide)
         self.assertNotIn(".exe", intel_guide)
 
-    def test_shared_mac_owner_package_copies_only_filtered_input_and_update_helper(self):
+    def test_shared_mac_owner_package_copies_only_filtered_input_and_remote_files(self):
         setup = release.setup
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp)
             desktop = tree / "app/desktop"
             folder = tree / "out"
-            helpers = desktop / "target/upgrade-helper"
-            helpers.mkdir(parents=True)
-            (helpers / "hng-remote").write_bytes(b"only update")
             (tree / "LICENSE").write_bytes(b"fixture")
+
             def copy_app(root, mac):
                 self.assertTrue(mac)
                 binary = root / setup.MAC_EXE
                 binary.parent.mkdir(parents=True)
                 binary.write_bytes(b"app fixture")
 
-            def filtered(data, dest):
+            def filtered(data, dest, remote_dest=None):
                 self.assertEqual(data, b"checked input")
                 dest.mkdir(parents=True)
                 (dest / "VERSION").write_text("sample")
+                if remote_dest is not None:
+                    (remote_dest / "bin").mkdir(parents=True)
+                    (remote_dest / "bin/remote_ui").write_bytes(b"arm-ui")
 
             with (patch.object(setup, "DESKTOP", desktop),
                   patch.object(setup.platform, "system", return_value="Darwin"),
@@ -130,7 +143,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertTrue(smoke.call_args.args[-1])
             name = f"Harmony-NG-Setup-{setup.VERSION}-macos-arm64"
             with zipfile.ZipFile(folder / (name + ".zip")) as archive:
-                self.assertEqual(archive.read(f"{name}/hng-remote"), b"only update")
+                self.assertEqual(archive.read(f"{name}/Remote files/bin/remote_ui"), b"arm-ui")
                 self.assertEqual(archive.read(f"{name}/Hub files/VERSION"), b"sample")
                 self.assertIn(b"Show in Finder", archive.read(f"{name}/Start Here.txt"))
                 self.assertFalse(any(n.endswith(".exe") for n in archive.namelist()))
@@ -157,13 +170,13 @@ class ReleaseTests(unittest.TestCase):
                 with zipfile.ZipFile(path, "w") as z:
                     z.writestr(f"{root}/Start Here.txt", guide if guide is not None else release.setup.owner_guide())
                     z.writestr(f"{root}/LICENSE", (release.setup.DESKTOP.parents[1] / "LICENSE").read_bytes())
-                    for leaf in ("Harmony-NG Setup.exe", "hng-remote.exe"):
-                        z.writestr(f"{root}/{leaf}", "Unsigned preview")
+                    z.writestr(f"{root}/Harmony-NG Setup.exe", "Unsigned preview")
                     if extra:
                         z.writestr(root + "/" + extra, "private")
                 checksum.write_bytes(f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n".encode())
 
             with (patch.object(runtime, "pins", return_value={}),
+                  patch.object(runtime, "remote_pins", return_value={}),
                   patch.object(release, "verify_photos"),
                   patch.object(release, "verify_exes") as signatures):
                 pack(guide="Unsigned preview")

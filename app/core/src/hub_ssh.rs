@@ -502,6 +502,57 @@ pub fn record_host_key(host: &str, key_line: &str, path: &Path) -> std::io::Resu
     Ok(true)
 }
 
+/// Removes every known-hosts line naming `host` (plain or `[host]:22`), like `ssh-keygen -R`.
+pub fn remove_known_host(host: &str, path: &Path) -> std::io::Result<()> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let target = host.trim().to_ascii_lowercase();
+    let bracketed = format!("[{target}]:{PORT}");
+    let mut kept = String::with_capacity(raw.len());
+    for line in raw.lines() {
+        let trimmed = line.trim_start();
+        let drop_line = !trimmed.is_empty()
+            && !trimmed.starts_with('#')
+            && !trimmed.starts_with('@')
+            && line
+                .split_whitespace()
+                .next()
+                .is_some_and(|hosts| {
+                    hosts.split(',').any(|entry| {
+                        let lower = entry.trim().to_ascii_lowercase();
+                        lower == target || lower == bracketed
+                    })
+                });
+        if !drop_line {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    if !raw.ends_with('\n') && kept.ends_with('\n') && kept == raw + "\n" {
+        kept.pop();
+    }
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let tmp = dir.join(format!(".known_hosts.rm.{}", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    file.write_all(kept.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&tmp, path)
+}
+
 /// Checks the Hub's host key during the connection: known and the same, go on; not known yet,
 /// record it and go on; known with another key, stop and say why.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -908,5 +959,79 @@ pub(crate) mod tests {
             Session::connect_on(&localhost(), 1, &id, &path),
             Err(SshError::KnownHostsFile { .. })
         ));
+    }
+
+    #[test]
+    fn remove_known_host_removes_matching_entries_only() {
+        let files = Files::new("rm-host");
+        let hosts = files.known_hosts();
+        let k1 = key(1).public_key().to_openssh().unwrap();
+        let k2 = key(2).public_key().to_openssh().unwrap();
+        std::fs::write(
+            &hosts,
+            format!(
+                "# keep comment\n192.168.2.1 {k1}\n10.0.0.5 {k2}\n192.168.2.1,alias {k1}\n[192.168.2.1]:22 {k1}\n"
+            ),
+        )
+        .unwrap();
+
+        remove_known_host("192.168.2.1", &hosts).unwrap();
+        let remaining = std::fs::read_to_string(&hosts).unwrap();
+        assert_eq!(remaining, format!("# keep comment\n10.0.0.5 {k2}\n"));
+
+        // Missing file is a no-op.
+        remove_known_host("192.168.2.1", &files.dir.join("missing")).unwrap();
+    }
+
+    #[test]
+    fn rsa_host_key_is_accepted_with_ed25519_client_key() {
+        use russh::keys::ssh_key::private::RsaKeypair;
+        use russh::keys::ssh_key::rand_core::{CryptoRng, TryCryptoRng, TryRng};
+
+        struct SystemRng;
+        impl TryRng for SystemRng {
+            type Error = std::convert::Infallible;
+            fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+                let mut buf = [0u8; 4];
+                self.try_fill_bytes(&mut buf)?;
+                Ok(u32::from_le_bytes(buf))
+            }
+            fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+                let mut buf = [0u8; 8];
+                self.try_fill_bytes(&mut buf)?;
+                Ok(u64::from_le_bytes(buf))
+            }
+            fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+                getrandom::fill(dest).expect("system RNG");
+                Ok(())
+            }
+        }
+        impl TryCryptoRng for SystemRng {}
+
+        fn to_rng<R: CryptoRng>(rng: &mut R) -> &mut R {
+            rng
+        }
+
+        let rsa_pair = RsaKeypair::random(to_rng(&mut SystemRng), 1024).unwrap();
+        let host_key = PrivateKey::new(KeypairData::Rsa(rsa_pair), "rsa-test").unwrap();
+        let client = key(7);
+
+        let files = Files::new("rsa-host");
+        let (port, _) = start(host_key, &client);
+        let id = files.client_key(&client);
+
+        let mut session = Session::connect_on(&localhost(), port, &id, &files.known_hosts())
+            .expect("RSA host key connects with Ed25519 client key");
+        let out = session
+            .exec("uname -r", b"", Duration::from_secs(5))
+            .unwrap();
+        assert!(out.success());
+        assert_eq!(out.stdout_text(), "2.6.31\n");
+
+        let recorded = std::fs::read_to_string(files.known_hosts()).unwrap();
+        assert!(
+            recorded.starts_with(&format!("[127.0.0.1]:{port} ssh-rsa ")),
+            "{recorded}"
+        );
     }
 }

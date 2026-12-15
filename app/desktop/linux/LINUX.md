@@ -31,9 +31,9 @@ Open **Harmony-NG Setup** or **Harmony-NG Companion** in your application menu. 
 
 ### Use the portable archive
 
-Extract the complete archive and open the `Harmony-NG` directory in a terminal. Keep both applications, `hng-remote` and `Hub files` together. Use `./harmony-ng-setup` and `./harmony-ng-companion`. Prefix the commands below with `./` when running from this folder.
+Extract the complete archive and open the `Harmony-NG` directory in a terminal. Keep both applications, `Remote files` and `Hub files` together. Use `./harmony-ng-setup` and `./harmony-ng-companion`. Prefix the commands below with `./` when running from this folder.
 
-The archive needs Fontconfig, FreeType, XCB, xkbcommon and its X11 library, Wayland client libraries, a Vulkan loader and a Vulkan driver. Mesa's software driver also works. Include OpenSSH client tools and iproute2 for touchscreen installs. NetworkManager is optional for listing Wi-Fi networks. No system Python or Rust installation is needed to run the apps.
+The archive needs Fontconfig, FreeType, XCB, xkbcommon and its X11 library, Wayland client libraries, a Vulkan loader and a Vulkan driver. Mesa's software driver also works. NetworkManager is optional for listing Wi-Fi networks. No external OpenSSH, iproute2, Python or Rust installation is needed to run the apps.
 
 For USB access on a desktop with systemd-logind, install the included rule once. Skip this for Companion alone. The rule grants the active local user access to the listed Logitech USB devices. It does not grant world write access.
 

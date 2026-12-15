@@ -12,7 +12,6 @@
 # Environment variables:
 #   IDENTITY          Developer ID Application cert SHA-1 / name (default: "-" ad-hoc)
 #   HNG_MAC_PROFILE   Optional Mac provisioning profile with Associated Domains (for AutoFill)
-#   PYTHON_X86_64     Python 3 executable containing x86_64 slice (for PyInstaller hng-remote)
 set -eu
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -31,7 +30,7 @@ while [ $# -gt 0 ]; do
     --runtime) RUNTIME_DIR=${2:?missing --runtime value}; shift 2 ;;
     --notarize) NOTARY_PROFILE=${2:?missing --notarize profile}; shift 2 ;;
     -h|--help)
-      sed -n '2,18p' "$0"
+      sed -n '2,17p' "$0"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -77,28 +76,6 @@ fi
 
 mkdir -p "$OUT_DIR"
 
-python_for_arch() {
-  req_arch="$1"
-  if [ "$req_arch" = "x86_64" ] && [ -n "${PYTHON_X86_64:-}" ]; then
-    echo "$PYTHON_X86_64"
-    return
-  fi
-  py_bin=$(command -v python3)
-  real_py=$(python3 -c 'import sys; print(sys.executable)')
-  if [ "$req_arch" = "x86_64" ] && [ "$(uname -m)" = "arm64" ]; then
-    slices=$(lipo -archs "$real_py" 2>/dev/null || echo "$(uname -m)")
-    case " $slices " in
-      *" x86_64 "*) ;;
-      *)
-        echo "Warning: $real_py only has architecture(s): $slices." >&2
-        echo "Install a universal2 Python 3.14 from python.org or pass PYTHON_X86_64=/path/to/x86_64-python3" >&2
-        echo "if PyInstaller fails building the Intel (x86_64) hng-remote helper." >&2
-        ;;
-    esac
-  fi
-  echo "$py_bin"
-}
-
 for arch in $ARCHS; do
   case "$arch" in
     arm64) rust_target="aarch64-apple-darwin" ;;
@@ -112,21 +89,6 @@ for arch in $ARCHS; do
 
   rustup target add "$rust_target"
 
-  PY_BIN=$(python_for_arch "$arch")
-  "$PY_BIN" -B "$SCRIPT_DIR/upgrade_runtime.py" helper --source "$RUNTIME_DIR" --arch "$arch"
-
-  HELPER="$DESKTOP_DIR/target/upgrade-helper/hng-remote"
-  if [ -n "${IDENTITY:-}" ] && [ "${IDENTITY}" != "-" ]; then
-    echo "==> Signing hng-remote ($arch) with Developer ID..."
-    codesign --force --options runtime --sign "$IDENTITY" --timestamp "$HELPER"
-    codesign --verify --strict "$HELPER"
-    HELPER_HASH=$(shasum -a 256 "$HELPER" | awk '{print $1}')
-    printf '%s' "$HELPER_HASH" > "$DESKTOP_DIR/target/upgrade-helper/sha256"
-  else
-    HELPER_HASH=$(tr -d '[:space:]' < "$DESKTOP_DIR/target/upgrade-helper/sha256")
-  fi
-
-  export HNG_REMOTE_SHA256="$HELPER_HASH"
   sh "$SCRIPT_DIR/build-mac.sh" --owner-setup --arch "$arch"
 
   python3 -B "$SCRIPT_DIR/upgrade_runtime.py" package \

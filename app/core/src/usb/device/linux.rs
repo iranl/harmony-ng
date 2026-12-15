@@ -9,7 +9,7 @@ use nusb::{Endpoint, ErrorKind, Interface, MaybeFuture};
 use super::super::client::{Client, Timeouts};
 use super::super::frame::{Report, REPORT_LEN};
 use super::super::UsbError;
-use super::{Model, Opened, Transport, VENDOR_ID};
+use super::{Model, Opened, OpenedRemote, RemoteModel, RemoteUsbError, Transport, VENDOR_ID};
 use crate::hub::status::WIFI_STATUS;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -185,6 +185,43 @@ pub(super) fn open_hub() -> Result<Opened, UsbError> {
     open(&mut UsbCheck::default())
 }
 
+pub(super) fn remote_hid_count() -> Result<usize, UsbError> {
+    Ok(nusb::list_devices()
+        .wait()
+        .map_err(os_error)?
+        .filter(|info| {
+            info.vendor_id() == VENDOR_ID
+                && RemoteModel::from_product_id(info.product_id()).is_some()
+        })
+        .count())
+}
+
+pub(super) fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+    let found: Vec<_> = nusb::list_devices()
+        .wait()
+        .map_err(|e| RemoteUsbError::Usb(os_error(e)))?
+        .filter(|info| info.vendor_id() == VENDOR_ID)
+        .filter_map(|info| RemoteModel::from_product_id(info.product_id()).map(|m| (m, info)))
+        .collect();
+    let (model, info) = match found.as_slice() {
+        [] => return Err(RemoteUsbError::NotFound),
+        [(model, info)] => (*model, info),
+        _ => return Err(RemoteUsbError::Multiple),
+    };
+    let transport = open_hid_transport(
+        info,
+        model.product_id(),
+        model.name(),
+        &mut UsbCheck::default(),
+    )
+    .map_err(|err| match err {
+        UsbError::PermissionDenied { detail } => RemoteUsbError::PermissionDenied { detail },
+        UsbError::Busy { detail } => RemoteUsbError::Busy { detail },
+        other => RemoteUsbError::Usb(other),
+    })?;
+    Ok(OpenedRemote { model, transport })
+}
+
 fn open(check: &mut UsbCheck) -> Result<Opened, UsbError> {
     let found: Vec<_> = nusb::list_devices()
         .wait()
@@ -208,14 +245,24 @@ fn open(check: &mut UsbCheck) -> Result<Opened, UsbError> {
         }
     };
     check.model = Some(model);
+    let transport = open_hid_transport(info, model.product_id(), model.name(), check)?;
+    Ok(Opened { model, transport })
+}
+
+fn open_hid_transport(
+    info: &nusb::DeviceInfo,
+    expected_pid: u16,
+    device_name: &str,
+    check: &mut UsbCheck,
+) -> Result<Box<dyn Transport>, UsbError> {
     check.result = CheckResult::Open;
     let device = info
         .open()
         .wait()
-        .map_err(|error| open_error(model, error))?;
+        .map_err(|error| open_error(device_name, error))?;
     // Recheck the opened descriptor, in case the USB address was reused.
     let desc = device.device_descriptor();
-    if desc.vendor_id() != VENDOR_ID || desc.product_id() != model.product_id() {
+    if desc.vendor_id() != VENDOR_ID || desc.product_id() != expected_pid {
         return Err(UsbError::Gone);
     }
     check.result = CheckResult::Configuration;
@@ -235,7 +282,7 @@ fn open(check: &mut UsbCheck) -> Result<Opened, UsbError> {
     let interface = device
         .claim_interface(hid.number)
         .wait()
-        .map_err(|e| open_error(model, e))?;
+        .map_err(|e| open_error(device_name, e))?;
     if interface.get_alt_setting() != 0 {
         return Err(UsbError::Os {
             detail: "The Hub is using another USB interface setting.".into(),
@@ -243,20 +290,17 @@ fn open(check: &mut UsbCheck) -> Result<Opened, UsbError> {
     }
     let input = interface
         .endpoint::<Interrupt, In>(hid.input)
-        .map_err(|e| open_error(model, e))?;
+        .map_err(|e| open_error(device_name, e))?;
     let output = hid
         .output
         .map(|addr| interface.endpoint::<Interrupt, Out>(addr))
         .transpose()
-        .map_err(|e| open_error(model, e))?;
-    Ok(Opened {
-        model,
-        transport: Box::new(Usbfs {
-            interface,
-            input,
-            output,
-        }),
-    })
+        .map_err(|e| open_error(device_name, e))?;
+    Ok(Box::new(Usbfs {
+        interface,
+        input,
+        output,
+    }))
 }
 
 struct Usbfs {
@@ -318,17 +362,16 @@ impl Transport for Usbfs {
     }
 }
 
-fn open_error(model: Model, error: nusb::Error) -> UsbError {
+fn open_error(device_name: &str, error: nusb::Error) -> UsbError {
     match error.kind() {
         ErrorKind::PermissionDenied => UsbError::PermissionDenied {
             detail: format!(
-                "the {} is on USB but this user may not open it: add the udev rule of \
-                 docs/FIRST_INSTALL_HUB.md (Prerequisites, Linux), then reconnect the Hub",
-                model.name()
+                "the {device_name} is on USB but this user may not open it: add the udev rule of \
+                 docs/FIRST_INSTALL_HUB.md (Prerequisites, Linux), then reconnect the Hub"
             ),
         },
         ErrorKind::Busy => UsbError::Busy {
-            detail: format!("another program holds the {} ({error})", model.name()),
+            detail: format!("another program holds the {device_name} ({error})"),
         },
         ErrorKind::Disconnected => UsbError::Gone,
         _ => os_error(error),

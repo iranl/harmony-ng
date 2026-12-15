@@ -119,7 +119,7 @@ pub fn run(hub: &std::path::Path, action: &str, token: &str) -> Result<Handset, 
     hng_core::remote::run(
         folder,
         install::preview_version(),
-        option_env!("HNG_REMOTE_SHA256"),
+        Some(include_str!("../assets/remote-files.json")),
         action,
         token,
     )
@@ -136,7 +136,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         #[cfg(target_os = "macos")]
         "driver" => "Check for the remote’s USB Ethernet connection in System Settings → Network. Connect the remote directly with a USB data cable.",
         #[cfg(target_os = "linux")]
-        "driver" => "Check the remote’s USB Ethernet connection. Install iproute2 and connect only the remote with a data cable.",
+        "driver" => "Check the remote’s USB Ethernet connection and connect only the remote with a data cable.",
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         "driver" => "Windows needs a working USB Ethernet driver for this remote. Check the adapter in Device Manager.",
         "route" => "Another network is using the remote’s address. Disconnect the conflicting network and check again.",
@@ -149,12 +149,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         "space" => "Free at least 512 MB on this computer for the backup.",
         "backup" => "Setup couldn’t verify the backup. The software installation was stopped.",
         "bundle" => "The remote software is incomplete or doesn’t match this version. Extract a fresh Setup download.",
-        #[cfg(target_os = "macos")]
-        "tools" => "Setup needs the macOS OpenSSH client. Check that /usr/bin/ssh and /usr/bin/scp are available.",
-        #[cfg(target_os = "linux")]
-        "tools" => "Install the OpenSSH client (ssh, scp and ssh-keygen) and iproute2, then try again.",
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        "tools" => "OpenSSH Client is required. On Windows, enable it under Optional features.",
+        "tools" => "Check the remote’s USB connection and try again.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
         "deploy" | "unconfirmed" => "Installation could not be confirmed. Keep the remote powered, wait for it to start, then check the USB connection again.",
         _ => "Connect one touchscreen remote directly by USB data cable. A charging dock won’t connect it to Setup.",

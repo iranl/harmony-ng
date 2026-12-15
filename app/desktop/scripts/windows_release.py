@@ -91,9 +91,16 @@ def check(folder):
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if (folder / f"{name}.zip.sha256").read_bytes() != f"{digest}  {archive.name}\n".encode():
         raise ValueError("Checksum mismatch")
-    exes = ["Harmony-NG Setup.exe", "hng-remote.exe"]
+    exes = ["Harmony-NG Setup.exe"]
     pins = upgrade_runtime.pins()
-    files = [*exes, "LICENSE", "Start Here.txt", *("Hub files/" + p for p in pins)]
+    remote_pins = upgrade_runtime.remote_pins()
+    files = [
+        *exes,
+        "LICENSE",
+        "Start Here.txt",
+        *("Hub files/" + p for p in pins),
+        *("Remote files/" + p for p in remote_pins),
+    ]
     with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
         if sorted(z.namelist()) != sorted(f"{name}/{p}" for p in files) or z.testzip():
             raise ValueError("Unexpected ZIP contents")
@@ -105,6 +112,9 @@ def check(folder):
         for p, expected in pins.items():
             if hashlib.sha256(z.read(f"{name}/Hub files/{p}")).hexdigest() != expected:
                 raise ValueError(f"Wrong payload at {p}")
+        for p, expected in remote_pins.items():
+            if hashlib.sha256(z.read(f"{name}/Remote files/{p}")).hexdigest() != expected:
+                raise ValueError(f"Wrong remote payload at {p}")
         paths = []
         for exe in exes:
             file = Path(tmp) / exe

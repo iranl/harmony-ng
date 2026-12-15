@@ -84,12 +84,12 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
     elif upgrade_only:
         check.append("--require-upgrade-only")
     subprocess.run(check, cwd=work, env=env, timeout=30, check=True)
-    helper = root / ("hng-remote" if mac else "hng-remote.exe")
-    with helper.open("ab") as f:
-        f.write(b"damaged")
+    remote_ui = root / "Remote files/bin/remote_ui"
+    original_ui = remote_ui.read_bytes()
+    remote_ui.write_bytes(original_ui + b"damaged")
     if subprocess.run(check, cwd=work, env=env, timeout=30, capture_output=True).returncode != 1:
-        raise RuntimeError("Setup did not reject a modified remote installer")
-    shutil.copy2(work / name / helper.name, helper)
+        raise RuntimeError("Setup did not reject modified remote files")
+    remote_ui.write_bytes(original_ui)
     # Only damage the throwaway extraction. An incomplete package must fail closed.
     rf = root / "Hub files/bin/hub_rf"
     original = rf.read_bytes()
@@ -117,8 +117,8 @@ def upgrade_guide(label="Unsigned preview"):
         "   before continuing. Keep it powered and the PC awake during the update.\n"
         "4. Review activities before adding Matter to your home. Sign in to the Hub\n"
         "   when prompted. Keep pairing codes private. You can skip this step.\n"
-        "5. For a touchscreen already on Harmony-NG, use its owner key, OpenSSH and\n"
-        "   a USB data cable. Companion and Smart Control need no USB firmware update.\n\n"
+        "5. For a touchscreen already on Harmony-NG, use its owner key and a USB\n"
+        "   data cable. Companion and Smart Control need no USB firmware update.\n\n"
         "Keep Hub files/backups when moving or replacing this folder. Do not share backups.\n"
         "For help or newer downloads visit https://github.com/avias8/harmony-ng/releases\n"
     )
@@ -135,11 +135,11 @@ def owner_guide(mac=False, target=None):
     show = "Show in Finder" if mac else "Show in File Explorer"
     platform_help = (
         "Mac USB detection is unconfirmed. If the Hub is missing, stop here.\n"
-        "  Keep Harmony-NG Setup.app, hng-remote and Hub files together.\n"
+        "  Keep Harmony-NG Setup.app, Remote files and Hub files together.\n"
         "  Open Setup from the complete extracted folder, with a USB data cable."
         if mac else
         "Windows may warn about the publisher. This build is unsigned.\n"
-        "  Keep Harmony-NG Setup.exe, hng-remote.exe and Hub files together.\n"
+        "  Keep Harmony-NG Setup.exe, Remote files and Hub files together.\n"
         "  In Parallels, use a private local C: folder and connect USB to Windows."
     )
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
@@ -185,8 +185,8 @@ Matter, plugins and remotes
   an infrared device. Removing a plugin can delete its data and pairings.
   PS3 Blu-ray needs compatible Hub firmware. Companion and Smart Control
   pair directly. Updating a touchscreen requires Harmony-NG on that remote,
-  owner access, a USB network connection and OpenSSH Client. Hub updates
-  leave the handset unchanged.
+  owner access and a USB network connection. Hub updates leave the handset
+  unchanged.
 
 Explore with sample data in a terminal in the extracted folder
   {demo} --preview
@@ -202,7 +202,8 @@ Image credits
 """
 
 
-def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, target_arch=None):
+def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, target_arch=None,
+            remote_data=None):
     host = platform.system()
     arch = target_arch.lower() if (host == "Darwin" and target_arch) else platform.machine().lower()
     target = {("Windows", "amd64"): "windows-x64",
@@ -221,16 +222,19 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
     warning = ""
     if signing:
         name += "-local-test"
-        warning = ("LOCAL TEST ONLY. Both Windows executables use an untrusted test certificate.\n"
+        warning = ("LOCAL TEST ONLY. This Windows executable uses an untrusted test certificate.\n"
                    "Do not distribute this build or change Windows trust settings.\n\n")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         work = Path(scratch)
         root = work / name
         if upgrade_input:
-            upgrade_input(data, root / "Hub files")
+            upgrade_input(data, root / "Hub files", root / "Remote files")
         else:
             unpack_hub(data, root / "Hub files")
+            if remote_data is not None:
+                import upgrade_runtime
+                upgrade_runtime.unpack_remote(remote_data, root / "Remote files")
         if signing:
             signing.build(root)
             signing.verify_bundle(root)
@@ -240,9 +244,6 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                 shutil.copyfile(target_dir / "release/harmony-ng-setup.exe", root / WIN_EXE)
             else:
                 copy_app(root, mac)
-            helper = "hng-remote" if mac else "hng-remote.exe"
-            helper_dir = "upgrade-helper" if upgrade_input else "remote"
-            shutil.copy2(DESKTOP / "target" / helper_dir / helper, root / helper)
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
             owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} (prerelease).\n\n"
@@ -259,12 +260,12 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
             "Keep stock touchscreens and their Hubs on Logitech software. Stock conversion is\n"
             "unverified and changes a remote before backup. Older Logitech firmware is not\n"
             "automatically updated. This upgrade guide is for existing Harmony-NG remotes only.\n"
-            "Touchscreen updates require owner-authorized USB Ethernet and OpenSSH.\n"
+            "Touchscreen updates require owner-authorized USB Ethernet.\n"
             "A backup is required before installation. Keep the computer awake and the handset connected.\n"
             "After setup, open Remotes and test a button. Choose Pair remote only if needed.\n"
             "Companion and Smart Control pair directly without a USB install.\n\n"
             "Extract the entire ZIP into a private, writable folder outside cloud sync.\n"
-            "Keep Harmony-NG Setup, hng-remote and Hub files together. Open Harmony-NG Setup.\n"
+            "Keep Harmony-NG Setup, Remote files and Hub files together. Open Harmony-NG Setup.\n"
             "For an existing Harmony-NG Hub, choose Upgrade Harmony-NG. No Hub USB cable needed.\n\n"
             "For a new Hub only, connect one Hub by USB data cable. Check the Hub and network.\n"
             "Start install enables SSH, then saves backups before replacing the firmware.\n"
@@ -289,6 +290,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hub-zip", type=Path, help="use a local copy of the pinned Hub ZIP")
+    parser.add_argument("--remote-zip", type=Path, help="use a local copy of the pinned Remote ZIP")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--arch", choices=["arm64", "x86_64"])
     args = parser.parse_args()
@@ -297,7 +299,13 @@ def main():
     else:
         with urllib.request.urlopen(HUB_URL, timeout=90) as response:
             data = response.read()
-    package(args.output.resolve(), data, target_arch=args.arch)
+    if args.remote_zip:
+        remote_data = args.remote_zip.read_bytes()
+    else:
+        import upgrade_runtime
+        with urllib.request.urlopen(upgrade_runtime.REMOTE_URL, timeout=90) as response:
+            remote_data = response.read()
+    package(args.output.resolve(), data, target_arch=args.arch, remote_data=remote_data)
 
 
 if __name__ == "__main__":

@@ -51,6 +51,44 @@ impl Model {
     }
 }
 
+/// A touchscreen remote model, by its stock USB HID product id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteModel {
+    /// Standard Harmony touchscreen remote (`046D:C12B`).
+    Remote,
+    /// Harmony Pro touchscreen remote (`046D:C132`).
+    RemotePro,
+}
+
+impl RemoteModel {
+    /// The stock touchscreen remote models, in lookup order.
+    pub const REMOTES: [RemoteModel; 2] = [RemoteModel::Remote, RemoteModel::RemotePro];
+
+    /// The USB product id.
+    pub fn product_id(self) -> u16 {
+        match self {
+            Self::Remote => 0xC12B,
+            Self::RemotePro => 0xC132,
+        }
+    }
+
+    /// The remote model for a product id.
+    pub fn from_product_id(product_id: u16) -> Option<Self> {
+        Self::REMOTES
+            .into_iter()
+            .find(|m| m.product_id() == product_id)
+    }
+
+    /// The name shown to people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Remote => "Harmony Touchscreen Remote",
+            Self::RemotePro => "Harmony Pro Touchscreen Remote",
+        }
+    }
+}
+
 /// A Hub opened over USB.
 pub struct Opened {
     /// Which model answered.
@@ -59,9 +97,42 @@ pub struct Opened {
     pub transport: Box<dyn Transport>,
 }
 
+/// A touchscreen remote opened over USB HID.
+pub struct OpenedRemote {
+    /// Which model answered.
+    pub model: RemoteModel,
+    /// The reports of the device.
+    pub transport: Box<dyn Transport>,
+}
+
+/// Failure while finding or opening a touchscreen remote over USB HID.
+#[derive(Debug, thiserror::Error)]
+pub enum RemoteUsbError {
+    #[error("no Harmony touchscreen remote found on USB")]
+    NotFound,
+    #[error("multiple Harmony touchscreen remotes detected on USB")]
+    Multiple,
+    #[error("{detail}")]
+    PermissionDenied { detail: String },
+    #[error("{detail}")]
+    Busy { detail: String },
+    #[error(transparent)]
+    Usb(#[from] UsbError),
+}
+
 /// Opens one Hub. Refuses to guess when multiple Hubs are connected.
 pub fn open_hub() -> Result<Opened, UsbError> {
     platform::open_hub()
+}
+
+/// Opens one touchscreen remote over USB HID. Refuses to guess when multiple remotes are connected.
+pub fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+    platform::open_remote()
+}
+
+/// Returns how many stock touchscreen HID devices are currently present on USB.
+pub fn remote_hid_count() -> Result<usize, UsbError> {
+    platform::remote_hid_count()
 }
 
 /// Initialize HIDAPI's macOS run loop on the UI thread before starting USB polling.
@@ -88,7 +159,7 @@ mod platform {
 
     use super::super::frame::{Report, REPORT_LEN};
     use super::super::UsbError;
-    use super::{Model, Opened, Transport, VENDOR_ID};
+    use super::{Model, Opened, OpenedRemote, RemoteModel, RemoteUsbError, Transport, VENDOR_ID};
 
     pub fn open_hub() -> Result<Opened, UsbError> {
         let api = HidApi::new().map_err(os_error)?;
@@ -117,6 +188,43 @@ mod platform {
             model,
             transport: Box::new(Hid(device)),
         })
+    }
+
+    pub fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+        let api = HidApi::new().map_err(|e| RemoteUsbError::Usb(os_error(e)))?;
+        let found: Vec<_> = api
+            .device_list()
+            .filter(|info| info.vendor_id() == VENDOR_ID)
+            .filter_map(|info| RemoteModel::from_product_id(info.product_id()).map(|m| (m, info)))
+            .collect();
+        let Some(&(model, info)) = found.first() else {
+            return Err(RemoteUsbError::NotFound);
+        };
+        if found.len() != 1 {
+            return Err(RemoteUsbError::Multiple);
+        }
+        let device = info.open_device(&api).map_err(|error| RemoteUsbError::Busy {
+            detail: format!(
+                "the {} is on USB but could not be opened ({error}); close any other program \
+                 that uses it, such as the Logitech Harmony software",
+                model.name()
+            ),
+        })?;
+        Ok(OpenedRemote {
+            model,
+            transport: Box::new(Hid(device)),
+        })
+    }
+
+    pub fn remote_hid_count() -> Result<usize, UsbError> {
+        let api = HidApi::new().map_err(os_error)?;
+        Ok(api
+            .device_list()
+            .filter(|info| {
+                info.vendor_id() == VENDOR_ID
+                    && RemoteModel::from_product_id(info.product_id()).is_some()
+            })
+            .count())
     }
 
     struct Hid(HidDevice);
@@ -166,9 +274,21 @@ use linux as platform;
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod platform {
     use super::super::UsbError;
-    use super::Opened;
+    use super::{Opened, OpenedRemote, RemoteUsbError};
 
     pub fn open_hub() -> Result<Opened, UsbError> {
+        Err(UsbError::Os {
+            detail: "USB is supported on Windows, macOS and Linux only".into(),
+        })
+    }
+
+    pub fn open_remote() -> Result<OpenedRemote, RemoteUsbError> {
+        Err(RemoteUsbError::Usb(UsbError::Os {
+            detail: "USB is supported on Windows, macOS and Linux only".into(),
+        }))
+    }
+
+    pub fn remote_hid_count() -> Result<usize, UsbError> {
         Err(UsbError::Os {
             detail: "USB is supported on Windows, macOS and Linux only".into(),
         })
@@ -185,5 +305,18 @@ mod tests {
         assert_eq!(Model::from_product_id(0xC132), Some(Model::HubPro));
         // the touchscreen remote is not a Hub
         assert_eq!(Model::from_product_id(0xC12B), None);
+    }
+
+    #[test]
+    fn remote_models_map_to_their_product_ids() {
+        assert_eq!(
+            RemoteModel::from_product_id(0xC12B),
+            Some(RemoteModel::Remote)
+        );
+        assert_eq!(
+            RemoteModel::from_product_id(0xC132),
+            Some(RemoteModel::RemotePro)
+        );
+        assert_eq!(RemoteModel::from_product_id(0xC129), None);
     }
 }

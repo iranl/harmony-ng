@@ -182,14 +182,11 @@ checkout, including firmware tampering, simulated installs, a loopback Hub and s
 X11 and Wayland sessions. The build does not access physical USB devices or publish a release.
 
 To build from this source on the target CPU, install the build and test dependencies from
-the workflow, including PyInstaller in a virtual environment. From `app/desktop` with that
-environment active, run the following. The script verifies the downloaded runtime against
-its pinned SHA-256 before unpacking. The helper digest must be set before Cargo builds Setup.
+the workflow. From `app/desktop`, run the following. The script verifies the downloaded runtime
+against its pinned SHA-256 before unpacking `Hub files` and `Remote files`.
 
 ```sh
 gh release download setup-runtime-v4.0.2 --repo avias8/harmony-ng --pattern setup-runtime-v4.0.2.zip
-python linux/package.py helper setup-runtime-v4.0.2.zip
-export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
 cargo build --release --features companion --bins --locked
 python linux/package.py package setup-runtime-v4.0.2.zip
 linux/check-packages.sh target/downloads
@@ -334,19 +331,15 @@ The Mac build is signed ad hoc and has no notarization. Review signing, licensin
 real-device results before public distribution.
 
 To reproduce a candidate, run the native build and packaging commands from this directory
-with Python 3.14 and PyInstaller 6.22.0 on the build machine.
+with Python 3.14 on the build machine.
 
 ```sh
-# Build the bundled remote helper first (add --remote-zip PATH for local testing).
-python -B scripts/build_remote_helper.py
 # Windows x64, PowerShell
-$env:HNG_REMOTE_SHA256 = (Get-Content target/remote/sha256 -Raw).Trim()
 cargo build --locked --release
 # On Apple Silicon use this instead
-export HNG_REMOTE_SHA256="$(cat target/remote/sha256)"
 sh scripts/build-mac.sh
 
-# Both platforms
+# Both platforms (add --hub-zip / --remote-zip PATH for offline builds)
 python -B scripts/test_package_setup.py
 python -B scripts/package_setup.py --output target/downloads
 ```
@@ -529,11 +522,10 @@ handset-first-install, handset-update, install-stock-remote or remotes-pair.
 
 ### Packaging remote software
 
-Before building a distributable Setup, run scripts/build_remote_helper.py using
-Python 3.14 with PyInstaller 6.22.0. Use --remote-zip for an offline build.
-Set HNG_REMOTE_SHA256 to the contents of target/remote/sha256 when compiling Setup.
-The app checks the embedded digest before starting the helper. The helper bundles
-the runtime, so the user needs OpenSSH but no Python installation.
+Touchscreen installation and updates run in-process in pure Rust (`hng-core::remote`), with no
+Python, PyInstaller, OpenSSH client, or `iproute2` dependency. Packaging unpacks the verified
+`harmony-remote-v<ver>.zip` archive into `Remote files/` next to `Hub files/` and Setup checks
+every file against `assets/remote-files.json` before use.
 
 ## Build and run
 

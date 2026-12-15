@@ -41,11 +41,20 @@ zeroize = "1"
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 nusb = "0.2"
 
-# SSH to the Hub (docs/APP_TOOLS_DESIGN.md 6): russh, pure Rust, with ring for its crypto (the
-# default aws-lc-rs needs CMake and NASM to build on Windows) and no RSA: the Hub's Dropbear offers
-# Ed25519, curve25519 and chacha20-poly1305 only (tools/bin/README.md).
+libc = "0.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+] }
+
+# SSH to the Hub (docs/APP_TOOLS_DESIGN.md 6) and touchscreen remote: russh, pure Rust,
+# with ring for its crypto (the default aws-lc-rs needs CMake and NASM to build on Windows).
+# Enable `rsa` as well because older rooted touchscreen remotes serve a Dropbear RSA host key.
 # tokio runs it behind the module's blocking API.
-russh = { version = "0.66.1", default-features = false, features = ["ring"] }
+russh = { version = "0.66.1", default-features = false, features = ["ring", "rsa"] }
 tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
 # Checks the backup archives (plain tar, as the Hub's BusyBox writes them).
 tar = { version = "0.4", default-features = false }
