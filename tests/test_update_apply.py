@@ -936,6 +936,98 @@ done
             self.assertEqual(self.installed(), before)
             self.assertEqual(self.version(), OLD_VER)
 
+    def test_archive_removed_before_room_check(self):
+        """hub_ota.tar.gz is removed from tmpfs right after tar -xzf, before install_room_check"""
+        self.serve_bundle()
+        seen = self.root / "tmp" / "tarball_during_df"
+        df_wrap = self.root / "fakebin" / "df"
+        df_wrap.write_text(
+            f"#!/bin/sh\n"
+            f"if [ -e '{self.root}/tmp/ota_update/hub_ota.tar.gz' ]; then echo present; else echo gone; fi >> '{seen}'\n"
+            f"exec /bin/df \"$@\"\n"
+        )
+        df_wrap.chmod(0o755)
+        r = self.run_apply()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = seen.read_text().splitlines()
+        self.assertTrue(lines, "df was not called")
+        self.assertTrue(all(l == "gone" for l in lines), lines)
+
+    def test_room_measure_failure_refused(self):
+        """An OOM-killed install_room_kb or flash_reserve_kb is refused cleanly in both layouts"""
+        for fn in ("install_room_kb", "flash_reserve_kb"):
+            for stock in (False, True):
+                with self.subTest(fn=fn, stock=stock):
+                    self.tearDown()
+                    self.setUp()
+                    if stock:
+                        self.stock_layout()
+                    self.serve_bundle()
+                    before = self.installed()
+                    text = self.script.read_text()
+                    self.script.write_text(text.replace(f"{fn}() {{\n", f"{fn}() {{\n  return 137\n", 1))
+                    r = self.run_apply(
+                        data_budget=self.data_used() + 4 * 1024 * 1024,
+                        cache_budget=64 * 1024 * 1024,
+                    )
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(
+                        "[-] Could not measure the flash space the update needs. Nothing was changed: restart the Hub and run the update again.",
+                        r.stdout,
+                    )
+                    self.assertEqual(r.stderr, "")
+                    self.assertEqual(self.installed(), before)
+                    self.assertEqual(self.version(), OLD_VER)
+
+    def test_room_measure_failure_in_drop_icons_keeps_archive(self):
+        """If ICONS_GONE=1 room_need_kb answers nothing, drop_icons refuses and keeps the archive"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        before = self.installed()
+        text = self.script.read_text()
+        self.script.write_text(
+            text.replace(
+                "install_room_kb() {\n",
+                'install_room_kb() {\n  [ -n "$ICONS_GONE" ] && return 137\n',
+                1,
+            )
+        )
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stderr, "")
+        self.assertTrue((self.root / "cache/icons.tar.gz").exists())
+        self.assertEqual(self.installed(), before)
+        self.assertEqual(self.version(), OLD_VER)
+
+    def test_room_measure_failure_after_drop_icons(self):
+        """If install_room_kb fails after drop_icons removed the icon archive, say so"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        before = self.installed()
+        text = self.script.read_text()
+        self.script.write_text(
+            text.replace(
+                "install_room_kb() {\n",
+                f"install_room_kb() {{\n  [ ! -e '{self.root}/cache/icons.tar.gz' ] && [ -z \"$ICONS_GONE\" ] && return 137\n",
+                1,
+            )
+        )
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stderr, "")
+        self.assertFalse((self.root / "cache/icons.tar.gz").exists())
+        self.assertIn(
+            "[-] Could not measure the flash space the update needs. The icon archive was removed (see above); nothing else was changed. Restart the Hub and run the update again.",
+            r.stdout,
+        )
+        self.assertNotIn("Nothing was changed", r.stdout)
+        before.pop("cache/icons.tar.gz", None)
+        self.assertEqual(self.installed(), before)
+        self.assertEqual(self.version(), OLD_VER)
 
     def run_repair(self) -> subprocess.CompletedProcess[str]:
         env = {"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve")}

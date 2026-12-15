@@ -221,11 +221,11 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ |
-| 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☐ |
-| 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☐ |
-| 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☐ |
-| 7.1.05 | From template (Denon, Kodi, Sonos, ...): search, pick, fill the fields, transports; installs the plugin it needs | `#tplModal`, `openTemplatePicker`, `createDeviceFromTemplate` | ❌ | 7.5 | ☐ |
+| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ name, type, manufacturer, model, the 23 icons: #537; the full picker comes with lot 17 |
+| 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
+| 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☑ #537 |
+| 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
+| 7.1.05 | From template (Denon, Kodi, Sonos, ...): search, pick, fill the fields, transports; installs the plugin it needs | `#tplModal`, `openTemplatePicker`, `createDeviceFromTemplate` | ❌ | 7.5 | ☑ #537 |
 
 ### 7.2 Device page
 
@@ -233,20 +233,20 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 |---|---|---|---|---|---|
 | 7.2.01 | Device selector, properties line (type, brand, model) | `#manageDeviceSelect`, `updateStudioDeviceView` | ✅ list then device | 7.5 device page | ☐ |
 | 7.2.02 | Mobile segmented nav: Commands, Add / Learn, Device Settings | `#irStudioMobileNav` | 🟡 one page of cards | 7.5 | ☐ |
-| 7.2.03 | Edit details: name, manufacturer, model (the type is shown but not saved: only "Convert to combined" changes it) | `#devEditConfigBox`, `saveDeviceDetails` | ❌ only icon, visibility and plugin settings can be changed | 7.5 device settings | ☐ |
-| 7.2.04 | Change transports of a combined device; convert a device to combined | `saveDeviceTransports`, `#btnDevConvertCombined` | ❌ | 7.5 | ☐ |
-| 7.2.05 | Icon | `#editDevIcon` | ✅ | 7.5 | ☐ |
-| 7.2.06 | IR timings: inter-device delay, inter-key delay, hold inter-key delay, press min repeats | `#devEditTimingsBox` | ❌ | 7.5 | ☐ |
-| 7.2.07 | Power: power-on delay, keep powered on | `#devEditPowerBox` (`/ir/device-power`) | ❌ | 7.5 | ☐ |
-| 7.2.08 | Power sequences modal: power-on and power-off steps (command, delay) | `#powerSeqModal`, `saveDevicePowerSequences` | ❌ | 7.5 | ☐ |
-| 7.2.09 | Visibility: hide on remote, hide in Devices tab | `#devHideOnRemote`, `#devHideInDevicesTab` | ✅ | 7.5 | ☐ |
-| 7.2.10 | BT auto-reconnect: on or off, duration, delay, trigger command | `#devEditBtReconnectBox` | ❌ | 7.5 | ☐ |
-| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☐ |
-| 7.2.12 | IR blaster assignment: none, all, Hub internal, blaster 1, blaster 2, and the three pairs | `#curDevPortSelect` | 🟡 four choices, when the device is created only | 7.5 | ☐ |
-| 7.2.13 | BT host of the device: state, connect, disconnect, unpair, pair (keyboard or PS3 profile), link a known host, pairing help | `#curDevBtBox` | ❌ | 7.5 | ☐ |
-| 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☐ |
-| 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☐ |
-| 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☐ |
+| 7.2.03 | Edit details: name, manufacturer, model (the type is shown but not saved: only "Convert to combined" changes it) | `#devEditConfigBox`, `saveDeviceDetails` | ❌ only icon, visibility and plugin settings can be changed | 7.5 device settings | ☑ #539 |
+| 7.2.04 | Change transports of a combined device; convert a device to combined | `saveDeviceTransports`, `#btnDevConvertCombined` | ❌ | 7.5 | ☑ #539 |
+| 7.2.05 | Icon | `#editDevIcon` | ✅ | 7.5 | ☑ #539 |
+| 7.2.06 | IR timings: inter-device delay, inter-key delay, hold inter-key delay, press min repeats | `#devEditTimingsBox` | ❌ | 7.5 | ☑ #539 |
+| 7.2.07 | Power: power-on delay, keep powered on | `#devEditPowerBox` (`/ir/device-power`) | ❌ | 7.5 | ☑ #539 |
+| 7.2.08 | Power sequences modal: power-on and power-off steps (command, delay) | `#powerSeqModal`, `saveDevicePowerSequences` | ❌ | 7.5 | ☑ #539 |
+| 7.2.09 | Visibility: hide on remote, hide in Devices tab | `#devHideOnRemote`, `#devHideInDevicesTab` | ✅ | 7.5 | ☑ #539 |
+| 7.2.10 | BT auto-reconnect: on or off, duration, delay, trigger command | `#devEditBtReconnectBox` | ❌ | 7.5 | ☑ #539 |
+| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☑ #539 |
+| 7.2.12 | IR blaster assignment: none, all, Hub internal, blaster 1, blaster 2, and the three pairs | `#curDevPortSelect` | 🟡 four choices, when the device is created only | 7.5 | ☑ #539 |
+| 7.2.13 | BT host of the device: state, connect, disconnect, unpair, pair (keyboard or PS3 profile), link a known host, pairing help | `#curDevBtBox` | ❌ | 7.5 | ☑ #539 |
+| 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |
+| 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
+| 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
 
 ### 7.3 Commands of a device
 
@@ -425,7 +425,7 @@ Legacy: `#view-plugins`, `app/app_plugins.js`. `frontend/`: `views/setup/plugins
 |---|---|---|---|---|---|
 | 15.01 | Installed: Hub storage bar, status (running, stopped, disabled), enable, start, stop, restart, uninstall | `renderInstalledPlugins` | 🟡 no start, no stop | 7.6 Plugins | ☑ #516 |
 | 15.02 | Pull a plugin's files again | `renderInstalledPlugins` (`/api/plugins/pull`) | ❌ | 7.6 Plugins | ☑ #516 |
-| 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☐ Pair with TV: #516; Add device waits for the device wizard (lot 12) |
+| 15.03 | "Add device" and "Pair with TV" from a plugin card | `renderInstalledPlugins`, `openAddDeviceForPlugin` | ❌ | 7.6 Plugins, 7.5 | ☑ Pair with TV: #516; Add device: #537 |
 | 15.04 | Marketplace: catalog, supported devices, install, installed mark, "Update to v{version}", "Needs Harmony-NG {version}" badge in place of Install | `renderMarketplaceCatalog` | ✅ plus a docs link | 7.6 Plugins | ☑ #516 |
 | 15.05 | Install through the browser when the Hub cannot download (fallback) | `installPluginWithFallback` | ✅ | 7.6 Plugins | ☑ #516 |
 | 15.06 | Upload an archive; install a dev plugin from a URL | `handlePluginArchiveUpload`, `bindPluginEvents` | ✅ | 7.6 Plugins | ☑ #516 |
@@ -487,7 +487,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 18.03 | Icon picker: search 600+ icons, categories (all, custom, activities, devices, home, commands, settings), loads in batches | `#iconPickerModal`, `renderIconPickerGrid` | 🟡 search, uploaded and stock | 8 | ☐ |
 | 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☐ |
 | 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☑ #514 |
-| 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☐ |
+| 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☑ #539 |
 | 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☐ |
@@ -552,7 +552,7 @@ Found while compiling this list. The new app should not copy them.
   method exists nowhere in `android-app/`, so the button throws.
 - **Legacy, device settings.** Saving a device's details reads `#curDevBtHost`
   (`app/app_events_nav.js`), which `index.html` does not have, so that value is always
-  `undefined`.
+  `undefined`. The new app links the host at once, apart from the save (#539).
 - **Legacy, Hub id backup.** The Hub id button asks for `/export/hub-id` and the restore type
   sends `hub_id`. The Hub knows `hub_id` only inside the full bundle
   (`payload/source/http_api_backup.c`): the download gets a 404 and ends in the "no saved data"

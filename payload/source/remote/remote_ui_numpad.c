@@ -43,12 +43,8 @@ static void cell_rect(int n, int *x, int *y) {
 /* The activity the pad was opened for: its keys are that activity's */
 static char s_numpad_activity[sizeof(g_active_activity_id)];
 
-static bool activity_running(void) {
-    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
-}
-
 bool numpad_open(void) {
-    if (!activity_running() || !activity_numpad_enabled()) return false;
+    if (!remote_activity_running() || !activity_numpad_enabled()) return false;
     snprintf(s_numpad_activity, sizeof(s_numpad_activity), "%s", g_active_activity_id);
     g_current_view = VIEW_NUMPAD;
     if (g_numpad_sel < 0 || g_numpad_sel >= NUMPAD_KEYS) g_numpad_sel = 0;
@@ -71,7 +67,7 @@ int numpad_key_at(int x, int y) {
 void numpad_press(int n) {
     uint16_t code = numpad_key_code(n);
     /* no activity (the pad left up by an activity report during a sync): nothing to send */
-    if (!code || !activity_running()) return;
+    if (!code || !remote_activity_running()) return;
     g_numpad_sel = n;
     /* A tap: the key goes down and up at once, so the Hub sends the command once and repeats
      * nothing. A key bound to an activity or to Help acts as the same hard key would (the

@@ -198,6 +198,19 @@ class UsbStorageScript(unittest.TestCase):
         self.assertNotIn("rmmod ci_hdrc_usb2", self.calls())
         self.assertIn(f"mount -t ext4 -o noatime /dev/sda1 {self.root}/mnt", self.calls())
 
+    def test_disable_removes_usb_storage_from_kpkg_wanted(self):
+        (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
+        (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-storage\nusb-wifi\n")
+        res = self.run_it("disable")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse((self.root / "cache/kernel6/usb-storage").exists())
+        self.assertEqual((self.root / "cache/kernel6/kpkg-wanted").read_text(), "usb-wifi\n")
+        # Removing the last entry deletes kpkg-wanted
+        (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
+        (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-storage\n")
+        self.assertEqual(self.run_it("disable").returncode, 0)
+        self.assertFalse((self.root / "cache/kernel6/kpkg-wanted").exists())
+
     def test_boot_looks_again_before_the_reset(self):
         """A stick that is there at the end of the 6 s is not reset"""
         self.host_mode_stubs(ready_s=6)

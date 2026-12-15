@@ -18,7 +18,7 @@ typedef enum { MENU_HELP, MENU_SETTINGS } menu_item_t;
 
 static int menu_items(menu_item_t *out) {
     int n = 0;
-    if (g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0) out[n++] = MENU_HELP;
+    if (remote_activity_running()) out[n++] = MENU_HELP;
     out[n++] = MENU_SETTINGS;
     return n;
 }

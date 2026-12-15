@@ -137,31 +137,38 @@ static void ir_hold_wait_idle(void) {
     while (s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
 }
 
-static void *ir_hold_thread(void *arg) {
-    (void)arg;
-    pthread_mutex_lock(&s_ir_hold.lock);
-    for (;;) {
-        ir_hold_wait_for_key();
-        uint8_t *blob = s_ir_hold.blob;
-        size_t blob_len = s_ir_hold.blob_len;
-        uint8_t ports = s_ir_hold.ports;
-        int min_parts = s_ir_hold.min_parts;
-        int wait_hold = s_ir_hold.wait_hold;
-        int per_hold = s_ir_hold.per_hold;
-        unsigned seen = 0; /* holds that have had their frame */
-        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
-        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
-        unsigned job = s_ir_hold.job;
-        pthread_mutex_unlock(&s_ir_hold.lock);
+/* Plays start, repeats (fixed_parts >= 0: exact repeat count; < 0: held via s_ir_hold), and
+ * optional finish within one TX session, draining each frame via I2S_DRAIN. */
+static int ir_play_blob_session(const uint8_t *blob, size_t blob_len, uint8_t ports, int fixed_parts,
+                                int min_parts, int wait_hold, int per_hold, uint64_t extra_ms,
+                                int *frames_out, int *timed_out_out) {
+    ir_i2s_tx_hold(1);
+    ir_i2s_part_t *start_p = NULL, *repeat_p = NULL, *finish_p = NULL;
+    ir_i2s_tx_t *tx = NULL;
+    int frames = 0, repeats = 0, timed_out = 0;
+    unsigned seen = 0; /* holds that have had their frame */
+    int rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_START, &start_p);
+    if (rc == 0) rc = ir_i2s_tx_begin(&tx, ports);
+    if (rc == 0) {
+        rc = ir_i2s_tx_queue(tx, start_p);
+        if (rc == 0) frames = 1;
+    }
+    ir_i2s_part_free(start_p);
 
-        /* one send for the capture mode, from the first frame to the last */
-        ir_i2s_tx_hold(1);
-        int part = IR_BLOB_START, frames = 0, repeats = 0, rc, timed_out = 0;
-        for (;;) {
-            rc = ir_i2s_blast_blob_part(blob, blob_len, part, ports);
-            if (rc != 0) break;
-            frames++;
-            if (part == IR_BLOB_REPEAT) repeats++;
+    if (rc == 0 && (fixed_parts < 0 || fixed_parts > 0)) {
+        /* Pre-encode repeat bitstream once while the start frame is on air */
+        rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_REPEAT, &repeat_p);
+    }
+    if (rc == 0) {
+        int fin_rc = ir_i2s_part_encode(blob, blob_len, IR_BLOB_FINISH, &finish_p);
+        if (fin_rc != 0 && fin_rc != -ENOENT) rc = fin_rc;
+    }
+    if (rc == 0) rc = ir_i2s_tx_drain(tx);
+
+    while (rc == 0) {
+        if (fixed_parts >= 0) {
+            if (repeats >= fixed_parts) break;
+        } else {
             pthread_mutex_lock(&s_ir_hold.lock);
             int stop = s_ir_hold.stop;
             int late = ir_hold_now_ms() >= s_ir_hold.deadline_ms + extra_ms;
@@ -193,10 +200,50 @@ static void *ir_hold_thread(void *arg) {
                     break;
                 }
             }
-            part = IR_BLOB_REPEAT;
         }
-        if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-        ir_i2s_tx_hold(0);
+        rc = ir_i2s_tx_queue(tx, repeat_p);
+        if (rc == 0) {
+            frames++;
+            repeats++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+        if (rc != 0) break;
+    }
+    if (rc == 0 && finish_p) {
+        rc = ir_i2s_tx_queue(tx, finish_p);
+        if (rc == 0) {
+            frames++;
+            rc = ir_i2s_tx_drain(tx);
+        }
+    }
+    ir_i2s_part_free(repeat_p);
+    ir_i2s_part_free(finish_p);
+    ir_i2s_tx_end(tx);
+    ir_i2s_tx_hold(0);
+    if (frames_out) *frames_out = frames;
+    if (timed_out_out) *timed_out_out = timed_out;
+    return rc;
+}
+
+static void *ir_hold_thread(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&s_ir_hold.lock);
+    for (;;) {
+        ir_hold_wait_for_key();
+        uint8_t *blob = s_ir_hold.blob;
+        size_t blob_len = s_ir_hold.blob_len;
+        uint8_t ports = s_ir_hold.ports;
+        int min_parts = s_ir_hold.min_parts;
+        int wait_hold = s_ir_hold.wait_hold;
+        int per_hold = s_ir_hold.per_hold;
+        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
+        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
+        unsigned job = s_ir_hold.job;
+        pthread_mutex_unlock(&s_ir_hold.lock);
+
+        int frames = 0, timed_out = 0;
+        int rc = ir_play_blob_session(blob, blob_len, ports, -1, min_parts, wait_hold, per_hold,
+                                      extra_ms, &frames, &timed_out);
 
         pthread_mutex_lock(&s_ir_hold.lock);
         if (rc != 0) {
@@ -430,12 +477,7 @@ int hw_ir_cancel(uint8_t ports) {
 
 /* The parts of one press without the player thread: the start, parts repeat parts, the finish */
 static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, int parts) {
-    ir_i2s_tx_hold(1);
-    int rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_START, ports);
-    for (int i = 0; rc == 0 && i < parts; i++) rc = ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_REPEAT, ports);
-    if (rc == 0) ir_i2s_blast_blob_part(blob, blob_len, IR_BLOB_FINISH, ports); /* -ENOENT: the code has none */
-    ir_i2s_tx_hold(0);
-    return rc;
+    return ir_play_blob_session(blob, blob_len, ports, parts, 0, 0, 0, 0, NULL, NULL);
 }
 
 /* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol

@@ -79,7 +79,7 @@ bool ui_sleep_active(void) {
 }
 
 void ui_sleep_open(void) {
-    if (strcmp(g_active_activity_id, "-1") == 0 || !g_active_activity_id[0]) return;
+    if (!remote_activity_running()) return;
     pthread_mutex_lock(&s_sleep_lock);
     memset(&s_sleep, 0, sizeof(s_sleep));
     snprintf(s_sleep.act_id, sizeof(s_sleep.act_id), "%s", g_active_activity_id);

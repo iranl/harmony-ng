@@ -1,0 +1,108 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { keepSnackbarAbove } from './snackbar.svelte.js';
+  import WizardSteps, { type WizardStep } from './WizardSteps.svelte';
+
+  /**
+   * A wizard's page (docs/UI_DESIGN.md 10.2): its steps, the step's question (26 px asked, 24
+   * the nearest type size) and line of help, the step, and a bar at the bottom with Back and a
+   * Next that says where it goes, the app snackbar kept above it.
+   */
+  interface Props {
+    /** Accessible name of the list of steps. */
+    label: string;
+    /** "Step 2 of 5", in the user's language. */
+    counter: string;
+    steps: WizardStep[];
+    current: number;
+    reachable: number;
+    onselect: (index: number) => void;
+    question: string;
+    help: string;
+    /** Standing conditions above the steps (a list that could not be read). */
+    top?: Snippet;
+    children: Snippet;
+    /** The bar's buttons, at its end. */
+    actions: Snippet;
+    /** A button at the bar's start, away from Next (Delete). */
+    start?: Snippet;
+  }
+
+  let {
+    label,
+    counter,
+    steps,
+    current,
+    reachable,
+    onselect,
+    question,
+    help,
+    top,
+    children,
+    actions,
+    start,
+  }: Props = $props();
+</script>
+
+<div class="wizard">
+  {@render top?.()}
+  <WizardSteps {label} {counter} {steps} {current} {reachable} {onselect} />
+
+  <header class="question">
+    <h2 class="title">{question}</h2>
+    <p class="help">{help}</p>
+  </header>
+
+  {@render children()}
+
+  <div class="bar" {@attach keepSnackbarAbove()}>
+    {@render start?.()}
+    <span class="spacer"></span>
+    {@render actions()}
+  </div>
+</div>
+
+<style>
+  .wizard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  .question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .title {
+    margin: 0;
+    font-size: var(--size-remote-title);
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--text);
+  }
+
+  .help {
+    margin: 0;
+    color: var(--text-variant);
+  }
+
+  /* Back and Next stay in reach at the bottom of the page. */
+  .bar {
+    position: sticky;
+    /* Above the shell's bottom bar, which a medium window keeps on a sub-page. */
+    bottom: var(--shell-bottom-inset, 0px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--divider);
+    background: var(--canvas);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+</style>
