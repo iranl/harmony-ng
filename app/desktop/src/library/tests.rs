@@ -220,3 +220,52 @@ fn unavailable_and_empty_snapshots_are_distinct() {
     assert!(next.rows.is_empty());
     assert_eq!((next.memory, next.storage), (None, None));
 }
+
+fn keypad(id: &str) -> Example<'_> {
+    Example {
+        id,
+        title: "Scene pad",
+        version: "2.0.1",
+        kind: Kind::Remote,
+        description: "Trigger a lighting scene.",
+        guidance: "Example only.",
+        labels: &["Bright", "Dim lights"],
+    }
+}
+
+#[test]
+fn examples_are_searchable_but_never_count_as_installed_or_measured() {
+    let mut s = Snapshot::read(&example(&data(), &records(), &targets())).unwrap();
+    s.add_examples(&[
+        keypad("room-pad"),
+        keypad("desk-lamp"),
+        keypad("room-pad"),
+        keypad(""),
+    ]);
+    assert_eq!(s.rows.len(), 4);
+    assert_eq!(s.results(Tab::All, "  ROOM_PAD  2.0.1  dIM  "), vec![0]);
+    assert_eq!(s.results(Tab::Remote, "bright"), vec![0]);
+    assert!(s.results(Tab::Device, "room_pad").is_empty());
+    assert_eq!(s.results(Tab::Installed, "").len(), 3);
+    assert!(s.results(Tab::Installed, "scene").is_empty());
+    assert_eq!(s.visible(None).count(), 3);
+    assert_eq!(s.visible(Some(Kind::Device)).next().unwrap().name, "Lamp");
+    let item = &s.rows[0];
+    assert!(item.reference && item.installed.is_none() && item.measured.is_none());
+    assert_eq!(item.caption(), "2 buttons");
+}
+
+#[test]
+fn examples_cannot_fill_empty_or_real_inventories() {
+    let items = [keypad("room-pad")];
+    let mut empty = Snapshot::read(&example(&json!({"ok":true,"plugins":[]}), &[], &[])).unwrap();
+    empty.add_examples(&items);
+    assert!(empty.rows.is_empty());
+    let (v, r, t) = (data(), records(), targets());
+    let mut report = example(&v, &r, &t);
+    report.channel = Channel::ReviewedBenchmarks;
+    let mut real = Snapshot::read(&report).unwrap();
+    real.add_examples(&items);
+    assert_eq!(real.rows.len(), 3);
+    assert!(real.results(Tab::All, "room-pad").is_empty());
+}

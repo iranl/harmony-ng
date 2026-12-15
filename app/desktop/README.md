@@ -15,12 +15,17 @@ cargo run --manifest-path app/desktop/Cargo.toml --example plugin_library
 cargo test --manifest-path app/desktop/Cargo.toml --all-targets
 ```
 
-The demo uses a fictional studio lamp, a two-button keypad and an older
-projector plugin. Filter with **Devices** or **Remotes**. **All** keeps
-unclassified installations visible with an upgrade explanation. **Show
-usage** separates present disk and RSS readings from the measured comparison
-of whole-Hub memory. The demo values are invented. The keyboard supports
-Tab, Shift+Tab, Enter, Space, arrows, Page Up, Page Down, Home and End.
+The **All plugins** view combines six offline catalog examples with a fictional
+studio lamp, two-button keypad and older projector. **Installed** counts only
+the three fixtures. Select a card to see its commands or buttons and setup
+notes. **Hub usage** separates present disk and process RSS readings from
+whole-Hub memory comparisons. All readings are invented. Catalog examples
+never inherit the fixtures' numbers or claim to be available for installation.
+
+Search by name, ID, version or command with Ctrl+F or /. Try “Apple TV” or
+“PS3”. Switch between cards and a list, filter by role or use Escape to
+return to the current search. Tab, Shift+Tab, Enter, Space and the scrolling
+keys also work. The embedded illustrations load offline.
 
 Append one argument to the run command.
 

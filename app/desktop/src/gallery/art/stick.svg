@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="shell" x2=".33" y2=".96"><stop stop-color="#616379"/><stop offset=".56" stop-color="#353345"/><stop offset="1" stop-color="#181722"/></linearGradient>
+  <linearGradient id="metal" x2=".4" y2="1"><stop stop-color="#878391"/><stop offset=".35" stop-color="#fff8ff"/><stop offset=".72" stop-color="#c2c5de"/><stop offset="1" stop-color="#747193"/></linearGradient>
+  <linearGradient id="fabric" x2="0" y2="1"><stop stop-color="#c985ff"/><stop offset=".3" stop-color="#9952df"/><stop offset="1" stop-color="#5a2698"/></linearGradient>
+  <radialGradient id="shade"><stop stop-color="#05041a"/><stop offset="1" stop-color="#040817" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="118" cy="107" rx="88" ry="14" fill="url(#shade)"/>
+<g transform="translate(119 61) rotate(-23)">
+  <path d="M-51-10h-30v23l6 5h24" fill="#545168" stroke="#1e1330"/>
+  <rect x="-82" y="-14" width="36" height="26" rx="1.5" fill="url(#metal)"/>
+  <path d="M-75-8v5h7v-5zm0 14v-5h7v5z" fill="#4c4f69"/>
+  <path d="M48-7h26q12 0 12 9v6q0 9-12 9H48Z" fill="url(#fabric)"/>
+  <path d="M48 0h26q8 5 0 8H48Z" fill="#38145c"/>
+  <rect width="120" height="49" x="-58" y="-16" rx="11" fill="#11101e" stroke="#0a0b16"/>
+  <rect width="120" height="49" x="-61" y="-24" rx="11" fill="url(#shell)" stroke="#9d9cb4" stroke-width=".8"/>
+  <path d="M-60-12v22m4-29v38" stroke="#30263f"/>
+  <rect x="-20" y="-15" width="36" height="29" rx="8" fill="#141324"/>
+  <path d="M-7-9L6-1-7 8Z" fill="#ce95ff"/>
+  <circle cx="46" cy=".5" r="1.8" fill="#efa8ff"/>
+</g>
+</svg>

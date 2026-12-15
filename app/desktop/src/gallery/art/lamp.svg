@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 132">
+<defs>
+  <linearGradient id="bronze"><stop stop-color="#67422f"/><stop offset=".18" stop-color="#f5be76"/><stop offset=".37" stop-color="#e29e54"/><stop offset=".93" stop-color="#583227"/><stop offset="1" stop-color="#ba7955"/></linearGradient>
+  <linearGradient id="cream" x1=".05" x2=".96" y1="0" y2="1"><stop stop-color="#fff4d2"/><stop offset=".27" stop-color="#ffcd7d"/><stop offset=".64" stop-color="#ed8033"/><stop offset="1" stop-color="#84312c"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#fff6bf"/><stop offset=".25" stop-color="#ffa545" stop-opacity=".7"/><stop offset="1" stop-color="#ffac32" stop-opacity="0"/></radialGradient>
+  <radialGradient id="lit"><stop stop-color="#ffffda"/><stop offset=".68" stop-color="#fff9af"/><stop offset="1" stop-color="#ffc659"/></radialGradient>
+</defs>
+<ellipse cx="120" cy="113" rx="112" ry="16" fill="url(#glow)" opacity=".45"/>
+<ellipse cx="120" cy="116" rx="38" ry="4" fill="#2e160e" fill-opacity=".5"/>
+<ellipse cx="120" cy="112" rx="30" ry="6" fill="url(#bronze)"/>
+<ellipse cx="120" cy="109" rx="30" ry="6" fill="url(#cream)"/>
+<rect x="114" y="38" width="12" height="72" rx="3" fill="url(#bronze)"/>
+<path d="M148 59V85" stroke="#f5c26d" stroke-width="1.5"/><circle cx="148" cy="85" r="2.8" fill="url(#bronze)"/>
+<path d="M93 20Q120 12 147 20L161 60H79Z" fill="url(#cream)" stroke="#ffdda6" stroke-width=".6"/>
+<ellipse cx="120" cy="65" rx="87" ry="58" fill="url(#glow)" opacity=".7"/>
+<ellipse cx="120" cy="60" rx="41" ry="8" fill="url(#lit)" stroke="#ffe8bc"/>
+<path d="M109 60a11 11 0 0 0 22 0" fill="#ffffdd"/>
+</svg>
