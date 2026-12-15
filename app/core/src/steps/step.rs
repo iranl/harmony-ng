@@ -75,6 +75,11 @@ pub enum Writes {
     /// file of a run, only the key record of the unit it checked, so such a
     /// step runs beside a run that did not finish.
     HostKeys,
+    /// Only the Linux udev rule that lets this computer open the Hub: the
+    /// step of `usb_access`. It touches no file of a run and only lets this
+    /// computer reach the device, which a resume or a rollback over USB needs
+    /// too, so such a step runs beside a run that did not finish.
+    UsbRule,
     /// Settings or files on the device.
     Device,
     /// Partitions, the kernel or the root image of the device.
@@ -88,10 +93,10 @@ impl Writes {
     }
 
     /// Whether a step that writes this lets its flow run beside an open run.
-    /// A flow whose every step passes, mixing `Nothing` and `HostKeys` or
-    /// not, runs there and is never an open run itself (section 2.4).
+    /// A flow whose every step passes, mixing these values or not, runs
+    /// there and is never an open run itself (section 2.4).
     pub(crate) fn runs_beside_open_run(self) -> bool {
-        matches!(self, Self::Nothing | Self::HostKeys)
+        matches!(self, Self::Nothing | Self::HostKeys | Self::UsbRule)
     }
 }
 

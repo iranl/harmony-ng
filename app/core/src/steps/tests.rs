@@ -640,18 +640,18 @@ fn a_failed_check_stops_the_flow_with_code_10() {
 }
 
 #[test]
-fn a_host_key_record_whose_check_fails_closes_its_run() {
-    let mut bench = Bench::new("host-keys-failed");
-    bench.device.failing_check.insert("beside");
+fn a_host_key_record_or_the_udev_rule_whose_check_fails_closes_its_run() {
+    for (writes, name) in &BESIDE[1..] {
+        let mut bench = Bench::new(&format!("beside-failed-{name}"));
+        bench.device.failing_check.insert("beside");
 
-    bench
-        .start(&beside(Writes::HostKeys))
-        .expect_err("the check fails");
+        bench.start(&beside(*writes)).expect_err("the check fails");
 
-    // It changed nothing on the device: nothing to roll back.
-    let finished = bench.journal().pop().expect("an entry");
-    assert_eq!(finished["type"], "run_finished");
-    assert_eq!(finished["result"], "failed");
+        // It changed nothing on the device: nothing to roll back.
+        let finished = bench.journal().pop().expect("an entry");
+        assert_eq!(finished["type"], "run_finished");
+        assert_eq!(finished["result"], "failed");
+    }
 }
 
 #[test]
@@ -1579,7 +1579,7 @@ fn a_secret_inside_the_engine_s_own_fields_does_not_hide_an_open_run() {
 }
 
 #[test]
-fn a_reading_or_a_host_key_record_runs_beside_an_open_run() {
+fn a_reading_a_host_key_record_or_the_udev_rule_runs_beside_an_open_run() {
     for (writes, name) in BESIDE {
         let mut bench = Bench::new(&format!("beside-{name}"));
         let install = flow(1, vec![backup(), on_device("a")]);
@@ -1633,7 +1633,7 @@ fn a_run_with_a_reading_and_a_write_stays_the_open_run() {
 }
 
 #[test]
-fn a_reading_or_a_host_key_record_cut_hard_does_not_hold_the_device() {
+fn a_reading_a_host_key_record_or_the_udev_rule_cut_hard_does_not_hold_the_device() {
     for (_, name) in BESIDE {
         let mut bench = Bench::new(&format!("beside-alone-{name}"));
         bench.write_journal(&[beside_run_started(name)]);
@@ -1678,16 +1678,18 @@ fn a_flow_with_one_step_that_writes_is_refused_beside_an_open_run() {
 }
 
 /// A one-step flow that runs beside an open run: a status that writes
-/// nothing, or a fingerprint confirmation that writes only the host keys.
+/// nothing, a fingerprint confirmation that writes only the host keys, or the
+/// udev rule.
 fn beside(writes: Writes) -> Flow<Device> {
     flow(1, vec![step("beside", writes, WayBack::NotNeeded, None)])
 }
 
 /// The `writes` values of the flows that run beside an open run, with their
 /// stable names in a journal.
-const BESIDE: [(Writes, &str); 2] = [
+const BESIDE: [(Writes, &str); 3] = [
     (Writes::Nothing, "nothing"),
     (Writes::HostKeys, "host_keys"),
+    (Writes::UsbRule, "usb_rule"),
 ];
 
 /// The `run_started` line of a [`beside`] run, written by hand with the

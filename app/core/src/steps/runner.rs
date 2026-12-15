@@ -118,8 +118,8 @@ impl<'r, D> Runner<'r, D> {
     /// A step whose state `observe` cannot tell stops here: an
     /// [`Error::Interrupted`] that says what it could not tell, with the
     /// step's manual way back. A dry run never resumes, and a flow that writes
-    /// nothing or only the host key records runs beside an open run (see
-    /// [`Runner::start`]), so both get `None`.
+    /// nothing, only the host key records or only the udev rule runs beside
+    /// an open run (see [`Runner::start`]), so both get `None`.
     pub fn open_run(&mut self, flow: &Flow<D>) -> Result<Option<OpenRun>, Error> {
         self.lock_device()?;
         if self.mode == Mode::DryRun || flow.runs_beside_open_run() {
@@ -143,7 +143,8 @@ impl<'r, D> Runner<'r, D> {
     /// cannot change what the open run left, and that is when the user most
     /// needs it. So does one that writes only the host key records, the
     /// fingerprint confirmation, which a resume that stops on a changed host
-    /// key needs first.
+    /// key needs first, or only the udev rule, which a resume that stops
+    /// because this computer may not open the Hub needs first.
     pub fn start(&mut self, flow: &Flow<D>) -> Result<RunId, Error> {
         self.lock_device()?;
         if self.mode == Mode::Normal && !flow.runs_beside_open_run() {

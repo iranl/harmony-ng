@@ -119,7 +119,8 @@ impl<D> Flow<D> {
     }
 
     /// Whether the flow runs beside a run that did not finish: every step
-    /// writes nothing, as `hub_status`, or only the host key records.
+    /// writes nothing, as `hub_status`, only the host key records or only the
+    /// udev rule (`Writes::runs_beside_open_run`).
     pub(crate) fn runs_beside_open_run(&self) -> bool {
         self.steps
             .iter()
