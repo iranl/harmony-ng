@@ -721,7 +721,7 @@ describe('second review regressions', () => {
 describe('third review regressions', () => {
   describe.each([null, 'rejected-token'])('with token %s', (token) => {
     it.each(['retry', 'start'] as const)(
-      'allows %s to switch Hubs from unauthorized with unchanged credentials',
+      'allows %s to switch Hubs from unauthorized without carrying over the old token',
       async (action) => {
         vi.useFakeTimers();
         const http = new HubHttpClient({
@@ -749,7 +749,8 @@ describe('third review regressions', () => {
         const socket = FakeWebSocket.instances[2];
         const url = new URL(socket.url);
         expect(url.origin).toBe('ws://hub-b:8089');
-        expect(url.searchParams.get('token')).toBe(token);
+        // Switching origins clears the previous Hub's bearer token so it never leaks to Hub B.
+        expect(url.searchParams.get('token')).toBeNull();
         socket.open();
         socket.message(snapshotFixture);
         expect(store.connection).toBe('connected');
@@ -1132,10 +1133,10 @@ describe('fifth review regressions', () => {
       const { store } = createStore({ http, webSocketUrl: undefined });
       store.start();
       FakeWebSocket.instances[0].open();
-      const previousToken = http.token;
-      http.setBaseUrl('http://hub-b:8089');
-      http.setToken(kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a');
-      if (http.token === previousToken) store.retry();
+      http.selectHub(
+        'http://hub-b:8089',
+        kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a',
+      );
       await vi.advanceTimersByTimeAsync(0);
       expect(FakeWebSocket.instances).toHaveLength(2);
       const url = new URL(FakeWebSocket.instances[1].url);

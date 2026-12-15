@@ -10,8 +10,9 @@
 
 /* Longest sequence the encoder accepts: real frames last well under a second. Longer input
  * (durations up to 0x7FFFFFFF us, or 65535 Pronto cycles per word) made the blaster build a
- * bit stream of tens of MB, and wrapped the 16-bit word count of the sequence. */
-#define IR_MAX_SEQUENCE_US 10000000ULL
+ * bit stream of tens of MB, and wrapped the 16-bit word count of the sequence. Total TX air
+ * time (including pre-silence, trailer, and 500 carrier cycles) is bounded to 9.5 s in ir_i2s.c. */
+#define IR_MAX_SEQUENCE_US 9500000ULL
 
 static inline void write_be16(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)((v >> 8) & 0xFF);
@@ -228,7 +229,7 @@ int ir_encode_pronto(const char *pronto_hex, uint8_t min_repeats, uint16_t pre_s
     }
     /* A once sequence alone leaves the repeat location 0: the code has no repeat part, and a
      * press sends the frame once, as a stock Hub's hal does for a packet without a repeat
-     * sequence (ir_press_repeat_parts()). A held key repeats the frame (ir_i2s_blast_blob_part()). */
+     * sequence (ir_press_repeat_parts()). A held key repeats the frame (ir_i2s_part_encode()). */
 
     free(words);
 

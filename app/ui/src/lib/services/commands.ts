@@ -1,5 +1,5 @@
 import { commandSlot } from './devices';
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type { CommandClass, DeviceCommand, MacroStep } from './types';
 
 type CommandsHttp = Pick<HubHttpClient, 'post'>;
@@ -39,60 +39,110 @@ export function commandStep(command: DeviceCommand): MacroStep {
   return { type: 'command', command: command.name, ...commandSlot(command), hold: 0 };
 }
 
-/** Sets how a held key repeats the command (docs/API.md 3.5); `auto` removes the override. */
-export function saveCommandClass(
+/** What a save sets on a command (docs/API.md 3.5): a field left out keeps the stored value. */
+export interface CommandFields {
+  readonly name: string;
+  /** Its code; left out, the Hub keeps the stored one. */
+  readonly raw?: string;
+  readonly repeats?: number;
+  /** Its own IR port mask, 1 to 7; 0 sends it on the device's port. */
+  readonly port?: number;
+  readonly commandClass?: CommandClass;
+  /**
+   * The transport, and plugin, of a new command of a combined device (3.10); the plugin also of a
+   * saved one whose new code names a plugin, or that has no plugin field of its own.
+   */
+  readonly transport?: string;
+  readonly plugin?: string;
+}
+
+/**
+ * Posts a command save. The Hub answers `200 {"ok": false}` when it has no such device, which
+ * stored nothing; resolves to the command's id, or `knownId` when the Hub gives none.
+ */
+async function postCommand(
+  http: CommandsHttp,
+  body: Record<string, unknown>,
+  knownId = '',
+): Promise<string> {
+  const reply = await http.post<{ ok?: boolean; commandId?: string } | null>(
+    '/api/command-save',
+    body,
+  );
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the command', { status: 200, data: reply });
+  }
+  return reply?.commandId ?? knownId;
+}
+
+/**
+ * Saves a command and resolves to its id: a new one, or `saved` changed (and renamed), which its
+ * present name and its slot pick among same-named commands.
+ */
+export function saveCommand(
+  http: CommandsHttp,
+  deviceId: string,
+  fields: CommandFields,
+  saved?: DeviceCommand,
+): Promise<string> {
+  return postCommand(
+    http,
+    // The fields win over the saved command's slot: a new code may name another plugin.
+    {
+      deviceId,
+      ...(saved && commandSlot(saved)),
+      ...fields,
+      ...(saved && { oldName: saved.name }),
+    },
+    saved?.id === undefined ? '' : String(saved.id),
+  );
+}
+
+/** Deletes a command, or a sequence, picked by its name and its slot (docs/API.md 3.7). */
+export async function deleteCommand(
   http: CommandsHttp,
   deviceId: string,
   command: DeviceCommand,
-  commandClass: CommandClass,
-): Promise<unknown> {
-  return http.post('/api/command-save', {
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | null>('/api/command-delete', {
     deviceId,
-    name: command.name,
+    command: command.name,
     ...commandSlot(command),
-    commandClass,
   });
+  // `200 {"ok": false}`: the device or the command is gone, nothing was deleted.
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub has no such command', { status: 200, data: reply });
+  }
 }
 
 /** Saves a sequence, new or renamed, with its steps in the Hub's limits; resolves to its id. */
-export async function saveMacro(
+export function saveMacro(
   http: CommandsHttp,
   deviceId: string,
   macro: MacroDraft,
 ): Promise<string> {
-  const saved = await http.post<{ commandId?: string } | null>('/api/command-save', {
-    deviceId,
-    name: macro.name,
-    ...(macro.oldName && { oldName: macro.oldName }),
-    ...(macro.commandId && { commandId: macro.commandId }),
-    transport: 'macro',
-    commandClass: macro.commandClass,
-    macroSteps: macro.steps.map((step) =>
-      step.type === 'delay'
-        ? { type: 'delay', delay: clamp(Number(step.delay) || 500, MACRO_LIMITS.delay) }
-        : {
-            type: 'command',
-            command: step.command,
-            ...(step.commandId && { commandId: step.commandId }),
-            ...(step.transport && { transport: step.transport }),
-            ...(step.plugin && { plugin: step.plugin }),
-            ...(Number(step.hold) > 0 && { hold: clamp(Number(step.hold), MACRO_LIMITS.hold) }),
-          },
-    ),
-  });
-  return saved?.commandId ?? macro.commandId;
-}
-
-/** Deletes a saved sequence (docs/API.md 3.7). */
-export function deleteMacro(
-  http: CommandsHttp,
-  deviceId: string,
-  macro: Pick<MacroDraft, 'oldName' | 'commandId'>,
-): Promise<unknown> {
-  return http.post('/api/command-delete', {
-    deviceId,
-    command: macro.oldName,
-    ...(macro.commandId && { commandId: macro.commandId }),
-    transport: 'macro',
-  });
+  return postCommand(
+    http,
+    {
+      deviceId,
+      name: macro.name,
+      ...(macro.oldName && { oldName: macro.oldName }),
+      ...(macro.commandId && { commandId: macro.commandId }),
+      transport: 'macro',
+      commandClass: macro.commandClass,
+      macroSteps: macro.steps.map((step) =>
+        step.type === 'delay'
+          ? { type: 'delay', delay: clamp(Number(step.delay) || 500, MACRO_LIMITS.delay) }
+          : {
+              type: 'command',
+              command: step.command,
+              ...(step.commandId && { commandId: step.commandId }),
+              ...(step.transport && { transport: step.transport }),
+              ...(step.plugin && { plugin: step.plugin }),
+              ...(Number(step.hold) > 0 && { hold: clamp(Number(step.hold), MACRO_LIMITS.hold) }),
+            },
+      ),
+    },
+    macro.commandId,
+  );
 }

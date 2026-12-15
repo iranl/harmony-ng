@@ -4,6 +4,7 @@
 #include "ha_bridge.h"
 #include "ha_catalog.h"
 #include "atomic_file.h"
+#include "utf8_cut.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -426,7 +427,7 @@ static cJSON *ack_base(const cJSON *req) {
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(req, "id");
     if (cJSON_IsString(id) && id->valuestring[0]) {
         char idbuf[65];
-        snprintf(idbuf, sizeof(idbuf), "%s", id->valuestring);
+        utf8_copy(idbuf, sizeof(idbuf), id->valuestring);
         cJSON_AddStringToObject(r, "id", idbuf);
     }
     return r;

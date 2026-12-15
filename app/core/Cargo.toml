@@ -15,6 +15,7 @@ path = "src/lib.rs"
 flate2.workspace = true
 getrandom.workspace = true
 md-5.workspace = true
+mdns-sd.workspace = true
 ring.workspace = true
 russh.workspace = true
 rustls.workspace = true

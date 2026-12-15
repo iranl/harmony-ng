@@ -73,6 +73,16 @@ describe('HubHttpClient', () => {
     },
   );
 
+  it('lets a request outlive the page only when asked', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.post('/api/ir-send', {}, { keepalive: true });
+    await client.post('/api/ir-send', {});
+
+    expect(calls.map(({ init }) => init.keepalive)).toEqual([true, undefined]);
+  });
+
   it('keeps the same origin when no base URL is configured', async () => {
     const calls: Recorded[] = [];
     const client = new HubHttpClient({ fetch: recordingFetch(calls) });
@@ -344,6 +354,46 @@ describe('HubHttpClient', () => {
     });
 
     await expect(client.checkHealth()).resolves.toBe(false);
+  });
+
+  it('refuses HTTP redirects on Hub requests', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.get('/api/status');
+    expect(calls[0].init.redirect).toBe('error');
+  });
+
+  it('clears the bearer token when changing Hub origins without firing listeners', () => {
+    const listener = vi.fn();
+    const client = new HubHttpClient({ baseUrl: 'http://hub-a:8089', token: 'pat_a' });
+    client.onTokenChange(listener);
+
+    client.setBaseUrl('http://hub-a:8089/');
+    expect(client.token).toBe('Bearer pat_a');
+    expect(listener).not.toHaveBeenCalled();
+
+    client.setBaseUrl('http://hub-b:8089');
+    expect(client.baseUrl).toBe('http://hub-b:8089');
+    expect(client.token).toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('switches Hub origin and token atomically with selectHub, including open Hubs', () => {
+    const listener = vi.fn();
+    const client = new HubHttpClient({ baseUrl: 'http://hub-a:8089', token: 'pat_a' });
+    client.onTokenChange(listener);
+
+    client.selectHub('http://hub-b:8089', 'pat_b');
+    expect(client.baseUrl).toBe('http://hub-b:8089');
+    expect(client.token).toBe('Bearer pat_b');
+    expect(listener).toHaveBeenLastCalledWith('Bearer pat_b');
+
+    client.selectHub('http://hub-c:8089', null);
+    expect(client.baseUrl).toBe('http://hub-c:8089');
+    expect(client.token).toBeNull();
+    expect(listener).toHaveBeenLastCalledWith(null);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -31,6 +31,7 @@
 #include "remote_slots.h"
 #include "hub_log.h"
 #include "ha_bridge.h"
+#include "utf8_cut.h"
 
 static void publish_ha_bridge_state(void);
 
@@ -436,6 +437,7 @@ static int recover_id(const char *payload, char *out, size_t cap) {
         out[n] = p[n];
         n++;
     }
+    if (p[n] && p[n] != '"') n = utf8_cut_len(out, n);
     out[n] = '\0';
     return n > 0;
 }
@@ -831,11 +833,11 @@ static void handle_send_command(const char *payload) {
         const cJSON *elem;
         cJSON_ArrayForEach(elem, j_cmd) {
             if (cmd_count >= 32) break;
-            if (cJSON_IsString(elem) && elem->valuestring && elem->valuestring[0]) snprintf(cmd_list[cmd_count++], 64, "%.63s", elem->valuestring);
+            if (cJSON_IsString(elem) && elem->valuestring && elem->valuestring[0]) utf8_copy(cmd_list[cmd_count++], 64, elem->valuestring);
             else if (cJSON_IsNumber(elem)) snprintf(cmd_list[cmd_count++], 64, "%ld", (long)elem->valuedouble);
         }
     } else if (j_cmd && cJSON_IsString(j_cmd) && j_cmd->valuestring && j_cmd->valuestring[0]) {
-        snprintf(cmd_list[0], 64, "%.63s", j_cmd->valuestring);
+        utf8_copy(cmd_list[0], 64, j_cmd->valuestring);
         cmd_count = 1;
     } else if (j_cmd && cJSON_IsNumber(j_cmd)) {
         snprintf(cmd_list[0], 64, "%ld", (long)j_cmd->valuedouble);

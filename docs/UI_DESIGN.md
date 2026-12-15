@@ -329,8 +329,11 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 
 - A key fires when the finger lifts; sliding off cancels.
 - A key with a hold action fires that action after 500 ms instead and shows a small dot.
-- Volume, channel and D-pad fire on touch and repeat while held (start after 400 ms), ending on
-  lift or slide-off. The app sends press, hold and release so the Hub repeats natively.
+- Volume, channel and D-pad repeat while held: a press shorter than 400 ms is one tap on lift,
+  as any key; held longer, the app sends press, then a hold every 180 ms so the Hub repeats
+  natively, then release on lift or slide-off. A click stays one request, as in the legacy
+  remote, so network latency cannot stretch it: a Bluetooth key is down from its press to its
+  release, and an infrared code repeats until the release arrives.
 - Toggles (power, mute, play/pause) fire once however long they are held.
 - Feedback: the key brightens, the device vibrates briefly where it can, the status line shows
   what was sent. A failed send is a snackbar.

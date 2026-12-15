@@ -560,8 +560,6 @@ export default {
     "hub_plus_blaster_1": "Hub + Präzisionsblaster 1",
     "hub_plus_blaster_2": "Hub + Präzisionsblaster 2",
     "hub_port": "HTTP-Port",
-    "hub_poweroff_hint": "Wählen Sie eine Aktion im oberen Banner, um Geräte einzuschalten und die Fernbedienung zu nutzen.",
-    "hub_poweroff_state": "Hub ist im Zustand PowerOff",
     "hub_status_title": "Hub-Status",
     "hub_updated_rebooted": "Hub ist aktualisiert und Neustart abgeschlossen!",
     "hub_updating_desc": "Der Hub installiert das Update und startet seine Dienste neu. Bitte warten...",

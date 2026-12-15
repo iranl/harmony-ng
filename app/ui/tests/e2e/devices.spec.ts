@@ -8,7 +8,8 @@ interface Device {
   model?: string;
   icon?: string;
   hideInDevicesTab?: boolean;
-  commands: { name: string; keyCode: string }[];
+  pressMinRepeats?: number;
+  commands: { name: string; keyCode: string; id?: string }[];
 }
 
 const command = (name: string) => ({ name, keyCode: '0000 006d ...' });
@@ -22,6 +23,7 @@ const inventory: readonly Device[] = [
     model: 'Panel-1',
     type: 'Television',
     icon: 'tv',
+    pressMinRepeats: 2,
     commands: [command('PowerOn'), command('PowerOff'), command('Input HDMI 1')],
   },
   {
@@ -30,7 +32,10 @@ const inventory: readonly Device[] = [
     manufacturer: 'Example',
     model: 'Stream-1',
     type: 'BT',
-    commands: [{ name: 'PowerToggle', keyCode: 'HID:KEY_POWER' }],
+    commands: [
+      { name: 'PowerToggle', keyCode: 'HID:KEY_POWER' },
+      { name: 'Connect', keyCode: 'HID:00:0000' },
+    ],
   },
   {
     id: '2003',
@@ -72,6 +77,8 @@ interface FakeHub {
   readonly sent: unknown[];
   /** The bodies of the commands the app saved (docs/API.md 3.5). */
   readonly saved: unknown[];
+  /** The bodies of the commands the app deleted (3.7). */
+  readonly deleted: unknown[];
   /** How many times the app read the inventory. */
   readonly reads: () => number;
   /** Pushes a frame on the open socket. */
@@ -85,6 +92,7 @@ interface FakeHub {
 async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<FakeHub> {
   const sent: unknown[] = [];
   const saved: unknown[] = [];
+  const deleted: unknown[] = [];
   let reads = 0;
   let socket: { send(message: string): void } | null = null;
   await page.routeWebSocket('**/ws', (ws) => {
@@ -112,9 +120,14 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     saved.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true, commandId: 'c_9' } });
   });
+  await page.route('**/api/command-delete', (route) => {
+    deleted.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
   return {
     sent,
     saved,
+    deleted,
     reads: () => reads,
     push: (frame) => socket!.send(JSON.stringify(frame)),
   };
@@ -136,7 +149,7 @@ for (const layout of layouts) {
       const list = page.getByRole('list', { name: 'Devices' });
       await expect(list.getByRole('link')).toHaveText([
         /TV.*On · HDMI 1 · Example Panel-1 · 3 commands.*IR/,
-        /Media Player.*Example Stream-1 · 1 command.*Bluetooth/,
+        /Media Player.*Example Stream-1 · 2 commands.*Bluetooth/,
         /Lamp.*1 command.*Home Assistant/,
       ]);
       await expect(list.getByText('Projector')).toHaveCount(0);
@@ -187,15 +200,33 @@ for (const layout of layouts) {
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
     });
 
-    test('sets a hold behaviour and adds a sequence as an administrator', async ({ page }) => {
+    test('edits, tests and deletes a command, and adds a sequence, as an administrator', async ({
+      page,
+    }) => {
       const hub = await fakeHub(page, () => inventory);
       await page.goto('/#/devices/2001/commands');
 
       await page.getByRole('button', { name: 'Edit PowerOff' }).click();
-      const behaviour = page.getByRole('dialog', { name: 'Edit hold behavior: PowerOff' });
-      await behaviour.getByRole('radio', { name: /Fire once/ }).check();
-      await behaviour.getByRole('button', { name: 'Save' }).click();
-      await expect(behaviour).toBeHidden();
+      const editor = page.getByRole('dialog', { name: 'Edit PowerOff' });
+      await editor.getByRole('radio', { name: 'Keycode' }).check();
+      await editor.getByLabel('Infrared code').fill('G:NEC1:(4)()():3');
+      await editor.getByRole('button', { name: 'Test' }).click();
+      await expect(editor.getByRole('status')).toHaveText('Code sent.');
+      await editor.getByLabel('Emitter port').selectOption({ label: 'Blaster 1' });
+      await editor.getByRole('radio', { name: /Fire once/ }).check();
+      await editor.getByRole('button', { name: 'Save' }).click();
+      await expect(editor).toBeHidden();
+
+      await page.getByRole('button', { name: 'Edit Input HDMI 1' }).click();
+      await page
+        .getByRole('dialog', { name: 'Edit Input HDMI 1' })
+        .getByRole('button', { name: 'Delete' })
+        .click();
+      await page
+        .getByRole('alertdialog', { name: 'Delete Input HDMI 1?' })
+        .getByRole('button', { name: 'Delete' })
+        .click();
+      await expect(page.getByText('Command deleted.')).toBeVisible();
 
       await page.getByRole('button', { name: 'New sequence' }).click();
       const sequence = page.getByRole('dialog', { name: 'New sequence' });
@@ -204,8 +235,18 @@ for (const layout of layouts) {
       await sequence.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(sequence).toBeHidden();
 
+      // The test sends the code as typed, on the device's port (7) and its press repeats.
+      expect(hub.sent).toEqual([{ pronto: 'G:NEC1:(4)()():3', port: 7, repeats: 2 }]);
       expect(hub.saved).toEqual([
-        { deviceId: '2001', name: 'PowerOff', commandClass: 'fire_once' },
+        {
+          deviceId: '2001',
+          name: 'PowerOff',
+          raw: 'G:NEC1:(4)()():3',
+          repeats: 3,
+          port: 2,
+          commandClass: 'fire_once',
+          oldName: 'PowerOff',
+        },
         {
           deviceId: '2001',
           name: 'Movie',
@@ -217,8 +258,21 @@ for (const layout of layouts) {
           ],
         },
       ]);
-      // Each save reads the list again, for the command as the Hub now stores it.
-      await expect.poll(hub.reads).toBe(3);
+      expect(hub.deleted).toEqual([{ deviceId: '2001', command: 'Input HDMI 1' }]);
+      // Each change reads the list again, for the commands as the Hub now stores them.
+      await expect.poll(hub.reads).toBe(4);
+    });
+
+    test('marks the Bluetooth link commands locked and keeps them', async ({ page }) => {
+      await fakeHub(page, () => inventory);
+      await page.goto('/#/devices/2002/commands');
+
+      await expect(page.getByRole('button', { name: /^Connect/ })).toHaveText(/Connect\s+Locked/);
+      await page.getByRole('button', { name: 'Edit Connect' }).click();
+      const editor = page.getByRole('dialog', { name: 'Edit Connect' });
+      await expect(editor.getByText(/cannot be renamed or deleted/)).toBeVisible();
+      await expect(editor.getByLabel('Command name')).not.toBeEditable();
+      await expect(editor.getByRole('button', { name: 'Delete' })).toHaveCount(0);
     });
   });
 }
@@ -230,6 +284,41 @@ test('says so when every device is hidden from the tab', async ({ page }) => {
   await page.goto('/#/devices');
 
   await expect(page.getByText(/All devices are hidden from this tab/)).toBeVisible();
+});
+
+test('filters a device of several hundred commands at once', async ({ page }) => {
+  const many: Device = {
+    id: '2010',
+    name: 'Receiver',
+    type: 'IR',
+    commands: Array.from({ length: 600 }, (_, index) => command(`Preset ${index + 1}`)),
+  };
+  await fakeHub(page, () => [many]);
+  await page.goto('/#/devices/2010/commands');
+
+  const search = page.getByRole('searchbox', { name: 'Search commands' });
+  await expect(search).toHaveAccessibleDescription('600 commands');
+  const started = Date.now();
+  await search.fill('preset 42');
+  const rows = page
+    .getByRole('list', { name: 'Commands' })
+    .getByRole('button', { name: /^Preset/ });
+  await expect(rows).toHaveText([
+    /^\s*Preset 42\s*$/,
+    /^\s*Preset 420\s*$/,
+    /^\s*Preset 421\s*$/,
+    /^\s*Preset 422\s*$/,
+    /^\s*Preset 423\s*$/,
+    /^\s*Preset 424\s*$/,
+    /^\s*Preset 425\s*$/,
+    /^\s*Preset 426\s*$/,
+    /^\s*Preset 427\s*$/,
+    /^\s*Preset 428\s*$/,
+    /^\s*Preset 429\s*$/,
+  ]);
+  await expect(search).toHaveAccessibleDescription('11 of 600 commands');
+  // A search answers while typing: well under a second, even on a slow runner.
+  expect(Date.now() - started).toBeLessThan(1000);
 });
 
 test('reads the list again when the Hub changes its devices', async ({ page }) => {

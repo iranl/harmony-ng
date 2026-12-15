@@ -20,6 +20,7 @@ import {
   marketplaceOffer,
   pairPlugin,
   pluginAction,
+  pluginDefaultCommands,
   pluginPairing,
   pluginState,
   pullPlugin,
@@ -217,5 +218,32 @@ describe('plugin rules', () => {
   it('encodes a large archive without overflowing the stack', () => {
     const bytes = new Uint8Array(300_000).fill(65);
     expect(atob(bytesToBase64(bytes))).toHaveLength(300_000);
+  });
+});
+
+describe('pluginDefaultCommands', () => {
+  it('gives each default command its code, range and infrared fallback', () => {
+    const commands = pluginDefaultCommands('demo-tv', {
+      device_type: 'demotv',
+      default_commands: [
+        { name: 'PowerOn' },
+        { name: 'Volume', keyCode: 'PLUGIN:demo-tv:vol', range: [0, 100] },
+        { name: 'Input', irKeyCode: '0000 006d', irWhen: 'use_ir' },
+        { name: '' },
+      ],
+    });
+
+    expect(commands).toEqual([
+      { name: 'PowerOn', keyCode: 'PLUGIN:demo-tv:PowerOn', raw: 'PLUGIN:demo-tv:PowerOn' },
+      { name: 'Volume', keyCode: 'PLUGIN:demo-tv:vol', raw: 'PLUGIN:demo-tv:vol', range: [0, 100] },
+      {
+        name: 'Input',
+        keyCode: 'PLUGIN:demo-tv:Input',
+        raw: 'PLUGIN:demo-tv:Input',
+        irKeyCode: '0000 006d',
+        irWhen: 'use_ir',
+      },
+    ]);
+    expect(pluginDefaultCommands('demo-tv', undefined)).toEqual([]);
   });
 });

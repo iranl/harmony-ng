@@ -67,10 +67,20 @@ hng version
 hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
+hng hub discover
+hng --json hub discover --wait 5
 hng release verify ota-staging-v4.0.0.tar.gz
 hng release verify --release 4.0.0
 hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 ```
+
+`hng hub discover` lists the Harmony-NG Hubs that answer on the local network
+over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
+port and the values of their TXT record. It listens for `--wait` seconds (1 to
+60, default 3), and finding no Hub is not an error: the list is empty. A Hub on
+stock firmware, or with mDNS off, does not answer. TXT keys this version does
+not know are kept in `other_txt`. On macOS the tool needs the Local Network
+permission of the app that runs it (Terminal, for example) to see any answer.
 
 `hng release verify` checks a release as the Hub's updater does
 (`payload/source/ota_verify.c`): the Ed25519 signature of `manifest.json` with
@@ -123,6 +133,7 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 9 | Precondition failed (step engine) |
 | 10 | Verification failed (step engine; a release that does not pass its check) |
 | 11 | Interrupted, can resume (step engine) |
+| 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
 | 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |

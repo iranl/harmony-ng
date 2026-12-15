@@ -9,7 +9,7 @@
 //! | 0 | Success | none, see [`EXIT_SUCCESS`] |
 //! | 2 | Invalid arguments | [`Error::InvalidArguments`], [`Error::InvalidKey`] |
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
-//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::SshAuthentication`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
+//! | 4 | I/O failure | [`Error::Io`], and the SSH errors: [`Error::SshConnection`], [`Error::HostKeyUnsupported`], [`Error::Transfer`], [`Error::Timeout`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
 //! | 6 | No Hub found (reserved for M1) | none yet |
 //! | 7 | No permission on the USB device (reserved for M1) | none yet |
@@ -17,6 +17,7 @@
 //! | 9 | Precondition failed | [`Error::PreconditionFailed`] |
 //! | 10 | Verification failed | [`Error::VerificationFailed`] |
 //! | 11 | Interrupted, can resume | [`Error::Interrupted`] |
+//! | 14 | The device refused | [`Error::SshAuthentication`] |
 //! | 16 | SSH host key changed or unknown | [`Error::HostKeyChanged`], [`Error::HostKeyUnknown`] |
 //! | 17 | Cancelled by the user at a prompt | [`Error::Cancelled`] |
 //! | 101 | Internal error (panic) | none, a bug in `hng` |
@@ -30,7 +31,8 @@
 //! come from the step engine (`docs/APP_TOOLS_CONTRACTS.md`, section 4), 8
 //! also from the USB transport later; the SSH calls also return 11 when the
 //! user cancels them. Codes 12 to 15 are agreed for the device steps
-//! (section 7.4) and added with them.
+//! (section 7.4) and added with them; 14 already covers a login the device
+//! refuses (7.7.13).
 //!
 //! Code 16 is the host key check of `docs/APP_TOOLS_CONTRACTS.md` (section 4
 //! and 7.4): the user has to look at the device before anything goes on. The
@@ -259,7 +261,6 @@ impl Error {
             Self::NotImplemented { .. } => 3,
             Self::Io(_)
             | Self::SshConnection { .. }
-            | Self::SshAuthentication { .. }
             | Self::HostKeyUnsupported { .. }
             | Self::Transfer { .. }
             | Self::Timeout { .. } => 4,
@@ -268,6 +269,7 @@ impl Error {
             Self::PreconditionFailed { .. } => 9,
             Self::VerificationFailed { .. } => 10,
             Self::Interrupted { .. } => 11,
+            Self::SshAuthentication { .. } => 14,
             Self::HostKeyChanged { .. } | Self::HostKeyUnknown { .. } => 16,
             Self::Cancelled { .. } => 17,
             Self::StepFailed { report, .. } => report.exit_code,
@@ -499,7 +501,7 @@ mod tests {
                     fingerprint: text(),
                 },
                 "ssh_authentication",
-                4,
+                14,
             ),
             (
                 Error::HostKeyChanged {

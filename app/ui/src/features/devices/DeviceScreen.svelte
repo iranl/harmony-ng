@@ -1,4 +1,5 @@
 <script lang="ts">
+  import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import { tick, untrack } from 'svelte';
@@ -12,7 +13,7 @@
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import TextField from '../../lib/components/TextField.svelte';
   import type { TopBarAction } from '../../lib/components/TopBar.svelte';
-  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { formatNumber, t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import { fillPattern } from '../../lib/router/match';
   import { getRouter } from '../../lib/router/router.svelte';
@@ -28,11 +29,18 @@
   import Button from '../../lib/components/Button.svelte';
   import { isMacro, macroTargets } from '../../lib/services/commands';
   import type { HubHttpClient } from '../../lib/services/http';
-  import CommandBehaviourSheet from './CommandBehaviourSheet.svelte';
+  import CommandEditor from './CommandEditor.svelte';
   import CommandList from './CommandList.svelte';
   import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
-  import { deviceCommands, matcher, powerState, shownState, stateDetails } from './devices';
+  import {
+    commandsEditable,
+    deviceCommands,
+    matcher,
+    powerState,
+    shownState,
+    stateDetails,
+  } from './devices';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
@@ -92,15 +100,15 @@
 
   let query = $state('');
   const admin = $derived(session.role === 'admin');
-  // The command editors: a command's hold behaviour, or a sequence (new while `macro` is null).
-  let behaviourOf = $state<DeviceCommand | null>(null);
+  // The command editors: a command, or a sequence (new while `macro` is null).
+  let editing = $state<DeviceCommand | null>(null);
   let macroOpen = $state(false);
   let macro = $state<DeviceCommand | null>(null);
   let sendAllOpen = $state(false);
 
   function editCommand(command: DeviceCommand): void {
     if (isMacro(command)) editMacro(command);
-    else behaviourOf = command;
+    else editing = command;
   }
 
   function editMacro(command: DeviceCommand | null): void {
@@ -115,7 +123,7 @@
     untrack(() => {
       query = '';
       sender.status = '';
-      behaviourOf = null;
+      editing = null;
       macroOpen = false;
       sendAllOpen = false;
     });
@@ -125,7 +133,17 @@
     const matches = matcher(query);
     return commands.filter(({ command }) => matches(command.name));
   });
+  // How many commands the search keeps: the list itself may run to several hundred.
+  const countHint = $derived(
+    query.trim() === ''
+      ? t('counts.commands', { count: commands.length })
+      : t('devices.commands_matching', {
+          shown: formatNumber(found.length),
+          count: commands.length,
+        }),
+  );
 
+  const gearPaths = phosphorPaths(gearIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const searchPaths = phosphorPaths(searchIcon);
 
@@ -149,8 +167,15 @@
   }
 
   useTopBar(() => {
-    // Device settings (the device editor) join these actions with it.
     const actions: TopBarAction[] = [];
+    if (admin && device) {
+      actions.push({
+        id: 'settings',
+        label: t('devices.settings'),
+        icon: gearGlyph,
+        onclick: () => void router.navigate(fillPattern('/devices/:id/settings', params)),
+      });
+    }
     // One power command is a button; more open a menu.
     if (powerItems.length === 1) {
       actions.push({
@@ -209,11 +234,16 @@
       <EmptyState message={t('devices.no_commands')} />
     {:else}
       <div class="tools">
-        <TextField type="search" label={t('devices.search_commands')} bind:value={query} />
+        <TextField
+          type="search"
+          label={t('devices.search_commands')}
+          hint={countHint}
+          bind:value={query}
+        />
         <Button variant="tonal" disabled={unreachable} onclick={() => (sendAllOpen = true)}>
           {t('ir_tools.send_all')}
         </Button>
-        {#if admin}
+        {#if admin && commandsEditable(device)}
           <Button
             variant="tonal"
             disabled={macroTargets(commands.map(({ command }) => command)).length === 0}
@@ -231,7 +261,7 @@
             labelledby="device-commands-label"
             {sender}
             disabled={unreachable}
-            onedit={admin ? editCommand : undefined}
+            onedit={admin && commandsEditable(device) ? editCommand : undefined}
           />
         </section>
       {:else}
@@ -256,13 +286,7 @@
   {/key}
 
   {#if admin}
-    <CommandBehaviourSheet
-      {device}
-      command={behaviourOf}
-      onclose={() => (behaviourOf = null)}
-      {http}
-      {inventory}
-    />
+    <CommandEditor {device} command={editing} onclose={() => (editing = null)} {http} {inventory} />
     <MacroEditor
       {device}
       open={macroOpen}
@@ -274,6 +298,8 @@
     />
   {/if}
 {/snippet}
+
+{#snippet gearGlyph()}<Icon paths={gearPaths} />{/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
 
