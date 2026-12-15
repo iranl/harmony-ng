@@ -32,5 +32,16 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt", "net", "time", "fs", "io-util", "macros", "sync"] }
 zeroize = "1"
 
+# The release module. ring checks the Ed25519 signature of a release manifest
+# (the crate russh already builds on). flate2 and tar open the signed staging
+# archive of a release. ureq downloads releases over rustls with ring as its
+# crypto provider, as for russh (no aws-lc), and Mozilla's root certificates;
+# the signature, not TLS, is what the release check relies on.
+flate2 = "1.1"
+ring = "0.17.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tar = { version = "0.4.45", default-features = false }
+ureq = { version = "3.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
 assert_cmd = "2.0"
 predicates = "3.1"
