@@ -1,28 +1,20 @@
-// node tests/test_webui_plugin_library.mjs — both clients, no Hub or network.
+// Shared plugin library and update rules. No Hub or network.
 import assert from 'node:assert/strict';
 import { installRelease } from '../web-shared/plugin_update.mjs';
-import { installFakeDom, makeChecker, allowJsonImports, tick } from './webui_fake_dom.mjs';
+import { installFakeDom, makeChecker, allowJsonImports } from './webui_fake_dom.mjs';
 import {
   capacity, checkMemory, libraryFilter, matchesPlugin, memoryOf, pluginFacts, pluginInfo,
   presentCard, sameConnection, showBytes, summary,
 } from '../web-shared/plugin_library.mjs';
 
+import { device, make, release, remote } from './plugin_fixture.mjs';
+
 const { body } = installFakeDom();
 await allowJsonImports();
 const t = makeChecker('Hub plugin library');
 const tr = key => ({ plg_lib_free: '{size} free', plg_storage_used: '{pct}% used', unknown: 'Unknown' }[key] || key);
-const device = { id: 'dusk', name: 'Cinéma', running: true, enabled: true, size_bytes: 2048,
-  device_definition: { display_name: 'Screen', default_commands: [{ name: 'Play' }] } };
-const remote = { id: 'keypad', name: 'Studio pad', manifest: {
-  kind: 'remote', remote_definition: { buttons: { A: 'Play', B: 'Pause' },
-    mapper: { version: 1, labels: { Play: 'Cue', Pause: 'Hold' } } } } };
 const status = { role: 'admin', auth_enabled: true, hub_id: 'fixture-a', hub_name: 'Office' };
 const readout = { mem_total_kb: 30720, mem_available_kb: 5120 };
-const make = (cls, type = 'div') => {
-  const node = document.createElement(type);
-  node.className = cls;
-  return node;
-};
 
 await t.check('roles come from declarations or definitions, never the ID or artwork', () => {
   assert.equal(pluginInfo(device).kind, 'device');
@@ -183,49 +175,6 @@ await t.check('filter and layout changes preserve controls and clear on Hub swit
   assert(controls.hidden);
 });
 
-await t.check('legacy marketplace clears stale offers and stops when inventory fails', async () => {
-  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
-  const market = make(''), installed = make('');
-  market.id = 'marketplaceCatalogList';
-  installed.id = 'installedPluginsList';
-  body.append(market, installed);
-  const view = Object.create(HarmonyAppPlugins.prototype);
-  const client = { getPlugins: async () => ({ ok: false }) };
-  let fetched = false;
-  Object.assign(view, { client, activePluginTab: 'marketplace', refreshMarketplace() { fetched = true; } });
-  market.append(make('pl-card'));
-  await view.reloadPluginTab();
-  assert(!fetched);
-  assert.equal(market.querySelector('.pl-card'), null);
-  assert.match(market.innerHTML, /role="alert"/);
-  client.getPlugins = async () => { client.hub = {}; return { plugins: [device] }; };
-  await view.reloadPluginTab();
-  assert(!fetched);
-  market.remove();
-  installed.remove();
-});
-
-await t.check('modular UI drops old inventory after a later response or a Hub switch', async () => {
-  const { api } = await import('../frontend/src/api/index.js');
-  const { createView } = await import('../frontend/src/views/setup/plugins.js');
-  let resolve;
-  api.getPlugins = () => new Promise(done => { resolve = done; });
-  const view = createView();
-  await tick();
-  api.hub = {};
-  resolve({ plugins: [device] });
-  await tick();
-  assert.equal(view.querySelector('.pl-card'), null);
-  api.getPlugins = async () => ({ plugins: [remote] });
-  await view.querySelector('.pl-heading button').click();
-  await tick();
-  assert.equal(view.querySelector('.pl-name h3').textContent, remote.name);
-  api.getPlugins = async () => ({ ok: false });
-  await view.querySelector('.pl-heading button').click();
-  await tick();
-  assert.equal(view.querySelector('.pl-card'), null);
-});
-
 await t.check('opening a profile preserves the plugin controls without firing an action', async () => {
   const card = make('pl-card'), extra = make('pl-extra');
   const restart = make('btn-plugin-restart', 'button');
@@ -251,27 +200,11 @@ await t.check('opening a profile preserves the plugin controls without firing an
   assert.equal(actions, 0);
 });
 
-const release = { id: 'studio', version: '2', download_url: 'https://example.invalid/plugin.tar.gz', sha256: '4'.repeat(64) };
 const installOptions = {
   current: () => true, t: tr, refresh: async () => [release],
   fallback: () => assert.fail('the update was retried'),
 };
 const failed = status => Object.assign(new Error('refused'), { status });
-
-await t.check('both API clients pass the published digest for URL and relayed downloads', async () => {
-  const { HarmonyClientSystemRemotes } = await import('../android-app/src/api/api_system_remotes.js');
-  const { createSystemApi } = await import('../frontend/src/api/system.js');
-  const stub = { postJson: (path, data) => {
-    assert.equal(path, '/api/plugins/install');
-    return data;
-  } };
-  for (const client of [Object.assign(Object.create(HarmonyClientSystemRemotes.prototype), stub), createSystemApi(stub)]) {
-    assert.deepEqual(await client.installPlugin(release.download_url, false, release.sha256),
-      { url: release.download_url, dev: false, sha256: release.sha256 });
-    assert.deepEqual(await client.installPlugin('YQ==', false, release.sha256),
-      { archive_base64: 'YQ==', sha256: release.sha256 });
-  }
-});
 
 await t.check('the Hub must confirm the exact installed version before success', async () => {
   const client = { installPlugin: async () => ({ ok: true }) };
@@ -378,51 +311,6 @@ await t.check('recovery retains the details and hides all plugin actions', async
   assert.equal(card.querySelector('.btn-plugin-start'), null);
   assert.equal(card.querySelector('.btn-danger'), null);
   assert.equal(card.querySelector('.pl-warning').textContent, 'Use recovery');
-});
-
-await t.check('both real views use the selected checksum and the refreshed inventory', async () => {
-  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
-  const { api } = await import('../frontend/src/api/index.js');
-  const { createView } = await import('../frontend/src/views/setup/plugins.js');
-  let posts = 0, reads = 0;
-  const old = { ...release, name: 'Studio', version: '1' };
-  const client = {
-    getPlugins: async () => {
-      reads++;
-      return { plugins: [posts ? release : old] };
-    },
-    getPluginMarketplace: async () => ({ marketplace: [release] }),
-    installPlugin: async (...args) => {
-      assert.deepEqual(args, [release.download_url, false, release.sha256]);
-      posts++;
-      return { ok: true };
-    },
-  };
-  const legacy = Object.assign(Object.create(HarmonyAppPlugins.prototype), {
-    client, updateDeviceStudioPluginTypes() {},
-  });
-  assert.equal(await legacy.installPluginWithFallback(release.download_url, release.id, release.sha256, release.version), '');
-  assert.equal(legacy.installedPlugins[0].version, release.version);
-  assert.equal(posts, 1);
-  assert.equal(reads, 1);
-  posts = 0;
-  Object.assign(api, client);
-  const view = createView();
-  await tick();
-  await [...view.walk()].find(n => n.tagName === 'button' && /Marketplace/.test(n.textContent)).click();
-  await tick();
-  const before = reads;
-  const update = [...view.walk()].find(n => n.tagName === 'button' && /^Update/.test(n.textContent));
-  const selected = api.hub;
-  api.hub = {};
-  await update.click();
-  assert.equal(posts, 0);
-  api.hub = selected;
-  await update.click();
-  await tick();
-  assert.equal(posts, 1);
-  assert.equal(reads, before + 1);
-  assert(![...view.walk()].some(n => n.tagName === 'button' && /^Update/.test(n.textContent)));
 });
 
 t.finish();

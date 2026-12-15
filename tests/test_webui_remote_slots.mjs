@@ -117,56 +117,6 @@ await t.check('legacy UI: a Smart Control slot hides the per-device scope and le
   wrap.remove(); aW.remove(); dW.remove();
 });
 
-await t.check('Android Companion keys run down each column and keep their RF bindings', async () => {
-  const app = legacyApp();
-  rfModel = 'companion';
-  app.selectedRemoteSlot = 3;
-  const root = el('div', 'companionTest');
-  const label = el('span', 'remoteSelectedBtnLabel', root);
-  const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
-  const buttons = [...html.matchAll(/<button [^>]*class="[^"]*comp-ha-row[^"]*"[^>]*>/g)];
-  const positions = new Map();
-  for (const [tag] of buttons) {
-    const key = tag.match(/data-btn="([^"]+)"/)[1];
-    const button = el('button', key, root);
-    button.className = 'remote-hotspot comp-ha-row';
-    button.setAttribute('data-btn', key);
-    button.setAttribute('data-i18n-title', tag.match(/data-i18n-title="([^"]+)"/)[1]);
-    const [, x, y] = tag.match(/left:([\d.]+)%;top:([\d.]+)%/);
-    positions.set(key, [Number(x), Number(y)]);
-  }
-  try {
-    await app.loadRemoteView();
-    assert.equal(buttons.length, 6);
-    assert.deepEqual(positions.get('RockerUp'), [41, 9.6]);
-    assert.deepEqual(positions.get('RockerDown'), [41, 13.2]);
-    const keys = [
-      ['Ha1', 14, 9.6, 'Light 1 · HA1'],
-      ['Ha2', 14, 13.2, 'Light 2 · HA2'],
-      ['Ha3', 64, 9.6, 'Plug 1 · HA3'],
-      ['Ha4', 64, 13.2, 'Plug 2 · HA4'],
-    ];
-    const bindings = Object.fromEntries(keys.map(([id], i) => [id, { type: 'command', command: 'Button' + (i + 1) }]));
-    app.remoteMapData.activities['-1'] = structuredClone(bindings);
-    for (const [id, x, y, name] of keys) {
-      assert.deepEqual(positions.get(id), [x, y]);
-      app.selectRemoteButton(id, true);
-      assert.equal(label.textContent, name);
-      assert.equal(app.remoteSelectedBtn, id);
-      assert.equal(document.getElementById(id).classList.contains('selected'), true);
-      assert.deepEqual(app.resolveActivityBinding('-1', app.remoteSelectedBtn).mapping, bindings[id]);
-    }
-    assert.deepEqual(app.remoteMapData.activities['-1'], bindings);
-    rfModel = 'elite';
-    await app.loadRemoteView();
-    app.selectRemoteButton('Ha2', true);
-    assert.equal(label.textContent, 'Ha2', 'a touchscreen slot keeps its own key names');
-  } finally {
-    root.remove();
-    rfModel = 'juniper';
-  }
-});
-
 // ── New UI ──
 const { createButtonEditor } = await import('../frontend/src/views/setup/remote-buttons.js');
 

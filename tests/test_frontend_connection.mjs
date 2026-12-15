@@ -84,9 +84,9 @@ await t.check('a WebSocket that comes back after a drop reloads the activities',
   assert.equal(store.get('activities.currentId'), '10');
 });
 
-await t.check('the installed client and browser recover the same activity', () => {
+await t.check('a snapshot restores the current activity after reconnect', () => {
   const scenario = JSON.parse(readFileSync(
-    new URL('../app/desktop/fixtures/activity-reconnect.json', import.meta.url), 'utf8'));
+    new URL('./fixtures/browser-activity-reconnect.json', import.meta.url), 'utf8'));
   store.update({ 'activities.list': scenario.activities });
   api.onWsMessage(scenario.started);
   assert.equal(store.get('activities.currentId'), '1');

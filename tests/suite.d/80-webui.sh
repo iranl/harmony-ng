@@ -10,6 +10,9 @@ webui_node_test() {
 echo "[-] Running web UI tests..."
 webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
+webui_node_test test_webui_network_pairing.mjs
+webui_node_test test_webui_matter_keys.mjs
+webui_node_test test_webui_browser_plugins.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_numpad.mjs
 webui_node_test test_webui_gestures.mjs
@@ -42,6 +45,7 @@ webui_node_test test_webui_hub_update_state.mjs
 webui_node_test test_webui_update_banner.mjs
 # Plugin devices: boolean config fields are checkboxes, default commands keep irKeyCode / irWhen
 webui_node_test test_webui_plugin_fields.mjs
+webui_node_test test_webui_plugin_library.mjs
 # Device setup page: the Bluetooth pairing poll follows pairing mode, the PIN prompt asks again on a bad entry
 webui_node_test test_webui_bt_pair_poll.mjs
 # Virtual remote editor: drag a button onto another slot to swap or move it

@@ -142,26 +142,12 @@ await t.check('new UI: the marketplace offers a newer release, or the build for 
   }
 });
 
-await t.check('both marketplaces show the Hub refusal instead of offering an update', async () => {
-  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+await t.check('browser marketplace shows the Hub refusal instead of offering an update', async () => {
   const { api } = await import('../frontend/src/api/index.js');
   const { createView } = await import('../frontend/src/views/setup/plugins.js');
   const reason = 'Installed plugin has another or unknown source';
   const item = { ...catalogEntry('1.1.0'), id: 'apple-tv', compatible: false, incompatible_reason: reason };
   const installed = [{ id: item.id, version: '1.0.0' }];
-  const el = document.createElement('div');
-  el.id = 'marketplaceCatalogList';
-  body.appendChild(el);
-  try {
-    const app = Object.create(HarmonyAppPlugins.prototype);
-    app.installedPlugins = installed;
-    app.marketplaceCatalog = [item];
-    app.renderMarketplaceCatalog();
-    assert.ok(el.innerHTML.includes(reason));
-    assert.ok(!el.innerHTML.includes('btn-install-plugin'));
-  } finally {
-    el.remove();
-  }
   api.getPlugins = async () => ({ plugins: installed });
   api.getPluginMarketplace = async () => ({ marketplace: [item] });
   const view = createView();
