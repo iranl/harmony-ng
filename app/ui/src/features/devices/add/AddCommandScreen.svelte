@@ -1,0 +1,161 @@
+<script lang="ts">
+  import EmptyState from '../../../lib/components/EmptyState.svelte';
+  import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
+  import { segmentTabId } from '../../../lib/components/segmented-tabs';
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import { fillPattern } from '../../../lib/router/match';
+  import { getRouter } from '../../../lib/router/router.svelte';
+  import type { ScreenProps } from '../../../lib/router/routes';
+  import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
+  import { saveCommand } from '../../../lib/services/commands';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
+  import type { InventoryStore } from '../../../lib/services/inventory.svelte';
+  import { testMqttPulse } from '../../../lib/services/mqtt';
+  import type { Device } from '../../../lib/services/types';
+  import { useTopBar } from '../../shell/top-bar.svelte';
+  import { choiceKey, type TransportChoice } from '../devices';
+  import InventoryGate from '../InventoryGate.svelte';
+  import { creatableChoices, newCommandFields, type NewCommand } from './add-command';
+  import BtCustomCommand from './BtCustomCommand.svelte';
+  import BtKeyCatalog from './BtKeyCatalog.svelte';
+  import MqttCommand from './MqttCommand.svelte';
+  import { mqttPulseMs } from './mqtt-topic';
+
+  /**
+   * Adds commands to a device (docs/UI_DESIGN.md 7.5), at `/devices/<id>/commands/add/<transport>`
+   * for administrators: the creators of the transport (a combined device's, picked here), each
+   * with a test and a save. A saved command shows in the device's list once it is read again.
+   */
+  interface Props extends ScreenProps {
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
+    hub?: Pick<HubStore, 'sendBtKey' | 'mqttStatus'>;
+    http?: Pick<HubHttpClient, 'post'>;
+  }
+
+  let { params, inventory = appInventory(), hub = getHub(), http = appHubHttp }: Props = $props();
+
+  const PATH = '/devices/:id/commands/add/:transport';
+  type BtView = 'keys' | 'custom';
+
+  const router = getRouter();
+  // svelte-ignore state_referenced_locally
+  inventory.follow();
+
+  const device = $derived(inventory.device(params['id'] ?? ''));
+  const choices = $derived(device ? creatableChoices(device) : []);
+  const choice = $derived(choices.find((each) => choiceKey(each) === params['transport']));
+  let btView = $state<BtView>('keys');
+
+  useTopBar(() => ({
+    title: device ? t('command_add.title_device', { device: device.name }) : undefined,
+  }));
+
+  function pick(key: string): void {
+    void router.navigate(fillPattern(PATH, { id: params['id'] ?? '', transport: key }), {
+      replace: true,
+    });
+  }
+
+  async function testBtKey(on: Device, code: string): Promise<string> {
+    // The device's host, or the one it is linked to (legacy `sendBtKey`); else the one connected.
+    await hub.sendBtKey(code, on.bdaddr || on.btHost || undefined);
+    return t('command_add.key_sent');
+  }
+
+  async function testMqtt(on: Device, name: string): Promise<string> {
+    const topic = await testMqttPulse(http, {
+      deviceId: on.id,
+      device: on.name || on.id,
+      command: name,
+      pulseMs: mqttPulseMs(on),
+    });
+    return t('command_add.published', { topic });
+  }
+
+  /** Saves the command, then reads the list again, so the creators see it among the device's. */
+  async function add(on: Device, to: TransportChoice, command: NewCommand): Promise<string> {
+    await saveCommand(http, on.id, newCommandFields(on, to, command));
+    await inventory.load();
+    return t('command_add.added_command', { command: command.name });
+  }
+</script>
+
+<InventoryGate {inventory}>
+  {#if !device}
+    <EmptyState message={t('devices.not_found')} />
+  {:else if !choice}
+    <EmptyState message={t('command_add.none')} />
+  {:else}
+    {@render creators(device, choice)}
+  {/if}
+</InventoryGate>
+
+{#snippet creators(device: Device, choice: TransportChoice)}
+  <div class="page">
+    {#if choices.length > 1}
+      <SelectField
+        label={t('commands.transport_filter')}
+        options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
+        value={choiceKey(choice)}
+        onchange={pick}
+      />
+    {/if}
+    <!-- A creator belongs to one device and transport: another starts it afresh. -->
+    {#key `${device.id}/${choiceKey(choice)}`}
+      {#if choice.transport === 'bt'}
+        <SegmentedTabs
+          id="bt-add"
+          label={t('command_add.bt_views')}
+          segments={[
+            { id: 'keys', label: t('command_add.bt_keys') },
+            { id: 'custom', label: t('command_add.bt_custom') },
+          ]}
+          selected={btView}
+          onselect={(segment) => (btView = segment as BtView)}
+          panelId={(id) => `bt-add-${id}`}
+        />
+        <div
+          class="panel"
+          role="tabpanel"
+          id={`bt-add-${btView}`}
+          aria-labelledby={segmentTabId('bt-add', btView)}
+        >
+          {#if btView === 'keys'}
+            <BtKeyCatalog
+              {device}
+              {choice}
+              test={(code) => testBtKey(device, code)}
+              add={(command) => add(device, choice, command)}
+            />
+          {:else}
+            <BtCustomCommand
+              {device}
+              {choice}
+              test={(code) => testBtKey(device, code)}
+              add={(command) => add(device, choice, command)}
+            />
+          {/if}
+        </div>
+      {:else}
+        <MqttCommand
+          {device}
+          {choice}
+          baseTopic={hub.mqttStatus?.baseTopic || null}
+          test={(name) => testMqtt(device, name)}
+          add={(command) => add(device, choice, command)}
+        />
+      {/if}
+    {/key}
+  </div>
+{/snippet}
+
+<style>
+  .page,
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+</style>

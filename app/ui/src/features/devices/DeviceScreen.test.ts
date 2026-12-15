@@ -452,9 +452,31 @@ describe('DeviceScreen', () => {
       expect(within(rows[0]).getByText('IR')).toHaveClass('active');
     });
 
+    it('opens the command creators on the transport picked, else the first one', async () => {
+      renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
+      await commandList();
+      const add = screen.getByRole('link', { name: 'Add command' });
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      // Infrared has no creator here yet: the link stays on Bluetooth.
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+    });
+
+    it('offers Add command on a device without commands, to administrators only', async () => {
+      const empty: Device = { id: '3002', name: 'Box', type: 'BT', commands: [] };
+      renderDevice('#/devices/3002/commands', { role: 'admin', tab: devicesTab([empty]) });
+      expect(await screen.findByRole('link', { name: 'Add command' })).toHaveAttribute(
+        'href',
+        '#/devices/3002/commands/add/bt',
+      );
+    });
+
     it('offers no editor to the user role', async () => {
       renderDevice('#/devices/3001/commands', { tab: tab() });
       await commandList();
+      expect(screen.queryByRole('link', { name: 'Add command' })).toBeNull();
 
       expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
       expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();

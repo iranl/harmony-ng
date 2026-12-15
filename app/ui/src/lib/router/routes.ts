@@ -188,6 +188,17 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
+    // The creators of a device's commands, on one of its transports (a combined device's key).
+    name: 'device-command-add',
+    pattern: '/devices/:id/commands/add/:transport',
+    tab: 'devices',
+    titleKey: 'command_add.title',
+    subPage: true,
+    parent: '/devices/:id/commands',
+    adminOnly: true,
+    load: () => import('../../features/devices/add/AddCommandScreen.svelte'),
+  },
+  {
     name: 'device-settings',
     pattern: '/devices/:id/settings',
     tab: 'devices',
