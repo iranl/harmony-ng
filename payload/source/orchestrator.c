@@ -1090,6 +1090,11 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
                 orch_format_preview_json(target_activity_id, main_steps, main_count,
                                          bg_steps, bg_count, sw_ms, end_ms,
                                          preview_json, preview_len);
+                /* Every switch built to another activity has its Switched marker: a plan without
+                 * it could not be built (no memory for the inventories). No plan then, not an
+                 * empty one (the caller answers an error). */
+                if (main_count == 0 && strcmp(cur[0] ? cur : ORCH_POWEROFF_ID, target_activity_id) != 0)
+                    preview_json[0] = '\0';
             }
             free(main_steps);
             free(bg_steps);

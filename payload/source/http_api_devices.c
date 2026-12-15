@@ -12,6 +12,7 @@
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "config_sanitize.h"
+#include "utf8_cut.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "plugin_mgr.h"
@@ -1100,7 +1101,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
             cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(req_j, "command");
             if (!jcmd) jcmd = cJSON_GetObjectItemCaseSensitive(req_j, "name");
-            if (jcmd && cJSON_IsString(jcmd) && jcmd->valuestring) strncpy(cmd_name, jcmd->valuestring, sizeof(cmd_name) - 1);
+            /* cut as the sanitizer cuts a stored command name, so an over-long name still matches */
+            if (jcmd && cJSON_IsString(jcmd) && jcmd->valuestring) utf8_copy(cmd_name, sizeof(cmd_name), jcmd->valuestring);
 
             cJSON *jcid = cJSON_GetObjectItemCaseSensitive(req_j, "commandId");
             if (jcid && cJSON_IsString(jcid) && jcid->valuestring) strncpy(cmd_id, jcid->valuestring, sizeof(cmd_id) - 1);
@@ -1484,7 +1486,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         if (cJSON_IsString(jid)) snprintf(dev_id, sizeof(dev_id), "%s", jid->valuestring);
         else if (cJSON_IsNumber(jid)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)jid->valuedouble);
         cJSON *jcmd = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "command") : NULL;
-        if (cJSON_IsString(jcmd)) snprintf(cmd_name, sizeof(cmd_name), "%s", jcmd->valuestring);
+        if (cJSON_IsString(jcmd)) utf8_copy(cmd_name, sizeof(cmd_name), jcmd->valuestring);
         /* a combined device: which of its connections ("http" | "tcp"); a command names its own */
         cJSON *jtr = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "transport") : NULL;
         int tr_bit = cJSON_IsString(jtr) ? device_transport_bit(jtr->valuestring) : 0;

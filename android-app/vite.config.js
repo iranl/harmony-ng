@@ -1,3 +1,4 @@
+import { packLocales } from '../build/pack_locales.mjs';
 import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ const themeFiles = existsSync('public/assets/themes') ? readdirSync('public/asse
   .forEach(f => rendererHash.update(readFileSync(f)));
 
 export default defineConfig({
+  plugins: [packLocales()],
   root: './',
   base: './',
   define: {
@@ -20,6 +22,12 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // web-*: an OTA update (update.sh step E, prune_www) removes the old chunk by that name
+        codeSplitting: { groups: [{ name: 'web-languages', test: /\/src\/i18n\/[a-z]{2}\.js$/ }] },
+      },
+    },
     chunkSizeWarningLimit: 1000,
   },
   server: {

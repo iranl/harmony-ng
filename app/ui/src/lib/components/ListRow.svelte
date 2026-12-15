@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import Badge from './Badge.svelte';
+  import Badge, { type BadgeProps } from './Badge.svelte';
 
   interface Props {
     title: string;
     subtitle?: string;
     /** A short label in a pill after the text, part of the row's action: "Admin", "IR". */
     badge?: string;
+    /** More pills after `badge`, each lit or not: "Locked", "IR". */
+    badges?: readonly BadgeProps[];
     /** A plain value shown before the chevron, part of the row's action. */
     value?: string;
     leading?: Snippet;
@@ -28,6 +30,7 @@
     title,
     subtitle,
     badge,
+    badges = [],
     value,
     leading,
     trailing,
@@ -37,6 +40,10 @@
     disabled = false,
     onclick,
   }: Props = $props();
+
+  // Svelte drops the white space between the pills of a list: this one keeps them apart in the
+  // row's accessible name ("Locked IR", not "LockedIR"). A flex box does not draw it.
+  const SPACE = ' ';
 
   const clickable = $derived(Boolean(href || onclick));
   const hasTrailing = $derived(Boolean(trailing));
@@ -64,8 +71,15 @@
     {/if}
   </span>
 
-  {#if badge}
-    <Badge label={badge} />
+  {#if badge || badges.length > 0}
+    <span class="badges">
+      {#if badge}
+        <Badge label={badge} />
+      {/if}
+      {#each badges as pill, index (index)}
+        {SPACE}<Badge {...pill} />
+      {/each}
+    </span>
   {/if}
 
   {#if value}
@@ -209,6 +223,13 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+  }
+
+  .badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
   }
 
   /* Rows grow with their text: long names and longer languages wrap (body's overflow-wrap). */
