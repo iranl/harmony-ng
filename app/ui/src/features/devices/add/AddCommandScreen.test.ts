@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { Device } from '../../../lib/services/types';
+import type { Device, HubAck } from '../../../lib/services/types';
+import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
@@ -52,7 +53,7 @@ function renderScreen(
       return { ok: true, commandId: 'c_9' };
     },
   );
-  const hub = { sendBtKey: vi.fn(async () => {}), mqttStatus: mqttStatusFixture };
+  const hub = { ...btSocket(), mqttStatus: mqttStatusFixture };
   window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
   const router = createRouter();
   const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
@@ -92,12 +93,14 @@ describe('AddCommandScreen', () => {
       await userEvent.click(
         await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
       );
-      expect(hub.sendBtKey).toHaveBeenCalledWith('HID:0C:00E9', 'AA:BB:CC:DD:EE:FF');
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:00E9',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
       expect(status()).toHaveTextContent('Key sent to the host.');
 
-      hub.sendBtKey.mockRejectedValueOnce(
-        new HubError('http', 'Bluetooth stack not running', { status: 503 }),
-      );
+      hub.sendAction.mockResolvedValueOnce(btRefusedFixture('bt_key'));
       await userEvent.click(screen.getByRole('button', { name: 'Test Mute on the host' }));
       expect(status()).toHaveTextContent('Bluetooth stack not running');
     });
@@ -179,7 +182,11 @@ describe('AddCommandScreen', () => {
       expect(screen.getByLabelText('HID code or script')).toHaveValue('HID:0C:0221');
 
       await userEvent.click(screen.getByRole('button', { name: 'Test' }));
-      expect(hub.sendBtKey).toHaveBeenCalledWith('HID:0C:0221', 'AA:BB:CC:DD:EE:FF');
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:0221',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
 
       await userEvent.clear(screen.getByLabelText('HID code or script'));
       await userEvent.type(screen.getByLabelText('HID code or script'), 'BT:SCRIPT:TEXT hello');
@@ -285,15 +292,17 @@ describe('AddCommandScreen', () => {
 
     it('drops the answer of a test made before another transport was picked', async () => {
       const { hub, showTransport } = renderScreen('3020', 'bt');
-      let answer: () => void = () => {};
-      hub.sendBtKey.mockImplementationOnce(
-        () => new Promise<void>((resolve) => (answer = resolve)),
-      );
+      let answer: (ack: HubAck) => void = () => {};
+      hub.sendAction.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
       await userEvent.click(await screen.findByRole('button', { name: 'Test Back on the host' }));
-      expect(hub.sendBtKey).toHaveBeenCalledWith('HID:0C:0224', '11:22:33:44:55:66');
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:0224',
+        keyAction: 'tap',
+        target: '11:22:33:44:55:66',
+      });
 
       await showTransport('mqtt');
-      answer();
+      answer(btRefusedFixture('bt_key'));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(status()).toHaveTextContent('');
     });

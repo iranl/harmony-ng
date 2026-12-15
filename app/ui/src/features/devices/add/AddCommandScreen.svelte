@@ -8,6 +8,7 @@
   import { getRouter } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
+  import { sendBtKey, type BtSocket } from '../../../lib/services/bluetooth';
   import { saveCommand } from '../../../lib/services/commands';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
@@ -30,7 +31,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'sendBtKey' | 'mqttStatus'>;
+    hub?: BtSocket & Pick<HubStore, 'mqttStatus'>;
     http?: Pick<HubHttpClient, 'post'>;
   }
 
@@ -60,7 +61,7 @@
 
   async function testBtKey(on: Device, code: string): Promise<string> {
     // The device's host, or the one it is linked to (legacy `sendBtKey`); else the one connected.
-    await hub.sendBtKey(code, on.bdaddr || on.btHost || undefined);
+    await sendBtKey(hub, code, 'tap', on.bdaddr || on.btHost || undefined);
     return t('command_add.key_sent');
   }
 
