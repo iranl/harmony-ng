@@ -1581,6 +1581,9 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   keeps its transport unless its new code plainly belongs to another listed one (a learned IR
   code saved over a plugin command goes on IR); a new command takes its code's transport when
   listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+  A plugin command's plugin is the request's `plugin`, else the one of the `PLUGIN:<id>` code
+  sent, else the stored command's `plugin`, else the one of its stored code (a rename without
+  `raw` keeps it, as the sender reads it), else the device's.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their

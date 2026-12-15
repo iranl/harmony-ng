@@ -163,14 +163,9 @@ static void cmd_resolve_plugin(const cJSON *dev, const cJSON *req, const cJSON *
         return;
     }
     if (raw && net_parse_plugin_keycode(raw, out, out_sz)) return;
-    if (stored) {
-        const char *sp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(stored, "plugin"));
-        if (sp && net_safe_plugin_id(sp)) {
-            net_copy_id(sp, out, out_sz);
-            return;
-        }
-    }
-    device_command_plugin_id(dev, NULL, out, out_sz);
+    /* the stored command's plugin field, else its PLUGIN:<id> code (as the sender reads it), else
+     * the device's: a save without raw (a rename) kept a code-only command on its plugin */
+    device_command_plugin_id(dev, stored, out, out_sz);
 }
 
 static void cmd_set_plugin(cJSON *cmd, int tr, const char *pid) {
