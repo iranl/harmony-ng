@@ -974,6 +974,9 @@ int hw_send_result_http(int rc, const char **text) {
     /* a Home Assistant slider or select value the command does not take, or a plugin command's
      * value outside its range: both senders answered it before this table had it */
     case HW_ERR_VALUE_RANGE: code = 400; t = "value out of range"; break;
+    /* a plugin command with a range sent without a value (an activity step, a Help answer):
+     * nothing went out, as POST /api/ir-send and send_command answer it */
+    case HW_ERR_VALUE_MISSING: code = 400; t = "value required (the command has a range)"; break;
     case HW_ERR_VALUE_NOT_INT: code = 400; t = "value must be an integer"; break;
     default: break;
     }
