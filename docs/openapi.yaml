@@ -1974,8 +1974,9 @@ paths:
       responses:
         '200':
           description: |
-            The steps run now (state started), the device already goes that way in the running job
-            (state running: nothing sent, steps empty, durationMs the time the job still runs), there is
+            The steps run now (state started), the device already goes that way in the running job or a
+            job it took over (state running: nothing sent, steps empty, durationMs the time the job still
+            runs), there is
             nothing to send (state nothing_to_send, reason power_always_on, no_power_commands, already_on
             or already_off), or the plan of a dry run (state dry_run). jobId names the job that runs the
             request (null for nothing_to_send and dry_run). powerState is the device state when the request

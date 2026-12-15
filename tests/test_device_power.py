@@ -18,6 +18,11 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   activity switch asked during a job waits behind it and starts after it; Help is refused during
   a job
 - 400, 404; REST, WebSocket and MQTT; the user role; the capability
+- the cases of iranl's review (review part): a PowerOff sent whatever the state says, the state
+  leaves nothing out during the device's own job, a configured PowerOff activity's toggles during a
+  takeover, a switch queued behind a job knows which way it powered the device, a power on that
+  failed is not counted, a power off's closing wait is not a warm-up, commands that overrun keep
+  the warm-up, five devices warming up at once
 Everything is local: no LAN, no device.
 """
 
