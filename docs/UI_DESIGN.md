@@ -346,7 +346,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - Feedback: the key brightens, the device vibrates briefly where it can, the status line shows
   what was sent. A failed send is a snackbar.
 - Keyboard users: every key is a button with a name; arrow keys, Enter, Backspace and Escape
-  map to D-pad, OK and Back when the keypad has focus; media keys map to transport.
+  map to D-pad, OK and Back when the keypad has focus. PageUp and PageDown map to Page up and Page down
+  when bound, otherwise they scroll normally. Media keys map to transport.
 
 ### 10.2 Flows
 

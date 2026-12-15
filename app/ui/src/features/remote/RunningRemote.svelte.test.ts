@@ -130,9 +130,70 @@ describe('RunningRemote', () => {
       await user.click(within(keypad).getByRole('button', { name: 'More keys' }));
       const more = within(screen.getByRole('dialog', { name: 'More keys' }));
       await user.click(more.getByRole('button', { name: 'Page up' }));
-      expect(sends().map(({ command }) => command)).toEqual(['PageDown', 'PageUp']);
+      await user.click(more.getByRole('button', { name: 'Page down' }));
+      expect(sends().map(({ command }) => command)).toEqual(['PageDown', 'PageUp', 'PageDown']);
     },
   );
+
+  it.each(['standard', 'split'] as const)(
+    'leaves unbound page keys to the browser in %s',
+    async (layout) => {
+      initRemoteLayout().setPreference(layout);
+      const { sends } = setup();
+      const keypad = await findKeypad();
+      for (const key of ['PageDown', 'PageUp']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        await fireEvent(keypad, event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(sends()).toEqual([]);
+    },
+  );
+
+  it('distinguishes a swipe within OK from a tap and only pages on long horizontal swipes', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const keypad = within(await findKeypad());
+    const stage = keypad.getByRole('tabpanel');
+    const ok = keypad.getByRole('button', { name: 'OK' });
+    async function drag(target: HTMLElement, dx: number, dy: number) {
+      const start = { identifier: 7, clientX: 150, clientY: 100 };
+      const end = { identifier: 7, clientX: 150 + dx, clientY: 100 + dy };
+      await fireEvent.pointerDown(target, { button: 0 });
+      await fireEvent.touchStart(target, { changedTouches: [start] });
+      await fireEvent.touchMove(target, { changedTouches: [end] });
+      await fireEvent.pointerUp(target, { button: 0 });
+      await fireEvent.touchEnd(target, { changedTouches: [end] });
+    }
+    await drag(stage, -40, 0);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(stage, -80, 110);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(ok, -80, 5);
+    expect(stage).toHaveAccessibleName('Playback');
+    expect(sends()).toEqual([]);
+    await drag(stage, 80, 0);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(keypad.getByRole('button', { name: 'OK' }), 5, 1);
+    expect(sends().map((s) => s.command)).toEqual(['Select']);
+  });
+
+  it('tracks only the finger that started on the stage while volume is held', async () => {
+    initRemoteLayout().setPreference('split');
+    setup();
+    const stage = within(await findKeypad()).getByRole('tabpanel');
+    const volume = { identifier: 1, clientX: 317, clientY: 625 };
+    const tap = { identifier: 2, clientX: 76, clientY: 561 };
+    await fireEvent.touchStart(stage, { touches: [volume, tap], changedTouches: [tap] });
+    await fireEvent.touchEnd(stage, { changedTouches: [tap] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchStart(stage, { changedTouches: [volume] });
+    await fireEvent.touchStart(stage, { changedTouches: [tap] });
+    await fireEvent.touchEnd(stage, { changedTouches: [tap] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchEnd(stage, { changedTouches: [{ ...volume, clientX: 180 }] });
+    expect(stage).toHaveAccessibleName('Playback');
+  });
 
   it('releases a held key on a page change without sending tab navigation to the hub', async () => {
     initRemoteLayout().setPreference('split');

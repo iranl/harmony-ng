@@ -40,24 +40,45 @@
   }
 
   let { bindings, sender, onmore, onpreview, split = false }: Props = $props();
+  const TAP_SLOP = 12;
   const SWIPE_DISTANCE = 65;
   const SWIPE_AXIS_RATIO = 1.5;
   const tabsId = $props.id();
   const panelId = tabsId + '-panel';
   let page = $state<'navigation' | 'playback'>('navigation');
-  let touchStart: { x: number; y: number } | null = null;
+  let touchStart: Touch | null = null;
+  let swipeKey: Element | null = null;
   function changePage(next: string): void {
     if (next !== 'navigation' && next !== 'playback') return;
     letGoAll();
     page = next;
   }
-  function swipeEnd(event: TouchEvent): void {
+  function swipeStart(event: TouchEvent): void {
+    if (touchStart) return;
+    touchStart = event.changedTouches[0];
+    swipeKey = event.target instanceof Element ? event.target.closest('button') : null;
+  }
+
+  function swipe(event: TouchEvent): void {
     if (!touchStart) return;
-    const end = event.changedTouches[0];
-    const dx = end.clientX - touchStart.x,
-      dy = end.clientY - touchStart.y;
+    const point = Array.from(event.changedTouches).find(
+      (t) => t.identifier === touchStart?.identifier,
+    );
+    if (!point) return;
+    const dx = point.clientX - touchStart.clientX;
+    const dy = point.clientY - touchStart.clientY;
+    const horizontal = Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO;
+    if (event.type === 'touchmove') {
+      // A wide key can contain a whole swipe. Cancel before pointerup sends its tap.
+      if (swipeKey && horizontal && Math.abs(dx) > TAP_SLOP) {
+        swipeKey.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+        swipeKey = null;
+      }
+      return;
+    }
     touchStart = null;
-    if (Math.abs(dx) > SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO)
+    swipeKey = null;
+    if (event.type === 'touchend' && horizontal && Math.abs(dx) > SWIPE_DISTANCE)
       changePage(dx < 0 ? 'playback' : 'navigation');
   }
 
@@ -130,10 +151,11 @@
     // A shortcut is the browser's: Alt+Left goes back, Ctrl+Backspace deletes a word.
     if (!role || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Enter' && event.target !== event.currentTarget) return;
+    const { binding, label, repeats } = key(role);
+    if (!binding && (role === 'pageUp' || role === 'pageDown')) return;
     event.preventDefault();
     // The keyboard's own repeat: the key is still down, and the press repeats it already.
     if (event.repeat || held[event.key]) return;
-    const { binding, label, repeats } = key(role);
     if (!binding) return;
     const press = new KeyPress(
       (action) => sender.send(binding.device, binding.command, { action, label }),
@@ -195,16 +217,12 @@
       class="split-stage"
       id={panelId}
       role="tabpanel"
-      tabindex="0"
+      tabindex="-1"
       aria-labelledby={segmentTabId(tabsId, page)}
-      ontouchstart={(event) => {
-        const point = event.touches[0];
-        touchStart = { x: point.clientX, y: point.clientY };
-      }}
-      ontouchend={swipeEnd}
-      ontouchcancel={() => {
-        touchStart = null;
-      }}
+      ontouchstart={swipeStart}
+      ontouchmove={swipe}
+      ontouchend={swipe}
+      ontouchcancel={swipe}
     >
       {#if page === 'navigation'}
         {@render dpad()}
@@ -325,8 +343,15 @@
   .fixed-volume {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .playback-grid > .rocker {
+    grid-column: 1 / -1;
+    width: 4rem;
+    justify-self: center;
+  }
   .fixed-shortcuts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
 
   .keypad {
@@ -339,7 +364,6 @@
     border-radius: var(--radius-card);
   }
 
-  .split-stage:focus-visible,
   .keypad:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
