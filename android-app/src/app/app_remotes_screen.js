@@ -97,6 +97,29 @@ const normKeyName = s => {
   return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
+// What picks one command among same-named ones of a device (docs/API.md 3.10): its id, transport
+// and plugin, each when it has one. A binding names its command with them, as the new app's do.
+const commandSlot = c => ({
+  ...(c?.id ? { commandId: String(c.id) } : {}),
+  ...(c?.transport ? { transport: c.transport } : {}),
+  ...(c?.plugin ? { plugin: c.plugin } : {})
+});
+
+// Which of a device's commands a binding names: by its id, else by its name with its transport (and
+// plugin), else the first of its name; -1 when none
+const bindingCommandIndex = (cmds, b) => {
+  const tries = [
+    c => Boolean(b?.commandId) && String(c.id) === String(b.commandId),
+    c => Boolean(b?.transport) && c.name === b.command && c.transport === b.transport && (!b.plugin || c.plugin === b.plugin),
+    c => c.name === b?.command
+  ];
+  for (const named of tries) {
+    const i = cmds.findIndex(named);
+    if (i >= 0) return i;
+  }
+  return -1;
+};
+
 // Whether the remote in a slot (an entry of GET /api/rf/status slots) has the gesture screen: 'yes'
 // when it reported it, 'no' for a remote whose software has none (an older one), 'unknown' for a
 // slot with no remote yet, whose keys can be bound before it is paired
@@ -718,7 +741,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const scrField = document.getElementById('remoteTargetScript');
       if (scrField) scrField.value = mapping.script;
     }
-    this.updateRemoteCommandDropdown(mapping?.command, mapping?.commandId || '');
+    this.updateRemoteCommandDropdown(mapping?.command, mapping?.commandId || '', mapping?.transport || '', mapping?.plugin || '');
 
     const confirmWrap = document.getElementById('remoteBtnConfirmWrap');
     const confirmChk = document.getElementById('remoteBtnConfirmChk');
@@ -726,7 +749,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (confirmChk) confirmChk.checked = Boolean(draft?.confirm);
   }
 
-  updateRemoteCommandDropdown(curVal, curCmdId = '') {
+  updateRemoteCommandDropdown(curVal, curCmdId = '', curTr = '', curPlug = '') {
     const devId = document.getElementById('remoteTargetDevice')?.value;
     const cmdSel = document.getElementById('remoteTargetCommand');
     if (!cmdSel) return;
@@ -734,14 +757,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const cmds = (dev?.commands || []).slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
-    const hasIdMatch = Boolean(curCmdId && cmds.some(c => c.id === curCmdId));
-    let matched = false;
-    cmdSel.innerHTML = cmds.map(c => {
+    const selIdx = bindingCommandIndex(cmds, { command: curVal, commandId: curCmdId, transport: curTr, plugin: curPlug });
+    cmdSel.innerHTML = cmds.map((c, i) => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
       const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-      const sel = !matched && (hasIdMatch ? c.id === curCmdId : c.name === curVal);
-      if (sel) matched = true;
+      const sel = i === selIdx;
       return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
@@ -1290,6 +1311,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (cmd) {
           target[btn] = { type: 'command', action: 'device_cmd', deviceId: devId, command: cmd.name };
           mapped++;
+          Object.assign(target[btn], commandSlot(cmd));
           break;
         }
       }
@@ -1323,7 +1345,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           && !b.action && !b.icon
           && (!b.width || b.width === '100%')
           && !b.iconOnly && !b.icon_only && !b.confirm
-          && !b.commandId && !b.transport && !b.plugin
+          && ['commandId', 'transport', 'plugin'].every(k => !b[k] || b[k] === commandSlot(cmds[i])[k])
           && (!b.deviceId || String(b.deviceId) === String(devId))
           && b.command === cName && (b.label || '') === cName;
       });
@@ -1369,6 +1391,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           label: c.name || '',
           deviceId: String(curDevId),
           command: c.name,
+          ...commandSlot(c),
           icon: ''
         }));
       }
@@ -1481,16 +1504,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const cmds = targetDev?.commands || [];
       const cmdCounts = {};
       cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); cmdCounts[k] = (cmdCounts[k] || 0) + 1; });
-      const hasIdMatch = Boolean(btn.commandId && cmds.some(c => c.id === btn.commandId));
-      let cmdMatched = false;
+      const selIdx = bindingCommandIndex(cmds, btn);
       const cmdOpts = isSleep
         ? this.sleepTimerOptionsHtml(btn.minutes)
-        : cmds.map(c => {
+        : cmds.map((c, i) => {
             const dup = cmdCounts[String(c.name || '').toLowerCase()] > 1;
             const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
             const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-            const sel = !cmdMatched && (hasIdMatch ? c.id === btn.commandId : c.name === btn.command);
-            if (sel) cmdMatched = true;
+            const sel = i === selIdx;
             return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
           }).join('');
       const iconUrl = btn.icon ? getStockIconUrl(btn.icon) : '';
@@ -1839,6 +1860,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           label: c.name || '',
           deviceId: String(devId),
           command: c.name,
+          ...commandSlot(c),
           icon: ''
         }));
       }
