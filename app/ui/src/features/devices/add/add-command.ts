@@ -4,6 +4,8 @@ import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { commandCode } from '../command-codes';
 import {
   addChoices,
+  commandPlugin,
+  devicePlugins,
   nameTaken,
   onTransport,
   type CombinedTransport,
@@ -17,7 +19,7 @@ export interface NewCommand {
 }
 
 /** The transports the add-command screen has creators for. */
-const CREATED: readonly CombinedTransport[] = ['bt', 'mqtt', 'http', 'tcp'];
+const CREATED: readonly CombinedTransport[] = ['bt', 'mqtt', 'http', 'tcp', 'plugin'];
 
 /** The transports a new command of the device can be made for here, in the device's order. */
 export function creatableChoices(device: Device): TransportChoice[] {
@@ -65,4 +67,26 @@ export function hasCommand(
         commandCode(command).toUpperCase() === wanted &&
         (device.type !== 'Combined' || onTransport(device, command, choice)),
     );
+}
+
+/** The plugin a new command of the choice goes to: the one picked, else the device's. */
+export function choicePlugin(device: Device, choice: TransportChoice): string {
+  return choice.plugin ?? devicePlugins(device)[0] ?? commandPlugin(device, { name: '' });
+}
+
+/** A catalogue entry as a save sends it: its code, and its range and infrared alternative. */
+export function catalogueFields({
+  name,
+  keyCode,
+  range,
+  irKeyCode,
+  irWhen,
+}: DeviceCommand): CommandFields {
+  return {
+    name,
+    raw: keyCode ?? '',
+    ...(Array.isArray(range) && { range: range.filter((n): n is number => typeof n === 'number') }),
+    ...(irKeyCode && { irKeyCode }),
+    ...(irWhen && { irWhen }),
+  };
 }
