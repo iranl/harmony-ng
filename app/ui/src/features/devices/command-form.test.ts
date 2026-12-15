@@ -5,6 +5,7 @@ import {
   commandFields,
   commandForm,
   formChanged,
+  pluginToSend,
   testPress,
   testProblem,
   typedCodeProblem,
@@ -134,6 +135,25 @@ describe('formChanged', () => {
   });
 });
 
+describe('pluginToSend', () => {
+  const device: Device = { id: '9', name: 'Bar', type: 'Combined', plugin: 'beta', commands: [] };
+  const ok = { id: 'p1', name: 'Ok', transport: 'plugin', raw: 'PLUGIN:beta:ok' };
+  const opened = commandForm(ok);
+
+  it('sends the plugin a new code names', () => {
+    const form = { ...opened, code: 'PLUGIN:alpha:ok' };
+    expect(pluginToSend(device, ok, 'plugin', form, opened)).toBe('alpha');
+  });
+
+  it('else the plugin a command without a field resolves to', () => {
+    expect(pluginToSend(device, ok, 'plugin', opened, opened)).toBe('beta');
+    expect(pluginToSend(device, { ...ok, plugin: 'beta' }, 'plugin', opened, opened)).toBe(
+      undefined,
+    );
+    expect(pluginToSend(device, ok, 'ir', opened, opened)).toBeUndefined();
+  });
+});
+
 describe('typedCodeProblem', () => {
   it('checks a code to send, stored or not', () => {
     const stored = commandForm({ name: 'OK', raw: 'KEY_OK' });
@@ -141,6 +161,10 @@ describe('typedCodeProblem', () => {
     expect(typedCodeProblem('ir', { ...stored, code: '' })).toBe('commands.code_required');
     expect(typedCodeProblem('ir', { ...stored, code: PRONTO })).toBeNull();
     expect(typedCodeProblem('network', stored)).toBeNull();
+    expect(typedCodeProblem('plugin', { ...stored, code: 'PLUGIN:al.pha:ok' })).toBe(
+      'commands.code_plugin_id',
+    );
+    expect(typedCodeProblem('plugin', { ...stored, code: 'plugin:alpha:ok' })).toBeNull();
   });
 });
 

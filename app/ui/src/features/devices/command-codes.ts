@@ -31,11 +31,11 @@ export function irProtocol(code: string): IrProtocol | undefined {
 }
 
 /**
- * The plugin a code names: `PLUGIN:<id>:<action>`, or `PLUGIN:<id>` alone (net_device.h,
- * `net_parse_plugin_keycode`).
+ * The plugin a code names: `PLUGIN:<id>:<action>`, or `PLUGIN:<id>` alone, with an id the Hub
+ * takes (net_device.h, `net_parse_plugin_keycode` and `net_safe_plugin_id`).
  */
 export function codePlugin(code: string): string | undefined {
-  return /^PLUGIN:([^:]+)/i.exec(code)?.[1];
+  return /^PLUGIN:([A-Za-z0-9_-]{1,63})(?::|$)/i.exec(code)?.[1];
 }
 
 /** A Bluetooth key, macro or PS3 remote key (http_api_commands.c, `code_transport`). */

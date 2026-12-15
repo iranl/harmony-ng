@@ -257,6 +257,74 @@ describe('CommandEditor', () => {
     );
   });
 
+  describe('a plugin command moved to another plugin by its code', () => {
+    const soundbar = (commands: DeviceCommand[]): Device => ({
+      id: '13',
+      name: 'Soundbar',
+      type: 'Combined',
+      transports: ['plugin'],
+      plugins: { alpha: {}, beta: {} },
+      plugin: 'beta',
+      commands,
+    });
+    const ok: DeviceCommand = { id: 'p1', name: 'Ok', transport: 'plugin', raw: 'PLUGIN:beta:ok' };
+
+    async function moveTo(code: string, name?: string) {
+      const sheet = within(dialog('Ok'));
+      const field = sheet.getByLabelText('Plugin keycode');
+      await userEvent.clear(field);
+      await userEvent.type(field, code);
+      if (name) {
+        await userEvent.clear(sheet.getByLabelText('Command name'));
+        await userEvent.type(sheet.getByLabelText('Command name'), name);
+      }
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      return sheet;
+    }
+
+    it('checks its name in the new plugin', async () => {
+      const alphaOk = { id: 'p2', name: 'Ok', transport: 'plugin', plugin: 'alpha' };
+      const { post } = renderEditor(ok, soundbar([ok, alphaOk]));
+
+      const sheet = await moveTo('PLUGIN:alpha:ok');
+
+      expect(sheet.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it('takes a name only the old plugin has', async () => {
+      const betaMenu = { id: 'p3', name: 'Menu', transport: 'plugin', plugin: 'beta' };
+      const { post } = renderEditor(ok, soundbar([ok, betaMenu]));
+
+      await moveTo('PLUGIN:alpha:menu', 'Menu');
+
+      expect(post).toHaveBeenCalledWith(
+        '/api/command-save',
+        expect.objectContaining({ name: 'Menu', plugin: 'alpha' }),
+      );
+    });
+  });
+
+  it('labels port 0 as the device’s port, and the others as the device settings do', () => {
+    renderEditor();
+
+    const options = within(within(dialog('PowerOn')).getByLabelText('Emitter port'))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      'Default (device setting)',
+      'All: Hub and both blasters',
+      'Hub only',
+      'Blaster 1',
+      'Blaster 2',
+      'Hub and blaster 1',
+      'Hub and blaster 2',
+      'Blasters 1 and 2',
+    ]);
+  });
+
   it('refuses a name the Hub would leave empty', async () => {
     const { post } = renderEditor(mute, bedroomTv);
     const name = within(dialog('Mute')).getByLabelText('Command name');

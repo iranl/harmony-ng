@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codeTransport, irProtocol, sentOverBluetooth } from './command-codes';
+import { codePlugin, codeTransport, irProtocol, sentOverBluetooth } from './command-codes';
 
 const PRONTO = '0000 006D 0000 0002 0010 0020';
 
@@ -21,6 +21,21 @@ describe('irProtocol', () => {
       'KEY_OK',
     ]) {
       expect(irProtocol(code)).toBeUndefined();
+    }
+  });
+});
+
+describe('codePlugin', () => {
+  it('reads the plugin id a code names, as the Hub does', () => {
+    expect(codePlugin('PLUGIN:alpha:ok')).toBe('alpha');
+    expect(codePlugin('plugin:alpha:ok')).toBe('alpha');
+    expect(codePlugin('PLUGIN:beta')).toBe('beta');
+    expect(codePlugin('PLUGIN:sam_tv-2:up')).toBe('sam_tv-2');
+  });
+
+  it('reads no id the Hub refuses', () => {
+    for (const code of ['PLUGIN:al.pha:ok', 'PLUGIN::ok', `PLUGIN:${'a'.repeat(64)}`, 'ok']) {
+      expect(codePlugin(code)).toBeUndefined();
     }
   });
 });

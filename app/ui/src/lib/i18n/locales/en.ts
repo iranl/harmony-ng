@@ -481,6 +481,7 @@ const en = {
     code_not_keycode: 'A keycode starts with G: and its protocol.',
     code_not_bluetooth: 'This is not a Bluetooth code: use HID:, G:HID or PS3:.',
     code_not_plugin: 'This code belongs to another transport: use PLUGIN: or the action alone.',
+    code_plugin_id: 'A plugin id has only letters, digits, - and _.',
     name_taken: 'Another command of this device has this name.',
     test_after_save:
       'A Bluetooth code goes out over Bluetooth once saved: Test sends infrared only.',

@@ -485,6 +485,7 @@ const de: Catalog = {
     code_not_bluetooth: 'Das ist kein Bluetooth-Code: Verwenden Sie HID:, G:HID oder PS3:.',
     code_not_plugin:
       'Dieser Code gehört zu einer anderen Übertragung: Verwenden Sie PLUGIN: oder nur die Aktion.',
+    code_plugin_id: 'Eine Plugin-ID enthält nur Buchstaben, Ziffern, - und _.',
     name_taken: 'Ein anderer Befehl dieses Geräts hat diesen Namen.',
     test_after_save:
       'Ein Bluetooth-Code wird nach dem Speichern per Bluetooth gesendet: Testen sendet nur Infrarot.',

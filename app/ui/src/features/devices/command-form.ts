@@ -5,12 +5,13 @@ import type { CommandClass, Device, DeviceCommand } from '../../lib/services/typ
 import {
   bluetoothCode,
   cleanCode,
+  codePlugin,
   codeTransport,
   commandCode,
   irProtocol,
   type IrProtocol,
 } from './command-codes';
-import { holdClassOf } from './devices';
+import { commandPlugin, holdClassOf } from './devices';
 import { CONTROL_PORTS } from './settings/device-form';
 
 /**
@@ -71,6 +72,10 @@ export function typedCodeProblem(transport: DeviceTransport, form: CommandForm):
     if (irProtocol(code) === form.protocol) return null;
     return form.protocol === 'keycode' ? 'commands.code_not_keycode' : 'commands.code_not_raw';
   }
+  // The Hub cannot read the plugin of such a code and would send it to the device's.
+  if (transport === 'plugin' && /^PLUGIN:/i.test(code) && !codePlugin(code)) {
+    return 'commands.code_plugin_id';
+  }
   const plain = codeTransport(code);
   return plain && plain !== transport ? (NOT_OF_TRANSPORT[transport] ?? null) : null;
 }
@@ -119,6 +124,24 @@ export function formChanged(form: CommandForm, opened: CommandForm): boolean {
     form.port !== opened.port ||
     form.commandClass !== opened.commandClass
   );
+}
+
+/**
+ * The plugin a save sends for a plugin command: the one its new code names, else the one it
+ * resolves to when it has no field of its own (a field goes with its slot). The Hub reads the code
+ * sent, then the stored field, then the device's (http_api_commands.c, `cmd_resolve_plugin`).
+ */
+export function pluginToSend(
+  device: Device,
+  command: DeviceCommand,
+  transport: DeviceTransport,
+  form: CommandForm,
+  opened: CommandForm,
+): string | undefined {
+  if (transport !== 'plugin') return undefined;
+  const code = cleanCode(form.code);
+  const named = code !== cleanCode(opened.code) ? codePlugin(code) : undefined;
+  return named || (command.plugin ? undefined : commandPlugin(device, command) || undefined);
 }
 
 /** What a save sends: the fields of the command's transport only, the code when it changed. */

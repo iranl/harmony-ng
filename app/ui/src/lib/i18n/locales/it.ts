@@ -479,6 +479,7 @@ const it: Catalog = {
     code_not_keycode: 'Un keycode inizia con G: e il suo protocollo.',
     code_not_bluetooth: 'Non è un codice Bluetooth: usa HID:, G:HID o PS3:.',
     code_not_plugin: 'Questo codice appartiene a un altro trasporto: usa PLUGIN: o solo l’azione.',
+    code_plugin_id: 'Un identificativo di plugin contiene solo lettere, cifre, - e _.',
     name_taken: 'Un altro comando di questo dispositivo ha questo nome.',
     test_after_save:
       'Un codice Bluetooth viene inviato via Bluetooth una volta salvato: Prova invia solo infrarossi.',

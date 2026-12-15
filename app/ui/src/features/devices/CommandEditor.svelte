@@ -18,7 +18,7 @@
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import { getRouter, guardUnsavedChanges } from '../../lib/router/router.svelte';
   import { errorMessage } from '../../lib/util/errors';
-  import { cleanCode, codePlugin } from './command-codes';
+  import { cleanCode } from './command-codes';
   import {
     codeProblem,
     testProblem,
@@ -28,6 +28,7 @@
     commandForm,
     editsCode,
     formChanged,
+    pluginToSend,
     testPress,
     type CodeTransport,
     type CommandForm,
@@ -91,12 +92,17 @@
   // Once a save was refused, what is still wrong shows, and goes as it is put right; a test after
   // it checks the code it sends, even unchanged, and leaves the name's problem shown.
   let saveChecked = $state(false);
+  const plugin = $derived(command && pluginToSend(device, command, transport, form, opened));
   let checking = $state<'save' | 'test' | null>(null);
   const nameProblem = $derived.by((): MessageKey | null => {
     if (!saveChecked || !command) return null;
     // A name of `<`, `>` or control characters only is none: the Hub would drop the command.
     if (nameKey(form.name) === '') return 'commands.name_required';
-    return nameTaken(device, command, form.name) ? 'commands.name_taken' : null;
+    // The name is checked in the slot the command is saved to: its new code may name a plugin.
+    const saved = plugin ? { ...command, plugin } : command;
+    const moves =
+      device.type === 'Combined' && !!plugin && plugin !== commandPlugin(device, command);
+    return nameTaken(device, saved, form.name, moves) ? 'commands.name_taken' : null;
   });
   const codeIssue = $derived.by(() => {
     if (checking === 'test') return testProblem(transport, form, sendsByCode(device));
@@ -151,13 +157,7 @@
     checking = 'save';
     saveChecked = true;
     if (nameProblem || codeIssue) return;
-    // A plugin command goes to the plugin its new code names, else keeps the one it resolves to:
-    // the Hub takes a request's plugin first, else the stored field, else the device's.
-    const base = commandFields(transport, form, opened);
-    const plugin =
-      transport === 'plugin' &&
-      ((base.raw && codePlugin(base.raw)) || (!saved.plugin && commandPlugin(device, saved)));
-    const fields = { ...base, ...(plugin && { plugin }) };
+    const fields = { ...commandFields(transport, form, opened), ...(plugin && { plugin }) };
     void run(async () => {
       await saveCommand(http, device.id, fields, saved);
       // Leaving was asked for while the save ran: nothing is unsaved any more.
