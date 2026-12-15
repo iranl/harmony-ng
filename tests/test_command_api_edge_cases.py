@@ -6,7 +6,9 @@
    sender reads it. It was given the device's plugin and then sent there.
 2. POST /api/ir-send (and send_command) of an infrared command without a code answers 409 with
    the same error every time: by name, by id, and for a retry within the 90 ms duplicate filter,
-   which answered 200 for a retry of the failed send.
+   which answered 200 for a retry of the failed send. A hold or release of it leaves the duplicate
+   record of another command alone and is not logged (a release cleared it: a quick second tap of
+   that command went out twice).
 3. A command-save or device-save whose name holds only '<', '>' and control characters (cleaned
    to nothing) is refused with 400. The command was dropped, the device renamed "Device".
 """
@@ -42,6 +44,7 @@ def devices():
     ir_cmds = [{"id": "c_blank", "name": "Blank", "keyCode": "", "raw": ""}]
     for i, n in enumerate(("Mute", "Info", "Guide", "Exit")):
         ir_cmds.append({"id": "c_%d" % i, "name": n, "keyCode": PRONTO, "raw": PRONTO})
+    ir_cmds.append({"id": "c_held", "name": "Held", "keyCode": "", "raw": "", "commandClass": "repeatable"})
     return sample + [
         {"id": "30", "name": "Empty TV", "type": "Television", "controlPort": 7, "commands": ir_cmds},
         {"id": "31", "name": "Combo", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "alpha",
@@ -124,6 +127,33 @@ def main():
               "send_command of a command without a code: 409", ack)
         st, r = hub.http_post("/api/ir-send", {"deviceId": "30", "command": "Mute"})
         check(st == 200 and (r or {}).get("ok") is True, "a command with a code is still sent", (st, r))
+
+        # a held key without a code: 409 at each beat, one log line (for its press)
+        n0 = log_text().count("Command 'Held'")
+        got = [hub.http_post("/api/ir-send", {"deviceId": "30", "command": "Held", "action": a, "live": True})[0]
+               for a in ["press"] + ["hold"] * 6 + ["release"]]
+        time.sleep(0.2)
+        lines = log_text().count("Command 'Held'") - n0
+        check(got == [409] * 8 and lines == 1, "press, 6 holds and a release without a code: 409 each, 1 log line",
+              (got, lines))
+        # its release between two quick taps of Mute leaves Mute's duplicate record: the second tap is
+        # dropped. Timed here: only a try whose three requests all fell within 85 ms counts
+        seen = None
+        for _ in range(8):
+            time.sleep(0.3)
+            off = len(log_text())
+            t0 = time.monotonic()
+            got = [hub.http_post("/api/ir-send", b)[0] for b in (
+                {"deviceId": "30", "command": "Mute", "live": True},
+                {"deviceId": "30", "command": "Held", "action": "release", "live": True},
+                {"deviceId": "30", "command": "Mute", "live": True})]
+            dt = time.monotonic() - t0
+            if dt < 0.085:
+                time.sleep(0.3)
+                seen = (got, log_text()[off:].count("IR Keycode simulated"), round(dt, 3))
+                break
+        check(seen and seen[0] == [200, 409, 200] and seen[1] == 1,
+              "a release without a code between two quick taps of Mute: Mute sent once", seen)
 
         # 3. a name cleaned to nothing is refused, the command or device is kept as it was
         for cid, name in (("c_0", "<>"), ("c_1", "\u0001\u0002"), ("c_2", "<\u007f>")):
