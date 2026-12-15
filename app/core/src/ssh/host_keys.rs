@@ -39,9 +39,11 @@
 //! file beside it, `known_hosts.lock`, so that two processes changing the
 //! records at once lose nothing.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use russh::keys::PublicKey;
 
@@ -53,6 +55,11 @@ const FILE_NAME: &str = "known_hosts";
 
 /// The lock file beside it, held while the records are rewritten.
 const LOCK_FILE_NAME: &str = "known_hosts.lock";
+
+/// How long a change waits for another process to release the lock, and how
+/// often it tries again: a rewrite takes milliseconds.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// The host keys recorded for the devices, one file in a folder.
 #[derive(Debug, Clone)]
@@ -125,17 +132,37 @@ impl HostKeyStore {
     /// Records `key` as the host key of device `unit_id`, replacing whatever
     /// key is recorded for it, for a session connected with
     /// [`NewHostKey::RecordLater`](super::NewHostKey::RecordLater) once it
-    /// read the unit id on the device. Returns the fingerprint of the key it
-    /// replaced, `None` when none was recorded or it was this one.
+    /// read the unit id on the device. Writes nothing when `key` is already
+    /// the device's one record; otherwise drops every line of `unit_id`, a
+    /// damaged one or an old key beside `key` too, and records `key` alone.
+    /// Returns the fingerprint of the first readable key it replaced, `None`
+    /// when no other readable key was recorded.
     pub(crate) fn overwrite(
         &self,
         unit_id: &str,
         key: &PublicKey,
     ) -> Result<Option<String>, Error> {
-        self.locked(|| match self.lookup(unit_id, key)? {
-            Recorded::Same => Ok(None),
-            Recorded::Nothing => self.write(unit_id, key).map(|()| None),
-            Recorded::Other(recorded) => self.write(unit_id, key).map(|()| Some(recorded)),
+        check_unit_id(unit_id)?;
+        self.locked(|| {
+            let text = self.read()?;
+            // Unreadable lines are `None`: they are replaced, not an error.
+            let recorded: Vec<_> = text
+                .lines()
+                .filter_map(|line| record_of(line, unit_id))
+                .map(|line| PublicKey::from_openssh(line).ok())
+                .collect();
+            let same = |other: &PublicKey| other.key_data() == key.key_data();
+            if let [Some(only)] = recorded.as_slice() {
+                if same(only) {
+                    return Ok(None);
+                }
+            }
+            self.write(unit_id, key)?;
+            Ok(recorded
+                .iter()
+                .flatten()
+                .find(|other| !same(other))
+                .map(fingerprint))
         })
     }
 
@@ -155,6 +182,11 @@ impl HostKeyStore {
     /// so the app and the command-line tool recording two devices at once
     /// would otherwise lose one of the records. The lock goes with the
     /// process, so a process that crashed leaves nothing locked.
+    ///
+    /// The wait for the lock is bounded: the session takes it inside its
+    /// connection, where nothing else can stop it, and a process that holds
+    /// it for longer than a rewrite (a suspended `hng`) ends the wait with
+    /// [`Error::Timeout`].
     fn locked<T>(&self, change: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         let failed = |error| Error::io(format!("cannot lock {}", self.path.display()), error);
         fs::create_dir_all(self.folder()).map_err(failed)?;
@@ -164,7 +196,22 @@ impl HostKeyStore {
             .truncate(false)
             .open(self.path.with_file_name(LOCK_FILE_NAME))
             .map_err(failed)?;
-        lock.lock().map_err(failed)?;
+        let start = Instant::now();
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT => {
+                    thread::sleep(LOCK_POLL);
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(Error::Timeout {
+                        operation: format!("waiting for the lock on {}", self.path.display()),
+                        limit: LOCK_WAIT,
+                    })
+                }
+                Err(TryLockError::Error(error)) => return Err(failed(error)),
+            }
+        }
         // Dropping the file releases the lock.
         change()
     }
@@ -304,6 +351,8 @@ fn check_unit_id(unit_id: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+
     use russh::keys::ssh_key::private::Ed25519Keypair;
     use russh::keys::PrivateKey;
 
@@ -511,6 +560,67 @@ mod tests {
         );
         assert_eq!(store.recorded("hub-3").expect("readable"), None);
         assert_eq!(records(&store).lines().count(), 2);
+    }
+
+    #[test]
+    fn an_overwrite_replaces_a_damaged_record() {
+        let (_folder, store) = store();
+        fs::create_dir_all(store.folder()).expect("the folder");
+        fs::write(&store.path, "hub-1 ssh-ed25519 broken\n").expect("the file");
+
+        assert_eq!(
+            store.overwrite("hub-1", &host_key(1)).expect("replaced"),
+            None
+        );
+
+        assert_eq!(
+            store.recorded("hub-1").expect("readable"),
+            Some(fingerprint(&host_key(1)))
+        );
+        assert_eq!(records(&store).lines().count(), 1);
+    }
+
+    #[test]
+    fn an_overwrite_leaves_the_key_alone_on_its_line() {
+        let (_folder, store) = store();
+        let old = format!("hub-1 {}", host_key(1).to_openssh().expect("encodes"));
+        let current = format!("hub-1 {}", host_key(2).to_openssh().expect("encodes"));
+        fs::create_dir_all(store.folder()).expect("the folder");
+        // A hand-edited file with an old key before the device's own.
+        fs::write(&store.path, format!("{old}\n{current}\n")).expect("the file");
+
+        assert_eq!(
+            store.overwrite("hub-1", &host_key(2)).expect("replaced"),
+            Some(fingerprint(&host_key(1)))
+        );
+
+        assert_eq!(
+            store.lookup("hub-1", &host_key(1)).expect("readable"),
+            Recorded::Other(fingerprint(&host_key(2)))
+        );
+        assert_eq!(records(&store).lines().count(), 1);
+    }
+
+    #[test]
+    fn a_change_waits_for_the_lock_a_bounded_time() {
+        let (_folder, store) = store();
+        fs::create_dir_all(store.folder()).expect("the folder");
+        // Another process holding the lock, as a suspended one would.
+        let held = File::create(store.path.with_file_name(LOCK_FILE_NAME)).expect("the lock");
+        held.lock().expect("locked");
+        let start = Instant::now();
+
+        let error = store
+            .record("hub-1", &host_key(1))
+            .expect_err("the lock is held");
+
+        assert_eq!(error.kind(), "timeout");
+        assert!(start.elapsed() >= LOCK_WAIT);
+        assert!(!store.path.exists(), "nothing is recorded");
+        drop(held);
+        store
+            .record("hub-1", &host_key(1))
+            .expect("the lock is free");
     }
 
     #[test]
