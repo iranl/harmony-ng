@@ -203,7 +203,7 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "activity", act_id);
     cJSON *arr = cJSON_AddArrayToObject(resp, "toggleDevices");
     for (size_t i = 0; i < n; i++) {
-        char name[128];
+        char name[256]; /* a device name whole: the sanitizer keeps up to 255 bytes */
         device_name(toggles[i].device_id, name, sizeof(name));
         cJSON *d = cJSON_CreateObject();
         cJSON_AddStringToObject(d, "id", toggles[i].device_id);

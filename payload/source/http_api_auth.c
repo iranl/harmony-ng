@@ -3,6 +3,7 @@
 #include "http_util.h"
 #include "sha256.h"
 #include "http_api_ota.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -314,7 +315,7 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         if (params) {
             cJSON *jn = cJSON_GetObjectItemCaseSensitive(params, "name");
             cJSON *jr = cJSON_GetObjectItemCaseSensitive(params, "role");
-            if (jn && cJSON_IsString(jn) && jn->valuestring[0]) snprintf(tname, sizeof(tname), "%s", jn->valuestring);
+            if (jn && cJSON_IsString(jn) && jn->valuestring[0]) utf8_copy(tname, sizeof(tname), jn->valuestring);
             if (jr && cJSON_IsString(jr) && strcasecmp(jr->valuestring, "user") == 0) trole = "user";
         }
 
