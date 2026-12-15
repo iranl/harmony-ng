@@ -2,6 +2,7 @@
  * tick (also the main loop); the hub_rf calls go over its loopback HTTP API. */
 #define _GNU_SOURCE
 #include "hub_cmd.h"
+#include "utf8_cut.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "hub_ws.h"
@@ -82,7 +83,7 @@ static cJSON *reply_base(const cJSON *req, const char *type, const char *action)
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(req, "id");
     if (id && cJSON_IsString(id) && id->valuestring[0]) {
         char idbuf[65];
-        snprintf(idbuf, sizeof(idbuf), "%s", id->valuestring);
+        utf8_copy(idbuf, sizeof(idbuf), id->valuestring);
         cJSON_AddStringToObject(r, "id", idbuf);
     }
     return r;

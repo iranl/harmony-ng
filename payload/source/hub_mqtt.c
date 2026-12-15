@@ -31,6 +31,7 @@
 #include "remote_slots.h"
 #include "hub_log.h"
 #include "ha_bridge.h"
+#include "utf8_cut.h"
 
 static void publish_ha_bridge_state(void);
 
@@ -436,6 +437,7 @@ static int recover_id(const char *payload, char *out, size_t cap) {
         out[n] = p[n];
         n++;
     }
+    if (p[n] && p[n] != '"') n = utf8_cut_len(out, n);
     out[n] = '\0';
     return n > 0;
 }

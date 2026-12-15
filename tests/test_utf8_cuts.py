@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 A text the Hub cuts to a byte limit is cut on a UTF-8 character boundary: a character that does
-not fit whole is left out, never split (docs/API.md 1.9, 3, 11.3). A split character made the
+not fit whole is left out, never split (docs/API.md 1.9, 3, 10, 11.3). A split character made the
 stored configuration and the answers invalid UTF-8, and a browser closes a WebSocket that gets a
 text frame that is not valid UTF-8.
 
@@ -9,6 +9,8 @@ text frame that is not valid UTF-8.
     at load and at save: the stored file and /api/inventory are valid UTF-8; a command saved with
     a longer name is still sent by that name (/api/ir-send cuts it the same way)
  2  the Help answer names a device by its whole name (it was cut to 127 bytes)
+ 3  the request id of a WebSocket ack (64 bytes), also of a refused ha_catalog, and the id the
+    MQTT command channel recovers from a malformed request
  4  a token name (63 bytes) and the Hub name (63 bytes)
  5  a device name copied to 63 bytes for a command (the MQTT topic of an MQTT-type device, also a
     plugin's datagram and an HTTP or TCP template) and activity names copied to 63 bytes for the
@@ -28,8 +30,8 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, SAMPLE_CONFIG, source_address_for  # noqa: E402
-from mock_mqtt import MockBroker  # noqa: E402
+from hub_harness import HubHarness, SAMPLE_CONFIG, WsClient, source_address_for  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
 
 PORT = 9417
 BASE = "harmony/hub"
@@ -170,6 +172,45 @@ def test_help_answer(hub):
     hub.http_post("/api/poweroff", {})
 
 
+def ws_ack_id(ws, req):
+    ws.send_json(req)
+    end = time.time() + 5
+    while time.time() < end:
+        fr = ws.recv_frame(end - time.time())
+        if fr is None:
+            break
+        op, data = fr
+        if op != 0x1:
+            continue
+        text = strict(data)
+        if text is None:
+            return None, data
+        msg = json.loads(text)
+        if msg.get("type") == "ack" and msg.get("action") == req["action"]:
+            return msg, data
+    return {}, b""
+
+
+def test_ws_ack(hub):
+    print("[-] 3  the request id of a WebSocket ack")
+    ws = hub.ws()
+    time.sleep(0.2)
+    ws.drain(0.3)
+    cases = [
+        ("a" * 63 + "é", "a" * 63),
+        ("a" * 62 + "€", "a" * 62),
+        ("a" * 61 + "😀", "a" * 61),
+        ("é" * 40, "é" * 32),
+        ("a" * 62 + "é", "a" * 62 + "é"),
+    ]
+    for sent, kept in cases:
+        msg, data = ws_ack_id(ws, {"action": "no_such_action", "id": sent})
+        check(msg is not None, "ack for id %s is valid UTF-8" % show(sent), repr(data[-60:]))
+        check(isinstance(msg, dict) and msg.get("id") == kept, "id %s answered as %s" % (show(sent), show(kept)),
+              show((msg or {}).get("id")))
+    ws.close()
+
+
 def test_auth_names(hub):
     print("[-] 4  token name and Hub name")
     st, login = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
@@ -184,6 +225,19 @@ def test_auth_names(hub):
     names = [t.get("name") for t in (r or {}).get("tokens", [])]
     check("t" * 62 in names, "token listed with the cut name", str([show(n) for n in names]))
 
+    # a user token may not send a catalog: the refusal is ha_bridge's own ack (12.2)
+    st, r = hub.http_post("/api/auth/tokens", {"name": "ws", "role": "user"}, headers=auth)
+    user_pat = r.get("token") if isinstance(r, dict) else None
+    check(st in (200, 201) and user_pat, "user token for the WebSocket", "%s %s" % (st, r))
+    ws = WsClient(hub.host, hub.port, "/ws?token=%s" % user_pat)
+    time.sleep(0.2)
+    ws.drain(0.3)
+    msg, data = ws_ack_id(ws, {"action": "ha_catalog", "id": "a" * 63 + "é", "devices": []})
+    check(msg is not None, "ha_catalog refusal is valid UTF-8", repr(data[-80:]))
+    check(isinstance(msg, dict) and msg.get("code") == 403 and msg.get("id") == "a" * 63,
+          "ha_catalog refusal answers the id as 63 bytes", "%s %s" % ((msg or {}).get("code"), show((msg or {}).get("id"))))
+    ws.close()
+
     # settings.json holds a name an older cut split (63 bytes, the last a first byte): healed at load
     st, body = raw_http(hub, "GET", "/api/settings", headers=auth)
     r = strict_json(body, "GET /api/settings with a split stored name")
@@ -197,7 +251,7 @@ def test_auth_names(hub):
 
 
 def test_mqtt(cfg):
-    print("[-] 5  names copied to 63 bytes: Home Assistant discovery and an MQTT device's topic")
+    print("[-] 3  the id the MQTT command channel recovers from a malformed request")
     broker = MockBroker()
     mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
                 "clientId": "harmony-test", "discoveryPrefix": "homeassistant", "haDiscovery": True}
@@ -208,6 +262,18 @@ def test_mqtt(cfg):
         while time.time() < deadline and (broker.retained.get(BASE + "/status") != b"online" or disc not in broker.retained):
             time.sleep(0.1)
         check(broker.retained.get(BASE + "/status") == b"online", "the Hub is connected to the broker")
+        cmd = MockClient("127.0.0.1", broker.port, "commander")
+        cmd.subscribe(BASE + "/cmd/response")
+        for sent, kept in (("a" * 63 + "é", "a" * 63), ("a" * 61 + "😀", "a" * 61), ("a" * 62 + "é", "a" * 62 + "é")):
+            cmd.drain()
+            cmd.publish(BASE + "/cmd", ('{"id":"%s","action":"ping",' % sent).encode("utf-8"), qos=1)
+            m = cmd.wait_for(BASE + "/cmd/response", 5)
+            payload = m[1] if m else b""
+            r = strict_json(payload, "the answer to a malformed request with id %s" % show(sent)) if m else None
+            check(isinstance(r, dict) and r.get("code") == 400 and r.get("id") == kept,
+                  "malformed request id %s answered as %s" % (show(sent), show(kept)), show((r or {}).get("id")))
+
+        print("[-] 5  names copied to 63 bytes: Home Assistant discovery and an MQTT device's topic")
         r = strict_json(broker.retained.get(disc) or b"", "the activity select discovery payload")
         opts = (r or {}).get("options") or []
         check("ü" * 31 in opts, "activity of 127 'ü' offered as 31 'ü' (62 bytes)", str([show(o) for o in opts]))
@@ -223,6 +289,7 @@ def test_mqtt(cfg):
             time.sleep(0.05)
         want = prefix + "é" * 31 + "/PowerToggle"
         check(topics and topics[0] == want, "its topic names it as 31 'é' (62 bytes)", repr(topics[:1]))
+        cmd.close()
     broker.close()
 
 
@@ -259,6 +326,7 @@ def main():
     with HubHarness(port=PORT, config_dir=cfg) as hub:
         test_names(hub, str(d0.get("id")))
         test_help_answer(hub)
+        test_ws_ack(hub)
     with HubHarness(port=PORT + 1, host=HOST, config_dir=cfg, extra_config_files={"users.json": USERS}) as hub:
         test_auth_names(hub)
     test_mqtt(cfg)
