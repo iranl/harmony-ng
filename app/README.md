@@ -108,6 +108,7 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 9 | Precondition failed (step engine) |
 | 10 | Verification failed (step engine) |
 | 11 | Interrupted, can resume (step engine) |
+| 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |
 | 17 | Cancelled by the user at a prompt (step engine) |
 | 101 | Internal error (panic) |
