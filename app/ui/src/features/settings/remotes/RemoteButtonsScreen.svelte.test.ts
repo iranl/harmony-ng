@@ -313,6 +313,34 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it("keeps a key's fixed value when a preset binds it to the same command", async () => {
+    // docs/API.md 12.4: the same device and command keeps it, another command drops it
+    const ampUp = { type: 'command', action: 'device_cmd', deviceId: '2', command: 'VolumeUp' };
+    const { posts } = setup({
+      map: {
+        activities: {
+          '-1': { VolumeMute: ampMute },
+          '100': { VolumeUp: { ...ampUp, value: 30 }, VolumeDown: { ...ampUp, value: 20 } },
+        },
+      },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Navigation and volume from a device' }),
+    );
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(sheet).getByLabelText('Device'), 'Amp');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Bind 3 keys' }));
+    await userEvent.click(save());
+    expect((posts[0]?.body as RemoteSlotMap).activities['100']).toEqual({
+      VolumeUp: { ...ampUp, value: 30 },
+      VolumeDown: { type: 'command', action: 'device_cmd', deviceId: '2', command: 'VolumeDown' },
+      VolumeMute: ampMute,
+    });
+  });
+
   it('keeps the keys of physical navigation out of reach', async () => {
     setup({ config: { physicalNavEnabled: true } });
     await ready();

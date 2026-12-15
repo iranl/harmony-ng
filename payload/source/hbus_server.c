@@ -10,6 +10,7 @@
 #include "ws_server.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "ha_command.h"
 #include "sha256.h"
 #include "harmony_version.h"
 #include "cJSON.h"
@@ -424,8 +425,15 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     int btn = HW_BTN_ACTION_PRESS;
     if (status && strcasecmp(status, "release") == 0) btn = HW_BTN_ACTION_RELEASE;
     else if (status && strcasecmp(status, "hold") == 0) btn = HW_BTN_ACTION_REPEAT;
+    /* port 8088 is never authenticated: a Home Assistant device (or a Combined device's "ha"
+     * command) is refused with code 403 (12.1) */
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, HA_ORIGIN_LEGACY);
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     int rc = hw_device_command_send_action(dev, 0, command, btn);
+    ha_ctx_pop(hprev);
     cJSON_Delete(a);
+    if (rc == HW_ERR_HA_LEGACY) return reply(cmd, id, 403, "Forbidden", NULL);
     if (rc != 0) return reply(cmd, id, 500, "Command failed", NULL);
     return NULL; /* no reply on success */
 }
@@ -453,6 +461,16 @@ static cJSON *cmd_changechannel(const char *cmd, const cJSON *id, const cJSON *p
     if (g_chan_digits[g_chan_idx]) return reply(cmd, id, 500, "Busy", NULL);
     char dev[32];
     if (!channel_device(dev, sizeof(dev))) return reply(cmd, id, 500, "No channel device", NULL);
+    /* this port has no authentication: a digit that is a Home Assistant command (a Combined
+     * channel device's "ha" command) refuses the whole channel at once, nothing sent (12.1) */
+    for (const char *p = channel; *p; p++) {
+        char digit[2] = { *p, '\0' };
+        if (hw_device_command_never_ir(dev, 0, NULL, digit, NULL, NULL)) {
+            HUB_LOG_INFO("HBUS: changeChannel %s refused: digit %s of device %s is a Home Assistant command",
+                         channel, digit, dev);
+            return reply(cmd, id, 403, HW_ERR_HA_LEGACY_TEXT, NULL);
+        }
+    }
     snprintf(g_chan_device, sizeof(g_chan_device), "%s", dev);
     snprintf(g_chan_digits, sizeof(g_chan_digits), "%s", channel);
     g_chan_idx = 0;
@@ -642,7 +660,11 @@ void hbus_tick(void) {
     }
     if (g_chan_digits[g_chan_idx] && now_ms() >= g_chan_next_ms) {
         char digit[2] = { g_chan_digits[g_chan_idx], '\0' };
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_LEGACY);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         hw_device_command_send_action(g_chan_device, 0, digit, HW_BTN_ACTION_TAP);
+        ha_ctx_pop(hprev);
         g_chan_idx++;
         g_chan_next_ms = now_ms() + HBUS_CHANNEL_GAP_MS;
         if (!g_chan_digits[g_chan_idx]) {

@@ -289,6 +289,8 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     if (opts && opts.commandId) extra.commandId = String(opts.commandId);
     if (opts && opts.transport) extra.transport = String(opts.transport);
     if (opts && opts.plugin) extra.plugin = String(opts.plugin);
+    // the fixed value of a Home Assistant slider or select binding (docs/API.md 12.4), as it is
+    if (opts && opts.value !== undefined && opts.value !== null) extra.value = opts.value;
     if (this.isWsConnected()) {
       try {
         const res = await this.sendWsCommand('send_command', {
@@ -298,15 +300,23 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
           ...extra
         });
         if (res && res.ok === false) {
-          throw new Error(res.error || 'WS send_command failed');
+          const err = new Error(res.error || 'WS send_command failed');
+          err.hubAnswered = true;
+          throw err;
         }
         return { ok: true, ws: true };
       } catch (err) {
         if (err.hubChanged) throw err; // not again over HTTP: that is the new Hub
-        /* If WS socket is still connected, don't duplicate request over HTTP unless WS rejected */
-        if (this.isWsConnected() && !err?.message?.includes('failed') && !err?.message?.includes('Unknown action')) {
-          throw err;
-        }
+        /* Again over HTTP only when the WebSocket frame never went out (no connection, or the
+           send threw), or for a Hub without send_command ("Unknown action"). Once it went out
+           the Hub may have got it: an answer with an error (a refusal, Home Assistant's own
+           error, 502 or 504), no answer within 4 s, or a connection closed before the answer.
+           Sending it again then could run a toggle or a script twice; waiting for Home
+           Assistant's result makes that window longer. A release without an answer is the
+           exception: sent twice it does nothing more, lost it can leave a key held down. */
+        const unknownAction = Boolean(err?.message?.includes('Unknown action'));
+        const lostRelease = String(action) === 'release' && !err.hubAnswered;
+        if (!unknownAction && !lostRelease && (err.wsSent || err.hubAnswered)) throw err;
       }
     }
     return this.postJson('/api/ir-send', {
