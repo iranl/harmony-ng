@@ -234,6 +234,20 @@ int command_same_slot(const cJSON *dev, const cJSON *a, const cJSON *b) {
     return 1;
 }
 
+/* Another command of dev in cmd's own (name, transport, plugin) slot: its name copied into dup,
+ * returns 1. A pair elsewhere on the device does not count (command-save, API.md 3.5). */
+int device_command_slot_shared(const cJSON *dev, const cJSON *cmd, char *dup, size_t dup_sz) {
+    const cJSON *o = NULL;
+    const cJSON *cmds = dev && cmd ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+    cJSON_ArrayForEach(o, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+        if (o != cmd && command_same_slot(dev, cmd, o)) {
+            clean_display_name(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name")), dup, dup_sz);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* A name two of the device's commands share in the same (transport, plugin) slot: copied into dup, returns 1 */
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz) {
     const cJSON *c = NULL;
