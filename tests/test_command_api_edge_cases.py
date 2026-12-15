@@ -47,6 +47,7 @@ def devices():
     for i, n in enumerate(("Mute", "Info", "Guide", "Exit")):
         ir_cmds.append({"id": "c_%d" % i, "name": n, "keyCode": PRONTO, "raw": PRONTO})
     ir_cmds.append({"id": "c_held", "name": "Held", "keyCode": "", "raw": "", "commandClass": "repeatable"})
+    ir_cmds.append({"id": "c_once", "name": "Once", "keyCode": "", "raw": "", "commandClass": "fire_once"})
     return sample + [
         {"id": "30", "name": "Empty TV", "type": "Television", "controlPort": 7, "commands": ir_cmds},
         {"id": "31", "name": "Combo", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "alpha",
@@ -60,9 +61,10 @@ def devices():
              # a plugin field wins over the code, as before
              {"id": "p5", "name": "Home", "keyCode": "PLUGIN:beta:home", "raw": "PLUGIN:beta:home",
               "transport": "plugin", "plugin": "alpha"},
-             # saved by name, and a name two plugins have
+             # saved by name, by the request's code, and a name two plugins have
              {"id": "p6", "name": "Play", "keyCode": "PLUGIN:beta:play", "raw": "PLUGIN:beta:play", "transport": "plugin"},
              {"id": "p7", "name": "Stop", "keyCode": "PLUGIN:beta:stop", "raw": "PLUGIN:beta:stop", "transport": "plugin"},
+             {"id": "p8", "name": "Pause", "keyCode": "PLUGIN:beta:pause", "raw": "PLUGIN:beta:pause", "transport": "plugin"},
              {"id": "p9", "name": "Rec", "keyCode": "PLUGIN:beta:rec", "raw": "PLUGIN:beta:rec", "transport": "plugin"},
              {"id": "p10", "name": "Rec", "keyCode": "PLUGIN:alpha:rec", "raw": "PLUGIN:alpha:rec", "transport": "plugin"},
              {"id": "p11", "name": "Next", "keyCode": "PLUGIN:beta:next", "raw": "PLUGIN:beta:next", "transport": "plugin"}]},
@@ -114,6 +116,12 @@ def main():
         time.sleep(0.2)
         check(st == 200 and "plugin=beta dev=31 (Combo) cmd=ok" in log_text(),
               "the renamed command goes to beta", (st, r))
+        # the request's PLUGIN:<id> code comes before the stored command's plugin
+        st, r = hub.http_post("/api/command-save", {"deviceId": "31", "commandId": "p8", "name": "Pause",
+                                                    "raw": "PLUGIN:alpha:pause", "transport": "plugin"})
+        c = cmd("31", "p8") or {}
+        check(st == 200 and c.get("plugin") == "alpha" and c.get("raw") == "PLUGIN:alpha:pause",
+              "a PLUGIN:alpha code sent over a code-only beta command puts it on alpha", (st, r, c))
 
         # 2. an infrared command without a code: 409, the same answer every time
         # live first: no gap before them, so the second arrives within the 90 ms of the first
@@ -162,6 +170,11 @@ def main():
                 break
         check(seen and seen[0] == [200, 409, 200] and seen[1] == 1,
               "a release without a code between two quick taps of Mute: Mute sent once", seen)
+        # a fire_once command skips a hold and a release before it looks for a code
+        got = [hub.http_post("/api/ir-send", b)[0] for b in (
+            {"deviceId": "30", "command": "Once"}, {"deviceId": "30", "command": "Once", "action": "hold"},
+            {"deviceId": "30", "command": "Once", "action": "release"})]
+        check(got == [409, 200, 200], "a fire_once command without a code: tap 409, hold and release 200", got)
 
         # 3. a name cleaned to nothing is refused, the command or device is kept as it was
         for cid, name in (("c_0", "<>"), ("c_1", "\u0001\u0002"), ("c_2", "<\u007f>")):
@@ -192,6 +205,9 @@ def main():
         st, r = hub.http_post("/api/device-save", {"name": "<>", "type": "Television"})
         check(st == 400 and len(hub.http_get("/api/inventory")[1].get("devices", [])) == n,
               "new device '<>': 400, none added", (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": ""})
+        check(st == 200 and (r or {}).get("ok") is True and (dev("2") or {}).get("name") == "Media Player",
+              "device-save with an empty name: 200, the stored name kept", (st, r, (dev("2") or {}).get("name")))
         st, r = hub.http_post("/api/device-save", {"deviceId": "2", "name": "Player 2"})
         check(st == 200 and (dev("2") or {}).get("name") == "Player 2", "a plain rename is saved", (st, r))
 
