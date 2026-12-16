@@ -1,4 +1,4 @@
-import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
+import { formatNumber, t, type MessageKey } from '../../../lib/i18n/index.svelte';
 import type { CommandFields } from '../../../lib/services/commands';
 import type { NetTestResult, NetTransport } from '../../../lib/services/net-devices';
 import type {
@@ -11,6 +11,36 @@ import type {
 
 /** The Hub's bounds (docs/API.md 3.9). */
 export const NET_LIMITS = { port: [1, 65535], timeoutMs: [500, 15000], headers: 8 } as const;
+
+/**
+ * The longest texts the Hub keeps, in bytes (config_sanitize.c, `sanitize_net_device` and
+ * `sanitize_net_command`): a longer one is stored empty, with no error.
+ */
+export const NET_MAX_BYTES = {
+  password: 256,
+  token: 1024,
+  path: 1024,
+  body: 2048,
+  contentType: 128,
+  payload: 2048,
+  hexPayload: 6144,
+} as const;
+
+/** A field's problem: a message, or a text longer than the Hub keeps. */
+export type NetProblem = MessageKey | { readonly maxBytes: number };
+
+export function problemText(problem: NetProblem): string {
+  return typeof problem === 'string'
+    ? t(problem)
+    : t('command_add.net_too_long', { max: formatNumber(problem.maxBytes) });
+}
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** The problem of a text over `max` bytes, as an entry to spread into a problem record. */
+function tooLong<K extends string>(key: K, text: string, max: number) {
+  return bytes(text) > max ? ({ [key]: { maxBytes: max } } as Record<K, NetProblem>) : {};
+}
 export const NET_TIMEOUT_DEFAULT = 3000;
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export const TLS_CHECKS = ['verify', 'pin', 'insecure'] as const;
@@ -78,6 +108,39 @@ export function connectionForm(connection: NetConnection): ConnectionForm {
   };
 }
 
+/**
+ * The port the Hub uses (http_api_devices.c, `net_effective_port`): the one given, else 443 with
+ * TLS, else 80.
+ */
+function effectivePort(port: string | number | undefined, tls: boolean): number {
+  const number = Number(port);
+  return Number.isInteger(number) && number > 0 ? number : tls ? 443 : 80;
+}
+
+/**
+ * Whether a save keeps the stored address (`net_address_changes`): same host (case ignored),
+ * port in use and TLS. Another one makes the Hub drop the stored password and token.
+ */
+export function sameAddress(form: ConnectionForm, stored: NetConnection): boolean {
+  const tls = stored.netTls === true;
+  return (
+    form.host.trim().toLowerCase() === (stored.netHost ?? '').toLowerCase() &&
+    form.tls === tls &&
+    effectivePort(form.port, form.tls) === effectivePort(stored.netPort, tls)
+  );
+}
+
+/** What a field of a stored secret says: kept when left empty, or to be typed again. */
+export function secretHint(
+  form: ConnectionForm,
+  stored: NetConnection,
+  secret: 'password' | 'token',
+): MessageKey | undefined {
+  const has = secret === 'password' ? stored.hasHttpPassword : stored.hasHttpToken;
+  if (!has) return undefined;
+  return sameAddress(form, stored) ? 'command_add.net_secret_kept' : 'command_add.net_secret_again';
+}
+
 /** What a number field holds, as typed: it gives a number, or nothing once cleared. */
 const typed = (value: string | number | null | undefined) => String(value ?? '').trim();
 
@@ -86,13 +149,27 @@ const inRange = (value: string | number, [low, high]: readonly [number, number])
   return Number.isInteger(number) && number >= low && number <= high;
 };
 
-/** What is wrong with a connection, field by field; empty when it can be saved. */
+type ConnectionField = 'host' | 'port' | 'timeoutMs' | 'headers' | 'user' | 'password' | 'token';
+
+/**
+ * What is wrong with a connection, field by field; empty when it can be saved. `stored` is the
+ * connection as the Hub holds it: a secret it would drop on a new address must be typed again.
+ */
 export function connectionProblems(
   transport: NetTransport,
   form: ConnectionForm,
-): Partial<Record<'host' | 'port' | 'timeoutMs' | 'headers', MessageKey>> {
+  stored: NetConnection = {},
+): Partial<Record<ConnectionField, NetProblem>> {
   const headers = transport === 'http' ? headersProblem(form.headers) : null;
+  const again = (secret: 'password' | 'token') =>
+    form.auth === (secret === 'password' ? 'basic' : 'bearer') &&
+    form[secret] === '' &&
+    secretHint(form, stored, secret) === 'command_add.net_secret_again';
   return {
+    ...(transport === 'http' && credentialProblems(form)),
+    ...(transport === 'http' &&
+      again('password') && { password: 'command_add.net_secret_required' }),
+    ...(transport === 'http' && again('token') && { token: 'command_add.net_secret_required' }),
     ...(form.host.trim() === '' && { host: 'command_add.net_host_required' }),
     // An HTTP device without a port takes 80, or 443 with TLS; a TCP device needs one.
     ...((typed(form.port) !== '' || transport === 'tcp') &&
@@ -101,6 +178,16 @@ export function connectionProblems(
       timeoutMs: 'command_add.net_timeout_range',
     }),
     ...(headers && { headers }),
+  };
+}
+
+/** The credentials of the chosen kind the Hub would store empty: a user with `:`, a long secret. */
+function credentialProblems(form: ConnectionForm): Partial<Record<ConnectionField, NetProblem>> {
+  if (form.auth === 'bearer') return tooLong('token', form.token, NET_MAX_BYTES.token);
+  if (form.auth !== 'basic') return {};
+  return {
+    ...(form.user.includes(':') && { user: 'command_add.net_user_colon' as const }),
+    ...tooLong('password', form.password, NET_MAX_BYTES.password),
   };
 }
 
@@ -156,18 +243,35 @@ function isHex(text: string): boolean {
   return /^(?:[0-9a-f]{2})+$/i.test(text.replace(/[\s:]/g, ''));
 }
 
-/** Why the request or payload cannot be saved, by field. */
+/** A path as the Hub stores it: with its leading `/`, or `/` alone when empty. */
+export function netPath(path: string): string {
+  const trimmed = path.trim();
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+/**
+ * Why the request or payload cannot be saved, by field: what `sanitize_net_command` would store
+ * otherwise than typed (a path with a space, a text longer than it keeps).
+ */
 export function netCommandProblems(
   transport: NetTransport,
   form: NetCommandForm,
-): Partial<Record<'headers' | 'payload', MessageKey>> {
+): Partial<Record<'path' | 'body' | 'contentType' | 'headers' | 'payload', NetProblem>> {
   if (transport === 'http') {
     const headers = headersProblem(form.headers);
-    return headers ? { headers } : {};
+    const path = netPath(form.path);
+    return {
+      ...(/\s/.test(path)
+        ? { path: 'command_add.net_path_space' as const }
+        : tooLong('path', path, NET_MAX_BYTES.path)),
+      ...tooLong('body', form.body, NET_MAX_BYTES.body),
+      ...tooLong('contentType', form.contentType.trim(), NET_MAX_BYTES.contentType),
+      ...(headers && { headers }),
+    };
   }
-  return form.format === 'hex' && !isHex(form.payload)
-    ? { payload: 'command_add.net_bad_hex' }
-    : {};
+  if (form.format === 'text') return tooLong('payload', form.payload, NET_MAX_BYTES.payload);
+  if (!isHex(form.payload)) return { payload: 'command_add.net_bad_hex' };
+  return tooLong('payload', form.payload, NET_MAX_BYTES.hexPayload);
 }
 
 /** The fields of a new HTTP or TCP command; the Hub gives it the code `HTTP:` or `TCP:<name>`. */
@@ -178,7 +282,7 @@ export function netCommandFields(transport: NetTransport, form: NetCommandForm):
   return {
     ...common,
     httpMethod: form.method,
-    httpPath: form.path.trim() || '/',
+    httpPath: netPath(form.path),
     httpBody: form.body,
     httpContentType: form.contentType.trim(),
     httpHeaders: 'headers' in parsed ? parsed.headers : [],

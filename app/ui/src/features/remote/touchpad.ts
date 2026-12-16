@@ -67,7 +67,7 @@ export class TouchGesture {
       const steps = Math.trunc(this.scrolled / SCROLL_STEP_PX);
       if (steps === 0) return null;
       this.scrolled -= steps * SCROLL_STEP_PX;
-      // A finger drawn down scrolls the page up, as on a phone.
+      // A finger drawn down scrolls down, as a scroll bar drawn down (and the legacy page).
       return { wheel: -steps };
     }
     const moved = { dx: Math.round(dx * speed), dy: Math.round(dy * speed) };
@@ -77,6 +77,28 @@ export class TouchGesture {
   /** The touch ended: whether it was a tap. */
   tapped(endedAt: number): boolean {
     return endedAt - this.startedAt < TAP_MS && this.travelled < TAP_PX;
+  }
+}
+
+/** A wheel's notch, in pixels: a mouse sends it in one event, a trackpad in many small ones. */
+export const WHEEL_NOTCH_PX = 100;
+/** `WheelEvent.deltaMode`'s lines and pages, in pixels: about three lines to a notch. */
+const WHEEL_LINE_PX = WHEEL_NOTCH_PX / 3;
+const WHEEL_PAGE_PX = WHEEL_NOTCH_PX * 8;
+
+/**
+ * Turns wheel events into wheel steps, one per notch's worth of travel, so that a trackpad's or a
+ * smooth wheel's many small events do not each send a whole step. Down is negative.
+ */
+export class WheelSteps {
+  private travelled = 0;
+
+  add({ deltaY, deltaMode }: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): number {
+    const scale = deltaMode === 2 ? WHEEL_PAGE_PX : deltaMode === 1 ? WHEEL_LINE_PX : 1;
+    this.travelled += deltaY * scale;
+    const steps = Math.trunc(this.travelled / WHEEL_NOTCH_PX);
+    this.travelled -= steps * WHEEL_NOTCH_PX;
+    return steps === 0 ? 0 : -steps;
   }
 }
 

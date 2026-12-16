@@ -4,7 +4,12 @@
   import SelectField from '../../lib/components/SelectField.svelte';
   import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
   import { t } from '../../lib/i18n/index.svelte';
-  import { sendBtMouse, type BtMouseButton, type BtSocket } from '../../lib/services/bluetooth';
+  import {
+    btHostTakesMouse,
+    sendBtMouse,
+    type BtHub,
+    type BtMouseButton,
+  } from '../../lib/services/bluetooth';
   import type { KeyValueStorage } from '../../lib/services/storage';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
@@ -18,6 +23,7 @@
     SCROLL_ZONE_PX,
     TOUCHPAD_SPEEDS,
     TouchGesture,
+    WheelSteps,
   } from './touchpad';
 
   /**
@@ -28,7 +34,7 @@
   interface Props {
     device: Device;
     sender: Pick<BtSender, 'send'>;
-    ws: BtSocket;
+    ws: BtHub;
     storage: KeyValueStorage;
   }
 
@@ -42,6 +48,10 @@
   /** The last move, or what the last tap or button did. */
   let readout = $state('');
   let ripple = $state<{ x: number; y: number } | null>(null);
+
+  // A host without the mouse page drops every report without a word.
+  const takesMouse = $derived(btHostTakesMouse(ws.btStatus, deviceHost(device)));
+  const wheelSteps = new WheelSteps();
 
   const stream = new MouseStream(
     (report) => sendBtMouse(ws, report, deviceHost(device)),
@@ -110,7 +120,8 @@
 
   function wheel(event: WheelEvent): void {
     event.preventDefault();
-    if (event.deltaY !== 0) stream.scroll(event.deltaY < 0 ? 1 : -1);
+    const steps = wheelSteps.add(event);
+    if (steps !== 0) stream.scroll(steps);
   }
 
   function click(button: BtMouseButton, said: string): void {
@@ -126,6 +137,9 @@
 </script>
 
 <div class="touchpad">
+  {#if !takesMouse}
+    <p class="no-mouse" role="status">{t('bt_input.no_mouse_page', { device: device.name })}</p>
+  {/if}
   <!-- The surface is a pointer area; its buttons below do the same from a keyboard. -->
   <div
     class="surface"
@@ -185,6 +199,12 @@
 </div>
 
 <style>
+  .no-mouse {
+    margin: 0;
+    color: var(--error);
+    font-size: var(--size-subtitle);
+  }
+
   .touchpad {
     display: flex;
     flex-direction: column;
