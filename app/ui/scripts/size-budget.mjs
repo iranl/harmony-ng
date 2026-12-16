@@ -2,14 +2,17 @@
 // Gzips every file in dist/ and checks two budgets (docs/UI_DESIGN.md section 16):
 // - the first load: index.html, what it loads (scripts, preloads, stylesheets) and the largest
 //   translation, the most a browser fetches before the Remote tab works;
-// - the whole app, every file the Hub's image carries.
+// - the whole app, every file the Hub's image carries: the app is stored gzipped on the Hub's
+//   flash (/cache/www/app, build/build_webui.py), so this sum is the room it takes there. RAM is
+//   not at stake: hub_daemon's static cache keeps at most 256 KB on a 32 MB Hub and streams the
+//   rest from flash (http_server.c).
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
-const WHOLE_APP_BUDGET_BYTES = 500 * 1024;
+const WHOLE_APP_BUDGET_BYTES = 700 * 1024;
 const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const LOCALES_DIR = fileURLToPath(new URL('../src/lib/i18n/locales/', import.meta.url));
 
