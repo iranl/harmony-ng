@@ -1782,7 +1782,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   device:
   - its `powerOnSequence` or `powerOffSequence` (3.2), each step with its own transport, plugin
     and hold; without one, its `PowerOn` or `PowerOff` command; without that, its `PowerToggle` or
-    `Power` command, followed by the device's `interDeviceDelay`;
+    `Power` command, followed by the device's `interDeviceDelay`. For a `HomeAssistant` device
+    the command is chosen by its class, as an activity chooses it (12.2): `power_on` or
+    `power_off`, else `power_toggle` (a scene named `Power` is never a power command);
   - on: the device's warm-up (`powerOnDelay`, 1500 ms when not set) as a last delay, as an
     activity waits for it before its own steps; only when a command goes out and the device
     state does not show the device on already (below);
@@ -1821,9 +1823,10 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     source.
 - **What the device state leaves out** (the skip table of `docs/ACTIVITY_FSM_DESIGN.md` 5.3).
   When the device state already shows the result, `on` and asked on or `off` and asked off, the
-  device's own toggle (`PowerToggle` or `Power`), which would turn the device the other way, is
-  left out, and on a power on its discrete `PowerOn` too, which is not needed (`reason`
-  `already_on` or `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
+  device's own toggle (`PowerToggle` or `Power`; for a `HomeAssistant` device its command of
+  class `power_toggle`), which would turn the device the other way, is left out, and on a power
+  on its discrete `PowerOn` (class `power_on`) too, which is not needed (`reason` `already_on` or
+  `already_off`). A discrete `PowerOff` is always sent, whatever the state says:
   "everything off" must work even when the state lags the device (a TV switched on with its own
   remote while the probe still says `off`). The `Delay` steps right after a left-out command
   in the power sequence go with it (the wait for the device to come up or go down); the next
@@ -1867,8 +1870,9 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     power off that failed during the warm-up of its power on leaves it counted as on), or leaves
     the list. Asked the same way again, the request is then handled as one asked the other way
     (below), and an activity switch that takes the job over sends the device's power on (or
-    off). Only a step named like a power command counts here: `PowerToggle` or `Power`, and
-    `PowerOn` on a power on or `PowerOff` on a power off. Another step that could not be sent (an
+    off). Only a power command counts here: `PowerToggle` or `Power`, and `PowerOn` on a power on
+    or `PowerOff` on a power off; for a `HomeAssistant` device a command of class `power_toggle`,
+    and `power_on` or `power_off` (by class, never by name). Another step that could not be sent (an
     input after the toggle) leaves the device counted: the toggle went out, and sending it again
     would switch the device back. A power sequence without such a step (a Bluetooth `Home` key)
     counts its device as powered when it goes out, whatever fails;
@@ -1893,7 +1897,8 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     over) powered count as on or off, so their power commands are not sent again (a second
     toggle would switch a device back; a power command that could not be sent does not count):
     - a device powered on: its power on is not sent again (neither the switch's own power steps
-      for it nor the power steps of the activity's start sequence; the start sequence of a
+      for it nor the power steps of the activity's start sequence, a `HomeAssistant` device's by
+      class as above; the start sequence of a
       configured PowerOff activity, where a toggle switches a device off, is sent as it is), and
       when the activity uses it the switch waits the rest of its warm-up (a `Warmup delay` step)
       before the start sequence;
@@ -1913,8 +1918,25 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   - a remote key or another command (5.1) is not part of the queue: it can go out between two
     steps of the job, as it can between two steps of an activity switch;
   - a dry run, and a request that sends nothing (`nothing_to_send`), answer at any time.
+- **Home Assistant commands** (12.4): a job is a person's request, not an activity, so the
+  commands of a `HomeAssistant` device, and a Combined device's `ha` commands, go out with the
+  `origin` of the request: `api` for REST and the WebSocket, `mqtt` for MQTT (10.6d, 8.1), never
+  `activity`. The checks of 12.1 are those of a direct command from there: with authentication off
+  (11.1), and over MQTT without a broker login, a request whose steps have such a command is
+  refused with `403` and the error a direct command gets (`"Home Assistant devices need
+  authentication"`, or the broker login text), and nothing is sent. Over MQTT the broker login is
+  checked again when each step goes out, as for a queued `send_command` job. The other refusals
+  of 12.4 (no bridge `503`, `exported: false` `409`, a value `400`) are those of an activity's
+  step: the job runs, that step is not sent and counts as not sent (a power command not sent
+  leaves the device uncounted, above), and a dry run without a bridge marks the step
+  `"notSent": "Home Assistant not connected"` as 4.3 does. A dry run is never refused.
 - **Error `400`**: the body is not a JSON object, `device` is missing or not an id, or `power` is
   not `"on"` or `"off"` (`{"ok": false, "error": "..."}`).
+- **Error `403`**: a Home Assistant command the request's route may not send (above), with the
+  error of a direct command:
+  ```json
+  {"ok": false, "error": "Home Assistant devices need authentication"}
+  ```
 - **Error `404`**: `{"ok": false, "error": "Device not found"}`.
 - **Error `409`**: `busy` says what runs (`activity_switch` or `device_power`), `busyId` names that
   activity or device:
@@ -4074,7 +4096,9 @@ next to `code` and `error`.
 
 #### 10.6d Power One Device
 `device_power` is `POST /api/device-power` (4.4b): `device` (the id), `power` (`"on"` or `"off"`)
-and `dry_run`. Open to a `user` token.
+and `dry_run`. Open to a `user` token. Its Home Assistant commands go out with origin `api` (here)
+or `mqtt` (on `<base>/cmd`, 8.1), and over MQTT without a broker login a request with one is
+refused with `403` (4.4b, 12.4).
 ```json
 {"action": "device_power", "device": "1", "power": "on", "msgId": 71}
 ```
@@ -5193,6 +5217,11 @@ on the main loop blocks at all:
 - The checks of 12.1 follow the way the request came in, not the `origin` shown to Home
   Assistant: Help's answer goes out with origin `repair` but is refused over MQTT without a broker
   login (12.1).
+- A device-power job (4.4b) runs through the activity queue but is a person's request: its steps
+  go out with the request's origin (`api` for REST and WebSocket, `mqtt` with the broker login
+  read again at each step), not `activity`, and a request whose Home Assistant step a direct
+  command from there could not send (authentication off, MQTT without a broker login) is
+  refused with `403` before anything is sent.
 - A macro (3.10) sends its steps later, from the main loop, with the way it was started: its
   route, broker login (read again at each step), `origin` and `slot`. So an `ha` step of a macro
   started from port 8088, or over MQTT without a broker login, is refused as the command itself
@@ -5738,6 +5767,8 @@ both with one list.
   they are ignored and the origin is `api`.
 - A command queued behind others (a list, repeats or a hold of `send_command`, 10.3 and 8.1)
   keeps the origin and `requestId` of its request: every command of the job carries them.
+- The steps of a device-power job (4.4b) keep the origin of the request (`api` or `mqtt`), not
+  `activity`: the job powers one device for whoever asked.
 - `requestId` lets a client tell its own commands from others': every client gets every event.
   Only a text `id` is carried, and the client that sends it makes it unique among all clients,
   for example with a random prefix chosen at its start, and keeps it to at most 64 bytes: the

@@ -1942,7 +1942,8 @@ paths:
       summary: Power one device on or off
       description: |
         Runs the steps an activity switch sends to power this one device (docs/API.md 4.4b): its power
-        sequence, else PowerOn / PowerOff, else PowerToggle / Power; on: its warm-up (powerOnDelay);
+        sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
+        class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
         already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
         steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
@@ -1954,8 +1955,11 @@ paths:
         as long as the warm-up still runs. An activity start asked while the job's commands go out waits
         behind them and starts when the warm-up begins; one asked during the warm-up starts at once; the
         switch counts the devices still warming up as on. A dry run, and a request with nothing to send,
-        answer at any time. Not the same as /ir/device-power, an alias of /api/device-save. Capability
-        device_power. Open to the user role.
+        answer at any time. A Home Assistant command of the job (a HomeAssistant device, a Combined
+        device's ha command) goes out with the origin of the request (api; mqtt over MQTT), not activity,
+        and the request is refused (403) where a direct command from there would be: authentication off,
+        MQTT without a broker login. Not the same as /ir/device-power, an alias of /api/device-save.
+        Capability device_power. Open to the user role.
       requestBody:
         required: true
         content:
@@ -2010,6 +2014,13 @@ paths:
                     delayMs: 1200
         '400':
           description: The body is not a JSON object, device is missing or not a device id, or power is not "on" or "off"
+        '403':
+          description: A Home Assistant command of the job that the request's route may not send (authentication off; over MQTT without a broker login), with the error a direct command gets; nothing is sent (never for a dry run)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Home Assistant devices need authentication"
         '404':
           description: No device with that id
           content:
