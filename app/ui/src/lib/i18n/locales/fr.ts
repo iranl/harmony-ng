@@ -604,6 +604,12 @@ const fr: Catalog = {
       one: '{count} commande ajoutée.',
       other: '{count} commandes ajoutées.',
     },
+    partly_added: {
+      one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
+      other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',
+    },
+    plugin_other:
+      'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
     input_settings: 'Entrée et fiabilité RF',

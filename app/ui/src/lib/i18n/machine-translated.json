@@ -2093,7 +2093,9 @@
     "command_add.plugin_no_match",
     "command_add.plugin_load_failed",
     "command_add.add_all",
-    "command_add.added_all"
+    "command_add.added_all",
+    "command_add.partly_added",
+    "command_add.plugin_other"
   ],
   "es": [
     "terms.activity",
@@ -4190,7 +4192,9 @@
     "command_add.plugin_no_match",
     "command_add.plugin_load_failed",
     "command_add.add_all",
-    "command_add.added_all"
+    "command_add.added_all",
+    "command_add.partly_added",
+    "command_add.plugin_other"
   ],
   "fr": [
     "terms.activity",
@@ -6288,7 +6292,9 @@
     "command_add.plugin_no_match",
     "command_add.plugin_load_failed",
     "command_add.add_all",
-    "command_add.added_all"
+    "command_add.added_all",
+    "command_add.partly_added",
+    "command_add.plugin_other"
   ],
   "it": [
     "terms.activity",
@@ -8385,7 +8391,9 @@
     "command_add.plugin_no_match",
     "command_add.plugin_load_failed",
     "command_add.add_all",
-    "command_add.added_all"
+    "command_add.added_all",
+    "command_add.partly_added",
+    "command_add.plugin_other"
   ],
   "nl": [
     "terms.activity",
@@ -10483,6 +10491,8 @@
     "command_add.plugin_no_match",
     "command_add.plugin_load_failed",
     "command_add.add_all",
-    "command_add.added_all"
+    "command_add.added_all",
+    "command_add.partly_added",
+    "command_add.plugin_other"
   ]
 }

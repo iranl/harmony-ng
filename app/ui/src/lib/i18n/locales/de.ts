@@ -606,6 +606,12 @@ const de: Catalog = {
       one: '{count} Befehl hinzugefügt.',
       other: '{count} Befehle hinzugefügt.',
     },
+    partly_added: {
+      one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
+      other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
+    },
+    plugin_other:
+      'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
     input_settings: 'Eingabe & RF-Zuverlässigkeit',

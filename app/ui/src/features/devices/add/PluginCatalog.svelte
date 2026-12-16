@@ -19,7 +19,7 @@
   /**
    * The plugin's catalogue of commands (UI_INVENTORY 7.4.10, legacy `#addModePluginPresets`):
    * filtered by name or code, each added with its range and infrared alternative, or all those
-   * the device does not have at once; one it has in that slot is marked.
+   * shown that the device does not have at once; one it has in that slot is marked.
    */
   interface Props {
     device: Device;
@@ -44,6 +44,8 @@
     const matches = matcher(query);
     return commands.filter(({ name, keyCode }) => matches(name) || matches(keyCode));
   });
+  // What Add all adds: what the filter shows, and the device lacks.
+  const addable = $derived(shown.filter((command) => missing.includes(command)));
 
   /** The IR pill of an entry with an infrared alternative, read against the plugin's settings. */
   function irBadge(command: DeviceCommand) {
@@ -59,10 +61,10 @@
     <TextField type="search" label={t('command_add.plugin_filter')} bind:value={query} />
     <Button
       variant="tonal"
-      disabled={request.busy || missing.length === 0}
-      onclick={() => void request.run(() => addAll(missing.map(catalogueFields)))}
+      disabled={request.busy || addable.length === 0}
+      onclick={() => void request.run(() => addAll(addable.map(catalogueFields)))}
     >
-      {t('command_add.add_all', { count: missing.length })}
+      {t('command_add.add_all', { count: addable.length })}
     </Button>
   </div>
   <CreatorStatus {request} />

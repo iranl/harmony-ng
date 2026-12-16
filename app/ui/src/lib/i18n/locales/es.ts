@@ -598,6 +598,11 @@ const es: Catalog = {
       one: '{count} comando añadido.',
       other: '{count} comandos añadidos.',
     },
+    partly_added: {
+      one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
+      other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',
+    },
+    plugin_other: 'Este código es para {plugin}: elija el transporte de ese plugin para añadirlo.',
   },
   remotes: {
     input_settings: 'Entrada y fiabilidad RF',

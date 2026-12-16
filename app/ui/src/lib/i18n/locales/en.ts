@@ -601,6 +601,11 @@ const en = {
       one: '{count} command added.',
       other: '{count} commands added.',
     },
+    partly_added: {
+      one: '{count} command added, then the Hub refused the rest: {error}',
+      other: '{count} commands added, then the Hub refused the rest: {error}',
+    },
+    plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
     input_settings: 'Input & RF reliability',

@@ -597,6 +597,12 @@ const nl: Catalog = {
       one: '{count} opdracht toegevoegd.',
       other: '{count} opdrachten toegevoegd.',
     },
+    partly_added: {
+      one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
+      other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',
+    },
+    plugin_other:
+      'Deze code is voor {plugin}: kies het transport van die plug-in om hem toe te voegen.',
   },
   remotes: {
     input_settings: 'Invoer en RF-betrouwbaarheid',

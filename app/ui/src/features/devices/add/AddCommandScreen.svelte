@@ -11,6 +11,7 @@
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import { btHostState, sendBtKey, type BtHub } from '../../../lib/services/bluetooth';
   import {
+    CommandsPartlySaved,
     isMacro,
     saveCommand,
     saveCommands,
@@ -177,11 +178,18 @@
     to: TransportChoice,
     all: readonly CommandFields[],
   ): Promise<string> {
-    const count = await saveCommands(
-      http,
-      on.id,
-      all.map((fields) => newCommandFields(on, to, fields)),
-    );
+    const fields = all.map((each) => newCommandFields(on, to, each));
+    const count = await saveCommands(http, on.id, fields).catch(async (failure: unknown) => {
+      if (!(failure instanceof CommandsPartlySaved)) throw failure;
+      // The pieces stored are on the Hub: the list shows them, the status line says what is not.
+      await inventory.load();
+      throw new Error(
+        t('command_add.partly_added', {
+          count: failure.stored,
+          error: errorMessage(failure.cause),
+        }),
+      );
+    });
     await inventory.load();
     return t('command_add.added_all', { count });
   }

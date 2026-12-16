@@ -111,10 +111,66 @@ export function saveCommand(
 }
 
 /**
- * Adds commands in one atomic write (docs/API.md 3.6) and resolves to how many the Hub stored; it
- * skips an entry without a name or a code. `200 {"ok": false}`: no such device, nothing stored.
+ * The most commands one batch request carries, in bytes of JSON: the Hub takes a body of at most
+ * 64 KiB (http_server.c, `HTTP_BODY_MAX`) and answers 413 above; the rest of the body needs room
+ * too (legacy `postBatchPieces`).
+ */
+export const BATCH_PIECE_BYTES = 60_000;
+
+/** Commands in pieces of at most `limit` bytes of JSON, in order; a larger one goes alone. */
+export function batchPieces<T>(commands: readonly T[], limit = BATCH_PIECE_BYTES): T[][] {
+  const encoder = new TextEncoder();
+  const pieces: T[][] = [];
+  let size = 0;
+  for (const command of commands) {
+    const bytes = encoder.encode(JSON.stringify(command)).length + 1;
+    const last = pieces.at(-1);
+    if (last && size + bytes <= limit) {
+      last.push(command);
+      size += bytes;
+    } else {
+      pieces.push([command]);
+      size = bytes;
+    }
+  }
+  return pieces;
+}
+
+/** The Hub refused a piece of a batch after storing the ones before: `stored` commands are in. */
+export class CommandsPartlySaved extends Error {
+  constructor(
+    readonly stored: number,
+    cause: unknown,
+  ) {
+    super(`The Hub stored ${stored} commands, then refused the rest`, { cause });
+    this.name = 'CommandsPartlySaved';
+  }
+}
+
+/**
+ * Adds commands (docs/API.md 3.6) and resolves to how many the Hub stored; it skips an entry
+ * without a name or a code. Each piece of {@link batchPieces} is one atomic write: when a later
+ * one fails, {@link CommandsPartlySaved} says how many are in. `200 {"ok": false}`: no such
+ * device, nothing stored by that piece.
  */
 export async function saveCommands(
+  http: CommandsHttp,
+  deviceId: string,
+  commands: readonly CommandFields[],
+): Promise<number> {
+  let stored = 0;
+  for (const piece of batchPieces(commands)) {
+    try {
+      stored += await saveBatchPiece(http, deviceId, piece);
+    } catch (failure) {
+      if (stored === 0) throw failure;
+      throw new CommandsPartlySaved(stored, failure);
+    }
+  }
+  return stored;
+}
+
+async function saveBatchPiece(
   http: CommandsHttp,
   deviceId: string,
   commands: readonly CommandFields[],
