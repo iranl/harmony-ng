@@ -9,7 +9,7 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { formatNumber, t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
-  import type { CommandFields } from '../../../lib/services/commands';
+  import { CommandsPartlySaved, type CommandFields } from '../../../lib/services/commands';
   import type {
     ArchiveCommand,
     ArchiveDevice,
@@ -131,7 +131,14 @@
     const replaced = chosen.filter(({ name }) => replaces(name)).length;
     void request
       .run(async () => {
-        const said = await addAll(chosen.map(archiveFields));
+        const said = await addAll(chosen.map(archiveFields)).catch((failure: unknown) => {
+          // The first ones are on the device now: picked again, they would count as replaced.
+          if (failure instanceof CommandsPartlySaved) {
+            const stored = new Set(chosen.slice(0, failure.stored).map(({ name }) => name));
+            picked = new Set([...picked].filter((name) => !stored.has(name)));
+          }
+          throw failure;
+        });
         return replaced
           ? `${said} ${t('command_add.archive_replaced', { count: replaced })}`
           : said;

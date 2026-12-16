@@ -197,7 +197,7 @@
     return summary(await testNet(http, on.id, { command: name }));
   }
 
-  /** Adds the commands in one write, then reads the list again. */
+  /** Adds the commands (in pieces the Hub takes), then reads the list again. */
   async function addAll(
     on: Device,
     to: TransportChoice,
@@ -208,7 +208,9 @@
       if (!(failure instanceof CommandsPartlySaved)) throw failure;
       // The pieces stored are on the Hub: the list shows them, the status line says what is not.
       await inventory.load();
-      throw new Error(
+      throw new CommandsPartlySaved(
+        failure.stored,
+        failure.cause,
         t('command_add.partly_added', {
           count: failure.stored,
           error: errorMessage(failure.cause),

@@ -281,6 +281,27 @@ describe('AddCommandScreen', () => {
       expect(screen.getByRole('button', { name: 'Import selected (0)' })).toBeDisabled();
     });
 
+    it('unpicks the commands stored before the Hub refused the rest', async () => {
+      renderScreen('2001', 'ir', async (path) => {
+        if (path !== '/api/commands-batch') return { ok: true };
+        throw new CommandsPartlySaved(1, new HubError('http', 'Request body too large'));
+      });
+      await openSony();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOn' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOff' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (3)' }));
+
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '1 command added, then the Hub refused the rest: Request body too large',
+        ),
+      );
+      // PowerOn went in first: a second try sends only the others.
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'PowerOff' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Import selected (2)' })).toBeEnabled();
+    });
+
     it('selects all only the commands shown that the device lacks', async () => {
       renderScreen('2001', 'ir');
       await openSony();
