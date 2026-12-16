@@ -111,6 +111,18 @@ for (const layout of layouts) {
   });
 }
 
+test('names an icon for the tab and a home-screen shortcut, which the app serves', async ({
+  page,
+}) => {
+  await page.goto('/');
+  for (const rel of ['icon', 'apple-touch-icon']) {
+    const href = await page.locator(`link[rel="${rel}"]`).getAttribute('href');
+    const icon = await page.request.get(new URL(href ?? '', page.url()).href);
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()['content-type']).toBe('image/png');
+  }
+});
+
 for (const protocol of ['http', 'https']) {
   test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
     const hubUrl = `${protocol}://hub.example:8089/health`;
