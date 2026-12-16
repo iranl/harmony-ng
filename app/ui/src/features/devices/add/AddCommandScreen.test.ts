@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { Device, HubAck } from '../../../lib/services/types';
+import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
+import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
@@ -57,7 +58,8 @@ const den: Device = {
 
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
- * next read; `post` answers the other calls.
+ * next read, and keeps a device's token while its address stays (3.9); `post` answers every call
+ * but the command save.
  */
 function renderScreen(
   id: string,
@@ -67,12 +69,19 @@ function renderScreen(
     ...pluginsFixture,
     plugins: [...pluginsFixture.plugins, cataloguePlugin],
   }),
+  { btStatus = btStatusFixture as BtStatusEvent | null, extra = [] as Device[] } = {},
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, samsung, den].map(
-    (device) => ({
-      ...device,
-    }),
-  );
+  const devices: Device[] = [
+    ...inventoryFixture.devices,
+    plug,
+    lights,
+    avr,
+    samsung,
+    den,
+    ...extra,
+  ].map((device) => ({
+    ...device,
+  }));
   const tab = devicesTab(devices);
   tab.inventoryHttp.get.mockImplementation(async () => ({
     devices: devices.map((device) => ({ ...device })),
@@ -80,6 +89,7 @@ function renderScreen(
   const http = mockHubHttp(
     get,
     async (path: string, body: Record<string, string>): Promise<unknown> => {
+      if (path === '/api/device-save') keepToken(devices, body);
       if (path !== '/api/command-save') return post(path, body);
       const { deviceId, name, raw, transport: own } = body;
       const device = devices.find((each) => each.id === deviceId)!;
@@ -87,7 +97,7 @@ function renderScreen(
       return { ok: true, commandId: 'c_9' };
     },
   );
-  const hub = { ...btSocket(), mqttStatus: mqttStatusFixture };
+  const hub = { ...btSocket(undefined, btStatus), mqttStatus: mqttStatusFixture };
   window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
   const router = createRouter();
   const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
@@ -95,6 +105,20 @@ function renderScreen(
   /** What the shell does when the address names another transport. */
   const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
   return { ...tab, http, hub, router, showTransport };
+}
+
+/** A device saved as the Hub does it: its token dropped on another address, kept when not typed. */
+function keepToken(devices: Device[], body: Record<string, unknown>): void {
+  const device = devices.find((each) => each.id === body['deviceId']);
+  if (!device) return;
+  const moved = (['netHost', 'netPort', 'netTls'] as const).some(
+    (key) => key in body && body[key] !== (device[key] ?? (key === 'netPort' ? 0 : undefined)),
+  );
+  const { httpToken, ...fields } = body;
+  delete fields['deviceId'];
+  Object.assign(device, fields, {
+    hasHttpToken: Boolean(httpToken) || (!moved && device.hasHttpToken),
+  });
 }
 
 const status = () => screen.getByRole('status');
@@ -137,6 +161,43 @@ describe('AddCommandScreen', () => {
       hub.sendAction.mockResolvedValueOnce(btRefusedFixture('bt_key'));
       await userEvent.click(screen.getByRole('button', { name: 'Test Mute on the host' }));
       expect(status()).toHaveTextContent('Bluetooth stack not running');
+    });
+
+    it('says when the host is not connected, or when the Hub has not said', async () => {
+      renderScreen('3020', 'bt');
+      await userEvent.click(await screen.findByRole('button', { name: 'Test Back on the host' }));
+      expect(status()).toHaveTextContent(
+        'Key sent, but the host is not connected: the Hub connects it again and keeps only the first key.',
+      );
+    });
+
+    it('says the Hub has not told whether the host is connected before its first status', async () => {
+      renderScreen('2002', 'bt', undefined, undefined, { btStatus: null });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(status()).toHaveTextContent(
+        'Key handed to the Hub, which has not said whether the host is connected.',
+      );
+    });
+
+    it('sends to the connected host for a device whose address is all zeros', async () => {
+      const zero: Device = {
+        id: '3090',
+        name: 'Box',
+        type: 'BT',
+        bdaddr: '00:00:00:00:00:00',
+        commands: [],
+      };
+      const { hub } = renderScreen('3090', 'bt', undefined, undefined, { extra: [zero] });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:00E9',
+        keyAction: 'tap',
+      });
+      expect(status()).toHaveTextContent('Key sent to the host.');
     });
 
     it('adds a key, then marks it added once the list is read again', async () => {
@@ -305,34 +366,67 @@ describe('AddCommandScreen', () => {
     it('saves the connection, keeps a secret left empty and forgets it once sent', async () => {
       const { http, inventoryHttp } = renderScreen('3030', 'http', async () => ({ ok: true }));
       const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
       expect(form.getByLabelText('Host or IP address')).toHaveValue('hue.lan');
-      expect(form.getByLabelText('Token')).toHaveAccessibleDescription(
-        'Left empty, the stored one is kept.',
-      );
-      await userEvent.type(form.getByLabelText('Port'), '8443');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      // 443 is the port a TLS device uses without one: the address stays, and so does the token.
+      await userEvent.type(form.getByLabelText('Port'), '443');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      await userEvent.clear(form.getByLabelText('Port'));
+      await userEvent.clear(form.getByLabelText('Timeout (ms)'));
+      await userEvent.type(form.getByLabelText('Timeout (ms)'), '5000');
       await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/device-save', {
         deviceId: '3030',
         netHost: 'hue.lan',
-        netPort: 8443,
+        netPort: 0,
         netTls: true,
         netTlsVerify: 'pin',
-        netTimeoutMs: 3000,
+        netTimeoutMs: 5000,
         httpHeaders: [],
         httpAuthType: 'bearer',
         httpUser: '',
       });
       await waitFor(() => expect(form.getByRole('status')).toHaveTextContent('Connection saved.'));
       expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
 
-      await userEvent.type(form.getByLabelText('Token'), 's3cret');
+      await userEvent.type(token, 's3cret');
       await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
       expect(http.post).toHaveBeenLastCalledWith(
         '/api/device-save',
         expect.objectContaining({ httpToken: 's3cret' }),
       );
-      await waitFor(() => expect(form.getByLabelText('Token')).toHaveValue(''));
+      await waitFor(() => expect(token).toHaveValue(''));
+    });
+
+    it('asks for the token again once the address changes, and keeps it after the save', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
+      await userEvent.type(form.getByLabelText('Port'), '8443');
+      expect(token).toHaveAccessibleDescription(
+        'The Hub drops the stored one when the host, port or TLS changes: type it again.',
+      );
+
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(token).toHaveAccessibleDescription(
+        'Type it again: the new address drops the stored one.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      await userEvent.type(token, 's3cret');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/device-save',
+        expect.objectContaining({ netPort: 8443, httpToken: 's3cret' }),
+      );
+      // The Hub holds the new token at the new address: left empty, it is kept again.
+      await waitFor(() =>
+        expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.'),
+      );
+      expect(token).toHaveValue('');
     });
 
     it('tests the connection after saving it, and shows a refused key as a failure', async () => {
@@ -396,9 +490,16 @@ describe('AddCommandScreen', () => {
       await userEvent.clear(form.getByLabelText('Command name'));
       await userEvent.type(form.getByLabelText('Command name'), 'Scene');
       await userEvent.selectOptions(form.getByLabelText('Method'), 'PUT');
-      await userEvent.type(form.getByLabelText('Path'), '/scene/{{command}');
+      await userEvent.type(form.getByLabelText('Path'), 'scene/{{command} 2');
       await userEvent.type(form.getByLabelText('Body'), 'on');
       await userEvent.click(form.getByRole('radio', { name: /Fire once/ }));
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+      // The Hub would store a path with a space as `/`; the missing `/` it gets in front.
+      expect(form.getByLabelText('Path')).toHaveAccessibleDescription(
+        'No spaces in a path: write %20.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.type(form.getByLabelText('Path'), '{Backspace}{Backspace}');
       await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/command-save', {
@@ -575,6 +676,21 @@ describe('AddCommandScreen', () => {
       await waitFor(() => expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt'));
       await showTransport('mqtt');
       expect(await screen.findByRole('button', { name: 'Test publish' })).toBeVisible();
+    });
+
+    it('shows the transport it stays on when the user keeps editing', async () => {
+      const { router } = renderScreen('3020', 'mqtt');
+      await userEvent.type(await screen.findByLabelText('Command name'), 'Scene');
+      const transport = screen.getByRole('combobox', { name: 'Transport' });
+
+      await userEvent.selectOptions(transport, 'bt');
+      expect(router.leavePending).toBe(true);
+      router.cancelLeave();
+
+      await waitFor(() =>
+        expect(screen.getByRole('combobox', { name: 'Transport' })).toHaveValue('mqtt'),
+      );
+      expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt');
     });
 
     it('drops the answer of a test made before another transport was picked', async () => {

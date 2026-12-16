@@ -8,7 +8,12 @@ import {
   netCommandFields,
   netCommandForm,
   netCommandProblems,
+  netPath,
+  NET_MAX_BYTES,
   parseHeaders,
+  problemText,
+  sameAddress,
+  secretHint,
   testSummary,
 } from './net';
 
@@ -78,6 +83,62 @@ describe('HTTP and TCP creators', () => {
     ).toEqual({});
   });
 
+  it('keeps the address while host (case aside), port in use and TLS stay', () => {
+    const form = connectionForm(tv);
+    expect(sameAddress(form, tv)).toBe(true);
+    expect(sameAddress({ ...form, host: ' TV.lan ' }, tv)).toBe(true);
+    // Without a port, a TLS device uses 443, another 80.
+    expect(sameAddress({ ...form, port: 443 }, tv)).toBe(true);
+    expect(sameAddress({ ...form, port: '8443' }, tv)).toBe(false);
+    expect(sameAddress({ ...form, tls: false }, tv)).toBe(false);
+    expect(sameAddress({ ...form, tls: false, port: '' }, { ...tv, netTls: false })).toBe(true);
+    expect(sameAddress({ ...form, host: 'tv2.lan' }, tv)).toBe(false);
+    expect(
+      sameAddress({ ...form, tls: false, port: 80 }, { ...tv, netTls: false, netPort: 80 }),
+    ).toBe(true);
+  });
+
+  it('says a stored secret is kept on the same address, and to type it again on another', () => {
+    const form = connectionForm(tv);
+    expect(secretHint(form, tv, 'token')).toBe('command_add.net_secret_kept');
+    expect(secretHint({ ...form, port: '8443' }, tv, 'token')).toBe('command_add.net_secret_again');
+    expect(secretHint(form, tv, 'password')).toBeUndefined();
+    expect(secretHint(form, { ...tv, hasHttpPassword: true }, 'password')).toBe(
+      'command_add.net_secret_kept',
+    );
+  });
+
+  it('asks again for a secret a new address drops, and checks what the Hub would empty', () => {
+    const moved = { ...connectionForm(tv), host: 'tv2.lan' };
+    expect(connectionProblems('http', moved, tv)).toEqual({
+      token: 'command_add.net_secret_required',
+    });
+    expect(connectionProblems('http', { ...moved, token: 'new' }, tv)).toEqual({});
+    // Another authentication leaves the stored token to the Hub, which drops it anyway.
+    expect(connectionProblems('http', { ...moved, auth: 'none' }, tv)).toEqual({});
+    expect(connectionProblems('tcp', { ...moved, port: '23' }, tv)).toEqual({});
+    const basic = { ...connectionForm(tv), auth: 'basic' as const };
+    expect(
+      connectionProblems('http', { ...basic, user: 'a:b', password: 'x'.repeat(257) }),
+    ).toEqual({
+      user: 'command_add.net_user_colon',
+      password: { maxBytes: NET_MAX_BYTES.password },
+    });
+    expect(connectionProblems('http', { ...basic, password: 'é'.repeat(128) })).toEqual({});
+    expect(connectionProblems('http', { ...basic, password: 'é'.repeat(129) })).toEqual({
+      password: { maxBytes: 256 },
+    });
+    expect(connectionProblems('http', { ...connectionForm(tv), token: 'x'.repeat(1025) })).toEqual({
+      token: { maxBytes: 1024 },
+    });
+    expect(problemText({ maxBytes: 1024 })).toBe(
+      'At most 1,024 bytes: the Hub stores a longer text empty.',
+    );
+    expect(problemText('command_add.net_user_colon')).toBe(
+      'No colon in a user name: the Hub would store it empty.',
+    );
+  });
+
   it('sends the secret of the chosen authentication only, when typed', () => {
     const form = { ...connectionForm(tv), port: '8443', token: '' };
     expect(connectionSave('http', form)).toEqual({
@@ -126,6 +187,32 @@ describe('HTTP and TCP creators', () => {
       commandClass: 'fire_once',
       tcpPayload: 'PWON\\r',
       tcpFormat: 'text',
+    });
+  });
+
+  it('puts the leading slash on a path, and refuses what the Hub would store as `/`', () => {
+    expect(netPath(' api/lights ')).toBe('/api/lights');
+    expect(netPath('/x')).toBe('/x');
+    expect(netPath('')).toBe('/');
+    expect(netCommandFields('http', { ...netCommandForm(), path: 'api?on=1' })).toMatchObject({
+      httpPath: '/api?on=1',
+    });
+    const http = (fields: Partial<ReturnType<typeof netCommandForm>>) =>
+      netCommandProblems('http', { ...netCommandForm(), ...fields });
+    expect(http({ path: 'api/lights?on=1 2' })).toEqual({ path: 'command_add.net_path_space' });
+    expect(http({ path: `/${'a'.repeat(1023)}` })).toEqual({});
+    expect(http({ path: `/${'a'.repeat(1024)}` })).toEqual({ path: { maxBytes: 1024 } });
+    expect(http({ body: 'b'.repeat(2049), contentType: 'c'.repeat(129) })).toEqual({
+      body: { maxBytes: 2048 },
+      contentType: { maxBytes: 128 },
+    });
+    expect(http({ body: 'b'.repeat(2048), contentType: ` ${'c'.repeat(128)} ` })).toEqual({});
+    const tcp = (fields: Partial<ReturnType<typeof netCommandForm>>) =>
+      netCommandProblems('tcp', { ...netCommandForm(), ...fields });
+    expect(tcp({ payload: 'p'.repeat(2049) })).toEqual({ payload: { maxBytes: 2048 } });
+    expect(tcp({ format: 'hex', payload: '0A '.repeat(2048) })).toEqual({});
+    expect(tcp({ format: 'hex', payload: '0A '.repeat(2049) })).toEqual({
+      payload: { maxBytes: 6144 },
     });
   });
 

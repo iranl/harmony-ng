@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
-import type { BtSocket } from '../../lib/services/bluetooth';
-import type { HubAck } from '../../lib/services/types';
+import type { BtHub } from '../../lib/services/bluetooth';
+import type { BtStatusEvent, HubAck } from '../../lib/services/types';
 
 /** The acks of the Bluetooth actions, docs/API.md 10.7 and 10.7a. */
 export const btAckFixture = (action: string): HubAck => ({
@@ -22,12 +22,13 @@ export const btRefusedFixture = (action: string): HubAck => ({
 
 /**
  * A socket that acks every Bluetooth action, or answers as `answer` says: its `sendAction` mock
- * holds what was sent.
+ * holds what was sent. `btStatus` is the pushed status, none by default.
  */
 export function btSocket(
   answer: (action: string, payload: Record<string, unknown>) => Promise<HubAck> = async (action) =>
     btAckFixture(action),
+  btStatus: BtStatusEvent | null = null,
 ) {
   const sendAction = vi.fn(answer);
-  return { sendAction } satisfies BtSocket;
+  return { sendAction, btStatus } satisfies BtHub;
 }

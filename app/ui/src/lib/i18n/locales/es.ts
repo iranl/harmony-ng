@@ -517,6 +517,9 @@ const es: Catalog = {
     add_key: 'Añadir {key}',
     added: 'Añadido',
     key_sent: 'Tecla enviada al host.',
+    key_host_off:
+      'Tecla enviada, pero el host no está conectado: el Hub lo vuelve a conectar y solo conserva la primera tecla.',
+    key_handed: 'Tecla entregada al Hub, que no ha indicado si el host está conectado.',
     suggestions: 'Sugerencias',
     bt_code: 'Código HID o script',
     bt_code_hint: 'HID:<página>:<uso>, PS3:<código>, un nombre de tecla o BT:SCRIPT: y un script.',
@@ -548,6 +551,12 @@ const es: Catalog = {
     net_password: 'Contraseña',
     net_token: 'Token',
     net_secret_kept: 'Si se deja vacío, se conserva el guardado.',
+    net_secret_again:
+      'El Hub borra el guardado cuando cambian el host, el puerto o TLS: escríbalo de nuevo.',
+    net_secret_required: 'Escríbalo de nuevo: la nueva dirección borra el guardado.',
+    net_user_colon: 'Sin dos puntos en un nombre de usuario: el Hub lo guardaría vacío.',
+    net_too_long: 'Como máximo {max} bytes: el Hub guarda vacío un texto más largo.',
+    net_path_space: 'Sin espacios en una ruta: escriba %20.',
     net_save_connection: 'Guardar conexión',
     net_test_connection: 'Probar conexión',
     net_forget_pin: 'Olvidar la clave fijada',
@@ -1266,12 +1275,22 @@ const es: Catalog = {
   },
   bt_input: {
     target: 'Destino: {device}',
+    host_connected: 'conectado',
+    host_disconnected: 'no conectado',
+    host_stopped: 'Bluetooth apagado',
     release_all: 'Soltar todo',
     released: 'Todas las teclas soltadas en {device}',
     release_all_failed: 'No se pudieron soltar las teclas: {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} no enviada: {error}',
+    key_kept:
+      '{key} → {device}, que no está conectado: el Hub lo vuelve a conectar y solo guarda la primera tecla',
+    key_unsure: 'Puede que {key} no haya llegado a {device}: el Hub no respondió.',
     release_failed: '{key} puede seguir pulsada en {device}: {error}. «Soltar todo» la suelta.',
+    no_keyboard_page:
+      'El host de {device} no tiene página de teclado: no admite letras ni texto, solo las teclas que tienen una tecla multimedia.',
+    ps3_host:
+      'El host de {device} es una PlayStation 3: solo admite las teclas de su BD Remote (dígitos, flechas, Intro, Atrás, Menú), y ninguna letra.',
     navigation: 'Navegación',
     media: 'Multimedia',
     keyboard: 'Teclado',
@@ -1283,7 +1302,6 @@ const es: Catalog = {
     key_caps_lock: 'Bloq Mayús',
     key_enter: 'Intro',
     key_space: 'Espacio',
-    key_home: 'Inicio',
     key_end: 'Fin',
     key_page_up: 'Re Pág',
     key_page_down: 'Av Pág',
@@ -1295,8 +1313,15 @@ const es: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Texto para escribir',
-    text_hint: 'Se escribe en el host como en su propio teclado.',
+    text_hint:
+      'Se escribe como en un teclado inglés de EE. UU.: pon la distribución del host en inglés (EE. UU.).',
     text_too_long: 'Como mucho {max} bytes; acorta el texto.',
+    text_untypeable: 'El Hub no puede escribir estos caracteres: {chars}',
+    text_not_connected: 'No enviado: {device} no está conectado. El texto se queda aquí.',
+    text_no_keyboard:
+      'No enviado: el host de {device} no tiene página de teclado. El texto se queda aquí.',
+    text_ps3:
+      'No enviado: el host de {device} es una PlayStation 3, que solo admite los dígitos de un texto. El texto se queda aquí.',
     text_sent: 'Escrito en {device}',
     text_failed: 'Texto no enviado: {error}',
     clear: 'Borrar',
@@ -1304,6 +1329,7 @@ const es: Catalog = {
     touchpad: 'Panel táctil',
     touchpad_hint:
       'Arrastra para mover, toca para hacer clic. Desplázate en el borde derecho o con dos dedos.',
+    no_mouse_page: 'El host de {device} no tiene página de ratón: ignora el panel táctil.',
     scroll_zone: 'Desplazar',
     mouse_left: 'Clic izquierdo',
     mouse_middle: 'Clic central',

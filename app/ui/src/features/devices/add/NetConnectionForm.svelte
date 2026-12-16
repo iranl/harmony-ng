@@ -16,6 +16,8 @@
     connectionSave,
     deviceConnection,
     HTTP_AUTHS,
+    problemText,
+    secretHint,
     TLS_CHECKS,
   } from './net';
   import { CreatorRequest } from './request.svelte';
@@ -35,15 +37,19 @@
 
   let { device, transport, save, test, forget }: Props = $props();
 
-  // Filled once: a reload of the list (after a save, or another client's) keeps what is typed.
-  const stored = untrack(() => deviceConnection(device, transport));
+  // The form is filled once: a reload of the list (after a save, or another client's) keeps what
+  // is typed. What the Hub holds follows the reloads: a secret saved, or dropped by a new address.
+  const held = $derived(deviceConnection(device, transport));
+  const stored = untrack(() => held);
   let opened = $state(connectionForm(stored));
   let form = $state(connectionForm(stored));
   let checked = $state(false);
   const request = new CreatorRequest();
   const uid = $props.id();
   const router = getRouter();
-  const problems = $derived(checked ? connectionProblems(transport, form) : {});
+  const problems = $derived(checked ? connectionProblems(transport, form, held) : {});
+  const passwordHint = $derived(secretHint(form, held, 'password'));
+  const tokenHint = $derived(secretHint(form, held, 'token'));
   const isHttp = $derived(transport === 'http');
   guardUnsavedChanges(() => JSON.stringify(form) !== JSON.stringify(opened));
 
@@ -57,7 +63,7 @@
   /** Saves, then runs `then`; the secrets typed are forgotten once the Hub has them. */
   async function store(then?: () => Promise<string>): Promise<void> {
     checked = true;
-    if (Object.keys(connectionProblems(transport, form)).length > 0) return;
+    if (Object.keys(connectionProblems(transport, form, held)).length > 0) return;
     const sent = connectionSave(transport, form);
     const done = await request.run(async () => {
       const said = await save(sent);
@@ -80,7 +86,7 @@
   <SectionLabel label={t('command_add.net_connection')} id={`${uid}-title`} />
   <TextField
     label={t('command_add.net_host')}
-    error={problems.host && t(problems.host)}
+    error={problems.host && problemText(problems.host)}
     autocomplete="off"
     spellcheck="false"
     bind:value={form.host}
@@ -92,7 +98,7 @@
       min="1"
       max="65535"
       hint={isHttp ? t('command_add.net_port_hint') : undefined}
-      error={problems.port && t(problems.port)}
+      error={problems.port && problemText(problems.port)}
       bind:value={form.port}
     />
     <TextField
@@ -101,7 +107,7 @@
       min="500"
       max="15000"
       step="100"
-      error={problems.timeoutMs && t(problems.timeoutMs)}
+      error={problems.timeoutMs && problemText(problems.timeoutMs)}
       bind:value={form.timeoutMs}
     />
   </div>
@@ -119,19 +125,25 @@
       rows={3}
       code
       hint={t('command_add.net_headers_hint')}
-      error={problems.headers && t(problems.headers)}
+      error={problems.headers && problemText(problems.headers)}
       bind:value={form.headers}
     />
     <SelectField label={t('command_add.net_auth')} options={authOptions} bind:value={form.auth} />
     {#if form.auth === 'basic'}
-      <TextField label={t('command_add.net_user')} autocomplete="off" bind:value={form.user} />
+      <TextField
+        label={t('command_add.net_user')}
+        autocomplete="off"
+        error={problems.user && problemText(problems.user)}
+        bind:value={form.user}
+      />
       <TextField
         label={t('command_add.net_password')}
         type="password"
         showPasswordLabel={t('actions.show_password')}
         hidePasswordLabel={t('actions.hide_password')}
         autocomplete="new-password"
-        hint={stored.hasHttpPassword ? t('command_add.net_secret_kept') : undefined}
+        hint={passwordHint && t(passwordHint)}
+        error={problems.password && problemText(problems.password)}
         bind:value={form.password}
       />
     {:else if form.auth === 'bearer'}
@@ -141,7 +153,8 @@
         showPasswordLabel={t('actions.show_password')}
         hidePasswordLabel={t('actions.hide_password')}
         autocomplete="new-password"
-        hint={stored.hasHttpToken ? t('command_add.net_secret_kept') : undefined}
+        hint={tokenHint && t(tokenHint)}
+        error={problems.token && problemText(problems.token)}
         bind:value={form.token}
       />
     {/if}

@@ -523,6 +523,9 @@ const fr: Catalog = {
     add_key: 'Ajouter {key}',
     added: 'Ajoutée',
     key_sent: 'Touche envoyée à l’hôte.',
+    key_host_off:
+      'Touche envoyée, mais l’hôte n’est pas connecté : le Hub le reconnecte et ne garde que la première touche.',
+    key_handed: 'Touche remise au Hub, qui n’a pas dit si l’hôte est connecté.',
     suggestions: 'Suggestions',
     bt_code: 'Code HID ou script',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, un nom de touche, ou BT:SCRIPT: et un script.',
@@ -554,6 +557,12 @@ const fr: Catalog = {
     net_password: 'Mot de passe',
     net_token: 'Jeton',
     net_secret_kept: 'Laissé vide, celui enregistré est gardé.',
+    net_secret_again:
+      'Le Hub efface celui enregistré quand l’hôte, le port ou TLS change : tapez-le à nouveau.',
+    net_secret_required: 'Tapez-le à nouveau : la nouvelle adresse efface celui enregistré.',
+    net_user_colon: 'Pas de deux-points dans un nom d’utilisateur : le Hub l’enregistrerait vide.',
+    net_too_long: '{max} octets au plus : le Hub enregistre un texte plus long vide.',
+    net_path_space: 'Pas d’espace dans un chemin : écrivez %20.',
     net_save_connection: 'Enregistrer la connexion',
     net_test_connection: 'Tester la connexion',
     net_forget_pin: 'Oublier la clé épinglée',
@@ -1280,13 +1289,23 @@ const fr: Catalog = {
   },
   bt_input: {
     target: 'Cible : {device}',
+    host_connected: 'connecté',
+    host_disconnected: 'non connecté',
+    host_stopped: 'Bluetooth arrêté',
     release_all: 'Tout relâcher',
     released: 'Toutes les touches relâchées sur {device}',
     release_all_failed: 'Impossible de relâcher les touches : {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} non envoyée : {error}',
+    key_kept:
+      '{key} → {device}, qui n’est pas connecté : le Hub le reconnecte et ne garde que la première touche',
+    key_unsure: '{key} n’est peut-être pas arrivée sur {device} : pas de réponse du Hub.',
     release_failed:
       '{key} est peut-être encore enfoncée sur {device} : {error}. « Tout relâcher » la libère.',
+    no_keyboard_page:
+      'L’hôte de {device} n’a pas de page clavier : il ne prend ni lettres ni texte, seulement les touches qui ont une touche média.',
+    ps3_host:
+      'L’hôte de {device} est une PlayStation 3 : il ne prend que les touches de sa BD Remote (chiffres, flèches, Entrée, Retour, Menu), et aucune lettre.',
     navigation: 'Navigation',
     media: 'Média',
     keyboard: 'Clavier',
@@ -1298,7 +1317,6 @@ const fr: Catalog = {
     key_caps_lock: 'Verr. maj',
     key_enter: 'Entrée',
     key_space: 'Espace',
-    key_home: 'Accueil',
     key_end: 'Fin',
     key_page_up: 'Page préc.',
     key_page_down: 'Page suiv.',
@@ -1310,8 +1328,15 @@ const fr: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Texte à taper',
-    text_hint: 'Tapé sur l’hôte comme sur son propre clavier.',
+    text_hint:
+      'Tapé comme sur un clavier anglais américain : réglez la disposition de l’hôte sur US.',
     text_too_long: '{max} octets au plus ; raccourcissez le texte.',
+    text_untypeable: 'Le Hub ne sait pas taper ces caractères : {chars}',
+    text_not_connected: 'Non envoyé : {device} n’est pas connecté. Le texte reste ici.',
+    text_no_keyboard:
+      'Non envoyé : l’hôte de {device} n’a pas de page clavier. Le texte reste ici.',
+    text_ps3:
+      'Non envoyé : l’hôte de {device} est une PlayStation 3, qui ne prend que les chiffres d’un texte. Le texte reste ici.',
     text_sent: 'Tapé sur {device}',
     text_failed: 'Texte non envoyé : {error}',
     clear: 'Effacer',
@@ -1319,6 +1344,7 @@ const fr: Catalog = {
     touchpad: 'Pavé tactile',
     touchpad_hint:
       'Glissez pour déplacer, touchez pour cliquer. Défilez sur le bord droit ou à deux doigts.',
+    no_mouse_page: 'L’hôte de {device} n’a pas de page souris : il ignore le pavé tactile.',
     scroll_zone: 'Défiler',
     mouse_left: 'Clic gauche',
     mouse_middle: 'Clic milieu',
