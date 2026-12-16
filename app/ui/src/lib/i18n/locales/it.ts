@@ -1683,6 +1683,7 @@ const it: Catalog = {
     turn_off_help: 'Inviati prima che l’Hub spenga i dispositivi.',
     test_live: 'Prova dal vivo',
     testing: 'Prova in corso…',
+    test_waiting: 'In attesa dell’Hub…',
     test_help: 'Invia subito questi passaggi ai dispositivi, senza salvarli.',
     test_done: 'L’Hub ha eseguito i passaggi.',
     test_failed: 'La prova non è riuscita: {reason}',

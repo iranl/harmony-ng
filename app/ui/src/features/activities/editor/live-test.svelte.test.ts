@@ -88,8 +88,10 @@ describe('LiveTest', () => {
 
     const first = test.run(steps);
     // The connection drops 5 s in; the steps may run up to 22 s from the start.
+    expect(test.waiting).toBe(false);
     await vi.advanceTimersByTimeAsync(5000);
     expect(test.running).toBe(true);
+    expect(test.waiting).toBe(true);
     await test.run(steps);
     expect(http.post).toHaveBeenCalledOnce();
 
@@ -98,6 +100,7 @@ describe('LiveTest', () => {
     await vi.advanceTimersByTimeAsync(1);
     await first;
     expect(test.running).toBe(false);
+    expect(test.waiting).toBe(false);
   });
 
   it('is one for the whole app', () => {

@@ -1696,6 +1696,7 @@ const fr: Catalog = {
     turn_off_help: 'Envoyées avant que le Hub éteigne les appareils.',
     test_live: 'Tester en direct',
     testing: 'Test en cours…',
+    test_waiting: 'En attente du Hub…',
     test_help: 'Envoie ces étapes aux appareils maintenant, sans les enregistrer.',
     test_done: 'Le Hub a exécuté les étapes.',
     test_failed: 'Le test n’a pas abouti : {reason}',

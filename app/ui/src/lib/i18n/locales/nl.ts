@@ -1695,6 +1695,7 @@ const nl: Catalog = {
     turn_off_help: 'Verstuurd voordat de Hub de apparaten uitschakelt.',
     test_live: 'Live testen',
     testing: 'Bezig met testen…',
+    test_waiting: 'Wachten op de Hub…',
     test_help: 'Stuurt deze stappen nu naar de apparaten, zonder ze op te slaan.',
     test_done: 'De Hub heeft de stappen uitgevoerd.',
     test_failed: 'De test is mislukt: {reason}',

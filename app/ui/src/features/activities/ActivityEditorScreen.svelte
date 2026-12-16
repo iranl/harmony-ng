@@ -51,7 +51,7 @@
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     /** The app's, so a test still running keeps the button off in a later editor. */
-    liveTest?: Pick<LiveTest, 'running' | 'run'>;
+    liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
 
   let {

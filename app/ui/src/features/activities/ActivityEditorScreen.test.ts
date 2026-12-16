@@ -80,7 +80,11 @@ function fakeHub(
 }
 
 /** `liveTest` 'app' mounts the editor as the app does, on the app's Test Live. */
-function open(params: RouteParams, hub = fakeHub([music]), liveTest?: LiveTest | 'app') {
+function open(
+  params: RouteParams,
+  hub = fakeHub([music]),
+  liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'> | 'app',
+) {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
@@ -408,6 +412,15 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(screen.getByRole('button', { name: 'Test live' })).toBeEnabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
     expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+  });
+
+  it('says it waits for the Hub while a test without an answer may still run', async () => {
+    open({ id: '2' }, fakeHub([music]), { running: true, waiting: true, run: vi.fn() });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Waiting for the Hub…' })).toBeDisabled();
   });
 
   it('offers no test while a step has no command, which the Hub would skip', async () => {

@@ -1660,6 +1660,7 @@ const en = {
     turn_off_help: 'Sent before the Hub turns the devices off.',
     test_live: 'Test live',
     testing: 'Testing…',
+    test_waiting: 'Waiting for the Hub…',
     test_help: 'Sends these steps to the devices now, without saving them.',
     test_done: 'The Hub ran the steps.',
     test_failed: 'The test did not run: {reason}',

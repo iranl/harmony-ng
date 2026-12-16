@@ -24,6 +24,8 @@ import { errorMessage } from '../../../lib/util/errors';
 export class LiveTest {
   /** The Hubs a test runs on. */
   private readonly busy = new SvelteSet<string>();
+  /** The Hubs whose test got no answer, until it would be over. */
+  private readonly unanswered = new SvelteSet<string>();
 
   constructor(
     private readonly http: ActivitiesHttp,
@@ -35,6 +37,11 @@ export class LiveTest {
   /** Whether a test runs on the Hub in use. */
   get running(): boolean {
     return this.busy.has(this.hub());
+  }
+
+  /** Whether the test on the Hub in use got no answer, and its time is not over yet. */
+  get waiting(): boolean {
+    return this.unanswered.has(this.hub());
   }
 
   async run(steps: readonly ActivityStep[]): Promise<void> {
@@ -58,8 +65,12 @@ export class LiveTest {
         );
       }
       // No second test on that Hub until this one would be over: their keys would mix.
-      if (unanswered) await sleep(testSequenceTimeoutMs(steps) - (Date.now() - started));
+      if (unanswered) {
+        this.unanswered.add(hub);
+        await sleep(testSequenceTimeoutMs(steps) - (Date.now() - started));
+      }
     } finally {
+      this.unanswered.delete(hub);
       this.busy.delete(hub);
     }
   }

@@ -19,7 +19,7 @@
     devices: Device[];
     /** Power Off has one sequence, the steps run when everything turns off. */
     powerOff: boolean;
-    liveTest: Pick<LiveTest, 'running' | 'run'>;
+    liveTest: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
 
   let { draft = $bindable(), devices, powerOff, liveTest }: Props = $props();
@@ -85,7 +85,13 @@
       disabled={steps.length === 0 || incomplete || liveTest.running}
       onclick={() => void liveTest.run(steps)}
     >
-      {t(liveTest.running ? 'activity_editor.testing' : 'activity_editor.test_live')}
+      {t(
+        liveTest.waiting
+          ? 'activity_editor.test_waiting'
+          : liveTest.running
+            ? 'activity_editor.testing'
+            : 'activity_editor.test_live',
+      )}
     </Button>
     <p class="help">
       {t(incomplete ? 'activity_editor.test_incomplete' : 'activity_editor.test_help')}

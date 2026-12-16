@@ -1706,6 +1706,7 @@ const de: Catalog = {
     turn_off_help: 'Gesendet, bevor der Hub die Geräte ausschaltet.',
     test_live: 'Live testen',
     testing: 'Test läuft…',
+    test_waiting: 'Warte auf den Hub…',
     test_help: 'Sendet diese Schritte jetzt an die Geräte, ohne sie zu speichern.',
     test_done: 'Der Hub hat die Schritte ausgeführt.',
     test_failed: 'Der Test ist fehlgeschlagen: {reason}',
