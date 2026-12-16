@@ -75,4 +75,32 @@ describe('LiveTest', () => {
   it('is one for the whole app', () => {
     expect(appLiveTest()).toBe(appLiveTest());
   });
+
+  it('keeps one test per Hub, and tells its answer only on that Hub', async () => {
+    let hub = 'http://a';
+    const answers: Array<(value: unknown) => void> = [];
+    const http = { get: vi.fn(), post: vi.fn(() => new Promise((done) => answers.push(done))) };
+    const snackbar = new SnackbarService();
+    const test = new LiveTest(http as unknown as ActivitiesHttp, snackbar, () => hub);
+
+    const onA = test.run(steps);
+    expect(test.running).toBe(true);
+    // Another Hub: nothing runs there, so its button is on and a test can start.
+    hub = 'http://b';
+    expect(test.running).toBe(false);
+    const onB = test.run(steps);
+    expect(http.post).toHaveBeenCalledTimes(2);
+
+    answers[0]!({ ok: true });
+    await onA;
+    expect(snackbar.current).toBeNull();
+    // Back on A while B still runs: A is free again, B is not.
+    hub = 'http://a';
+    expect(test.running).toBe(false);
+    hub = 'http://b';
+    expect(test.running).toBe(true);
+    answers[1]!({ ok: true });
+    await onB;
+    expect(snackbar.current?.message).toBe('The Hub ran the steps.');
+  });
 });

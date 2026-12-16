@@ -14,6 +14,7 @@ import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory } from '../../lib/services/types';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
+import { appHubHttp } from '../../lib/services/app-hub';
 import { LiveTest } from './editor/live-test.svelte';
 
 const inventory: Inventory = {
@@ -78,7 +79,8 @@ function fakeHub(
   return { http, saves, posts };
 }
 
-function open(params: RouteParams, hub = fakeHub([music]), liveTest?: LiveTest) {
+/** `liveTest` 'app' mounts the editor as the app does, on the app's Test Live. */
+function open(params: RouteParams, hub = fakeHub([music]), liveTest?: LiveTest | 'app') {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
@@ -90,7 +92,7 @@ function open(params: RouteParams, hub = fakeHub([music]), liveTest?: LiveTest) 
       params,
       http,
       snackbar,
-      liveTest: liveTest ?? new LiveTest(http, snackbar),
+      ...(liveTest !== 'app' && { liveTest: liveTest ?? new LiveTest(http, snackbar) }),
       hub: store,
       inventory: new InventoryStore(
         { ...hub.http, baseUrl: '' } as unknown as HubHttpClient,
@@ -357,6 +359,31 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     answer({ ok: true, executed: 1 });
     expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+  });
+
+  it('uses the app’s Test Live, which a test still running keeps off in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const send = vi
+      .spyOn(appHubHttp, 'post')
+      .mockImplementation(() => new Promise((done) => (answer = done)));
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, fakeHub([music]), 'app');
+    await openSequences();
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    unmount();
+
+    open({ id: '2' }, fakeHub([music]), 'app');
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(send).toHaveBeenCalledOnce();
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+    send.mockRestore();
   });
 
   it('tests the Power Off steps live', async () => {
