@@ -737,6 +737,12 @@ const nn: Catalog = {
       'Denne koden er for {plugin}: vel transporten til den utvidinga for å leggje han til.',
   },
   remotes: {
+    rename_layer: 'Gi nytt namn',
+    rename_layer_title: 'Gi laget {name} nytt namn',
+    layer_name: 'Namn på laget',
+    layer_rename_hint:
+      'Tastane som slår laget av og på, følgjer det nye namnet. Eit skript som slår det på med namn (/api/rf/layer), må bruke det nye.',
+    layer_exists: 'Det finst alt eit lag med det namnet.',
     input_settings: 'Inndata og RF-pålitelegheit',
     key_ack_label: 'Kvittering og nytt forsøk for tastetrykk',
     key_ack_desc:
@@ -788,6 +794,10 @@ const nn: Catalog = {
     unmapped: 'Ikkje tilordna',
   },
   remote_map: {
+    clear_map: 'Tøm tilordninga',
+    clear_map_title: 'Tømme tilordninga for plass {slot}?',
+    clear_map_message:
+      'Alle tastar, skjermknappar, favorittar og lag på denne plassen blir fjerna i redigeringa. Huben beheld tilordninga si til du lagrar; Tilbakestill hentar henne tilbake.',
     slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',

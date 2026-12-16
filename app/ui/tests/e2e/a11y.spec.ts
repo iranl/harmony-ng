@@ -1,0 +1,74 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { activityStateIdleFixture } from '../../src/test/fixtures/activityState.ts';
+import { a11yHub } from './support/a11y-hub.ts';
+
+/**
+ * The four tabs and their main sub-pages, against a Hub that answers with the test fixtures, each
+ * with a text it shows only once its data is in: the audit never reads a load error or "not found".
+ */
+const screens: Record<string, string> = {
+  '/remote': 'More keys',
+  '/activities': 'Listen to Music',
+  '/activities/1001/edit': 'Current icon',
+  '/activities/new': 'What do you want to call it?',
+  '/devices': 'Media Player',
+  '/devices/2001': 'Panel-1',
+  '/devices/2001/commands': 'PowerOff',
+  '/devices/2001/settings': 'Convert to combined device',
+  '/devices/new': 'How does the Hub control it?',
+  '/devices/tools/ir-lab': 'PowerOff',
+  '/settings': '3 installed',
+  '/settings/app': 'Licences',
+  '/settings/hub': 'Hub name',
+  '/settings/hubs': 'Test Hub',
+  '/settings/network': 'HomeNet',
+  '/settings/bluetooth': 'btstack',
+  '/settings/remotes': 'Harmony Ultimate',
+  '/settings/integrations': '192.0.2.50:1883',
+  '/settings/plugins': 'Demo TV',
+  '/settings/backup': 'Full backup',
+  '/settings/users': 'guest',
+  '/settings/system': 'Watch TV (1001)',
+};
+
+/** WCAG 2.2 A and AA rules (docs/UI_DESIGN.md 3.1 and 12). */
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** Each critical or serious violation as `rule: element`, so a failure names what to fix. */
+async function seriousViolations(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  return violations
+    .filter(({ impact }) => impact === 'critical' || impact === 'serious')
+    .flatMap(({ id, nodes }) => nodes.map(({ target }) => `${id}: ${target.join(' ')}`));
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const width of [360, 1440]) {
+    test.describe(`${colorScheme} theme at ${width} px`, () => {
+      // Tall enough that no text scrolls under the top, save or bottom bar, where axe cannot
+      // read its background; the reduced motion gives the settled screen, not a transition frame.
+      test.use({ colorScheme, reducedMotion: 'reduce', viewport: { width, height: 4000 } });
+
+      for (const [screen, text] of Object.entries(screens)) {
+        test(`${screen} has no serious accessibility violation`, async ({ page }) => {
+          await a11yHub(page);
+          await page.goto(`/#${screen}`);
+          await expect(page.getByText(text).first()).toBeVisible();
+          // Every screen reads its data on arrival: the audit waits for the answers.
+          await page.waitForLoadState('networkidle');
+          expect(await seriousViolations(page)).toEqual([]);
+        });
+      }
+
+      test('the Remote tab with nothing on has no serious accessibility violation', async ({
+        page,
+      }) => {
+        await a11yHub(page, activityStateIdleFixture);
+        await page.goto('/#/remote');
+        await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+    });
+  }
+}

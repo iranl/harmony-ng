@@ -734,6 +734,12 @@ const en = {
     plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
+    rename_layer: 'Rename',
+    rename_layer_title: 'Rename the layer {name}',
+    layer_name: 'Layer name',
+    layer_rename_hint:
+      'The keys that toggle the layer follow its new name. A script that turns it on by name (/api/rf/layer) needs the new one.',
+    layer_exists: 'A layer of that name already exists.',
     input_settings: 'Input & RF reliability',
     key_ack_label: 'Key delivery ACK & retry',
     key_ack_desc: 'Acknowledge key press and release frames and retry once if dropped.',
@@ -783,6 +789,10 @@ const en = {
     unmapped: 'Unmapped',
   },
   remote_map: {
+    clear_map: 'Clear the map',
+    clear_map_title: 'Clear the map of slot {slot}?',
+    clear_map_message:
+      'Every key, screen button, favourite and layer of this slot is removed in the editor. The Hub keeps its map until you save; Revert brings it back.',
     slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',

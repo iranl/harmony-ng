@@ -83,6 +83,26 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
   return { ...map, layers };
 }
 
+/**
+ * The map with the layer `from` named `to`, in its place among the layers: every key that toggles
+ * it (a press, a long or double press, a screen button or a favourite) toggles it under its new
+ * name.
+ */
+export function withRenamedLayer(map: RemoteSlotMap, from: string, to: string): RemoteSlotMap {
+  const follow = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(follow);
+    if (value === null || typeof value !== 'object') return value;
+    const entry = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, follow(v)]));
+    const toggles = is(entry as RemoteBindingAction, 'layer_toggle') && entry['layer'] === from;
+    return toggles ? { ...entry, layer: to } : entry;
+  };
+  const layers = Object.entries(map.layers ?? {}).map(([name, keys]) => [
+    name === from ? to : name,
+    keys,
+  ]);
+  return follow({ ...map, layers: Object.fromEntries(layers) }) as RemoteSlotMap;
+}
+
 /** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
 export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
 

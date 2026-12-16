@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import Dialog from '../../../lib/components/Dialog.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SaveBar from '../../../lib/components/SaveBar.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
@@ -92,6 +93,7 @@
   let busy = $state<'push' | 'copy' | null>(null);
   let copyError = $state<string | null>(null);
   let copying = $state(false);
+  let clearing = $state(false);
   /** Each read of the slot: an answer for an older one is dropped. */
   let reads = 0;
 
@@ -243,6 +245,14 @@
         >
           {t('remote_map.copy')}
         </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={!draft || saving}
+          onclick={() => (clearing = true)}
+        >
+          {t('remote_map.clear_map')}
+        </Button>
         {#if pushable}
           <Button
             size="small"
@@ -313,6 +323,21 @@
       <p class="note">{t('app.loading')}</p>
     {/if}
   </div>
+  <!-- The editor's copy only: Save writes it, Revert brings the Hub's map back (#342). -->
+  <Dialog
+    open={clearing}
+    destructive
+    title={t('remote_map.clear_map_title', { slot })}
+    message={t('remote_map.clear_map_message')}
+    confirmLabel={t('remote_map.clear_map')}
+    cancelLabel={t('actions.cancel')}
+    onconfirm={() => {
+      clearing = false;
+      // getButtonMap() gives every map its layers: an empty map read back is this one.
+      draft = { activities: {}, devices: {}, layers: {} };
+    }}
+    oncancel={() => (clearing = false)}
+  />
   {#if copying}
     <CopySlotSheet
       {slot}
