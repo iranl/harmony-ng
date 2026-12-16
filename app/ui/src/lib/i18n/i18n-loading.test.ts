@@ -101,6 +101,17 @@ describe('concurrent language changes', () => {
     expect(document.documentElement.lang).toBe('en');
   });
 
+  it('listens to the browser language once, however often start-up runs', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    onTestFinished(() => listen.mockRestore());
+    const i18n = await freshModule();
+
+    await i18n.initLocale();
+    await i18n.initLocale();
+
+    expect(listen.mock.calls.filter(([type]) => type === 'languagechange')).toHaveLength(1);
+  });
+
   it('keeps the saved language when the browser language cannot be loaded', async () => {
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
     const deGate = gate();

@@ -60,6 +60,8 @@ const isDevelopment = import.meta.env.DEV;
 let locale = $state<Locale>(DEFAULT_LOCALE);
 /** True while no language is saved, so the app shows the browser language. */
 let followingBrowser = $state(true);
+/** Whether the browser's `languagechange` is listened to (from the first `initLocale()`). */
+let watchingBrowser = false;
 // The catalogue is always replaced whole, never changed in place: no deep proxy is needed.
 let catalog = $state.raw<Catalog>(en);
 /** The selected language's catalogue, kept while a test shows another one. */
@@ -274,16 +276,30 @@ export async function followBrowserLocale(): Promise<void> {
 }
 
 /**
+ * While no language is saved, a change of the browser (or system) language shows the new one.
+ * One that cannot be loaded keeps the language shown; Settings then offers "System" again.
+ */
+function watchBrowserLanguage(): void {
+  if (watchingBrowser || typeof window === 'undefined') return;
+  watchingBrowser = true;
+  window.addEventListener('languagechange', () => {
+    if (followingBrowser) followBrowserLocale().catch(() => undefined);
+  });
+}
+
+/**
  * Start the UI in the saved language, else the browser language, else English.
  * The browser's choice is not persisted until the user picks a language. A concurrent
  * `setLocale` (or another `initLocale`) started later wins; when every later request ends
  * unapplied (failed, or replaced by a newer one), this language is shown after all (and the
- * promise may then already have resolved with the language shown before).
+ * promise may then already have resolved with the language shown before). From then on, while
+ * no language is saved, a change of the browser language is followed.
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
  * Callers at start-up should catch it and go on.
  */
 export async function initLocale(): Promise<Locale> {
+  watchBrowserLanguage();
   const stored = readStoredLocale();
   // Set now, so a start-up catalogue that fails does not show "System" for a saved language.
   followingBrowser = stored === null;

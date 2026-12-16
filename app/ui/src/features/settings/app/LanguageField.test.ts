@@ -60,6 +60,20 @@ describe('LanguageField', () => {
     await waitFor(() => expect(field).toHaveValue('system'));
   });
 
+  it('shows the language in use, and tries System again, when the browser language is not shown', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-GB']);
+    await i18n.followBrowserLocale();
+    // Following the browser, but its language did not load: the app is still in English.
+    languages.mockReturnValue(['de-AT']);
+    render(LanguageField, { snackbar: { show: vi.fn() } });
+    const field = screen.getByRole('combobox', { name: 'Language' });
+    expect(field).toHaveValue('en');
+
+    await userEvent.selectOptions(field, 'system');
+
+    expect(await screen.findByRole('combobox', { name: 'Sprache' })).toHaveValue('system');
+  });
+
   it('stays on the language picked when the browser language cannot be loaded', async () => {
     vi.spyOn(i18n, 'followBrowserLocale').mockRejectedValueOnce(new Error('offline'));
     const snackbar = { show: vi.fn(() => 1) };

@@ -30,8 +30,10 @@
 
   const SYSTEM = 'system';
 
+  // While the browser language could not be loaded, the field shows the language in use, so
+  // picking "System" tries again.
   function current(): string {
-    return isFollowingBrowser() ? SYSTEM : getLocale();
+    return isFollowingBrowser() && getLocale() === detectBrowserLocale() ? SYSTEM : getLocale();
   }
 
   // Follows the language the app shows, also when two picks overlap and the earlier one fails;

@@ -213,6 +213,24 @@ describe('locale', () => {
     expect(isFollowingBrowser()).toBe(false);
   });
 
+  it('follows a change of the browser language while no language is saved', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA']);
+    await followBrowserLocale();
+    await initLocale();
+    expect(getLocale()).toBe('fr');
+
+    languages.mockReturnValue(['de-DE']);
+    window.dispatchEvent(new Event('languagechange'));
+    await vi.waitFor(() => expect(getLocale()).toBe('de'));
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+
+    await setLocale('it');
+    languages.mockReturnValue(['nl-NL']);
+    window.dispatchEvent(new Event('languagechange'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getLocale()).toBe('it');
+  });
+
   it('follows the browser at start-up only when no language is saved', async () => {
     await setLocale('de');
     localStorage.clear();
