@@ -603,6 +603,22 @@ describe('RunningRemote', () => {
       ]);
     });
 
+    it('pins a command locally without sending it and restores it on reopening', async () => {
+      const { sheet, sends, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        within(sheet).getByRole('list', { name: receiver.name }).querySelector('button'),
+      ).toHaveAccessibleName(/^InputHdmi1/);
+      await user.click(button('Pin InputHdmi1'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(sends()).toEqual([]);
+    });
+
     it('searches every command of the devices, grouped by device', async () => {
       const { sheet, sends, user } = await openMore();
 
@@ -611,7 +627,7 @@ describe('RunningRemote', () => {
 
       expect(within(sheet).getByRole('status')).toHaveTextContent('1 command');
       const group = within(sheet).getByRole('list', { name: receiver.name });
-      await user.click(within(group).getByRole('button', { name: /InputHdmi1/ }));
+      await user.click(within(group).getByRole('button', { name: /^InputHdmi1/ }));
       expect(sends()).toEqual([{ deviceId: '3001', command: 'InputHdmi1', live: true }]);
     });
 

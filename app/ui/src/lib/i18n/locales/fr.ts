@@ -1440,6 +1440,7 @@ const fr: Catalog = {
     save_failed: 'Les réglages n’ont pas été enregistrés : {error}',
   },
   remote: {
+    pin_command: 'Épingler {command}',
     key_page_up: 'Page précédente',
     key_page_down: 'Page suivante',
     control_layout: 'Disposition des commandes',

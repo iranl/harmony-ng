@@ -2405,7 +2405,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "es": [
     "terms.activity",
@@ -4814,7 +4815,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "fr": [
     "terms.activity",
@@ -7224,7 +7226,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "it": [
     "terms.activity",
@@ -9633,7 +9636,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "nl": [
     "terms.activity",
@@ -12043,7 +12047,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "nb": [
     "terms.activity",
@@ -14550,7 +14555,8 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ],
   "nn": [
     "terms.activity",
@@ -17057,6 +17063,7 @@
     "remotes.layer_exists",
     "remote_map.clear_map",
     "remote_map.clear_map_title",
-    "remote_map.clear_map_message"
+    "remote_map.clear_map_message",
+    "remote.pin_command"
   ]
 }

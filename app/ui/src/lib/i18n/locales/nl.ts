@@ -1433,6 +1433,7 @@ const nl: Catalog = {
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
   },
   remote: {
+    pin_command: '{command} vastmaken',
     key_page_up: 'Pagina omhoog',
     key_page_down: 'Pagina omlaag',
     control_layout: 'Bedieningsindeling',
