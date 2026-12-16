@@ -92,6 +92,13 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         cJSON_AddBoolToObject(resp, "authenticated", current_role != ROLE_NONE);
         cJSON_AddStringToObject(resp, "username", current_user[0] ? current_user : (current_role != ROLE_NONE ? "admin" : "anonymous"));
         cJSON_AddStringToObject(resp, "role", current_role == ROLE_USER ? "user" : (current_role == ROLE_ADMIN ? "admin" : "anonymous"));
+        /* Policy facts, not a credential's remaining lifetime or a refresh grant: the request
+         * guard and auth_enabled stay authoritative. One raw node instead of a tree per poll. */
+        char lifecycle[128];
+        snprintf(lifecycle, sizeof(lifecycle),
+                 "{\"version\":1,\"session_ttl_seconds\":%d,\"session_sliding\":false,\"pat_expires\":false}",
+                 AUTH_SESSION_TTL);
+        cJSON_AddRawToObject(resp, "lifecycle", lifecycle);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);

@@ -679,7 +679,10 @@ paths:
       tags:
         - Authentication & Users
       summary: Get current authenticated session & RBAC status
-      description: Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+      description: |
+        Returns active username, role (admin or user), and whether HTTP authentication is enabled.
+        `lifecycle` (left out by older Hubs) is the session and token policy of this firmware, not
+        the time the caller's own credential has left (docs/API.md 11.6).
       responses:
         '200':
           description: Session info retrieved
@@ -691,6 +694,7 @@ paths:
                 authenticated: true
                 username: admin
                 role: admin
+                lifecycle: {version: 1, session_ttl_seconds: 86400, session_sliding: false, pat_expires: false}
 
   /api/auth/token:
     post:
