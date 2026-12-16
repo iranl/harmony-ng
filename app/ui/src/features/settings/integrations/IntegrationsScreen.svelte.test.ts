@@ -124,6 +124,21 @@ describe('IntegrationsScreen', () => {
     await waitFor(() => expect(publish).toBeDisabled());
   });
 
+  it('shows a stored broker that is on but not connected until the Hub pushes its state', async () => {
+    const { http, stored } = fakeHub();
+    stored.connected = false;
+    renderScreen(http, null);
+    expect(await screen.findByText('Not connected')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  it('offers to publish the entities from the stored settings until the Hub pushes its state', async () => {
+    const { http } = fakeHub();
+    renderScreen(http, null);
+    expect(await screen.findByText('Connected')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
+  });
+
   it('turns the Logitech-compatible mode on at once', async () => {
     const { http } = fakeHub();
     renderScreen(http);

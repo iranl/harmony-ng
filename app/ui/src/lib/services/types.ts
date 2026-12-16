@@ -1212,8 +1212,8 @@ export interface MqttConfig {
   has_password: boolean;
 }
 
-/** `GET /api/mqtt-status` (docs/API.md 8.1). */
-export interface MqttStatusResponse extends MqttStatus {
+/** `GET /api/mqtt-status` (docs/API.md 8.1): `enabled` and `haDiscovery` are only in `config`. */
+export interface MqttStatusResponse extends Omit<MqttStatus, 'enabled' | 'haDiscovery'> {
   /** The id a first save stores when it sends none. */
   defaultClientId?: string;
   config?: Partial<MqttConfig>;
