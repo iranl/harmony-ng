@@ -412,6 +412,18 @@ describe('combined transports', () => {
       irAlternative({ ...tvBox, transports: ['ir', 'ha'] }, { ...input, plugin: 'kodi' })?.on,
     ).toBe(false);
     expect(irAlternative(tvBox, { ...input, plugin: 'kodi', transport: 'ir' })?.on).toBe(false);
+    // A plugin other than the primary one is a key of `plugins` only, and is on the device.
+    const both: Device = { ...tvBox, plugins: { kodi: { cec: false }, lgtv: { cec: true } } };
+    expect(irAlternative(both, { ...input, plugin: 'lgtv' })?.on).toBe(true);
+    // A device listing `plugin` with no plugin at all has none for the command either.
+    const bare: Device = {
+      ...tvBox,
+      transports: ['plugin', 'ir'],
+      plugin: undefined,
+      plugins: undefined,
+      config: { cec: true },
+    };
+    expect(irAlternative(bare, input)?.on).toBe(false);
     expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
       'Sent as infrared: cec is on',
     ]);
