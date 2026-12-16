@@ -2412,6 +2412,7 @@ const nl: Catalog = {
     language: 'Taal',
     language_hint: 'Bewaard op dit apparaat.',
     language_failed: 'De taal kon niet worden geladen: {error}',
+    language_system: 'Systeem ({language})',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',

@@ -2397,6 +2397,7 @@ const es: Catalog = {
     language: 'Idioma',
     language_hint: 'Se guarda en este dispositivo.',
     language_failed: 'No se pudo cargar el idioma: {error}',
+    language_system: 'Sistema ({language})',
   },
   errors: {
     generic: 'Algo ha ido mal: {error}',

@@ -1938,7 +1938,8 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.language_system"
   ],
   "es": [
     "terms.activity",
@@ -3880,7 +3881,8 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.language_system"
   ],
   "fr": [
     "terms.activity",
@@ -5823,7 +5825,8 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.language_system"
   ],
   "it": [
     "terms.activity",
@@ -7765,7 +7768,8 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.language_system"
   ],
   "nl": [
     "terms.activity",
@@ -9708,6 +9712,7 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.language_system"
   ]
 }

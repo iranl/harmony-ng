@@ -2415,6 +2415,7 @@ const fr: Catalog = {
     language: 'Langue',
     language_hint: 'Gardée sur cet appareil.',
     language_failed: 'La langue n’a pas pu être chargée : {error}',
+    language_system: 'Système ({language})',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',

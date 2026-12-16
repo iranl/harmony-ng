@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatDate,
   formatNumber,
+  followBrowserLocale,
   formatRelativeTime,
   getLocale,
   initLocale,
+  isFollowingBrowser,
   isLocale,
   LOCALE_STORAGE_KEY,
   setLocale,
@@ -193,6 +195,33 @@ describe('locale', () => {
     language.mockReturnValue('ja-JP');
     languages.mockReturnValue(['ja-JP']);
     await expect(initLocale()).resolves.toBe('en');
+  });
+
+  it('forgets the saved language and follows the browser language', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA', 'en']);
+    await setLocale('de');
+    expect(isFollowingBrowser()).toBe(false);
+
+    await followBrowserLocale();
+
+    expect(getLocale()).toBe('fr');
+    expect(document.documentElement.lang).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    expect(isFollowingBrowser()).toBe(true);
+
+    await setLocale('it');
+    expect(isFollowingBrowser()).toBe(false);
+  });
+
+  it('follows the browser at start-up only when no language is saved', async () => {
+    await setLocale('de');
+    localStorage.clear();
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(true);
+
+    localStorage.setItem(STORED_LOCALE, 'it');
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(false);
   });
 });
 

@@ -101,6 +101,62 @@ describe('concurrent language changes', () => {
     expect(document.documentElement.lang).toBe('en');
   });
 
+  it('keeps the saved language when the browser language cannot be loaded', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+    const deGate = gate();
+    const itGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+    deGate.resolve();
+    await i18n.setLocale('de');
+
+    const failure = expect(i18n.followBrowserLocale()).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1, it: 1 }));
+    itGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('de');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
+  it('applies a language picked while the browser language still loads', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+    const frGate = gate();
+    const itGate = gate();
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+
+    const browser = i18n.followBrowserLocale();
+    const picked = i18n.setLocale('fr');
+    await vi.waitFor(() => expect(loads).toEqual({ fr: 1, it: 1 }));
+    frGate.resolve();
+    await picked;
+    itGate.resolve();
+    await browser;
+
+    expect(i18n.getLocale()).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('fr');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
+  it('does not follow the browser when the saved language fails at start-up', async () => {
+    const deGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    const i18n = await freshModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    const failure = expect(i18n.initLocale()).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1 }));
+    deGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('en');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
   it('still applies an earlier language when a later request fails', async () => {
     const deGate = gate();
     const itGate = gate();
