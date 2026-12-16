@@ -15,7 +15,9 @@ host build with the sample configuration, so they can be refreshed after a chang
   on MQTT)
   device state reports (docs/API.md 13.4): device_state_report.json (a report on POST
   /api/device-state, its answer and the entry after it; one on the WebSocket action, its ack and
-  the 409 of the same seq again), ws_device_state.ndjson (the event of the REST report)
+  the 409 of the same seq again; one whose input is not one of the device's inputs, its answer
+  with inputs_dropped and the entry then applied with input null), ws_device_state.ndjson (the
+  event of the REST report)
 
 Usage: python3 tests/record_fixtures.py [--out DIR] [--ha-commands-only]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
@@ -51,12 +53,16 @@ OUT_DIR = os.path.join(TESTS_DIR, "fixtures", "ha")
 
 
 def ds_devices():
-    """The sample devices with a device state source on the first (docs/API.md section 13): its
-    entry is in device_state.json, the snapshot and the retained MQTT list. "ha" stays unknown
-    until a report comes (the report fixtures are recorded last), so these do not depend on timing."""
+    """The sample devices with a device state source and an input list on the first (docs/API.md
+    section 13 and 3.2): its state entry is in device_state.json, the snapshot and the retained
+    MQTT list. "ha" stays unknown until a report comes (the report fixtures are recorded last), so
+    these do not depend on timing."""
     with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
         d = json.load(f)
     d["devices"][0]["stateSource"] = "ha"
+    # its inputs (docs/API.md 3.2, capability device_inputs): in inventory.json and the MQTT
+    # inventory/<id> the integration reads
+    d["devices"][0]["inputs"] = [{"name": "HDMI 1", "command": "InputHdmi1"}]
     return d
 PORT = 8991
 UNIT_ID = "20140101120000-000001"
@@ -365,7 +371,8 @@ def main():
             ws.close()
 
             # device state reports (docs/API.md 13.4): one report on the REST route, the device_state
-            # event it causes, then one on the WebSocket action and its ack (recorded last, so the
+            # event it causes, then one on the WebSocket action and its ack; the input is one of the
+            # device's inputs (ds_devices), as a device with a list takes no other (recorded last, so the
             # fixtures above keep the ha device unknown)
             st, es = hub.http_get("/api/device-state")
             ha_id = [e["device"] for e in es["devices"] if e["source"] == "ha"][0]
@@ -373,7 +380,7 @@ def main():
             ws.recv_json(5)  # snapshot
             ws.drain(0.3)
             report = {"reporter": "ha", "session": 1764769912000, "seq": 17, "states": [
-                {"device": ha_id, "available": True, "power": "on", "input": "HDMI 2", "volume": 0.35,
+                {"device": ha_id, "available": True, "power": "on", "input": "HDMI 1", "volume": 0.35,
                  "muted": False, "playing": "playing", "app": "Netflix"},
                 {"device": "99", "available": True, "power": "on"}]}
             st, resp = hub.http_post("/api/device-state", report)
@@ -391,9 +398,18 @@ def main():
             ws.send_json(dict(ws_req, msgId=45))
             ws_409, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 45)
             ws.close()
+            # an input outside the device's list (13.4, capability device_inputs): the input is
+            # dropped, the entry applied with input null (power and the rest kept), the answer
+            # names the device in inputs_dropped
+            in_req = dict(report, seq=19, states=[dict(report["states"][0], input="HDMI 9")])
+            st, in_resp = hub.http_post("/api/device-state", in_req)
+            assert st == 200 and in_resp.get("inputs_dropped") and not in_resp.get("rejected"), (st, in_resp)
+            st, in_after = hub.http_get("/api/device-state?device=%s" % ha_id)
             write_json(args.out, "device_state_report.json", {
                 "request": report, "response": resp, "device_state_after": after,
-                "ws_request": ws_req, "ws_response": ws_ack, "ws_refused": ws_409})
+                "ws_request": ws_req, "ws_response": ws_ack, "ws_refused": ws_409,
+                "input_dropped_request": in_req, "input_dropped_response": in_resp,
+                "input_dropped_after": in_after})
             write_ndjson(args.out, "ws_device_state.ndjson", [ev])
 
         shutil.rmtree(upd_dir, ignore_errors=True)
