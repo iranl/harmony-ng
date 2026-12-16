@@ -41,7 +41,6 @@ const nn: InstallerCatalog = {
   },
   run: {
     title: 'Installerer Harmony-NG',
-    progress: 'Framdrift for {step}',
     writing: 'Det blir skrive til Huben: la han vere tilkopla.',
   },
   prompt: {
@@ -94,7 +93,7 @@ const nn: InstallerCatalog = {
     saved: 'Loggen vart lagra i {path}',
     save_failed: 'Loggen kunne ikkje lagrast: {error}',
     empty: 'Ingen linjer enno.',
-    hidden: 'Viste linjer: {shown} av {total}',
+    shown: 'Viste oppføringar: {shown} av {total}',
   },
   errors: {
     python_missing: 'Fann ikkje Python 3.13 eller nyare.',

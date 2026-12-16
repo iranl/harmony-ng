@@ -127,7 +127,8 @@
         <p class="empty">{ti('log.empty')}</p>
       {/each}
     </div>
-    <p class="meta">{ti('log.hidden', { shown: visible.length, total: install.log.length })}</p>
+    <!-- Entries, as filtered and exported: a reply over several lines is one entry. -->
+    <p class="meta">{ti('log.shown', { shown: visible.length, total: install.log.length })}</p>
     <p class="meta" role="status">{status}</p>
   </Disclosure>
 </section>

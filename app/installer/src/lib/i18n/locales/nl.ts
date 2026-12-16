@@ -41,7 +41,6 @@ const nl: InstallerCatalog = {
   },
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
-    progress: 'Voortgang van {step}',
     writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',
   },
   prompt: {
@@ -94,7 +93,7 @@ const nl: InstallerCatalog = {
     saved: 'Logboek opgeslagen in {path}',
     save_failed: 'Het logboek kon niet worden opgeslagen: {error}',
     empty: 'Nog geen regels.',
-    hidden: 'Getoonde regels: {shown} van {total}',
+    shown: 'Getoonde items: {shown} van {total}',
   },
   errors: {
     python_missing: 'Python 3.13 of nieuwer is niet gevonden.',

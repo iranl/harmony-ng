@@ -41,7 +41,6 @@ const es: InstallerCatalog = {
   },
   run: {
     title: 'Instalando Harmony-NG',
-    progress: 'Progreso de {step}',
     writing: 'Se está escribiendo en el Hub: déjelo enchufado.',
   },
   prompt: {
@@ -94,7 +93,7 @@ const es: InstallerCatalog = {
     saved: 'Registro guardado en {path}',
     save_failed: 'No se pudo guardar el registro: {error}',
     empty: 'Todavía no hay líneas.',
-    hidden: 'Líneas mostradas: {shown} de {total}',
+    shown: 'Entradas mostradas: {shown} de {total}',
   },
   errors: {
     python_missing: 'No se encontró Python 3.13 o posterior.',

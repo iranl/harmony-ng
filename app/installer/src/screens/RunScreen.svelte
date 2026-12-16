@@ -41,15 +41,6 @@
 
 <StepList steps={install.steps} />
 
-{#if current && current.percent !== null}
-  <Progress
-    variant="stepped"
-    value={current.percent}
-    max={100}
-    label={ti('run.progress', { step: stepLabel(current.id) })}
-  />
-{/if}
-
 <div class="actions">
   <Button variant="outlined" onclick={() => install.requestStop()}>{t('actions.cancel')}</Button>
 </div>

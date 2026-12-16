@@ -45,22 +45,16 @@ describe('RunScreen', () => {
     expect(row('Back up the original firmware')).toHaveTextContent('In progress');
   });
 
-  it('shows the progress of the running step and of the install', async () => {
+  it('shows one progress bar, for the install; the step percentage stays in its row', async () => {
     const { backend } = await running();
     backend.emit(step('detect', 'done'));
     backend.emit(step('backup', 'progress', 75));
     await tick();
-    const bar = screen.getByRole('progressbar', {
-      name: 'Progress of Back up the original firmware',
-    });
-    expect(bar).toHaveAttribute('aria-valuenow', '75');
-    expect(screen.getByRole('progressbar', { name: 'Install steps' })).toHaveAttribute(
-      'aria-valuenow',
-      '1',
-    );
-    backend.emit(step('backup', 'start'));
-    await tick();
-    expect(screen.queryByRole('progressbar', { name: /Progress of/ })).not.toBeInTheDocument();
+    const bars = screen.getAllByRole('progressbar');
+    expect(bars).toHaveLength(1);
+    expect(bars[0]).toHaveAccessibleName('Install steps');
+    expect(bars[0]).toHaveAttribute('aria-valuenow', '1');
+    expect(row('Back up the original firmware')).toHaveTextContent('75%');
   });
 
   it('announces the step that moves to screen readers', async () => {

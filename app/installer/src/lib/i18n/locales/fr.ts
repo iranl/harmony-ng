@@ -41,7 +41,6 @@ const fr: InstallerCatalog = {
   },
   run: {
     title: 'Installation de Harmony-NG',
-    progress: 'Progression de {step}',
     writing: 'Le Hub est en cours d’écriture : laissez-le branché.',
   },
   prompt: {
@@ -94,7 +93,7 @@ const fr: InstallerCatalog = {
     saved: 'Journal enregistré dans {path}',
     save_failed: 'Le journal n’a pas pu être enregistré : {error}',
     empty: 'Aucune ligne pour l’instant.',
-    hidden: 'Lignes affichées : {shown} sur {total}',
+    shown: 'Entrées affichées : {shown} sur {total}',
   },
   errors: {
     python_missing: 'Python 3.13 ou plus récent est introuvable.',

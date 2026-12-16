@@ -42,7 +42,6 @@ const de: InstallerCatalog = {
   },
   run: {
     title: 'Harmony-NG wird installiert',
-    progress: 'Fortschritt von {step}',
     writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',
   },
   prompt: {
@@ -95,7 +94,7 @@ const de: InstallerCatalog = {
     saved: 'Protokoll gespeichert unter {path}',
     save_failed: 'Das Protokoll konnte nicht gespeichert werden: {error}',
     empty: 'Noch keine Zeilen.',
-    hidden: 'Angezeigte Zeilen: {shown} von {total}',
+    shown: 'Angezeigte Einträge: {shown} von {total}',
   },
   errors: {
     python_missing: 'Python 3.13 oder neuer wurde nicht gefunden.',

@@ -44,7 +44,6 @@ const en = {
   },
   run: {
     title: 'Installing Harmony-NG',
-    progress: 'Progress of {step}',
     writing: 'The Hub is being written: keep it plugged in.',
   },
   prompt: {
@@ -97,7 +96,7 @@ const en = {
     saved: 'Log saved to {path}',
     save_failed: 'The log could not be saved: {error}',
     empty: 'No lines yet.',
-    hidden: 'Lines shown: {shown} of {total}',
+    shown: 'Entries shown: {shown} of {total}',
   },
   errors: {
     python_missing: 'Python 3.13 or newer was not found.',

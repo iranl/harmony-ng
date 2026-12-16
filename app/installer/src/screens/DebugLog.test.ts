@@ -55,12 +55,15 @@ describe('DebugLog', () => {
     const { backend, lines } = await shown();
     backend.emit(log('debug', '$ cat /etc/version', 'ssh'));
     backend.emit(log('debug', '4.15.250', 'hub'));
+    backend.emit(log('debug', 'mtd0: boot\nmtd1: kernel', 'hub'));
     backend.emit(log('info', 'Root shell open'));
     await tick();
     expect(lines.querySelectorAll('p.line')).toHaveLength(1);
-    expect(screen.getByText('Lines shown: 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Entries shown: 1 of 4')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Debug', pressed: false }));
+    // A reply over several lines is one entry, as in the filter and the export.
+    expect(screen.getByText('Entries shown: 4 of 4')).toBeInTheDocument();
     const sent = within(lines).getByText('$ cat /etc/version').closest('p');
     const reply = within(lines).getByText('4.15.250').closest('p');
     expect(sent).toHaveClass('sent');
