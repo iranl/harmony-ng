@@ -298,7 +298,7 @@ Legacy: `#view-bluetooth`, `app/app_bluetooth.js`, `app/bt_pin_dialog.js`, `app/
 | 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☑ #513 |
 | 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☑ #513 |
 | 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☑ #513 |
-| 8.08 | HID pages a keyboard host gets (keyboard, media keys, mouse): chosen when pairing, on this page and on the device page; changed for a known host, sent at once when it is connected; a page it did not pair with asks for a new pairing (#349) | `app/bt_pages_ui.js`, `app/app_bluetooth.js`, `#curDevBtPairPages` | ❌ | 7.6 Bluetooth, 7.5 | ☐ this page's pairing and hosts: #513; not the device page's pairing (7.2.13) |
+| 8.08 | HID pages a keyboard host gets (keyboard, media keys, mouse): chosen when pairing, on this page and on the device page; changed for a known host, sent at once when it is connected; a page it did not pair with asks for a new pairing (#349) | `app/bt_pages_ui.js`, `app/app_bluetooth.js`, `#curDevBtPairPages` | ❌ | 7.6 Bluetooth, 7.5 | ☑ this page's pairing and hosts: #513; the device page's pairing: #539 (it uses the same pairing form) |
 
 ## 9. Bluetooth keyboard and macros
 
@@ -428,7 +428,7 @@ Legacy: `#view-network`, `app/app_settings_system.js`. `frontend/`: `views/setup
 | 13.08 | Test a Wi-Fi network before switching | `testWifiConfig` (`/api/wifi-test`) | ❌ | 7.6 Network | ☑ #515 |
 | 13.09 | Test-before-switch on save, new address message | `saveWifiConfig` | ✅ | 7.6 Network | ☑ #515 |
 | 13.10 | Fallback networks, forget one | `renderWifiFallbacks`, `forgetWifiNetwork` | ✅ | 7.6 Network | ☑ #515 |
-| 13.11 | Wi-Fi country: default (world) or a country, for local channels such as 12 and 13; Apply (#541) | `app/app_settings_system.js`, `index.html` | ❌ | 7.6 Network | ☐ |
+| 13.11 | Wi-Fi country: default (world) or a country, for local channels such as 12 and 13; Apply (#541) | `app/app_settings_system.js`, `index.html` | ❌ | 7.6 Network | ☑ #649 |
 
 ## 14. Backup and restore
 
