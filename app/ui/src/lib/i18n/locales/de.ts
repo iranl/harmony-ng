@@ -2822,6 +2822,7 @@ const de: Catalog = {
     language: 'Sprache',
     language_hint: 'Wird auf diesem Gerät gespeichert.',
     language_failed: 'Die Sprache konnte nicht geladen werden: {error}',
+    language_system: 'System ({language})',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

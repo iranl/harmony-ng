@@ -2737,6 +2737,7 @@ const en = {
     language: 'Language',
     language_hint: 'Kept on this device.',
     language_failed: 'The language could not be loaded: {error}',
+    language_system: 'System ({language})',
   },
   errors: {
     generic: 'Something went wrong: {error}',
