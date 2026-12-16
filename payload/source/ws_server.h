@@ -70,6 +70,9 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
                        void (*roles_of)(const char *const *creds, int n, int *roles));
 #ifdef TEST_HARNESS
 int ws_test_creds_left(void);
+/* called by a sender between the look-up of its client and the queueing (tests: a client that
+ * goes, and a new one that takes its fd number, right there) */
+extern void (*ws_test_after_lookup)(int client_fd);
 #endif
 /* Main loop: use(cred) with a copy of the credential the client upgraded with (wiped after);
  * nothing for a client without one */
@@ -81,6 +84,9 @@ unsigned int ws_client_gen(int client_fd);
  * is queued and sent on by ws_server_tick(). Returns -1 when client_fd is not a client or the
  * client does not keep up (queue over its limit or older than a few seconds): drop it. */
 int ws_send_text(int client_fd, const char *text);
+/* As ws_send_text, only while the client with generation gen (ws_client_gen) holds client_fd:
+ * the check and the queueing are one step, so a client that took the fd number since gets nothing */
+int ws_send_text_gen(int client_fd, unsigned int gen, const char *text);
 
 /* Broadcast a text frame to all active WebSocket clients */
 void ws_broadcast_text(const char *text);

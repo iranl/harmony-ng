@@ -1,9 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
 import { Router } from '../../lib/router/router.svelte';
+import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
+import { haCombinedFixture, haLightsFixture } from '../../test/fixtures/haDevices';
+import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 
@@ -22,6 +26,7 @@ function renderDevice(
     hub: tab.hub,
     session: { role },
     sender: tab.sender,
+    http: tab.http as unknown as HubHttpClient,
   });
   return { ...tab, rerender };
 }
@@ -34,6 +39,84 @@ afterEach(() => {
 });
 
 describe('DeviceScreen', () => {
+  it('shows how the device is controlled, its maker and model, and switches to another', async () => {
+    const navigate = vi.spyOn(Router.prototype, 'navigate');
+    renderDevice('#/devices/2001/commands');
+
+    expect(await screen.findByText('IR · Example · Panel-1')).toBeVisible();
+    const select = screen.getByRole('combobox', { name: 'Device' });
+    expect(select).toHaveValue('2001');
+    // The Devices tab's devices: the projector is hidden there.
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['TV', 'Media Player', 'Receiver', 'Lamp']);
+
+    await userEvent.selectOptions(select, '2004');
+    // The same tab of the other device, as a page of its own. The shell leaves the focus on the
+    // field, so the arrows of a closed select go on through the devices.
+    expect(navigate).toHaveBeenCalledWith('/devices/2004/commands', { keepFocus: true });
+  });
+
+  it('lists a hidden device while it is the one shown', async () => {
+    renderDevice('#/devices/2003');
+    const select = await screen.findByRole('combobox', { name: 'Device' });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toContain('Projector');
+    expect(screen.getByText('IR · Example · Beam-1')).toBeVisible();
+  });
+
+  it('shows a Home Assistant command by its label and control, and sends no slider without a value', async () => {
+    const { http } = renderDevice('#/devices/21/commands', {
+      tab: devicesTab([haLightsFixture, haCombinedFixture]),
+    });
+    const rows = within(await commandList()).getAllByRole('button');
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Toggle Switch',
+      'Dim + Button',
+      'Brightness Slider · Takes a value: sent from a remote key or an activity step that sets one.',
+      'Scene Choice of options · Takes a value: sent from a remote key or an activity step that sets one.',
+      'Colour A control this app cannot send yet.',
+    ]);
+    expect(rows[2]).toBeDisabled();
+    expect(rows[4]).toBeDisabled();
+    await userEvent.click(rows[0]);
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '21',
+      command: 'PowerToggle',
+      transport: 'ha',
+      live: true,
+    });
+    // The line says the command as it is shown.
+    expect(await screen.findByText('Sent Toggle to Living lights')).toBeVisible();
+
+    // The search finds it by its label too.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'dim');
+    expect(
+      within(await commandList())
+        .getAllByRole('button')
+        .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual(['Dim + Button']);
+  });
+
+  it('shows a Combined device’s ha command as the command it points at', async () => {
+    renderDevice('#/devices/30/commands', {
+      tab: devicesTab([haLightsFixture, haCombinedFixture]),
+    });
+    const rows = within(await commandList()).getAllByRole('button');
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'PowerOn IR',
+      'Toggle Switch Home Assistant',
+      'Brightness Slider · Takes a value: sent from a remote key or an activity step that sets one. Home Assistant',
+    ]);
+    expect(rows[1]).toBeEnabled();
+    expect(rows[2]).toBeDisabled();
+  });
+
   it('puts the device name and its power in the top bar', async () => {
     renderDevice('#/devices/2001');
 
@@ -126,33 +209,132 @@ describe('DeviceScreen', () => {
     expect(screen.getByRole('heading', { name: 'Device' })).toBeTruthy();
   });
 
-  it('keeps a place for the remote, and moves to Commands from it', async () => {
-    renderDevice('#/devices/2001');
+  describe('Remote tab', () => {
+    const remoteTab = () => devicesTab(remoteDevicesFixture);
+    const keypad = () => screen.findByRole('group', { name: 'Keypad' });
 
-    const tabs = await screen.findByRole('tablist', { name: 'Device views' });
-    expect(within(tabs).getByRole('tab', { name: 'Remote' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByRole('tabpanel')).toHaveTextContent(
-      'The remote for this device is not available yet.',
-    );
+    it('sends the keypad’s keys straight to the device, outside any activity', async () => {
+      const { http } = renderDevice('#/devices/3001', { tab: remoteTab() });
 
-    const entries = window.history.length;
-    const navigate = vi.spyOn(Router.prototype, 'navigate');
-    await userEvent.click(screen.getByRole('button', { name: 'Show commands' }));
+      const tabs = await screen.findByRole('tablist', { name: 'Device views' });
+      expect(within(tabs).getByRole('tab', { name: 'Remote' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await userEvent.click(within(await keypad()).getByRole('button', { name: 'Mute' }));
 
-    await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/commands'));
-    // A tab, not a page: the list stays the way back, and the focus stays on the page.
-    expect(window.history.length).toBe(entries);
-    expect(navigate).toHaveBeenCalledWith('/devices/2001/commands', {
-      replace: true,
-      keepFocus: true,
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        deviceId: '3001',
+        command: 'Mute',
+        live: true,
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Mute → AV Receiver · Mute');
+      // The keys of the device alone: the TV's channels are not its.
+      expect(within(await keypad()).getByRole('button', { name: 'Channel up' })).toBeDisabled();
+      expect(screen.queryByRole('tab', { name: 'Keyboard' })).toBeNull();
     });
-    // The button went with its panel: the focus moves to the tab now shown, not to the page.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Commands (3)' })),
-    );
+
+    it('offers a Bluetooth device’s keyboard and touchpad', async () => {
+      renderDevice('#/devices/3002', { tab: remoteTab() });
+
+      await userEvent.click(await screen.findByRole('tab', { name: 'Keyboard' }));
+      const modes = screen.getByRole('tablist', { name: 'Remote mode' });
+      expect(within(modes).getByRole('tab', { name: 'Keyboard' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByText('Target: Streaming Box')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Keyboard' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Touchpad' })).toBeInTheDocument();
+    });
+
+    it('puts the device’s own saved buttons in More keys, and those of the next device', async () => {
+      const tab = remoteTab();
+      const button = (deviceId: string, command: string, label: string) => ({
+        deviceId,
+        command,
+        label,
+      });
+      tab.http.get.mockResolvedValue({
+        ok: true,
+        layouts: {
+          // A button of another device is not this device's to send.
+          device_3001: {
+            grid: [button('3001', 'InputHdmi1', 'HDMI 1'), button('3003', 'Source', 'TV')],
+          },
+          device_3002: { grid: [button('3002', 'SkipBack', 'Skip back')] },
+          activity_3001: { grid: [button('3001', 'Back', 'From the activity')] },
+        },
+      });
+      const { rerender } = renderDevice('#/devices/3001', { tab });
+      // Opens More keys and waits for the on-screen buttons the layout gives.
+      const expectOnScreen = async (labels: string[]) => {
+        await userEvent.click(within(await keypad()).getByRole('button', { name: 'More keys' }));
+        const sheet = screen.getByRole('dialog', { name: 'More keys' });
+        const region = within(sheet).getByRole('region', { name: 'On-screen buttons' });
+        await waitFor(() =>
+          expect(
+            within(region)
+              .getAllByRole('button')
+              .map((key) => key.textContent),
+          ).toEqual(labels),
+        );
+        await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      };
+
+      await expectOnScreen(['HDMI 1']);
+      expect(tab.http.get).toHaveBeenCalledWith('/api/ui-remote-layout');
+
+      await rerender({ params: { id: '3002' } });
+      expect(await screen.findByRole('heading', { name: 'Streaming Box' })).toBeTruthy();
+      await expectOnScreen(['Skip back']);
+    });
+
+    it('says what Power sent in the keyboard and touchpad modes too', async () => {
+      renderDevice('#/devices/2002');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Keyboard' }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Power on or off' }));
+
+      expect(await screen.findByText('Sent PowerToggle to Media Player')).toBeInTheDocument();
+    });
+
+    it('splits the keypad as the Control layout setting says, for the device alone', async () => {
+      initRemoteLayout().setPreference('split');
+      try {
+        const { http, rerender } = renderDevice('#/devices/3001', { tab: remoteTab() });
+        const pad = within(await keypad());
+
+        await userEvent.click(pad.getByRole('button', { name: 'Mute' }));
+        expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+          deviceId: '3001',
+          command: 'Mute',
+          live: true,
+        });
+        // Said once (the key under the mouse is previewed too, on screen only).
+        const said = screen.getAllByRole('status').map((line) => line.textContent);
+        expect(said.filter((text) => text === 'Mute → AV Receiver · Mute')).toHaveLength(1);
+        await userEvent.click(pad.getByRole('tab', { name: 'Playback' }));
+        expect(pad.getByRole('tabpanel')).toHaveAccessibleName('Playback');
+
+        // Another device starts on Navigation again.
+        await rerender({ params: { id: '3002' } });
+        await screen.findByRole('heading', { name: 'Streaming Box' });
+        expect(within(await keypad()).getByRole('tabpanel')).toHaveAccessibleName('Navigation');
+      } finally {
+        initRemoteLayout().setPreference('standard');
+      }
+    });
+
+    it('starts another device on its buttons', async () => {
+      const { rerender } = renderDevice('#/devices/3002', { tab: remoteTab() });
+      await userEvent.click(await screen.findByRole('tab', { name: 'Touchpad' }));
+
+      await rerender({ params: { id: '3001' } });
+      await rerender({ params: { id: '3002' } });
+
+      expect(await keypad()).toBeInTheDocument();
+    });
   });
 
   it('says on the Remote tab which power command went out', async () => {
@@ -181,11 +363,14 @@ describe('DeviceScreen', () => {
     expect(await screen.findByText('Sent PowerOn to TV')).toBeTruthy();
   });
 
-  it('searches the commands', async () => {
+  it('searches the commands and counts what it keeps', async () => {
     renderDevice('#/devices/2001/commands');
     await commandList();
+    const search = screen.getByRole('searchbox', { name: 'Search commands' });
+    expect(search).toHaveAccessibleDescription('3 commands');
 
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'power');
+    await userEvent.type(search, 'power');
+    expect(search).toHaveAccessibleDescription('2 of 3 commands');
     expect(
       within(await commandList())
         .getAllByRole('button')
@@ -265,6 +450,41 @@ describe('DeviceScreen', () => {
     expect(screen.getByRole('menuitem', { name: 'Turn on' })).toBeDisabled();
   });
 
+  it("opens the device's settings for an administrator only", async () => {
+    renderDevice('#/devices/2001', { role: 'admin' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Device settings' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/settings'));
+  });
+
+  it('shows no settings to the user role', async () => {
+    renderDevice('#/devices/2001');
+    await screen.findByRole('heading', { name: 'TV' });
+
+    expect(screen.queryByRole('button', { name: 'Device settings' })).toBeNull();
+  });
+
+  it('sends every command of the device from Send all, and stops when the sheet closes', async () => {
+    const { http } = renderDevice('#/devices/2001/commands');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Send all' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send all: TV' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Send 3 commands' }));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/ir-send',
+        { deviceId: '2001', command: 'PowerOn' },
+        { timeoutMs: 30000 },
+      ),
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(http.post).toHaveBeenCalledTimes(1);
+  });
+
   describe('command editors', () => {
     const livingTv: Device = {
       id: '3001',
@@ -298,12 +518,13 @@ describe('DeviceScreen', () => {
       ]);
     });
 
-    it('lets an administrator set a hold behaviour and edit or add a sequence', async () => {
+    it('lets an administrator edit a command, and edit or add a sequence', async () => {
       renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
 
       await userEvent.click(await screen.findByRole('button', { name: 'Edit Home' }));
-      expect(screen.getByRole('dialog', { name: 'Edit hold behavior: Home' })).toBeTruthy();
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      const editor = screen.getByRole('dialog', { name: 'Edit Home' });
+      expect(within(editor).getByLabelText('Command name')).toHaveValue('Home');
+      await userEvent.click(within(editor).getByRole('button', { name: 'Close' }));
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit Movie' }));
       expect(screen.getByRole('dialog', { name: 'Edit sequence' })).toBeTruthy();
@@ -315,9 +536,184 @@ describe('DeviceScreen', () => {
       expect(screen.getByLabelText('Command name')).toHaveValue('');
     });
 
+    it('marks the commands of the Bluetooth link as locked', async () => {
+      renderDevice('#/devices/3002/commands', {
+        role: 'admin',
+        tab: devicesTab([
+          {
+            id: '3002',
+            name: 'Stick',
+            type: 'BT',
+            commands: [
+              { name: 'Home', raw: 'HID:0C:0223' },
+              { name: 'Connect', raw: 'HID:00:0000' },
+            ],
+          },
+        ]),
+      });
+
+      const rows = within(await commandList()).getAllByRole('button', { name: /^(Home|Connect)/ });
+      expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Home',
+        'Connect Locked',
+      ]);
+    });
+
+    it('offers no editor for the commands of a Home Assistant device', async () => {
+      renderDevice('#/devices/2005/commands', { role: 'admin' });
+      await commandList();
+
+      expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();
+    });
+
+    it('shows the commands of the transport picked, and all again without a pick', async () => {
+      renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+      const search = screen.getByRole('searchbox', { name: 'Search commands' });
+      const transports = screen.getByRole('group', { name: 'Transport' });
+
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+      expect(search).toHaveAccessibleDescription('1 of 3 commands');
+
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(within(transports).getByRole('button', { name: 'Bluetooth' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('lets a pick go once a reload drops its transport', async () => {
+      const shown = renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+
+      shown.inventoryHttp.get.mockResolvedValueOnce({
+        devices: [{ ...livingTv, transports: ['ir'] }],
+      });
+      shown.hub.configRevisions = { devices: 1 };
+
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Transport' })).toBeNull());
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+
+      // The transport coming back with a later reload does not bring the pick back with it.
+      shown.inventoryHttp.get.mockResolvedValueOnce({ devices: [livingTv] });
+      shown.hub.configRevisions = { devices: 2 };
+
+      const back = await screen.findByRole('group', { name: 'Transport' });
+      expect(within(back).getByRole('button', { name: 'Bluetooth' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('drops the pick when the screen stays for another combined device', async () => {
+      const { rerender } = renderDevice('#/devices/3001/commands', {
+        tab: devicesTab([livingTv, { ...livingTv, id: '3004', name: 'Bedroom TV' }]),
+      });
+      await commandList();
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+
+      await rerender({ params: { id: '3004' } });
+
+      expect(await screen.findByRole('heading', { name: 'Bedroom TV' })).toBeTruthy();
+      const next = screen.getByRole('group', { name: 'Transport' });
+      for (const chip of within(next).getAllByRole('button')) {
+        expect(chip).toHaveAttribute('aria-pressed', 'false');
+      }
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('lights the IR badge of a plugin command while its alternative is on', async () => {
+      renderDevice('#/devices/3003/commands', {
+        tab: devicesTab([
+          {
+            id: '3003',
+            name: 'Smart TV',
+            type: 'plugin:lgtv',
+            plugin: 'lgtv',
+            config: { useIr: 'true' },
+            commands: [
+              {
+                name: 'HDMI 1',
+                keyCode: 'PLUGIN:lgtv:hdmi1',
+                irKeyCode: 'G:NEC1:(1)()():3',
+                irWhen: 'useIr',
+              },
+              { name: 'Home', keyCode: 'PLUGIN:lgtv:home' },
+            ],
+          },
+        ]),
+      });
+
+      const rows = within(await commandList()).getAllByRole('button');
+      expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'HDMI 1 Sent as infrared: useIr is on IR',
+        'Home',
+      ]);
+      expect(within(rows[0]).getByText('IR')).toHaveClass('active');
+    });
+
+    it('opens the command creators on the transport picked, else the first one', async () => {
+      renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
+      await commandList();
+      const add = screen.getByRole('link', { name: 'Add command' });
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/ir');
+
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+    });
+
+    it('offers Add command on a device without commands, to administrators only', async () => {
+      const empty: Device = { id: '3002', name: 'Box', type: 'BT', commands: [] };
+      renderDevice('#/devices/3002/commands', { role: 'admin', tab: devicesTab([empty]) });
+      expect(await screen.findByRole('link', { name: 'Add command' })).toHaveAttribute(
+        'href',
+        '#/devices/3002/commands/add/bt',
+      );
+    });
+
+    it('leaves the IR badge unlit while the setting reads as off', async () => {
+      renderDevice('#/devices/3003/commands', {
+        tab: devicesTab([
+          {
+            id: '3003',
+            name: 'Smart TV',
+            type: 'plugin:lgtv',
+            plugin: 'lgtv',
+            config: { useIr: 'false' },
+            commands: [
+              {
+                name: 'HDMI 1',
+                keyCode: 'PLUGIN:lgtv:hdmi1',
+                irKeyCode: 'G:NEC1:(1)()():3',
+                irWhen: 'useIr',
+              },
+            ],
+          },
+        ]),
+      });
+
+      const [row] = within(await commandList()).getAllByRole('button');
+      expect(row.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'HDMI 1 Infrared once useIr is on IR',
+      );
+      expect(within(row).getByText('IR')).not.toHaveClass('active');
+    });
+
     it('offers no editor to the user role', async () => {
       renderDevice('#/devices/3001/commands', { tab: tab() });
       await commandList();
+      expect(screen.queryByRole('link', { name: 'Add command' })).toBeNull();
 
       expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
       expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();

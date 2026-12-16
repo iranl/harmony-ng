@@ -1,0 +1,85 @@
+<script lang="ts">
+  import Button from '../../../lib/components/Button.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import type { ActivityStep, Device } from '../../../lib/services/types';
+  import { moveItem } from '../../../lib/util/list';
+  import { commandStep, delayStep, stepKind, switchedStep } from '../sequence';
+  import StepRow from './StepRow.svelte';
+
+  /** One sequence's steps, with the buttons that add a command, a delay or the Switched point. */
+  interface Props {
+    /** Accessible name of the list. */
+    label: string;
+    steps: ActivityStep[];
+    devices: Device[];
+    /** Offers the Switched point, which only activity sequences have. */
+    switched?: boolean;
+  }
+
+  let { label, steps = $bindable(), devices, switched = true }: Props = $props();
+
+  const hasSwitched = $derived(steps.some((step) => stepKind(step) === 'switched'));
+
+  function replace(index: number, step: ActivityStep): void {
+    steps = steps.map((current, i) => (i === index ? step : current));
+  }
+</script>
+
+{#if steps.length === 0}
+  <p class="empty">{t('activity_editor.no_steps')}</p>
+{:else}
+  <ol class="steps" aria-label={label}>
+    <!-- Rows hold no state of their own, so the position is the key. -->
+    {#each steps as step, index (index)}
+      <StepRow
+        {step}
+        position={index + 1}
+        count={steps.length}
+        {devices}
+        {switched}
+        onchange={(next) => replace(index, next)}
+        onmove={(delta) => (steps = moveItem(steps, index, index + delta))}
+        ondelete={() => (steps = steps.filter((_, i) => i !== index))}
+      />
+    {/each}
+  </ol>
+{/if}
+
+<div class="add">
+  <Button
+    variant="tonal"
+    size="small"
+    onclick={() => (steps = [...steps, commandStep(devices[0]?.id ?? '', '')])}
+  >
+    {t('activity_editor.add_command')}
+  </Button>
+  <Button variant="tonal" size="small" onclick={() => (steps = [...steps, delayStep()])}>
+    {t('activity_editor.add_delay')}
+  </Button>
+  {#if switched && !hasSwitched}
+    <Button variant="tonal" size="small" onclick={() => (steps = [...steps, switchedStep()])}>
+      {t('activity_editor.add_switched')}
+    </Button>
+  {/if}
+</div>
+
+<style>
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--text-variant);
+  }
+
+  .add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+</style>

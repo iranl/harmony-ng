@@ -416,7 +416,10 @@ int main(void) {
                 snprintf(msg, sizeof(msg), "%s on the %s kernel: libc byte %d (got %d)", cases[c].what,
                          k ? "Linux 6.18" : "stock", want, lib);
                 CHECK(lib == want, msg);
-                CHECK(hi >= 0 && !(hi & 0x80), "no capability bit 0x8000 for the library");
+                int want_hi = (RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS |
+                               RF_CAP_LONG_PRESS | RF_CAP_KEY_ACK | RF_CAP_BUTTON_LABELS |
+                               (k == 1 ? RF_CAP_TIME64_KERNEL : 0)) >> 8;
+                CHECK(hi == want_hi, "no capability bit in payload[5] for the library");
             }
         }
         char cmd[400];

@@ -96,8 +96,8 @@ describe('Router', () => {
     await app.navigate('/setup/mqtt');
 
     expect(app.path).toBe('/settings/integrations');
-    expect(app.route?.name).toBe('settings-section');
-    expect(app.params).toEqual({ section: 'integrations' });
+    expect(app.route?.name).toBe('settings-integrations');
+    expect(app.params).toEqual({});
     expect(window.location.hash).toBe('#/settings/integrations');
   });
 
@@ -191,6 +191,32 @@ describe('Router leave guards', () => {
 
     expect(app.leavePending).toBe(false);
     expect(app.path).toBe('/devices');
+  });
+
+  it('says whether the screen has unsaved changes, from its leave guards', async () => {
+    const app = await started();
+    let dirty = false;
+    const remove = app.addLeaveGuard(() => dirty);
+    expect(app.unsavedChanges).toBe(false);
+
+    dirty = true;
+    expect(app.unsavedChanges).toBe(true);
+    remove();
+    expect(app.unsavedChanges).toBe(false);
+  });
+
+  it('holds Push back only for unsaved changes that go to the remotes', async () => {
+    const app = await started();
+    let hubName = false;
+    let remote = false;
+    app.addLeaveGuard(() => hubName);
+    app.addLeaveGuard(() => remote, { holdsPush: true });
+
+    hubName = true;
+    expect(app.unsavedChanges).toBe(true);
+    expect(app.pushHeld).toBe(false);
+    remote = true;
+    expect(app.pushHeld).toBe(true);
   });
 
   it('asks before navigating away, and stays on "Keep editing"', async () => {

@@ -1,15 +1,19 @@
 #define _GNU_SOURCE
 #include "config_store.h"
+#include "step_value.h"
 #include "ota_source.h"
 #include "atomic_file.h"
 #include "bt_migrate.h"
 #include "config_sanitize.h"
 #include "config_snap.h"
+#include "utf8_cut.h"
 #include "hub_led.h"
 #include "bt_common.h"
 #include "state_watch.h"
 #include "cJSON.h"
 #include "json_number.h"
+#include "net_device.h"
+#include "ha_command.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -432,7 +436,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (order && cJSON_IsNumber(order)) steps[cnt].order = order->valueint;
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(steps[cnt].command, cmd->valuestring, sizeof(steps[cnt].command) - 1);
+            utf8_copy(steps[cnt].command, sizeof(steps[cnt].command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(steps[cnt].command_id, cid, sizeof(steps[cnt].command_id) - 1);
@@ -440,6 +444,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (tr && tr[0]) strncpy(steps[cnt].transport, tr, sizeof(steps[cnt].transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
+        step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), steps[cnt].value, sizeof(steps[cnt].value));
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -489,15 +494,15 @@ int load_ir_inventory(struct ir_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(d, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(dev->name, name->valuestring, sizeof(dev->name) - 1);
+                utf8_copy(dev->name, sizeof(dev->name), name->valuestring);
             }
             const cJSON *mfg = cJSON_GetObjectItemCaseSensitive(d, "manufacturer");
             if (mfg && cJSON_IsString(mfg) && mfg->valuestring) {
-                strncpy(dev->manufacturer, mfg->valuestring, sizeof(dev->manufacturer) - 1);
+                utf8_copy(dev->manufacturer, sizeof(dev->manufacturer), mfg->valuestring);
             }
             const cJSON *model = cJSON_GetObjectItemCaseSensitive(d, "model");
             if (model && cJSON_IsString(model) && model->valuestring) {
-                strncpy(dev->model, model->valuestring, sizeof(dev->model) - 1);
+                utf8_copy(dev->model, sizeof(dev->model), model->valuestring);
             }
             const cJSON *type = cJSON_GetObjectItemCaseSensitive(d, "type");
             if (type && cJSON_IsString(type) && type->valuestring) {
@@ -569,6 +574,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                 dev->mqtt_pulse_ms = (mqp && cJSON_IsNumber(mqp) && mqp->valueint > 0) ? mqp->valueint : 1000;
             }
 
+            dev->is_ha = device_is_home_assistant(d);
             const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
             if (cmds && cJSON_IsArray(cmds)) {
                 int csz = cJSON_GetArraySize(cmds);
@@ -593,6 +599,11 @@ int load_ir_inventory(struct ir_inventory *inv) {
                                 strncpy(cmd->raw, craw->valuestring, sizeof(cmd->raw) - 1);
                                 cmd->has_raw = 1;
                             }
+                            const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
+                            ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
+                                             sizeof(cmd->cls));
+                            cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
+                                cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
                         }
                     }
@@ -640,7 +651,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
 
         const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(item, "command");
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
-            strncpy(st->command, cmd->valuestring, sizeof(st->command) - 1);
+            utf8_copy(st->command, sizeof(st->command), cmd->valuestring);
         }
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
         if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
@@ -648,6 +659,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
+        step_value_store(cJSON_GetObjectItemCaseSensitive(item, "value"), st->value, sizeof(st->value));
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
@@ -721,7 +733,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
 
             const cJSON *name = cJSON_GetObjectItemCaseSensitive(a, "name");
             if (name && cJSON_IsString(name) && name->valuestring) {
-                strncpy(act->name, name->valuestring, sizeof(act->name) - 1);
+                utf8_copy(act->name, sizeof(act->name), name->valuestring);
             } else if (id == -1) {
                 strncpy(act->name, "PowerOff", sizeof(act->name) - 1);
             }
@@ -837,8 +849,7 @@ int config_store_get_settings(struct hub_settings *settings) {
 
     cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "hub_name");
     if (item && cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-        strncpy(settings->hub_name, item->valuestring, sizeof(settings->hub_name) - 1);
-        settings->hub_name[sizeof(settings->hub_name) - 1] = '\0';
+        utf8_copy(settings->hub_name, sizeof(settings->hub_name), item->valuestring);
     }
 
     item = cJSON_GetObjectItemCaseSensitive(root, "ntp_server");

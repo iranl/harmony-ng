@@ -25,12 +25,14 @@ import {
   type ButtonEvent,
   type ConfigChangedEvent,
   type ConfigFileName,
+  type HubAck,
   type HubEvent,
   type HubSnapshot,
   type IrCaptureEvent,
   type IrReceivedEvent,
   type MqttStatusEvent,
   type RfStatusEvent,
+  type SendCommandRequest,
   type SleepTimerEvent,
   type UpdateStateEvent,
 } from './types';
@@ -250,6 +252,31 @@ export class HubStore {
     this.staleFiles = [...CONFIG_FILE_NAMES];
     this.resyncPending = false;
     this.rejectedFor = null;
+  }
+
+  /**
+   * Sends device commands over the socket (docs/API.md 10.3): the one route that takes a list,
+   * repeats, a delay and a hold, as the MQTT `send_command` topic does. Resolves with the Hub's
+   * ack, `ok` false when it refused; rejects when the socket is not open or the ack is late.
+   */
+  sendCommand(request: SendCommandRequest): Promise<HubAck> {
+    return this.ws.request<HubAck>('send_command', { ...request });
+  }
+
+  /**
+   * Sends one action that answers with an ack (docs/API.md 10), such as the Bluetooth keys, text
+   * and mouse of 10.7, which have no REST route. Rejects as {@link sendCommand} does.
+   */
+  sendAction(action: string, payload: Record<string, unknown> = {}): Promise<HubAck> {
+    return this.ws.request<HubAck>(action, payload);
+  }
+
+  /**
+   * A start or power off the Hub took over REST: followed by polling while the socket is down,
+   * since no event will say the transition began.
+   */
+  expectTransition(): void {
+    this.ws.expectTransition();
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */

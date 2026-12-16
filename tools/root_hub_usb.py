@@ -49,6 +49,16 @@ from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, us
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.append(str(SCRIPT_DIR))
 import ssh_hostkeys  # noqa: E402
+import backup_location  # noqa: E402
+
+# Decided by where this file is, once: tests move REPO_DIR to a temporary folder
+RUNS_IN_PLACE = backup_location.runs_in_place(REPO_DIR)
+
+
+def backup_folder() -> pathlib.Path:
+    """backups/ of the checkout or release bundle; installed elsewhere, or with HNG_BACKUP_DIR set, the
+    folder tools/backup_location.py picks"""
+    return backup_location.resolve(REPO_DIR / "backups", in_place=RUNS_IN_PLACE)
 
 
 BOOTSTRAP_SCRIPT_TEMPLATE = b"""#!/bin/sh
@@ -595,8 +605,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first).
     pubkey: the --pubkey the Hub was rooted with, named in the printed commands."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
-    backup_dir = REPO_DIR / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_dir = backup_folder()
+    backup_location.mkdir(backup_dir)
 
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     backup_path = backup_dir / f"stock_hub_backup_{timestamp}.tar"
@@ -811,7 +821,9 @@ def main() -> None:
                              "when the automatic one failed")
     parser.add_argument("--skip-fw-check", action="store_true", help="Skip firmware version check and upgrade prompt")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
+    backup_location.add_option(parser)
     args = parser.parse_args()
+    backup_location.use_option(args.backup_dir)
     if args.backup_only and not args.hub_ip:
         parser.error("--backup-only needs --hub-ip (the rooted Hub's LAN address)")
     # Before any USB or device work: a stop here leaves the device untouched

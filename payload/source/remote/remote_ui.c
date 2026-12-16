@@ -27,7 +27,7 @@ void show_notice(const char *msg, int duration_ms) {
     g_screen_dirty = true;
 }
 
-/* Right side of the status bar, laid out from the right edge: time, battery, USB, RF link,
+/* Right side of the status bar, laid out from the right edge: time, battery (icon or percentage), USB, RF link,
    sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
@@ -50,7 +50,7 @@ void header_layout(header_layout_t *l) {
     if (strcmp(g_battery_info.powersource, "usb") == 0) x -= 2 + 18; /* USB */
     link_quality(get_monotonic_ms(), &l->link);
     const char *badge = link_badge(&l->link);
-    l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
+    l->link_w = badge ? 6 + (remote_lang_is_rtl() ? fb_text_width_aa(badge, &g_font_main) : 8 * (int)strlen(badge)) : LINK_BARS_W;
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
     l->sleep_x = -1;
@@ -89,6 +89,27 @@ static void draw_stopwatch(int x, int base, uint16_t col) {
     fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
+/* Four-pixel digits plus a one-pixel gap: even 100% fits the 21px icon slot.
+ * Keep this independent of theme/list font scaling so link warnings retain their width. */
+static void draw_battery_percent(int x, int y, int percent, uint16_t color) {
+    static const uint8_t glyphs[11][7] = {
+        {6,9,9,9,9,9,6}, {2,6,2,2,2,2,7}, {6,9,1,2,4,8,15},
+        {14,1,1,6,1,1,14}, {2,6,10,10,15,2,2}, {15,8,8,14,1,1,14},
+        {6,8,8,14,9,9,6}, {15,1,2,2,4,4,4}, {6,9,9,6,9,9,6},
+        {6,9,9,7,1,1,6}, {9,10,2,4,8,5,9}
+    };
+    char text[8];
+    snprintf(text, sizeof(text), "%d%%", percent);
+    int width = (int)strlen(text) * 5 - 1;
+    x += (BATT_W - width) / 2;
+    for (const char *c = text; *c; c++, x += 5) {
+        int glyph = *c == '%' ? 10 : *c - '0';
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 4; col++)
+                if (glyphs[glyph][row] & (1 << (3-col))) fb_fill_rect(x+col, y+row, 1, 1, color);
+    }
+}
+
 void render_header(void) {
     if (!blit_png_file(0, 0, FB_WIDTH, 34, "/opt/luadraws/appscommon/asset/footer/toolbarBG.png")) {
         fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
@@ -100,6 +121,7 @@ void render_header(void) {
         fb_draw_cog(17, 17, gear_col);
     }
 
+    read_remote_battery();
     header_layout_t l;
     header_layout(&l);
 
@@ -134,7 +156,8 @@ void render_header(void) {
     if (badge) {
         fb_fill_rect(x, HDR_Y, l.link_w, 16, RGB_RED);
         fb_draw_rect(x, HDR_Y, l.link_w, 16, RGB_WHITE);
-        fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
+        if (remote_lang_is_rtl()) fb_draw_text_aa(x + 3, HDR_Y, badge, RGB_WHITE, &g_font_main);
+        else fb_draw_text(x + 3, HDR_Y + 4, badge, RGB_WHITE, RGB_RED, 1);
     } else {
         /* Signal bars, like Wi-Fi: one bar is amber */
         uint16_t on = l.link.bars == 1 ? RGB_YELLOW : RGB_TEAL;
@@ -145,7 +168,6 @@ void render_header(void) {
     }
     x += l.link_w;
 
-    read_remote_battery();
     if (strcmp(g_battery_info.powersource, "usb") == 0) {
         blit_png_file(x + 2, HDR_Y, 18, 14, "/opt/luadraws/appscommon/asset/header/usb.png");
         x += 2 + 18;
@@ -155,11 +177,15 @@ void render_header(void) {
     int bx = x + 4, by = HDR_BASE + 1 - HDR_GLYPH_H, bw = BATT_W - 2;
     int pct = g_battery_info.percent > 100 ? 100 : g_battery_info.percent;
     uint16_t fill = g_battery_info.charging ? RGB_TEAL : pct <= 20 ? RGB_RED : RGB_WHITE;
-    fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
-    fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
-    int fw = (bw - 4) * pct / 100;
-    if (fw < 1) fw = 1;
-    fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    if (g_battery_display == BATTERY_DISPLAY_PERCENT) {
+        draw_battery_percent(bx, HDR_BASE - 6, pct, fill);
+    } else {
+        fb_draw_rect(bx, by, bw, HDR_GLYPH_H, RGB_WHITE);
+        fb_fill_rect(bx + bw, by + 3, 2, HDR_GLYPH_H - 6, RGB_WHITE);
+        int fw = (bw - 4) * pct / 100;
+        if (fw < 1) fw = 1;
+        fb_fill_rect(bx + 2, by + 2, fw, HDR_GLYPH_H - 4, fill);
+    }
 
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
@@ -200,10 +226,10 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
         list[n++] = VIEW_SETTINGS;
     } else {
         bool has_acts = has_configured_activities();
-        bool running = g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+        bool running = remote_activity_running();
         if (has_acts) list[n++] = VIEW_ACTIVITIES;
-        list[n++] = VIEW_DEVICES;
         if (running) {
+            list[n++] = VIEW_DEVICES;
             if (activity_numpad_enabled()) list[n++] = VIEW_NUMPAD;
             if (activity_favorites_enabled()) list[n++] = VIEW_FAVORITES;
         }
@@ -275,7 +301,7 @@ void render_key_hint(void) {
     fb_fill_rect(0, UI_CONTENT_Y - 4, FB_WIDTH, FB_HEIGHT - UI_CONTENT_Y + 4, RGB_CARD);
     fb_draw_text_aa(x, y + 12, tr(STR_KEY_HINT_TITLE), RGB_WHITE, &g_font_title);
     fb_draw_text_aa(x, y + 44, tr(STR_KEY_HINT_ACTIVITIES), RGB_TEXT_MUTED, &g_font_main);
-    fb_draw_text_aa(x, y + 66, tr(STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
+    fb_draw_text_aa(x, y + 66, tr(g_home_key_activities ? STR_KEY_HINT_HOME_ACTIVITIES : STR_KEY_HINT_DEVICES), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 88, tr(STR_KEY_HINT_OFF), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 110, tr(STR_KEY_HINT_MENU), RGB_TEXT_MUTED, &g_font_main);
     fb_draw_text_aa(x, y + 138, tr(STR_KEY_HINT_DISMISS), RGB_CYAN, &g_font_main);
@@ -427,7 +453,9 @@ void render_frame(void) {
 
     if (g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
-        int nw = fb_text_width_aa(g_notice_msg, &g_font_main);
+        char fitted_notice[256];
+        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-8);
+        int nw = fb_text_width_aa(notice, &g_font_main);
         int box_w = nw + 18;
         if (box_w > FB_WIDTH - 8) box_w = FB_WIDTH - 8;
         int fh = g_font_main.height > 0 ? g_font_main.height : 14;
@@ -439,7 +467,7 @@ void render_frame(void) {
         uint16_t border = is_confirm ? RGB_YELLOW : RGB_TEAL;
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);
         fb_draw_rect(box_x, box_y, box_w, box_h, border);
-        fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, g_notice_msg, RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(box_x + (box_w - nw) / 2, box_y + (box_h - fh) / 2, notice, RGB_WHITE, &g_font_main);
     }
 }
 

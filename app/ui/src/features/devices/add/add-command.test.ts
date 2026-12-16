@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import type { Device } from '../../../lib/services/types';
+import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { addChoices, choiceKey, type TransportChoice } from '../devices';
+import {
+  catalogueFields,
+  choicePlugin,
+  creatableChoices,
+  hasCommand,
+  nameInSlot,
+  newCommandFields,
+} from './add-command';
+
+const box = inventoryFixture.devices.find(({ id }) => id === '2002')!;
+const bt: TransportChoice = { transport: 'bt', label: 'Bluetooth' };
+const combined: Device = {
+  id: '9',
+  name: 'Den',
+  type: 'Combined',
+  transports: ['ir', 'bt', 'mqtt', 'plugin'],
+  plugins: { kodi: {}, lgtv: {} },
+  commands: [
+    { name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' },
+    { name: 'Menu', transport: 'ir', keyCode: 'HID:0C:0040' },
+  ],
+};
+
+describe('new commands', () => {
+  it('offers the transports the screen has creators for, in the device’s order', () => {
+    expect(creatableChoices(box)).toEqual([bt]);
+    expect(creatableChoices(combined).map(choiceKey)).toEqual([
+      'ir',
+      'bt',
+      'mqtt',
+      'plugin:kodi',
+      'plugin:lgtv',
+    ]);
+    expect(creatableChoices({ ...box, type: 'TCP' })).toEqual([{ transport: 'tcp', label: 'TCP' }]);
+    // A Home Assistant chip has no creator: Add command opens on the next transport.
+    expect(
+      creatableChoices({ ...combined, transports: ['ha', 'mqtt'] }).map(
+        ({ transport }) => transport,
+      ),
+    ).toEqual(['mqtt']);
+    expect(creatableChoices({ ...box, type: 'MQTT' })).toEqual([
+      { transport: 'mqtt', label: 'MQTT' },
+    ]);
+    expect(creatableChoices(inventoryFixture.devices[0])).toEqual([
+      { transport: 'ir', label: 'IR' },
+    ]);
+    expect(creatableChoices(inventoryFixture.devices.find(({ id }) => id === '2005')!)).toEqual([]);
+  });
+
+  it('gives every kind of device its one transport, and Home Assistant none', () => {
+    const kind = (type: string, plugin?: string) =>
+      addChoices({ id: '1', name: 'D', type, plugin, commands: [] }).map(
+        (choice) => choice.transport,
+      );
+    expect(kind('TCP')).toEqual(['tcp']);
+    expect(kind('HTTP')).toEqual(['http']);
+    expect(kind('plugin:lgtv', 'lgtv')).toEqual(['plugin']);
+    expect(kind('Television')).toEqual(['ir']);
+    expect(kind('HomeAssistant')).toEqual([]);
+  });
+
+  it('saves a combined device’s command over the transport and plugin picked', () => {
+    const command = { name: ' Play ', raw: 'HID:0C:00B0' };
+    expect(newCommandFields(box, bt, command)).toEqual({ name: 'Play', raw: 'HID:0C:00B0' });
+    expect(newCommandFields(combined, bt, command)).toEqual({
+      name: 'Play',
+      raw: 'HID:0C:00B0',
+      transport: 'bt',
+    });
+    expect(
+      newCommandFields(combined, { transport: 'plugin', plugin: 'lgtv', label: '' }, command),
+    ).toMatchObject({ transport: 'plugin', plugin: 'lgtv' });
+  });
+
+  it('finds a command already there by name in its slot, or by code', () => {
+    expect(hasCommand(box, bt, { name: 'powertoggle', code: 'HID:0C:0030' })).toBe(true);
+    expect(hasCommand(box, bt, { name: 'Enter', code: 'hid:key_enter' })).toBe(true);
+    expect(hasCommand(box, bt, { name: 'Play', code: 'HID:0C:00B0' })).toBe(false);
+
+    // On a combined device only the slot counts: Menu is an infrared command there.
+    expect(hasCommand(combined, bt, { name: 'Home', code: 'HID:0C:9999' })).toBe(true);
+    expect(hasCommand(combined, bt, { name: 'Back', code: 'HID:0C:0223' })).toBe(true);
+    expect(hasCommand(combined, bt, { name: 'Menu', code: 'HID:0C:0040' })).toBe(false);
+    expect(nameInSlot(combined, { transport: 'mqtt', label: '' }, 'Home')).toBe(false);
+  });
+
+  it('sends a plugin command to the plugin picked, else the device’s', () => {
+    const plugin = (choice: Partial<TransportChoice>) =>
+      choicePlugin(combined, { transport: 'plugin', label: '', ...choice });
+    expect(plugin({ plugin: 'lgtv' })).toBe('lgtv');
+    expect(plugin({})).toBe('kodi');
+    expect(choicePlugin({ ...box, type: 'plugin:roku-ecp' }, bt)).toBe('roku-ecp');
+  });
+
+  it('saves a catalogue entry with its code, range and infrared alternative', () => {
+    expect(
+      catalogueFields({
+        name: 'Volume',
+        keyCode: 'PLUGIN:tv:vol',
+        raw: 'PLUGIN:tv:vol',
+        range: [0, 100],
+        irKeyCode: 'G:NEC1:(1)()():3',
+        irWhen: 'ir',
+      }),
+    ).toEqual({
+      name: 'Volume',
+      raw: 'PLUGIN:tv:vol',
+      range: [0, 100],
+      irKeyCode: 'G:NEC1:(1)()():3',
+      irWhen: 'ir',
+    });
+    expect(catalogueFields({ name: 'Home', keyCode: 'PLUGIN:tv:home' })).toEqual({
+      name: 'Home',
+      raw: 'PLUGIN:tv:home',
+    });
+  });
+});

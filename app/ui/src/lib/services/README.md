@@ -7,7 +7,11 @@ store. Feature-specific logic stays in `src/features/`.
   `docs/openapi.yaml`; the source section is cited on each non-obvious shape.
 - `http.ts` — `HubHttpClient`, a JSON `fetch` wrapper with a configurable Hub origin, bearer
   token, timeout, caller cancellation and the normalised `HubError`
-  (`network | timeout | http | unauthorized | parse`).
+  (`network | timeout | http | unauthorized | parse`), with `hubUnreachable()` for a request that
+  got no answer; `keepalive` lets a last request outlive the page. Requests use
+  `redirect: 'error'` so a bearer token is never forwarded across a redirect; a Hub saved as
+  `http://` behind an `http://` → `https://` redirect proxy therefore reports as unreachable until
+  configured with its `https://` URL directly.
 - `ws.ts` — `HubWsClient`: connection lifecycle, snapshot and sequenced events, reconnects,
   pause/resume on page visibility and the half-open probe on resume or `online`.
 - `wsTypes.ts`, `wsUrl.ts` — the socket contract types and the URL/token helpers.
@@ -32,8 +36,9 @@ store. Feature-specific logic stays in `src/features/`.
   typed into the Hub's origin (`normalizeHubUrl()`, a bare host gets port 8089). The web app served by a Hub only talks to that
   Hub, which refuses requests from another site's page (docs/API.md, "Requests from web pages"):
   choosing another Hub is for the wrapped apps and development on `localhost`. In `app-hub.ts`,
-  `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()` and
-  `removeAppHub()` switch Hubs in the order below.
+  `configureAppHub()` points `appHubHttp` at the active Hub, and `selectAppHub()`,
+  `reloadAppHub()` and `removeAppHub()` switch Hubs in the order below; `hubClient()` makes a
+  client for another Hub (the scan, the Hub form) so the app's client keeps its Hub and token.
 - `hubSettings.ts` — `GET` and `POST /api/settings` (docs/API.md 1.11); a save sends only the
   fields that changed and returns what the Hub stored.
 - `update.ts` — the software update requests (docs/API.md 2.1 to 2.5) and what the app makes of
@@ -41,30 +46,92 @@ store. Feature-specific logic stays in `src/features/`.
   the channel choice and the development builds the picker lists. The app reads no release
   feed of its own: whether an update exists is the Hub's answer. Check and Install send a token
   only when one is typed, and never a source: the Hub uses the one it stores.
-- `system.ts` — the Hub's status, system info, storage, the RF and Bluetooth services, logs, the log level, the
+- `system.ts` — the Hub's status, system info, storage, the data on a USB stick, the RF and Bluetooth services, logs, the log level, the
   restart and the revert to the stock firmware (docs/API.md 1.1 to 1.10).
-- `network.ts`, `plugins.ts` — the network state (docs/API.md 1.5) and the plugin list
-  (docs/PLUGINS.md), for the Settings status lines; the Network and Plugins pages extend them.
+- `ir.ts` — the IR capture mode (docs/API.md 5.5); its presses come as `ir_received` in
+  `hub.svelte.ts`.
+- `bluetooth.ts` — the Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s
+  status, pairing mode and its PIN, connecting, disconnecting, linking and forgetting hosts, and
+  `reconnectBtHost()`, the reconnect a device's delay measure times (docs/API.md 1.9).
+- `bt-remote.ts` — the Bluetooth LE remote (docs/API.md 6.6, 6.7): its status, the scan, pairing,
+  and the map of its keys, saved as a whole.
+- `network.ts` — the network state, the Ethernet and IP settings, the Wi-Fi scan, test, save and
+  fallback networks (docs/API.md 1.5, 8.2, 8.3). The Wi-Fi requests wait 30 s: a test or a save
+  that applies waits up to 12 s for the network on the Hub.
+- `mqtt.ts` — the broker settings and state (docs/API.md 8.1), and the Home Assistant
+  rediscovery, a publish to `<base>/sync`, which the Hub subscribes to.
+- `plugins.ts` — the plugin list (docs/PLUGINS.md), for the Settings status lines; the Plugins
+  page extends it.
 - `session.svelte.ts` — `SessionStore`: the signed-in account (`unknown`, `open` when sign-in is
   off, `signed-in`, `signed-out`), one session token per Hub in the app storage (`session.token`
   for the page's Hub, `session.token.<hub id>` for a saved one), `useHub()` after a switch, `signIn()` with its
   failure reasons, `signOut()` (on this device first, then `POST /api/auth/logout`), and the end
   of the session on any 401. `appSession()` in `app-hub.ts` builds the
   app's instance on `appHubHttp`; `main.ts` starts it before the shell mounts.
-- `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommandClass()` (how a
-  held key repeats a command), and `saveMacro()` / `deleteMacro()` for its sequences
-  (`transport: "macro"`), with `macroTargets()`, the commands a sequence may hold.
+- `access.ts` — accounts (`/api/users`), the sign-in switch and the administrator account
+  (`POST /api/system-action` `auth`) and personal access tokens (`/api/auth/tokens`), docs/API.md 11. `access-check.svelte.ts` keeps the accounts and tokens to check that a switch to sign-in on
+  answers with (`to_check`) until an admin deals with them (`appAccessCheck()`).
+- `app-token.ts` — the login of a saved Hub: `createAppLogin()` signs in once and keeps an access
+  token of the account's role, never the password; `endLogin()` deletes it (or logs a session out)
+  on sign-out and when the Hub is removed (`removeAppHub()`). A saved Hub's `SessionStore` signs in
+  this way (`SessionHub.tokenIdKey`); the page's Hub keeps a 24 h session.
+- `hub-scan.svelte.ts` — `HubScan`: asks `/health` on port 8089 at every address of the local
+  /24 subnets, a few at a time, with progress and cancel; it only lists what it finds.
+- `platform.ts` — `servedByHub()`: false in a wrapped (Tauri) app, which shows the connect screen
+  until a Hub is chosen. `canChooseHub()` in `hubs.svelte.ts` says whether another Hub than the
+  page's can be reached at all.
+- `commands.ts` — editing a device's commands (docs/API.md 3.5, 3.7): `saveCommand()` (a new
+  command, or a saved one changed or renamed, picked by its slot) and `deleteCommand()`, both
+  refusing the Hub's `200 {"ok": false}`; `saveMacro()` for its sequences (`transport: "macro"`),
+  with `macroTargets()`, the commands a sequence may hold.
 - `devices.ts` — the devices API (docs/API.md 3.1, 5.1): `getInventory()`, `sendDeviceCommand()`
-  (`POST /api/ir-send` with `live`, naming a combined device command's transport and plugin) and
+  (`POST /api/ir-send`, a person's press with `live` by default, naming a combined device
+  command's transport and plugin, and the `press`, `hold` and `release` of a held key;
+  `live: false` for a program's list, named by its id), `sendIrCode()` (a code no command holds
+  yet, on a port and with the press repeats given) and
   `deviceTransports()`, how the Hub reaches a device (IR, Bluetooth, network, MQTT, plugin,
   Home Assistant) from its `type`; `POWER_NAMES`, the command names the Hub treats as power
-  commands, and `commandSlot()`, the id, transport and plugin that pick one command.
+  commands; `commandSlot()`, the id, transport and plugin that pick one command;
+  `commandIndex()`, the command a binding names among a device's; `createDevice()`
+  (`POST /api/device-save` without an id, 3.2) and `mqttButtonTopic()`; `saveDevice()` (3.2: the
+  settings that changed, a field left out keeps its value), `deleteDevice()` and
+  `deviceUsersOf()`, what still uses a device the Hub refused to delete (3.3).
+- `device-templates.ts` — the device templates of harmony-ng-plugins (`devices/`), downloaded by
+  the browser from jsDelivr, else raw.githubusercontent, once the user opens the list
+  (`appTemplates()`), and the device a template becomes (`buildDeviceFromTemplate()`), as the
+  legacy `android-app/src/device_templates.js`.
+- `ha-bridge.ts` — `getHaBridge()`: the Home Assistant bridge and how many devices it keeps
+  (docs/API.md 12.6).
 - `inventory.svelte.ts` — `InventoryStore`: the active Hub's devices, read once for every screen
   and again when `config_changed` names `devices` or `devices` is in `staleFiles`; a reply from
   the Hub used before a switch is dropped. `appInventory()` in `app-hub.ts` is the app's instance;
   a screen calls `follow()` while it initialises.
+- `remote-layouts.ts` — `getRemoteLayouts()` (`GET /api/ui-remote-layout`, docs/API.md 7): the
+  remote layouts the legacy web and Android remotes saved, by `layoutKey('activity', id)`; the
+  Remote tab shows an activity's saved buttons in More keys.
+- `plugins.ts` — the plugin routes (docs/PLUGINS.md): installed plugins and their lifecycle,
+  the marketplace (read only when asked: the Hub fetches it from the internet), repositories,
+  installs with the browser download fallback, pairing, and the rules the screens show
+  (`marketplaceOffer()`, `pluginState()`); `pluginDefaultCommands()`, the commands a new device
+  of the plugin starts with.
+- `backup.ts` — `GET /export/<target>` and `POST /import` (docs/API.md 9): the backup types the
+  Hub has (the Hub id only inside the full bundle), `checkBackup()` with the Hub's own checks
+  before anything is sent, and `compareRestored()` to compare what the Hub stored with the file.
+- `rf.ts` — the Harmony RF remotes (docs/API.md 7): status, pairing, wake and sleep, settings
+  push and pull, a remote's stored settings and the RF firmware update. The status itself also
+  comes pushed as `rf_status` in `hub.svelte.ts`.
+- `rf-status.ts` — what the RF status says, as pure functions: the six slots, battery, the RF
+  update's phase and the locks it puts on the other actions, the update offer, a pending push.
+- `button-maps.ts` — the button map of an RF remote's slot (docs/API.md 6.7, 7.6):
+  `getButtonMap()`, `saveButtonMap()` and `copySlot()`, which copies another slot's mappings or
+  settings on the Hub. The B25 Bluetooth remote's map is in `bt-remote.ts`.
+- `remote-renderer.ts` — `loadRemoteRenderer()`: the remote's own screen code compiled to
+  WebAssembly (`tools/remote_render`), which the Hub serves for its web UI in the web root's
+  `assets/`; imported the first time a page asks for it, once per Hub. The app's CSP allows
+  `'wasm-unsafe-eval'` for it.
 - `activities.ts` — the activities API (docs/API.md 4): the list, start, power off, cancel,
-  Help's re-send and the sleep timer, on the app's `HubHttpClient` (`appHubHttp`).
+  Help's re-send and the sleep timer, and the editor's save (no id creates one, and the answer
+  has none, so the caller reads the list again) and delete (a `200 {ok:false}` is a `HubError`).
 - `activity-control.svelte.ts` — `ActivityControl`: the activity list, the running activity and
   the transition under way (target, steps, failed steps, the queued "Next" request), followed from
   the Hub store, and the actions that start, power off, cancel or set the sleep timer. The shell
@@ -118,26 +185,25 @@ The native adapters in this example are supplied by the future Tauri integration
 options after the singleton exists throws instead of silently ignoring them; dispose it first
 when replacing adapters. The first of `start()` or `retry()` adopts the currently selected Hub
 without marking config files stale; a later base URL change is a switch. Calling `start()` again
-on an open socket keeps it as it is. For a store that already had `start()` or `retry()` and
-uses `HubHttpClient`, switch Hubs in this order, without awaiting between calls (including when
-the new token is `null` or unchanged):
+on an open socket keeps it as it is. For a store that already had `start()` or `retry()` and uses
+`HubHttpClient`, shells that manage both the Hub URL and token together can switch Hubs atomically
+with `selectHub()` (including when the new token is `null` or unchanged):
 
 ```ts
-const previousToken = http.token;
-http.setBaseUrl(nextHub.baseUrl);
-http.setToken(nextHub.token ?? null);
-if (http.token === previousToken) getHub().retry();
+http.selectHub(nextHub.baseUrl, nextHub.token ?? null);
 ```
 
-`selectAppHub()` in `app-hub.ts` is this sequence for the app, with the session's `useHub()`
-setting the new Hub's own token.
+In the web app, `selectAppHub()` and `reloadAppHub()` in `app-hub.ts` still update the base URL
+first and let `appSession().useHub()` apply that Hub's own token (`setBaseUrl()` clears the
+previous Hub's bearer token so it can never be sent to the new Hub, and `reloadAppHub()` calls
+`retry()` when the token stays `null`).
 
-Set the base URL before the token because token changes reconnect immediately. Do not retry
-between those two setters: that would send the previous Hub's token to the new Hub. Any custom
-`webSocketUrl` getter must already point to the selected Hub before setting its token.
-A changed token already triggers the reconnect, so the explicit Retry is needed only when the
-normalized token is unchanged. Custom HTTP adapters without `onTokenChange` must always call
-`retry()` after updating both the base URL and token.
+Do not retry between `setBaseUrl()` and `setToken()`: `setBaseUrl()` clears the old bearer token
+to prevent cross-Hub token leaks, and `selectHub()` handles both the token update and notifying
+`onTokenChange` listeners when switching to an open Hub (`null`). Any custom `webSocketUrl`
+getter must already point to the selected Hub before calling `selectHub()` or `setToken()`. Custom
+HTTP adapters without `onTokenChange` must always call `retry()` after updating both the base URL
+and token.
 The store detects a changed base URL, replaces its WebSocket client, clears all per-Hub state
 and marks every config file stale. Sequence history and activity-transition polling start fresh;
 the store ignores late responses to its own requests from the previous Hub. Retrying the same

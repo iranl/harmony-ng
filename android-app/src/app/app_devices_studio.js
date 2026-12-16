@@ -18,6 +18,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
+import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames } from './device_inputs.js';
 import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
@@ -470,6 +471,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     setInputVal('devPowerOnDelay', dev.power_on_delay !== undefined ? dev.power_on_delay : dev.powerOnDelay, 1500);
     // empty when the device has none: the Hub then uses 3 (the placeholder)
     setInputVal('devPressMinRepeats', dev.pressMinRepeats, '');
+    // every command of the device, also those of a combined device's other transports
+    this.renderDeviceInputs(fullDev);
     const pwrAlwaysCheck = document.getElementById('devIsPowerAlwaysOn');
     if (pwrAlwaysCheck) pwrAlwaysCheck.checked = Boolean(dev.is_power_always_on || dev.isPowerAlwaysOn);
     const hideCheck = document.getElementById('devHideOnRemote');
@@ -566,6 +569,33 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
     this.renderStudioCommandsList(dev);
     this.updateStudioAddPanels(dev);
+  }
+
+  // The device's inputs table (docs/API.md 3.2); rows: the rows to draw (default: the device's
+  // list, or the rows being edited when the same device is drawn again before its save, as after
+  // a command dialog or a live refresh: they follow a command renamed meanwhile, by its id). A Home
+  // Assistant device's list is shown read only.
+  renderDeviceInputs(dev, rows = null) {
+    const list = document.getElementById('devInputsList');
+    if (!list || !dev) return;
+    const same = this.devInputsDeviceId === String(dev.id);
+    const refs = (dev.commands || []).map(c => ({ id: c?.id, name: (c && c.name) || '' }));
+    if (!rows && same && this.devInputsDirty) rows = followCommandRenames(readInputRows(list), this.devInputsCommandRefs, refs);
+    this.devInputsCommandRefs = refs;
+    if (!same) this.devInputsDirty = false;
+    this.devInputsDeviceId = String(dev.id);
+    const readOnly = inputsReadOnly(dev);
+    this.devInputsReadOnly = readOnly;
+    this.devInputsCommands = (dev.commands || []).map(c => (c && c.name) || '').filter(Boolean);
+    list.innerHTML = renderInputRows(rows || deviceInputs(dev), this.devInputsCommands, readOnly);
+    const add = document.getElementById('btnAddDevInput');
+    if (add) add.style.display = readOnly ? 'none' : '';
+    const hint = document.getElementById('devInputsHint');
+    if (hint) {
+      const key = readOnly ? 'dev_inputs_ha' : 'dev_inputs_hint';
+      hint.setAttribute('data-i18n', key);
+      hint.textContent = t(key);
+    }
   }
 
   renderStudioCommandsList(dev) {

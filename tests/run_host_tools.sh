@@ -8,6 +8,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$REPO_ROOT/build/tmp/test_host"
 mkdir -p "$BUILD_DIR"
+# The tests expect the backups/ folder of this checkout (tools/backup_location.py)
+unset HNG_BACKUP_DIR
 
 echo "==========================================================="
 echo "  Harmony Host Tools Test Suite (Python $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])'))"
@@ -53,6 +55,9 @@ python3 "$SCRIPT_DIR/test_uboot_mm_load.py"
 python3 "$SCRIPT_DIR/test_factory_reset_tool.py"
 # tools/restore_stock.py against a fake Hub root (no network)
 python3 "$SCRIPT_DIR/test_restore_stock.py"
+# tools/backup_location.py: backups/ of a checkout or release bundle as before, else
+# $XDG_STATE_HOME/harmony-ng/backups (0700); --backup-dir, then HNG_BACKUP_DIR, come first
+python3 "$SCRIPT_DIR/test_backup_location.py"
 # tools/root_hub_usb.py stock backup: the staged BusyBox must read a file, an archive needs entries
 python3 "$SCRIPT_DIR/test_root_hub_stock_backup.py"
 # tools/root_hub_usb.py LAN address: --hub-ip when USB gives none, the scan takes only a Hub
@@ -64,6 +69,8 @@ python3 "$SCRIPT_DIR/test_harmony_firmware_flash.py"
 # tools/migrate_hub_configs.py: tar.gz members stay in the extraction folder, transport and isMacro kept
 python3 "$SCRIPT_DIR/test_migrate_tar_paths.py"
 python3 "$SCRIPT_DIR/test_migrate_keep_transport.py"
+# tools/migrate_hub_configs.py: remote maps written compact, one the Hub would not read stops it
+python3 "$SCRIPT_DIR/test_migrate_map_size.py"
 python3 "$SCRIPT_DIR/test_root_hub_lan.py"
 
 # Test groups of the host tools kept in their own files (tests/suite.d/*host-tools*.sh)

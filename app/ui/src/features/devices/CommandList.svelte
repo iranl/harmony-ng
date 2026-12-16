@@ -6,10 +6,21 @@
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
+  import type { BadgeProps } from '../../lib/components/Badge.svelte';
   import type { CommandSender } from './command-sender.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import type { DeviceCommand } from '../../lib/services/types';
-  import { commandBadge, commandDetails, commandKey, type CommandMatch } from './devices';
+  import type { Device, DeviceCommand } from '../../lib/services/types';
+  import {
+    commandBadge,
+    commandDetails,
+    commandKey,
+    commandTitle,
+    haDetails,
+    irAlternative,
+    isLockedCommand,
+    unsentReason,
+    type CommandMatch,
+  } from './devices';
 
   // Commands a tap sends at once, from the device page or from a search of the Devices tab.
   interface Props {
@@ -23,6 +34,11 @@
     disabled?: boolean;
     /** An edit button beside each command, for administrators. */
     onedit?: (command: DeviceCommand) => void;
+    /**
+     * Every device of the Hub, to find the Home Assistant command a Combined device's `ha`
+     * command points at: its label and its control (docs/API.md 3.10, 12.2).
+     */
+    devices?: readonly Device[];
   }
 
   let {
@@ -32,7 +48,20 @@
     sender,
     disabled = false,
     onedit,
+    devices = [],
   }: Props = $props();
+
+  /**
+   * The pills after the transport's: a command the Hub keeps for a Bluetooth link, and an infrared
+   * alternative, lit while it is in use.
+   */
+  function extraBadges(device: Device, command: DeviceCommand): BadgeProps[] {
+    const ir = irAlternative(device, command);
+    return [
+      ...(isLockedCommand(device, command) ? [{ label: t('commands.locked_badge') }] : []),
+      ...(ir ? [{ label: t('devices.transport_ir'), active: ir.on }] : []),
+    ];
+  }
 
   const sendPaths = phosphorPaths(sendIcon);
   const editPaths = phosphorPaths(editIcon);
@@ -41,13 +70,19 @@
 <ListGroup {labelledby}>
   {#each matches as match (commandKey(match))}
     {@const { device, command } = match}
+    <!-- A slider, a select or a control this app does not know is shown and not sent (12.4). -->
     <ListRow
-      title={command.name}
-      subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(command)].join(' · ') ||
-        undefined}
+      title={commandTitle(device, command, devices)}
+      subtitle={[
+        ...(showDevice ? [device.name] : []),
+        ...commandDetails(device, command),
+        ...haDetails(device, command, devices),
+      ].join(' · ') || undefined}
       badge={commandBadge(device, command)}
-      {disabled}
-      onclick={() => void sender.send(device, command)}
+      badges={extraBadges(device, command)}
+      disabled={disabled || unsentReason(device, command, devices) !== null}
+      onclick={() =>
+        void sender.send(device, command, { title: commandTitle(device, command, devices) })}
       trailing={onedit ? editButton : undefined}
     >
       {#snippet leading()}<span class="send"><Icon paths={sendPaths} size={20} /></span>{/snippet}

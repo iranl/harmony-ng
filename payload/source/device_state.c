@@ -20,6 +20,7 @@
 #include "hub_events.h"
 #include "net_action.h"
 #include "hub_log.h"
+#include "bt_ack.h"
 #include "ws_server.h"
 #include "cJSON.h"
 
@@ -125,14 +126,22 @@ static unsigned g_gen;
 #define DS_REMOVED_MAX (2 * DS_MAX)
 static char g_removed[DS_REMOVED_MAX][DS_ID_LEN]; /* left the list since the last event */
 static int g_n_removed;
-static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
-/* Changes of devices.json counted, and the count the table was last built from. Two threads may
- * rebuild (the tick, and a report on an HTTP worker): one that took its snapshot before a later
+/* Changes of devices.json counted, and the count the table was last built from (the count starts
+ * one ahead: the table is not built yet). The table is behind while the two differ: the tick, a
+ * report and every reader rebuild it first (follow_config()). Several threads may rebuild at once
+ * (the tick, a report or a read on an HTTP worker): one that took its snapshot before a later
  * change must not overwrite a table built from that change, or the table stays one save behind
- * until the next save (the flag that would rebuild it is already used). */
-static unsigned g_config_count;            /* __atomic */
+ * until the next save. */
+static unsigned g_config_count = 1;        /* __atomic */
 static unsigned g_built_count;             /* under g_lock */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
+/* The links last fed by hub_btstack's link events (bt_ack.c), while they drive bt_link: a rebuild
+ * of the table applies them again to new or changed entries (the status file was read again every
+ * pass; the events come only on a change), and the status file is not fed meanwhile. */
+static bt_ack_link_t g_ev_links[BT_ACK_LINKS_MAX];
+static int g_ev_n;
+static int g_ev_on;
+static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now);
 static ds_reporter_t g_rep_ha;
 static ds_plugin_rep_t g_rep_plugins[DS_MAX_PLUGIN_REPORTERS];
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
@@ -262,6 +271,25 @@ static void note_fallback(const char *id, const char *why, char seen[][DS_ID_LEN
     log_later("device %s runs as assumed: %s", id, why);
 }
 
+/* A reported input after the device's list changed (13.4): looked up again in a device that has a
+ * list, given out as the list now spells it; a name the list no longer has becomes null. A device
+ * without a list keeps what was reported. Marks the entry for the next event when it changes; only
+ * a name gone is a change of value that moves since (a respelling, equal without case, is not). */
+static void ds_input_follow_list(ds_entry_t *e, const cJSON *dev, long long now) {
+    if (!(e->rep.set & DS_F_INPUT) || !device_inputs_present(dev)) return;
+    const char *name = device_inputs_find(dev, e->rep.input);
+    if (name && strcmp(name, e->rep.input) == 0) return;
+    if (name) {
+        snprintf(e->rep.input, sizeof(e->rep.input), "%s", name);
+    } else {
+        e->rep.set &= ~(unsigned)DS_F_INPUT;
+        e->rep.input[0] = '\0';
+        e->since_ms = now;
+        e->since_wall = 0;
+    }
+    e->dirty = 1;
+}
+
 /* Rebuilds the table from the device list (13.1). An entry whose source, Bluetooth address or
  * probe target is the same keeps its state; any other change of them starts it again as
  * unknown; a device that left the list is queued for its removed form. */
@@ -336,6 +364,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         if (same) {
             *e = *old;  /* its state, its probe address and counters, its event timing */
             e->probe = target;
+            ds_input_follow_list(e, dev, now);
             continue;
         }
         /* new, or its source or target changed: its state is dropped (13.1) */
@@ -367,23 +396,20 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         }
     }
     free(seen);
+    /* new entries, and entries whose address or source changed, start unknown: give them the
+     * links hub_btstack last reported (a device saved for a host that is up is on at once) */
+    if (g_ev_on) ds_bt_links_locked(g_ev_links, g_ev_n, 1, now);
 }
 
-/* hub_btstack's status (13.2). alive: its process runs. Applied whole each time: a value that
- * did not change marks nothing. */
-static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
-    const cJSON *hosts = cJSON_GetObjectItemCaseSensitive(bt, "hosts");
+/* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
+ * alive: its process runs. Applied whole each time: a value that did not change marks nothing. */
+static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
-        const cJSON *host = NULL, *h = NULL;
-        const cJSON *seen_hosts = alive ? hosts : NULL;
-        cJSON_ArrayForEach(h, seen_hosts) {
-            const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "addr"));
-            if (a && strcasecmp(a, e->bdaddr) == 0) {
-                host = h;
-                break;
-            }
+        const bt_ack_link_t *host = NULL;
+        for (int k = 0; alive && k < n && !host; k++) {
+            if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
         }
         if (!host) {
             /* hub_btstack is not running, or does not know the host: no link, no attempt */
@@ -391,15 +417,13 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
             ds_set(e, 0, DS_P_UNKNOWN, now);
             continue;
         }
-        const cJSON *jms = cJSON_GetObjectItemCaseSensitive(host, "link_ms");
-        long long link_ms = cJSON_IsNumber(jms) && jms->valuedouble > 0 ? (long long)jms->valuedouble : 0;
+        long long link_ms = host->ms > 0 ? host->ms : 0;
         if (link_ms > now) link_ms = now;
-        const char *end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(host, "link_end"));
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(host, "connected"))) {
+        if (host->connected) {
             e->bt_hold = 0;
             e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 1, DS_P_ON, now);
-        } else if (end && strcmp(end, "host") == 0) {
+        } else if (host->end == BT_ACK_END_HOST) {
             /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
             e->value_ms = link_ms ? link_ms : now;
             if (link_ms && link_ms + g_bt_hold_ms <= now) {
@@ -416,20 +440,43 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
                 e->bt_hold = 1;
                 e->bt_end_ms = now;
             }
-        } else if (end && strcmp(end, "timeout") == 0) {
+        } else if (host->end == BT_ACK_END_TIMEOUT) {
             /* the Hub tried and nobody answered */
             e->bt_hold = 0;
             e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 1, DS_P_OFF, now);
-        } else if (end && strcmp(end, "failed") == 0) {
+        } else if (host->end == BT_ACK_END_FAILED) {
             /* refused or another failure: says nothing about power; a running hold goes on */
         } else {
             /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
             e->bt_hold = 0;
-            if (end) e->value_ms = link_ms ? link_ms : now;
+            if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 0, DS_P_UNKNOWN, now);
         }
     }
+}
+
+/* hub_btstack's status file (13.2): its hosts as links */
+static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
+    bt_ack_link_t links[BT_ACK_LINKS_MAX];
+    int n = 0;
+    const cJSON *h = NULL;
+    const cJSON *hosts = alive ? cJSON_GetObjectItemCaseSensitive(bt, "hosts") : NULL;
+    cJSON_ArrayForEach(h, hosts) {
+        if (n >= BT_ACK_LINKS_MAX) break;
+        const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "addr"));
+        if (!a) continue;
+        bt_ack_link_t *l = &links[n++];
+        snprintf(l->addr, sizeof(l->addr), "%.17s", a);
+        l->connected = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(h, "connected"));
+        const cJSON *jms = cJSON_GetObjectItemCaseSensitive(h, "link_ms");
+        l->ms = cJSON_IsNumber(jms) && jms->valuedouble > 0 ? (long long)jms->valuedouble : 0;
+        const char *end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "link_end"));
+        l->end = !end ? BT_ACK_END_NONE : strcmp(end, "host") == 0 ? BT_ACK_END_HOST :
+                 strcmp(end, "hub") == 0 ? BT_ACK_END_HUB : strcmp(end, "timeout") == 0 ? BT_ACK_END_TIMEOUT :
+                 strcmp(end, "failed") == 0 ? BT_ACK_END_FAILED : BT_ACK_END_NONE;
+    }
+    ds_bt_links_locked(links, n, alive, now);
 }
 
 /* ---- reports (13.4) ---- */
@@ -507,6 +554,9 @@ static void ds_report_expire_locked(long long now) {
 typedef struct {
     char device[DS_ID_LEN];
     const char *error;        /* a value out of range or a device that does not exist; NULL: none */
+    const char *input_dropped; /* input not one of the device's names (13.4): the entry is applied
+                                * with input null and named in inputs_dropped; only when the state
+                                * source takes the entry, so a rejection says the more basic reason */
     int available, power;
     ds_fields_t f;
 } ds_rep_entry_t;
@@ -539,45 +589,11 @@ static int json_unit(const cJSON *j, double *out) {
     return 1;
 }
 
-/* Reported text goes out unchanged in the JSON of every reader (GET, the event, the snapshot of
- * each new WebSocket client, the retained MQTT list): it must be valid UTF-8 (a browser closes a
- * WebSocket on a text frame that is not) and hold no control character (13.4) */
-static int ds_text_ok(const char *t) {
-    const unsigned char *p = (const unsigned char *)t;
-    while (*p) {
-        unsigned c = *p;
-        if (c < 0x20 || c == 0x7f) return 0;
-        if (c < 0x80) {
-            p++;
-            continue;
-        }
-        int n;
-        unsigned cp;
-        if (c >= 0xc2 && c <= 0xdf) {
-            n = 1;
-            cp = c & 0x1f;
-        } else if (c >= 0xe0 && c <= 0xef) {
-            n = 2;
-            cp = c & 0x0f;
-        } else if (c >= 0xf0 && c <= 0xf4) {
-            n = 3;
-            cp = c & 0x07;
-        } else {
-            return 0; /* a continuation byte first, an overlong start or past U+10FFFF */
-        }
-        for (int i = 1; i <= n; i++) {
-            if ((p[i] & 0xc0) != 0x80) return 0; /* cut, or the end of the text */
-            cp = (cp << 6) | (p[i] & 0x3f);
-        }
-        if ((n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10ffff)) ||
-            (cp >= 0xd800 && cp <= 0xdfff) || cp < 0xa0)
-            return 0; /* overlong, past U+10FFFF, a surrogate, a C1 control character */
-        p += n + 1;
-    }
-    return 1;
-}
-
-/* The values of one entry (13.4 table); the first one out of range rejects the entry */
+/* The values of one entry (13.4 table); the first one out of range rejects the entry. Reported text
+ * (input, app) goes out unchanged in the JSON of every reader (GET, the event, the snapshot of each
+ * new WebSocket client, the retained MQTT list): utf8_text_ok(), the rule of an input name too
+ * (config_sanitize.h), keeps it valid UTF-8 (a browser closes a WebSocket on a text frame that is
+ * not) without control characters (13.4) */
 static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "available");
     if (!cJSON_IsBool(j)) return "available must be true or false";
@@ -593,7 +609,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : 0;
         if (l == 0 || l > DS_INPUT_MAX) return "input must be a name of 1 to 63 bytes, or null";
-        if (!ds_text_ok(j->valuestring)) return "input must be UTF-8 text without control characters";
+        if (!utf8_text_ok(j->valuestring)) return "input must be UTF-8 text without control characters";
         memcpy(f->input, j->valuestring, l + 1);
         f->set |= DS_F_INPUT;
     }
@@ -622,7 +638,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : DS_APP_MAX + 1;
         if (l > DS_APP_MAX) return "app must be a string of at most 32 bytes, or null";
-        if (!ds_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
+        if (!utf8_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
         memcpy(f->app, j->valuestring, l + 1);
         f->set |= DS_F_APP;
     }
@@ -734,7 +750,9 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     }
     cJSON *ans = cJSON_CreateObject();
     cJSON *rej = ans ? cJSON_CreateArray() : NULL;
-    if (!rej) {
+    cJSON *dropped = rej ? cJSON_CreateArray() : NULL;
+    if (!dropped) {
+        cJSON_Delete(rej);
         cJSON_Delete(ans);
         *out = NULL;
         return 500; /* nothing applied: the reporter sends it again */
@@ -767,6 +785,16 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
             }
             continue;
         }
+        if (re->input_dropped) {
+            /* the entry is taken with input null (re->f has no input); the reporter is told which
+             * device's input was dropped and why */
+            cJSON *o = cJSON_CreateObject();
+            if (o) {
+                cJSON_AddStringToObject(o, "device", re->device);
+                cJSON_AddStringToObject(o, "error", re->input_dropped);
+                cJSON_AddItemToArray(dropped, o);
+            }
+        }
         ds_set_reported(e, re->available, re->power, &re->f, now);
         e->value_ms = now;
         seen[e - g_ent] = 1;
@@ -790,6 +818,8 @@ static int ds_report_locked(ds_report_t *r, int is_plugin, long long now, cJSON 
     cJSON_AddBoolToObject(ans, "ok", 1);
     cJSON_AddNumberToObject(ans, "accepted", accepted);
     cJSON_AddItemToObject(ans, "rejected", rej);
+    if (cJSON_GetArraySize(dropped) > 0) cJSON_AddItemToObject(ans, "inputs_dropped", dropped);
+    else cJSON_Delete(dropped); /* left out when no input was dropped */
     *out = ans;
     return 200;
 }
@@ -995,11 +1025,23 @@ static void reload_now(void) {
 
 void device_state_config_changed(void) {
     __atomic_add_fetch(&g_config_count, 1, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&g_config_changed, 1, __ATOMIC_SEQ_CST);
+}
+
+/* Rebuild the table when a change of the device list is not in it yet. Each caller checks the
+ * table itself: with a flag that one thread took before rebuilding, a second thread went on with
+ * the old table meanwhile (a report for a device just given the ha source was rejected, a read
+ * gave the old input spelling). Two threads that both find it behind both rebuild; reload_now()
+ * keeps the newer list. */
+static void follow_config(void) {
+    unsigned count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST);
+    pthread_mutex_lock(&g_lock);
+    int behind = (int)(count - g_built_count) > 0;
+    pthread_mutex_unlock(&g_lock);
+    if (behind) reload_now();
 }
 
 void device_state_tick(void) {
-    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    follow_config();
     long long now = mono_ms();
     long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
@@ -1011,6 +1053,17 @@ void device_state_tick(void) {
     if (logs) flush_logs();
 }
 
+/* The link events (alive) or the end of them (alive 0: hub_btstack is gone): kept for the rebuilds,
+ * and applied */
+static void ds_bt_events_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
+    if (n < 0) n = 0;
+    if (n > BT_ACK_LINKS_MAX) n = BT_ACK_LINKS_MAX;
+    g_ev_on = alive;
+    g_ev_n = alive ? n : 0;
+    if (g_ev_n) memcpy(g_ev_links, links, sizeof(bt_ack_link_t) * (size_t)g_ev_n);
+    ds_bt_links_locked(links, n, alive, now);
+}
+
 void device_state_feed_bt_status(const cJSON *bt) {
     const cJSON *jpid = bt ? cJSON_GetObjectItemCaseSensitive(bt, "pid") : NULL;
     int alive = bt != NULL; /* NULL: no status file, hub_btstack is not seen running */
@@ -1018,11 +1071,22 @@ void device_state_feed_bt_status(const cJSON *bt) {
         alive = kill((pid_t)jpid->valueint, 0) == 0 || errno == EPERM;
     }
     pthread_mutex_lock(&g_lock);
-    ds_bt_locked(bt, alive, mono_ms());
+    /* the events drive bt_link: a file read before they started must not overwrite them */
+    if (!g_ev_on) ds_bt_locked(bt, alive, mono_ms());
     pthread_mutex_unlock(&g_lock);
 }
 
+void device_state_feed_bt_links(const bt_ack_link_t *links, int n, int alive) {
+    pthread_mutex_lock(&g_lock);
+    ds_bt_events_locked(links, n, alive, mono_ms());
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* Every reader (GET /api/device-state, the snapshot, the retained MQTT list) follows a save
+ * already made: a pending change of the device list is applied first, as a report does, so a
+ * read right after a save of a list sees its inputs as the list now spells them */
 cJSON *device_state_entries(const char *device) {
+    follow_config();
     long long now = mono_ms();
     long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
@@ -1064,7 +1128,7 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
     }
     /* the table follows the configuration first: a device just given the ha source takes its
      * report at once, not after the next tick */
-    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    follow_config();
     /* "device does not exist" needs the configuration, which is never read under the lock */
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
@@ -1081,7 +1145,24 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
                 break;
             }
         }
-        if (!found) r->ent[k].error = "device does not exist";
+        if (!found) {
+            r->ent[k].error = "device does not exist";
+            continue;
+        }
+        /* a device with an input list takes only one of its names (13.4, design 5.1), stored as
+         * the list spells it; another name is dropped (the entry is applied with input null, the
+         * answer names it in inputs_dropped); a device without a list keeps the text rule alone */
+        ds_fields_t *f = &r->ent[k].f;
+        if ((f->set & DS_F_INPUT) && device_inputs_present(dev)) {
+            const char *name = device_inputs_find(dev, f->input);
+            if (name) {
+                snprintf(f->input, sizeof(f->input), "%s", name);
+            } else {
+                f->set &= ~(unsigned)DS_F_INPUT;
+                f->input[0] = '\0';
+                r->ent[k].input_dropped = "input is not one of the device's inputs";
+            }
+        }
     }
     config_store_release(&snap);
     pthread_mutex_lock(&g_lock);
@@ -1203,7 +1284,7 @@ static int lookup(const char *host, int port, uint32_t *addr) {
 #endif
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET; /* no IPv6 in the Hub kernel */
+    hints.ai_family = AF_INET; /* IPv4 only: IPv6 is off unless a plugin needs it */
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) return -1;
     int rc = -1;
@@ -1437,7 +1518,6 @@ int device_state_init(void) {
     g_report_gap_ms = env_ms("HARMONY_TEST_REPORT_GAP_MS", DS_REPORT_GAP_MS);
     g_report_stale_ms = env_ms("HARMONY_TEST_REPORT_STALE_MS", DS_REPORT_STALE_MS);
     config_store_set_devices_listener(device_state_config_changed);
-    __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
     reload_now();
     flush_logs();
     pthread_t th;

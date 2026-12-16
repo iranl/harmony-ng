@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -8,6 +9,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "../payload/source/ir_i2s.h"
 
 #include "../payload/source/cJSON.h"
 #include "../payload/source/cmd_class.h"
@@ -135,6 +138,31 @@ int ir_i2s_blast_blob_part(const uint8_t *blob, size_t len, int part, uint8_t po
     usleep(20 * 1000);
     return 0;
 }
+struct ir_i2s_part { int part; };
+struct ir_i2s_tx { int dummy; };
+int ir_i2s_part_encode(const uint8_t *blob, size_t len, int part, ir_i2s_part_t **out) {
+    (void)blob; (void)len;
+    if (part == IR_BLOB_FINISH) return -ENOENT;
+    ir_i2s_part_t *p = (ir_i2s_part_t *)malloc(sizeof(*p));
+    if (!p) return -2;
+    p->part = part;
+    *out = p;
+    return 0;
+}
+void ir_i2s_part_free(ir_i2s_part_t *p) { free(p); }
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
+    (void)port_mask;
+    *out = (ir_i2s_tx_t *)calloc(1, sizeof(**out));
+    return *out ? 0 : -2;
+}
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
+    (void)tx;
+    record_ev("ir", "blast", p->part == IR_BLOB_START ? "press_start" : "repeat_frame", "ir");
+    usleep(20 * 1000);
+    return 0;
+}
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) { (void)tx; return 0; }
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) { free(tx); }
 void ir_i2s_tx_hold(int on) { (void)on; }
 void ir_free_encoded(uint8_t *p) { free(p); }
 
@@ -167,6 +195,36 @@ static void test_command_class_matrix(void) {
     assert(hw_command_is_repeatable(d_mqtt, NULL) == 0);
     assert(hw_command_is_repeatable(d_ir, mac_def) == 0);
     assert(hw_command_is_repeatable(d_ir, mac_rep) == 1);
+
+    /* A Home Assistant command (a HomeAssistant device's, or a Combined device's "ha" command):
+     * its held key goes to ha_command_send(), whose class decides (only a "step" command ticks),
+     * so the same command steps on both devices; an explicit commandClass still counts */
+    cJSON *d_ha = cJSON_Parse("{\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"light.living\"}}");
+    cJSON *d_combo = cJSON_Parse("{\"type\":\"Combined\",\"transports\":[\"ir\",\"ha\"]}");
+    cJSON *ha_up = cJSON_Parse("{\"name\":\"BrightUp\",\"ha\":{\"key\":\"up\"}}");
+    cJSON *ha_power = cJSON_Parse("{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}}");
+    cJSON *ha_once = cJSON_Parse("{\"name\":\"BrightUp\",\"commandClass\":\"fire_once\",\"ha\":{\"key\":\"up\"}}");
+    cJSON *combo_up = cJSON_Parse("{\"name\":\"LampUp\",\"transport\":\"ha\",\"ha\":{\"device\":\"3\",\"key\":\"up\"}}");
+    cJSON *combo_input = cJSON_Parse("{\"name\":\"InputHdmi\",\"transport\":\"ha\",\"ha\":{\"device\":\"3\",\"key\":\"in\"}}");
+    cJSON *combo_once = cJSON_Parse("{\"name\":\"LampUp\",\"transport\":\"ha\",\"commandClass\":\"fire_once\","
+                                    "\"ha\":{\"device\":\"3\",\"key\":\"up\"}}");
+    cJSON *combo_ir = cJSON_Parse("{\"name\":\"PowerOn\",\"transport\":\"ir\",\"raw\":\"0000\"}");
+    assert(hw_command_is_repeatable(d_ha, ha_up) == 1);
+    assert(hw_command_is_repeatable(d_ha, ha_power) == 1);
+    assert(hw_command_is_repeatable(d_ha, ha_once) == 0);
+    assert(hw_command_is_repeatable(d_combo, combo_up) == 1);
+    assert(hw_command_is_repeatable(d_combo, combo_input) == 1);
+    assert(hw_command_is_repeatable(d_combo, combo_once) == 0);
+    assert(hw_command_is_repeatable(d_combo, combo_ir) == 0); /* the name rule, as before */
+    cJSON_Delete(d_ha);
+    cJSON_Delete(d_combo);
+    cJSON_Delete(ha_up);
+    cJSON_Delete(ha_power);
+    cJSON_Delete(ha_once);
+    cJSON_Delete(combo_up);
+    cJSON_Delete(combo_input);
+    cJSON_Delete(combo_once);
+    cJSON_Delete(combo_ir);
 
     cJSON_Delete(d_ir);
     cJSON_Delete(d_bt);

@@ -27,8 +27,9 @@ Run every command from `app/ui`.
 | `npm test`             | Component tests with Vitest and Testing Library in jsdom.            |
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
-| `npm run size`         | Size budget check on `dist/` (build first).                          |
+| `npm run size`         | Size budgets (first load, whole app) on `dist/` (build first).       |
 | `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
+| `npm run contract:hub` | Read-only contract check against a real Hub (below).                 |
 
 Playwright needs its Chromium once on a development machine:
 
@@ -42,6 +43,32 @@ browser download), set `E2E_BROWSER_CHANNEL=chrome`.
 The end-to-end test starts `vite preview` on port 4173 itself, so run `npm run build` before
 `npm run test:e2e`.
 
+`tests/e2e/a11y.spec.ts` runs axe-core on the four tabs and their main sub-pages, in Light and
+Dark at 360 and 1440 px, against a Hub that answers with the unit test fixtures
+(`tests/e2e/support/a11y-hub.ts`). It fails on a critical or serious WCAG 2.2 A or AA violation.
+
+## Contract check against a real Hub
+
+The tests run the screens against fixtures (`src/test/fixtures`). `npm run contract:hub` checks
+those contracts against a real Hub: it sends the GETs the app sends, through the app's own
+services, then reads the WebSocket snapshot and five seconds of events through the app's socket
+client. Each answer is type-checked by the TypeScript compiler against the type the app gives it,
+and compared with its fixture: missing, extra and differently typed members. It sends no `POST`,
+no command and no WebSocket action other than the client's keep-alive `ping`. Two GETs are left
+out (`src/test/contract/routes.ts`): `/api/rf/sync` makes the remotes redraw, and
+`/api/custom-icons/proxy-fetch` would need an outside URL to fetch. Two GETs it sends make the Hub
+work without changing anything: `/api/wifi-scan` starts a radio scan, and
+`/api/plugins/marketplace` downloads the plugin repositories when its 10-minute cache has expired.
+
+```sh
+HNG_CONTRACT_HUB=192.168.1.20:8089 npm run contract:hub
+```
+
+Set `HNG_CONTRACT_TOKEN` too for a Hub with authentication on. The report gives types and paths,
+and quotes a value only where the compiler names one outside an enum; nothing is written to disk.
+It fails when the app cannot read an answer, or reads it with the wrong type. Fixture differences
+and the reads a Hub refuses (a `4xx` other than `401`) are reported only. `npm test` skips it.
+
 ## Browser support
 
 `vite.config.ts` pins `build.target` to Vite 8's `baseline-widely-available` default: Chrome and
@@ -51,9 +78,21 @@ Vite upgrade.
 
 ## Size budget
 
-`npm run size` gzips every file in `dist/` (level 9), prints a table and fails when the total
-goes over **250 KiB** (256 000 bytes), the budget of `docs/UI_DESIGN.md` section 16. When a
-change makes the bundle grow, the report says why before it is merged.
+`npm run size` gzips every file in `dist/` (level 9), prints a table and checks the two budgets
+of `docs/UI_DESIGN.md` section 16:
+
+- **first load, 250 KiB**: `index.html`, the scripts, preloads and stylesheets it loads, and the
+  largest translation (the chunk Vite names after `src/lib/i18n/locales/<code>.ts`), the most a
+  browser fetches before the Remote tab works;
+- **whole app, 700 KiB**: every file in `dist/`, every translation included, what the Hub's update
+  package carries. The Hub keeps the app gzipped on its flash (`/cache/www/app`), so this is the
+  room it takes there. Memory is bounded apart: while the Hub serves the app, by `hub_daemon`'s
+  static cache (at most 256 KB on a 32 MB Hub, the rest streamed from flash); during an online
+  update, `update.sh` holds the package in `/tmp`, where each file takes whole 4 KB pages (about
+  1 MB for the 186 files of main), so there the number of files counts more than this sum.
+
+The table marks the first-load files. When a change makes the bundle grow, the report says why
+before it is merged.
 
 ## Offline rule
 

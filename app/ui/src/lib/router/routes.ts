@@ -36,6 +36,11 @@ export interface AppRoute {
    * `user` role, whose calls the Hub would refuse.
    */
   readonly adminOnly?: boolean;
+  /**
+   * The screen may be wider than the 720 px of lists and forms: the remote shows More keys beside
+   * its keypad from 1100 px (docs/UI_DESIGN.md 6.1); it keeps its own lists narrow.
+   */
+  readonly wide?: boolean;
   readonly load: RouteLoader;
 }
 
@@ -52,6 +57,9 @@ export const galleryEnabled = import.meta.env.DEV || import.meta.env.MODE === 't
 
 // A device's Remote and Commands tabs are one screen: one loader, so the router keeps it mounted.
 const loadDeviceScreen: RouteLoader = () => import('../../features/devices/DeviceScreen.svelte');
+// A new device, and one of a plugin's type: one wizard, kept mounted between them.
+const loadDeviceWizard: RouteLoader = () =>
+  import('../../features/devices/new/DeviceWizardScreen.svelte');
 
 const tabRoutes: readonly AppRoute[] = [
   {
@@ -59,6 +67,7 @@ const tabRoutes: readonly AppRoute[] = [
     pattern: '/remote',
     tab: 'remote',
     titleKey: 'nav.remote',
+    wide: true,
     load: () => import('../../features/remote/RemoteScreen.svelte'),
   },
   {
@@ -86,6 +95,27 @@ const tabRoutes: readonly AppRoute[] = [
 
 const subPageRoutes: readonly AppRoute[] = [
   {
+    name: 'activity-new',
+    pattern: '/activities/new',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // A new activity with the devices and steps of another one.
+    name: 'activity-copy',
+    pattern: '/activities/new/:from',
+    tab: 'activities',
+    titleKey: 'screen.activity_new',
+    subPage: true,
+    parent: '/activities',
+    adminOnly: true,
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
     name: 'activity-editor',
     pattern: '/activities/:id/edit',
     tab: 'activities',
@@ -94,6 +124,59 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/activities',
     adminOnly: true,
     load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    // Before the device's route, whose `:id` would take `new`.
+    name: 'device-new',
+    pattern: '/devices/new',
+    tab: 'devices',
+    titleKey: 'screen.device_new',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: loadDeviceWizard,
+  },
+  {
+    // From a plugin's card (docs/UI_INVENTORY.md 15.03): the plugin's device type.
+    name: 'device-new-plugin',
+    pattern: '/devices/new/plugin/:plugin',
+    tab: 'devices',
+    titleKey: 'screen.device_new',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: loadDeviceWizard,
+  },
+  {
+    // The device tools (docs/UI_DESIGN.md 7.5): sends to devices, open to every role.
+    name: 'ir-lab',
+    pattern: '/devices/tools/ir-lab',
+    tab: 'devices',
+    titleKey: 'screen.ir_lab',
+    subPage: true,
+    parent: '/devices',
+    load: () => import('../../features/devices/tools/IrLabScreen.svelte'),
+  },
+  {
+    // Bluetooth keys, text and mouse are open to every role; saving a macro is the admin's.
+    name: 'bt-keyboard',
+    pattern: '/devices/tools/bt-keyboard',
+    tab: 'devices',
+    titleKey: 'screen.bt_keyboard',
+    subPage: true,
+    parent: '/devices',
+    load: () => import('../../features/devices/tools/BtKeyboardScreen.svelte'),
+  },
+  {
+    // The IR capture mode is admin only (docs/API.md 5.5).
+    name: 'capture-monitor',
+    pattern: '/devices/tools/capture',
+    tab: 'devices',
+    titleKey: 'screen.capture_monitor',
+    subPage: true,
+    parent: '/devices',
+    adminOnly: true,
+    load: () => import('../../features/devices/tools/CaptureMonitorScreen.svelte'),
   },
   {
     name: 'device',
@@ -115,13 +198,44 @@ const subPageRoutes: readonly AppRoute[] = [
     load: loadDeviceScreen,
   },
   {
+    // The creators of a device's commands, on one of its transports (a combined device's key).
+    name: 'device-command-add',
+    pattern: '/devices/:id/commands/add/:transport',
+    tab: 'devices',
+    titleKey: 'command_add.title',
+    subPage: true,
+    parent: '/devices/:id/commands',
+    adminOnly: true,
+    load: () => import('../../features/devices/add/AddCommandScreen.svelte'),
+  },
+  {
+    name: 'device-settings',
+    pattern: '/devices/:id/settings',
+    tab: 'devices',
+    titleKey: 'screen.device_settings',
+    subPage: true,
+    parent: '/devices/:id',
+    adminOnly: true,
+    load: () => import('../../features/devices/settings/DeviceSettingsScreen.svelte'),
+  },
+  {
     name: 'settings-users',
     pattern: '/settings/users',
     tab: 'settings',
     titleKey: 'settings.users',
     subPage: true,
     parent: '/settings',
-    load: () => import('../../features/settings/UsersScreen.svelte'),
+    load: () => import('../../features/settings/users/UsersScreen.svelte'),
+  },
+  {
+    // Which Hub this app talks to is kept on this device: open to every role.
+    name: 'settings-hubs',
+    pattern: '/settings/hubs',
+    tab: 'settings',
+    titleKey: 'settings.hubs',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/hubs/HubsScreen.svelte'),
   },
   {
     // The app's own preferences (theme, language), kept on this device: open to every role.
@@ -131,7 +245,37 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'settings.app',
     subPage: true,
     parent: '/settings',
-    load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+    load: () => import('../../features/settings/AppSettingsScreen.svelte'),
+  },
+  {
+    name: 'settings-plugins',
+    pattern: '/settings/plugins',
+    tab: 'settings',
+    titleKey: 'settings.plugins',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/plugins/PluginsScreen.svelte'),
+  },
+  {
+    name: 'settings-backup',
+    pattern: '/settings/backup',
+    tab: 'settings',
+    titleKey: 'settings.backup',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/backup/BackupScreen.svelte'),
+  },
+  {
+    name: 'settings-remotes',
+    pattern: '/settings/remotes',
+    tab: 'settings',
+    titleKey: 'settings.remotes',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemotesScreen.svelte'),
   },
   {
     name: 'settings-hub',
@@ -144,6 +288,26 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/hub/HubScreen.svelte'),
   },
   {
+    name: 'settings-network',
+    pattern: '/settings/network',
+    tab: 'settings',
+    titleKey: 'settings.network',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/network/NetworkScreen.svelte'),
+  },
+  {
+    name: 'settings-integrations',
+    pattern: '/settings/integrations',
+    tab: 'settings',
+    titleKey: 'settings.integrations',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/integrations/IntegrationsScreen.svelte'),
+  },
+  {
     name: 'settings-system',
     pattern: '/settings/system',
     tab: 'settings',
@@ -152,6 +316,16 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/settings',
     adminOnly: true,
     load: () => import('../../features/settings/system/SystemScreen.svelte'),
+  },
+  {
+    name: 'settings-bluetooth',
+    pattern: '/settings/bluetooth',
+    tab: 'settings',
+    titleKey: 'settings.bluetooth',
+    subPage: true,
+    parent: '/settings',
+    adminOnly: true,
+    load: () => import('../../features/settings/bluetooth/BluetoothScreen.svelte'),
   },
   {
     name: 'settings-section',
@@ -164,14 +338,46 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
+    // Before the RF slots' route, whose `:slot` would take `b25`.
+    name: 'bt-remote',
+    pattern: '/settings/remotes/b25',
+    tab: 'settings',
+    titleKey: 'screen.bt_remote',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/bt-remote/BtRemoteScreen.svelte'),
+  },
+  {
     name: 'remote-settings',
     pattern: '/settings/remotes/:slot',
     tab: 'settings',
     titleKey: 'screen.remote_settings',
     subPage: true,
-    parent: '/settings',
+    parent: '/settings/remotes',
     adminOnly: true,
-    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+    load: () => import('../../features/settings/remotes/RemoteSettingsScreen.svelte'),
+  },
+  {
+    name: 'remote-buttons',
+    pattern: '/settings/remotes/:slot/buttons',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
+  },
+  {
+    // An activity's menu opens the map on that activity (docs/UI_DESIGN.md 7.4, "Buttons").
+    name: 'remote-buttons-activity',
+    pattern: '/settings/remotes/:slot/buttons/:activity',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
 ];
 
@@ -218,8 +424,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/bt-keyboard',
-    to: '/remote',
-    reason: 'The Bluetooth keyboard is a mode of the Remote tab.',
+    to: '/devices/tools/bt-keyboard',
+    reason: 'The Bluetooth keyboard page, with its host picker and macros, is a device tool.',
   },
   {
     from: '/control',
@@ -238,7 +444,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/lab',
-    to: '/devices',
+    to: '/devices/tools/ir-lab',
     reason: 'The IR lab lives in the Devices tab, Tools.',
   },
   {
@@ -263,8 +469,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/remotes',
-    to: '/settings/remotes',
-    reason: 'Physical remote settings live under Settings, Remotes.',
+    to: '/settings/remotes/b25',
+    reason: 'The legacy remotes view is the Bluetooth remote, under Settings, Remotes.',
   },
   {
     from: '/rf-remote',
@@ -302,7 +508,11 @@ export const redirects: readonly Redirect[] = [
     to: '/devices',
     reason: 'The Harmony database search lives in the Devices tab.',
   },
-  { from: '/setup/ir-lab', to: '/devices', reason: 'The IR lab lives in the Devices tab, Tools.' },
+  {
+    from: '/setup/ir-lab',
+    to: '/devices/tools/ir-lab',
+    reason: 'The IR lab lives in the Devices tab, Tools.',
+  },
   {
     from: '/setup/rf-remote',
     to: '/settings/remotes',
@@ -310,7 +520,7 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/setup/b25-remote',
-    to: '/settings/remotes',
+    to: '/settings/remotes/b25',
     reason: 'The Bluetooth remote lives under Settings, Remotes.',
   },
   {

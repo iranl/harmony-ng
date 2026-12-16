@@ -1,4 +1,4 @@
-import type { HubHttpClient } from './http';
+import type { HubHttpClient, HubRequestOptions } from './http';
 import type {
   DiskSpace,
   HubLogs,
@@ -8,6 +8,7 @@ import type {
   LogLevelState,
   LogSource,
   SystemInfo,
+  UsbStorageStatus,
 } from './types';
 
 type SystemHttp = Pick<HubHttpClient, 'get' | 'post'>;
@@ -17,13 +18,38 @@ export function getSystemInfo(http: SystemHttp): Promise<SystemInfo> {
   return http.get<SystemInfo>('/api/system-info');
 }
 
-/** Uptime and free space at a glance (docs/API.md 1.1). */
-export function getHubStatus(http: Pick<HubHttpClient, 'get'>): Promise<HubStatus> {
-  return http.get<HubStatus>('/api/status');
+/**
+ * Uptime and free space at a glance (docs/API.md 1.1). The scan passes `options` to ask a Hub it
+ * has no token for, with its own timeout and cancel.
+ */
+export function getHubStatus(
+  http: Pick<HubHttpClient, 'get'>,
+  options: Pick<HubRequestOptions, 'signal' | 'timeoutMs' | 'auth'> = {},
+): Promise<HubStatus> {
+  return http.get<HubStatus>('/api/status', options);
 }
 
 export function getDiskSpace(http: SystemHttp): Promise<DiskSpace> {
   return http.get<DiskSpace>('/api/disk-space');
+}
+
+/** The data and cache on a USB stick (docs/API.md 1.5); an older Hub answers 404. */
+export function getUsbStorage(http: SystemHttp): Promise<UsbStorageStatus> {
+  return http.get<UsbStorageStatus>('/api/usb-storage');
+}
+
+/**
+ * Starts a USB storage action, which runs on the Hub in the background (`busy`): `scan` lists the
+ * disks, `setup` erases `device` and moves the data onto it, `disable` goes back to the flash.
+ */
+export function usbStorageAction(
+  http: SystemHttp,
+  action: { action: 'scan' | 'disable' } | { action: 'setup'; device: string },
+): Promise<unknown> {
+  return http.post(
+    '/api/usb-storage',
+    action.action === 'setup' ? { ...action, confirm: true } : action,
+  );
 }
 
 export function getServices(http: SystemHttp): Promise<HubServices> {

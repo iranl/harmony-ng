@@ -91,4 +91,40 @@ describe('the active Hub of the app', () => {
     expect([appHubHttp.baseUrl, appHubHttp.token]).toEqual(['', 'Bearer hht_page']);
     expect(stored('hubs.saved')).toBe('[]');
   });
+
+  it('reconnects when leaving a Hub with a token for one without', async () => {
+    const { appHubs, appHubHttp, selectAppHub, retry } = await loadApp();
+    const hub = appHubs().add('B', 'b.local');
+    store(`session.token.${hub.id}`, 'hht_b');
+    await selectAppHub(hub.id);
+    retry.mockClear();
+
+    await selectAppHub(null);
+
+    expect(appHubHttp.token).toBeNull();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['deleted', 200, true],
+    ['refused', 503, false],
+  ])(
+    'deletes the app token of a removed Hub on that Hub first, and forgets it when %s',
+    async (_case, status, revoked) => {
+      const { appHubs, removeAppHub, fetch } = await loadApp();
+      const hub = appHubs().add('B', 'b.local');
+      appHubs().saveLogin(hub.id, { token: 'pat_b', tokenId: 'tok_b' });
+      fetch.mockImplementationOnce(async () => Response.json({ ok: status === 200 }, { status }));
+
+      expect(await removeAppHub(hub.id)).toBe(revoked);
+
+      const [url, init] = fetch.mock.calls.at(-1) as unknown as [string, RequestInit];
+      expect(`${init.method} ${url}`).toBe('DELETE http://b.local:8089/api/auth/tokens?id=tok_b');
+      expect(new Headers(init.headers).get('Authorization')).toBe('Bearer pat_b');
+      expect([stored(`session.token.${hub.id}`), stored(`session.token_id.${hub.id}`)]).toEqual([
+        null,
+        null,
+      ]);
+    },
+  );
 });

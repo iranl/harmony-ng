@@ -125,6 +125,8 @@ static void set_view(const render_options_t *o) {
 }
 
 void render_load(const render_options_t *o) {
+    g_language = remote_lang_from_code(o->language);
+    g_settings_subview = o->settings_page;
     g_fs_root = o->root ? o->root : "";
     /* The status bar shows localtime(); mktime() makes it the requested time in any time zone
        (the browser build follows the browser's zone, whatever TZ says) */

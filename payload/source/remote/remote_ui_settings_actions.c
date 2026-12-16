@@ -262,6 +262,10 @@ void execute_settings_action(int idx) {
                 save_settings_conf();
                 remote_haptic_tap();
                 break;
+            case 5:
+                g_home_key_activities = !g_home_key_activities;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -309,6 +313,11 @@ void execute_settings_action(int idx) {
                 g_settings_subview = SETTINGS_VIEW_SUSPEND;
                 g_suspend_countdown_start_ms = get_monotonic_ms();
                 g_selected_sub_item = 0;
+                break;
+            case 5:
+                g_battery_display = (g_battery_display + 1) % BATTERY_DISPLAY_COUNT;
+                save_settings_conf();
+                g_screen_dirty = true;
                 break;
             default: break;
         }

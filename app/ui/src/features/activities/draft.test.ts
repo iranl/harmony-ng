@@ -1,0 +1,266 @@
+import { describe, expect, it } from 'vitest';
+import type { Activity, Device } from '../../lib/services/types';
+import {
+  checkDraft,
+  draftChanged,
+  draftFromActivity,
+  duplicateDraft,
+  inputCommands,
+  isInputCommand,
+  newDraft,
+  nextOrder,
+  powerRole,
+  proposedInput,
+  proposeInputs,
+  saveRequest,
+  withDeviceInput,
+} from './draft';
+import { commandStep, delayStep, switchedStep } from './sequence';
+
+const tv: Device = {
+  id: '3',
+  name: 'TV',
+  type: 'Television',
+  commands: ['PowerOn', 'PowerOff', 'InputHdmi1', 'InputHdmi2', 'VolumeUp'],
+};
+const receiver: Device = {
+  id: '1',
+  name: 'Receiver',
+  type: 'AV Receiver',
+  isPowerAlwaysOn: true,
+  commands: [{ name: 'InputGame' }, { name: 'InputBluetooth' }, { name: 'InputTVAudio' }],
+};
+const console_: Device = {
+  id: '5',
+  name: 'Console',
+  type: 'Game Console',
+  commands: [{ name: 'PowerToggle' }],
+};
+const streamer: Device = { id: '2', name: 'Streamer', type: 'BT', commands: ['Home', 'Select'] };
+const lamp: Device = {
+  id: '6',
+  name: 'Lamp',
+  type: 'MQTT',
+  powerOnSequence: [commandStep('6', 'On')],
+  commands: [{ name: 'On' }, { name: 'Scene', class: 'input' }],
+};
+const devices = [tv, receiver, console_, streamer, lamp];
+
+const stored: Activity = {
+  id: '7',
+  name: 'Watch TV',
+  type: 'WatchTV',
+  icon: 'apple_tv.png',
+  order: 3,
+  isDefault: false,
+  favorite: true,
+  deviceIds: ['3', '1'],
+  startSequence: 'IRCommand|3|InputHdmi1|300\nDelay|1500\nSwitched',
+  stopSequence: [{ type: 'Command', deviceId: '3', command: 'PowerOff', commandId: 'c9', x: 1 }],
+};
+
+describe('a draft of a stored activity', () => {
+  it('saves back every field it came with, the old text steps as the Hub reads them', () => {
+    expect(saveRequest(draftFromActivity(stored))).toEqual({
+      id: '7',
+      name: 'Watch TV',
+      type: 'WatchTV',
+      icon: 'apple_tv.png',
+      order: 3,
+      isDefault: false,
+      favorite: true,
+      deviceIds: ['3', '1'],
+      startSequence: [
+        { type: 'Command', deviceId: '3', command: 'InputHdmi1', delay: 300 },
+        { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+        { type: 'Switched', deviceId: '0', command: 'Switched', delay: 0 },
+      ],
+      stopSequence: [
+        { type: 'Command', deviceId: '3', command: 'PowerOff', commandId: 'c9', x: 1 },
+      ],
+    });
+  });
+
+  it('is unchanged until something is edited; the name is saved trimmed', () => {
+    const saved = draftFromActivity(stored);
+    const draft = draftFromActivity(stored);
+
+    expect(draftChanged(draft, saved)).toBe(false);
+    draft.name = ' Watch TV ';
+    expect(draftChanged(draft, saved)).toBe(false);
+    draft.deviceIds = ['1', '3'];
+    expect(draftChanged(draft, saved)).toBe(true);
+  });
+
+  it('keeps a device listed twice once, at its first place', () => {
+    expect(draftFromActivity({ ...stored, deviceIds: ['3', '1', '3'] }).deviceIds).toEqual([
+      '3',
+      '1',
+    ]);
+  });
+});
+
+describe('new activities', () => {
+  it('go after the highest order, 99 at most', () => {
+    expect(nextOrder([])).toBe(0);
+    expect(nextOrder([stored, { ...stored, order: 10 }])).toBe(11);
+    expect(nextOrder([{ ...stored, order: 99 }])).toBe(99);
+  });
+
+  it('start empty, as Custom activities with no id', () => {
+    const draft = newDraft([stored]);
+
+    expect(saveRequest(draft)).toEqual({
+      type: 'Custom',
+      name: '',
+      icon: 'watchtv.png',
+      order: 4,
+      deviceIds: [],
+      startSequence: [],
+      stopSequence: [],
+    });
+  });
+
+  it('copy the devices and steps of another, under a new name, with no id', () => {
+    const request = saveRequest(duplicateDraft(stored, [stored], 'Watch TV (copy)'));
+
+    expect(request.id).toBeUndefined();
+    expect(request).toMatchObject({ name: 'Watch TV (copy)', order: 4, deviceIds: ['3', '1'] });
+    expect(request.startSequence).toHaveLength(3);
+  });
+});
+
+describe('inputs', () => {
+  it('are the commands named Input<Name>, or classed as input', () => {
+    expect(inputCommands(tv)).toEqual(['InputHdmi1', 'InputHdmi2']);
+    expect(inputCommands(lamp)).toEqual(['Scene']);
+    expect(isInputCommand({ name: 'InputHdmi1', class: 'action' })).toBe(false);
+    expect(isInputCommand('Input')).toBe(false);
+  });
+
+  it('change in place, keeping the delay and hold of the step', () => {
+    const steps = [commandStep('2', 'Home'), { ...commandStep('3', 'InputHdmi1'), delay: 400 }];
+
+    expect(withDeviceInput(steps, tv, 'InputHdmi2')).toEqual([
+      commandStep('2', 'Home'),
+      { ...commandStep('3', 'InputHdmi2'), delay: 400 },
+    ]);
+    expect(withDeviceInput(steps, tv, null)).toEqual([commandStep('2', 'Home')]);
+  });
+
+  it('go before the Switched point when added', () => {
+    const steps = [commandStep('2', 'Home'), switchedStep(), delayStep()];
+
+    expect(withDeviceInput(steps, tv, 'InputHdmi1')).toEqual([
+      commandStep('2', 'Home'),
+      commandStep('3', 'InputHdmi1'),
+      switchedStep(),
+      delayStep(),
+    ]);
+    expect(withDeviceInput([], tv, 'InputHdmi1')).toEqual([commandStep('3', 'InputHdmi1')]);
+  });
+
+  it('are proposed when a device has one, or one named after another device', () => {
+    expect(proposedInput(lamp, [])).toBe('Scene');
+    expect(proposedInput(receiver, [console_])).toBe('InputGame');
+    expect(proposedInput(receiver, [streamer])).toBe('InputBluetooth');
+    expect(proposedInput(receiver, [tv])).toBe('InputTVAudio');
+    expect(proposedInput(tv, [receiver, console_])).toBeNull();
+  });
+
+  it('are proposed only for the devices that have none yet', () => {
+    const draft = { ...newDraft([]), deviceIds: ['3', '1', '5', '6'] };
+    draft.startSequence = [commandStep('6', 'Scene')];
+
+    const { startSequence, filled } = proposeInputs(draft, devices);
+
+    expect(filled).toBe(1);
+    expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+});
+
+describe('a device the Hub lists without a type', () => {
+  it('still names the input it is plugged into', () => {
+    const box = { id: '9', name: 'Game box', commands: ['Home'] } as unknown as Device;
+
+    expect(proposedInput(receiver, [box])).toBe('InputGame');
+  });
+});
+
+describe('powerRole', () => {
+  it('says how the Hub powers the device', () => {
+    expect(powerRole(receiver)).toBe('always_on');
+    expect(powerRole(lamp)).toBe('sequence');
+    expect(powerRole(tv)).toBe('discrete');
+    expect(powerRole(console_)).toBe('toggle');
+    expect(powerRole(streamer)).toBe('none');
+  });
+});
+
+describe('checkDraft', () => {
+  it('finds nothing in a consistent activity', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    draft.startSequence = [commandStep('3', 'inputhdmi1'), delayStep(), switchedStep()];
+    draft.stopSequence = [commandStep('2', 'HID:KEY_HOME')];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+  });
+
+  it('lists errors first, then warnings, with where they are', () => {
+    const draft = { ...newDraft([]), name: ' ', deviceIds: ['3', '42'] };
+    draft.startSequence = [
+      commandStep('3', 'InputHdmi1'),
+      commandStep('3', 'Mute'),
+      commandStep('9', 'PowerOn'),
+      commandStep('3', ''),
+      commandStep('3', 'InputHdmi2'),
+      commandStep('5', 'PowerToggle'),
+      switchedStep(),
+      switchedStep(),
+    ];
+
+    expect(checkDraft(draft, devices)).toEqual([
+      { level: 'error', code: 'name_missing' },
+      {
+        level: 'error',
+        code: 'step_device_missing',
+        sequence: 'start',
+        step: 3,
+        command: 'PowerOn',
+      },
+      { level: 'error', code: 'step_command_missing', sequence: 'start', step: 4 },
+      { level: 'warning', code: 'device_missing', device: '42' },
+      {
+        level: 'warning',
+        code: 'step_command_unknown',
+        sequence: 'start',
+        step: 2,
+        device: 'TV',
+        command: 'Mute',
+      },
+      {
+        level: 'warning',
+        code: 'input_twice',
+        sequence: 'start',
+        step: 5,
+        device: 'TV',
+        command: 'InputHdmi2',
+      },
+      {
+        level: 'warning',
+        code: 'step_device_outside',
+        sequence: 'start',
+        step: 6,
+        device: 'Console',
+      },
+      { level: 'warning', code: 'switched_twice', sequence: 'start', step: 8 },
+    ]);
+  });
+
+  it('lets the Power Off steps name any device', () => {
+    const powerOff = { ...newDraft([]), id: '-1', name: 'PowerOff' };
+    powerOff.startSequence = [commandStep('3', 'PowerOff')];
+
+    expect(checkDraft(powerOff, devices)).toEqual([]);
+  });
+});

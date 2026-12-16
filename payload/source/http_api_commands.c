@@ -109,11 +109,12 @@ static int code_is_ir(const char *raw) {
 }
 
 /* The DEV_TR_* a code plainly belongs to (0: cannot tell): a PLUGIN:, G:MQTT, Bluetooth (HID:,
- * G:HID, BT:SCRIPT:), HTTP: or TCP: keyCode, or an infrared code */
+ * G:HID, BT:SCRIPT:, PS3:), HTTP: or TCP: keyCode, or an infrared code */
 static int code_transport(const char *raw) {
     if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
     if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
-    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0)
+    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0 ||
+        strncasecmp(raw, "PS3:", 4) == 0)
         return DEV_TR_BT;
     if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
     if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;
@@ -148,8 +149,6 @@ static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSO
 
 #define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin, ha or macro"
 
-#define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
-
 static void cmd_set_transport(cJSON *cmd, int tr) {
     cJSON_DeleteItemFromObjectCaseSensitive(cmd, "transport");
     if (tr) cJSON_AddStringToObject(cmd, "transport", device_transport_name(tr));
@@ -164,14 +163,9 @@ static void cmd_resolve_plugin(const cJSON *dev, const cJSON *req, const cJSON *
         return;
     }
     if (raw && net_parse_plugin_keycode(raw, out, out_sz)) return;
-    if (stored) {
-        const char *sp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(stored, "plugin"));
-        if (sp && net_safe_plugin_id(sp)) {
-            net_copy_id(sp, out, out_sz);
-            return;
-        }
-    }
-    device_command_plugin_id(dev, NULL, out, out_sz);
+    /* the stored command's plugin field, else its PLUGIN:<id> code (as the sender reads it), else
+     * the device's: a save without raw (a rename) kept a code-only command on its plugin */
+    device_command_plugin_id(dev, stored, out, out_sz);
 }
 
 static void cmd_set_plugin(cJSON *cmd, int tr, const char *pid) {
@@ -228,6 +222,20 @@ static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const ch
     return 1;
 }
 
+/* The one plugin command of that name (any plugin), else NULL: a save by name without a plugin in
+ * the request or its code keeps that command on its plugin, as a save by commandId does */
+static cJSON *cmd_one_plugin_cmd(const cJSON *dev, cJSON *cmds, const char *name) {
+    cJSON *ci = NULL, *found = NULL;
+    int count = 0;
+    cJSON_ArrayForEach(ci, cmds) {
+        if (cmd_matches_combined_slot(dev, ci, name, DEV_TR_PLUGIN, NULL)) {
+            found = ci;
+            count++;
+        }
+    }
+    return count == 1 ? found : NULL;
+}
+
 int http_api_commands_handle(int client_fd, const char *method, const char *clean_path,
                              const char *query, const char *body, const char *req) {
     (void)query;
@@ -243,6 +251,15 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             close(client_fd);
             return 1;
         }
+        /* a name the sanitizer cleans to nothing (only '<', '>' and control characters): the
+         * command would be dropped at the save. command_names_same() is 0 for such a name. */
+        const char *req_name = p ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "name")) : NULL;
+        if (req_name && req_name[0] && !command_names_same(req_name, req_name)) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "name must have a character other than <, > and control characters");
+            close(client_fd);
+            return 1;
+        }
         if (p && !cmd_class_request_ok(p)) {
             cJSON_Delete(p);
             send_json_error(client_fd, 400, "commandClass must be auto, repeatable or fire_once");
@@ -252,7 +269,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
-        int dup_name = 0; /* a rename onto the name of another command in the same slot: 400 */
+        int dup_name = 0; /* the saved command's slot holds another command (a rename onto its name): 400 */
+        char dup_slot_name[128] = ""; /* that command's name */
         int ambiguous = 0; /* multiple commands match oldName without commandId/transport: 409 */
         int not_found = 0; /* commandId was given but not found: 404 */
         char saved_cmd_id[32] = {0};
@@ -372,7 +390,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (req_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                        if (req_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, p, cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         cJSON *stored_cand = NULL;
                                         int cand_count = 0;
                                         cJSON_ArrayForEach(ci, cmds) {
@@ -387,7 +406,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             break;
                                         }
                                         if (cmd_tr == DEV_TR_PLUGIN && !target_pid[0]) {
-                                            cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                            cmd_resolve_plugin(dev_item, p, cand_count == 1 ? stored_cand : cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         }
                                         cJSON_ArrayForEach(ci, cmds) {
                                             if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {
@@ -462,8 +481,27 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     } else {
                                         snprintf(saved_cmd_id, sizeof(saved_cmd_id), "%s", existing_id);
                                     }
+                                    /* the commands as they were, for the device's inputs (3.2): an
+                                     * entry follows the command it names to its new name. The whole
+                                     * list, not only this command: on a Combined device two commands
+                                     * may share a name, and an entry means the first of them, which
+                                     * keeps its name when the second is renamed. */
+                                    cJSON *renamed_from = cJSON_CreateArray();
+                                    const cJSON *bc = NULL;
+                                    const cJSON *cmds_before = renamed_from ? cmds : NULL;
+                                    cJSON_ArrayForEach(bc, cmds_before) {
+                                        const char *bid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "id"));
+                                        const char *bn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "name"));
+                                        cJSON *rf_item = cJSON_CreateObject();
+                                        if (!rf_item) break;
+                                        cJSON_AddStringToObject(rf_item, "id", bid ? bid : "");
+                                        cJSON_AddStringToObject(rf_item, "name", bn ? bn : "");
+                                        cJSON_AddItemToArray(renamed_from, rf_item);
+                                    }
                                     cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "name");
                                     cJSON_AddStringToObject(cmd_match, "name", name);
+                                    device_inputs_follow_renames(dev_item, renamed_from);
+                                    cJSON_Delete(renamed_from);
 
                                     if (is_seq_macro) {
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");
@@ -554,9 +592,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 cJSON_Delete(clean_macro_steps);
                                 /* an "ha" command keeps only its pointer (API.md 12.3) */
                                 if (combined_dev && cmd_tr == DEV_TR_HA) ha_command_shape(find_cmd_by_id(cmds, saved_cmd_id), p);
-                                /* a rename onto another command's name in the same (transport, plugin) slot */
-                                char dup_slot_name[128];
-                                if (combined_dev && device_commands_duplicate(dev_item, dup_slot_name, sizeof(dup_slot_name))) {
+                                /* the saved command's own (name, transport, plugin) slot must hold no other command;
+                                 * a pair the device holds from before elsewhere does not block this save */
+                                if (combined_dev &&
+                                    device_command_slot_shared(dev_item, find_cmd_by_id(cmds, saved_cmd_id), dup_slot_name, sizeof(dup_slot_name))) {
                                     dup_name = 1;
                                 } else if (combined_dev && ha_combined_check(root, dev_item, ha_old, ha_err, sizeof(ha_err)) != 0) {
                                     /* refused: ha_err says why */
@@ -585,7 +624,11 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         else if (ha_err[0]) cJSON_AddStringToObject(resp, "error", ha_err);
         else if (macro_err[0]) cJSON_AddStringToObject(resp, "error", macro_err);
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
+        else if (dup_name) {
+            char dup_msg[224];
+            snprintf(dup_msg, sizeof(dup_msg), "Another command of the device is named \"%s\": a name must be unique per transport and plugin", dup_slot_name);
+            cJSON_AddStringToObject(resp, "error", dup_msg);
+        }
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");
         else if (not_found) cJSON_AddStringToObject(resp, "error", "Command not found");
         int code = save_failed ? config_store_save_http_code(save_failed)
@@ -674,6 +717,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     const char *raw_data = (jr && cJSON_IsString(jr)) ? jr->valuestring : "";
                                     /* an HTTP or TCP command of a combined device has no code */
                                     if (!name[0] || (!raw_data[0] && !device_is_combined(dev_item))) continue;
+                                    /* a name the sanitizer cleans to nothing: skipped as one without a
+                                     * name (it was counted, then dropped at the save) */
+                                    if (!command_names_same(name, name)) continue;
                                     int is_ble_cmd = (strncmp(raw_data, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
                                     int is_plugin_cmd = dev_has_plugin || (strncmp(raw_data, "PLUGIN:", 7) == 0 || strncmp(raw_data, "plugin:", 7) == 0);
 
@@ -693,7 +739,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (cmd_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, cmd_in, cmd_match, raw_data, target_pid, sizeof(target_pid));
+                                        if (cmd_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, cmd_in, (cmd_match || (in_cid && in_cid[0])) ? cmd_match : cmd_one_plugin_cmd(dev_item, cmds, name),
+                                                               raw_data, target_pid, sizeof(target_pid));
                                         if (!cmd_match && !(in_cid && in_cid[0])) {
                                             cJSON_ArrayForEach(ci, cmds) {
                                                 if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {

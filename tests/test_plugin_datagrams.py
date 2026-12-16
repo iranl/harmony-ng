@@ -7,6 +7,7 @@
  - Silent plugin times out with HTTP 504
  - State datagram updates GET /api/device-state for stateSource: plugin
  - Reporter 'ha' over HARMONY_HUB_SOCKET is rejected
+ - "wait" is one field for plugin and Bluetooth replies: neither answer leaks into the other
 """
 import json
 import os
@@ -99,6 +100,14 @@ class PluginResponder:
         except OSError:
             pass
 
+    def wait_ids(self, count, timeout=5.0):
+        """Waits until <count> request ids arrived: a reply without wait (live) returns before
+        the datagram reaches this thread."""
+        end = time.time() + timeout
+        while len(self.seen_ids) < count and time.time() < end:
+            time.sleep(0.02)
+        return list(self.seen_ids)
+
     def close(self):
         self.stop.set()
         self.thread.join()
@@ -181,7 +190,8 @@ def main():
             check(st == 200 and res.get("ok") is True and "reply" not in res,
                   "live=true ignores wait and returns 200 without reply", str((st, res)))
 
-            check(len(sock.seen_ids) == 4, "command datagrams carry unique request ids", str(sock.seen_ids))
+            ids = sock.wait_ids(4)
+            check(len(ids) == 4 and len(set(ids)) == 4, "command datagrams carry unique request ids", str(ids))
 
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})
@@ -195,6 +205,33 @@ def main():
                   entry.get("input") == "HDMI 2" and entry.get("app") == "YouTube" and
                   entry.get("volume") == 0.45,
                   "GET /api/device-state reflects plugin state report", str(ds))
+
+            # "wait" is one field for plugin and Bluetooth replies (API.md 5.1, 6.9): a plugin
+            # wait leaves nothing behind for a Bluetooth wait after it, and the other way round
+            pipe = os.path.join(hub.mock_dir, "bthid_input")
+            if os.path.exists(pipe):
+                os.unlink(pipe)
+            os.mkfifo(pipe, 0o600)
+            pipe_fd = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)  # plays an older hub_btstack: no HELLO
+            try:
+                st, res = hub.http_post("/ir/new-device", {
+                    "name": "Bidir BT Box", "type": "BT", "bdaddr": "00:11:22:33:44:09",
+                    "commands": json.dumps([{"name": "Home", "raw": "HID:0C:0223"}]),
+                })
+                bt_id = str(res.get("deviceId") or res.get("id")) if isinstance(res, dict) else ""
+                st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "OkCmd", "wait": True})
+                check(st == 200 and res.get("reply", {}).get("ok") is True and "bt" not in res,
+                      "a plugin wait: the reply object, no bt object", str((st, res)))
+                t0 = time.time()
+                st, res = hub.http_post("/api/ir-send", {"deviceId": bt_id, "command": "Home", "wait": True})
+                dt = time.time() - t0
+                check(st == 200 and res.get("bt", {}).get("result") == "untracked" and "reply" not in res and dt < 1.5,
+                      "a Bluetooth wait after it: bt untracked, no reply object, no 2 s plugin wait", "%s %.2f" % ((st, res), dt))
+                st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "OkCmd", "wait": True})
+                check(st == 200 and res.get("reply", {}).get("ok") is True and "bt" not in res,
+                      "and a plugin wait after that: the reply object again, no bt object", str((st, res)))
+            finally:
+                os.close(pipe_fd)
         finally:
             sock.close()
 

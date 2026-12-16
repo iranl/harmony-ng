@@ -93,7 +93,9 @@ function createHub(connection: HubConnectionState) {
   return {
     connection,
     configChanged: null,
+    connectingVisible: false,
     resyncCount: 0,
+    rfStatus: null,
     snapshot: null,
     activityState: null,
     activityProgress: null,

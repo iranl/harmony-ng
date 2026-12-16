@@ -448,6 +448,9 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddStringToObject(st, "wifi_mask", wifi_mask);
         cJSON_AddStringToObject(st, "wifi_mac", wifi_mac);
         cJSON_AddStringToObject(st, "wifi_ssid", wifi_ssid);
+        char wifi_country[8] = {0};
+        wifi_config_get_country(wifi_country, sizeof(wifi_country));
+        cJSON_AddStringToObject(st, "wifi_country", wifi_country);
 
         cJSON *cfg = cJSON_CreateObject();
         int usb_wifi = 1; /* Wi-Fi setup over USB (hub_util usbwifi): on unless USB_WIFI_SETUP=0 */
@@ -526,6 +529,15 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_open = cJSON_GetObjectItemCaseSensitive(params, "open");
             cJSON *p_hid = cJSON_GetObjectItemCaseSensitive(params, "hidden");
             cJSON *p_keep = cJSON_GetObjectItemCaseSensitive(params, "keep_password");
+            cJSON *p_cc = cJSON_GetObjectItemCaseSensitive(params, "country");
+            const char *req_cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : NULL;
+
+            if (req_cc && !wifi_country_valid(req_cc)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+                close(client_fd);
+                return 1;
+            }
 
             const char *raw_ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
             char pass_buf[128] = {0};
@@ -545,7 +557,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             char err_buf[256] = {0};
             const char *bad = wpa_conf_value_error(raw_ssid, 0);
             if (!bad && !is_open) bad = wpa_conf_value_error(pass_buf, 1);
-            int res = bad ? -1 : net_test_wifi_connection(raw_ssid, pass_buf, is_open, is_hidden, err_buf, sizeof(err_buf));
+            int res = bad ? -1 : net_test_wifi_connection_country(raw_ssid, pass_buf, is_open, is_hidden, req_cc, err_buf, sizeof(err_buf));
             if (bad) snprintf(err_buf, sizeof(err_buf), "%s", bad);
             cJSON_Delete(params);
 
@@ -591,6 +603,39 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/wifi-country */
+    if (strcmp(clean_path, "/api/wifi-country") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *p_cc = params ? cJSON_GetObjectItemCaseSensitive(params, "country") : NULL;
+        const char *cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : "";
+        if (!p_cc || !cJSON_IsString(p_cc) || !wifi_country_valid(cc)) {
+            if (params) cJSON_Delete(params);
+            send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+            close(client_fd);
+            return 1;
+        }
+        char cc_copy[8] = {0};
+        snprintf(cc_copy, sizeof(cc_copy), "%s", strcmp(cc, "00") == 0 ? "" : cc);
+        cJSON_Delete(params);
+        char err_buf[256] = {0};
+        int rc = wifi_config_set_country(cc_copy, 1, err_buf, sizeof(err_buf));
+        if (rc == 0) {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddStringToObject(resp, "country", cc_copy);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        } else if (rc == WIFI_COUNTRY_CONN_FAILED) {
+            send_json_error(client_fd, 400, err_buf[0] ? err_buf : "Wi-Fi connection failed with this country setting; previous country restored");
+        } else if (rc == WIFI_SAVE_BUSY) {
+            send_json_error(client_fd, 409, "Another Wi-Fi test or save is running, try again in a few seconds");
+        } else {
+            send_json_error(client_fd, 500, err_buf[0] ? err_buf : "Could not save Wi-Fi country (flash full?)");
+        }
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /wifi or POST /api/wifi-save */
     if ((strcmp(clean_path, "/wifi") == 0 || strcmp(clean_path, "/api/wifi-save") == 0) && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
@@ -602,6 +647,15 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_keep = cJSON_GetObjectItemCaseSensitive(params, "keep_password");
             cJSON *p_force = cJSON_GetObjectItemCaseSensitive(params, "force");
             cJSON *p_app = cJSON_GetObjectItemCaseSensitive(params, "apply");
+            cJSON *p_cc = cJSON_GetObjectItemCaseSensitive(params, "country");
+            const char *req_cc = (p_cc && cJSON_IsString(p_cc)) ? p_cc->valuestring : NULL;
+
+            if (req_cc && !wifi_country_valid(req_cc)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "country must be empty, 00, or a 2-letter ISO code (e.g. US, GB, DE)");
+                close(client_fd);
+                return 1;
+            }
 
             const char *raw_ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
             if (raw_ssid[0]) {
@@ -641,9 +695,21 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                     return 1;
                 }
 
+                if (req_cc && (!should_apply || force_save)) {
+                    const char *norm_cc = (req_cc[0] && strcmp(req_cc, "00") != 0) ? req_cc : "";
+                    char cur_cc[8] = {0};
+                    (void)wifi_config_get_country(cur_cc, sizeof(cur_cc));
+                    if (strcmp(norm_cc, cur_cc) != 0) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 400, "apply the country with POST /api/wifi-country");
+                        close(client_fd);
+                        return 1;
+                    }
+                }
+
                 if (should_apply && !force_save) {
                     char err_buf[256] = {0};
-                    int res = net_test_wifi_connection(raw_ssid, esc_pass, is_open, is_hidden, err_buf, sizeof(err_buf));
+                    int res = net_test_wifi_connection_country(raw_ssid, esc_pass, is_open, is_hidden, req_cc, err_buf, sizeof(err_buf));
                     if (res != 0) {
                         cJSON_Delete(params);
                         cJSON *resp = cJSON_CreateObject();
@@ -660,7 +726,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 /* both files or neither (wifi_config.c); a failed save keeps the old ones */
                 int reboot_after = strcmp(app_mode, "reboot") == 0;
-                int saved = wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after);
+                int saved = wifi_config_save_country(raw_ssid, esc_pass, is_open, is_hidden, req_cc, should_apply && !reboot_after);
                 if (saved != 0) {
                     cJSON_Delete(params);
                     if (saved == WIFI_SAVE_BUSY)

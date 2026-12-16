@@ -168,8 +168,12 @@ cp "$OUT/kpkg/index" usr/lib/kernel6/kpkg.index
 REGDB=wireless-regdb-2026.09.03
 REGDB_SHA256=b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d
 REGDB_TAR="$HOME/kbuild6/$REGDB.tar.xz"
-[ -f "$REGDB_TAR" ] || curl -fsSL -o "$REGDB_TAR" \
-    "https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/$REGDB.tar.xz"
+# two hosts: one kernel.org mirror can lack a file that the others have (mirrors.edge, 2026-12-15)
+for host in cdn.kernel.org www.kernel.org; do
+    [ -f "$REGDB_TAR" ] || curl -fsSL --retry 3 -o "$REGDB_TAR" \
+        "https://$host/pub/software/network/wireless-regdb/$REGDB.tar.xz" || rm -f "$REGDB_TAR"
+done
+[ -f "$REGDB_TAR" ] || { echo "Error: could not download $REGDB.tar.xz" >&2; exit 1; }
 echo "$REGDB_SHA256  $REGDB_TAR" | sha256sum -c --quiet - || { echo "Error: $REGDB_TAR is not the expected file" >&2; exit 1; }
 mkdir -p usr/lib/kernel6/firmware
 tar -xJf "$REGDB_TAR" -O "$REGDB/regulatory.db" > usr/lib/kernel6/firmware/regulatory.db

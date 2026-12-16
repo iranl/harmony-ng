@@ -1,5 +1,5 @@
 import { initTheme, type ThemeStore } from '../../lib/design/theme.svelte';
-import { formatNumber, getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
+import { getLocale, LOCALES, t } from '../../lib/i18n/index.svelte';
 import { appHubHttp, appHubs } from '../../lib/services/app-hub';
 import type { HubStore } from '../../lib/services/hub.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
@@ -7,8 +7,11 @@ import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { getNetworkStatus } from '../../lib/services/network';
 import { getPlugins } from '../../lib/services/plugins';
 import { getHubStatus } from '../../lib/services/system';
-import type { HubStatus, NetworkStatus, PluginList } from '../../lib/services/types';
+import { isRemote } from '../../lib/services/rf-status';
+import { hasAddress } from './bluetooth/bt-model';
+import type { HubStatus, NetworkStatus, PluginList, RfSlot } from '../../lib/services/types';
 import type { HubUpdate } from '../update/hub-update.svelte';
+import { remoteName, slotSummary } from './remotes/slot-summary';
 import { formatMegabytes, formatUptime } from './system/format';
 
 /** The parts of a status line, shown with a middle dot between them. */
@@ -97,27 +100,36 @@ export class SettingsStatus {
     );
   }
 
+  /** The Harmony remotes, then the Bluetooth remote (a Homatics B25), as the legacy badges did. */
   private remotesLine(): string | undefined {
+    const ble = this.bleRemote();
     const rf = this.hub.rfStatus;
-    if (!rf) return undefined;
-    if (!rf.running) return t('status.rf_off');
-    const remotes = rf.slots.filter((slot) => slot.active);
-    if (remotes.length === 0) return t('status.no_remote');
-    if (remotes.length > 1) return t('status.remotes', { count: remotes.length });
-    const [remote] = remotes;
-    return line(
-      remote.model_name ?? remote.model ?? remote.name,
-      remote.battery && formatNumber(remote.battery.percent / 100, { style: 'percent' }),
-      t(remote.in_sync === false ? 'status.sync_pending' : 'status.in_sync'),
-    );
+    if (!rf) return ble;
+    if (!rf.running) return line(t('status.rf_off'), ble);
+    const remotes = rf.slots.filter(isRemote);
+    // With a Bluetooth remote, no Harmony remote is no news.
+    if (remotes.length === 0) return ble ?? t('status.no_remote');
+    if (remotes.length > 1) return line(t('status.remotes', { count: remotes.length }), ble);
+    const [remote] = remotes as [RfSlot];
+    return line(slotSummary(remote, remoteName(remote)), ble);
   }
 
+  /** The Bluetooth remote the Hub is paired with, from the event stream. */
+  private bleRemote(): string | undefined {
+    const remote = this.hub.btStatus?.running ? this.hub.btStatus.remote : null;
+    if (remote?.connected) return t('status.ble_connected');
+    return hasAddress(remote?.addr) ? t('status.ble_paired') : undefined;
+  }
+
+  /** The hosts, and the keyboard the Hub types with once one is connected. */
   private bluetoothLine(): string | undefined {
     const bt = this.hub.btStatus;
     if (!bt) return undefined;
     if (!bt.running) return t('status.bt_off');
     const connected = bt.hosts.filter((host) => host.connected).length;
-    return connected ? t('status.hosts', { count: connected }) : t('status.no_host');
+    return connected
+      ? line(t('status.hosts', { count: connected }), t('status.keyboard_ready'))
+      : t('status.no_host');
   }
 
   private integrationsLine(): string | undefined {

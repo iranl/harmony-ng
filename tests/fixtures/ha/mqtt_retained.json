@@ -2,7 +2,7 @@
   "harmony/hub/activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1796938272,
+    "ts": 1797378159,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -13,7 +13,7 @@
   "harmony/hub/bt": {
     "type": "bt_status",
     "seq": 3,
-    "ts": 1796938272,
+    "ts": 1797378159,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -82,17 +82,17 @@
   "harmony/hub/config": {
     "type": "config",
     "files": {
-      "devices": 1796938272,
-      "activities": 1796938272,
-      "settings": 1796938272,
-      "remote_map": 1796938272
+      "devices": 1797378159,
+      "activities": 1797378159,
+      "settings": 1797378159,
+      "remote_map": 1797378159
     },
-    "inventory_version": "1c66c8e8",
-    "ts": 1796938272
+    "inventory_version": "d7a0f83c",
+    "ts": 1797378159
   },
   "harmony/hub/device_state": {
     "type": "device_state_list",
-    "ts": 1796938272,
+    "ts": 1797378159,
     "devices": [
       {
         "device": "1",
@@ -105,10 +105,19 @@
         "playing": null,
         "app": null,
         "level": null,
-        "since": 1796938272,
+        "since": 1797378159,
         "age": null
       }
     ]
+  },
+  "harmony/hub/ha_bridge": {
+    "connected": false,
+    "instance": null,
+    "name": null,
+    "since": null,
+    "devices": 0,
+    "notExported": 0,
+    "type": "ha_bridge"
   },
   "harmony/hub/hub": {
     "type": "hub",
@@ -130,22 +139,27 @@
       "update_state",
       "sleep_timer",
       "device_state",
-      "device_state_reports"
+      "device_state_reports",
+      "plugin_reply",
+      "plugin_state",
+      "bt_ack",
+      "device_inputs",
+      "device_power"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1796900083,
+    "boot_time": 1797345825,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 38189,
-    "ip": "127.0.0.1",
+    "uptime_sec": 32334,
+    "ip": "192.0.2.10",
     "device_count": 2,
     "command_count": 8,
     "ha_discovery": true,
     "discovery_prefix": "homeassistant",
-    "ts": 1796938272
+    "ts": 1797378159
   },
   "harmony/hub/inventory/1": {
     "type": "inventory_device",
@@ -161,6 +175,12 @@
       "InputHdmi1",
       "VolumeUp",
       "VolumeDown"
+    ],
+    "inputs": [
+      {
+        "name": "HDMI 1",
+        "command": "InputHdmi1"
+      }
     ]
   },
   "harmony/hub/inventory/2": {
@@ -179,7 +199,7 @@
   },
   "harmony/hub/inventory/index": {
     "type": "inventory_index",
-    "inventory_version": "1c66c8e8",
+    "inventory_version": "d7a0f83c",
     "devices": [
       {
         "id": "1",
@@ -214,7 +234,7 @@
   "harmony/hub/rf": {
     "type": "rf_status",
     "seq": 6,
-    "ts": 1796938274,
+    "ts": 1797378160,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -508,7 +528,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_1_sleep/config": {
@@ -530,7 +550,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_2_sleep/config": {
@@ -552,7 +572,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_3_sleep/config": {
@@ -574,7 +594,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_4_sleep/config": {
@@ -596,7 +616,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_5_sleep/config": {
@@ -618,7 +638,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_remote_6_sleep/config": {
@@ -640,7 +660,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/button/harmony_hub_sync/config": {
@@ -662,7 +682,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/select/harmony_hub_activity/config": {
@@ -689,7 +709,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/sensor/harmony_hub_activity_id/config": {
@@ -711,7 +731,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/sensor/harmony_hub_firmware/config": {
@@ -727,7 +747,7 @@
     "origin": {
       "name": "Harmony-NG",
       "sw_version": "4.0.0",
-      "support_url": "http://127.0.0.1:8089/"
+      "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
       "identifiers": [
@@ -738,7 +758,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/sensor/harmony_hub_ip/config": {
@@ -755,7 +775,7 @@
     "origin": {
       "name": "Harmony-NG",
       "sw_version": "4.0.0",
-      "support_url": "http://127.0.0.1:8089/"
+      "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
       "identifiers": [
@@ -766,7 +786,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/sensor/harmony_hub_ir_commands/config": {
@@ -782,7 +802,7 @@
     "origin": {
       "name": "Harmony-NG",
       "sw_version": "4.0.0",
-      "support_url": "http://127.0.0.1:8089/"
+      "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
       "identifiers": [
@@ -793,7 +813,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   },
   "homeassistant/sensor/harmony_hub_ir_devices/config": {
@@ -809,7 +829,7 @@
     "origin": {
       "name": "Harmony-NG",
       "sw_version": "4.0.0",
-      "support_url": "http://127.0.0.1:8089/"
+      "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
       "identifiers": [
@@ -820,7 +840,7 @@
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
       "sw_version": "4.0.0",
-      "configuration_url": "http://127.0.0.1:8089/"
+      "configuration_url": "http://192.0.2.10:8089/"
     }
   }
 }

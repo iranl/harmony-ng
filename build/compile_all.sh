@@ -239,6 +239,7 @@ build_daemon() {
         payload/source/plugin_ipc.c \
         payload/source/config_store.c \
         payload/source/bt_migrate.c \
+        payload/source/remote_map_compact.c \
         payload/source/config_sanitize.c \
         payload/source/orchestrator.c \
         payload/source/orchestrator_queue.c \
@@ -257,6 +258,7 @@ build_daemon() {
         payload/source/ws_server.c \
         payload/source/state_watch.c \
         payload/source/device_state.c \
+        payload/source/bt_ack.c \
         payload/source/hub_events.c \
         payload/source/hub_info.c \
         payload/source/hub_mdns.c \
@@ -277,6 +279,8 @@ build_daemon() {
         payload/source/ha_catalog.c \
         payload/source/ha_bridge.c \
         payload/source/ha_bridge_daemon.c \
+        payload/source/ha_command.c \
+        payload/source/ha_command_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 
@@ -335,8 +339,13 @@ build_remote() {
         echo "[-] Building ARM BusyBox for remote deployment..."
         bash "$SCRIPT_DIR/build_busybox.sh" arm
     fi
+    echo "[-] Building USB-only text support (excluded from OTA)..."
+    "$ARM_CC" -static $NOPIE -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source payload/source/remote_text_support/remote_bidi_v1.c -o "$REPO_ROOT/remote/bin/remote_bidi_v1"
+    ${HOSTCC:-cc} -Os -Ipayload/source tools/hebrew/export_font.c -o "$OUT/remote/export_font"
+    "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
+    cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -359,7 +368,7 @@ build_remote() {
         # release builds the Hub and the remote in separate jobs)
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
-        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
+        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
         "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)

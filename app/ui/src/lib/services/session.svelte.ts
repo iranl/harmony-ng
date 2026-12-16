@@ -6,6 +6,7 @@
  * shell then shows the sign-in card over the current screen, and the same screen comes back once
  * the user signed in again, since the route does not change.
  */
+import { createAppLogin, endLogin, type HubLogin } from './app-token';
 import { HubError, type HubHttpClient } from './http';
 import type { KeyValueStorage } from './storage';
 import type { AuthMe, AuthToken, UserRole } from './types';
@@ -18,9 +19,19 @@ export function sessionTokenKey(hubId: string | null): string {
   return hubId === null ? SESSION_TOKEN_KEY : `${SESSION_TOKEN_KEY}.${hubId}`;
 }
 
+/** The storage key of the id of a saved Hub's app token (app-token.ts). */
+export function appTokenIdKey(hubId: string): string {
+  return `session.token_id.${hubId}`;
+}
+
 /** Which Hub the session is for: `HubsStore` gives the active one. */
 export interface SessionHub {
   readonly tokenKey: string;
+  /**
+   * Set for a saved Hub: signing in keeps an app token there, whose id is kept under this key
+   * (app-token.ts). Absent or null for the Hub that serves the page, which keeps a session.
+   */
+  readonly tokenIdKey?: string | null;
 }
 
 const PAGE_HUB: SessionHub = { tokenKey: SESSION_TOKEN_KEY };
@@ -47,10 +58,11 @@ export class SignInError extends Error {
 
 export type SessionHttp = Pick<
   HubHttpClient,
-  'baseUrl' | 'token' | 'setToken' | 'setOnUnauthorized' | 'get' | 'post'
+  'baseUrl' | 'token' | 'setToken' | 'setOnUnauthorized' | 'get' | 'post' | 'request'
 >;
 
-function signInFailure(error: unknown): SignInFailure {
+/** Why a login failed, from the `HubError` of `POST /api/auth/token`. */
+export function signInFailure(error: unknown): SignInFailure {
   if (!(error instanceof HubError)) return { reason: 'failed', message: String(error) };
   if (error.kind === 'unauthorized') return { reason: 'invalid' };
   if (error.kind === 'http' && error.status === 429) {
@@ -128,48 +140,60 @@ export class SessionStore {
     else this.end();
   }
 
-  /** `POST /api/auth/token`; rejects with a {@link SignInError}. */
+  /**
+   * `POST /api/auth/token`; on a saved Hub, an app token made with it ({@link SessionHub}).
+   * Rejects with a {@link SignInError}.
+   */
   async signIn(username: string, password: string): Promise<void> {
     const { baseUrl } = this.http;
-    const { tokenKey } = this.hub;
-    let reply: AuthToken;
+    const { tokenKey, tokenIdKey } = this.hub;
+    let login: HubLogin | null;
     try {
-      reply = await this.http.post<AuthToken>(
-        '/api/auth/token',
-        { username, password },
-        { auth: false },
-      );
+      login = tokenIdKey
+        ? await createAppLogin(this.http, username, password)
+        : await this.openSession(username, password);
     } catch (error) {
       throw new SignInError(signInFailure(error));
     }
     // Another Hub chosen meanwhile: this token belongs to the one left, whose session is kept as
     // it was; the new Hub's own session is already being read (useHub).
     if (this.http.baseUrl !== baseUrl) return;
-    this.storage.set(tokenKey, reply.access_token);
-    this.http.setToken(reply.access_token);
-    this.set('signed-in', reply.username, reply.role);
+    if (login === null) {
+      // Sign-in was turned off on the Hub meanwhile: nothing to keep.
+      await this.refresh();
+      return;
+    }
+    this.storage.set(tokenKey, login.token);
+    if (tokenIdKey && login.tokenId) this.storage.set(tokenIdKey, login.tokenId);
+    this.http.setToken(login.token);
+    this.set('signed-in', login.username, login.role);
+  }
+
+  private async openSession(username: string, password: string): Promise<HubLogin> {
+    const reply = await this.http.post<AuthToken>(
+      '/api/auth/token',
+      { username, password },
+      { auth: false },
+    );
+    return { token: reply.access_token, tokenId: null, username: reply.username, role: reply.role };
   }
 
   /**
    * Ends the session on this device first, so a slow or failed call never leaves the user signed
-   * in here, then ends it on the Hub (`POST /api/auth/logout`) with the token it held.
+   * in here, then on the Hub with the token it held: a logout, or the app token deleted.
    */
   async signOut(): Promise<void> {
     const token = this.http.token;
+    const tokenId = this.hub.tokenIdKey ? this.storage.get(this.hub.tokenIdKey) : null;
     this.end();
-    if (!token) return;
-    try {
-      await this.http.post('/api/auth/logout', undefined, {
-        auth: false,
-        headers: { Authorization: token },
-      });
-    } catch {
-      // The session still ends on the Hub when it runs out, 24 h after the login.
-    }
+    // A session the Hub could not end still ends 24 h after the login; an app token it could not
+    // delete stays in its list, where an admin can revoke it.
+    if (token) await endLogin(this.http, { token, tokenId });
   }
 
   private end(): void {
     this.storage.remove(this.hub.tokenKey);
+    if (this.hub.tokenIdKey) this.storage.remove(this.hub.tokenIdKey);
     this.http.setToken(null);
     this.set('signed-out', null, null);
   }

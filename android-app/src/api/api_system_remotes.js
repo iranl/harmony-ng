@@ -188,6 +188,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
     }
+    // a list as JSON text, as "commands" ("[]" removes it)
+    if (Array.isArray(data.inputs)) {
+      payload.inputs = JSON.stringify(data.inputs);
+    }
     return this.postForm('/ir/device', payload);
   }
 
@@ -297,6 +301,7 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       wifi_mask: data.wifi_mask || '',
       wifi_mac: data.wifi_mac || '',
       wifi_ssid: data.wifi_ssid || '',
+      wifi_country: data.wifi_country !== undefined ? data.wifi_country : undefined,
       netmask: data.netmask || '255.255.255.0',
       gateway: data.gateway || '',
       mac: data.mac || '',
@@ -336,6 +341,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   async testWifi(data) {
     return this.postForm('/api/wifi-test', data);
+  }
+
+  async setWifiCountry(country) {
+    return this.postJson('/api/wifi-country', { country }, { timeout: 45000 });
   }
 
   /* a stored fallback network out of both wpa_supplicant files */

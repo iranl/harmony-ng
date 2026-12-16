@@ -1,7 +1,6 @@
 <script lang="ts">
   import lockIcon from '@phosphor-icons/core/assets/regular/lock.svg?raw';
   import { untrack } from 'svelte';
-  import Banner from '../../lib/components/Banner.svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
@@ -9,6 +8,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import NavRail from '../../lib/components/NavRail.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
+  import { setScreenStatus } from '../../lib/components/screen-status';
   import Snackbar from '../../lib/components/Snackbar.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -21,22 +21,39 @@
     setActivityControl,
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
-  import { appHubHttp, appSession } from '../../lib/services/app-hub';
-  import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
+  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
+  import type { HubsStore } from '../../lib/services/hubs.svelte';
+  import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import SignInCard from '../session/SignInCard.svelte';
   import { appHubUpdate, type HubUpdate } from '../update/hub-update.svelte';
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
+  import ConnectionBanner from './ConnectionBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import { hubStatus } from './hub-status';
+  import OutdatedAppDialog from './OutdatedAppDialog.svelte';
+  import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
   import { createWindowSize } from './window-size.svelte';
 
   type ShellHub = ActivityHub &
-    Pick<HubStore, 'resyncCount' | 'updateState' | 'start' | 'dispose' | 'retry'>;
+    Pick<
+      HubStore,
+      | 'configChanged'
+      | 'connectingVisible'
+      | 'resyncCount'
+      | 'rfStatus'
+      | 'snapshot'
+      | 'updateState'
+      | 'start'
+      | 'dispose'
+      | 'retry'
+    >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
   let {
@@ -45,12 +62,17 @@
     dryRun = new DryRunState(appHubHttp),
     // One for the whole app, so a start from any screen shows in the banner over every view.
     activities = new ActivityControl(hub, appHubHttp),
+    hubs = appHubs(),
+    wrapped = !servedByHub(),
     update = appHubUpdate(),
   }: {
     hub?: ShellHub;
     session?: ShellSession;
     dryRun?: DryRunState;
     activities?: ActivityControl;
+    hubs?: Pick<HubsStore, 'active'>;
+    /** A wrapped app: no Hub served the page, so the user picks one first. */
+    wrapped?: boolean;
     update?: HubUpdate;
   } = $props();
 
@@ -83,25 +105,21 @@
     })),
   );
 
-  interface ConnectionBanner {
-    tone: 'error' | 'warning';
-    messageKey: 'errors.hub_unreachable';
-    retry: boolean;
-  }
-
-  // One entry per connection state: a new state fails the type check until the shell says what
-  // it shows for it. Unauthorized shows the sign-in card instead of a banner.
-  const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
-    connecting: null,
-    connected: null,
-    unreachable: { tone: 'error', messageKey: 'errors.hub_unreachable', retry: true },
-    unauthorized: null,
-  };
-
-  const connectionBanner = $derived(connectionBanners[hub.connection]);
+  // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
+  const needsHub = $derived(wrapped && hubs.active === null);
+  // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
+  setScreenStatus(() =>
+    needsHub
+      ? null
+      : hubStatus(
+          hub.connection,
+          hub.connectingVisible,
+          hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
+        ),
+  );
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
-    session.status === 'signed-out' || hub.connection === 'unauthorized',
+    !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
   );
 
   // The user role gets "Admin only" instead of a page whose calls the Hub would refuse
@@ -121,7 +139,7 @@
   const title = $derived(
     topBar.content?.title ?? (router.route === null ? '' : t(router.route.titleKey)),
   );
-  const showBottomBar = $derived(!(compact && subPage));
+  const showBottomBar = $derived(!needsHub && !(compact && subPage));
   const backTarget = $derived(
     router.route?.parent === undefined
       ? undefined
@@ -204,7 +222,7 @@
   bind:offsetWidth={shellWidth}
   bind:offsetHeight={shellHeight}
 >
-  {#if expanded}
+  {#if expanded && !needsHub}
     <NavRail
       items={navigationItems}
       selectedId={activeTab}
@@ -214,7 +232,7 @@
   {/if}
 
   <div class="shell__main" bind:offsetWidth={mainWidth} bind:offsetHeight={mainHeight}>
-    {#if subPage && router.route}
+    {#if subPage && router.route && !needsHub}
       <TopBar
         {title}
         backLabel={t('actions.back')}
@@ -225,31 +243,30 @@
     {/if}
     <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
     <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
-      {#if connectionBanner}
-        <Banner
-          tone={connectionBanner.tone}
-          message={t(connectionBanner.messageKey)}
-          action={connectionBanner.retry
-            ? { label: t('actions.retry'), onclick: () => hub.retry() }
-            : undefined}
+      {#if !needsHub}
+        <ConnectionBanner {hub} />
+        <DryRunBanner
+          {hub}
+          {dryRun}
+          canTurnOff={session.role === 'admin'}
+          onturnedoff={() =>
+            shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
         />
+        <RfBanners {hub} canPush={session.role === 'admin'} unsaved={router.pushHeld} />
+        <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
+        {#if !signInNeeded}
+          <ActivityBanner
+            control={activities}
+            canRepair={session.role === 'admin'}
+            details={activeTab !== 'remote'}
+          />
+        {/if}
       {/if}
-      <DryRunBanner
-        {hub}
-        {dryRun}
-        canTurnOff={session.role === 'admin'}
-        onturnedoff={() =>
-          shellElement?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })}
-      />
-      <UpdateBanner {hub} {update} canInstall={session.role === 'admin'} />
-      {#if !signInNeeded}
-        <ActivityBanner
-          control={activities}
-          canRepair={session.role === 'admin'}
-          details={activeTab !== 'remote'}
-        />
-      {/if}
-      <div class="shell__frame" bind:this={frameElement}>
+      <div
+        class="shell__frame"
+        class:shell__frame--wide={router.route?.wide === true}
+        bind:this={frameElement}
+      >
         {@render screen()}
       </div>
     </main>
@@ -262,6 +279,10 @@
 
 <UpdateLayer {hub} {update} />
 
+{#if wrapped && !needsHub}
+  <OutdatedAppDialog {hub} http={appHubHttp} />
+{/if}
+
 <Dialog
   open={router.leavePending}
   destructive
@@ -273,14 +294,21 @@
   oncancel={() => router.cancelLeave()}
 />
 
+<!-- A bar at the end of a page rests on the content's bottom padding (.shell__content). -->
 <Snackbar
   dismissLabel={t('actions.close')}
   --snackbar-inset-left="{shellWidth - mainWidth}px"
   --snackbar-inset-bottom="{shellHeight - mainHeight}px"
+  --snackbar-bar-rest="var(--space-5)"
 />
 
 {#snippet screen()}
-  {#if signInNeeded}
+  {#if needsHub}
+    <!-- Only the wrapped apps ever show it: the web app does not load it. -->
+    {#await import('../settings/hubs/ConnectScreen.svelte') then { default: ConnectScreen }}
+      <ConnectScreen />
+    {/await}
+  {:else if signInNeeded}
     <SignInCard {session} />
   {:else if adminOnlyRefused}
     <!-- No button: admin pages are sub-pages, whose top bar has Back. -->
@@ -357,6 +385,11 @@
     width: 100%;
     max-width: 720px;
     margin-inline: auto;
+  }
+
+  /* Two columns of up to 440 px: the remote's keypad and its More keys (UI_DESIGN.md 6.1). */
+  .shell__frame--wide {
+    max-width: 920px;
   }
 
   .shell__status,
