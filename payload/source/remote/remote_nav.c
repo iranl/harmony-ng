@@ -1,19 +1,23 @@
 /* Going back one screen, by the Back key or a left-to-right swipe. Screens have no
  * Back rows: a confirmation goes back to its page, a Settings page to the categories, a device to
- * the device list and the gesture screen to the activity screen. The main pages go back one at a
- * time, in the order of the status bar's dots. */
+ * the device list (one opened from an activity's card: to that card) and the gesture screen to the
+ * activity screen. The main pages go back one at a time, in the order of the status bar's dots. */
 #include "remote_ui.h"
 #include "remote_rf.h"
 #include "remote_transition.h"
 
 #include <string.h>
 
-/* To the main page before the one shown (ui_top_nav_pages()); false on the first */
+/* To the main page before the one shown (ui_top_nav_pages()); false on the first. A page that is
+ * not in the list (its index is 0 too) goes to the first one, so it is never a dead end. */
 static bool previous_page(void) {
     ui_view_t pages[8];
     int cur = 0;
     ui_top_nav_pages(pages, 8, &cur);
-    if (cur == 0) return false;
+    if (cur == 0) {
+        if (pages[0] == g_current_view) return false;
+        cur = 1;
+    }
     switch (pages[cur - 1]) {
         case VIEW_DEVICE_BROWSER: open_device_browser(); break;
         case VIEW_FAVORITES:      favorites_open(); break;
