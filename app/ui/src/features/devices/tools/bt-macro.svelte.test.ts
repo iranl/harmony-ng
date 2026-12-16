@@ -127,6 +127,13 @@ describe('macroBlocked', () => {
     expect(macroBlocked([{ op: 'key', key: 'up' }], status, player)).toBeNull();
   });
 
+  it('says no host is paired rather than not connected when the Hub has none', () => {
+    const none = { ...btStatusFixture, host: null, hosts: [] };
+    expect(macroBlocked([{ op: 'key', key: 'home' }], none, tv)).toBe('no_host');
+    expect(macroBlocked([{ op: 'key', key: 'home' }], none, undefined)).toBe('no_host');
+    expect(macroBlocked([{ op: 'wait', ms: 10 }], none, tv)).toBeNull();
+  });
+
   it('lets a macro run before the Hub sent its status', () => {
     expect(macroBlocked([{ op: 'text', text: 'hi' }], null, tv)).toBeNull();
   });

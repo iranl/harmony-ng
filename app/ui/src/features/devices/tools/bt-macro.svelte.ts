@@ -111,10 +111,10 @@ export function savedMacros(
   });
 }
 
-export type BtMacroBlock = 'not_connected' | 'no_keyboard' | 'ps3';
+export type BtMacroBlock = 'no_host' | 'not_connected' | 'no_keyboard' | 'ps3';
 
-/** Why a macro cannot run on `host` (a name), also when no host is chosen. */
-export function macroBlockedMessage(reason: BtMacroBlock | 'no_host', host: string): string {
+/** Why a macro cannot run on `host` (a name). */
+export function macroBlockedMessage(reason: BtMacroBlock, host: string): string {
   const messages = {
     not_connected: 'bt_tool.run_not_connected',
     no_keyboard: 'bt_tool.run_no_keyboard',
@@ -127,7 +127,8 @@ export function macroBlockedMessage(reason: BtMacroBlock | 'no_host', host: stri
 /**
  * Why a macro cannot reach the host, though every step would be acked: `hub_btstack` drops a
  * text for a host that is not connected or has no keyboard page, and keeps only the first key
- * for a host it has to connect again. Unknown until the Hub sends its status: then it runs.
+ * for a host it has to connect again; with no host paired there is none to connect. Unknown
+ * until the Hub sends its status: then it runs.
  */
 export function macroBlocked(
   steps: readonly BtMacroStep[],
@@ -135,7 +136,8 @@ export function macroBlocked(
   host: string | undefined,
 ): BtMacroBlock | null {
   const sends = steps.some(({ op }) => op !== 'wait');
-  if (sends && btHostState(status, host) === 'disconnected') return 'not_connected';
+  const state = btHostState(status, host);
+  if (sends && state === 'disconnected') return status?.hosts.length ? 'not_connected' : 'no_host';
   for (const step of steps) {
     const refused = step.op === 'text' && btTextRefused(status, host, step.text);
     if (refused) return refused;

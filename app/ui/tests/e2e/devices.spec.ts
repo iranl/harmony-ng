@@ -462,7 +462,8 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
   await expect(page.getByRole('status').filter({ hasText: 'Key handed to the Hub' })).toBeVisible();
   await page.getByRole('button', { name: 'Add VolumeUp' }).click();
   await expect(page.getByText('VolumeUp added.')).toBeVisible();
-  // No host address on the device: the Hub taps the key on the host connected.
+  // No host address on the device: no target, so the Hub taps the key on the host of its last
+  // target (any connected host if none was chosen).
   expect(hub.keys).toEqual([
     expect.objectContaining({ action: 'bt_key', key: 'HID:0C:00E9', keyAction: 'tap' }),
   ]);
@@ -493,7 +494,8 @@ test('tests a Bluetooth script from the custom code, then saves it', async ({ pa
   await page.getByRole('button', { name: 'Test', exact: true }).click();
 
   await expect(page.getByRole('status').filter({ hasText: 'Macro finished' })).toBeVisible();
-  // No host address on the device: the Hub types on the host connected.
+  // No host address on the device: no target, so the Hub types on the host of its last target
+  // (any connected host if none was chosen).
   expect(hub.keys.map(({ action, text }) => ({ action, text }))).toEqual(btScriptFramesFixture);
   expect(hub.keys[0]).not.toHaveProperty('target');
   await page.getByRole('button', { name: 'Save' }).click();

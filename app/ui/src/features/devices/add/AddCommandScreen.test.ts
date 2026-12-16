@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
@@ -26,6 +26,7 @@ import {
   archiveModelsFixture,
 } from '../../../test/fixtures/harmonyArchive';
 import { btScriptCodeFixture, btScriptFramesFixture } from '../../../test/fixtures/btScript';
+import { BtMacroRun } from '../tools/bt-macro.svelte';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
@@ -876,18 +877,25 @@ describe('AddCommandScreen', () => {
         );
       });
 
-      it('sends nothing to a host the Hub says is not connected', async () => {
+      it.each([
+        [
+          'is not connected',
+          btStatusFixture.hosts,
+          'Step 1 not sent: Den is not connected: the Hub would type nothing of this macro. Connect it first.',
+        ],
+        [
+          'has no host paired',
+          [],
+          'Step 1 not sent: No paired host: pair one in Settings, Bluetooth, to type on it.',
+        ],
+      ])('sends nothing when the Hub says it %s', async (_case, hosts, said) => {
         const { hub } = renderScreen('3020', 'bt', undefined, undefined, {
-          btStatus: { ...btStatusFixture, hosts: [] },
+          btStatus: { ...btStatusFixture, host: null, hosts },
         });
         await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
         await typeScript('BT:SCRIPT:KEY HID:0C:00E9');
         await userEvent.click(screen.getByRole('button', { name: 'Test' }));
-        await waitFor(() =>
-          expect(status()).toHaveTextContent(
-            'Step 1 not sent: Den is not connected: the Hub would type nothing of this macro. Connect it first.',
-          ),
-        );
+        await waitFor(() => expect(status()).toHaveTextContent(said));
         expect(hub.sendAction).not.toHaveBeenCalled();
       });
 
@@ -912,6 +920,20 @@ describe('AddCommandScreen', () => {
         expect(status()).not.toHaveClass('error');
         expect(screen.getByRole('button', { name: 'Test' })).toBeEnabled();
         expect(hub.sendAction).not.toHaveBeenCalled();
+      });
+
+      it('stops a run on its way when the screen goes away', async () => {
+        const stop = vi.spyOn(BtMacroRun.prototype, 'stop');
+        await openCustom();
+        await typeScript('BT:SCRIPT:WAIT 10000');
+        await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+        expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+        const [run] = stop.mock.contexts as BtMacroRun[];
+        expect(run.running).toBe(true);
+
+        cleanup();
+        expect(run.running).toBe(false);
+        stop.mockRestore();
       });
     });
 
