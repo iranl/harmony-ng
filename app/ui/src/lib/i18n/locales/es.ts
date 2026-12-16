@@ -1616,7 +1616,7 @@ const es: Catalog = {
       '{host} es una PlayStation 3: el Hub solo escribiría los dígitos del texto de la macro.',
     save_title: 'Guardar como comando',
     save_hint:
-      'El Hub la guarda con los comandos del dispositivo; se ejecuta desde esta página, no desde un botón del mando.',
+      'El Hub la guarda con los comandos del dispositivo: los botones del mando y las actividades también pueden ejecutarla.',
     save_device: 'Dispositivo',
     save_name: 'Nombre del comando',
     save: 'Guardar',

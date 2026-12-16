@@ -335,7 +335,9 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     }
 }
 
-static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command) {
+/* Whether the command repeats while held; its saved code goes into code ("" when it has none) */
+static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command, char *code, size_t code_len) {
+    code[0] = '\0';
     if (!command_id) command_id = "";
     if (!command) command = "";
     if (!target || !target[0] || (!command_id[0] && !command[0])) return 1;
@@ -371,8 +373,12 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
                             if (command_id[0] && cid && strcmp(cid, command_id) == 0) { matched = c; break; }
                             if (command[0] && cn && strcasecmp(cn, command) == 0) { matched = c; break; }
                         }
-                        if (matched) repeatable = hw_command_is_repeatable(d, matched);
-                        else repeatable = !cmd_class_name_is_fire_once_default(command);
+                        if (matched) {
+                            repeatable = hw_command_is_repeatable(d, matched);
+                            const char *kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(matched, "keyCode"));
+                            if (!kc || !kc[0]) kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(matched, "raw"));
+                            if (kc) snprintf(code, code_len, "%s", kc);
+                        } else repeatable = !cmd_class_name_is_fire_once_default(command);
                         break;
                     }
                 }
@@ -459,7 +465,11 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
         }
         hub_bt_log_debug(msg);
     } else if (strcmp(action, "device_cmd") == 0 && target[0] && (cmd[0] || cmd_id[0])) {
-        if (is_bt_device_id(target)) {
+        int to_bt = is_bt_device_id(target), rep = 1;
+        char code[80] = "";
+        if (to_bt) rep = bt_cmd_is_repeatable(target, cmd_id, cmd, code, sizeof(code));
+        /* a saved script is run by hub_daemon (bt_script.c), by the request below */
+        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0) {
             if (!g_host_connected || !g_host_hid_cid) {
                 if (!g_host_reconnect_active) {
                     bd_addr_t tgt;
@@ -468,10 +478,10 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
                 }
             }
             if (g_host_connected && g_host_hid_cid) {
-                int rep = bt_cmd_is_repeatable(target, cmd_id, cmd);
                 if (is_press == 1 || is_press == 3) {
                     int hold_mode = (is_press == 1 && rep && !g_remote_wake_grace_active) ? 1 : 0;
-                    if (send_host_named_key_ex(cmd, hold_mode)) {
+                    /* the saved code first, as hub_daemon sends it; the name when it is no key */
+                    if (send_host_named_key_ex(code, hold_mode) || send_host_named_key_ex(cmd, hold_mode)) {
                         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s to BT host: dev=%s cmd=%s", hold_mode ? "hold" : "tap", target, cmd);
                         hub_bt_log_debug(msg);
                         return;

@@ -11,6 +11,7 @@
 #include "config_store.h"
 #include "bt_common.h"
 #include "bt_ack.h"
+#include "bt_script.h"
 #include "orchestrator.h"
 #include "hub_events.h"
 #include "ble_adv_payload.h"
@@ -364,6 +365,19 @@ static hw_macro_handler_t s_macro_handler = NULL;
 
 void hw_set_macro_handler(hw_macro_handler_t handler) {
     s_macro_handler = handler;
+}
+
+static hw_bt_script_handler_t s_bt_script_handler = NULL;
+
+void hw_set_bt_script_handler(hw_bt_script_handler_t handler) {
+    s_bt_script_handler = handler;
+}
+
+/* A code that can be a key name of hub_btstack ("comma", "ctrl+f"): one word or number without a
+ * scheme in front ("HID:", "G:HID", "PS3:") and no longer than the bt_key action takes */
+static int bt_code_may_be_key(const char *code) {
+    size_t len = strlen(code);
+    return len > 0 && len <= 64 && !strchr(code, ':') && hub_bt_pipe_value_ok(code);
 }
 
 int g_dry_run = 0;
@@ -1357,6 +1371,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
     if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
+        strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
@@ -1513,7 +1528,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             return 0; /* Skip gracefully without failing activity switch */
         }
 
-        char pipe_cmd[128] = {0};
+        char pipe_cmd[256] = {0};
         unsigned int page = 0, usage = 0;
 
         if (strcasecmp(command, "Connect") == 0 || strcasecmp(command, "BT_CONNECT") == 0 ||
@@ -1528,6 +1543,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                 snprintf(bt_cmd, sizeof(bt_cmd), "%s %s\n", is_connect ? "connect_host" : "disconnect_host", bdaddr);
                 ret = hub_send_btstack_cmd(bt_cmd) == 0 ? 0 : -1;
             }
+        } else if (strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) {
+            /* a saved script runs once per tap or press, on its own thread (bt_script.c) */
+            if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ret = 0;
+            else ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
         } else {
             int hid_parsed = 0;
             if (sscanf(keycode_str, "HID:%x:%x", &page, &usage) == 2 ||
@@ -1604,15 +1623,23 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                     }
                 }
             } else {
+                /* The code can be a key name: it is sent, not the command's name, which is free
+                 * text. hub_btstack knows the names (a PS3 host has its own): after a tab it gets
+                 * the command's name too, for a code that is none. */
+                char keys[200];
+                if (bt_code_may_be_key(keycode_str) && strcasecmp(keycode_str, command) != 0)
+                    snprintf(keys, sizeof(keys), "%s\t%s", keycode_str, command);
+                else
+                    snprintf(keys, sizeof(keys), "%s", bt_code_may_be_key(keycode_str) ? keycode_str : command);
                 if (action == HW_BTN_ACTION_PRESS) {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYDOWN %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYDOWN %s\n", keys);
                 } else if (action == HW_BTN_ACTION_RELEASE) {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYUP %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEYUP %s\n", keys);
                 } else if (action == HW_BTN_ACTION_REPEAT) {
                     pipe_cmd[0] = '\0';
                     ret = 0;
                 } else {
-                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEY %s\n", command);
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "KEY %s\n", keys);
                 }
             }
         }
@@ -1624,7 +1651,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                  * writer's command between the two. They were two unchecked writes: a full pipe
                  * could take the target and lose the command, and the key counted as sent.
                  * With debug logging on, a key from a remote also carries its times (key trace). */
-                char msg[320];
+                char msg[448];
                 int mlen;
                 /* A request id when hub_btstack answers them (bt_ack.h): it replies ACK when the
                  * report went to the host, NACK with the reason when not. Never waited for here: a
@@ -2200,13 +2227,15 @@ static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     if (!dev || !cmd) return 0;
     /* a macro is run by hw_macro.c, step by step later: the command itself writes no key line */
     if (device_command_is_macro(cmd)) return 0;
+    const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
+    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
+    const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
+    /* nor does a saved script: bt_script.c writes its lines */
+    if (strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) return 0;
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
-    const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
-    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
-    const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
     if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
         strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
 

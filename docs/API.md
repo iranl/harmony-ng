@@ -1400,7 +1400,9 @@ Adds or updates a single command for a device.
     - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
     - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
-    replaces `raw`.
+    replaces `raw`. Sending the command runs it on the device's host, once per press, without
+    waiting for its end; `503` while another script runs on that host
+    ([Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands` and `cancel_activity` stop it.
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
@@ -4224,7 +4226,7 @@ refused with `403` (4.4b, 12.4).
 ```
 - `keyAction`: `"tap"` (default), `"down"` (or `"press"`), `"up"` (or `"release"`), or
   `"release_all"` (releases every key, as `key` `"release_all"` does).
-- `key`: Key name or `"release_all"`; at most 64 characters, no control characters (`400`).
+- `key`: Key name, `HID:<page>:<usage>` code or `"release_all"`; at most 64 characters, no control characters (`400`).
 - `target` (also `bdaddr`): Optional Bluetooth host MAC address, `XX:XX:XX:XX:XX:XX` (`400`
   otherwise; the same for `bt_text` and `bt_mouse`). `bt_text` takes at most 240 characters, and
   the `bt_mouse` `button` is a name of at most 16 characters without control characters.

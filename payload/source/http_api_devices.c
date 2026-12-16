@@ -9,6 +9,7 @@
 #include "resource_cache.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "bt_script.h"
 #include "ha_command.h"
 #include "ir_i2s.h"
 #include "ir_encoder.h"
@@ -2636,6 +2637,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 /* its own page in the remote maps: a new device given the same id would inherit it */
                 if (success) {
                     hw_macro_cancel_device(dev_id);
+                    bt_script_cancel(dev_id);
                     remote_maps_drop_section("devices", dev_id);
                 }
                 /* a Home Assistant device or command only this device (or its map page) named goes

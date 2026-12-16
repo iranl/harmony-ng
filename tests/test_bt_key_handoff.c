@@ -42,7 +42,11 @@ static cJSON *device_list_new(void) {
     return cJSON_Parse("{\"devices\":[{\"id\":\"2\",\"name\":\"Box\",\"type\":\"BT\",\"bdaddr\":\"" HOST_ADDR "\","
                        "\"btAutoReconnect\":0,\"interDeviceDelay\":0,\"interKeyDelay\":0,\"holdInterKeyDelay\":0,"
                        "\"commands\":[{\"name\":\"DirectionRight\",\"keyCode\":\"HID:07:4F\"},"
-                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"}]}]}");
+                       "{\"name\":\"Home\",\"keyCode\":\"HID:0C:223\"},"
+                       "{\"name\":\"Seek Backward\",\"keyCode\":\"comma\"},"
+                       "{\"name\":\"Menu\",\"keyCode\":\"HID:01:0082\"},"
+                       "{\"name\":\"Enter\",\"keyCode\":\"enter\"},"
+                       "{\"name\":\"Login\",\"keyCode\":\"BT:SCRIPT:KEY tab\\nTEXT me\"}]}]}");
 }
 cJSON *get_device_list_copy(void);
 cJSON *get_device_list_copy(void) { return device_list_new(); }
@@ -150,6 +154,14 @@ static int take_writes(char out[4][256]) {
     return n;
 }
 
+static char s_script[128];
+static int s_scripts;
+static int take_script(const char *device_id, const char *bdaddr, const char *script) {
+    s_scripts++;
+    snprintf(s_script, sizeof(s_script), "%s %s %s", device_id, bdaddr, script);
+    return 0;
+}
+
 static void one_key(const char *command, int action, const char *want) {
     char got[4][256] = {{0}};
     int ret = hw_device_command_send_action("2", 0, command, action);
@@ -173,6 +185,22 @@ int main(void) {
     one_key("DirectionRight", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKBD_DOWN 4F\n");
     one_key("DirectionRight", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nRELEASE\n");
     one_key("Home", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nCONSUMER 223\n");
+
+    /* 1a. A code that is a key name is sent, with the command's name for a code that is none (#680);
+     * a code that cannot be sent leaves the name alone */
+    one_key("Seek Backward", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY comma\tSeek Backward\n");
+    one_key("Seek Backward", HW_BTN_ACTION_RELEASE, "TARGET " HOST_ADDR "\nKEYUP comma\tSeek Backward\n");
+    one_key("Menu", HW_BTN_ACTION_PRESS, "TARGET " HOST_ADDR "\nKEYDOWN Menu\n");
+    one_key("Enter", HW_BTN_ACTION_TAP, "TARGET " HOST_ADDR "\nKEY enter\n");
+
+    /* 1b. A saved script: once per press, nothing on the pipe from here */
+    char none[4][256];
+    hw_set_bt_script_handler(take_script);
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_PRESS) == 0, "a script's press failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_REPEAT) == 0, "a script's hold failed");
+    CHECK(hw_device_command_send_action("2", 0, "Login", HW_BTN_ACTION_RELEASE) == 0, "a script's release failed");
+    CHECK(s_scripts == 1 && strcmp(s_script, "2 " HOST_ADDR " KEY tab\nTEXT me") == 0, "%d script(s) started, last '%s'", s_scripts, s_script);
+    CHECK(take_writes(none) == 0, "a script's press wrote a key line");
 
     /* 2. A pipe that refuses the write: the key is not reported as sent, and the log says so */
     char got[4][256] = {{0}};

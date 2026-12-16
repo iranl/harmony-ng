@@ -1615,7 +1615,7 @@ const nb: Catalog = {
     run_ps3: '{host} er en PlayStation 3: huben ville bare skrevet sifrene i teksten i makroen.',
     save_title: 'Lagre som kommando',
     save_hint:
-      'Huben lagrer den sammen med kommandoene til enheten; den kjøres fra denne siden, ikke fra en knapp på fjernkontrollen.',
+      'Huben lagrer den sammen med kommandoene til enheten: knapper på fjernkontrollen og aktiviteter kan også kjøre den.',
     save_device: 'Enhet',
     save_name: 'Kommandonavn',
     save: 'Lagre',

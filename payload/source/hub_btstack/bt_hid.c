@@ -571,6 +571,17 @@ bool send_host_named_key(const char *name) {
         }
     }
 
+    /* "HID:<page>:<usage>", the code a saved command carries (the web UIs' Test button, a script) */
+    if (strncasecmp(name, "HID:", 4) == 0) {
+        unsigned int page = 0, usage = 0;
+        char end = 0;
+        if (sscanf(name + 4, "%x:%x%c", &page, &usage, &end) != 2 || usage == 0) return false;
+        if (page == 0x07 && usage <= 0xFF) send_host_keyboard_report(0, (uint8_t)usage);
+        else if (page == 0x0C && usage <= 0x3FF) send_host_consumer_report((uint16_t)usage);
+        else return false;
+        return true;
+    }
+
     uint8_t mod = 0;
     const char *p = name;
     while (*p) {

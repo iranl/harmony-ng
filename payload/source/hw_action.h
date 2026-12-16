@@ -333,6 +333,11 @@ void hw_set_mqtt_button_handler(hw_mqtt_button_handler_t handler);
 typedef int (*hw_macro_handler_t)(const char *device_id, const cJSON *macro_cmd);
 void hw_set_macro_handler(hw_macro_handler_t handler);
 
+/* Runs a saved Bluetooth script (bt_script.h) on the host bdaddr; hub_daemon registers
+ * bt_script_start(). Without a handler (the unit tests) such a command answers -1. */
+typedef int (*hw_bt_script_handler_t)(const char *device_id, const char *bdaddr, const char *script);
+void hw_set_bt_script_handler(hw_bt_script_handler_t handler);
+
 /*
  * Sends a BT HID report directly via BTstack FIFO (/tmp/bthid_input).
  */

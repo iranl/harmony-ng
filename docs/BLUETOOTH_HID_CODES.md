@@ -9,7 +9,7 @@ HID:<Page>:<Usage>
 - `<Page>` is a 2-digit hexadecimal HID Usage Page (`07` for Keyboard / Keypad, `0C` for Consumer / Media).
 - `<Usage>` is a 4-digit hexadecimal HID Usage ID.
 
-The Hub sends two ranges as codes: page `07` with usage `0001` to `00FF`, and page `0C` with usage `0001` to `03FF`. A code with another page or usage is not sent as a code: the Hub then sends the command by its name (see [Built-in Key Names](#built-in-key-names)). The stock Logitech keycode form `G:HID 16 Bit:()(PP00UUUU)():1` (page `PP`, usage `UUUU`) is accepted as well.
+The Hub sends two ranges as codes: page `07` with usage `0001` to `00FF`, and page `0C` with usage `0001` to `03FF`. A code with another page or usage is not sent as a code: the Hub then sends the command by its name. A command can also have one of the [Built-in Key Names](#built-in-key-names) as its code, or a [script](#scripts). The stock Logitech keycode form `G:HID 16 Bit:()(PP00UUUU)():1` (page `PP`, usage `UUUU`) is accepted as well.
 
 A tap sends the key down and up. A key held on a remote goes down at the press and stays down until the release (the Hub releases it by itself after 10 seconds when no release arrives); the hold events in between send nothing, the host repeats a held key itself.
 
@@ -22,7 +22,7 @@ Used for standard streaming box navigation, Android TV / NVIDIA Shield / Apple T
 |:---|:---|:---|
 | **Home** | `HID:0C:0223` | AC Home (Android TV / Shield / Fire TV / Apple TV Home) |
 | **Back** | `HID:0C:0224` | AC Back (Return to previous screen) |
-| **Menu** | `HID:0C:0040` | Menu / Context Options (a command named `Menu` without a code sends `HID:0C:008D` instead, see [Built-in Key Names](#built-in-key-names)) |
+| **Menu** | `HID:0C:0040` | Menu / Context Options (the key name `Menu` is `HID:0C:008D` instead, see [Built-in Key Names](#built-in-key-names)) |
 | **Play / Pause (Toggle)** | `HID:0C:00CD` | Play / Pause toggle |
 | **Play** | `HID:0C:00B0` | Dedicated Play |
 | **Pause** | `HID:0C:00B1` | Dedicated Pause |
@@ -72,9 +72,11 @@ Used for directional navigation, text input, Enter, and system shortcuts.
 | **4** | `HID:07:0021` | **9** | `HID:07:0026` |
 
 ### Built-in Key Names
-A command of a Bluetooth device that has no usable `HID:` code is sent by its name. The Hub knows the names below (upper and lower case are the same, except for single letters). A name that is not in the list sends nothing.
+The code of a Bluetooth command (**HID Code or Script** in the editor) can be one of the key names below instead of a `HID:` code: the command `Seek Backward` with the code `comma` types a comma. The name of the command itself is then free text. Upper and lower case are the same, except for single letters.
 
-| Command name | Sent as |
+Only when the code is neither a usable `HID:` code nor a key name does the Hub look the command's own name up in this list. A name that is not in the list either sends nothing.
+
+| Key name | Sent as |
 |:---|:---|
 | `DirectionUp` / `ArrowUp` / `up`, `DirectionDown` / `ArrowDown` / `down` | `HID:07:0052`, `HID:07:0051` |
 | `DirectionLeft` / `ArrowLeft` / `left`, `DirectionRight` / `ArrowRight` / `right` | `HID:07:0050`, `HID:07:004F` |
@@ -100,6 +102,15 @@ A command of a Bluetooth device that has no usable `HID:` code is sent by its na
 | `0x` and a hexadecimal number, for example `0x0221` | that Consumer usage |
 
 A keyboard name can carry modifiers in front: `ctrl+`, `shift+`, `alt+` and `win+` (also written `gui+` or `cmd+`), for example `ctrl+c`.
+
+### Scripts
+A code that starts with `BT:SCRIPT:` is a script of one or more lines, one step a line:
+
+- `TEXT words` types the words (at most 240 characters).
+- `KEY name` taps a key: a name from the list above or a `HID:` code.
+- `WAIT ms` waits 0 to 10000 ms.
+
+Empty lines and lines that start with `#` are skipped. The Hub checks the whole script first: with a line that is none of these it sends nothing. A press runs the script once, also while the key stays held, and 35 ms pass between two steps. The Hub does not wait for the script: the next step of an activity starts while it runs. One script at a time runs on a host; a press that would start another one meanwhile is refused.
 
 ---
 
