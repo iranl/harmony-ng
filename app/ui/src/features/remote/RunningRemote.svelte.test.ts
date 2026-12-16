@@ -638,6 +638,36 @@ describe('RunningRemote', () => {
     });
   });
 
+  it('sends the fixed value of a Home Assistant button', async () => {
+    const lounge: Device = {
+      id: '3005',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Input' }],
+    };
+    const { http, user } = setup({
+      devices: [...remoteDevicesFixture, lounge],
+      layouts: {
+        ok: true,
+        layouts: {
+          activity_1101: {
+            grid: [{ deviceId: '3005', command: 'Input', label: 'HDMI 2', value: 'HDMI 2' }],
+          },
+        },
+      },
+    });
+
+    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
+    const sheet = screen.getByRole('dialog', { name: 'More keys' });
+    await user.click(await within(sheet).findByRole('button', { name: 'HDMI 2' }));
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '3005',
+      command: 'Input',
+      value: 'HDMI 2',
+      live: true,
+    });
+  });
+
   it('says when the saved buttons cannot be read, and reads them again', async () => {
     const { http, user } = setup({ layouts: new Error('Internal error') });
 

@@ -160,6 +160,28 @@ describe('the button form', () => {
     ).toEqual({ ...mute, label: 'Quiet', variant: 'accent', holdRepeat: false, kept: 1 });
   });
 
+  it('keeps a fixed value with its own command only', () => {
+    const sliders: Device = {
+      id: '23',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Brightness' }, { name: 'Volume' }],
+    };
+    const all = [...devices, sliders];
+    const stored: LayoutButton = { deviceId: '23', command: 'Brightness', value: 0.4 };
+    const form = layoutButtonForm(stored, all, '');
+
+    expect(layoutButtonFromForm({ ...form, label: 'Dim' }, stored, all)).toMatchObject({
+      value: 0.4,
+    });
+    expect(layoutButtonFromForm({ ...form, commandIndex: '1' }, stored, all)).not.toHaveProperty(
+      'value',
+    );
+    expect(
+      layoutButtonFromForm({ ...form, deviceId: lamp.id, commandIndex: '0' }, stored, all),
+    ).not.toHaveProperty('value');
+  });
+
   it('picks one of a name on two transports by its place, and drops the other one’s reference', () => {
     const all = [...devices, combined];
     const stored = { deviceId: combined.id, command: 'PowerOn', commandId: 'a1', transport: 'ir' };
