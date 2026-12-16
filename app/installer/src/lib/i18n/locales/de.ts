@@ -29,7 +29,7 @@ const de: InstallerCatalog = {
     root: 'Hub öffnen',
     backup: 'Original-Firmware sichern',
     deploy: 'Harmony-NG installieren',
-    kernel6: 'Linux 6.18 (optional)',
+    kernel6: 'Linux-6.18-System',
     verify: 'Hub prüfen',
   },
   status: {
@@ -43,7 +43,7 @@ const de: InstallerCatalog = {
   run: {
     title: 'Harmony-NG wird installiert',
     progress: 'Fortschritt von {step}',
-    writing: 'Harmony-NG wird auf den Hub geschrieben: Lassen Sie ihn eingesteckt.',
+    writing: 'Der Hub wird beschrieben: Lassen Sie ihn eingesteckt.',
   },
   prompt: {
     submit: 'Weiter',
@@ -55,7 +55,7 @@ const de: InstallerCatalog = {
   stop: {
     title: 'Installation anhalten?',
     message:
-      'Harmony-NG wird gerade auf den Hub geschrieben. Wenn Sie jetzt anhalten, kann er halb installiert bleiben: Starten Sie erneut, um fertig zu werden. Die Sicherung der Original-Firmware bleibt erhalten.',
+      'Der Hub wird gerade beschrieben. Wenn Sie jetzt anhalten, kann er halb installiert bleiben: Starten Sie erneut, um fertig zu werden. Die Sicherung der Original-Firmware bleibt erhalten.',
     confirm: 'Anhalten',
     keep: 'Weiter installieren',
   },
@@ -70,15 +70,32 @@ const de: InstallerCatalog = {
     title: 'Die Installation wurde angehalten',
     step: 'Beim Schritt {step}',
     retry_hint: 'Erneut versuchen macht dort weiter, wo die Installation angehalten hat.',
-    export_log: 'Protokoll exportieren',
-    log_file: 'harmony-ng-installation.log',
-    log_saved: 'Protokoll gespeichert unter {path}',
-    log_failed: 'Das Protokoll konnte nicht gespeichert werden: {error}',
     invalid_line: 'Der Installer hat eine Zeile gesendet, die diese App nicht lesen kann.',
     unsupported_version:
       'Dieser Installer ist neuer als diese App. Verwenden Sie die App aus demselben Harmony-NG-Release.',
     no_result: 'Der Installer wurde beendet, ohne zu melden, wie die Installation ausging.',
     io: 'Die Meldungen des Installers konnten nicht gelesen werden.',
+  },
+  log: {
+    title: 'Debug-Protokoll',
+    filter: 'Anzeigen',
+    filter_debug: 'Debug',
+    filter_info: 'Info',
+    filter_warn: 'Warnungen',
+    filter_error: 'Fehler',
+    level_debug: 'Debug',
+    level_info: 'Info',
+    level_warn: 'Warnung',
+    level_error: 'Fehler',
+    copy: 'Kopieren',
+    copied: 'Zeilen kopiert',
+    copy_failed: 'Die Zeilen konnten nicht kopiert werden.',
+    export: 'Protokoll exportieren',
+    file: 'harmony-ng-installation.log',
+    saved: 'Protokoll gespeichert unter {path}',
+    save_failed: 'Das Protokoll konnte nicht gespeichert werden: {error}',
+    empty: 'Noch keine Zeilen.',
+    hidden: 'Angezeigte Zeilen: {shown} von {total}',
   },
   errors: {
     python_missing: 'Python 3.13 oder neuer wurde nicht gefunden.',

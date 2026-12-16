@@ -28,7 +28,7 @@ const es: InstallerCatalog = {
     root: 'Abrir el Hub',
     backup: 'Copia del firmware original',
     deploy: 'Instalar Harmony-NG',
-    kernel6: 'Linux 6.18 (opcional)',
+    kernel6: 'Sistema Linux 6.18',
     verify: 'Comprobar el Hub',
   },
   status: {
@@ -42,7 +42,7 @@ const es: InstallerCatalog = {
   run: {
     title: 'Instalando Harmony-NG',
     progress: 'Progreso de {step}',
-    writing: 'Se está escribiendo Harmony-NG en el Hub: déjelo enchufado.',
+    writing: 'Se está escribiendo en el Hub: déjelo enchufado.',
   },
   prompt: {
     submit: 'Continuar',
@@ -54,7 +54,7 @@ const es: InstallerCatalog = {
   stop: {
     title: '¿Detener la instalación?',
     message:
-      'Se está escribiendo Harmony-NG en el Hub. Detenerla ahora puede dejarlo a medio instalar: empiece de nuevo para terminar. La copia del firmware original se conserva.',
+      'Se está escribiendo en el Hub. Detenerla ahora puede dejarlo a medio instalar: empiece de nuevo para terminar. La copia del firmware original se conserva.',
     confirm: 'Detener',
     keep: 'Seguir instalando',
   },
@@ -69,15 +69,32 @@ const es: InstallerCatalog = {
     title: 'La instalación se detuvo',
     step: 'En el paso {step}',
     retry_hint: 'Reintentar continúa donde se detuvo la instalación.',
-    export_log: 'Exportar el registro',
-    log_file: 'harmony-ng-instalacion.log',
-    log_saved: 'Registro guardado en {path}',
-    log_failed: 'No se pudo guardar el registro: {error}',
     invalid_line: 'El instalador envió una línea que esta app no puede leer.',
     unsupported_version:
       'Este instalador es más reciente que esta app. Use la app de la misma versión de Harmony-NG.',
     no_result: 'El instalador se detuvo sin decir cómo terminó la instalación.',
     io: 'No se pudieron leer los mensajes del instalador.',
+  },
+  log: {
+    title: 'Registro de depuración',
+    filter: 'Mostrar',
+    filter_debug: 'Depuración',
+    filter_info: 'Información',
+    filter_warn: 'Avisos',
+    filter_error: 'Errores',
+    level_debug: 'Depuración',
+    level_info: 'Info',
+    level_warn: 'Aviso',
+    level_error: 'Error',
+    copy: 'Copiar',
+    copied: 'Líneas copiadas',
+    copy_failed: 'No se pudieron copiar las líneas.',
+    export: 'Exportar el registro',
+    file: 'harmony-ng-instalacion.log',
+    saved: 'Registro guardado en {path}',
+    save_failed: 'No se pudo guardar el registro: {error}',
+    empty: 'Todavía no hay líneas.',
+    hidden: 'Líneas mostradas: {shown} de {total}',
   },
   errors: {
     python_missing: 'No se encontró Python 3.13 o posterior.',

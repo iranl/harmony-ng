@@ -28,7 +28,7 @@ const nl: InstallerCatalog = {
     root: 'De Hub openen',
     backup: 'Originele firmware bewaren',
     deploy: 'Harmony-NG installeren',
-    kernel6: 'Linux 6.18 (optioneel)',
+    kernel6: 'Linux 6.18-systeem',
     verify: 'De Hub controleren',
   },
   status: {
@@ -42,7 +42,7 @@ const nl: InstallerCatalog = {
   run: {
     title: 'Harmony-NG wordt geïnstalleerd',
     progress: 'Voortgang van {step}',
-    writing: 'Harmony-NG wordt naar de Hub geschreven: laat hem aangesloten.',
+    writing: 'Er wordt naar de Hub geschreven: laat hem aangesloten.',
   },
   prompt: {
     submit: 'Doorgaan',
@@ -54,7 +54,7 @@ const nl: InstallerCatalog = {
   stop: {
     title: 'De installatie stoppen?',
     message:
-      'Harmony-NG wordt naar de Hub geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: start opnieuw om af te ronden. De back-up van de originele firmware blijft bewaard.',
+      'Er wordt naar de Hub geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: start opnieuw om af te ronden. De back-up van de originele firmware blijft bewaard.',
     confirm: 'Stoppen',
     keep: 'Verder installeren',
   },
@@ -69,15 +69,32 @@ const nl: InstallerCatalog = {
     title: 'De installatie is gestopt',
     step: 'Bij de stap {step}',
     retry_hint: 'Opnieuw proberen gaat verder waar de installatie stopte.',
-    export_log: 'Logboek exporteren',
-    log_file: 'harmony-ng-installatie.log',
-    log_saved: 'Logboek opgeslagen in {path}',
-    log_failed: 'Het logboek kon niet worden opgeslagen: {error}',
     invalid_line: 'Het installatieprogramma stuurde een regel die deze app niet kan lezen.',
     unsupported_version:
       'Dit installatieprogramma is nieuwer dan deze app. Gebruik de app uit dezelfde Harmony-NG-release.',
     no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
     io: 'De berichten van het installatieprogramma konden niet worden gelezen.',
+  },
+  log: {
+    title: 'Foutopsporingslogboek',
+    filter: 'Tonen',
+    filter_debug: 'Debug',
+    filter_info: 'Info',
+    filter_warn: 'Waarschuwingen',
+    filter_error: 'Fouten',
+    level_debug: 'Debug',
+    level_info: 'Info',
+    level_warn: 'Waarschuwing',
+    level_error: 'Fout',
+    copy: 'Kopiëren',
+    copied: 'Regels gekopieerd',
+    copy_failed: 'De regels konden niet worden gekopieerd.',
+    export: 'Logboek exporteren',
+    file: 'harmony-ng-installatie.log',
+    saved: 'Logboek opgeslagen in {path}',
+    save_failed: 'Het logboek kon niet worden opgeslagen: {error}',
+    empty: 'Nog geen regels.',
+    hidden: 'Getoonde regels: {shown} van {total}',
   },
   errors: {
     python_missing: 'Python 3.13 of nieuwer is niet gevonden.',

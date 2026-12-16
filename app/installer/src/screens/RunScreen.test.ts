@@ -75,10 +75,10 @@ describe('RunScreen', () => {
   it('warns while the Hub is being written', async () => {
     const { backend } = await running();
     expect(screen.queryByText(/keep it plugged in/)).not.toBeInTheDocument();
-    backend.emit(step('deploy', 'start'));
+    backend.emit(step('kernel6', 'start'));
     await tick();
     expect(
-      await screen.findByText(/being written to the Hub: keep it plugged in/),
+      await screen.findByText('The Hub is being written: keep it plugged in.'),
     ).toBeInTheDocument();
   });
 

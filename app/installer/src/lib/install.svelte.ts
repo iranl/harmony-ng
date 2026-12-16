@@ -8,6 +8,7 @@ import {
   type Backend,
   type CommandError,
   type FailureCode,
+  type LogEvent,
   type Output,
   type PromptEvent,
   type Reply,
@@ -34,6 +35,17 @@ export interface StepView {
 /** Why the last run failed: a step the installer reports, or the runner itself. */
 export type Failure =
   { kind: 'step'; error: ResultError } | { kind: 'runner'; code: FailureCode; detail: string };
+
+/** A line of the debug log, stamped when it arrived. */
+export interface LogEntry extends Omit<LogEvent, 'type'> {
+  /** Unique within the window, for keyed lists. */
+  id: number;
+  /** When the line arrived, in milliseconds since the epoch. */
+  time: number;
+}
+
+/** How many lines the debug log keeps, as the backend's log does. */
+export const LOG_LINES = 5000;
 
 /** The steps that write to the Hub: stopping during one asks first. */
 const WRITE_STEPS: readonly StepId[] = ['deploy', 'kernel6'];
@@ -75,8 +87,11 @@ export class Install {
   starting = $state(false);
   /** The "Stop the install?" dialog is open. */
   confirmingStop = $state(false);
+  /** The installer's log lines of the current run, oldest first. */
+  log = $state.raw<LogEntry[]>([]);
   /** The dialog was opened by closing the window: stopping also closes the app. */
   #closing = false;
+  #nextLogId = 0;
 
   readonly running = $derived(this.screen === 'run');
   readonly writingHub = $derived(
@@ -92,9 +107,11 @@ export class Install {
   );
 
   readonly #backend: Backend;
+  readonly #now: () => number;
 
-  constructor(backend: Backend) {
+  constructor(backend: Backend, now: () => number = Date.now) {
     this.#backend = backend;
+    this.#now = now;
   }
 
   async load(): Promise<void> {
@@ -114,6 +131,7 @@ export class Install {
     this.startError = null;
     // Reset before starting: the first outputs can come before the start call returns.
     this.steps = waitingSteps();
+    this.log = [];
     this.result = null;
     this.failure = null;
     this.stopped = false;
@@ -157,9 +175,18 @@ export class Install {
         this.prompt = event;
         this.promptError = null;
         break;
-      case 'log':
-        // Kept in the backend's log for "Export log"; the steps tell the story on screen.
+      case 'log': {
+        const { level, source, message } = event;
+        const entry: LogEntry = {
+          level,
+          source,
+          message,
+          id: this.#nextLogId++,
+          time: this.#now(),
+        };
+        this.log = [...this.log.slice(-(LOG_LINES - 1)), entry];
         break;
+      }
       case 'result':
         if (event.status === 'cancelled') {
           this.#stopped();

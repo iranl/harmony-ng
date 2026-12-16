@@ -25,13 +25,29 @@ SCENARIOS = (
     "unknown_version",
     "no_result",
     "hang",
+    "kernel6_required",
 )
+# What the script keeps of a long Hub reply, then " … (+N bytes)".
+REPLY_LIMIT = 2048
 DELAY = float(os.environ.get("FAKE_INSTALL_HUB_DELAY", "0"))
 
 
 def send(event_type, **fields):
     print(json.dumps({"v": 1, "type": event_type, **fields}), flush=True)
     time.sleep(DELAY)
+
+
+def debug(source, message):
+    send("log", level="debug", source=source, message=message)
+
+
+def reply(text):
+    """A Hub reply as the script sends it: cut to about 2 KiB."""
+    data = text.encode()
+    if len(data) > REPLY_LIMIT:
+        cut = data[:REPLY_LIMIT].decode(errors="ignore")
+        text = f"{cut} … (+{len(data) - REPLY_LIMIT} bytes)"
+    debug("hub", text)
 
 
 def step(step_id, status, message, **extra):
@@ -54,6 +70,8 @@ def ask(prompt_id, kind, label, **extra):
 
 def detect():
     step("detect", "start", "Looking for a Hub on USB and on the network")
+    debug("usb", "HID 046d:c129 → GET_REPORT 0x01")
+    reply("0x01 0x10 harmony hub 4.15.250")
     link = ask(
         "link",
         "choice",
@@ -76,25 +94,37 @@ def wifi():
 
 
 def install(start_at="root"):
-    order = ["root", "backup", "deploy", "kernel6", "verify"]
+    order = ["root", "backup", "kernel6", "deploy", "verify"]
     for step_id in order[: order.index(start_at)]:
         step(step_id, "skipped", "Already done on this Hub")
     if start_at == "root":
         step("root", "start", "Opening a root shell")
+        debug("tool", "root_hub_usb.py: loading the root image")
+        debug("ssh", "$ cat /etc/version")
+        reply("4.15.250")
         step("root", "done", "Root shell open")
         step("backup", "start", "Saving the stock firmware")
+        debug("ssh", "$ cat /proc/mtd")
+        # A long reply, which the script cuts.
+        reply("\n".join(f"mtd{n}: 00800000 00020000 \"part{n}\"" for n in range(120)))
         for percent in (25, 50, 75, 100):
             step("backup", "progress", "Saving the stock firmware", percent=percent)
         step("backup", "done", "Stock backup verified")
-    if start_at in ("root", "backup", "deploy"):
+    if start_at in ("root", "backup", "kernel6"):
         if not ask("deploy", "confirm", "Install Harmony-NG on this Hub now?", default="true"):
             send("result", status="cancelled")
             sys.exit(1)
+        step("kernel6", "start", "Writing the Linux 6.18 system")
+        debug("tool", "install_kernel6.py --no-deploy")
+        step("kernel6", "progress", "Writing the Linux 6.18 system", percent=40)
+        step("kernel6", "done", "Linux 6.18 written")
+    if start_at in ("root", "backup", "kernel6", "deploy"):
         step("deploy", "start", "Copying Harmony-NG to the Hub")
         step("deploy", "progress", "Copying Harmony-NG to the Hub", percent=60)
         step("deploy", "done", "Harmony-NG installed")
-    step("kernel6", "skipped", "Linux 6.18 not requested")
     step("verify", "start", "Waiting for the Hub's services")
+    debug("http", "GET http://192.0.2.10/app/")
+    reply("200 OK (1532 bytes)")
     step("verify", "done", "The web UI answers")
     send(
         "result",
@@ -145,7 +175,26 @@ def main():
         step("detect", "start", "Looking for a Hub")
         step("detect", "done", "Harmony Hub found (LAN)")
         step("wifi", "skipped", "Already done on this Hub")
+        if not ask("deploy", "confirm", "Install Harmony-NG on this Hub now?", default="true"):
+            send("result", status="cancelled")
+            sys.exit(1)
         install(start_at="deploy")
+    elif scenario == "kernel6_required":
+        step("detect", "done", "Harmony Hub found (USB)")
+        for step_id in ("wifi", "root", "backup"):
+            step(step_id, "skipped", "Already done on this Hub")
+        step("kernel6", "failed", "This Hub runs the stock kernel")
+        send(
+            "result",
+            status="failed",
+            error={
+                "step": "kernel6",
+                "code": "kernel6_required",
+                "message": "Harmony-NG needs the Linux 6.18 system on this Hub.",
+                "hint": "Run the install again without --no-kernel6.",
+            },
+        )
+        sys.exit(1)
     elif scenario == "invalid_line":
         step("detect", "start", "Looking for a Hub")
         print("Rooting the Hub...", flush=True)

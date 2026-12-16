@@ -2,7 +2,7 @@
 
 A small desktop app that installs Harmony-NG on a Harmony Hub, one step per screen. It runs
 `tools/install_hub.py --json` and shows what the script reports: the steps, the questions it asks
-(as sheets), and how the install ended. Tauri 2 for the shell, Svelte 5 for the window, in the web
+(as sheets), how the install ended, and a debug log of what it sends and what the Hub answers. Tauri 2 for the shell, Svelte 5 for the window, in the web
 app's theme.
 
 Not part of the release yet: the next step packages it with the release bundle and a Python of its
@@ -10,16 +10,16 @@ own. Until then it uses the computer's Python (3.13 or newer, as the other host 
 
 ## Layout
 
-| Path                        | What it is                                                                                                                                                      |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`                      | The window: `App.svelte`, the screens (`screens/`), the state of an install (`lib/install.svelte.ts`) and the backend as the window sees it (`lib/backend.ts`). |
-| `src/lib/i18n/`             | The installer's own texts in the eight languages, in `app/ui`'s format. Shared words (Cancel, Retry, Close) come from `app/ui`'s catalogue.                     |
-| `src-tauri/`                | The Rust shell, crate `hng-installer` in the `app/` workspace.                                                                                                  |
-| `src-tauri/src/contract.rs` | The events of `install_hub.py --json` (contract version 1) and the answers to its prompts.                                                                      |
-| `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.            |
-| `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 500 log lines, for Export log; never the value of a secret.                                                      |
-| `src-tauri/src/locate.rs`   | Finds `install_hub.py` (in `tools/` next to the app or a few folders up) and a Python 3.13 or newer.                                                            |
-| `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                             |
+| Path                        | What it is                                                                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`                      | The window: `App.svelte`, the screens and the debug log panel (`screens/`), the state of an install (`lib/install.svelte.ts`) and the backend as the window sees it (`lib/backend.ts`). |
+| `src/lib/i18n/`             | The installer's own texts in the eight languages, in `app/ui`'s format. Shared words (Cancel, Retry, Close) come from `app/ui`'s catalogue.                                             |
+| `src-tauri/`                | The Rust shell, crate `hng-installer` in the `app/` workspace.                                                                                                                          |
+| `src-tauri/src/contract.rs` | The events of `install_hub.py --json` (contract version 1) and the answers to its prompts.                                                                                              |
+| `src-tauri/src/runner.rs`   | Starts the script, reads its lines, writes answers, stops it. The `Installer` trait is the boundary: hng-core can take the script's place behind it.                                    |
+| `src-tauri/src/session.rs`  | The prompts waiting for an answer and the last 5,000 log lines, for Export log; never the value of a secret.                                                                            |
+| `src-tauri/src/locate.rs`   | Finds `install_hub.py` (in `tools/` next to the app or a few folders up) and a Python 3.13 or newer.                                                                                    |
+| `tests/fake_install_hub.py` | A stand-in for the script that plays scenarios; it touches nothing.                                                                                                                     |
 
 The window imports `app/ui`'s design tokens, components, icons and i18n through the `@ui` alias
 (`vite.config.ts`, `tsconfig.app.json`), so it needs `app/ui`'s dependencies installed too.
@@ -53,7 +53,7 @@ HNG_INSTALL_HUB_SCRIPT=$PWD/tests/fake_install_hub.py FAKE_INSTALL_HUB_SCENARIO=
 ```
 
 Scenarios: `ok`, `fail_root`, `cancel_wifi`, `resume`, `invalid_line`, `unknown_version`,
-`no_result`, `hang`.
+`no_result`, `hang`, `kernel6_required`.
 
 ## Icon
 

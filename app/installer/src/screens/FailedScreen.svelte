@@ -4,8 +4,8 @@
   import ScreenTitle from '@ui/lib/components/ScreenTitle.svelte';
   import { t } from '@ui/lib/i18n/index.svelte';
   import { ti } from '../lib/i18n/index.svelte';
-  import { actionError, type Install } from '../lib/install.svelte';
-  import { actionErrorText, failureText, stepLabel } from '../lib/messages';
+  import type { Install } from '../lib/install.svelte';
+  import { failureText, stepLabel } from '../lib/messages';
 
   interface Props {
     install: Install;
@@ -20,17 +20,6 @@
       : undefined,
   );
   const detail = $derived(install.failure?.kind === 'runner' ? install.failure.detail : null);
-
-  let exportStatus = $state('');
-
-  async function exportLog(): Promise<void> {
-    try {
-      const path = await install.exportLog(ti('failed.log_file'));
-      if (path !== null) exportStatus = ti('failed.log_saved', { path });
-    } catch (error) {
-      exportStatus = ti('failed.log_failed', { error: actionErrorText(actionError(error)) });
-    }
-  }
 </script>
 
 <ScreenTitle title={ti('failed.title')} subtitle={step} />
@@ -47,7 +36,6 @@
 <p class="retry-hint">{ti('failed.retry_hint')}</p>
 
 <div class="actions">
-  <Button variant="outlined" onclick={() => void exportLog()}>{ti('failed.export_log')}</Button>
   <Button
     disabled={!install.canStart}
     loading={install.starting}
@@ -56,7 +44,6 @@
     {t('actions.retry')}
   </Button>
 </div>
-<p class="export-status" role="status">{exportStatus}</p>
 
 <style>
   .hint {
@@ -73,8 +60,7 @@
     overflow-wrap: anywhere;
   }
 
-  .retry-hint,
-  .export-status {
+  .retry-hint {
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-label);

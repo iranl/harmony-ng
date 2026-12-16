@@ -1,5 +1,5 @@
 import { fakeBackend, READY, step } from '../test/fake-backend';
-import { Install } from './install.svelte';
+import { Install, LOG_LINES } from './install.svelte';
 
 async function started(backend = fakeBackend()): Promise<Install> {
   const install = new Install(backend);
@@ -220,6 +220,31 @@ describe('Install', () => {
     expect(install.screen).toBe('start');
     expect(install.startError).toEqual({ code: 'spawn', detail: 'denied' });
     expect(install.starting).toBe(false);
+  });
+
+  it('keeps the last log lines of the run, stamped when they arrive', async () => {
+    const backend = fakeBackend();
+    let now = 1000;
+    const install = new Install(backend, () => now++);
+    await install.load();
+    await install.start();
+    for (let index = 0; index < LOG_LINES + 2; index++) {
+      backend.emit({
+        kind: 'event',
+        event: { type: 'log', level: 'debug', source: 'hub', message: String(index) },
+      });
+    }
+    expect(install.log).toHaveLength(LOG_LINES);
+    expect(install.log[0]).toMatchObject({
+      message: '2',
+      level: 'debug',
+      source: 'hub',
+      time: 1002,
+    });
+    expect(install.log.at(-1)?.message).toBe(String(LOG_LINES + 1));
+    expect(new Set(install.log.map((entry) => entry.id)).size).toBe(LOG_LINES);
+    await install.start();
+    expect(install.log).toEqual([]);
   });
 
   it('exports the log where the user picks', async () => {

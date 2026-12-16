@@ -1,6 +1,7 @@
 /**
  * The app's backend (src-tauri) as the UI sees it: the events of `install_hub.py --json`
- * (contract version 1, src-tauri/src/contract.rs) and the commands that run it.
+ * (contract version 1, docs/INSTALL_HUB_EVENTS.md and src-tauri/src/contract.rs) and the commands
+ * that run it.
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -13,8 +14,8 @@ export const STEP_IDS = [
   'wifi',
   'root',
   'backup',
-  'deploy',
   'kernel6',
+  'deploy',
   'verify',
 ] as const;
 export type StepId = (typeof STEP_IDS)[number];
@@ -44,9 +45,14 @@ export interface PromptEvent {
   default?: string;
 }
 
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+/** A tool's own output, a USB, SSH or HTTP request sent, or a Hub reply. */
+export type LogSource = 'tool' | 'usb' | 'ssh' | 'hub' | 'http';
+
 export interface LogEvent {
   type: 'log';
-  level: 'info' | 'warn' | 'error';
+  level: LogLevel;
+  source?: LogSource;
   message: string;
 }
 

@@ -5,7 +5,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
-    AnswerValue, Event, PromptEvent, Reply, ReplyError, ResultStatus, StepId, StepStatus,
+    AnswerValue, Event, LogLevel, LogSource, PromptEvent, Reply, ReplyError, ResultStatus, StepId,
+    StepStatus,
 };
 use hng_installer::locate::{ask_version, Python};
 use hng_installer::runner::{FailureCode, Installer, Launch, Output, ProcessInstaller, Run};
@@ -206,23 +207,85 @@ fn cancels_at_the_wifi_prompt() {
 #[test]
 fn resumes_with_skipped_steps() {
     let fake = start("resume");
-    let mut skipped = Vec::new();
+    let prompt = fake.until_prompt();
+    fake.reply(&prompt.id, AnswerValue::Bool(true));
+    let outputs = fake.rest();
+    let skipped: Vec<StepId> = outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Event {
+                event: Event::Step(step),
+            } if step.status == StepStatus::Skipped => Some(step.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(skipped, [StepId::Root, StepId::Backup, StepId::Kernel6]);
+    assert_eq!(result_status(&outputs), Some(ResultStatus::Ok));
+}
+
+#[test]
+fn passes_debug_lines_on_with_their_source() {
+    let fake = start("ok");
+    let mut debug = Vec::new();
     loop {
         match fake.next() {
             Output::Event {
-                event: Event::Step(step),
-            } if step.status == StepStatus::Skipped => skipped.push(step.id),
+                event: Event::Log(log),
+            } if log.level == LogLevel::Debug => debug.push(log),
             Output::Event {
                 event: Event::Prompt(prompt),
             } => {
-                fake.reply(&prompt.id, AnswerValue::Bool(true));
-                break;
+                let value = match prompt.id.as_str() {
+                    "link" => text("usb"),
+                    "deploy" => AnswerValue::Bool(true),
+                    _ => text("x"),
+                };
+                fake.reply(&prompt.id, value);
             }
-            _ => {}
+            Output::Event {
+                event: Event::Result(_),
+            } => break,
+            other => assert!(matches!(other, Output::Event { .. }), "{other:?}"),
         }
     }
-    assert_eq!(skipped, [StepId::Wifi, StepId::Root, StepId::Backup]);
-    assert_eq!(result_status(&fake.rest()), Some(ResultStatus::Ok));
+    let sources: Vec<_> = debug.iter().filter_map(|log| log.source).collect();
+    for source in [
+        LogSource::Usb,
+        LogSource::Ssh,
+        LogSource::Hub,
+        LogSource::Http,
+        LogSource::Tool,
+    ] {
+        assert!(sources.contains(&source), "no {source:?} line");
+    }
+    // The long reply arrives cut, as the script sends it.
+    assert!(debug
+        .iter()
+        .any(|log| log.message.ends_with("(+2051 bytes)")));
+    // And the run's log keeps every one of them.
+    assert!(fake
+        .run
+        .log()
+        .iter()
+        .any(|line| line.contains("cat /proc/mtd")));
+}
+
+#[test]
+fn reports_that_linux_6_18_is_required() {
+    let fake = start("kernel6_required");
+    let outputs = fake.rest();
+    let Some(Output::Event {
+        event: Event::Result(result),
+    }) = outputs.last()
+    else {
+        panic!("no result")
+    };
+    let error = result.error.as_ref().unwrap();
+    assert_eq!(
+        (error.step, error.code.as_str()),
+        (StepId::Kernel6, "kernel6_required")
+    );
+    assert!(error.hint.is_some());
 }
 
 #[test]
@@ -265,7 +328,7 @@ fn reports_an_exit_without_a_result() {
         .run
         .log()
         .iter()
-        .any(|line| line == &format!("  {detail}")));
+        .any(|line| line.ends_with(&format!("]   {detail}"))));
 }
 
 #[test]

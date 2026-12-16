@@ -6,6 +6,7 @@
   import { tauriBackend, type Backend } from './lib/backend';
   import { ti } from './lib/i18n/index.svelte';
   import { Install } from './lib/install.svelte';
+  import DebugLog from './screens/DebugLog.svelte';
   import DoneScreen from './screens/DoneScreen.svelte';
   import FailedScreen from './screens/FailedScreen.svelte';
   import RunScreen from './screens/RunScreen.svelte';
@@ -49,6 +50,10 @@
     <DoneScreen {install} />
   {:else}
     <FailedScreen {install} />
+  {/if}
+  <!-- What the installer does and what the Hub answers, from the first run on. -->
+  {#if install.screen !== 'start' || install.log.length > 0}
+    <DebugLog {install} />
   {/if}
 </main>
 

@@ -1,4 +1,5 @@
-//! The events of `install_hub.py --json`, contract version 1.
+//! The events of `install_hub.py --json`, contract version 1 (docs/INSTALL_HUB_EVENTS.md, with
+//! its additions: debug lines with a source, and Linux 6.18 before the deploy).
 //!
 //! With `--json` the installer writes one JSON object per line on stdout; every object has
 //! `"v": 1` and a `"type"`. The app answers a prompt with one JSON line on stdin. These types are
@@ -19,8 +20,9 @@ pub enum StepId {
     Wifi,
     Root,
     Backup,
-    Deploy,
+    /// The Linux 6.18 system Harmony-NG runs on: required on a stock Hub, skipped when present.
     Kernel6,
+    Deploy,
     Verify,
 }
 
@@ -74,14 +76,29 @@ pub struct PromptEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogLevel {
+    /// What the installer sends (commands, requests) and what the Hub answers.
+    Debug,
     Info,
     Warn,
     Error,
 }
 
+/// Where a log line comes from: a tool's own output, a USB, SSH or HTTP request, a Hub reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogSource {
+    Tool,
+    Usb,
+    Ssh,
+    Hub,
+    Http,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEvent {
     pub level: LogLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<LogSource>,
     pub message: String,
 }
 
@@ -297,7 +314,17 @@ mod tests {
             parse_line(r#"{"v":1,"type":"log","level":"warn","message":"w"}"#).unwrap(),
             Event::Log(LogEvent {
                 level: LogLevel::Warn,
+                source: None,
                 message: "w".into()
+            })
+        );
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"debug","source":"ssh","message":"$ ls"}"#)
+                .unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Debug,
+                source: Some(LogSource::Ssh),
+                message: "$ ls".into()
             })
         );
         let result = parse_line(
@@ -340,6 +367,8 @@ mod tests {
             r#"{"v":1,"type":"step","id":"root","status":"progress","message":"m","percent":101}"#,
             r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
             r#"{"v":1,"type":"result","status":"failed"}"#,
+            r#"{"v":1,"type":"log","level":"trace","message":"m"}"#,
+            r#"{"v":1,"type":"log","level":"debug","source":"serial","message":"m"}"#,
         ] {
             assert!(
                 matches!(parse_line(line), Err(LineError::Invalid(_))),

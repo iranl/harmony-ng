@@ -31,7 +31,7 @@ const en = {
     root: 'Open the Hub',
     backup: 'Back up the original firmware',
     deploy: 'Install Harmony-NG',
-    kernel6: 'Linux 6.18 (optional)',
+    kernel6: 'Linux 6.18 system',
     verify: 'Check the Hub',
   },
   status: {
@@ -45,7 +45,7 @@ const en = {
   run: {
     title: 'Installing Harmony-NG',
     progress: 'Progress of {step}',
-    writing: 'Harmony-NG is being written to the Hub: keep it plugged in.',
+    writing: 'The Hub is being written: keep it plugged in.',
   },
   prompt: {
     submit: 'Continue',
@@ -57,7 +57,7 @@ const en = {
   stop: {
     title: 'Stop the install?',
     message:
-      'Harmony-NG is being written to the Hub. Stopping now can leave it half installed: start again to finish. The backup of the original firmware is kept.',
+      'The Hub is being written. Stopping now can leave it half installed: start again to finish. The backup of the original firmware is kept.',
     confirm: 'Stop',
     keep: 'Keep installing',
   },
@@ -72,15 +72,32 @@ const en = {
     title: 'The install stopped',
     step: 'At the step {step}',
     retry_hint: 'Retry continues where the install stopped.',
-    export_log: 'Export log',
-    log_file: 'harmony-ng-install.log',
-    log_saved: 'Log saved to {path}',
-    log_failed: 'The log could not be saved: {error}',
     invalid_line: 'The installer sent a line this app cannot read.',
     unsupported_version:
       'This installer is newer than this app. Use the app from the same Harmony-NG release.',
     no_result: 'The installer stopped without saying how the install ended.',
     io: 'The installer’s messages could not be read.',
+  },
+  log: {
+    title: 'Debug log',
+    filter: 'Show',
+    filter_debug: 'Debug',
+    filter_info: 'Info',
+    filter_warn: 'Warnings',
+    filter_error: 'Errors',
+    level_debug: 'Debug',
+    level_info: 'Info',
+    level_warn: 'Warning',
+    level_error: 'Error',
+    copy: 'Copy',
+    copied: 'Lines copied',
+    copy_failed: 'The lines could not be copied.',
+    export: 'Export log',
+    file: 'harmony-ng-install.log',
+    saved: 'Log saved to {path}',
+    save_failed: 'The log could not be saved: {error}',
+    empty: 'No lines yet.',
+    hidden: 'Lines shown: {shown} of {total}',
   },
   errors: {
     python_missing: 'Python 3.13 or newer was not found.',

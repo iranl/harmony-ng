@@ -28,7 +28,7 @@ const nb: InstallerCatalog = {
     root: 'Åpne Huben',
     backup: 'Sikkerhetskopier den opprinnelige fastvaren',
     deploy: 'Installer Harmony-NG',
-    kernel6: 'Linux 6.18 (valgfritt)',
+    kernel6: 'Linux 6.18-systemet',
     verify: 'Kontroller Huben',
   },
   status: {
@@ -42,7 +42,7 @@ const nb: InstallerCatalog = {
   run: {
     title: 'Installerer Harmony-NG',
     progress: 'Fremdrift for {step}',
-    writing: 'Harmony-NG skrives til Huben: la den være tilkoblet.',
+    writing: 'Det skrives til Huben: la den være tilkoblet.',
   },
   prompt: {
     submit: 'Fortsett',
@@ -54,7 +54,7 @@ const nb: InstallerCatalog = {
   stop: {
     title: 'Stoppe installasjonen?',
     message:
-      'Harmony-NG skrives til Huben. Stopper du nå, kan den bli halvveis installert: start på nytt for å fullføre. Sikkerhetskopien av den opprinnelige fastvaren beholdes.',
+      'Det skrives til Huben. Stopper du nå, kan den bli halvveis installert: start på nytt for å fullføre. Sikkerhetskopien av den opprinnelige fastvaren beholdes.',
     confirm: 'Stopp',
     keep: 'Fortsett å installere',
   },
@@ -69,15 +69,32 @@ const nb: InstallerCatalog = {
     title: 'Installasjonen stoppet',
     step: 'Ved trinnet {step}',
     retry_hint: 'Prøv igjen fortsetter der installasjonen stoppet.',
-    export_log: 'Eksporter loggen',
-    log_file: 'harmony-ng-installasjon.log',
-    log_saved: 'Loggen ble lagret i {path}',
-    log_failed: 'Loggen kunne ikke lagres: {error}',
     invalid_line: 'Installasjonsprogrammet sendte en linje denne appen ikke kan lese.',
     unsupported_version:
       'Dette installasjonsprogrammet er nyere enn denne appen. Bruk appen fra samme Harmony-NG-utgivelse.',
     no_result: 'Installasjonsprogrammet stoppet uten å si hvordan installasjonen endte.',
     io: 'Meldingene fra installasjonsprogrammet kunne ikke leses.',
+  },
+  log: {
+    title: 'Feilsøkingslogg',
+    filter: 'Vis',
+    filter_debug: 'Feilsøking',
+    filter_info: 'Info',
+    filter_warn: 'Advarsler',
+    filter_error: 'Feil',
+    level_debug: 'Feilsøking',
+    level_info: 'Info',
+    level_warn: 'Advarsel',
+    level_error: 'Feil',
+    copy: 'Kopier',
+    copied: 'Linjene ble kopiert',
+    copy_failed: 'Linjene kunne ikke kopieres.',
+    export: 'Eksporter loggen',
+    file: 'harmony-ng-installasjon.log',
+    saved: 'Loggen ble lagret i {path}',
+    save_failed: 'Loggen kunne ikke lagres: {error}',
+    empty: 'Ingen linjer ennå.',
+    hidden: 'Viste linjer: {shown} av {total}',
   },
   errors: {
     python_missing: 'Fant ikke Python 3.13 eller nyere.',

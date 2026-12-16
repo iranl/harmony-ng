@@ -50,25 +50,6 @@ describe('FailedScreen', () => {
     expect(install.screen).toBe('run');
   });
 
-  it('exports the log and says where it went', async () => {
-    const { backend } = await failed(ROOT_FAILED);
-    await userEvent.click(screen.getByRole('button', { name: 'Export log' }));
-    expect(backend.pickLogPath).toHaveBeenCalledWith('harmony-ng-install.log');
-    expect(backend.exportLog).toHaveBeenCalledWith('/home/user/harmony-ng-install.log');
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Log saved to /home/user/harmony-ng-install.log',
-    );
-  });
-
-  it('says when the log could not be saved', async () => {
-    const { backend } = await failed(ROOT_FAILED);
-    backend.exportLog.mockRejectedValueOnce({ code: 'write', detail: 'read-only' });
-    await userEvent.click(screen.getByRole('button', { name: 'Export log' }));
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'The log could not be saved: Something went wrong: read-only',
-    );
-  });
-
   it('explains a failure of the runner itself, with its detail', async () => {
     await failed({ kind: 'failure', code: 'unsupported_version', detail: 'contract version 2' });
     expect(screen.queryByText(/At the step/)).not.toBeInTheDocument();

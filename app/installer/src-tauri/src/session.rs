@@ -2,16 +2,28 @@
 //! of its log, for "Export log".
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 use crate::contract::{Event, PromptEvent, Reply, ReplyError};
 
-/// How many log lines a run keeps.
-pub const LOG_LINES: usize = 500;
+/// How many log lines a run keeps: enough for the debug lines of a whole install.
+pub const LOG_LINES: usize = 5000;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Session {
+    started: Instant,
     pending: Vec<PromptEvent>,
     log: VecDeque<String>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session {
+            started: Instant::now(),
+            pending: Vec::new(),
+            log: VecDeque::new(),
+        }
+    }
 }
 
 impl Session {
@@ -50,7 +62,7 @@ impl Session {
         Ok(wire)
     }
 
-    /// The kept log lines, oldest first.
+    /// The kept log lines, oldest first, each with the seconds since the run started.
     pub fn log(&self) -> Vec<String> {
         self.log.iter().cloned().collect()
     }
@@ -59,7 +71,8 @@ impl Session {
         if self.log.len() == LOG_LINES {
             self.log.pop_front();
         }
-        self.log.push_back(line);
+        let elapsed = self.started.elapsed().as_secs_f64();
+        self.log.push_back(format!("[{elapsed:9.3}] {line}"));
     }
 }
 
@@ -82,14 +95,17 @@ mod tests {
 
     #[test]
     fn keeps_the_last_lines() {
+        // A whole install's debug lines, as many as the window keeps.
+        assert_eq!(LOG_LINES, 5000);
         let mut session = Session::default();
         for index in 0..LOG_LINES + 2 {
             session.record_text(&index.to_string());
         }
         let log = session.log();
         assert_eq!(log.len(), LOG_LINES);
-        assert_eq!(log[0], "  2");
-        assert_eq!(log[LOG_LINES - 1], format!("  {}", LOG_LINES + 1));
+        assert!(log[0].starts_with("[    0.0"), "{}", log[0]);
+        assert!(log[0].ends_with("]   2"), "{}", log[0]);
+        assert!(log[LOG_LINES - 1].ends_with(&format!("]   {}", LOG_LINES + 1)));
     }
 
     #[test]

@@ -27,6 +27,8 @@ const stepOut = (
 const OK: Scenario = [
   [
     stepOut('detect', 'start', 'Looking for a Hub'),
+    ev({ type: 'log', level: 'debug', source: 'usb', message: 'HID 046d:c129 → GET_REPORT 0x01' }),
+    ev({ type: 'log', level: 'debug', source: 'hub', message: '0x01 0x10 harmony hub 4.15.250' }),
     ev({
       type: 'prompt',
       id: 'link',
@@ -45,6 +47,14 @@ const OK: Scenario = [
   ],
   [
     stepOut('wifi', 'done', 'Hub joins Home'),
+    ev({ type: 'log', level: 'info', message: 'Wi-Fi Home: password of 7 characters' }),
+    ev({ type: 'log', level: 'debug', source: 'ssh', message: '$ cat /proc/mtd' }),
+    ev({
+      type: 'log',
+      level: 'debug',
+      source: 'hub',
+      message: `${'mtd0: 00800000 '.repeat(128)} … (+2051 bytes)`,
+    }),
     stepOut('root', 'done', 'Root shell open'),
     stepOut('backup', 'progress', 'Saving the stock firmware', 50),
     stepOut('backup', 'done', 'Stock backup verified'),
@@ -56,9 +66,9 @@ const OK: Scenario = [
     }),
   ],
   [
+    stepOut('kernel6', 'skipped', 'Linux 6.18 already on this Hub'),
     stepOut('deploy', 'start', 'Copying Harmony-NG to the Hub'),
     stepOut('deploy', 'done', 'Harmony-NG installed'),
-    stepOut('kernel6', 'skipped', 'Linux 6.18 not requested'),
     stepOut('verify', 'done', 'The web UI answers'),
     ev({
       type: 'result',
@@ -93,7 +103,25 @@ const RESUME: Scenario = [
     stepOut('wifi', 'skipped', 'Already done on this Hub'),
     stepOut('root', 'skipped', 'Already done on this Hub'),
     stepOut('backup', 'skipped', 'Already done on this Hub'),
+    stepOut('kernel6', 'skipped', 'Already done on this Hub'),
     stepOut('deploy', 'progress', 'Copying Harmony-NG to the Hub', 60),
+  ],
+];
+
+const KERNEL6_REQUIRED: Scenario = [
+  [
+    stepOut('detect', 'done', 'Harmony Hub found (USB)'),
+    stepOut('kernel6', 'failed', 'This Hub runs the stock kernel'),
+    ev({
+      type: 'result',
+      status: 'failed',
+      error: {
+        step: 'kernel6',
+        code: 'kernel6_required',
+        message: 'Harmony-NG needs the Linux 6.18 system on this Hub.',
+        hint: 'Run the install again without --no-kernel6.',
+      },
+    }),
   ],
 ];
 
@@ -196,6 +224,15 @@ describe('the installer window', () => {
       { id: 'deploy', value: true },
     ]);
     expect(screen.getByText('/home/user/harmony-ng-backups/hub-stock.tar')).toBeInTheDocument();
+
+    // The debug log shows what was sent and the Hub's replies, never the secret typed.
+    const log = screen.getByRole('log', { name: 'Debug log' });
+    expect(log).toHaveTextContent('password of 7 characters');
+    expect(log).not.toHaveTextContent('$ cat /proc/mtd');
+    await userEvent.click(screen.getByRole('button', { name: 'Debug' }));
+    expect(log).toHaveTextContent('$ cat /proc/mtd');
+    expect(log).toHaveTextContent('(+2051 bytes)');
+    expect(document.body).not.toHaveTextContent('hunter2');
     await userEvent.click(screen.getByRole('button', { name: 'Open the web UI' }));
     expect(commands(ipc, 'plugin:opener|open_url')).toEqual([
       expect.objectContaining({ url: 'http://192.0.2.10/app/' }),
@@ -218,8 +255,34 @@ describe('the installer window', () => {
       await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
     ).toBeInTheDocument();
     const steps = screen.getByRole('list', { name: 'Install steps' });
-    expect(await within(steps).findAllByText('Skipped')).toHaveLength(3);
+    expect(await within(steps).findAllByText('Skipped')).toHaveLength(4);
     expect(within(steps).getByText('60%')).toBeInTheDocument();
+  });
+
+  it('lists Linux 6.18 before the deploy, and says when a Hub needs it', async () => {
+    mockBackend(KERNEL6_REQUIRED);
+    await startInstall();
+    expect(await screen.findByRole('heading', { name: 'The install stopped' })).toBeInTheDocument();
+    expect(screen.getByText('At the step Linux 6.18 system')).toBeInTheDocument();
+    expect(screen.getByText('Run the install again without --no-kernel6.')).toBeInTheDocument();
+  });
+
+  it('lists the steps in the order the installer runs them', async () => {
+    mockBackend(RESUME);
+    await startInstall();
+    const steps = screen.getByRole('list', { name: 'Install steps' });
+    const names = within(steps)
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('.title')?.textContent);
+    expect(names).toEqual([
+      'Find the Hub',
+      'Wi-Fi',
+      'Open the Hub',
+      'Back up the original firmware',
+      'Linux 6.18 system',
+      'Install Harmony-NG',
+      'Check the Hub',
+    ]);
   });
 
   it('cancels at the Wi-Fi prompt and offers to start again', async () => {

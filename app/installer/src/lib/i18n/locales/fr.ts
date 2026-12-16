@@ -28,7 +28,7 @@ const fr: InstallerCatalog = {
     root: 'Ouvrir le Hub',
     backup: 'Sauvegarder le firmware d’origine',
     deploy: 'Installer Harmony-NG',
-    kernel6: 'Linux 6.18 (facultatif)',
+    kernel6: 'Système Linux 6.18',
     verify: 'Vérifier le Hub',
   },
   status: {
@@ -42,7 +42,7 @@ const fr: InstallerCatalog = {
   run: {
     title: 'Installation de Harmony-NG',
     progress: 'Progression de {step}',
-    writing: 'Harmony-NG est en cours d’écriture sur le Hub : laissez-le branché.',
+    writing: 'Le Hub est en cours d’écriture : laissez-le branché.',
   },
   prompt: {
     submit: 'Continuer',
@@ -54,7 +54,7 @@ const fr: InstallerCatalog = {
   stop: {
     title: 'Arrêter l’installation ?',
     message:
-      'Harmony-NG est en cours d’écriture sur le Hub. Arrêter maintenant peut le laisser à moitié installé : recommencez pour terminer. La sauvegarde du firmware d’origine est conservée.',
+      'Le Hub est en cours d’écriture. Arrêter maintenant peut le laisser à moitié installé : recommencez pour terminer. La sauvegarde du firmware d’origine est conservée.',
     confirm: 'Arrêter',
     keep: 'Continuer l’installation',
   },
@@ -69,15 +69,32 @@ const fr: InstallerCatalog = {
     title: 'L’installation s’est arrêtée',
     step: 'À l’étape {step}',
     retry_hint: 'Réessayer reprend là où l’installation s’est arrêtée.',
-    export_log: 'Exporter le journal',
-    log_file: 'harmony-ng-installation.log',
-    log_saved: 'Journal enregistré dans {path}',
-    log_failed: 'Le journal n’a pas pu être enregistré : {error}',
     invalid_line: 'L’installateur a envoyé une ligne que cette app ne sait pas lire.',
     unsupported_version:
       'Cet installateur est plus récent que cette app. Utilisez l’app de la même version de Harmony-NG.',
     no_result: 'L’installateur s’est arrêté sans dire comment l’installation s’est terminée.',
     io: 'Les messages de l’installateur n’ont pas pu être lus.',
+  },
+  log: {
+    title: 'Journal de débogage',
+    filter: 'Afficher',
+    filter_debug: 'Débogage',
+    filter_info: 'Infos',
+    filter_warn: 'Avertissements',
+    filter_error: 'Erreurs',
+    level_debug: 'Débogage',
+    level_info: 'Info',
+    level_warn: 'Avertissement',
+    level_error: 'Erreur',
+    copy: 'Copier',
+    copied: 'Lignes copiées',
+    copy_failed: 'Les lignes n’ont pas pu être copiées.',
+    export: 'Exporter le journal',
+    file: 'harmony-ng-installation.log',
+    saved: 'Journal enregistré dans {path}',
+    save_failed: 'Le journal n’a pas pu être enregistré : {error}',
+    empty: 'Aucune ligne pour l’instant.',
+    hidden: 'Lignes affichées : {shown} sur {total}',
   },
   errors: {
     python_missing: 'Python 3.13 ou plus récent est introuvable.',
