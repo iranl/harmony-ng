@@ -75,10 +75,14 @@
     container-type: inline-size;
   }
 
-  /* The touch target is the whole height; the bar is drawn at its bottom. */
+  /*
+   * The touch target is the whole height; the bar is drawn at its bottom. Every segment is as tall
+   * as the tallest name, so the bars stay level.
+   */
   .segment {
     position: relative;
     width: 100%;
+    height: 100%;
     min-height: var(--touch-min);
     padding: 0;
     border: 0;

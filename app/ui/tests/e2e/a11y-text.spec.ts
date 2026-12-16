@@ -87,3 +87,27 @@ for (const textSize of ['100%', '200%']) {
     });
   }
 }
+
+test.describe('at 768 px', () => {
+  test.use({ viewport: { width: 768, height: 800 } });
+
+  test("the wizard's step bars stay level when one name takes more lines", async ({ page }) => {
+    await a11yHub(page);
+    await page.goto('/#/activities/new');
+    const wizard = page
+      .getByRole('navigation')
+      .filter({ has: page.locator('[aria-current="step"]') });
+    const steps = wizard.getByRole('button');
+    await steps
+      .first()
+      .locator('span')
+      .evaluate((name) => {
+        name.textContent = 'A step name long enough to take three lines';
+      });
+    const bottoms = await steps.evaluateAll((buttons) =>
+      buttons.map((button) => Math.round(button.getBoundingClientRect().bottom)),
+    );
+    expect(bottoms.length).toBeGreaterThan(1);
+    expect(new Set(bottoms).size).toBe(1);
+  });
+});

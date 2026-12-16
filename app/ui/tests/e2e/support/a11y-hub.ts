@@ -96,8 +96,9 @@ const isHubRoute = (url: URL) => url.pathname === '/health' || url.pathname.star
 
 /**
  * Answers `answers` and opens the socket with the snapshot fixture, Watch TV running unless
- * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state); anything else gets a 404, as from a Hub that does not know the
- * route. Writes are not part of the audit.
+ * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state);
+ * anything else gets a 404, as from a Hub that does not know the route. Writes are not part of the
+ * audit.
  */
 export async function a11yHub(
   page: Page,
