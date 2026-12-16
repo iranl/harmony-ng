@@ -796,6 +796,9 @@ const es: Catalog = {
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',
+    no_buttons: 'No hay botones asignados.',
+    setup_here: 'No hay botones asignados. Asigne botones a continuación.',
+    setup_empty: 'No hay botones asignados. Copie los de otra ranura o configúrelos aquí.',
     slot_empty:
       'Todavía no hay mando en la ranura {slot}: estas teclas se aplican al mando que se empareje allí.',
     load_failed: 'No se pudo leer el mapa de teclas de la ranura: {error}',
@@ -887,6 +890,13 @@ const es: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Añadir un favorito',
+    help_favorites:
+      'La cuadrícula de favoritos de la actividad en la pantalla del mando: tres por fila, cuatro filas por pantalla, con desplazamiento a partir de 12.',
+    none_favorites: 'Aún no hay favoritos.',
+    favorites_on: 'Mostrar la cuadrícula de favoritos',
+    favorites_icon_only: 'Solo iconos',
+    favorites_icon_only_hint: 'Sin etiqueta bajo los favoritos que tienen icono.',
     help_activity: 'Los botones de la pantalla del mando durante esta actividad, en este orden.',
     help_device: 'Los botones de la página de este dispositivo en la pantalla del mando.',
     device_default: {

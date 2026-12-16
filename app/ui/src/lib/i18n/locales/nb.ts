@@ -889,6 +889,13 @@ const nb: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Legg til en favoritt',
+    help_favorites:
+      'Favorittrutenettet til aktiviteten på skjermen til fjernkontrollen: tre per rad, fire rader per skjerm, rulling etter 12.',
+    none_favorites: 'Ingen favoritter ennå.',
+    favorites_on: 'Vis favorittrutenettet',
+    favorites_icon_only: 'Bare ikoner',
+    favorites_icon_only_hint: 'Ingen etiketter under favorittene som har et ikon.',
     help_activity:
       'Knappene på skjermen til fjernkontrollen under denne aktiviteten, i denne rekkefølgen.',
     help_device: 'Knappene på siden til denne enheten på skjermen til fjernkontrollen.',

@@ -26,8 +26,9 @@
   } from './screen-buttons';
 
   /**
-   * One on-screen button (docs/UI_INVENTORY.md 11.3.14): its label, what it sends and how the
-   * remote draws it. A device page's buttons send that device's commands, at full width.
+   * One on-screen button or favourite (docs/UI_INVENTORY.md 11.3.14, 11.3.21): its label, what it
+   * sends and how the remote draws it. A device page's buttons send that device's commands, at
+   * full width; a favourite, a third of the width.
    */
   interface Props {
     /** The button as stored; `{}` for a new one. */
@@ -73,7 +74,10 @@
     return () => node.removeEventListener('keydown', keep);
   }
 
-  const onActivity = $derived(at.scope === 'activity');
+  /** An activity's buttons and favourites pick their device; a device page's are its own. */
+  const onActivity = $derived(at.scope !== 'device');
+  /** A favourite is always a third of the width (docs/API.md 7.6). */
+  const favourite = $derived(at.scope === 'favorites');
   // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
   const kept = untrack(() => form.action === 'kept');
   const actions = $derived([
@@ -186,15 +190,17 @@
     </div>
   {/if}
   {#if onActivity}
-    <SelectField
-      label={t('screen_buttons.width')}
-      bind:value={form.width}
-      options={[
-        { value: '100', label: t('screen_buttons.width_full') },
-        { value: '50', label: t('screen_buttons.width_half') },
-        { value: '33', label: t('screen_buttons.width_third') },
-      ]}
-    />
+    {#if !favourite}
+      <SelectField
+        label={t('screen_buttons.width')}
+        bind:value={form.width}
+        options={[
+          { value: '100', label: t('screen_buttons.width_full') },
+          { value: '50', label: t('screen_buttons.width_half') },
+          { value: '33', label: t('screen_buttons.width_third') },
+        ]}
+      />
+    {/if}
     <!-- The remote leaves the label out only for a button that has an icon to show. -->
     {#if form.icon}
       <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />

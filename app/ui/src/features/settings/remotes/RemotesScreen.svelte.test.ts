@@ -6,6 +6,7 @@ import { setLocale } from '../../../lib/i18n/index.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { RfHttp } from '../../../lib/services/rf';
 import type {
+  ConfigFileName,
   HubServices,
   HubSnapshot,
   RfOtaState,
@@ -29,6 +30,7 @@ function ota(state: Partial<RfOtaState>): Partial<RfStatus> {
 
 function setup({
   status = rf(),
+  mapping = (): unknown => ({ activities: { '1': { Home: {} } } }),
   services = { ok: true, rf_enabled: true, rf_running: true, bt_enabled: true, bt_running: true },
   hubVersion = '4.0.1',
   refuse = null as HubError | null,
@@ -36,6 +38,7 @@ function setup({
   synced = { status: 'synced' } as unknown,
 }: {
   status?: RfStatus;
+  mapping?: (path: string) => unknown;
   services?: HubServices;
   hubVersion?: string;
   refuse?: HubError | null;
@@ -48,6 +51,7 @@ function setup({
   const http = {
     get: vi.fn(async (path: string) => {
       // A copy, as each read gets from the Hub.
+      if (path.startsWith('/api/rf-mapping?')) return mapping(path);
       if (path === '/api/services') return { ...services };
       return path === '/api/rf/sync' ? synced : status;
     }),
@@ -60,6 +64,8 @@ function setup({
   };
   const hub = $state({
     rfStatus: null as RfStatusEvent | null,
+    configRevisions: { remote_map: 1, activities: 0 },
+    staleFiles: [] as ConfigFileName[],
     snapshot: { hub: { version: hubVersion } } as HubSnapshot,
   });
   const snackbar = { show: vi.fn() };
@@ -156,6 +162,131 @@ describe('RemotesScreen', () => {
     ).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel pairing' }));
     expect(posts).toEqual(['/api/rf/pair?slot=4', '/api/rf/stop-pair']);
+  });
+
+  it('offers button setup after pairing even when the new remote reports in sync', async () => {
+    const mapping = vi.fn((path: string) =>
+      path.endsWith('=4') ? { ok: true, mappings: [] } : { activities: { '1': { Home: {} } } },
+    );
+    const { hub, posts } = setup({ mapping });
+    await screen.findByText('Harmony Ultimate');
+    await userEvent.click(screen.getByRole('button', { name: 'Pair a remote to slot 4' }));
+    const slots = [
+      ultimate,
+      companion,
+      { ...ultimate, slot: 4, rf_address: 'ABCDEF01', in_sync: true },
+    ];
+    hub.rfStatus = rf({ slots });
+    const link = await within(slotGroup(4)).findByRole('link', { name: /No buttons assigned/ });
+    expect(link).toHaveAttribute('href', '#/settings/remotes/4/buttons');
+    hub.rfStatus = rf({
+      slots: slots.map((s) => ({
+        ...s,
+        battery: { ...ultimate.battery!, percent: 65 },
+        link: { ...ultimate.link!, frames_rx: 1720 },
+      })),
+    });
+    await tick();
+    expect(mapping.mock.calls.filter(([path]) => path.endsWith('=4'))).toHaveLength(1);
+    expect(posts).toEqual(['/api/rf/pair?slot=4']);
+    hub.rfStatus = rf();
+    await tick();
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+  });
+
+  it('keeps the button hints without rereading maps on the first snapshot', async () => {
+    const mapping = vi.fn(() => ({ ok: true, mappings: [] }));
+    const { hub } = setup({ mapping });
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 100 } } };
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2);
+  });
+
+  it('follows Hub map changes and reconnects for both touch and screenless slots', async () => {
+    let empty = true;
+    const mapping = vi.fn(() =>
+      empty ? { ok: true, mappings: [] } : { activities: { '1': { Home: {} } } },
+    );
+    const { hub } = setup({ mapping });
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 100 } } };
+    await tick();
+    hub.configRevisions = {
+      ...hub.configRevisions,
+      activities: hub.configRevisions.activities + 1,
+    };
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    empty = false;
+    hub.configRevisions = {
+      ...hub.configRevisions,
+      remote_map: hub.configRevisions.remote_map + 1,
+    };
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(4));
+    expect(screen.queryByText('No buttons assigned.')).toBeNull();
+    empty = true;
+    hub.staleFiles = ['activities', 'remote_map'];
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    expect(mapping).toHaveBeenCalledTimes(6);
+    hub.staleFiles = ['remote_map'];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(6);
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 123 } } };
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(8));
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 123 } } };
+    hub.staleFiles = ['remote_map'];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(8);
+    hub.staleFiles = [];
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(8);
+    hub.staleFiles = ['remote_map'];
+    await waitFor(() => expect(mapping).toHaveBeenCalledTimes(10));
+  });
+
+  it('invalidates each part of the remote identity and ignores a late response', async () => {
+    let resolve!: (map: unknown) => void;
+    const mapping = vi.fn<(path: string) => unknown>(() => ({ ok: true, mappings: [] }));
+    const { hub } = setup({ mapping, status: rf({ slots: [ultimate] }) });
+    await screen.findByText('No buttons assigned.');
+    let current = { ...ultimate };
+    mapping.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    current = { ...current, config_version: 35 };
+    hub.rfStatus = rf({ slots: [current] });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('No buttons assigned.')).toBeNull();
+    current = { ...current, rf_address: 'AABB1234' };
+    hub.rfStatus = rf({ slots: [current] });
+    await screen.findByText('No buttons assigned.');
+    expect(mapping).toHaveBeenCalledTimes(3);
+    resolve({ activities: { '1': { Home: {} } } });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.getByText('No buttons assigned.')).toBeTruthy();
+    current = { ...current, address: 'AABB1234' };
+    hub.rfStatus = rf({ slots: [current] });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(4);
+    hub.rfStatus = rf({ slots: [current], hub_rf_address: 'FF012345' });
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(5);
+  });
+
+  it('does not interpret an unreadable map as an empty remote', async () => {
+    const mapping = vi.fn(() => {
+      throw new Error('offline');
+    });
+    setup({ mapping });
+    await screen.findByText('Harmony Ultimate');
+    await waitFor(() => expect(mapping).toHaveBeenCalled());
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
   });
 
   it('names no slot for a pairing window it did not open', async () => {
