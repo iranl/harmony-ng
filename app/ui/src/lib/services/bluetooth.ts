@@ -236,9 +236,24 @@ export function untypeableChars(text: string): string[] {
   return [...new Set([...text].filter((char) => !BT_TEXT_PATTERN.test(char)))];
 }
 
-/** Types a text on the host; line breaks become spaces (docs/API.md 10.7a). */
-export function sendBtText(ws: BtSocket, text: string, target?: string): Promise<void> {
-  return sendBtAction(ws, 'bt_text', { text }, target);
+/** When the Hub ends typing the texts sent on each socket (`Date.now()`), from any screen. */
+const typedAt = new WeakMap<BtSocket, number>();
+
+/**
+ * When the Hub ends typing the texts sent on `ws` so far: a key sent sooner reaches the host in
+ * the middle of them. 0, or a time past, once they are typed.
+ */
+export function btTypedAt(ws: BtSocket): number {
+  return typedAt.get(ws) ?? 0;
+}
+
+/**
+ * Types a text on the host; line breaks become spaces (docs/API.md 10.7a). Once the Hub took it,
+ * {@link btTypedAt} moves on by {@link BT_TEXT_WAIT_MS} a character: the Hub queues the texts.
+ */
+export async function sendBtText(ws: BtSocket, text: string, target?: string): Promise<void> {
+  await sendBtAction(ws, 'bt_text', { text }, target);
+  typedAt.set(ws, Math.max(btTypedAt(ws), Date.now()) + [...text].length * BT_TEXT_WAIT_MS);
 }
 
 export type BtMouseButton = 'left' | 'middle' | 'right';

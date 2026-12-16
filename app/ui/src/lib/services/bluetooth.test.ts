@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
 import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
@@ -25,6 +25,7 @@ import {
   sendBtMouse,
   sendBtPin,
   sendBtText,
+  btTypedAt,
   startBtPairing,
   stopBtPairing,
   untypeableChars,
@@ -181,6 +182,35 @@ describe('Bluetooth keys, text and mouse', () => {
     const ws = btSocket(async () => Promise.reject(closed));
 
     await expect(sendBtText(ws, 'hello')).rejects.toBe(closed);
+  });
+});
+
+describe('btTypedAt', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts the texts the Hub took on a socket, each after the one before', async () => {
+    vi.useFakeTimers({ now: 1000 });
+    const ws = btSocket();
+    expect(btTypedAt(ws)).toBe(0);
+
+    await sendBtText(ws, 'hello');
+    // 30 ms a character, from now.
+    expect(btTypedAt(ws)).toBe(1000 + 5 * 30);
+    vi.advanceTimersByTime(50);
+    await sendBtText(ws, 'ab');
+    // Queued behind the first text, not from now.
+    expect(btTypedAt(ws)).toBe(1000 + 7 * 30);
+    // Another socket is another Hub.
+    expect(btTypedAt(btSocket())).toBe(0);
+  });
+
+  it('counts no text the Hub refused', async () => {
+    const ws = btSocket(async (action) => btRefusedFixture(action));
+
+    await expect(sendBtText(ws, 'hello')).rejects.toBeInstanceOf(BtRefusedError);
+    expect(btTypedAt(ws)).toBe(0);
   });
 });
 

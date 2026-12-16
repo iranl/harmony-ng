@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Device } from '../../../lib/services/types';
+import { sendBtText } from '../../../lib/services/bluetooth';
 import { HubWsError } from '../../../lib/services/wsRequests';
 import { btAckFixture, btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
@@ -258,6 +259,21 @@ describe('BtMacroRun', () => {
       running: false,
       outcome: { kind: 'blocked', step: 3, reason: 'not_connected' },
     });
+  });
+
+  it('waits for a text sent from elsewhere, such as the keyboard’s text field', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+
+    await sendBtText(ws, 'hello');
+    const done = run.start([{ op: 'key', key: 'enter' }], 0);
+    await vi.advanceTimersByTimeAsync(5 * 30 - 1);
+    expect(ws.sendAction).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
   });
 
   it('does not let a stopped run’s wait end the next run’s wait early', async () => {

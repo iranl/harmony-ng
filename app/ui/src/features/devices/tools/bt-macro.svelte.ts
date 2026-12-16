@@ -1,7 +1,7 @@
 import {
   BT_TEXT_MAX_BYTES,
-  BT_TEXT_WAIT_MS,
   btHostState,
+  btTypedAt,
   btReportUnsent,
   btTextRefused,
   sendBtKey,
@@ -126,10 +126,10 @@ export type BtMacroOutcome =
 /**
  * Runs a macro from the app, step after step with a gap between them: the Hub has no route that
  * runs a script. A text is typed by the Hub after its ack, so the next step waits until the last
- * character went out ({@link BT_TEXT_WAIT_MS} each). Stop ends a run at once, in a wait, a gap or
- * a text being typed; a step already sent still goes out, so a text the Hub is typing ends its
- * typing, and the next run waits for it before its first step. The Hub's text queue thus holds one
- * text at a time. A step that fails ends the run, and so does a step the host can no longer take:
+ * character went out ({@link btTypedAt}). Stop ends a run at once, in a wait, a gap or a text being
+ * typed; a step already sent still goes out, so a text the Hub is typing ends its typing. A run
+ * starts once the texts sent before it are typed: a stopped run's, or one from the keyboard's text
+ * field. A step that fails ends the run, and so does a step the host can no longer take:
  * the Hub would ack it for a host that went away.
  */
 export class BtMacroRun {
@@ -143,8 +143,6 @@ export class BtMacroRun {
   private run = 0;
   private wake: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the Hub ends typing the texts sent so far (`Date.now()`); a stop leaves it. */
-  private typedAt = 0;
 
   constructor(private readonly ws: BtHub) {}
 
@@ -156,9 +154,9 @@ export class BtMacroRun {
     this.total = steps.length;
     this.outcome = null;
     const live = () => run === this.run;
-    // A stopped run's text may still be typed: nothing may go out in the middle of it.
-    if (this.typedAt > Date.now()) {
-      await this.pause(this.typedAt - Date.now());
+    // A text sent before may still be typed: nothing may go out in the middle of it.
+    if (btTypedAt(this.ws) > Date.now()) {
+      await this.pause(btTypedAt(this.ws) - Date.now());
       if (!live()) return;
     }
     for (const [index, step] of steps.entries()) {
@@ -173,9 +171,7 @@ export class BtMacroRun {
         else if (step.op === 'key') await sendBtKey(this.ws, step.key, 'tap', host);
         else {
           await sendBtText(this.ws, step.text, host);
-          const typing = [...step.text].length * BT_TEXT_WAIT_MS;
-          this.typedAt = Math.max(this.typedAt, Date.now()) + typing;
-          if (live()) await this.pause(this.typedAt - Date.now());
+          if (live()) await this.pause(btTypedAt(this.ws) - Date.now());
         }
       } catch (error) {
         if (!live()) return;
