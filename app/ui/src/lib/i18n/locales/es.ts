@@ -890,6 +890,13 @@ const es: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Añadir un favorito',
+    help_favorites:
+      'La cuadrícula de favoritos de la actividad en la pantalla del mando: tres por fila, cuatro filas por pantalla, con desplazamiento a partir de 12.',
+    none_favorites: 'Aún no hay favoritos.',
+    favorites_on: 'Mostrar la cuadrícula de favoritos',
+    favorites_icon_only: 'Solo iconos',
+    favorites_icon_only_hint: 'Sin etiqueta bajo los favoritos que tienen icono.',
     help_activity: 'Los botones de la pantalla del mando durante esta actividad, en este orden.',
     help_device: 'Los botones de la página de este dispositivo en la pantalla del mando.',
     device_default: {

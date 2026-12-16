@@ -904,6 +904,13 @@ const fr: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Ajouter un favori',
+    help_favorites:
+      'La grille des favoris de l’activité sur l’écran de la télécommande : trois par rangée, quatre rangées par écran, défilement au-delà de 12.',
+    none_favorites: 'Aucun favori pour l’instant.',
+    favorites_on: 'Afficher la grille des favoris',
+    favorites_icon_only: 'Icônes seules',
+    favorites_icon_only_hint: 'Pas de libellé sous les favoris qui ont une icône.',
     help_activity:
       'Les boutons de l’écran de la télécommande pendant cette activité, dans cet ordre.',
     help_device: 'Les boutons de la page de cet appareil sur l’écran de la télécommande.',

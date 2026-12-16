@@ -895,6 +895,13 @@ const nl: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Favoriet toevoegen',
+    help_favorites:
+      'Het favorietenraster van de activiteit op het scherm van de afstandsbediening: drie per rij, vier rijen per scherm, scrollen vanaf 12.',
+    none_favorites: 'Nog geen favorieten.',
+    favorites_on: 'Favorietenraster tonen',
+    favorites_icon_only: 'Alleen pictogrammen',
+    favorites_icon_only_hint: 'Geen label onder favorieten met een pictogram.',
     help_activity:
       'De knoppen op het scherm van de afstandsbediening tijdens deze activiteit, in deze volgorde.',
     help_device:

@@ -972,6 +972,35 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.getByRole('button', { name: 'Number keys from a device' })).toBeInTheDocument();
   });
 
+  it('edits a running activity’s favourites, with their long press, and saves them', async () => {
+    const fav = { label: 'Mute', deviceId: '2', command: 'Mute' };
+    const { posts } = setup({
+      map: { activities: { '-1': {}, '100': { favoritesEnabled: true, favorites: [fav] } } },
+    });
+    await ready();
+    // Off has no favourites: the grid is a page of a running activity's screen.
+    expect(screen.queryByRole('list', { name: 'Favourites' })).toBeNull();
+
+    await pickActivity('Watch TV');
+    const list = within(screen.getByRole('list', { name: 'Favourites' }));
+    expect(screen.getByRole('switch', { name: 'Show the favourites grid' })).toBeChecked();
+    await userEvent.click(list.getByRole('button', { name: 'More for Mute' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Long and double press' }));
+    const editor = await screen.findByRole('dialog', { name: /Mute/ });
+    expect(within(editor).getAllByText(/Long press/).length).toBeGreaterThan(0);
+    await userEvent.click(within(editor).getByRole('button', { name: 'Close' }));
+
+    await userEvent.click(screen.getByRole('switch', { name: /^Icons only/ }));
+    await userEvent.click(save());
+    expect(posts[0]).toMatchObject({
+      body: {
+        activities: {
+          '100': { favoritesEnabled: true, favoritesIconOnly: true, favorites: [fav] },
+        },
+      },
+    });
+  });
+
   it('loads the screen renderer only when the preview is opened', async () => {
     const { loadRenderer } = setup();
     const preview: RemotePreviewModule = {

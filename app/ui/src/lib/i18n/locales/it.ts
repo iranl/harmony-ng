@@ -891,6 +891,13 @@ const it: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Aggiungi un preferito',
+    help_favorites:
+      'La griglia dei preferiti dell’attività sullo schermo del telecomando: tre per riga, quattro righe per schermata, scorre oltre i 12.',
+    none_favorites: 'Ancora nessun preferito.',
+    favorites_on: 'Mostra la griglia dei preferiti',
+    favorites_icon_only: 'Solo icone',
+    favorites_icon_only_hint: 'Nessuna etichetta sotto i preferiti con un’icona.',
     help_activity:
       'I pulsanti sullo schermo del telecomando durante questa attività, in questo ordine.',
     help_device: 'I pulsanti della pagina di questo dispositivo sullo schermo del telecomando.',

@@ -904,6 +904,13 @@ const de: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Favorit hinzufügen',
+    help_favorites:
+      'Das Favoritenraster der Aktivität auf dem Bildschirm der Fernbedienung: drei pro Reihe, vier Reihen pro Bildschirm, ab 12 wird gescrollt.',
+    none_favorites: 'Noch keine Favoriten.',
+    favorites_on: 'Favoritenraster anzeigen',
+    favorites_icon_only: 'Nur Symbole',
+    favorites_icon_only_hint: 'Keine Beschriftung unter Favoriten mit Symbol.',
     help_activity:
       'Die Tasten auf dem Bildschirm der Fernbedienung während dieser Aktivität, in dieser Reihenfolge.',
     help_device: 'Die Tasten der Seite dieses Geräts auf dem Bildschirm der Fernbedienung.',

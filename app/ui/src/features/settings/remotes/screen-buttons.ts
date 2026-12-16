@@ -7,19 +7,28 @@ import type {
   RemoteSlotMap,
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
+import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
 import { actionKindOf, commandsOf, deviceById, keptValue, withMinutes } from './button-map';
 
 /**
- * The on-screen buttons of a touch remote (docs/API.md 7.6, docs/UI_INVENTORY.md 11.3.14): an
- * activity's `screen_buttons`, and a device page's, which without a list of its own shows every
- * command of the device. Pure functions; the components keep the state.
+ * The on-screen buttons of a touch remote (docs/API.md 7.6, docs/UI_INVENTORY.md 11.3.14, 11.3.21):
+ * an activity's `screen_buttons` and its favourites grid (`favorites`), and a device page's
+ * buttons, which without a list of its own shows every command of the device. Pure functions;
+ * the components keep the state.
  */
 
 /** One button: a device command or the sleep timer, with how the remote draws it. */
 export type ScreenButton = RemoteScreenButton;
 
 export type ScreenButtonsAt =
-  { scope: 'activity'; activityId: string } | { scope: 'device'; deviceId: string };
+  | { scope: 'activity'; activityId: string }
+  /** The activity's favourites grid: three a row, four rows a screen, scrolling past 12. */
+  | { scope: 'favorites'; activityId: string }
+  | { scope: 'device'; deviceId: string };
+
+/** The activity's list that `at` names. */
+const listKey = (at: ScreenButtonsAt) =>
+  at.scope === 'favorites' ? 'favorites' : 'screen_buttons';
 
 /** Entries of a configuration push (RF_BUTTON_LIST_MAX). */
 const PUSH_ENTRIES = 255;
@@ -36,9 +45,14 @@ const TRIGGER_KEYS = 16;
 export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
 /**
  * The legacy editor's limits for one list: an activity's buttons share the slot's room
- * ({@link SLOT_SCREEN_ROOM}), a device page sends at most 255 commands (rf_config_push.c).
+ * ({@link SLOT_SCREEN_ROOM}), its favourites are 48 at most (docs/API.md 7.6), a device page
+ * sends at most 255 commands (rf_config_push.c).
  */
-export const MAX_SCREEN_BUTTONS = { activity: SLOT_SCREEN_ROOM, device: PUSH_ENTRIES } as const;
+export const MAX_SCREEN_BUTTONS = {
+  activity: SLOT_SCREEN_ROOM,
+  favorites: 48,
+  device: PUSH_ENTRIES,
+} as const;
 /**
  * The longest label the legacy editor takes, in characters (code points); the field's `maxlength`
  * counts UTF-16 units, so it stops a label of emoji earlier, which does no harm.
@@ -59,9 +73,9 @@ export function storedScreenButtons(
   at: ScreenButtonsAt,
 ): ScreenButton[] | null {
   const entry =
-    at.scope === 'activity' ? map.activities?.[at.activityId] : map.devices?.[at.deviceId];
-  const list = isRecord(entry) ? entry['screen_buttons'] : undefined;
-  if (!Array.isArray(list)) return at.scope === 'activity' ? [] : null;
+    at.scope === 'device' ? map.devices?.[at.deviceId] : map.activities?.[at.activityId];
+  const list = isRecord(entry) ? entry[listKey(at)] : undefined;
+  if (!Array.isArray(list)) return at.scope === 'device' ? null : [];
   return list.map((item: unknown) => (isRecord(item) ? (item as ScreenButton) : {}));
 }
 
@@ -74,8 +88,8 @@ export function slotScreenEntries(map: RemoteSlotMap): number {
   const objects = (list: unknown) => (Array.isArray(list) ? list.filter(isRecord).length : 0);
   return Object.values(map.activities ?? {}).reduce((sum, entry) => {
     if (!isRecord(entry)) return sum;
-    const on = (entry['favoritesEnabled'] ?? entry['favorites_enabled']) === true;
-    const favorites = on ? objects(entry['favorites']) : 0;
+    // Counted as the push sends them, even where the remote shows no grid.
+    const favorites = sentOn(entry, 'enabled') ? objects(entry['favorites']) : 0;
     return sum + objects(entry['screen_buttons']) + favorites;
   }, 0);
 }
@@ -96,16 +110,20 @@ export function deviceScreenButtons(device: Device | null): ScreenButton[] {
     }));
 }
 
-/** The map with `at`'s list set; `null` gives a device page back the device's commands. */
+/**
+ * The map with `at`'s list set; `null` gives a device page back the device's commands. An
+ * activity's list goes through withActivityKey(), so the fallback entry stays the one the Hub
+ * reads; the first favourite turns the grid on, as the Hub sends none while it is off.
+ */
 export function withScreenButtons(
   map: RemoteSlotMap,
   at: ScreenButtonsAt,
   list: ScreenButton[] | null,
 ): RemoteSlotMap {
-  if (at.scope === 'activity') {
-    const activities = { ...map.activities };
-    activities[at.activityId] = { ...activities[at.activityId], screen_buttons: list ?? [] };
-    return { ...map, activities };
+  if (at.scope !== 'device') {
+    const first = at.scope === 'favorites' && !storedScreenButtons(map, at)?.length;
+    const next = withActivityKey(map, at.activityId, listKey(at), list ?? []);
+    return first && list?.length ? withFavoritesOption(next, at.activityId, 'enabled', true) : next;
   }
   const devices = { ...map.devices };
   const page: RemoteKeyPage = { ...devices[at.deviceId] };
@@ -283,4 +301,41 @@ export function screenButtonFromForm(
   if (form.confirm) next.confirm = true;
   else delete next.confirm;
   return next;
+}
+
+export type FavoritesOption = keyof typeof FAVORITES_OPTIONS;
+
+/** Whether the push sends the switch as on (rf_button_list.c): the first name present decides. */
+function sentOn(entry: Record<string, unknown>, option: FavoritesOption): boolean {
+  const [name, older] = FAVORITES_OPTIONS[option];
+  return (entry[name] ?? entry[older]) === true;
+}
+
+/**
+ * Whether the activity's favourites grid has the switch on, as the remote ends up showing it: it
+ * shows the grid by the editor's name alone (rf_config_push.c), so an older `favorites_enabled`
+ * counts as off; icons only follows the push.
+ */
+export function favoritesOption(
+  map: RemoteSlotMap,
+  activityId: string,
+  option: FavoritesOption,
+): boolean {
+  const entry = map.activities?.[activityId];
+  if (!isRecord(entry)) return false;
+  return option === 'enabled'
+    ? entry[FAVORITES_OPTIONS.enabled[0]] === true
+    : sentOn(entry, option);
+}
+
+/** The map with the switch set under the editor's name, the older one cleared. */
+export function withFavoritesOption(
+  map: RemoteSlotMap,
+  activityId: string,
+  option: FavoritesOption,
+  on: boolean,
+): RemoteSlotMap {
+  const [name, older] = FAVORITES_OPTIONS[option];
+  const cleared = withActivityKey(map, activityId, older, null);
+  return withActivityKey(cleared, activityId, name, on || null);
 }

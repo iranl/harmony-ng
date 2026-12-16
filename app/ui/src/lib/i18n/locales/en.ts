@@ -760,7 +760,7 @@ const en = {
     delete_layer: 'Delete layer',
     no_layers: 'No key layers created yet.',
     screen_buttons_section: 'On-screen buttons',
-    favorites_section: 'Favorites',
+    favorites_section: 'Favourites',
     stage_short: 'Short press',
     stage_long: 'Long press',
     stage_double: 'Double press',
@@ -887,6 +887,13 @@ const en = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Add a favourite',
+    help_favorites:
+      'The activity’s favourites grid on the remote’s screen: three a row, four rows a screen, scrolling past 12.',
+    none_favorites: 'No favourites yet.',
+    favorites_on: 'Show the favourites grid',
+    favorites_icon_only: 'Icons only',
+    favorites_icon_only_hint: 'No labels under the favourites that have an icon.',
     help_activity: 'The buttons on the remote’s screen during this activity, in this order.',
     help_device: 'The buttons of this device’s page on the remote’s screen.',
     device_default: {
