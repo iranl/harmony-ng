@@ -213,7 +213,12 @@ def gain_root_over_usb(
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except root_hub_usb.HidErrorResponse as e:
+                print(root_hub_usb.wifi_refused_message(target_ssid, e))
+                raise RuntimeError("the Hub did not take the Wi-Fi settings.") from e
+            if not sent:
                 raise RuntimeError("Failed to send Wi-Fi credentials over USB HID.")
 
             print("[+] Wi-Fi credentials accepted by Hub.")
