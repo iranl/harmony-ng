@@ -727,7 +727,8 @@ const fr: Catalog = {
     rename_layer: 'Renommer',
     rename_layer_title: 'Renommer le layer {name}',
     layer_name: 'Nom du layer',
-    layer_rename_hint: 'Les touches qui basculent le layer suivent son nouveau nom.',
+    layer_rename_hint:
+      'Les touches qui basculent le layer suivent son nouveau nom. Un script qui l’active par son nom (/api/rf/layer) doit prendre le nouveau.',
     layer_exists: 'Un layer de ce nom existe déjà.',
     input_settings: 'Entrée et fiabilité RF',
     key_ack_label: 'ACK et réessai des touches',

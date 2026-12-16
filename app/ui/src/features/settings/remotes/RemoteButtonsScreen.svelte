@@ -333,7 +333,8 @@
     cancelLabel={t('actions.cancel')}
     onconfirm={() => {
       clearing = false;
-      draft = { activities: {}, devices: {} };
+      // getButtonMap() gives every map its layers: an empty map read back is this one.
+      draft = { activities: {}, devices: {}, layers: {} };
     }}
     oncancel={() => (clearing = false)}
   />

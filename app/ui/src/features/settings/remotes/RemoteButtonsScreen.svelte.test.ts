@@ -708,6 +708,17 @@ describe('RemoteButtonsScreen', () => {
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
   });
 
+  it('leaves nothing to save after clearing a map that is already empty', async () => {
+    setup({ map: { activities: {}, devices: {} } });
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear the map' }),
+    );
+    expect(save()).toBeDisabled();
+  });
+
   it('clears the map in the editor once confirmed, for Save to write', async () => {
     const { posts } = setup();
     await ready();
@@ -724,7 +735,7 @@ describe('RemoteButtonsScreen', () => {
     expect(posts).toEqual([]);
     await userEvent.click(save());
     expect(posts).toEqual([
-      { path: '/api/rf-mapping-save?slot=1', body: { activities: {}, devices: {} } },
+      { path: '/api/rf-mapping-save?slot=1', body: { activities: {}, devices: {}, layers: {} } },
     ]);
   });
 

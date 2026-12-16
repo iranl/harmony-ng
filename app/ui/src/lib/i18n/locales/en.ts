@@ -719,7 +719,8 @@ const en = {
     rename_layer: 'Rename',
     rename_layer_title: 'Rename the layer {name}',
     layer_name: 'Layer name',
-    layer_rename_hint: 'The keys that toggle the layer follow its new name.',
+    layer_rename_hint:
+      'The keys that toggle the layer follow its new name. A script that turns it on by name (/api/rf/layer) needs the new one.',
     layer_exists: 'A layer of that name already exists.',
     input_settings: 'Input & RF reliability',
     key_ack_label: 'Key delivery ACK & retry',

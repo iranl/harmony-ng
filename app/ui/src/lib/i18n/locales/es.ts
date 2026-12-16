@@ -717,7 +717,8 @@ const es: Catalog = {
     rename_layer: 'Renombrar',
     rename_layer_title: 'Renombrar la capa {name}',
     layer_name: 'Nombre de la capa',
-    layer_rename_hint: 'Las teclas que alternan la capa siguen su nuevo nombre.',
+    layer_rename_hint:
+      'Las teclas que alternan la capa siguen su nuevo nombre. Un script que la activa por su nombre (/api/rf/layer) necesita el nuevo.',
     layer_exists: 'Ya existe una capa con ese nombre.',
     input_settings: 'Entrada y fiabilidad RF',
     key_ack_label: 'ACK y reintento de teclas',

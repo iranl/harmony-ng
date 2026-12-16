@@ -719,7 +719,8 @@ const it: Catalog = {
     rename_layer: 'Rinomina',
     rename_layer_title: 'Rinomina il livello {name}',
     layer_name: 'Nome del livello',
-    layer_rename_hint: 'I tasti che attivano il livello seguono il suo nuovo nome.',
+    layer_rename_hint:
+      'I tasti che attivano il livello seguono il suo nuovo nome. Uno script che lo attiva per nome (/api/rf/layer) deve usare quello nuovo.',
     layer_exists: 'Esiste già un livello con questo nome.',
     input_settings: 'Ingresso e affidabilità RF',
     key_ack_label: 'ACK tasti e nuovo tentativo',

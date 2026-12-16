@@ -728,7 +728,8 @@ const de: Catalog = {
     rename_layer: 'Umbenennen',
     rename_layer_title: 'Ebene {name} umbenennen',
     layer_name: 'Name der Ebene',
-    layer_rename_hint: 'Die Tasten, die die Ebene umschalten, folgen ihrem neuen Namen.',
+    layer_rename_hint:
+      'Die Tasten, die die Ebene umschalten, folgen ihrem neuen Namen. Ein Skript, das sie per Namen einschaltet (/api/rf/layer), braucht den neuen.',
     layer_exists: 'Eine Ebene mit diesem Namen gibt es schon.',
     input_settings: 'Eingabe & RF-Zuverlässigkeit',
     key_ack_label: 'Tasten-ACK & Wiederholung',

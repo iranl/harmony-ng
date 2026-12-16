@@ -718,7 +718,8 @@ const nl: Catalog = {
     rename_layer: 'Hernoemen',
     rename_layer_title: 'Laag {name} hernoemen',
     layer_name: 'Naam van de laag',
-    layer_rename_hint: 'De toetsen die de laag omschakelen, volgen de nieuwe naam.',
+    layer_rename_hint:
+      'De toetsen die de laag omschakelen, volgen de nieuwe naam. Een script dat de laag op naam aanzet (/api/rf/layer), heeft de nieuwe nodig.',
     layer_exists: 'Er bestaat al een laag met die naam.',
     input_settings: 'Invoer en RF-betrouwbaarheid',
     key_ack_label: 'Toets-ACK en opnieuw proberen',
