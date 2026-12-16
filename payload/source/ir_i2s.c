@@ -83,6 +83,9 @@ void ir_i2s_shutdown(void) {
  * 6.9 s of IR at a 38 kHz carrier; real frames need a few KB. Without a limit a high carrier
  * or long durations built one of tens of MB (or GB) on the Hub's 64 MB, one bit at a time. */
 #define IR_I2S_MAX_STREAM_BYTES (512 * 768)
+/* Keep total TX air time (including lead-in, 45 ms final-mark silence, and 500 carrier cycles
+ * of trailing silence) below harmony_i2s.c's 10 s I2S_DRAIN timeout even for slow carriers. */
+#define IR_I2S_MAX_AIR_NS 9500000000ULL
 
 static inline uint32_t get_spp(uint32_t period_ns) {
     if (period_ns >= 12000) return 12;
@@ -110,20 +113,44 @@ static int bs_init(bit_stream_t *bs, size_t initial_cap) {
     return 0;
 }
 
+static int bs_grow(bit_stream_t *bs, size_t need) {
+    if (bs->len + need <= bs->cap) return 0;
+    size_t ncap = bs->cap ? bs->cap * 2 : 4096;
+    while (ncap < bs->len + need) ncap *= 2;
+    uint8_t *nbuf = (uint8_t *)realloc(bs->buf, ncap);
+    if (!nbuf) return -1;
+    bs->buf = nbuf;
+    bs->cap = ncap;
+    return 0;
+}
+
 static inline void bs_push_bits(bit_stream_t *bs, int bit, uint32_t count) {
+    if (!bit && count >= 8) {
+        while (count > 0 && bs->mask != 0x80) {
+            bs->mask >>= 1;
+            count--;
+            if (bs->mask == 0) {
+                if (bs_grow(bs, 1) != 0) return;
+                bs->buf[bs->len++] = bs->cur;
+                bs->cur = 0;
+                bs->mask = 0x80;
+            }
+        }
+        size_t zbytes = count / 8;
+        if (zbytes > 0) {
+            if (bs_grow(bs, zbytes) != 0) return;
+            memset(bs->buf + bs->len, 0, zbytes);
+            bs->len += zbytes;
+            count %= 8;
+        }
+    }
     for (uint32_t i = 0; i < count; i++) {
         if (bit) {
             bs->cur |= bs->mask;
         }
         bs->mask >>= 1;
         if (bs->mask == 0) {
-            if (bs->len >= bs->cap) {
-                size_t ncap = bs->cap * 2;
-                uint8_t *nbuf = (uint8_t *)realloc(bs->buf, ncap);
-                if (!nbuf) return;
-                bs->buf = nbuf;
-                bs->cap = ncap;
-            }
+            if (bs_grow(bs, 1) != 0) return;
             bs->buf[bs->len++] = bs->cur;
             bs->cur = 0;
             bs->mask = 0x80;
@@ -133,13 +160,13 @@ static inline void bs_push_bits(bit_stream_t *bs, int bit, uint32_t count) {
 
 static void bs_finish(bit_stream_t *bs) {
     if (bs->mask != 0x80) {
-        if (bs->len < bs->cap) {
+        if (bs_grow(bs, 1) == 0) {
             bs->buf[bs->len++] = bs->cur;
         }
     }
     /* Hardware consumes 16-bit samples; ensure even length */
     if (bs->len % 2 != 0) {
-        if (bs->len < bs->cap) {
+        if (bs_grow(bs, 1) == 0) {
             bs->buf[bs->len++] = 0;
         }
     }
@@ -156,17 +183,28 @@ static void bs_finish(bit_stream_t *bs) {
     }
 }
 
-static int ir_i2s_blast_locked(const bit_stream_t *bsp, uint8_t port_mask, uint32_t stereo_clk, uint32_t pulse_bclk_ns);
+struct ir_i2s_part {
+    bit_stream_t bs;
+    uint32_t stereo_clk;
+};
+
+struct ir_i2s_tx {
+    int lock_fd;
+    uint8_t port_mask;
+    uint32_t cur_clk;
+    int clk_valid;
+    int queued;
+};
 
 /* Set while a stalled receive session is being closed in the background (see the receive
  * code below): the driver may hang in that close, so nothing else touches /dev/i2s meanwhile */
 static volatile int s_rx_closing_stalled;
 
-int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
-                       const uint16_t *words, size_t num_words,
-                       uint8_t port_mask) {
-    if (!words || num_words == 0) return -1;
-    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
+static int ir_i2s_build_words(uint32_t carrier_hz, uint8_t duty,
+                              const uint16_t *words, size_t num_words,
+                              ir_i2s_part_t **out) {
+    if (!words || num_words == 0 || !out) return -1;
+    *out = NULL;
     if (carrier_hz == 0) carrier_hz = 38000;
     if (duty < 1) duty = 1;
     if (duty > 50) duty = 50;
@@ -175,7 +213,9 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
     if (period_ns == 0) return -1; /* above 1 GHz */
     uint32_t spp = get_spp(period_ns);
     uint32_t pulse_bclk_ns = (period_ns + spp - 1) / spp;
-    uint32_t stereo_clk = (uint32_t)(((uint64_t)pulse_bclk_ns * 65536ULL) / 40ULL);
+    uint64_t stereo_clk64 = ((uint64_t)pulse_bclk_ns * 65536ULL) / 40ULL;
+    if (stereo_clk64 > UINT32_MAX) return -E2BIG;
+    uint32_t stereo_clk = (uint32_t)stereo_clk64;
 
     uint32_t on_bits = ((uint32_t)duty * spp + 99) / 100;
     uint32_t off_bits = spp - on_bits;
@@ -188,9 +228,15 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
     }
     uint64_t total_bytes = total_bits / 8 + 2;
     if (total_bytes > IR_I2S_MAX_STREAM_BYTES) return -E2BIG;
+    uint64_t air_ns = (total_bits * ((uint64_t)stereo_clk * 40ULL)) / 65536ULL;
+    if (air_ns > IR_I2S_MAX_AIR_NS) return -E2BIG;
 
-    bit_stream_t bs;
-    if (bs_init(&bs, (size_t)total_bytes) != 0) return -2;
+    ir_i2s_part_t *p = (ir_i2s_part_t *)calloc(1, sizeof(*p));
+    if (!p) return -2;
+    if (bs_init(&p->bs, (size_t)total_bytes) != 0) {
+        free(p);
+        return -2;
+    }
 
     for (size_t i = 0; i < num_words; i++) {
         uint16_t w = words[i];
@@ -200,95 +246,160 @@ int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
         uint32_t cycles = (uint32_t)(((uint64_t)us * 1000ULL + ((uint64_t)period_ns / 2ULL)) / (uint64_t)period_ns);
         for (uint32_t c = 0; c < cycles; c++) {
             if (is_mark) {
-                bs_push_bits(&bs, 1, on_bits);
-                bs_push_bits(&bs, 0, off_bits);
+                bs_push_bits(&p->bs, 1, on_bits);
+                bs_push_bits(&p->bs, 0, off_bits);
             } else {
-                bs_push_bits(&bs, 0, spp);
+                bs_push_bits(&p->bs, 0, spp);
             }
         }
     }
 
     /* Append trailing silence (idle level) to guarantee DMA FIFO flushes on quiet level */
-    bs_push_bits(&bs, 0, spp * 500);
-    bs_finish(&bs);
+    bs_push_bits(&p->bs, 0, spp * 500);
+    bs_finish(&p->bs);
+    p->stereo_clk = stereo_clk;
+    *out = p;
+    return 0;
+}
+
+void ir_i2s_part_free(ir_i2s_part_t *p) {
+    if (!p) return;
+    free(p->bs.buf);
+    free(p);
+}
+
+int ir_i2s_tx_begin(ir_i2s_tx_t **out, uint8_t port_mask) {
+    if (!out) return -1;
+    *out = NULL;
+    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
 
     int lock_fd = i2s_lock_acquire();
-    if (lock_fd < 0) {
-        free(bs.buf);
-        return -EBUSY;
-    }
+    if (lock_fd < 0) return -EBUSY;
     if (s_rx_closing_stalled) { /* a capture stalled while this send waited for the lock */
         i2s_lock_release(lock_fd);
-        free(bs.buf);
         return -EBUSY;
     }
+
+    ir_i2s_tx_t *tx = (ir_i2s_tx_t *)calloc(1, sizeof(*tx));
+    if (!tx) {
+        i2s_lock_release(lock_fd);
+        return -2;
+    }
+    tx->lock_fd = lock_fd;
+    tx->port_mask = port_mask;
     ir_rx_tx_begin();
-    int rc = ir_i2s_blast_locked(&bs, port_mask, stereo_clk, pulse_bclk_ns);
-    ir_rx_tx_end();
-    i2s_lock_release(lock_fd);
-    free(bs.buf);
+    *out = tx;
+    return 0;
+}
+
+int ir_i2s_tx_drain(ir_i2s_tx_t *tx) {
+    if (!tx || !tx->queued || s_i2s_tx_fd < 0) {
+        if (tx) tx->queued = 0;
+        return 0;
+    }
+    /* Complete transmission and stop DMA ring loop (matches stock hal hornet_i2s_write_complete).
+     * DO NOT call close(fd): ath_i2s_close enters an infinite while (desc->own) loop locking CPU core. */
+    int rc = 0;
+    while (ioctl(s_i2s_tx_fd, I2S_DRAIN, 0) < 0) {
+        if (errno == EINTR) continue;
+        rc = -errno;
+        break;
+    }
+    tx->queued = 0;
     return rc;
 }
 
-/* The send itself, with the I2S lock held: 0 or -3..-6 */
-static int ir_i2s_blast_locked(const bit_stream_t *bsp, uint8_t port_mask, uint32_t stereo_clk, uint32_t pulse_bclk_ns) {
-    const bit_stream_t bs = *bsp;
+int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
+    if (!tx || !p) return -1;
+    if (s_rx_closing_stalled) return -EBUSY;
+
     if (s_i2s_tx_fd < 0) {
         s_i2s_tx_fd = open(I2S_DEVICE, O_WRONLY);
         if (s_i2s_tx_fd >= 0) fcntl(s_i2s_tx_fd, F_SETFD, FD_CLOEXEC);
     }
     int fd = s_i2s_tx_fd;
-    if (fd < 0) {
-        return -3;
+    if (fd < 0) return -3;
+
+    if (!tx->clk_valid || tx->cur_clk != p->stereo_clk) {
+        if (tx->queued) {
+            /* Changing ST_CLK_DIV resets the stereo block; drain the running stream first */
+            ir_i2s_tx_drain(tx);
+        }
+        if (ioctl(fd, I2S_FREQ, (int)p->stereo_clk) < 0) {
+            close(s_i2s_tx_fd);
+            s_i2s_tx_fd = -1;
+            tx->clk_valid = 0;
+            tx->queued = 0;
+            return -4;
+        }
+        tx->cur_clk = p->stereo_clk;
+        tx->clk_valid = 1;
     }
 
-    if (ioctl(fd, I2S_FREQ, (int)stereo_clk) < 0) {
-        close(s_i2s_tx_fd);
-        s_i2s_tx_fd = -1;
-        return -4;
-    }
-
-    uint32_t samples = (uint32_t)(bs.len / 2);
-    uint32_t duration_us = (uint32_t)(((uint64_t)samples * (uint64_t)pulse_bclk_ns) / 1000ULL);
-    if (duration_us < 25000) duration_us = 25000;
-    if (duration_us > 1500000) duration_us = 1500000;
-
-    ssize_t written = write(fd, bs.buf, bs.len);
-    if (written != (ssize_t)bs.len) {
+    ssize_t written = write(fd, p->bs.buf, p->bs.len);
+    if (written != (ssize_t)p->bs.len) {
         close(fd);
         s_i2s_tx_fd = -1;
+        tx->clk_valid = 0;
+        tx->queued = 0;
         return -5;
     }
 
-    uint32_t sel = (port_mask & 0x07);
+    uint32_t sel = (tx->port_mask & 0x07);
     if (sel == 0) sel = IR_I2S_EMITTER_ALL;
 
     /* START's low word is a flag, not a length: 0 plays what was written once, anything else
      * makes ath_i2s play it again and again from where the last drain left off until the next
-     * drain (the stock hal's held-key mode). With the length there, a stream shorter than the
-     * wait below went out twice or more. */
+     * drain (the stock hal's held-key mode). */
     int start_arg = (int)((sel & 0xffff) << 16);
     if (ioctl(fd, I2S_START, start_arg) < 0) {
         close(fd);
         s_i2s_tx_fd = -1;
+        tx->clk_valid = 0;
+        tx->queued = 0;
         return -6;
     }
 
-    /* Wait for transmission duration calculated from sample rate and word count */
-    usleep(duration_us + 20000);
-
-    /* Complete transmission and stop DMA ring loop (matches stock hal hornet_i2s_write_complete).
-     * DO NOT call close(fd): ath_i2s_close enters an infinite while (desc->own) loop locking CPU core. */
-    ioctl(fd, I2S_DRAIN, 0);
-
+    tx->queued = 1;
     return 0;
 }
 
-/* Sends one timing sequence of a blob: the word count at loc, then that many duration words.
- * chained: the lead-in and the tail silence every stream carries are taken out of the
- * sequence's last space, so the stream lasts as long as the sequence itself and the next part
- * of a held key follows with the code's own timing. */
-static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint16_t loc, int chained, uint8_t port_mask) {
+void ir_i2s_tx_end(ir_i2s_tx_t *tx) {
+    if (!tx) return;
+    ir_i2s_tx_drain(tx);
+    ir_rx_tx_end();
+    i2s_lock_release(tx->lock_fd);
+    free(tx);
+}
+
+static int ir_i2s_blast_part(const ir_i2s_part_t *p, uint8_t port_mask) {
+    ir_i2s_tx_t *tx = NULL;
+    int rc = ir_i2s_tx_begin(&tx, port_mask);
+    if (rc != 0) return rc;
+    rc = ir_i2s_tx_queue(tx, p);
+    if (rc == 0) rc = ir_i2s_tx_drain(tx);
+    ir_i2s_tx_end(tx);
+    return rc;
+}
+
+int ir_i2s_blast_words(uint32_t carrier_hz, uint8_t duty,
+                       const uint16_t *words, size_t num_words,
+                       uint8_t port_mask) {
+    if (s_rx_closing_stalled) return -EBUSY; /* a stalled receiver close may hang the driver */
+    ir_i2s_part_t *p = NULL;
+    int rc = ir_i2s_build_words(carrier_hz, duty, words, num_words, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
+}
+
+/* Encodes one timing sequence of a blob into a DMA bitstream: the word count at loc, then that
+ * many duration words. chained: the lead-in and the tail silence every stream carries are taken out
+ * of the sequence's last space, so the stream lasts as long as the sequence itself and the next
+ * part of a held key follows with the code's own timing. */
+static int ir_i2s_build_blob_sequence(const uint8_t *blob, size_t blob_len, uint16_t loc, int chained,
+                                        ir_i2s_part_t **out) {
     /* Parse 16-byte Logitech IR header */
     uint32_t period_ns = ((uint32_t)blob[1] << 24) |
                          ((uint32_t)blob[2] << 16) |
@@ -330,7 +441,7 @@ static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint
     }
 
     if (chained && carrier_hz > 0) {
-        /* the lead-in above and the 500 carrier periods of silence ir_i2s_blast_words() appends */
+        /* the lead-in above and the 500 carrier periods of silence ir_i2s_build_words() appends */
         uint32_t cut_us = pre_silence_us + (uint32_t)((1000000000ULL / carrier_hz) * 500ULL / 1000ULL);
         while (cut_us > 0 && w_idx > 1 && !(words[w_idx - 1] & 0x8000)) {
             uint16_t us = words[w_idx - 1] & 0x7FFF;
@@ -344,7 +455,7 @@ static int ir_i2s_blast_blob_sequence(const uint8_t *blob, size_t blob_len, uint
         }
     }
 
-    int rc = ir_i2s_blast_words(carrier_hz, duty, words, w_idx, port_mask);
+    int rc = ir_i2s_build_words(carrier_hz, duty, words, w_idx, out);
     free(words);
     return rc;
 }
@@ -357,13 +468,8 @@ static uint16_t ir_blob_start_loc(const uint8_t *blob, size_t blob_len) {
     return start_loc;
 }
 
-int ir_i2s_blast_blob(const uint8_t *blob, size_t blob_len, uint8_t port_mask) {
-    if (!blob || blob_len < 16) return -1;
-    return ir_i2s_blast_blob_sequence(blob, blob_len, ir_blob_start_loc(blob, blob_len), 0, port_mask);
-}
-
-int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) {
-    if (!blob || blob_len < 16) return -1;
+static int ir_blob_part_loc(const uint8_t *blob, size_t blob_len, int part, uint16_t *loc_out) {
+    if (!blob || blob_len < 16 || !loc_out) return -1;
     uint16_t loc = ir_blob_start_loc(blob, blob_len);
     if (part == IR_BLOB_REPEAT) {
         /* the code's repeat sequence; a code without one repeats its whole frame */
@@ -382,7 +488,41 @@ int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8
     } else if (part != IR_BLOB_START) {
         return -1;
     }
-    return ir_i2s_blast_blob_sequence(blob, blob_len, loc, 1, port_mask);
+    *loc_out = loc;
+    return 0;
+}
+
+int ir_i2s_part_encode(const uint8_t *blob, size_t blob_len, int part, ir_i2s_part_t **out) {
+    if (!out) return -1;
+    *out = NULL;
+    uint16_t loc = 0;
+    int rc = ir_blob_part_loc(blob, blob_len, part, &loc);
+    if (rc != 0) return rc;
+    return ir_i2s_build_blob_sequence(blob, blob_len, loc, 1, out);
+}
+
+int ir_i2s_blast_blob(const uint8_t *blob, size_t blob_len, uint8_t port_mask) {
+    if (!blob || blob_len < 16) return -1;
+    if (s_rx_closing_stalled) return -EBUSY;
+    ir_i2s_part_t *p = NULL;
+    int rc = ir_i2s_build_blob_sequence(blob, blob_len, ir_blob_start_loc(blob, blob_len), 0, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
+}
+
+int ir_i2s_blast_blob_part(const uint8_t *blob, size_t blob_len, int part, uint8_t port_mask) {
+    uint16_t loc = 0;
+    int rc = ir_blob_part_loc(blob, blob_len, part, &loc);
+    if (rc != 0) return rc;
+    if (s_rx_closing_stalled) return -EBUSY;
+    ir_i2s_part_t *p = NULL;
+    rc = ir_i2s_build_blob_sequence(blob, blob_len, loc, 1, &p);
+    if (rc != 0) return rc;
+    rc = ir_i2s_blast_part(p, port_mask);
+    ir_i2s_part_free(p);
+    return rc;
 }
 
 /*

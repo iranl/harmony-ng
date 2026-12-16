@@ -14,31 +14,41 @@
     getActivityControl,
     type ActivityControl,
   } from '../../lib/services/activity-control.svelte';
-  import { appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import { appHubHttp, appHubs, appInventory, appSession } from '../../lib/services/app-hub';
+  import type { HubHttpClient } from '../../lib/services/http';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
   import { servedByHub } from '../../lib/services/platform';
+  import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
-  import PlaceholderNote from '../shell/PlaceholderNote.svelte';
+  import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
+  import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
 
   interface Props {
     control?: ActivityControl;
-    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow'>;
-    /** Creating an activity is for admins (docs/API.md 11.5). */
-    admin?: boolean;
+    inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
+    /**
+     * Creating an activity, editing its on-screen buttons and fixing a failed start are for
+     * admins (docs/API.md 11.5). The role can arrive after the screen opens.
+     */
+    session?: Pick<SessionStore, 'role'>;
     /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
     noHub?: boolean;
+    /** The running remote reads its layout and sends its keys with it. */
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let {
     control = getActivityControl(),
     inventory = appInventory(),
-    admin = appSession().role === 'admin',
+    session = appSession(),
     noHub = !servedByHub() && appHubs().activeId === null,
+    http = appHubHttp,
   }: Props = $props();
 
+  const isAdmin = $derived(session.role === 'admin');
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
@@ -77,16 +87,33 @@
     <TransitionCard {control} detailed />
   </div>
 {:else if control.phase === 'running'}
-  <!-- The running activity's remote is the next lot: until then its name and state. -->
-  <div class="state">
-    <ScreenTitle
-      title={control.running?.name ?? control.currentId ?? ''}
-      status="live"
-      statusLabel={t('remote.running')}
-    />
-    {@render failure()}
-    <PlaceholderNote text={t('screen.placeholder')} />
-  </div>
+  {@const running = control.running}
+  {#if running}
+    <InventoryGate {inventory}>
+      <!-- Another activity gets a remote of its own: its keys, its layout, its send log. -->
+      {#key running.id}
+        <RunningRemote
+          {control}
+          activity={running}
+          inventory={inventory.devices ?? []}
+          {devicesLine}
+          notice={failure}
+          {http}
+          canEdit={isAdmin}
+        />
+      {/key}
+    </InventoryGate>
+  {:else}
+    <!-- An activity the list does not have yet (created elsewhere, read again on its way). -->
+    <div class="state">
+      <ScreenTitle
+        title={control.currentId ?? ''}
+        status="live"
+        statusLabel={t('remote.running')}
+      />
+      {@render failure()}
+    </div>
+  {/if}
 {:else}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
@@ -100,9 +127,12 @@
       <!-- Which step comes first is not known until the devices are read. -->
       <p class="note" role="status">{t('app.loading')}</p>
     {:else if control.activities.length === 0 && inventory.devices?.length === 0}
-      <EmptyState message={t('remote.no_devices')} action={admin ? addDevice : undefined} />
+      <EmptyState message={t('remote.no_devices')} action={isAdmin ? addDevice : undefined} />
     {:else if control.activities.length === 0}
-      <EmptyState message={t('remote.no_activities')} action={admin ? createActivity : undefined} />
+      <EmptyState
+        message={t('remote.no_activities')}
+        action={isAdmin ? createActivity : undefined}
+      />
     {:else}
       <ListGroup label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
@@ -127,7 +157,7 @@
 <!-- A failed power off shows on the off screen, a failed start on the running one. -->
 {#snippet failure()}
   {#if control.failure}
-    <FailureCard {control} failure={control.failure} canRepair={admin} />
+    <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
 
@@ -144,10 +174,13 @@
 {/snippet}
 
 <style>
+  /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
+    max-width: 720px;
+    margin-inline: auto;
   }
 
   .note {

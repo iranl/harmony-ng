@@ -1,4 +1,4 @@
-import { getContext, setContext, type Component } from 'svelte';
+import { getContext, setContext, untrack, type Component } from 'svelte';
 import { ROUTER_CONTEXT } from './context';
 import { normalizePath, type RouteParams } from './match';
 import {
@@ -58,6 +58,16 @@ function historyStateBase(): Record<string, unknown> {
     : {};
 }
 
+export interface LeaveGuardOptions {
+  /** The screen's changes go to the remotes: the RF banner holds Push back while they are unsaved. */
+  readonly holdsPush?: boolean;
+}
+
+interface LeaveGuard {
+  readonly dirty: () => boolean;
+  readonly holdsPush: boolean;
+}
+
 /**
  * A small hash router. The URL is the source of truth (`#/devices/tv-1`), so a deep route
  * survives a reload and the browser's own Back button works. Route components load on demand
@@ -92,7 +102,7 @@ export class Router {
   private targetPath: string | null = null;
   private currentIndex = 0;
   private started = false;
-  private leaveGuards: (() => boolean)[] = [];
+  private leaveGuards = $state.raw<LeaveGuard[]>([]);
   /** Set once the user chose to discard, until the next screen opens. */
   private discarding = false;
   /** Set while the address of a held change is being put back. */
@@ -179,11 +189,23 @@ export class Router {
    * Makes leaving the current screen ask "Discard changes?" while `dirty()` is true, until the
    * returned function removes the guard. Screens use {@link guardUnsavedChanges}.
    */
-  addLeaveGuard(dirty: () => boolean): () => void {
-    this.leaveGuards.push(dirty);
+  addLeaveGuard(dirty: () => boolean, { holdsPush = false }: LeaveGuardOptions = {}): () => void {
+    const guard: LeaveGuard = { dirty, holdsPush };
+    // Screens add theirs from an effect, which must not come to depend on the list.
+    this.leaveGuards = [...untrack(() => this.leaveGuards), guard];
     return () => {
-      this.leaveGuards = this.leaveGuards.filter((guard) => guard !== dirty);
+      this.leaveGuards = untrack(() => this.leaveGuards).filter((other) => other !== guard);
     };
+  }
+
+  /** True while the current screen's form has unsaved changes (a leave guard says so). */
+  get unsavedChanges(): boolean {
+    return this.leaveGuards.some((guard) => guard.dirty());
+  }
+
+  /** True while the current screen has unsaved changes that a push to the remotes would carry. */
+  get pushHeld(): boolean {
+    return this.leaveGuards.some((guard) => guard.holdsPush && guard.dirty());
   }
 
   /** True while the user is asked whether to discard unsaved changes. */
@@ -326,7 +348,7 @@ export class Router {
   };
 
   private mustAsk(): boolean {
-    return !this.discarding && this.leaveGuards.some((dirty) => dirty());
+    return !this.discarding && this.unsavedChanges;
   }
 
   private syncLocation(kind: 'push' | 'pop'): void {
@@ -431,7 +453,7 @@ export function getRouter(): Router {
  * Makes leaving the calling screen ask "Discard changes?" while `dirty()` is true. Call it while
  * the screen initialises; the guard goes away with the screen.
  */
-export function guardUnsavedChanges(dirty: () => boolean): void {
+export function guardUnsavedChanges(dirty: () => boolean, options?: LeaveGuardOptions): void {
   const router = getRouter();
-  $effect(() => router.addLeaveGuard(dirty));
+  $effect(() => router.addLeaveGuard(dirty, options));
 }

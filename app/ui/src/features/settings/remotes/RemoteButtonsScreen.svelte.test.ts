@@ -36,6 +36,7 @@ const ampMute = { type: 'command', action: 'device_cmd', deviceId: '2', command:
 
 function setup({
   slot = '1',
+  activity = undefined as string | undefined,
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
@@ -68,18 +69,19 @@ function setup({
   });
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
-  render(RemoteButtonsScreen, {
+  const router = createRouter();
+  const { rerender } = render(RemoteButtonsScreen, {
     props: {
-      params: { slot },
+      params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
       hub,
       inventory: { devices, follow: () => undefined },
       snackbar,
       loadRenderer,
     },
-    context: routerContext(createRouter()),
+    context: routerContext(router),
   });
-  return { http, posts, hub, snackbar, loadRenderer, hubMap };
+  return { http, posts, hub, snackbar, loadRenderer, hubMap, router, rerender };
 }
 
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -108,6 +110,50 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(save()).toBeDisabled();
+  });
+
+  it('opens on the activity the address names, as an activity’s Buttons entry asks', async () => {
+    setup({
+      activity: '100',
+      map: { activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } } },
+    });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
+  });
+
+  it('keeps the activity when another slot is picked', async () => {
+    const { router } = setup({ activity: '100' });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await ready();
+
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100');
+
+    await pickActivity('Off / Idle (Default)');
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+  });
+
+  it('follows the address when only its activity changes', async () => {
+    const { rerender } = setup({ activity: '100' });
+    await ready();
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+
+    await rerender({ params: { slot: '1', activity: '-1' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+    await rerender({ params: { slot: '1', activity: '100' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    await rerender({ params: { slot: '1', activity: '999' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+  });
+
+  it('opens on Off for an activity the Hub no longer has', async () => {
+    setup({ activity: '999' });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
@@ -309,6 +355,34 @@ describe('RemoteButtonsScreen', () => {
       },
       devices: {},
       layers: {},
+    });
+  });
+
+  it("keeps a key's fixed value when a preset binds it to the same command", async () => {
+    // docs/API.md 12.4: the same device and command keeps it, another command drops it
+    const ampUp = { type: 'command', action: 'device_cmd', deviceId: '2', command: 'VolumeUp' };
+    const { posts } = setup({
+      map: {
+        activities: {
+          '-1': { VolumeMute: ampMute },
+          '100': { VolumeUp: { ...ampUp, value: 30 }, VolumeDown: { ...ampUp, value: 20 } },
+        },
+      },
+    });
+    await ready();
+    await pickActivity('Watch TV');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Navigation and volume from a device' }),
+    );
+    const sheet = await screen.findByRole('dialog');
+    await userEvent.selectOptions(within(sheet).getByLabelText('Device'), 'Amp');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Bind 3 keys' }));
+    await userEvent.click(save());
+    expect((posts[0]?.body as RemoteSlotMap).activities['100']).toEqual({
+      VolumeUp: { ...ampUp, value: 30 },
+      VolumeDown: { type: 'command', action: 'device_cmd', deviceId: '2', command: 'VolumeDown' },
+      VolumeMute: ampMute,
     });
   });
 
@@ -595,6 +669,76 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it('renames a key layer, refusing a bad or a taken name, and saves its toggles renamed', async () => {
+    const toggle = { action: 'layer_toggle', layer: 'kodi' };
+    const { posts } = setup({
+      map: { activities: { '100': { Red: toggle } }, layers: { kodi: {}, tv: {}, '100': {} } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), 'kodi');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    const sheet = screen.getByRole('dialog', { name: 'Rename the layer kodi' });
+    const name = within(sheet).getByLabelText('Layer name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'tv');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+    expect(within(sheet).getByText('A layer of that name already exists.')).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, '42');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+    expect(within(sheet).getByText(/^A layer name is 1 to 23 letters/)).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, 'media');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+
+    expect(screen.queryByRole('dialog', { name: /Rename the layer/ })).toBeNull();
+    expect(screen.getByLabelText('Key layer')).toHaveDisplayValue('media');
+    await userEvent.click(save());
+    expect(posts[0]).toMatchObject({
+      body: {
+        activities: { '100': { Red: { action: 'layer_toggle', layer: 'media' } } },
+        layers: { media: {}, tv: {}, '100': {} },
+      },
+    });
+
+    // An activity's own layer keeps the name it has from the activity.
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), '100');
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
+  it('leaves nothing to save after clearing a map that is already empty', async () => {
+    setup({ map: { activities: {}, devices: {} } });
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear the map' }),
+    );
+    expect(save()).toBeDisabled();
+  });
+
+  it('clears the map in the editor once confirmed, for Save to write', async () => {
+    const { posts } = setup();
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Clear the map of slot 1?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear the map' }),
+    );
+    expect(posts).toEqual([]);
+    await userEvent.click(save());
+    expect(posts).toEqual([
+      { path: '/api/rf-mapping-save?slot=1', body: { activities: {}, devices: {}, layers: {} } },
+    ]);
+  });
+
   it("opens no editor for Off in a touch remote's key layer", async () => {
     setup({ map: { activities: {}, layers: { kodi: {} } } });
     await ready();
@@ -681,6 +825,34 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it('holds Push back while the map has unsaved changes, which the remote would not get', async () => {
+    const { router, http } = setup();
+    await ready();
+    expect(router.pushHeld).toBe(false);
+    const stopMute = async () => {
+      await userEvent.click(key('Mute'));
+      const editor = await screen.findByRole('dialog', { name: /Mute/ });
+      await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'activity_stop');
+      await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    };
+
+    await stopMute();
+    expect(router.pushHeld).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(router.pushHeld).toBe(false);
+
+    // A save in flight still holds Push: the Hub has not stored the map yet.
+    let done = () => {};
+    http.post.mockImplementationOnce(
+      () => new Promise((resolve) => (done = () => resolve({ ok: true }))),
+    );
+    await stopMute();
+    await userEvent.click(save());
+    expect(router.pushHeld).toBe(true);
+    done();
+    await waitFor(() => expect(router.pushHeld).toBe(false));
+  });
+
   it('offers no copy while a save runs, which the copy would race', async () => {
     const { http } = setup();
     await ready();
@@ -709,6 +881,34 @@ describe('RemoteButtonsScreen', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Copy to slot 2' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
     expect(posts[0]).toMatchObject({ body: { targetHasScreen: false } });
+  });
+
+  it('binds the gestures of a running activity on a remote that has the gesture screen', async () => {
+    const rfStatus = structuredClone(rfStatusFixture) as RfStatusEvent;
+    rfStatus.slots[0]!.gestures = true;
+    const { posts } = setup({ rfStatus, map: { activities: { '-1': {}, '100': {} } } });
+    await ready();
+    // Not in Off / idle, where a binding would act unseen in every activity.
+    expect(screen.queryByRole('group', { name: 'Gestures' })).toBeNull();
+
+    await pickActivity('Watch TV');
+    const pad = within(screen.getByRole('group', { name: 'Gestures' }));
+    for (const name of ['Swipe up', 'Swipe down', 'Swipe left', 'Swipe right', 'Tap']) {
+      expect(pad.getByRole('button', { name: new RegExp(`^${name}:`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/has no gesture screen yet/)).toBeNull();
+
+    await userEvent.click(pad.getByRole('button', { name: /^Swipe up:/ }));
+    const editor = await screen.findByRole('dialog', { name: /Swipe up/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+
+    const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
+    expect(body.activities['100']?.['SwipeUp']).toMatchObject({ command: 'Mute' });
+    expect(body.activities['-1']).not.toHaveProperty('SwipeUp');
   });
 
   it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {

@@ -274,3 +274,16 @@ test('pairs the Bluetooth remote, maps its keys and saves the map', async ({ pag
     },
   ]);
 });
+
+test('sums up the Bluetooth remote and the keyboard on the Settings list', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/settings');
+
+  const row = (name: RegExp) => page.getByRole('link', { name });
+  await expect(row(/^Bluetooth/)).toContainText('1 host connected · keyboard ready');
+  hub.push(btStatus({ remote: { connected: true, addr: '11:22:33:44:55:66' } }));
+  await expect(row(/^Remotes/)).toContainText('Bluetooth remote connected');
+  hub.push(btStatus({ remote: { connected: false, addr: '11:22:33:44:55:66' }, hosts: [] }));
+  await expect(row(/^Remotes/)).toContainText('Bluetooth remote paired');
+  await expect(row(/^Bluetooth/)).toContainText('No host connected');
+});

@@ -1,0 +1,115 @@
+import type { Page } from '@playwright/test';
+import type { ActivityStateEvent } from '../../../src/lib/services/types.ts';
+import { activitiesFixture } from '../../../src/test/fixtures/activities.ts';
+import { activityStateRunningFixture } from '../../../src/test/fixtures/activityState.ts';
+import { hubStatusFixture } from '../../../src/test/fixtures/hubStatus.ts';
+import { customIconsFixture, iconNamesFixture } from '../../../src/test/fixtures/icons.ts';
+import { inventoryFixture } from '../../../src/test/fixtures/inventory.ts';
+import { mqttStatusResponseFixture } from '../../../src/test/fixtures/mqttStatus.ts';
+import { networkStatusFixture } from '../../../src/test/fixtures/network.ts';
+import { marketplaceFixture, pluginsFixture } from '../../../src/test/fixtures/plugins.ts';
+import { remoteConfigFixture } from '../../../src/test/fixtures/rfRemoteConfig.ts';
+import { rfStatusFixture } from '../../../src/test/fixtures/rfStatus.ts';
+import { hubSettingsFixture } from '../../../src/test/fixtures/settings.ts';
+import { snapshotFixture } from '../../../src/test/fixtures/snapshot.ts';
+
+/**
+ * `GET` answers of a Hub with sign-in off, from the unit test fixtures where they exist. The
+ * accessibility audit reads screens full of content, so every screen it visits has its data.
+ */
+const answers: Record<string, unknown> = {
+  '/health': { service: 'hub_daemon', status: 'ok', version: '2.4.2' },
+  '/api/auth/me': { ok: true, auth_enabled: false, authenticated: false },
+  '/api/activities': activitiesFixture,
+  '/api/inventory': inventoryFixture,
+  '/api/status': hubStatusFixture,
+  '/api/settings': hubSettingsFixture,
+  '/api/network-status': networkStatusFixture,
+  '/api/mqtt-status': mqttStatusResponseFixture,
+  '/api/plugins': pluginsFixture,
+  '/api/plugins/marketplace': marketplaceFixture,
+  '/api/plugins/repositories': { ok: true, repositories: [] },
+  '/api/rf/status': rfStatusFixture,
+  '/api/rf/remote-config': remoteConfigFixture,
+  '/api/bt-status': snapshotFixture.bt_status,
+  '/api/icons': iconNamesFixture,
+  '/api/custom-icons': customIconsFixture,
+  '/api/services': {
+    ok: true,
+    rf_enabled: true,
+    rf_running: true,
+    bt_enabled: true,
+    bt_running: true,
+  },
+  '/api/ui-remote-layout': { ok: true, layouts: {} },
+  '/api/users': {
+    ok: true,
+    auth_enabled: true,
+    users: [
+      { username: 'admin', role: 'admin' },
+      { username: 'guest', role: 'user' },
+    ],
+  },
+  '/api/auth/tokens': { ok: true, tokens: [] },
+  '/api/update-status': {
+    current_version: '2.4.2',
+    remote_version: 'v2.4.2',
+    update_available: false,
+    updating: false,
+    update_state: 'idle',
+    channel: 'stable',
+  },
+  '/api/system-info': {
+    ok: true,
+    uptime: '1d 4h 12m (101520s)',
+    loadavg: '0.42 0.30 0.25 1/80 1234',
+    kernel: 'Linux version 6.18.65-harmony (gcc 12.4.0) #1 Thu Dec 10',
+    firmware: '4.15.600',
+    version: '2.4.2',
+    commit: 'abc1234',
+    build_time: '2026-12-10',
+    mem_total_kb: 61440,
+    mem_free_kb: 10240,
+    mem_available_kb: 30720,
+    zram_available: true,
+    swap_total_kb: 32768,
+    swap_free_kb: 24576,
+    swap_used_kb: 8192,
+    log_level: 1,
+  },
+  '/api/disk-space': {
+    ok: true,
+    total_kb: 102400,
+    free_kb: 51200,
+    used_kb: 51200,
+    cache_total_kb: 102400,
+    cache_free_kb: 51200,
+    cache_used_kb: 51200,
+    cache_shared: true,
+  },
+  '/api/usb-storage': { ok: true, mode: 'flash', disks: [], busy: false, message: '' },
+  '/api/kernel-packages': { ok: true, build: '', packages: [], busy: false, message: '' },
+  '/api/logs': { ok: true, source: 'daemon', logs: 'hub_daemon: started' },
+};
+
+const isHubRoute = (url: URL) => url.pathname === '/health' || url.pathname.startsWith('/api/');
+
+/**
+ * Answers `answers` and opens the socket with the snapshot fixture, Watch TV running unless
+ * `activityState` says otherwise; anything else gets a 404, as from a Hub that does not know the
+ * route. Writes are not part of the audit.
+ */
+export async function a11yHub(
+  page: Page,
+  activityState: ActivityStateEvent = activityStateRunningFixture,
+): Promise<void> {
+  await page.route(isHubRoute, (route) => {
+    const answer = answers[new URL(route.request().url()).pathname];
+    return answer === undefined
+      ? route.fulfill({ status: 404, json: {} })
+      : route.fulfill({ json: answer });
+  });
+  await page.routeWebSocket('**/ws', (ws) =>
+    ws.send(JSON.stringify({ ...snapshotFixture, activity_state: activityState })),
+  );
+}

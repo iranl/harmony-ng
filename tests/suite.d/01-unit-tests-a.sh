@@ -14,6 +14,9 @@ LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" \
 # 2b. Names never become markup (web UI escaping; the sanitizer at load and save)
 python3 "$SCRIPT_DIR/test_ui_escape_scan.py"
 python3 "$SCRIPT_DIR/test_name_sanitize.py"
+# 2c. Texts cut to a byte limit (names, request ids) never split a UTF-8 character
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_utf8_cut" "$SCRIPT_DIR/test_utf8_cut.c" && "$BUILD_DIR/test_utf8_cut"
+python3 "$SCRIPT_DIR/test_utf8_cuts.py"
 
 # 3. Run Headless Remote UI Engine Mock Test
 echo "[-] Compiling & running test_remote_mock_ui..."

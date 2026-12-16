@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { getScreenStatus } from './screen-status';
   import StatusDot from './StatusDot.svelte';
 
   export type ScreenTitleStatus = 'live' | 'attention' | 'inactive';
@@ -13,13 +14,23 @@
   }
 
   let { title, subtitle, status = 'inactive', statusLabel, action }: Props = $props();
+
+  const readShared = getScreenStatus();
+  // The shell's status (the Hub's connection, docs/UI_DESIGN.md 6.2), unless the screen has its own.
+  const shared = $derived(subtitle || statusLabel ? null : readShared());
 </script>
 
 <header class="screen-title">
   <div class="titles">
     <h1 class="title" tabindex="-1">{title}</h1>
 
-    {#if subtitle || statusLabel}
+    {#if shared}
+      <p class="subtitle">
+        <a class="status-link" href={shared.href}>
+          <StatusDot label={shared.label} tone={shared.tone} />
+        </a>
+      </p>
+    {:else if subtitle || statusLabel}
       <p class="subtitle">
         {#if statusLabel}
           <StatusDot label={statusLabel} tone={status} />
@@ -71,6 +82,21 @@
     color: var(--text-variant);
     font-size: var(--size-subtitle);
     line-height: 1.4;
+  }
+
+  .status-link {
+    border-radius: var(--radius-chip);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .status-link:hover :global(.word) {
+    text-decoration: underline;
+  }
+
+  .status-link:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
   }
 
   .subtitle-text {

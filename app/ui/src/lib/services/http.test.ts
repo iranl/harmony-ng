@@ -73,6 +73,16 @@ describe('HubHttpClient', () => {
     },
   );
 
+  it('lets a request outlive the page only when asked', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.post('/api/ir-send', {}, { keepalive: true });
+    await client.post('/api/ir-send', {});
+
+    expect(calls.map(({ init }) => init.keepalive)).toEqual([true, undefined]);
+  });
+
   it('keeps the same origin when no base URL is configured', async () => {
     const calls: Recorded[] = [];
     const client = new HubHttpClient({ fetch: recordingFetch(calls) });
@@ -345,6 +355,46 @@ describe('HubHttpClient', () => {
 
     await expect(client.checkHealth()).resolves.toBe(false);
   });
+
+  it('refuses HTTP redirects on Hub requests', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.get('/api/status');
+    expect(calls[0].init.redirect).toBe('error');
+  });
+
+  it('clears the bearer token when changing Hub origins without firing listeners', () => {
+    const listener = vi.fn();
+    const client = new HubHttpClient({ baseUrl: 'http://hub-a:8089', token: 'pat_a' });
+    client.onTokenChange(listener);
+
+    client.setBaseUrl('http://hub-a:8089/');
+    expect(client.token).toBe('Bearer pat_a');
+    expect(listener).not.toHaveBeenCalled();
+
+    client.setBaseUrl('http://hub-b:8089');
+    expect(client.baseUrl).toBe('http://hub-b:8089');
+    expect(client.token).toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('switches Hub origin and token atomically with selectHub, including open Hubs', () => {
+    const listener = vi.fn();
+    const client = new HubHttpClient({ baseUrl: 'http://hub-a:8089', token: 'pat_a' });
+    client.onTokenChange(listener);
+
+    client.selectHub('http://hub-b:8089', 'pat_b');
+    expect(client.baseUrl).toBe('http://hub-b:8089');
+    expect(client.token).toBe('Bearer pat_b');
+    expect(listener).toHaveBeenLastCalledWith('Bearer pat_b');
+
+    client.selectHub('http://hub-c:8089', null);
+    expect(client.baseUrl).toBe('http://hub-c:8089');
+    expect(client.token).toBeNull();
+    expect(listener).toHaveBeenLastCalledWith(null);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('late authentication responses', () => {
@@ -392,5 +442,75 @@ describe('late authentication responses', () => {
     answer(hubResponse('{}', 401));
     await expect(reply).rejects.toMatchObject({ kind: 'unauthorized' });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  describe('getBlob', () => {
+    const image = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    const blobResponse = (body: Blob, status = 200) =>
+      ({ ok: status >= 200 && status < 300, status, blob: async () => body }) as Response;
+
+    it('returns the file the Hub sends, with the token and the accept header asked for', async () => {
+      const fetch = vi.fn(async () => blobResponse(image));
+      const client = new HubHttpClient({ token: 'pat_test', fetch });
+
+      const file = await client.getBlob('/api/custom-icons/proxy-fetch?url=x', {
+        headers: { Accept: 'image/*' },
+      });
+
+      expect(file).toBe(image);
+      const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+      expect(init.method).toBe('GET');
+      expect(new Headers(init.headers).get('Accept')).toBe('image/*');
+      expect(new Headers(init.headers).get('Authorization')).toBe('Bearer pat_test');
+    });
+
+    it('fails a refused download with the error the Hub sent', async () => {
+      const client = new HubHttpClient({
+        fetch: async () => blobResponse(new Blob(['{"ok":false,"error":"Download failed"}']), 502),
+      });
+
+      await expect(client.getBlob('/api/custom-icons/proxy-fetch')).rejects.toMatchObject({
+        kind: 'http',
+        status: 502,
+        message: 'Download failed',
+      });
+    });
+
+    it('names a 401 unauthorized and calls the hook, as a JSON request does', async () => {
+      const onUnauthorized = vi.fn();
+      const client = new HubHttpClient({
+        onUnauthorized,
+        fetch: async () => blobResponse(new Blob(['Unauthorized']), 401),
+      });
+
+      await expect(client.getBlob('/api/custom-icons/proxy-fetch')).rejects.toMatchObject({
+        kind: 'unauthorized',
+      });
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    });
+
+    it('times out a Hub that stalls while sending the file', async () => {
+      vi.useFakeTimers();
+      const client = new HubHttpClient({
+        timeoutMs: 50,
+        fetch: async (_url, init) =>
+          ({
+            ok: true,
+            status: 200,
+            blob: () =>
+              new Promise<Blob>((_resolve, reject) =>
+                init.signal?.addEventListener('abort', () =>
+                  reject(new DOMException('Aborted', 'AbortError')),
+                ),
+              ),
+          }) as Response,
+      });
+
+      const assertion = expect(client.getBlob('/api/x')).rejects.toMatchObject({
+        kind: 'timeout',
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await assertion;
+    });
   });
 });

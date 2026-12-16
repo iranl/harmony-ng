@@ -10,13 +10,14 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
-  import { HubError, type HubHttpClient } from '../../../lib/services/http';
-  import { forgetWifi, saveWifi, testWifi } from '../../../lib/services/network';
+  import { HubError, hubUnreachable, type HubHttpClient } from '../../../lib/services/http';
+  import { forgetWifi, saveWifi, setWifiCountry, testWifi } from '../../../lib/services/network';
   import type { WifiNetwork } from '../../../lib/services/types';
   import ApplyActions from './ApplyActions.svelte';
   import {
     hubAddresses,
     isOpenNetwork,
+    wifiCountryField,
     wifiDirty,
     wifiErrors,
     wifiRequest,
@@ -25,6 +26,7 @@
     type WifiForm,
   } from './network-form';
   import WayBack from './WayBack.svelte';
+  import WifiCountryField from './WifiCountryField.svelte';
   import WifiScanSheet from './WifiScanSheet.svelte';
   import { errorMessage } from '../../../lib/util/errors';
 
@@ -39,16 +41,21 @@
     ssid: string;
     /** Left out by an older Hub, whose save replaces the network. */
     fallbacks: string[] | undefined;
+    /** The Wi-Fi country, `""` for the world default; left out by a Hub that has none. */
+    country: string | undefined;
     hubId: string | undefined;
     mdns: boolean;
     onsaved: (notice?: MoveNotice) => void;
   }
 
-  let { http, ssid, fallbacks, hubId, mdns, onsaved }: Props = $props();
+  let { http, ssid, fallbacks, country, hubId, mdns, onsaved }: Props = $props();
 
   const savedSsid = untrack(() => ssid);
   let form = $state<WifiForm>({ ssid: savedSsid, password: '', hidden: false, open: false });
-  let running = $state<ApplyMode | 'test' | null>(null);
+  // Apply country does not read the Hub again, which would start the forms over: it is kept here.
+  let storedCountry = $state(untrack(() => country));
+  let selectedCountry = $state(untrack(() => storedCountry ?? ''));
+  let running = $state<ApplyMode | 'test' | 'country' | null>(null);
   let confirming = $state<'test' | 'apply' | 'reboot' | null>(null);
   let forgetting = $state<string | null>(null);
   let scanOpen = $state(false);
@@ -56,7 +63,8 @@
   const errors = $derived(wifiErrors(form));
   const firstError = $derived(Object.values(errors)[0]);
   const dirty = $derived(wifiDirty(form, savedSsid));
-  guardUnsavedChanges(() => dirty);
+  const countryChanged = $derived(storedCountry !== undefined && selectedCountry !== storedCountry);
+  guardUnsavedChanges(() => dirty || countryChanged);
 
   // A new network gives the Hub another address: its mDNS name follows it.
   const addresses = $derived(hubAddresses({ hubId, mdns }));
@@ -87,8 +95,12 @@
     confirming = null;
     running = mode;
     try {
-      if (mode === 'test') await testWifi(http, wifiRequest(form));
-      else await saveWifi(http, { ...wifiRequest(form), apply: mode });
+      const request = {
+        ...wifiRequest(form),
+        ...wifiCountryField(mode, selectedCountry, storedCountry),
+      };
+      if (mode === 'test') await testWifi(http, request);
+      else await saveWifi(http, { ...request, apply: mode });
       appSnackbar().show(
         t(
           mode === 'save'
@@ -119,6 +131,25 @@
         // The Hub went back to its network: the form keeps what was typed.
         appSnackbar().show(t('network.wifi_failed', { error: errorMessage(error) }));
       }
+    } finally {
+      running = null;
+    }
+  }
+
+  /** The Hub puts its country back when its link does not return with the new one. */
+  async function applyCountry(): Promise<void> {
+    const next = selectedCountry;
+    running = 'country';
+    try {
+      await setWifiCountry(http, next);
+      storedCountry = next;
+      appSnackbar().show(t('network.country_applied'));
+    } catch (error) {
+      appSnackbar().show(
+        hubUnreachable(error)
+          ? t('network.country_no_answer')
+          : t('network.country_failed', { error: errorMessage(error) }),
+      );
     } finally {
       running = null;
     }
@@ -174,6 +205,16 @@
     />
     <SwitchRow label={t('network.open')} bind:checked={form.open} />
   </div>
+  {#if storedCountry !== undefined}
+    <WifiCountryField
+      stored={storedCountry}
+      withNetwork={dirty}
+      applying={running === 'country'}
+      disabled={running !== null}
+      onapply={() => void applyCountry()}
+      bind:value={selectedCountry}
+    />
+  {/if}
   <p class="hint">{t('network.wifi_hint')}</p>
   <div class="test">
     <Button
@@ -189,6 +230,7 @@
     {dirty}
     {running}
     problem={firstError && t(firstError)}
+    storeOff={countryChanged}
     onsave={(mode) => request(mode)}
   />
 </div>

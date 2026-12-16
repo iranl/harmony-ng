@@ -211,6 +211,8 @@ export interface BtKeyBinding {
   plugin?: string;
   activityId?: string;
   targetActivity?: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
+  value?: number | string;
   [key: string]: unknown;
 }
 
@@ -557,6 +559,30 @@ export interface HubSettings {
   update_repo_default: string;
 }
 
+/** The connection of an HTTP or TCP device (docs/API.md 3.9): the device's own fields, or a combined device's `http` or `tcp`. */
+export type NetConnection = Pick<
+  Device,
+  | 'netHost'
+  | 'netPort'
+  | 'netTls'
+  | 'netTlsVerify'
+  | 'netTimeoutMs'
+  | 'httpHeaders'
+  | 'httpAuthType'
+  | 'httpUser'
+  | 'hasHttpPassword'
+  | 'hasHttpToken'
+>;
+
+/**
+ * A connection as a save sends it (docs/API.md 3.9): its fields, and a password or token that
+ * replaces the stored one; left out, the Hub keeps it while the host, port and TLS stay the same.
+ */
+export type NetConnectionSave = Omit<NetConnection, 'hasHttpPassword' | 'hasHttpToken'> & {
+  httpPassword?: string;
+  httpToken?: string;
+};
+
 export interface HttpHeader {
   name: string;
   value: string;
@@ -587,9 +613,15 @@ export interface RemoteBindingAction {
   targetActivity?: string;
   minutes?: number;
   layer?: string;
-  on?: { deviceId?: string; command?: string };
-  off?: { deviceId?: string; command?: string };
+  on?: { deviceId?: string; command?: string; value?: number | string };
+  off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
+  /**
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
+   * yet; an edit keeps it while the binding names the same command (on a combined device, the
+   * same one of a name on two transports).
+   */
+  value?: number | string;
 }
 
 export interface RemoteKeyBinding extends RemoteBindingAction {
@@ -659,6 +691,17 @@ export interface DeviceCommand {
    * section 6), such as `input` for a scene of a Home Assistant device.
    */
   class?: string;
+  /** A Home Assistant command's text for the UIs (docs/API.md 12.2). */
+  label?: string;
+  /** A Home Assistant command's control: `button`, `switch`, `slider` or `select` (12.2). */
+  kind?: string;
+  /** A `select` command's choices (12.2). */
+  options?: string[];
+  /**
+   * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
+   * `HomeAssistant` device and command key it points at.
+   */
+  ha?: { device?: string; key?: string; exported?: boolean };
   [key: string]: unknown;
 }
 
@@ -666,10 +709,21 @@ export interface DeviceCommand {
  * One device (docs/API.md 3.1). The kind-specific fields are optional because a device only has
  * the ones of its transport (infrared, Bluetooth, MQTT, HTTP/TCP, plugin or combined).
  */
+/**
+ * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
+ * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
+ */
+export interface DeviceInput {
+  name: string;
+  command: string;
+}
+
 export interface Device {
   id: string;
   name: string;
   type: string;
+  /** Its inputs, when it has a list (capability `device_inputs`). */
+  inputs?: DeviceInput[];
   manufacturer?: string;
   model?: string;
   icon?: string;
@@ -709,8 +763,45 @@ export interface Device {
   httpUser?: string;
   hasHttpPassword?: boolean;
   hasHttpToken?: boolean;
+  /** A combined device's HTTP and TCP connections (docs/API.md 3.10). */
+  http?: NetConnection;
+  tcp?: NetConnection;
   transports?: string[];
+  /** A combined device's plugins and each one's `config` (docs/API.md 3.10). */
+  plugins?: Record<string, Record<string, unknown>>;
+  stateSource?: StateSource;
+  stateProbe?: StateProbe;
   [key: string]: unknown;
+}
+
+/** How the Hub knows a device's state (docs/API.md 13.1); no source means `assumed`. */
+export type StateSource = 'assumed' | 'bt_link' | 'probe' | 'ha' | 'plugin';
+
+/** What a `probe` source connects to (13.3): a TCP port, or an HTTP address it reads. */
+export type StateProbe = { host: string; port: number } | { url: string };
+
+/**
+ * What still uses a device the Hub refused to delete (docs/API.md 3.3, `409`): an activity and
+ * the fields that name the device, a device whose Bluetooth trigger names it, or the keys of a
+ * remote's map (a touchscreen slot, or the Bluetooth remote) counted per section.
+ */
+export type DeviceUser =
+  | { type: 'activity'; id: string; name?: string; fields?: string[] }
+  | { type: 'device'; id: string; name?: string; field?: string }
+  | {
+      type: 'remote_map' | 'bt_remote_map';
+      slot?: number;
+      count: number;
+      keys?: string[];
+      groups?: DeviceUserGroup[];
+    };
+
+/** The keys of one section of a remote map that use the device. */
+export interface DeviceUserGroup {
+  type: 'activity' | 'device_page' | 'no_activity' | 'other' | (string & {});
+  id?: string;
+  name?: string;
+  count: number;
 }
 
 /** docs/API.md 3.1. */
@@ -1048,6 +1139,8 @@ export interface NetworkStatus {
   wifi_usb_adapter?: boolean;
   /** The stored networks after the Hub's own one, best first; left out by an older Hub. */
   wifi_fallbacks?: string[];
+  /** The stored Wi-Fi country (`DE`), `""` for the world default; left out by an older Hub. */
+  wifi_country?: string;
   config?: EthernetConfig;
   /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
   ifconfig?: string;
@@ -1101,6 +1194,14 @@ export interface WifiRequest {
   hidden: boolean;
   /** With an empty password: the key stored for this SSID. */
   keep_password: boolean;
+  /** A Wi-Fi country tried with the network; left out, the Hub keeps the stored one. */
+  country?: string;
+}
+
+/** `POST /api/wifi-country` (docs/API.md 8.2): the country set, `""` when cleared. */
+export interface WifiCountryResponse {
+  ok: true;
+  country: string;
 }
 
 export interface WifiSaveRequest extends WifiRequest {
@@ -1122,8 +1223,8 @@ export interface MqttConfig {
   has_password: boolean;
 }
 
-/** `GET /api/mqtt-status` (docs/API.md 8.1). */
-export interface MqttStatusResponse extends MqttStatus {
+/** `GET /api/mqtt-status` (docs/API.md 8.1): `enabled` and `haDiscovery` are only in `config`. */
+export interface MqttStatusResponse extends Omit<MqttStatus, 'enabled' | 'haDiscovery'> {
   /** The id a first save stores when it sends none. */
   defaultClientId?: string;
   config?: Partial<MqttConfig>;
@@ -1202,6 +1303,8 @@ export interface PluginPairing {
   requires_host?: boolean;
   timeout_s?: number;
   title?: string;
+  /** What the pairing is for, under the device's settings. */
+  description?: string;
   button_label?: string;
   instructions?: string;
   host_label?: string;
@@ -1209,11 +1312,34 @@ export interface PluginPairing {
   pin_length?: number;
 }
 
+/** One setting of a plugin's device (docs/PLUGINS.md, `config_fields`). */
+export interface PluginConfigField {
+  key: string;
+  label?: string;
+  /** `string` when left out; also `number`, `password` and `boolean`. */
+  type?: string;
+  placeholder?: string;
+  default?: string | number | boolean;
+}
+
+/** A command a plugin's device starts with (docs/PLUGINS.md, `default_commands`). */
+export interface PluginDefaultCommand {
+  name: string;
+  keyCode?: string;
+  raw?: string;
+  range?: number[];
+  irKeyCode?: string;
+  irWhen?: string;
+}
+
 /** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */
 export interface PluginDeviceDefinition {
   device_type: string;
   display_name?: string;
-  config_fields?: { key: string; label?: string; type?: string }[];
+  config_fields?: PluginConfigField[];
+  default_commands?: PluginDefaultCommand[];
+  /** Commands a device of the plugin may add, offered in its catalogue (docs/PLUGINS.md). */
+  optional_commands?: PluginDefaultCommand[];
 }
 
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */
@@ -1233,7 +1359,7 @@ export interface InstalledPlugin {
   incompatible_reason?: string;
   pid?: number;
   device_definition?: PluginDeviceDefinition;
-  manifest?: { pairing?: PluginPairing; homepage?: string };
+  manifest?: { pairing?: PluginPairing; homepage?: string; author?: string };
   size_formatted?: string;
 }
 
