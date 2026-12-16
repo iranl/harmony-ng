@@ -797,6 +797,10 @@ const nl: Catalog = {
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
+    no_buttons: 'Geen knoppen toegewezen.',
+    setup_here: 'Geen knoppen toegewezen. Wijs hieronder knoppen toe.',
+    setup_empty:
+      'Geen knoppen toegewezen. Kopieer de knoppen van een andere plek of stel ze hier in.',
     slot_empty:
       'Nog geen afstandsbediening op plek {slot}: deze toetsen gelden voor de afstandsbediening die daar wordt gekoppeld.',
     load_failed: 'De toetsindeling van de plek kon niet worden gelezen: {error}',
@@ -891,6 +895,13 @@ const nl: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Favoriet toevoegen',
+    help_favorites:
+      'Het favorietenraster van de activiteit op het scherm van de afstandsbediening: drie per rij, vier rijen per scherm, scrollen vanaf 12.',
+    none_favorites: 'Nog geen favorieten.',
+    favorites_on: 'Favorietenraster tonen',
+    favorites_icon_only: 'Alleen pictogrammen',
+    favorites_icon_only_hint: 'Geen label onder favorieten met een pictogram.',
     help_activity:
       'De knoppen op het scherm van de afstandsbediening tijdens deze activiteit, in deze volgorde.',
     help_device:
@@ -2770,6 +2781,11 @@ const nl: Catalog = {
     unnamed: 'Bluetooth-afstandsbediening',
     pair: 'Koppelen',
     pairing_with: 'Koppelen met {addr}: de afstandsbediening heeft 2 minuten om te koppelen.',
+    unpair: 'Ontkoppelen',
+    unpair_title: '{name} ontkoppelen?',
+    unpair_message:
+      'De Hub vergeet deze afstandsbediening tot ze opnieuw is gekoppeld. De toetstoewijzing blijft bewaard.',
+    unpaired: 'Afstandsbediening ontkoppeld: de Hub is ze vergeten.',
     failed: 'Bluetooth-afstandsbediening: {error}',
     mapping: 'Toetstoewijzing',
     load_failed: 'De toetstoewijzing kon niet worden gelezen: {error}',

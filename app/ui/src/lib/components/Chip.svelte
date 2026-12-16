@@ -54,8 +54,8 @@
     font-family: var(--font-sans);
     font-size: var(--size-caption);
     font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
+    max-width: 100%;
+    line-height: 1.2;
   }
 
   .state {
