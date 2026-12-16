@@ -211,6 +211,28 @@ describe('ActivitiesScreen', () => {
     expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
   });
 
+  it('follows a power off the Hub took while the socket is down', async () => {
+    const answers = [
+      { activity: '1', state: 3 },
+      { activity: '-1', state: 0 },
+    ] as const;
+    const fetchState = vi.fn(async () => ({
+      ...answers[Math.min(fetchState.mock.calls.length - 1, 1)],
+      busy: false,
+      sending: false,
+      queued: null,
+    }));
+    renderScreen({ activities: list('1', 2), hub: socketDownStore(fetchState) });
+
+    const card = await screen.findByRole('region', { name: 'Watch TV' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Everything’s off' }, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
+  });
+
   it('leaves a queued request to the transition that runs', async () => {
     const { hub, posts } = renderScreen({ running, answer: { success: true, state: 'queued' } });
 
