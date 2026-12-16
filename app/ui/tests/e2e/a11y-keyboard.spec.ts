@@ -5,9 +5,10 @@ import { a11yHub } from './support/a11y-hub.ts';
 
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
-async function open(page: Page, screen: string): Promise<void> {
+async function open(page: Page, screen: string, textSize = '100%'): Promise<void> {
   await a11yHub(page);
   await page.goto(`/#${screen}`);
+  await page.addStyleTag({ content: `html { font-size: ${textSize} }` });
   await page.waitForLoadState('networkidle');
 }
 
@@ -88,15 +89,25 @@ for (const width of [360, 1440]) {
           expect(stops).toContain(tab);
       });
     }
+  });
+}
 
-    // Long forms under the sticky top bar, with a save bar: forwards, then back up.
+// Long forms under the sticky top bar, with a save bar: forwards, then back up. At 768 px a
+// sub-page keeps the bottom bar, with the save bar stuck above it.
+for (const width of [360, 768, 1440]) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
     for (const screen of ['/devices/2001/settings', '/settings/hub']) {
-      test(`${screen}: every stop is in view, forwards and backwards`, async ({ page }) => {
-        await open(page, screen);
-        const forwards = await walk(page, 'Tab');
-        const backwards = await walk(page, 'Shift+Tab');
-        expect(backwards).toEqual(forwards.toReversed());
-      });
+      for (const textSize of ['100%', '200%'])
+        test(`${screen} at ${textSize}: every stop is in view, forwards and backwards`, async ({
+          page,
+        }) => {
+          await open(page, screen, textSize);
+          const forwards = await walk(page, 'Tab');
+          const backwards = await walk(page, 'Shift+Tab');
+          expect(backwards).toEqual(forwards.toReversed());
+        });
     }
   });
 }

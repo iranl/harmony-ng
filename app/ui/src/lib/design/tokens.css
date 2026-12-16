@@ -179,9 +179,14 @@ html {
   -webkit-text-size-adjust: 100%;
   /*
    * The page scrolls under a sticky top bar, bottom bar and save bar: an element focused or
-   * scrolled to stops clear of them, the tallest being the bottom bar (WCAG 2.4.11).
+   * scrolled to stops clear of them (WCAG 2.4.11). The top bar grows with the text size; the
+   * shell sets the height of the bars stuck to the bottom (--shell-scroll-bottom).
    */
-  scroll-padding-block: calc(var(--nav-bar-height) + env(safe-area-inset-bottom, 0px));
+  scroll-padding-top: max(var(--nav-bar-height), 5rem);
+  scroll-padding-bottom: var(
+    --shell-scroll-bottom,
+    calc(var(--nav-bar-height) + env(safe-area-inset-bottom, 0px))
+  );
 }
 
 body {
