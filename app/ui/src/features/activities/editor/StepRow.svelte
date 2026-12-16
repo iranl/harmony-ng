@@ -35,12 +35,23 @@
     count: number;
     /** The devices a command step can use, the activity's first. */
     devices: Device[];
+    /** Offers the Switched point, which only activity sequences have. */
+    switched?: boolean;
     onchange: (step: ActivityStep) => void;
     onmove: (delta: -1 | 1) => void;
     ondelete: () => void;
   }
 
-  let { step, position, count, devices, onchange, onmove, ondelete }: Props = $props();
+  let {
+    step,
+    position,
+    count,
+    devices,
+    switched = true,
+    onchange,
+    onmove,
+    ondelete,
+  }: Props = $props();
 
   const paths = {
     up: phosphorPaths(upIcon),
@@ -57,7 +68,9 @@
   const kindOptions = $derived<SelectOption[]>([
     { value: 'command', label: t('activity_editor.step_command') },
     { value: 'delay', label: t('activity_editor.step_delay') },
-    { value: 'switched', label: t('activity_editor.step_switched') },
+    ...(switched || kind === 'switched'
+      ? [{ value: 'switched', label: t('activity_editor.step_switched') }]
+      : []),
   ]);
   // A step with no device, or one the Hub no longer has, shows that rather than the first device.
   const deviceOptions = $derived<SelectOption[]>([

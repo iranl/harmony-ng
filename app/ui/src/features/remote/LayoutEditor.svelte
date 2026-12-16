@@ -1,0 +1,311 @@
+<script lang="ts">
+  import moreIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
+  import Banner from '../../lib/components/Banner.svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import Dialog from '../../lib/components/Dialog.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import ListGroup from '../../lib/components/ListGroup.svelte';
+  import ListRow from '../../lib/components/ListRow.svelte';
+  import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
+  import SaveBar from '../../lib/components/SaveBar.svelte';
+  import {
+    appSnackbar,
+    showFailure,
+    type SnackbarService,
+  } from '../../lib/components/snackbar.svelte.js';
+  import { t } from '../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../lib/icons/phosphor';
+  import { guardUnsavedChanges } from '../../lib/router/router.svelte';
+  import { appHubHttp } from '../../lib/services/app-hub';
+  import type { HubHttpClient } from '../../lib/services/http';
+  import {
+    getRemoteLayouts,
+    layoutKey,
+    saveRemoteLayout,
+    type LayoutButton,
+    type RemoteLayout,
+  } from '../../lib/services/remote-layouts';
+  import type { Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
+  import type { KeyBindings } from './keys';
+  import { defaultOnScreenKeys, onScreenSlots } from './layout';
+  import {
+    editableGrid,
+    moved,
+    withButton,
+    withoutButton,
+    type DefaultLayout,
+    type Grid,
+  } from './layout-edit';
+  import SlotEditorSheet from './SlotEditorSheet.svelte';
+
+  /**
+   * The on-screen buttons editor of a remote (docs/UI_INVENTORY.md 3.07 to 3.13, UI_DESIGN 7.3):
+   * add, change, move and clear the buttons of an activity's or a device's layout, then save it to
+   * the Hub, take the Hub's back, or start again from the default. The layout stays the legacy
+   * grid: the keys the keypad already has keep their place in it, unlisted, for the legacy remote.
+   */
+  interface Props {
+    scope: 'activity' | 'device';
+    id: string;
+    /** The scope's own devices, offered first for a new button. */
+    devices: readonly Device[];
+    /** Every device of the Hub. */
+    inventory: readonly Device[];
+    /** The keys of the keypad and More keys: a button that sends one of them is not listed. */
+    bindings: KeyBindings;
+    /** The split layout: Playback has Replay and Skip, so they are not listed (kept in the grid). */
+    split?: boolean;
+    fallback: DefaultLayout;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
+    snackbar?: Pick<SnackbarService, 'show'>;
+    /** The layout the Hub holds once saved. */
+    onsaved?: (layout: RemoteLayout | undefined) => void;
+    onclose: () => void;
+  }
+
+  let {
+    scope,
+    id,
+    devices,
+    inventory,
+    bindings,
+    split = false,
+    fallback,
+    http = appHubHttp,
+    snackbar = appSnackbar(),
+    onsaved,
+    onclose,
+  }: Props = $props();
+
+  const morePaths = phosphorPaths(moreIcon);
+  const key = $derived(layoutKey(scope, id));
+
+  /** The layout as the Hub holds it: its other fields go back with the grid. */
+  let stored = $state.raw<RemoteLayout | undefined>();
+  /** The grid as read, cleaned of buttons whose device or command is gone. */
+  let base = $state.raw<Grid | null>(null);
+  let draft = $state.raw<Grid | null>(null);
+  /** Buttons cleared on reading because their device or command is gone (3.13). */
+  let dropped = $state(0);
+  let loadError = $state<string | null>(null);
+  let saving = $state(false);
+  let editing = $state<{ slot: number | null; opened: LayoutButton | null } | null>(null);
+  let confirmingClose = $state(false);
+
+  const slots = $derived(
+    draft
+      ? onScreenSlots(draft, inventory, bindings, { split, keypadCell: fallback.keypadCell })
+      : [],
+  );
+  /** What More keys shows when no button is listed. */
+  const defaults = $derived(defaultOnScreenKeys(bindings, split).map((key) => key.label));
+  const full = $derived(draft !== null && !draft.includes(null));
+  // A grid cleaned on reading is saved clean, even when nothing else changed.
+  const dirty = $derived(
+    draft !== null && (dropped > 0 || JSON.stringify(draft) !== JSON.stringify(base)),
+  );
+
+  guardUnsavedChanges(() => dirty);
+
+  async function load(): Promise<void> {
+    loadError = null;
+    try {
+      const layouts = await getRemoteLayouts(http);
+      stored = layouts.layouts?.[key];
+      const read = editableGrid(stored?.grid, inventory, fallback);
+      base = draft = read.grid;
+      dropped = read.dropped;
+    } catch (error) {
+      loadError = errorMessage(error);
+    }
+  }
+  void load();
+
+  /**
+   * Saves the draft as it is now: an edit made while the Hub answers stays unsaved. A draft that
+   * is the default is saved as no layout, so the remote follows its devices again.
+   */
+  async function save(): Promise<void> {
+    if (!draft || saving) return;
+    const sent = draft;
+    const toDefault = JSON.stringify(sent) === JSON.stringify(fallback.grid());
+    saving = true;
+    try {
+      const layouts = await saveRemoteLayout(
+        http,
+        key,
+        toDefault ? null : { ...stored, grid: sent },
+      );
+      stored = layouts.layouts?.[key];
+      base = sent;
+      dropped = 0;
+      snackbar.show(t('remote_edit.saved'));
+      onsaved?.(stored);
+    } catch (error) {
+      showFailure(snackbar, t('remote_edit.save_failed', { error: errorMessage(error) }));
+    } finally {
+      saving = false;
+    }
+  }
+
+  function close(): void {
+    if (dirty) confirmingClose = true;
+    else onclose();
+  }
+
+  const nameOf = (button: LayoutButton) =>
+    inventory.find((device) => device.id === String(button.deviceId))?.name ?? button.deviceId;
+
+  function menuItems(index: number): MenuItem[] {
+    return [
+      { id: 'edit', label: t('remote_edit.edit') },
+      { id: 'up', label: t('remote_edit.move_up'), disabled: index === 0 },
+      { id: 'down', label: t('remote_edit.move_down'), disabled: index === slots.length - 1 },
+      { id: 'remove', label: t('remote_edit.remove') },
+    ];
+  }
+
+  function onaction(index: number, action: string): void {
+    if (!draft) return;
+    const slot = slots[index]!;
+    if (action === 'edit') editing = { slot, opened: draft[slot] ?? null };
+    else if (action === 'up' || action === 'down')
+      draft = moved(draft, slots, index, action === 'up' ? -1 : 1);
+    else draft = withoutButton(draft, slot);
+  }
+
+  function put(button: LayoutButton): void {
+    if (draft && editing) draft = withButton(draft, editing.slot, button) ?? draft;
+    editing = null;
+  }
+</script>
+
+<section class="editor" aria-labelledby="layout-editor-title">
+  <header class="head">
+    <h2 id="layout-editor-title">{t('remote_edit.title')}</h2>
+    <Button variant="text" onclick={close}>{t('remote_edit.done')}</Button>
+  </header>
+  <p class="note">{t('remote_edit.help')}</p>
+
+  {#if loadError}
+    <Banner
+      tone="error"
+      message={t('remote.layout_failed', { error: loadError })}
+      action={{ label: t('actions.retry'), onclick: () => void load() }}
+    />
+  {:else if draft}
+    {#if dropped > 0}
+      <Banner tone="info" message={t('remote_edit.dropped', { count: dropped })} />
+    {/if}
+    {#if slots.length === 0}
+      <p class="note">
+        {defaults.length > 0
+          ? t('remote_edit.none_default', { keys: defaults.join(', ') })
+          : t('remote_edit.none')}
+      </p>
+    {:else}
+      <ListGroup label={t('remote.on_screen_buttons')}>
+        {#each slots as slot, index (slot)}
+          {@const button = draft[slot]!}
+          <ListRow
+            title={button.label || button.command}
+            subtitle={`${nameOf(button)} › ${button.command}`}
+            onclick={() => onaction(index, 'edit')}
+          >
+            {#snippet trailing()}
+              <Menu
+                label={t('remote_edit.more', { name: button.label || button.command })}
+                items={menuItems(index)}
+                onselect={(action) => onaction(index, action)}
+              >
+                {#snippet trigger()}<Icon paths={morePaths} size={20} />{/snippet}
+              </Menu>
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+    {/if}
+    <div class="actions">
+      <Button
+        size="small"
+        variant="tonal"
+        disabled={full}
+        onclick={() => (editing = { slot: null, opened: null })}
+      >
+        {t('remote_edit.add')}
+      </Button>
+      <Button size="small" variant="text" onclick={() => (draft = fallback.grid())}>
+        {t('remote_edit.reset')}
+      </Button>
+    </div>
+    {#if full}
+      <p class="note">{t('remote_edit.full')}</p>
+    {/if}
+    <SaveBar label={t('remote_edit.save')} {dirty} {saving} onsave={() => void save()}>
+      {#snippet secondary(off)}
+        <Button variant="text" disabled={off || !dirty} onclick={() => void load()}>
+          {t('remote_edit.restore')}
+        </Button>
+      {/snippet}
+    </SaveBar>
+  {/if}
+</section>
+
+{#if editing}
+  <SlotEditorSheet
+    button={editing.opened}
+    {devices}
+    {inventory}
+    shown={(button) => onScreenSlots([button], inventory, bindings, { split }).length > 0}
+    onsave={put}
+    onclose={() => (editing = null)}
+  />
+{/if}
+
+<Dialog
+  open={confirmingClose}
+  destructive
+  title={t('unsaved.title')}
+  message={t('remote_edit.unsaved')}
+  confirmLabel={t('unsaved.discard')}
+  cancelLabel={t('unsaved.keep_editing')}
+  onconfirm={() => {
+    confirmingClose = false;
+    onclose();
+  }}
+  oncancel={() => (confirmingClose = false)}
+/>
+
+<style>
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .head h2 {
+    margin: 0;
+    font-size: var(--size-sheet-title);
+    font-weight: 500;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
+  }
+</style>

@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { pendingPushEvent } from './support/rf-status.ts';
+import { expectSnackbarAbove, scrollToEnd } from './support/snackbar.ts';
 
 interface Step {
   type: string;
@@ -20,7 +22,12 @@ interface StoredActivity {
 }
 
 const devices = [
-  { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['PowerOn', 'InputGame', 'InputCd'] },
+  {
+    id: '1',
+    name: 'Receiver',
+    type: 'AV Receiver',
+    commands: ['PowerOn', 'InputGame', 'InputCd', 'VolumeUp', 'VolumeDown', 'Mute'],
+  },
   { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
   { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
 ];
@@ -45,8 +52,25 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
     ] as StoredActivity[],
     current: '-1',
     posts: [] as Array<{ path: string; body: Record<string, unknown> }>,
+    socket: null as WebSocketRoute | null,
   };
-  await page.routeWebSocket('**/ws', () => undefined);
+  await page.routeWebSocket('**/ws', (socket) => {
+    hub.socket = socket;
+  });
+  // One paired remote, whose button map the Buttons step writes (docs/API.md 7.1, 7.6).
+  await page.route('**/api/rf/status', (route) =>
+    route.fulfill({
+      json: { slots: [{ slot: 1, active: true, model: 'elite', model_name: 'Harmony Elite' }] },
+    }),
+  );
+  await page.route('**/api/rf-mapping?*', (route) => route.fulfill({ json: { activities: {} } }));
+  await page.route('**/api/rf-mapping-save?*', (route) => {
+    hub.posts.push({ path: 'rf-mapping-save', body: route.request().postDataJSON() });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/rf/push-config', (route) =>
+    route.fulfill({ json: { status: 'push_started' } }),
+  );
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
   );
@@ -71,6 +95,11 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
       },
     }),
   );
+  await page.route('**/api/activity-test-sequence', (route) => {
+    const body = route.request().postDataJSON() as { steps: unknown[] };
+    hub.posts.push({ path: 'activity-test-sequence', body });
+    return route.fulfill({ json: { ok: true, executed: body.steps.length } });
+  });
   for (const path of ['activity-save', 'activity-delete', 'activity-start', 'activity-stop']) {
     await page.route(`**/api/${path}`, (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -94,12 +123,12 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   return hub;
 }
 
-test('creates an activity in four steps and finds it in the list', async ({ page }) => {
+test('creates an activity in five steps and finds it in the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
   await page.getByRole('button', { name: 'New activity' }).click();
-  await expect(page.getByText('Step 1 of 4')).toBeVisible();
+  await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill('Play');
   await page.getByText('Game', { exact: true }).click();
   await page.getByRole('button', { name: 'Next: Devices and roles' }).click();
@@ -110,6 +139,8 @@ test('creates an activity in four steps and finds it in the list', async ({ page
   await expect(
     page.getByText('We filled these in from the devices you picked. 1 of 1 set.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Next: Buttons' }).click();
+  await expect(page.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
   await page.getByRole('button', { name: 'Next: Review' }).click();
   await page.getByRole('button', { name: /^Advanced/ }).click();
   await page.getByRole('button', { name: 'Add a delay' }).click();
@@ -134,6 +165,27 @@ test('creates an activity in four steps and finds it in the list', async ({ page
         stopSequence: [],
       },
     },
+    {
+      path: 'rf-mapping-save',
+      body: {
+        // The remote's only activity: an empty "-1" keeps it from being every one's fallback.
+        activities: {
+          '-1': {},
+          '11': {
+            VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
+            VolumeDown: {
+              type: 'command',
+              action: 'device_cmd',
+              deviceId: '1',
+              command: 'VolumeDown',
+            },
+            VolumeMute: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Mute' },
+          },
+        },
+        devices: {},
+        layers: {},
+      },
+    },
   ]);
 });
 
@@ -149,6 +201,24 @@ test('saves an activity of an older generation without losing a step', async ({ 
   expect(hub.posts[0].body.startSequence).toEqual([
     { type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 },
     { type: 'Delay', deviceId: '0', command: '', delay: 1500 },
+  ]);
+});
+
+test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+
+  await page.getByRole('button', { name: 'Review' }).click();
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByRole('button', { name: 'Delete step 2' }).click();
+  await page.getByRole('button', { name: 'Test live' }).click();
+
+  await expect(page.getByText('The Hub ran the steps.')).toBeVisible();
+  expect(hub.posts).toEqual([
+    {
+      path: 'activity-test-sequence',
+      body: { steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', delay: 300 }] },
+    },
   ]);
 });
 
@@ -212,4 +282,29 @@ test('lets the user role run activities, and not edit them even by address', asy
     await page.goto(path);
     await expect(page.getByText('This page is for administrators', { exact: false })).toBeVisible();
   }
+});
+
+test("keeps a snackbar off the editor's bar, also at the end of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const hub = await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Music');
+  hub.socket!.send(pendingPushEvent(1));
+  await page.getByRole('button', { name: 'Push to remote' }).click();
+  await scrollToEnd(page);
+
+  const bar = page.locator('.bar').filter({ has: page.getByRole('button', { name: /^Next/ }) });
+  await expectSnackbarAbove(page, 'Settings sent to the remotes.', bar);
+});
+
+test("keeps the editor's bar above the bottom navigation of a medium window", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 520 });
+  await fakeHub(page);
+  await page.goto('/#/activities/2/edit');
+  const next = page.getByRole('button', { name: /^Next/ });
+  await expect(next).toBeVisible();
+
+  const { y, height } = (await next.boundingBox())!;
+  const navigation = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
+  expect(y + height).toBeLessThanOrEqual(navigation.y);
 });

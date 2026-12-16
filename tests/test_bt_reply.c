@@ -522,20 +522,25 @@ static void test_no_daemon(void) {
     /* the log limit starts fresh here: earlier bursts may have filled the socket already */
     s_brq_full_logged = false;
     s_brq_full_quiet = 0;
-    struct timespec t0, t1;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    /* the fastest key with a lost reply, not the time of all keys: a busy machine makes many of
+     * them slow, a wait for the full socket makes every one slow */
+    long fastest_us = 1000000;
     lost = bt_reply_lost_count();
     for (int i = 0; i < 3000; i++) {
         char line[64];
+        struct timespec t0, t1;
+        unsigned lost_before = bt_reply_lost_count();
         snprintf(line, sizeof(line), "TARGET %s req=%d\nKBD 52\n", A_STR, 1000 + i);
+        clock_gettime(CLOCK_MONOTONIC, &t0);
         fifo_lines(line);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        long us = (t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000;
+        if (bt_reply_lost_count() > lost_before && us < fastest_us) fastest_us = us;
     }
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
     /* each key also sends the release of the key before it */
     CHECK(s_reports[0] == 2 * 3000 - 1, "all 3000 keys went out with nobody reading the replies (%d reports)", s_reports[0]);
     CHECK(bt_reply_lost_count() > lost, "the replies the full socket did not take are lost (%u)", bt_reply_lost_count() - lost);
-    CHECK(ms < 5000, "and hub_btstack never waited for the socket (%ld ms for 3000 keys)", ms);
+    CHECK(fastest_us < 1000, "and hub_btstack never waited for the socket (%ld us for the fastest key with a lost reply)", fastest_us);
     unsigned lost_full = bt_reply_lost_count() - lost;
     CHECK(s_log_lines == 1 && strstr(s_log_last, "Replies to hub_daemon lost: its socket is full (1 since") != NULL,
           "a full socket is logged once, not per line (%d lines: '%s')", s_log_lines, s_log_last);

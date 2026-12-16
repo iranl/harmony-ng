@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -156,6 +157,52 @@ class TestInitBtReattach(unittest.TestCase):
         # buildname answered at 38400: the chip is in its power-on state
         self.assertIn("bccmd -t bcsp psload -r", calls)
         self.assertNotIn("-b 115200 psload", calls)
+
+    def test_missing_key_file_gets_basic_settings(self):
+        """The stock PSKEY file is not on the Hub (#602): the board settings alone are loaded."""
+        (self.root / "lib" / "firmware" / "csr8811-a08.psr").unlink()
+        log = self.root / "tmp" / "harmony-init.log"
+        pskeys = self.root / "tmp" / "pskeys.psr"
+        common = {"&0x01fe = 0x6590", "&0x01f9 = 0x0001", "&0x01ea = 0x0001 0xc200", "&0x2578 = 0x0008",
+                  "&0x0246 = 0x0000", "&0x0001 = 0x33 0x4455 0x22 0x0011"}
+        for build, hw_ver, own in (
+            ("A08", "01.00", {"&0x0021 = 0x0004", "&0x0017 = 0x0004", "&0x01f6 = 0x0019"}),
+            ("A08", "00.40", {"&0x0021 = 0x0014", "&0x01f6 = 0x0035"}),
+            ("A06", "01.00", {"&0x0021 = 0x0014"}),
+        ):
+            with self.subTest(build=build, hw_ver=hw_ver):
+                for name in ("harmony_stop", "attached", "pskeys.psr"):
+                    (self.root / "tmp" / name).unlink(missing_ok=True)
+                # GNU sed refuses the Hub's BusyBox expression for hw_ver
+                self.make_stub("sed", f'case "$*" in *hw_ver*) echo "{hw_ver}" ;; *) exec {shutil.which("sed")} "$@" ;; esac')
+                self.make_stub("pidof", "exit 1")
+                self.make_stub("hciconfig", f'[ -f "{self.root.as_posix()}/tmp/attached" ] && echo "hci0: UP RUNNING"')
+                self.make_recorder("bccmd", f'echo "Build name: gem{build}"')
+                self.make_recorder("hciattach", f'touch "{self.root.as_posix()}/tmp/attached"')
+                res = self.run_supervisor()
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(set(pskeys.read_text().splitlines()), common | own)
+                self.assertIn("(stock firmware) is missing, starting with the basic settings", log.read_text())
+                self.assertIn("bccmd -t bcsp psload -r", self.calls.read_text())
+
+    def test_unknown_or_silent_chip_is_logged(self):
+        """No key file for the chip's build, or no answer from it: the log says which."""
+        stop = self.root / "tmp" / "harmony_stop"
+        self.make_stub("pidof", "exit 1")
+        self.make_stub("hciconfig", "exit 1")
+        self.make_recorder("hciattach", exit_code=1)
+        # The back-off sleep ends the loop
+        self.make_recorder("sleep", f'[ "$1" = "5" ] && touch "{stop.as_posix()}"')
+        for answer, want in (
+            ('echo "Build name: CSR8811 A12"', "no key file is known for this chip (Build name: CSR8811 A12)"),
+            ("exit 1", "The Bluetooth chip does not answer"),
+        ):
+            stop.unlink(missing_ok=True)
+            self.make_stub("bccmd", answer)
+            res = self.run_supervisor()
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn(want, (self.root / "tmp" / "harmony-init.log").read_text())
+            self.assertFalse((self.root / "tmp" / "pskeys.psr").exists())
 
     def test_hciattach_alive_hci0_missing(self):
         """hciattach runs but hci0 is gone: re-attach as well."""

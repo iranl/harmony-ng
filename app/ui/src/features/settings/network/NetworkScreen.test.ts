@@ -22,9 +22,13 @@ function fakeHub(status: NetworkStatus = structuredClone(networkStatusFixture)) 
       if (path === '/api/settings') return hubSettingsFixture;
       throw new HubError('http', 'not here', { status: 404 });
     },
-    async (path: string, body: { ssid?: string }): Promise<unknown> => {
+    async (path: string, body: { ssid?: string; country?: string }): Promise<unknown> => {
       if (path === '/api/wifi-forget') {
         state.status.wifi_fallbacks = state.status.wifi_fallbacks?.filter((s) => s !== body.ssid);
+      }
+      if (path === '/api/wifi-country') {
+        state.status.wifi_country = body.country;
+        return { ok: true, country: body.country };
       }
       return { ok: true };
     },
@@ -38,7 +42,9 @@ const hub = {
 
 function renderScreen(http: ReturnType<typeof fakeHub>['http']) {
   const props = { http, hub };
-  render(NetworkScreen, { props, context: routerContext(createRouter()) });
+  const router = createRouter();
+  render(NetworkScreen, { props, context: routerContext(router) });
+  return router;
 }
 
 const MDNS = 'http://harmony-ng-1234-5678.local:8089';
@@ -202,6 +208,120 @@ describe('NetworkScreen', () => {
     );
   });
 
+  it('applies the Wi-Fi country alone and keeps the network being typed', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const country = await screen.findByRole('combobox', { name: 'Country or region' });
+    const apply = screen.getByRole('button', { name: 'Apply country' });
+    expect(country).toHaveValue('');
+    expect(apply).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Network name (SSID)' }), '2');
+    await userEvent.selectOptions(country, 'Germany (DE)');
+    await userEvent.click(apply);
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/wifi-country',
+      { country: 'DE' },
+      { timeoutMs: 45_000 },
+    );
+    await waitFor(() => expect(appSnackbar().current?.message).toBe('Wi-Fi country updated.'));
+    expect(apply).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Network name (SSID)' })).toHaveValue('HomeNet2');
+  });
+
+  it('keeps the country chosen when the Hub refuses it or does not answer', async () => {
+    const { http } = fakeHub();
+    http.post.mockRejectedValueOnce(
+      new HubError(
+        'http',
+        'Wi-Fi connection failed with this country setting; previous country restored',
+        { status: 400 },
+      ),
+    );
+    renderScreen(http);
+    const country = await screen.findByRole('combobox', { name: 'Country or region' });
+    await userEvent.selectOptions(country, 'United States (US)');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply country' }));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe(
+        'The Hub kept its country: Wi-Fi connection failed with this country setting; previous country restored',
+      ),
+    );
+    expect(country).toHaveValue('US');
+
+    appSnackbar().clear();
+    http.post.mockRejectedValueOnce(new HubError('timeout', 'The Hub did not answer'));
+    await userEvent.click(screen.getByRole('button', { name: 'Apply country' }));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe(
+        'No answer from the Hub. Open this page again to see which country it kept.',
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Apply country' })).toBeEnabled();
+  });
+
+  it('tries a new country with the network, and keeps it out of a store-only save', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const ssid = await screen.findByRole('textbox', { name: 'Network name (SSID)' });
+    await userEvent.clear(ssid);
+    await userEvent.type(ssid, 'Guest');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Country or region' }),
+      'Germany (DE)',
+    );
+    expect(screen.getByText(/The new country goes with the network/)).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Save' })[1]).toBeDisabled();
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save and apply' })[1]);
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Switch to Guest?' })).getByRole('button', {
+        name: 'Save and apply',
+      }),
+    );
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/wifi-save',
+      {
+        ssid: 'Guest',
+        password: '',
+        open: false,
+        hidden: false,
+        keep_password: true,
+        country: 'DE',
+        apply: 'apply',
+      },
+      { timeoutMs: 30_000 },
+    );
+  });
+
+  it('holds the form while the country applies, and asks before leaving one not applied', async () => {
+    const { http } = fakeHub();
+    let answer: (reply: unknown) => void = () => {};
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const router = renderScreen(http);
+    const country = await screen.findByRole('combobox', { name: 'Country or region' });
+    await userEvent.selectOptions(country, 'Germany (DE)');
+    await router.navigate('/settings');
+    expect(router.leavePending).toBe(true);
+    router.cancelLeave();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Apply country' }));
+    expect(country).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
+    answer({ ok: true, country: 'DE' });
+    await waitFor(() => expect(country).toBeEnabled());
+    await router.navigate('/settings');
+    expect(router.leavePending).toBe(false);
+  });
+
+  it('shows a country set elsewhere that the list lacks', async () => {
+    const { http } = fakeHub({ ...structuredClone(networkStatusFixture), wifi_country: 'IL' });
+    renderScreen(http);
+    const country = await screen.findByRole('combobox', { name: 'Country or region' });
+    expect(country).toHaveValue('IL');
+    expect(within(country).getByRole('option', { name: 'Israel (IL)' })).toBeInTheDocument();
+  });
+
   it('forgets a fallback network after asking, then shows the list the Hub keeps', async () => {
     const { http } = fakeHub();
     renderScreen(http);
@@ -216,10 +336,12 @@ describe('NetworkScreen', () => {
     const status = structuredClone(networkStatusFixture) as NetworkStatus;
     delete status.wifi_fallbacks;
     delete status.config?.usb_wifi_adapter;
+    delete status.wifi_country;
     const { http } = fakeHub(status);
     renderScreen(http);
     await screen.findByRole('switch', { name: 'Wi-Fi setup over USB' });
     expect(screen.queryByText('Fallback networks')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Country or region' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'USB Wi-Fi adapter' })).toBeNull();
   });
 

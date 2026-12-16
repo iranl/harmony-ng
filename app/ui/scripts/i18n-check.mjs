@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Check the six translation catalogues against English (the reference).
+ * Check the translation catalogues against English (the reference).
  *
  * Fails when a catalogue misses a key, has a key English does not have, uses different
  * `{placeholders}` than English, or when `machine-translated.json` names a key that does not exist.
@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl'];
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn'];
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -124,7 +124,11 @@ async function checkMachineTranslations(root, locales, problems) {
   const data = JSON.parse(await readFile(file, 'utf8'));
   const counts = new Map();
   for (const [code, keys] of Object.entries(data)) {
-    if (code === 'about') continue;
+    if (code === 'about') {
+      if (typeof keys !== 'string')
+        problems.push('machine-translated.json: "about" must be a text.');
+      continue;
+    }
     if (!LOCALES.includes(code)) {
       problems.push(`machine-translated.json lists an unknown language "${code}".`);
       continue;

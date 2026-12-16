@@ -6,6 +6,7 @@ import {
   saveEthernet,
   saveWifi,
   scanWifi,
+  setWifiCountry,
   testWifi,
 } from './network';
 
@@ -21,6 +22,7 @@ describe('network requests', () => {
     await testWifi(http, wifi);
     await saveWifi(http, { ...wifi, apply: 'apply' });
     await forgetWifi(http, 'OldNet');
+    await setWifiCountry(http, 'DE');
     await saveEthernet(http, {
       eth_enabled: true,
       eth_fallback_wifi: true,
@@ -39,6 +41,7 @@ describe('network requests', () => {
       ['/api/wifi-test', wifi, { timeoutMs: 30_000 }],
       ['/api/wifi-save', { ...wifi, apply: 'apply' }, { timeoutMs: 30_000 }],
       ['/api/wifi-forget', { ssid: 'OldNet' }],
+      ['/api/wifi-country', { country: 'DE' }, { timeoutMs: 45_000 }],
       [
         '/api/ethernet-save',
         {

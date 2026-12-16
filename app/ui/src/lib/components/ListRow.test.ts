@@ -99,6 +99,14 @@ describe('ListRow', () => {
     expect(onclick).toHaveBeenCalledTimes(1);
   });
 
+  it('opens an external link in a new tab, without giving it the app', () => {
+    render(ListRow, { props: { title: 'Docs', href: 'https://example.com/', external: true } });
+
+    const row = screen.getByRole('link', { name: /Docs/ });
+    expect(row).toHaveAttribute('target', '_blank');
+    expect(row).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
   it('marks a disabled link as disabled and keeps it out of the tab order', async () => {
     const user = userEvent.setup();
     const onclick = vi.fn();
@@ -139,6 +147,21 @@ describe('ListRow', () => {
     expect(screen.getByRole('link', { name: 'Network Admin' })).toContainElement(
       screen.getByText('Admin'),
     );
+  });
+
+  it('follows the badge with more pills, lit or not', () => {
+    render(ListRow, {
+      props: {
+        title: 'Play',
+        badge: 'Plugin',
+        badges: [{ label: 'Locked' }, { label: 'IR', active: true }],
+        onclick: () => {},
+      },
+    });
+
+    expect(screen.getByRole('button', { name: 'Play Plugin Locked IR' })).toBeInTheDocument();
+    expect(screen.getByText('IR')).toHaveClass('active');
+    expect(screen.getByText('Locked')).not.toHaveClass('active');
   });
 
   it('draws the chevron after a trailing snippet', () => {

@@ -193,6 +193,10 @@ void remote_show_switch_target(void);
  * reply), when the remote is on a view that follows the Hub */
 void remote_follow_hub_activity(const char *act_id);
 void request_activity_switch_with_confirm(int act_idx);
+/* Clears any pending activity-switch confirmation prompt and notice */
+void ui_clear_activity_confirm(void);
+/* Opens the running activity's command screen (VIEW_DEVICES); false when powered off */
+bool ui_open_running_activity(void);
 void execute_active_dev_cmd(int idx);
 void execute_settings_action(int idx);
 int pair_opt_count(void);

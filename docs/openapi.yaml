@@ -29,10 +29,12 @@ info:
     every route that is not in this list (all other routes are admin only):
     `GET` `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`,
     `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`,
-    `/api/icons/archive`, `/assets/icons.tar.gz`, `/api/custom-icons`, `/api/ui-remote-layout`;
+    `/api/icons/archive`, `/assets/icons.tar.gz`, `/api/custom-icons`, `/api/ui-remote-layout`,
+    `/api/activity-keys`, `/api/favorites`;
     `POST` `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/poweroff`,
     `/api/activity-stop`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`,
-    `/api/button-press`, `/api/mqtt-publish`, `/api/bt-mouse`, `/api/v1/bt/mouse`.
+    `/api/button-press`, `/api/mqtt-publish`, `/api/bt-mouse`, `/api/v1/bt/mouse`,
+    `/api/activity-key`, `/api/favorite`.
     The other names of `/api/activity-cancel` (`/api/activity-reset`, `/api/interlock-reset`)
     are not in the list and need the admin role.
 
@@ -183,6 +185,8 @@ paths:
           update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
+          favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
         pushed:
           activity_state:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
@@ -201,7 +205,7 @@ paths:
             description: MQTT client state, sent when it changes (docs/API.md 10.13a)
             example: {type: mqtt_status, seq: 23, ts: 1762387200, enabled: true, connected: true, broker: 192.168.1.50, port: 1883, baseTopic: harmony/hub, haDiscovery: true}
           button:
-            description: First press and release of a physical key on an RF remote, with the mapped device command when any. Also sent for keys of a Bluetooth remote (source bt_remote), for POST /api/button-press (the source the caller gave, else api) and for a command sent to an MQTT-type device (source api); slot is present only for a key of an RF remote.
+            description: First press and release of a physical key on an RF remote, with the mapped device command when any. Also sent for keys of a Bluetooth remote (source bt_remote), for a key a client presses for a remote slot (source activity_key, POST /api/activity-key; tap, press and release), for POST /api/button-press (the source the caller gave, else api) and for a command sent to an MQTT-type device (source api); slot is present only for a key of an RF remote or a slot.
             example: {type: button, seq: 22, ts: 1762387200, slot: 1, button: VolumeUp, action: press, source: remote_rf, deviceId: "70321456", command: VolumeUp}
           ir_received:
             description: One learned IR signal while the capture mode is on (POST /api/ir-capture). timings are signed microseconds (+ mark, - space) of one frame ending with the gap; modulation is the measured carrier in Hz or null.
@@ -219,7 +223,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +260,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -376,6 +380,7 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
+                wifi_country: DE
                 config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
                 wifi_usb_adapter: false
                 wifi_fallbacks: [OldNetwork]
@@ -1210,7 +1215,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Get device inventory
-      description: Returns configured devices and command profiles. Also available under /api/devices. The example is an infrared device. A Bluetooth device (type BT) has bdaddr and the btAutoReconnect, btReconnectDurationSec and btReconnectDelaySec fields instead of controlPort; an MQTT device has mqttEnabled, mqttTopic and mqttPulseMs instead. Their commands have no port and repeats.
+      description: Returns configured devices and command profiles. Also available under /api/devices. The example is an infrared device. A Bluetooth device (type BT) has bdaddr and the btAutoReconnect, btReconnectDurationSec and btReconnectDelaySec fields instead of controlPort; an MQTT device has mqttEnabled, mqttTopic and mqttPulseMs instead. Their commands have no port and repeats. A device with inputs has inputs (a name and the command that selects it, docs/API.md 3.2); a HomeAssistant device gets them from the options of its input select (12.2), in the same shape, and stores none. A device without a list has no inputs field.
       responses:
         '200':
           description: Device list
@@ -1232,11 +1237,17 @@ paths:
                     isPowerAlwaysOn: false
                     powerOnSequence: []
                     powerOffSequence: []
+                    inputs:
+                      - {name: HDMI 1, command: InputHdmi1}
                     commands:
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
+                        repeats: 3
+                      - name: InputHdmi1
+                        keyCode: ""
+                        raw: "0000 006d 0022 0002 0155 00aa ..."
                         repeats: 3
 
   /api/devices:
@@ -1244,7 +1255,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Get device inventory (alias for /api/inventory)
-      description: Returns configured devices and command profiles.
+      description: Returns configured devices and command profiles, as /api/inventory does. A device with inputs has inputs (a name and the command that selects it, docs/API.md 3.2); a HomeAssistant device gets them from the options of its input select (12.2), in the same shape, and stores none. A device without a list has no inputs field.
       responses:
         '200':
           description: Device list
@@ -1266,11 +1277,17 @@ paths:
                     isPowerAlwaysOn: false
                     powerOnSequence: []
                     powerOffSequence: []
+                    inputs:
+                      - {name: HDMI 1, command: InputHdmi1}
                     commands:
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
+                        repeats: 3
+                      - name: InputHdmi1
+                        keyCode: ""
+                        raw: "0000 006d 0022 0002 0155 00aa ..."
                         repeats: 3
 
   /api/device-save:
@@ -1278,7 +1295,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Save or update device
-      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power. No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
+      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power (not the same as /api/device-power). No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
       requestBody:
         required: true
         content:
@@ -1324,6 +1341,7 @@ paths:
                 tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
                 stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
+                inputs: {oneOf: [{type: array, maxItems: 32, items: {type: object, properties: {name: {type: string, description: "1 to 63 bytes of UTF-8 text without control characters, not starting or ending with a space, unique without case"}, command: {type: string, description: "a command of the device (matched without case, stored as its saved name)"}}, required: [name, command]}}, {type: string, description: "the list as JSON text (a form post)"}, {type: "null"}], description: "The device's inputs (docs/API.md 3.2), checked against the device after the save: 400 naming the entry. null, an empty string or [] removes it; left out, the stored list is kept. A renamed command keeps its entries (they follow its id), a deleted one takes them. A HomeAssistant device's list is the options of its input select: a save may send it back unchanged, another one is 400"}
                 commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
@@ -1343,7 +1361,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1456,6 +1474,7 @@ paths:
                       plugin: {type: string}
                       delay: {type: integer, minimum: 0, maximum: 120000}
                       hold: {type: integer, minimum: 0, maximum: 10000}
+                      stopOnError: {type: boolean, default: false, description: "Ends the sequence at this step when its command could not be sent (also: no paired Bluetooth host, no MQTT broker) or its plugin answered ok false within 2 s; no answer does not end it"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1472,7 +1491,7 @@ paths:
                 ok: true
                 commandId: c_1a2b3c4d
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name in the same (transport, plugin) slot (ok false, with error)
+          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before; a name of only <, > and control characters (ok false, with error)
         '404':
           description: commandId was given but not found on the device (ok false, with error)
         '409':
@@ -1652,7 +1671,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (Interlock busy)
         '500':
-          description: The transition could not be built, for example an unknown activity id (Could not build the transition)
+          description: The transition could not be built, for example an unknown activity id (Could not build the transition); with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/current_activity:
     get:
@@ -1715,7 +1734,7 @@ paths:
                 ok: false
                 error: "Interlock busy"
         '500':
-          description: The activity's commands could not be built, or no memory
+          description: The activity's commands could not be built, or no memory; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/activity/help/answer:
     post:
@@ -1751,11 +1770,245 @@ paths:
               example:
                 success: true
                 sent: true
+        '400':
+          description: A Home Assistant toggle refused for its value (12.4); the question stays open
+        '403':
+          description: A Home Assistant toggle refused (authentication off, or MQTT without a broker login); the question stays open
         '404':
           description: Device is not waiting for a Help answer
         '409':
-          description: The Help question is no longer valid (the Hub left the Help's activity, or it is older than 5 minutes)
+          description: The Help question is no longer valid (the Hub left the Help's activity, or it is older than 5 minutes), or a Home Assistant toggle that is not exported (the question stays open)
+        '503':
+          description: A Home Assistant toggle with no bridge connected; the question stays open
 
+  /api/activity-key:
+    post:
+      tags:
+        - Activities
+      summary: Press a key of a remote slot in the running activity
+      description: |
+        The key is looked up as the slot's remote's (hub_rf, the same code): the slot's key layer,
+        the running activity's binding, then the map's "-1", "default" or only activity, and
+        numpadDevice (unless numpadDisabled) for the number keys. Only the press of a binding
+        runs (never longPress or doublePress). hub_daemon runs what the binding asks for, as the
+        client's request: a device command as send_command, an activity start or stop and Help
+        as start_activity, stop_activity and activity_help, a sleep timer as POST /api/sleep-timer;
+        the answer is theirs (reason failed with their code when refused). A hold or release
+        with no key held does nothing (kind none). Once a hold comes more than 2 s after the
+        key's last press or hold, the key repeats no more until its next press; a release up to
+        10 s after the key's last press or hold sends the release of the command the press sent
+        (not a new lookup), a later one nothing.
+        A tap, press or release gives a button event with source activity_key. Capability
+        activity_keys. See docs/API.md 4.12 for the key names (no RF remote has SkipForward or
+        SkipBackward: only a map that binds them).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                  default: 1
+                button:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,63}$'
+                  description: Key name of the map (VolumeUp, ChannelUp, Number5, Play, ...)
+                action:
+                  type: string
+                  enum: [tap, press, down, hold, repeat, release, up]
+                  default: tap
+              required: [button]
+            example:
+              slot: 1
+              button: ChannelUp
+      responses:
+        '200':
+          description: What the key resolved to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyResult'
+              example:
+                ok: true
+                slot: 1
+                button: ChannelUp
+                kind: command
+                deviceId: "6"
+                command: ChannelUp
+        '400':
+          description: invalid_slot, or bad_request (no button, a name with other characters, another action or one that is not text)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map (the slot has no button map; never for the release of a held key)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: unbound (nothing runs, nothing was sent) or no_activity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable (hub_rf not running)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/activity-keys:
+    get:
+      tags:
+        - Activities
+      summary: Keys whose press runs something now
+      description: The keys of the slot's layer, running activity and fallback entry, the number keys numpadDevice has a command for, and PowerOffActivity while an activity runs; sorted by name. docs/API.md 4.12.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 6, default: 1}
+      responses:
+        '200':
+          description: The key list
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "2"
+                layer: null
+                keys: [ChannelDown, ChannelUp, Number0, PowerOffActivity, VolumeUp]
+        '400':
+          description: invalid_slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/favorites:
+    get:
+      tags:
+        - Activities
+      summary: Favorites of an activity
+      description: The favorites of the activity (the running one when left out) in the slot's map; enabled is the activity's favoritesEnabled. Capability favorites. docs/API.md 4.13.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 6, default: 1}
+        - name: activity
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: The favorites
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "2"
+                enabled: true
+                favorites:
+                  - label: BBC One
+                    icon: bbc_one.png
+                    deviceId: "6"
+                    command: Channel101
+        '400':
+          description: invalid_slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: no_activity (nothing runs and no activity given)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/favorite:
+    post:
+      tags:
+        - Activities
+      summary: Run a favorite of the running activity by its label
+      description: The running activity's favorite of that label (ASCII case ignored; the first of equal labels), as a tap of the remote's button. No fallback entry. No button event. docs/API.md 4.13.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                  default: 1
+                label:
+                  type: string
+              required: [label]
+            example:
+              label: BBC One
+      responses:
+        '200':
+          description: What the favorite resolved to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyResult'
+        '400':
+          description: invalid_slot or bad_request (no label)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map, or unknown_favorite (the running activity has no favorite with that label)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: no_activity, or unbound (the favorite runs nothing)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
   /api/poweroff:
     post:
       tags:
@@ -1787,7 +2040,7 @@ paths:
         '409':
           description: Only with dry_run, while a transition runs (busy)
         '500':
-          description: The transition could not be built
+          description: The transition could not be built; with dry_run, the plan could not be listed (Could not build the plan, The plan is too large to list)
 
   /api/ha-bridge:
     get:
@@ -1880,7 +2133,7 @@ paths:
                       device: {type: string, minLength: 1, maxLength: 63}
                       available: {type: boolean}
                       power: {type: string, enum: ["on", "off", unknown]}
-                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes. A device with an input list (inputs, or a HomeAssistant device's input select) takes only one of its names (case ignored, stored as the list spells it); another name is dropped: the entry is applied with input null and named in inputs_dropped"}
                       volume: {type: [number, "null"], minimum: 0, maximum: 1}
                       muted: {type: [boolean, "null"]}
                       playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
@@ -1895,10 +2148,10 @@ paths:
                 - {device: "12", available: true, power: "on", level: 0.5}
       responses:
         '200':
-          description: Accepted; the entries that could not be applied are listed with the reason
+          description: Accepted; the entries that could not be applied are listed with the reason in rejected. An entry whose input is not one of the names of a device with an input list is applied with input null and listed in inputs_dropped, which is left out when no input was dropped.
           content:
             application/json:
-              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}]}
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}], inputs_dropped: [{device: "3", error: "input is not one of the device's inputs"}]}
         '400':
           description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
           content:
@@ -1928,6 +2181,111 @@ paths:
           content:
             application/json:
               example: {ok: false, error: too many reports, retry_after: 1}
+
+  /api/device-power:
+    post:
+      tags:
+        - Activities
+      summary: Power one device on or off
+      description: |
+        Runs the steps an activity switch sends to power this one device (docs/API.md 4.4b): its power
+        sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
+        class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
+        off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
+        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
+        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
+        them. The activity does not change; no activity_progress frames.
+        Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
+        another device's commands go out. The running job's own device asked the same way answers 200
+        with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power
+        on) a request for a device takes the job over: its commands go out at once and the new job lasts
+        as long as the warm-up still runs. An activity start asked while the job's commands go out waits
+        behind them and starts when the warm-up begins; one asked during the warm-up starts at once; the
+        switch counts the devices still warming up as on. A dry run, and a request with nothing to send,
+        answer at any time. A Home Assistant command of the job (a HomeAssistant device, a Combined
+        device's ha command) goes out with the origin of the request (api; mqtt over MQTT), not activity,
+        and the request is refused (403) where a direct command from there would be: authentication off,
+        MQTT without a broker login. Not the same as /ir/device-power, an alias of /api/device-save.
+        Capability device_power. Open to the user role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device, power]
+              properties:
+                device:
+                  type: string
+                  description: The device id (a whole number is taken too), never its name
+                power:
+                  type: string
+                  enum: ["on", "off"]
+                dry_run:
+                  type: boolean
+                  default: false
+            example:
+              device: "1"
+              power: "on"
+              dry_run: true
+      responses:
+        '200':
+          description: |
+            The steps run now (state started), the device already goes that way in the running job or a
+            job it took over (state running: nothing sent, steps empty, durationMs the time the job still
+            runs), there is
+            nothing to send (state nothing_to_send, reason power_always_on, no_power_commands, already_on
+            or already_off), or the plan of a dry run (state dry_run). jobId names the job that runs the
+            request (null for nothing_to_send and dry_run). powerState is the device state when the request
+            came (null without a state source); durationMs the time the steps take.
+          content:
+            application/json:
+              example:
+                ok: true
+                device: "1"
+                name: "TV"
+                power: "on"
+                state: "started"
+                jobId: 7
+                reason: null
+                powerState: null
+                durationMs: 1500
+                steps:
+                  - description: "Power on TV"
+                    type: 2
+                    deviceId: "1"
+                    command: "PowerOn"
+                    delayMs: 300
+                  - description: "Warmup delay 1200ms"
+                    type: 0
+                    delayMs: 1200
+        '400':
+          description: The body is not a JSON object, device is missing or not a device id, or power is not "on" or "off"
+        '403':
+          description: A Home Assistant command of the job that the request's route may not send (authentication off; over MQTT without a broker login), with the error a direct command gets; nothing is sent (never for a dry run)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Home Assistant devices need authentication"
+        '404':
+          description: No device with that id
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Device not found"
+        '409':
+          description: An activity switch or Help runs or its commands are still being sent (busy activity_switch), or another device's commands go out (busy device_power); busyId names it
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Busy: device 3 is being powered"
+                busy: "device_power"
+                busyId: "3"
+        '500':
+          description: The device's power steps could not be built
 
   /api/sleep-timer:
     get:
@@ -2054,8 +2412,8 @@ paths:
                 type: {type: string}
                 icon: {type: string}
                 order: {type: integer, description: "Display Order. Left out, an existing activity keeps its order and a new one is put after the highest (99 at most)"}
-                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}}}}
-                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}}}}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}, value: {description: "Command steps of a Home Assistant slider (a number 0 to 1) or select (one of its options, at most 31 bytes): the fixed value sent (docs/API.md 12.4)"}}}}
                 deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
             example:
               id: "123456"
@@ -2082,7 +2440,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -2121,7 +2479,7 @@ paths:
       tags:
         - Activities
       summary: Test sequence execution
-      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); at most 64 steps, and the steps left after 300 s are not sent.
+      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); before each command the Hub also waits the device's gap (its interDeviceDelay or key delay, at most 10 s), and a closed connection does not stop the steps; at most 64 steps, and the steps left after 300 s are not sent.
       requestBody:
         required: true
         content:
@@ -2153,7 +2511,7 @@ paths:
                 ok: true
                 executed: 2
         '400':
-          description: More than 64 steps (the most a saved sequence can hold)
+          description: 'More than 64 steps (the most a saved sequence can hold). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: steps[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
           content:
             application/json:
               example:
@@ -2184,6 +2542,9 @@ paths:
         Transmits an IR command by device ID and one command name, or raw Pronto hex. Also
         available under /ir/send. A list of commands, num_repeats, delay_secs and hold_secs are
         taken only by the WebSocket and MQTT send_command action (API.md 10.3, 8.1), not here.
+        A command of a HomeAssistant device, or an ha command of a Combined device, goes to the
+        Home Assistant bridge (API.md 12.4): a tap waits for the integration's result, at most 2 s;
+        press, hold, release and live taps are answered at once.
       requestBody:
         required: true
         content:
@@ -2224,8 +2585,16 @@ paths:
                 port: {type: integer, default: 7}
                 repeats: {type: integer, minimum: 0, maximum: 20, default: 3, description: "N of the press of a pronto code: frames after the first (higher is 20; 0 the start part alone); left out, 3 as for a device without pressMinRepeats"}
                 value:
-                  type: integer
-                  description: Numeric argument of a plugin command (a slider, a level), sent as the datagram's value. A command with a range refuses a value outside it with 400.
+                  oneOf:
+                    - type: integer
+                    - type: number
+                    - type: string
+                  description: Numeric argument of a plugin command (a slider, a level), sent as the datagram's value; an integer, or a string holding one. A command with a range refuses a value outside it with 400. For a HomeAssistant command (API.md 12.4) a number from 0 to 1 for a slider, one of the options (a string) for a select, ignored for a button or switch.
+                origin:
+                  type: string
+                  enum: [remote, bt_remote]
+                  description: Taken only from the Hub itself (hub_rf, hub_btstack); names the sender in the ha_command of a HomeAssistant command (API.md 12.4). Any other client is api.
+                slot: {type: integer, minimum: 1, maximum: 6, description: "With origin remote: the remote's slot"}
             examples:
               byDevice:
                 value:
@@ -2270,14 +2639,31 @@ paths:
           description: |
             Neither deviceId with one command name nor a Pronto code; "value must be an integer"; "value out of
             range" (a plugin command with a range); "value required (the command has a range)"; "address Home
-            Assistant devices by id" (device is the name of a HomeAssistant device, API.md 12.3)
+            Assistant devices by id" (device is the name of a HomeAssistant device, API.md 12.3); for a
+            HomeAssistant command "value required" (a slider or select without a value) and "value out of range"
+        '403':
+          description: A HomeAssistant command while authentication is off ("Home Assistant devices need authentication", API.md 12.1)
+        '502':
+          description: The Home Assistant integration answered the command with ok false; "error" is its text (API.md 12.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                deviceId: "21"
+                command: PowerToggle
+                error: Entity light.living is unavailable
+        '504':
+          description: No result from the Home Assistant integration within 2 s ("error":"Home Assistant did not answer"); the command may still have been carried out
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command (not sent until API.md 12.4)
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3); an infrared command whose keyCode and raw are empty ("error":"The command has no code to send", API.md 5.1)
         '503':
           description: |
             The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full");
+            a HomeAssistant command with no Home Assistant bridge connected, or whose bridge left while it waited
+            ("error":"Home Assistant not connected"), or while 4 requests already wait for one
+            ("error":"too many waiting Home Assistant commands");
             or, with wait true, hub_btstack answered that the Bluetooth command did not go out (bt.result nacked,
             bt.reason one of no_host, no_link, link_closed, queue_full, refused, not_sent, timeout, too_many, API.md 6.9)
           content:
@@ -2973,6 +3359,8 @@ paths:
                   name: Homatics B25
                   bdaddr: "11:22:33:44:55:66"
                 activities: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it.'
 
   /api/remote-mapping-save:
     post:
@@ -2993,7 +3381,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':
@@ -4001,6 +4389,8 @@ paths:
                 layouts:
                   "123456":
                     grid: []
+        '500':
+          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty layouts, which a save would store over them.'
     post:
       tags:
         - UI Remote Layout
@@ -4024,7 +4414,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':
@@ -4055,6 +4445,8 @@ paths:
                     VolumeUp: {type: command, action: device_cmd, deviceId: "70321456", command: VolumeUp}
                     PowerOffActivity: {type: command, action: poweroff}
                 devices: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
 
   /api/rf-mapping-save:
     post:
@@ -4084,7 +4476,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: No body (Request body required), or the body is not a JSON object
+          description: 'No body (Request body required), or the body is not a JSON object. A binding (at any depth, device pages included) with a fixed value its Home Assistant slider or select does not take: "value out of range: <binding> (device <id>, command <name>)" (docs/API.md 12.4); a binding without a value is saved.'
         '413':
           description: Body of 256 KB or more (Mapping too large)
         '500':
@@ -4139,8 +4531,10 @@ paths:
                 sanitizedForScreenless: false
         '400':
           description: Nothing selected, or only the settings to a destination without a screen; nothing written
+        '413':
+          description: 'The copy would be 262144 bytes (256 KB) or more (Mapping too large); nothing written. The copy to a destination without a screen is printed again, compact: a number written short in the source (1e9) can come out longer.'
         '500':
-          description: The copy could not be written
+          description: The copy could not be written, or the source's map (slot 1 also its old elite_remote_map.json) is 262144 bytes or more, which the Hub does not read; nothing written
 
   /api/mqtt-status:
     get:
@@ -4357,6 +4751,7 @@ paths:
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -4376,6 +4771,38 @@ paths:
               example:
                 ok: false
                 error: "Incorrect Wi-Fi password"
+
+  /api/wifi-country:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Set or clear the Wi-Fi regulatory country code
+      description: Admin only. Updates country=XX in both wpa_supplicant files. When wpa_supplicant is running and connected, verifies the link stays COMPLETED after reconfiguring and restores the previous country on failure. Returns 200 as a no-op without reconfiguring when the country is already stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                country: {type: string, description: "2-letter uppercase ISO code (e.g. DE, PT, US), or \"\" / \"00\" to reset to default world domain"}
+              required: [country]
+            example:
+              country: DE
+      responses:
+        '200':
+          description: Country updated
+          content:
+            application/json:
+              example:
+                ok: true
+                country: DE
+        '400':
+          description: Invalid country code, or Wi-Fi connection failed with the new country (previous country restored)
+        '409':
+          description: Another Wi-Fi test or save is running
+        '500':
+          description: Could not write wpa_supplicant files
 
   /api/wifi-forget:
     post:
@@ -4431,6 +4858,7 @@ paths:
                 keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
+                country: {type: string, description: "Optional 2-letter uppercase ISO country code (e.g. DE, PT, US), or \"\" / \"00\" to clear (400 if changed on apply=save or force=1; use POST /api/wifi-country)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -5010,7 +5438,7 @@ paths:
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
-          description: Body over 2 MB
+          description: 'Body over 2 MB, or a section the Hub would not read back; nothing was changed, no section of a bundle is applied: devices or activities of 1,000,000 bytes or more as the Hub writes them ("Import refused, nothing was changed: ''devices'' would take 1 MB or more, more than the Hub can read back"), or bt_remote_map, remote_slot1_map to remote_slot6_map or ui_remote_layout of 262144 bytes or more, written compact ("... would take 256 KB or more ..."). docs/API.md 9.2.'
         '500':
           description: 'The files could not be written (Import failed: could not write the files)'
 
@@ -5019,7 +5447,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins
@@ -5041,6 +5469,9 @@ paths:
                     size_bytes: 24576
                     size_formatted: 24.0 KB
                 storage:
+                  reuse_unchanged: true
+                  reserve_bytes: 262144
+                  update_window_bytes: 65536
                   total_bytes: 16777216
                   free_bytes: 8388608
                   used_bytes: 8388608
@@ -5115,7 +5546,7 @@ paths:
       tags:
         - Plugins
       summary: List plugins offered by the configured repositories
-      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition), plus repository (the list it came from). Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
+      description: The plugins of every repository.json in the repository list, as the repositories give them (id, name, version, author, description, download_url, sha256, device_definition, and unpacked_bytes, the size of the archive's files in bytes, when the repository gives it), plus repository (the list it came from). The newest release in an entry's next list that this Hub meets stands in, when it is newer than the top level or the Hub cannot run the top level, with its own version, download_url, sha256, min_harmony_version, platform and unpacked_bytes. Entries without an id are left out. Cached 10 minutes; refresh=1 fetches the repositories again.
       parameters:
         - name: refresh
           in: query
@@ -5403,3 +5834,30 @@ components:
         OAuth2 Bearer Token Authentication.
         Supports in-memory session tokens (`hht_...` generated via `/api/auth/token`) and persistent Personal Access Tokens (`pat_...` generated via `/api/auth/tokens`).
         Supply header `Authorization: Bearer <token>`.
+  schemas:
+    KeyResult:
+      type: object
+      description: What an activity key or favorite resolved to (docs/API.md 4.12)
+      properties:
+        ok: {type: boolean, const: true}
+        slot: {type: integer}
+        button: {type: string, description: The key (activity keys)}
+        label: {type: string, description: The favorite (favorites)}
+        kind:
+          type: string
+          enum: [command, activity_start, activity_stop, help, sleep_timer, layer, none]
+          description: none for a hold or release that sends nothing (no key held, a hold more than 2 s late, a release more than 10 s late, a press that sent no command), and for a layer toggle while an activity switch is under way (the key is bound; nothing turned)
+        deviceId: {type: string, description: kind command}
+        command: {type: string, description: kind command}
+        activity: {type: string, description: kind activity_start}
+        minutes: {type: integer, description: kind sleep_timer}
+      required: [ok, slot, kind]
+    KeyRefusal:
+      type: object
+      properties:
+        ok: {type: boolean, const: false}
+        reason:
+          type: string
+          enum: [invalid_slot, bad_request, no_map, no_activity, unbound, unknown_favorite, rf_unavailable, failed]
+        error: {type: string, description: For people}
+      required: [ok, reason, error]

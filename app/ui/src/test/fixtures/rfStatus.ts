@@ -43,6 +43,9 @@ export const rfStatusFixture = {
       rf_address: '12345678',
       sw_version: '2.4.2',
       remote_id: '20140101120000-000002',
+      ota_sent: null,
+      ota_available: false,
+      needs_usb: false,
       config_version: 34,
       battery: {
         percent: 87,
@@ -80,6 +83,9 @@ export const rfStatusFixture = {
       address: '87654321',
       rf_address: '87654321',
       sw_version: 'N/A',
+      ota_sent: null,
+      ota_available: false,
+      needs_usb: false,
       config_version: 0,
       battery: {
         percent: 0,

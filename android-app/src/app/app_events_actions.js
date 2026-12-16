@@ -326,6 +326,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('b25RunPresetBtn')?.addEventListener('click', () => this.autoMapB25Preset());
     document.getElementById('b25ScanBtn')?.addEventListener('click', () => this.scanB25Remote());
     document.getElementById('b25PairBtn')?.addEventListener('click', () => this.pairB25Remote());
+    document.getElementById('b25UnpairBtn')?.addEventListener('click', () => this.unpairB25Remote());
     document.getElementById('b25RefreshBtn')?.addEventListener('click', () => this.loadRemotesView());
 
     // Harmony Remote Buttons
@@ -496,6 +497,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       b.addEventListener('click', () => this.saveWifiConfig(b.getAttribute('data-apply')));
     });
     document.getElementById('btnWifiScan')?.addEventListener('click', () => this.scanWifiNetworks());
+    document.getElementById('btnWifiCountryApply')?.addEventListener('click', () => this.applyWifiCountry());
     document.getElementById('btnWifiTest')?.addEventListener('click', () => this.testWifiConfig());
     document.addEventListener('click', (e) => {
       const dd = document.getElementById('wifiScanDropdown');

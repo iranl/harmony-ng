@@ -22,3 +22,8 @@ export function slotSummary(slot: RfSlot, label: string): string {
     .filter(Boolean)
     .join(' · ');
 }
+
+/** "Slot 1 · Harmony Elite", "Slot 2 · Empty": a slot in a list of slots. */
+export function slotLabel(slot: RfSlot): string {
+  return `${t('rf.slot', { slot: slot.slot })} · ${slot.active ? remoteName(slot) : t('rf.empty')}`;
+}

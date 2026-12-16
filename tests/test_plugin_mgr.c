@@ -201,6 +201,10 @@ static int manifest_has(const char *id, const char *text) {
     return hit;
 }
 
+#ifdef PLUGIN_UPDATE_TESTS
+#include "plugin_update_cases.h"
+#endif
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* progress survives an abort in CI logs */
     char err[256] = {0};
@@ -212,6 +216,14 @@ int main(void) {
     unlink(RUN "/marketplace_cache.json");
     /* /tmp has no size here (statfs of /proc, as ramfs on the Hub): free RAM is read from this */
     write_file(PLUGIN_MEMINFO_PATH, MEMINFO_PLENTY, 0);
+
+#ifdef PLUGIN_UPDATE_TESTS
+    test_space_updates();
+    test_update_rules();
+#ifdef PLUGIN_UPDATE_TESTS_ONLY
+    return 0;
+#endif
+#endif
 
     /* 1. Unreadable and corrupt archives */
     assert(plugin_mgr_install_archive("/tmp/non_existent_archive.tar.gz", NULL, err, sizeof(err)) == -1 && err[0]);
@@ -239,6 +251,16 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"L\", \"range\": [100, 1]}]}}", "range" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irKeyCode\": \"\"}]}}", "irKeyCode" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irWhen\": \"a b\"}]}}", "irWhen" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": []}]}}", "needs 1 to" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [7]}]}}", "must be an object" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"Typo\"}]}]}}", "not in default_commands" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"M\"}]}]}}", "is a macro too" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"transport\": \"plugin\"}]}]}}", "names no command" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\"}]}]}}", "needs a delay" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\", \"delay\": 120001}]}]}}", "needs a delay" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}], \"optional_commands\": [{\"name\": \"O\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"O\"}]}]}}", "not in default_commands" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"H\", \"stopOnError\": \"yes\"}]}]}}", "true or false" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"macroSteps\": [{\"command\": \"H\"}]}]}}", "needs \"transport\"" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": \"libbearssl.so.0\"}", "must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"../lib/x.so\"]}", "bad library name" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"libnope.so.0\"]}", "does not have" },
@@ -287,11 +309,39 @@ int main(void) {
     unlink("/tmp/test_iralt.tar.gz");
     printf("[+] default_commands with irKeyCode and irWhen: installed.\n");
 
+    /* The sequence of docs/PLUGINS.md is accepted, its step names in any case; 33 steps are not */
+    for (int nsteps = 32; nsteps <= 33; nsteps++) {
+        char man[4096];
+        int l = snprintf(man, sizeof(man),
+                         "{\"id\": \"seq\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
+                         "\"default_commands\": [{\"name\": \"PortCheck\"}, {\"name\": \"Home\"},"
+                         " {\"name\": \"WakeAndHome\", \"transport\": \"macro\", \"macroSteps\": ["
+                         "{\"type\": \"command\", \"command\": \"portcheck\", \"stopOnError\": true},"
+                         " {\"type\": \"delay\", \"delay\": 500}");
+        for (int i = 2; i < nsteps; i++)
+            l += snprintf(man + l, sizeof(man) - (size_t)l, ", {\"type\": \"command\", \"command\": \"Home\"}");
+        snprintf(man + l, sizeof(man) - (size_t)l, "]}]}}");
+        make_src("seq", "1", "exec sleep 300");
+        write_file(SRC "/manifest.json", man, 0);
+        pack("/tmp/test_seq.tar.gz");
+        rc = plugin_mgr_install_archive("/tmp/test_seq.tar.gz", NULL, err, sizeof(err));
+        if (rc != (nsteps > 32 ? -1 : 0) || (rc && !strstr(err, "needs 1 to 32"))) {
+            fprintf(stderr, "sequence of %d steps: rc=%d err=%s\n", nsteps, rc, err);
+            assert(0);
+        }
+        if (rc == 0) plugin_mgr_uninstall("seq");
+    }
+    unlink("/tmp/test_seq.tar.gz");
+    printf("[+] default_commands with a command sequence: 32 steps installed, 33 refused.\n");
+
     /* Valid optional_commands with range, irKeyCode and irWhen are accepted */
     make_src("optcmd", "1", "exec sleep 300");
     write_file(SRC "/manifest.json",
                "{\"id\": \"optcmd\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
-               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"optional_commands\": ["
+               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"default_commands\": [{\"name\": \"Home\"}],"
+               " \"optional_commands\": ["
+               "{\"name\": \"GoHome\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\", \"delay\": 120000},"
+               " {\"command\": \"Home\"}]},"
                "{\"name\": \"Optical\", \"keyCode\": \"PLUGIN:optcmd:KEY_OPTICAL\", \"range\": [0, 10],"
                " \"irKeyCode\": \"G:GoVideoO1 32 Bit:()(0xE0E07D82)():3\", \"irWhen\": \"hdmi_via_ir\"}]}}", 0);
     pack("/tmp/test_optcmd.tar.gz");
@@ -300,7 +350,7 @@ int main(void) {
     assert(rc == 0);
     plugin_mgr_uninstall("optcmd");
     unlink("/tmp/test_optcmd.tar.gz");
-    printf("[+] optional_commands with range, irKeyCode and irWhen: installed.\n");
+    printf("[+] optional_commands with range, irKeyCode, irWhen and a sequence of default_commands: installed.\n");
 
     /* A library the Hub has (HARMONY_PLUGIN_LIB_DIR) is accepted */
     sh("mkdir -p " ROOT "/lib && : > " ROOT "/lib/libok.so.0");
@@ -856,6 +906,10 @@ int main(void) {
         usleep(300000); /* its stop waits 1 s for a leader that ignores SIGTERM */
         assert(plugin_mgr_set_enabled("slowstop", 0) == PLUGIN_ERR_BUSY);
         assert(access(ROOT "/plugins/slowstop/disabled", F_OK) != 0);
+        {   FILE *lf = fopen(ROOT "/plugins/.slowstop.old", "w"); assert(lf); fputs("x", lf); fclose(lf);
+            int brc = plugin_mgr_install_archive("/tmp/test_slowstop.tar.gz", NULL, err, sizeof(err));
+            assert(brc == PLUGIN_ERR_BUSY && !access(ROOT "/plugins/.slowstop.old", F_OK));
+            unlink(ROOT "/plugins/.slowstop.old"); }
         pthread_join(t, NULL);
         assert(t_rc == 0 && plugin_mgr_is_running("slowstop"));
     }
@@ -1001,6 +1055,11 @@ int main(void) {
     assert(rc == -1 && strstr(err, "reserved") && access(ROOT "/plugins/ha", F_OK) != 0);
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
+    /* A development source may have switched to a different project. */
+    write_file("/tmp/test_dev_src/manifest.json",
+               "{\"id\":\"other-dev\",\"version\":\"2.0.1\",\"entrypoint\":\"bin/drv\"}", 0);
+    assert(plugin_mgr_pull("test-dev-plug", err, sizeof(err)) < 0 && strstr(err, "ID"));
+    assert(access(ROOT "/plugins/other-dev", F_OK) && manifest_has("test-dev-plug", "2.0.0"));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
     if (rc != 0 || rc_pull != 0) fprintf(stderr, "dev: rc=%d pull=%d err=%s\n", rc, rc_pull, err);
     assert(rc == 0 && rc_pull == 0);
@@ -1040,11 +1099,165 @@ int main(void) {
     assert(wait_port(9990));
     int rc_twin = plugin_mgr_install_from_url("http://127.0.0.1:9990/b.tar.gz", NULL, err, sizeof(err));
     int had_b = manifest_has("twin", "1.0.0");
+    /* The Update action uses install_from_url, not pull. A matching id
+     * alone must not let the other repository replace the plugin. */
+    assert(plugin_mgr_install_from_url("http://127.0.0.1:9990/a.tar.gz", NULL, err, sizeof(err)) == -1);
+    assert(strstr(err, "source") && manifest_has("twin", "1.0.0"));
+    char proxy_sha[65];
+    file_sha("/tmp/test_repo_srv/b.tar.gz", proxy_sha);
+    assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
+    /* Two mirrors point at the same archive. For an already-installed plugin,
+     * its recorded repository breaks the tie on both URL and proxy upload paths. */
+    {
+        char catalog[832];
+        const char *url = "http://127.0.0.1:9990/b.tar.gz";
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/b.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) == 0);
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
+        assert(!plugin_mgr_pull("twin", err, sizeof(err)));
+        /* A fresh install (not yet installed) still refuses ambiguous mirrors. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"fresh_m\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/b.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"fresh_m\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_from_url(url, proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+    }
+    /* Pull handles CATALOG_SHARED (same archive under two versions) and reports Multiple on
+     * CATALOG_AMBIGUOUS (two different archives for the same id in one repository). */
+    {
+        char catalog[1024];
+        const char *url = "http://127.0.0.1:9990/b.tar.gz", *b = "http://127.0.0.1:9990/b.json";
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"2.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", b, url, proxy_sha, b, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) == 0);
+        /* Browser upload also skips entries for other plugin IDs sharing the same archive. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"other\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", b, url, proxy_sha, b, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) == 0);
+        /* Two different archives for twin in repo b => Multiple (not "no longer lists"). */
+        char a_sha[65];
+        file_sha("/tmp/test_repo_srv/a.tar.gz", a_sha);
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"9.9.9\",\"repository\":\"%s\","
+                 "\"download_url\":\"http://127.0.0.1:9990/a.tar.gz\",\"sha256\":\"%s\"}]",
+                 b, url, proxy_sha, b, a_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "Multiple") && strstr(err, "repository"));
+        /* Shared archive in repo b listed as twin 1.0.0, twin 2.0.0 and other 1.0.0,
+         * where the archive actually contains other 1.0.0: pulling twin must refuse it. */
+        {
+            char imp_sha[65];
+            make_src("other", "1.0.0", "exec sleep 309");
+            pack("/tmp/test_repo_srv/impostor.tar.gz");
+            file_sha("/tmp/test_repo_srv/impostor.tar.gz", imp_sha);
+            const char *imp_url = "http://127.0.0.1:9990/impostor.tar.gz";
+            snprintf(catalog, sizeof(catalog),
+                     "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                     "{\"id\":\"twin\",\"version\":\"2.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                     "{\"id\":\"other\",\"version\":\"1.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"}]",
+                     b, imp_url, imp_sha, b, imp_url, imp_sha, b, imp_url, imp_sha);
+            write_file(RUN "/marketplace_cache.json", catalog, 0);
+            assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "selected release"));
+            assert(access(ROOT "/plugins/other", F_OK) != 0);
+            assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
+        }
+        /* Mirrors a and c both list twin 1.0.0 (neither is the recorded repo b):
+         * both URL update and browser upload must report Multiple, not No SHA-256 or ID mismatch. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/c.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_from_url(url, NULL, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+    }
+    /* Several plugins may list one archive: its manifest (twin 1.0.0) picks the entry. */
+    {
+        const char *url = "http://127.0.0.1:9990/b.tar.gz", *b = "http://127.0.0.1:9990/b.json";
+        const char *other_sha = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        const struct {
+            const char *id[3], *version[3], *repo[3], *sha[3], *error;
+        } shared[] = {
+            {{"other", "twin"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, NULL},
+            {{"twin", "twin"}, {"2.0.0", "1.0.0"}, {"a", "b"}, {proxy_sha, proxy_sha}, NULL},
+            {{"other", "another"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
+            {{"other", "twin"}, {"1.0.0", "9.0.0"}, {"b", "b"}, {proxy_sha, proxy_sha}, "selected release"},
+            {{"twin", "twin", "other"}, {"1.0.0", "1.0.0", "1.0.0"}, {"b", "a", "b"},
+             {proxy_sha, proxy_sha, proxy_sha}, NULL},
+            {{"twin", "other"}, {"1.0.0", "1.0.0"}, {"b", "b"}, {proxy_sha, other_sha}, "Multiple"},
+        };
+        for (size_t c = 0; c < sizeof(shared) / sizeof(shared[0]); c++) {
+            char catalog[1600];
+            size_t n = 0;
+            for (int i = 0; i < 3 && shared[c].id[i]; i++)
+                n += snprintf(catalog + n, sizeof(catalog) - n,
+                              "%c{\"id\":\"%s\",\"version\":\"%s\",\"repository\":\"%s\","
+                              "\"download_url\":\"%s\",\"sha256\":\"%s\"}", i ? ',' : '[',
+                              shared[c].id[i], shared[c].version[i],
+                              !strcmp(shared[c].repo[i], "b") ? b : "http://127.0.0.1:9990/a.json",
+                              url, shared[c].sha[i]);
+            snprintf(catalog + n, sizeof(catalog) - n, "]");
+            write_file(RUN "/marketplace_cache.json", catalog, 0);
+            int pid = installed_field("twin", "pid");
+            int rc_shared = plugin_mgr_install_from_url(url, NULL, err, sizeof(err));
+            if (shared[c].error)
+                assert(rc_shared < 0 && strstr(err, shared[c].error) && installed_field("twin", "pid") == pid);
+            else {
+                /* installed, and bound to the repository of the entry it picked */
+                assert(!rc_shared && manifest_has("twin", "1.0.0"));
+                sh("grep -q '/b.json' " ROOT "/plugins/twin/.source.json");
+            }
+            assert(access(ROOT "/plugins/other", F_OK));
+        }
+    }
+    /* A correct digest alone does not prove that the catalog describes the
+     * downloaded package. Check pulls, the Update button and browser proxy. */
+    for (int wrong_id = 0; wrong_id <= 1; ++wrong_id) {
+        char digest[65], catalog[512];
+        make_src(wrong_id ? "other-audio" : "twin", "2.0.0", "exec sleep 309");
+        pack("/tmp/test_repo_srv/change.tar.gz");
+        file_sha("/tmp/test_repo_srv/change.tar.gz", digest);
+        const char *url = "http://127.0.0.1:9990/change.tar.gz";
+        snprintf(catalog, sizeof(catalog), "[{\"id\":\"twin\",\"version\":\"%s\","
+                 "\"repository\":\"http://127.0.0.1:9990/b.json\",\"download_url\":\"%s\","
+                 "\"sha256\":\"%s\"}]", wrong_id ? "2.0.0" : "2.1.0", url, digest);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_from_url(url, digest, err, sizeof(err)) < 0 && strstr(err, "selected release"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/change.tar.gz", digest, err, sizeof(err)) < 0);
+        assert(strstr(err, "selected release") && access(ROOT "/plugins/other-audio", F_OK));
+        assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
+    }
+    /* Once repository b is removed from repositories.json, twin can switch cleanly to a. */
+    {
+        write_file(ROOT "/config/repositories.json", "[\"http://127.0.0.1:9990/a.json\"]\n", 0);
+        unlink(RUN "/marketplace_cache.json");
+        assert(plugin_mgr_install_from_url("http://127.0.0.1:9990/a.tar.gz", NULL, err, sizeof(err)) == 0);
+        assert(manifest_has("twin", "9.9.9"));
+    }
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_repo_srv");
     if (rc_twin != 0 || rc_twin_pull != 0) fprintf(stderr, "twin: %d %d %s\n", rc_twin, rc_twin_pull, err);
     assert(rc_twin == 0 && had_b && rc_twin_pull == 0);
-    assert(manifest_has("twin", "1.0.0") && !manifest_has("twin", "9.9.9"));
+    assert(manifest_has("twin", "9.9.9"));
     write_file(ROOT "/config/repositories.json", "[]\n", 0);
     unlink(RUN "/marketplace_cache.json");
     assert(plugin_mgr_uninstall("twin") == 0);

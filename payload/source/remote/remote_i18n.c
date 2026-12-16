@@ -472,6 +472,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "ON", "EIN", "ACTIF", "AAN", "SI", "SI", "פעיל" },
     /* STR_THEME_OFF */
     { "OFF", "AUS", "INACTIF", "UIT", "NO", "NO", "כבוי" },
+    /* STR_HOME_KEY */
+    { "Home key", "Home-Taste", "Touche Accueil", "Home-toets", "Tecla Inicio", "Tasto Home", "כפתור הבית" },
+
+    /* STR_KEY_HINT_HOME_ACTIVITIES */
+    { "Home key: activity list", "Home-Taste: Liste", "Touche Accueil: liste", "Home-toets: activiteiten", "Tecla Inicio: actividades", "Tasto Home: attivita", "כפתור הבית: רשימת פעילויות" },
+
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

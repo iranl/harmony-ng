@@ -1,5 +1,16 @@
-import type { HubHttpClient } from './http';
-import type { Device, DeviceCommand, Inventory } from './types';
+import { isRecord } from '../util/guards';
+import { HubError, type HubHttpClient } from './http';
+import type {
+  ActivityStep,
+  Device,
+  DeviceCommand,
+  DeviceInput,
+  DeviceUser,
+  Inventory,
+  NetConnectionSave,
+  StateProbe,
+  StateSource,
+} from './types';
 
 /** docs/API.md 3.1: every device and its commands, as `devices.json` stores them. */
 export function getInventory(http: Pick<HubHttpClient, 'get'>): Promise<Inventory> {
@@ -13,6 +24,84 @@ export function getInventory(http: Pick<HubHttpClient, 'get'>): Promise<Inventor
 export function firstOfEachId(devices: readonly Device[]): Device[] {
   const seen = new Set<string>();
   return devices.filter((device) => !seen.has(device.id) && seen.add(device.id));
+}
+
+/**
+ * The settings a device save changes (docs/API.md 3.2, 3.10, 13): a field left out keeps what the
+ * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value. An
+ * HTTP or TCP device's connection is among its fields (3.9).
+ */
+export interface DeviceChanges extends NetConnectionSave {
+  name?: string;
+  manufacturer?: string;
+  model?: string;
+  icon?: string;
+  /** Only `Combined`: a device of one transport becomes a combined one (3.10). */
+  type?: 'Combined';
+  transports?: string[];
+  plugin?: string;
+  plugins?: Record<string, Record<string, unknown>>;
+  config?: Record<string, unknown>;
+  controlPort?: number;
+  interDeviceDelay?: number;
+  interKeyDelay?: number;
+  holdInterKeyDelay?: number;
+  pressMinRepeats?: number | '';
+  powerOnDelay?: number;
+  isPowerAlwaysOn?: boolean;
+  powerOnSequence?: ActivityStep[];
+  powerOffSequence?: ActivityStep[];
+  hideOnRemote?: boolean;
+  hideInDevicesTab?: boolean;
+  btAutoReconnect?: 0 | 1;
+  btReconnectDurationSec?: number;
+  btReconnectDelaySec?: number;
+  btTriggerDeviceId?: string;
+  btTriggerCommandName?: string;
+  stateSource?: StateSource | null;
+  stateProbe?: StateProbe | null;
+  /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
+  inputs?: DeviceInput[];
+  /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
+  http?: NetConnectionSave;
+  tcp?: NetConnectionSave;
+}
+
+/** Saves settings of a device the Hub has (docs/API.md 3.2). */
+export async function saveDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  deviceId: string,
+  changes: DeviceChanges,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-save', {
+    deviceId,
+    ...changes,
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not save the device', { status: 200, data: reply });
+  }
+}
+
+/**
+ * Deletes a device nothing uses (docs/API.md 3.3). The Hub answers `200 {"ok": false}` for an id
+ * it does not have, which is no success either; a device still in use is refused with `409` and
+ * what uses it (`deviceUsersOf`).
+ */
+export async function deleteDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  deviceId: string,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | undefined>('/api/device-delete', { deviceId });
+  if (reply?.ok !== true) {
+    throw new HubError('http', 'The Hub has no such device', { status: 200, data: reply });
+  }
+}
+
+/** What uses a device whose delete the Hub refused, or null for any other failure. */
+export function deviceUsersOf(error: unknown): DeviceUser[] | null {
+  if (!(error instanceof HubError) || error.status !== 409 || !isRecord(error.data)) return null;
+  const { users } = error.data;
+  return Array.isArray(users) ? (users as DeviceUser[]) : null;
 }
 
 export type PowerAction = 'on' | 'off' | 'toggle';
@@ -59,8 +148,35 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
   };
 }
 
+/**
+ * Which of a device's commands a binding names: by its stable id, else by its name and transport,
+ * else by its name (the first of that name); -1 when none matches.
+ */
+export function commandIndex(
+  commands: readonly DeviceCommand[],
+  { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
+): number {
+  const tries = [
+    (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
+    (each: DeviceCommand) =>
+      Boolean(transport) && each.name === command && each.transport === transport,
+    (each: DeviceCommand) => each.name === command,
+  ];
+  for (const matches of tries) {
+    const index = commands.findIndex(matches);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
 /** The wait for a send without `live`: the gaps before its answer can add up past 12 s. */
 const QUEUED_SEND_TIMEOUT_MS = 30000;
+
+/**
+ * A key's part in a send (docs/API.md 5.1): `tap` is one whole keystroke; a held key sends
+ * `press`, then `hold` while it stays down, then `release`, and the Hub repeats it natively.
+ */
+export type KeyAction = 'tap' | 'press' | 'hold' | 'release';
 
 /**
  * Sends one command of a device at once, outside any activity (docs/API.md 5.1). By default it
@@ -75,19 +191,58 @@ const QUEUED_SEND_TIMEOUT_MS = 30000;
  * command always gives what picks it. The Hub answers only after the gaps before it, each up to
  * 10 s (the send it waits behind can carry its own), so it gets a longer wait than the default
  * 12 s. For an HTTP or TCP device the answer means queued, not sent.
+ *
+ * A person's key sends its `action`, a tap by default.
  */
 export function sendDeviceCommand(
   http: Pick<HubHttpClient, 'post'>,
   deviceId: string,
   command: DeviceCommand,
-  { live = true }: { live?: boolean } = {},
+  {
+    live = true,
+    action = 'tap',
+    value,
+  }: {
+    live?: boolean;
+    action?: KeyAction;
+    /** A fixed value the command takes (docs/API.md 5.1, 12.4). */
+    value?: number | string;
+  } = {},
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
-  const body = { deviceId, command: command.name, ...slot };
-  return live
-    ? http.post('/api/ir-send', { ...body, live: true })
-    : http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
+  const body = { deviceId, command: command.name, ...slot, ...(value !== undefined && { value }) };
+  if (!live) return http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
+  // A tap is the route's default: its body stays as it was.
+  const key = { ...body, ...(action !== 'tap' && { action }), live: true };
+  // A release outlives the page: a Bluetooth key stays down until it reaches the Hub.
+  return action === 'release'
+    ? http.post('/api/ir-send', key, { keepalive: true })
+    : http.post('/api/ir-send', key);
+}
+
+/** How a code sent as it is goes out (docs/API.md 5.1, "Request by Raw Pronto"). */
+export interface CodePress {
+  /** The IR port mask: 1 the Hub, 2 and 4 the blasters, 7 all. */
+  readonly port: number;
+  /** N of the press; left out, the Hub sends 3. */
+  readonly repeats?: number;
+}
+
+/**
+ * Sends an infrared code that no command holds yet (Pronto hex, learned timings or a `G:`
+ * keycode), to try it before it is saved.
+ */
+export function sendIrCode(
+  http: Pick<HubHttpClient, 'post'>,
+  code: string,
+  { port, repeats }: CodePress,
+): Promise<unknown> {
+  return http.post('/api/ir-send', {
+    pronto: code,
+    port,
+    ...(repeats !== undefined && { repeats }),
+  });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */
@@ -128,4 +283,66 @@ export function deviceTransports(device: Device): DeviceTransport[] {
   if (type === 'MQTT' || device.mqttEnabled === true) return ['mqtt'];
   if (type === 'BT' || type === 'BTHID' || type.includes('Bluetooth')) return ['bluetooth'];
   return ['ir'];
+}
+
+/**
+ * A device the Hub does not have yet, as `POST /api/device-save` takes it (docs/API.md 3.2, 3.9,
+ * 3.10): no id, so the Hub gives it the lowest free one.
+ */
+export interface NewDevice {
+  name: string;
+  type: string;
+  manufacturer: string;
+  model: string;
+  icon: string;
+  transports?: string[];
+  plugin?: string;
+  config?: Record<string, unknown>;
+  plugins?: Record<string, Record<string, unknown>>;
+  http?: Record<string, unknown>;
+  tcp?: Record<string, unknown>;
+  mqttEnabled?: boolean;
+  mqttTopic?: string;
+  mqttPulseMs?: number;
+  commands?: DeviceCommand[];
+}
+
+/** Creates a device in one write, its commands included; resolves with the id the Hub gave it. */
+export async function createDevice(
+  http: Pick<HubHttpClient, 'post'>,
+  device: NewDevice,
+): Promise<string> {
+  const reply = await http.post<{ deviceId?: string | number; id?: string | number }>(
+    '/api/device-save',
+    device,
+  );
+  return String(reply.deviceId ?? reply.id ?? '');
+}
+
+/**
+ * Whether the Hub would cut the device name: it keeps 255 bytes (payload/source/config_sanitize.c,
+ * `clean_display_name`), even inside a character.
+ */
+export const deviceNameTooLong = (name: string) => new TextEncoder().encode(name).length > 255;
+
+/**
+ * A device name as the Hub stores it (`clean_display_name`): without "<", ">" and control
+ * characters, "Device" when nothing is left. The name fits: see `deviceNameTooLong`.
+ */
+export function storedName(name: string): string {
+  return [...name].filter((char) => !'<>\u007f'.includes(char) && char >= ' ').join('') || 'Device';
+}
+
+/**
+ * The MQTT topic of a new device's commands (docs/API.md 8.1): one topic level from its name,
+ * letters and digits of any script kept and "_" for the rest ("Den / AVR" is den_avr), "device"
+ * when nothing is left.
+ */
+export function mqttButtonTopic(name: string): string {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+      .replace(/^_+|_+$/g, '') || 'device';
+  return `{base_topic}/button/${slug}/{command}`;
 }

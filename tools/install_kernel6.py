@@ -108,13 +108,14 @@ KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
 BACKUP_MARK = "/tmp/k6_backup_done"
 # Kernel module packages (docs/KERNEL_PACKAGES.md): /cache/kernel6/pkg/<build>/<name>. The ones a
-# Hub uses, as update.sh kpkg_wanted: installed for the running system, asked for
-# (/cache/kernel6/kpkg-wanted), usb-storage when the data are on a stick (init needs it at the next
-# boot), usb-wifi while the USB Wi-Fi adapter switch is on
+# Hub uses, as update.sh kpkg_wanted: installed for the running system (except usb-storage when
+# not on a stick), asked for (/cache/kernel6/kpkg-wanted), usb-storage when the data are on a
+# stick (init needs it at the next boot), usb-wifi while the USB Wi-Fi adapter switch is on
 KPKG = "/cache/kernel6/pkg"
 KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
                    "if [ -n \"$b\" ]; then for f in /cache/kernel6/pkg/$b/*/PACKAGE; do "
-                   "[ -f \"$f\" ] && sed -n 's/^name=//p' \"$f\"; done; fi; "
+                   "[ -f \"$f\" ] && { n=$(sed -n 's/^name=//p' \"$f\"); "
+                   "[ \"$n\" = usb-storage ] && [ ! -s /cache/kernel6/usb-storage ] || echo \"$n\"; }; done; fi; "
                    "cat /cache/kernel6/kpkg-wanted 2>/dev/null; "
                    "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
                    "[ -f /data/harmony/ethernet.conf ] && tr -d '\\r\"' < /data/harmony/ethernet.conf | "

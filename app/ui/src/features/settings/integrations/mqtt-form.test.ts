@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
-import { mqttChanges, mqttErrors, mqttForm } from './mqtt-form';
+import { mqttChanges, mqttErrors, mqttForm, mqttStatusOf } from './mqtt-form';
 
 const saved = mqttForm(mqttStatusResponseFixture.config);
 
@@ -17,6 +17,18 @@ describe('mqttForm', () => {
       discoveryPrefix: 'homeassistant',
       haDiscovery: true,
     });
+  });
+});
+
+describe('mqttStatusOf', () => {
+  it('reads the switches from the stored settings, where the Hub answers them', () => {
+    const config = { ...mqttStatusResponseFixture.config, enabled: true, haDiscovery: false };
+    expect(mqttStatusOf({ ...mqttStatusResponseFixture, connected: false, config })).toEqual(
+      expect.objectContaining({ connected: false, enabled: true, haDiscovery: false }),
+    );
+    expect(mqttStatusOf({ ...mqttStatusResponseFixture, config: undefined })).toEqual(
+      expect.objectContaining({ enabled: false, haDiscovery: true }),
+    );
   });
 });
 

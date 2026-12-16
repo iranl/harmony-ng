@@ -100,6 +100,14 @@ class PluginResponder:
         except OSError:
             pass
 
+    def wait_ids(self, count, timeout=5.0):
+        """Waits until <count> request ids arrived: a reply without wait (live) returns before
+        the datagram reaches this thread."""
+        end = time.time() + timeout
+        while len(self.seen_ids) < count and time.time() < end:
+            time.sleep(0.02)
+        return list(self.seen_ids)
+
     def close(self):
         self.stop.set()
         self.thread.join()
@@ -182,7 +190,8 @@ def main():
             check(st == 200 and res.get("ok") is True and "reply" not in res,
                   "live=true ignores wait and returns 200 without reply", str((st, res)))
 
-            check(len(sock.seen_ids) == 4, "command datagrams carry unique request ids", str(sock.seen_ids))
+            ids = sock.wait_ids(4)
+            check(len(ids) == 4 and len(set(ids)) == 4, "command datagrams carry unique request ids", str(ids))
 
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})
