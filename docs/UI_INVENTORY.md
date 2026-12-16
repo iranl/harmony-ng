@@ -198,7 +198,7 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☑ #510 |
 | 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☑ #510 |
 | 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☑ #510 |
-| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step and the control roles come with lot 07 (the Buttons editor) |
+| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step, the control roles on every paired Harmony remote (the RF remotes; the Homatics B25 keeps its own map): #625 |
 | 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ name, order, the 28 icons: #510 |
 | 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☑ #510 |
 | 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☑ #510 |

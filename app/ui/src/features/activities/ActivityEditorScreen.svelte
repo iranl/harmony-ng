@@ -28,6 +28,8 @@
     proposeInputs,
     type ActivityDraft,
   } from './draft';
+  import { ActivityButtons } from './editor/activity-buttons.svelte';
+  import ButtonsStep from './editor/ButtonsStep.svelte';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
   import { appLiveTest, type LiveTest } from './editor/live-test.svelte';
@@ -47,7 +49,7 @@
    */
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
+    hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
     /** The app's, so a test still running keeps the button off in a later editor. */
@@ -64,6 +66,8 @@
   }: Props = $props();
 
   const router = getRouter();
+  // svelte-ignore state_referenced_locally
+  const buttons = new ActivityButtons(http);
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));
@@ -92,7 +96,9 @@
   let opening = 0;
 
   const step = $derived<StepId>(advanced ? 'sequences' : steps[current]);
-  const changed = $derived(draft !== null && saved !== null && draftChanged(draft, saved));
+  const changed = $derived(
+    draft !== null && saved !== null && (draftChanged(draft, saved) || buttons.changed),
+  );
   const problems = $derived(draft ? checkDraft(draft, inventory.devices) : []);
   const blocked = $derived(problems.some((problem) => problem.level === 'error'));
   const nameMissing = $derived(step === 'name' && (draft?.name.trim() ?? '') === '');
@@ -135,6 +141,7 @@
       saving = false;
       saved = draft = beforeProposal = saveError = null;
       proposedFor = null;
+      buttons.reset();
       missing = failed = tried = advanced = false;
       current = reached = 0;
       void load().catch(() => undefined);
@@ -231,12 +238,21 @@
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
     const changes = draft;
-    // What the Hub stored is the new starting point, with the id it gave a new activity.
-    await write(async () => draftFromActivity(await saveDraft(http, changes)), {
-      done: (stored) => t('activity_editor.saved', { name: stored.name }),
-      refused: (why) => t('activity_editor.save_failed', { reason: why }),
-      failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
-    });
+    // What the Hub stored is the new starting point. The keys, taken now (the user may open
+    // another activity before the answer), go to the remotes after it: a new one has no id before.
+    const keys = buttons.plan(changes, devices);
+    await write(
+      async () => {
+        const stored = await saveDraft(http, changes);
+        await keys.apply(stored.id);
+        return draftFromActivity(stored);
+      },
+      {
+        done: (stored) => keys.message(stored.name),
+        refused: (why) => t('activity_editor.save_failed', { reason: why }),
+        failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
+      },
+    );
   }
 
   async function remove(): Promise<void> {
@@ -331,6 +347,8 @@
       <DevicesStep bind:draft {devices} />
     {:else if step === 'inputs'}
       <InputsStep bind:draft {devices} />
+    {:else if step === 'buttons'}
+      <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
     {:else if step === 'sequences'}
       <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
     {:else}
@@ -339,6 +357,7 @@
         {devices}
         {problems}
         {powerOff}
+        {buttons}
         onopen={(id) => (steps.includes(id) ? open(steps.indexOf(id)) : (advanced = true))}
       />
     {/if}

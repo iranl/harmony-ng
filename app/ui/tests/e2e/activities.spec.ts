@@ -22,7 +22,12 @@ interface StoredActivity {
 }
 
 const devices = [
-  { id: '1', name: 'Receiver', type: 'AV Receiver', commands: ['PowerOn', 'InputGame', 'InputCd'] },
+  {
+    id: '1',
+    name: 'Receiver',
+    type: 'AV Receiver',
+    commands: ['PowerOn', 'InputGame', 'InputCd', 'VolumeUp', 'VolumeDown', 'Mute'],
+  },
   { id: '3', name: 'TV', type: 'Television', commands: ['PowerOn', 'InputHdmi1', 'InputHdmi2'] },
   { id: '5', name: 'Console', type: 'Game Console', commands: ['PowerToggle', 'Home'] },
 ];
@@ -51,6 +56,17 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   };
   await page.routeWebSocket('**/ws', (socket) => {
     hub.socket = socket;
+  });
+  // One paired remote, whose button map the Buttons step writes (docs/API.md 7.1, 7.6).
+  await page.route('**/api/rf/status', (route) =>
+    route.fulfill({
+      json: { slots: [{ slot: 1, active: true, model: 'elite', model_name: 'Harmony Elite' }] },
+    }),
+  );
+  await page.route('**/api/rf-mapping?*', (route) => route.fulfill({ json: { activities: {} } }));
+  await page.route('**/api/rf-mapping-save?*', (route) => {
+    hub.posts.push({ path: 'rf-mapping-save', body: route.request().postDataJSON() });
+    return route.fulfill({ json: { ok: true } });
   });
   await page.route('**/api/rf/push-config', (route) =>
     route.fulfill({ json: { status: 'push_started' } }),
@@ -107,12 +123,12 @@ async function fakeHub(page: Page, role: 'admin' | 'user' | null = null) {
   return hub;
 }
 
-test('creates an activity in four steps and finds it in the list', async ({ page }) => {
+test('creates an activity in five steps and finds it in the list', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities');
 
   await page.getByRole('button', { name: 'New activity' }).click();
-  await expect(page.getByText('Step 1 of 4')).toBeVisible();
+  await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await page.getByRole('textbox', { name: 'Name' }).fill('Play');
   await page.getByText('Game', { exact: true }).click();
   await page.getByRole('button', { name: 'Next: Devices and roles' }).click();
@@ -123,6 +139,8 @@ test('creates an activity in four steps and finds it in the list', async ({ page
   await expect(
     page.getByText('We filled these in from the devices you picked. 1 of 1 set.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Next: Buttons' }).click();
+  await expect(page.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
   await page.getByRole('button', { name: 'Next: Review' }).click();
   await page.getByRole('button', { name: /^Advanced/ }).click();
   await page.getByRole('button', { name: 'Add a delay' }).click();
@@ -145,6 +163,27 @@ test('creates an activity in four steps and finds it in the list', async ({ page
           { type: 'Delay', deviceId: '0', command: '', delay: 1000 },
         ],
         stopSequence: [],
+      },
+    },
+    {
+      path: 'rf-mapping-save',
+      body: {
+        // The remote's only activity: an empty "-1" keeps it from being every one's fallback.
+        activities: {
+          '-1': {},
+          '11': {
+            VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
+            VolumeDown: {
+              type: 'command',
+              action: 'device_cmd',
+              deviceId: '1',
+              command: 'VolumeDown',
+            },
+            VolumeMute: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Mute' },
+          },
+        },
+        devices: {},
+        layers: {},
       },
     },
   ]);
