@@ -1201,6 +1201,8 @@ const fr: Catalog = {
       '{key} est peut-être encore enfoncée sur {device} : {error}. « Tout relâcher » la libère.',
     no_keyboard_page:
       'L’hôte de {device} n’a pas de page clavier : il ne prend ni lettres ni texte, seulement les touches qui ont une touche média.',
+    ps3_host:
+      'L’hôte de {device} est une PlayStation 3 : il ne prend que les touches de sa BD Remote (chiffres, flèches, Entrée, Retour, Menu), et aucune lettre.',
     navigation: 'Navigation',
     media: 'Média',
     keyboard: 'Clavier',
@@ -1230,6 +1232,8 @@ const fr: Catalog = {
     text_not_connected: 'Non envoyé : {device} n’est pas connecté. Le texte reste ici.',
     text_no_keyboard:
       'Non envoyé : l’hôte de {device} n’a pas de page clavier. Le texte reste ici.',
+    text_ps3:
+      'Non envoyé : l’hôte de {device} est une PlayStation 3, qui ne prend pas de texte. Le texte reste ici.',
     text_sent: 'Tapé sur {device}',
     text_failed: 'Texte non envoyé : {error}',
     clear: 'Effacer',

@@ -6,6 +6,7 @@ import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
   btHostState,
+  btHostKeys,
   btHostTakesKeyboard,
   btHostTakesMouse,
   BtRefusedError,
@@ -221,18 +222,39 @@ describe('the target host', () => {
     // `target` is the Bluetooth LE remote: never a host.
     expect(btHostState(btStatusFixture, undefined)).toBe('connected');
     expect(btHostTakesMouse(btStatusFixture, undefined)).toBe(false);
-    const off = { ...btStatusFixture, host: { ...btStatusFixture.host, connected: false } };
-    const hosts = off.hosts.map((each) => ({ ...each, connected: false }));
-    expect(btHostState({ ...off, hosts }, undefined)).toBe('disconnected');
     expect(btHostState({ ...btStatusFixture, host: null }, undefined)).toBe('disconnected');
   });
 
-  it('says whether the host takes keyboard keys: not a media-only or a PS3 host', () => {
+  it('takes the default host’s state from `host`, though its entry of `hosts` says otherwise', () => {
+    // The host chosen was forgotten: `host` names another host, connected in `hosts`.
+    const forgotten = { ...btStatusFixture, host: { ...btStatusFixture.host, connected: false } };
+    expect(btHostState(forgotten, undefined)).toBe('disconnected');
+    // No host chosen yet: any connected host takes the keys, `host` names one that dropped.
+    const anyHost = {
+      ...btStatusFixture,
+      host: { connected: true, addr: tv.toUpperCase(), name: 'Television', pairing: false },
+    };
+    expect(btHostState(anyHost, undefined)).toBe('connected');
+    expect(btHostTakesKeyboard(anyHost, undefined)).toBe(false);
+  });
+
+  it('reads a default host missing from `hosts` from `host` alone', () => {
+    const unlisted = {
+      ...btStatusFixture,
+      host: { connected: true, addr: '11:11:11:11:11:11', name: 'New', pairing: false },
+    };
+    expect(btHostState(unlisted, undefined)).toBe('connected');
+    expect(btHostTakesMouse(unlisted, undefined)).toBe(true);
+  });
+
+  it('says which keys the host takes: all, the media ones, or a PS3’s BD Remote ones', () => {
+    expect(btHostKeys(btStatusFixture, player)).toBe('keyboard');
+    expect(btHostKeys(btStatusFixture, tv)).toBe('media');
+    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    expect(btHostKeys({ ...btStatusFixture, hosts: ps3 }, player)).toBe('ps3');
+    expect(btHostKeys(null, player)).toBe('keyboard');
     expect(btHostTakesKeyboard(btStatusFixture, player)).toBe(true);
     expect(btHostTakesKeyboard(btStatusFixture, tv)).toBe(false);
-    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, pages: [] }));
-    expect(btHostTakesKeyboard({ ...btStatusFixture, hosts: ps3 }, player)).toBe(false);
-    expect(btHostTakesKeyboard(null, player)).toBe(true);
   });
 
   it('says whether the host takes mouse reports, yes when the Hub does not say', () => {

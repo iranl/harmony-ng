@@ -2029,7 +2029,9 @@
     "bt_tool.save_taken",
     "bt_tool.replace_title",
     "bt_tool.replace_message",
-    "bt_tool.replace"
+    "bt_tool.replace",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "es": [
     "terms.activity",
@@ -4062,7 +4064,9 @@
     "bt_tool.save_taken",
     "bt_tool.replace_title",
     "bt_tool.replace_message",
-    "bt_tool.replace"
+    "bt_tool.replace",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "fr": [
     "terms.activity",
@@ -6096,7 +6100,9 @@
     "bt_tool.save_taken",
     "bt_tool.replace_title",
     "bt_tool.replace_message",
-    "bt_tool.replace"
+    "bt_tool.replace",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "it": [
     "terms.activity",
@@ -8129,7 +8135,9 @@
     "bt_tool.save_taken",
     "bt_tool.replace_title",
     "bt_tool.replace_message",
-    "bt_tool.replace"
+    "bt_tool.replace",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "nl": [
     "terms.activity",
@@ -10163,6 +10171,8 @@
     "bt_tool.save_taken",
     "bt_tool.replace_title",
     "bt_tool.replace_message",
-    "bt_tool.replace"
+    "bt_tool.replace",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ]
 }

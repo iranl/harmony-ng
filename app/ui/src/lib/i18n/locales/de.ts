@@ -1212,6 +1212,8 @@ const de: Catalog = {
       '{key} ist auf {device} vielleicht noch gedrückt: {error}. „Alle loslassen“ löst sie.',
     no_keyboard_page:
       'Der Host von {device} hat keine Tastaturseite: Er nimmt keine Buchstaben und keinen Text, nur Tasten mit einer Medientaste.',
+    ps3_host:
+      'Der Host von {device} ist eine PlayStation 3: Er nimmt nur die Tasten seiner BD Remote (Ziffern, Pfeile, Enter, Zurück, Menü) und keine Buchstaben.',
     navigation: 'Navigation',
     media: 'Medien',
     keyboard: 'Tastatur',
@@ -1241,6 +1243,8 @@ const de: Catalog = {
     text_not_connected: 'Nicht gesendet: {device} ist nicht verbunden. Der Text bleibt hier.',
     text_no_keyboard:
       'Nicht gesendet: Der Host von {device} hat keine Tastaturseite. Der Text bleibt hier.',
+    text_ps3:
+      'Nicht gesendet: Der Host von {device} ist eine PlayStation 3, die keinen Text nimmt. Der Text bleibt hier.',
     text_sent: 'Auf {device} getippt',
     text_failed: 'Text nicht gesendet: {error}',
     clear: 'Leeren',

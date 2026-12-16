@@ -1178,6 +1178,8 @@ const en = {
     release_failed: '{key} may still be held down on {device}: {error}. Release all lets it go.',
     no_keyboard_page:
       'The host of {device} has no keyboard page: it takes no letters and no text, only the keys that have a media key.',
+    ps3_host:
+      'The host of {device} is a PlayStation 3: it takes only the keys of its BD Remote (digits, arrows, Enter, Back, Menu), and no letters.',
     navigation: 'Navigation',
     media: 'Media',
     keyboard: 'Keyboard',
@@ -1205,6 +1207,8 @@ const en = {
     text_untypeable: 'The Hub cannot type these characters: {chars}',
     text_not_connected: 'Not sent: {device} is not connected. The text stays here.',
     text_no_keyboard: 'Not sent: the host of {device} has no keyboard page. The text stays here.',
+    text_ps3:
+      'Not sent: the host of {device} is a PlayStation 3, which takes no text. The text stays here.',
     text_sent: 'Typed on {device}',
     text_failed: 'Text not sent: {error}',
     clear: 'Clear',

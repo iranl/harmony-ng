@@ -88,8 +88,10 @@ export type BtHostState = 'unknown' | 'stopped' | 'connected' | 'disconnected';
 
 /**
  * The host a device's reports go to: its own address, or else the Hub's default host, the
- * status's `host` (docs/API.md 6.1; its `target` is the Bluetooth LE remote, not a host). The
- * entry of `hosts` gives the pages; the default host may have none there.
+ * status's `host` (docs/API.md 6.1; its `target` is the Bluetooth LE remote, not a host). For
+ * the default host, `host.connected` says whether a report without `TARGET` goes out (it can
+ * disagree with the entry of `hosts` of the same address); that entry gives only the pages and
+ * the profile.
  */
 export function btTargetHost(
   status: BtStatus | null,
@@ -100,7 +102,10 @@ export function btTargetHost(
   const listed = wanted
     ? status.hosts.find((host) => host.addr.toUpperCase() === wanted)
     : undefined;
-  return addr ? listed : (listed ?? status.host ?? undefined);
+  if (addr) return listed;
+  return status.host
+    ? { ...status.host, pages: listed?.pages, profile: listed?.profile }
+    : undefined;
 }
 
 export function btHostState(status: BtStatus | null, addr: string | undefined): BtHostState {
@@ -120,12 +125,20 @@ export function btHostTakesMouse(status: BtStatus | null, addr: string | undefin
 }
 
 /**
- * Whether the host takes keyboard keys. Without the keyboard page (a media-only or a PS3 host,
- * `pages: []`), `hub_btstack` sends a key only as the media key of the same meaning, if there is
- * one, and passes over every character of a text.
+ * Which keys the host takes (`send_host_keyboard_report`, bt_hid.c): `keyboard` all of them;
+ * `media` (no keyboard page) a key only as the media key of the same meaning, if there is one;
+ * `ps3` a key only as its BD Remote key (digits, arrows, Enter, Back, Menu). The last two type
+ * no text, or only scraps of one.
  */
+export type BtHostKeys = 'keyboard' | 'media' | 'ps3';
+
+export function btHostKeys(status: BtStatus | null, addr: string | undefined): BtHostKeys {
+  if (btTargetHost(status, addr)?.profile === 'ps3') return 'ps3';
+  return btHostHasPage(status, addr, 'keyboard') ? 'keyboard' : 'media';
+}
+
 export function btHostTakesKeyboard(status: BtStatus | null, addr: string | undefined): boolean {
-  return btHostHasPage(status, addr, 'keyboard');
+  return btHostKeys(status, addr) === 'keyboard';
 }
 
 /** A Bluetooth report the Hub refused: `503` when `hub_btstack` is not running, `400` when bad. */

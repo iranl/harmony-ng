@@ -42,11 +42,15 @@ function setup(
 const keyboard = () => screen.getByRole('group', { name: 'Keyboard' });
 
 /** The fixture's status, the streamer's host connected or not, with these pages. */
-function hostStatus(connected: boolean, pages = ['keyboard', 'media', 'mouse']): BtStatusEvent {
+function hostStatus(
+  connected: boolean,
+  pages = ['keyboard', 'media', 'mouse'],
+  profile = 'keyboard',
+): BtStatusEvent {
   return {
     ...btStatusFixture,
     hosts: btStatusFixture.hosts.map((each) =>
-      each.addr === host ? { ...each, connected, pages } : each,
+      each.addr === host ? { ...each, connected, pages, profile } : each,
     ),
   };
 }
@@ -109,6 +113,23 @@ describe('BtInput, keyboard', () => {
     expect(
       screen.getByText(
         'Not sent: the host of Streaming Box has no keyboard page. The text stays here.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says a PS3 host takes only its BD Remote keys, and keeps a text', async () => {
+    const { sent, user } = setup('keyboard', undefined, memoryStore(), hostStatus(true, [], 'ps3'));
+    expect(
+      screen.getByText(
+        'The host of Streaming Box is a PlayStation 3: it takes only the keys of its BD Remote (digits, arrows, Enter, Back, Menu), and no letters.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Text to type' }), '1234{Enter}');
+    expect(sent()).toEqual([]);
+    expect(
+      screen.getByText(
+        'Not sent: the host of Streaming Box is a PlayStation 3, which takes no text. The text stays here.',
       ),
     ).toBeInTheDocument();
   });
