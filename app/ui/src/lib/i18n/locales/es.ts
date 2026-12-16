@@ -568,6 +568,10 @@ const es: Catalog = {
     net_timeout_range: 'De 500 a 15000 ms.',
     net_bad_header: 'Cada línea es «Nombre: valor».',
     net_too_many_headers: 'Como máximo 8 cabeceras.',
+    net_header_hub: 'El Hub define él mismo Host, Connection, Content-Length y Transfer-Encoding.',
+    net_header_name:
+      "Un nombre de cabecera tiene letras, dígitos y ! # $ % & ' * + - . ^ _ ` | ~, como máximo 64.",
+    net_header_value_long: 'Un valor de cabecera tiene como máximo 1024 bytes.',
     net_command: 'Nuevo comando',
     net_method: 'Método',
     net_path: 'Ruta',

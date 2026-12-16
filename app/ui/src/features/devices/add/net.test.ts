@@ -190,6 +190,31 @@ describe('HTTP and TCP creators', () => {
     });
   });
 
+  it('refuses a header the Hub would leave out of the request', () => {
+    const headers = (text: string) =>
+      netCommandProblems('http', { ...netCommandForm(), headers: text }).headers;
+    expect(headers('SOAPACTION: "urn:x#Play"\nX-Api_Key.v2: ~a')).toBeUndefined();
+    expect(headers('host: tv.lan')).toBe('command_add.net_header_hub');
+    expect(headers('Transfer-Encoding: chunked')).toBe('command_add.net_header_hub');
+    expect(headers('SOAP ACTION: x')).toBe('command_add.net_header_name');
+    expect(headers(`${'X'.repeat(64)}: v`)).toBeUndefined();
+    expect(headers(`${'X'.repeat(65)}: v`)).toBe('command_add.net_header_name');
+    expect(headers(`X-A: ${'é'.repeat(512)}`)).toBeUndefined();
+    expect(headers(`X-A: ${'é'.repeat(513)}`)).toBe('command_add.net_header_value_long');
+    // A device's headers follow the same rules.
+    expect(
+      connectionProblems('http', { ...connectionForm(tv), headers: 'Connection: close' }),
+    ).toEqual({ headers: 'command_add.net_header_hub' });
+  });
+
+  it('refuses a user name over 128 bytes, which the Hub would store empty', () => {
+    const basic = { ...connectionForm(tv), auth: 'basic' as const };
+    expect(connectionProblems('http', { ...basic, user: 'u'.repeat(128) })).toEqual({});
+    expect(connectionProblems('http', { ...basic, user: ` ${'u'.repeat(129)} ` })).toEqual({
+      user: { maxBytes: 128 },
+    });
+  });
+
   it('puts the leading slash on a path, and refuses what the Hub would store as `/`', () => {
     expect(netPath(' api/lights ')).toBe('/api/lights');
     expect(netPath('/x')).toBe('/x');

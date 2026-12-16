@@ -72,6 +72,13 @@
   const choices = $derived(device ? creatableChoices(device) : []);
   const choice = $derived(choices.find((each) => choiceKey(each) === params['transport']));
   let btView = $state<BtView>('keys');
+  // What the transport field shows: a pick until the screen follows it, and the transport the
+  // screen is on again once "Keep editing" stays. The same select, so the focus comes back to it.
+  let shownChoice = $derived(choice ? choiceKey(choice) : '');
+  $effect(() => {
+    if (!router.leavePending) shownChoice = choice ? choiceKey(choice) : '';
+  });
+
   let pluginView = $state<PluginView>('catalogue');
 
   /** The plugin's catalogue, read when its transport is shown: null while it is read. */
@@ -224,16 +231,12 @@
 {#snippet creators(device: Device, choice: TransportChoice)}
   <div class="page">
     {#if choices.length > 1}
-      <!-- The field keeps what was picked: drawn again when a leave is asked, and when "Keep
-           editing" stays, it shows the transport the screen is on. -->
-      {#key router.leavePending}
-        <SelectField
-          label={t('commands.transport_filter')}
-          options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
-          value={choiceKey(choice)}
-          onchange={pick}
-        />
-      {/key}
+      <SelectField
+        label={t('commands.transport_filter')}
+        options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
+        bind:value={shownChoice}
+        onchange={pick}
+      />
     {/if}
     <!-- A creator belongs to one device and transport: another starts it afresh. -->
     {#key `${device.id}/${choiceKey(choice)}`}

@@ -568,6 +568,10 @@ const nl: Catalog = {
     net_timeout_range: 'Van 500 tot 15000 ms.',
     net_bad_header: 'Elke regel is ‘Naam: waarde’.',
     net_too_many_headers: 'Hoogstens 8 headers.',
+    net_header_hub: 'Host, Connection, Content-Length en Transfer-Encoding zet de Hub zelf.',
+    net_header_name:
+      "Een headernaam bestaat uit letters, cijfers en ! # $ % & ' * + - . ^ _ ` | ~, hoogstens 64.",
+    net_header_value_long: 'Een headerwaarde is hoogstens 1.024 bytes.',
     net_command: 'Nieuwe opdracht',
     net_method: 'Methode',
     net_path: 'Pad',
