@@ -13,7 +13,7 @@ import unittest
 from hub_harness import HubHarness, _http
 
 HOST = "127.0.0.2"
-PORT = 8974
+PORT = 8980
 USERS = {
     "auth_enabled": True,
     "users": [
