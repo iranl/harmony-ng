@@ -242,12 +242,16 @@ export const CONTRACT_ROUTES: readonly ContractRoute[] = [
   },
 ];
 
-/** GETs the app sends that the check leaves out, because the Hub does something on them. */
+/**
+ * GETs the app sends that the check leaves out. `/api/wifi-scan` (a radio scan) and
+ * `/api/plugins/marketplace` (a download of the repositories once its cache expired) are read:
+ * they make the Hub work, but change nothing.
+ */
 export const SKIPPED_ROUTES: readonly { route: string; reason: string }[] = [
   { route: 'GET /api/rf/sync', reason: 'makes the remotes redraw their activity display' },
   {
     route: 'GET /api/custom-icons/proxy-fetch',
-    reason: 'makes the Hub download an image from an outside URL',
+    reason: 'needs an outside URL for the Hub to download',
   },
 ];
 

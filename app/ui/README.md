@@ -46,12 +46,15 @@ The end-to-end test starts `vite preview` on port 4173 itself, so run `npm run b
 ## Contract check against a real Hub
 
 The tests run the screens against fixtures (`src/test/fixtures`). `npm run contract:hub` checks
-those contracts against a real Hub: it sends every GET the app sends, through the app's own
+those contracts against a real Hub: it sends the GETs the app sends, through the app's own
 services, then reads the WebSocket snapshot and five seconds of events through the app's socket
 client. Each answer is type-checked by the TypeScript compiler against the type the app gives it,
 and compared with its fixture: missing, extra and differently typed members. It sends no `POST`,
-no command and no WebSocket action other than the client's keep-alive `ping`, and leaves out the
-two GETs that make the Hub act (`src/test/contract/routes.ts`).
+no command and no WebSocket action other than the client's keep-alive `ping`. Two GETs are left
+out (`src/test/contract/routes.ts`): `/api/rf/sync` makes the remotes redraw, and
+`/api/custom-icons/proxy-fetch` would need an outside URL to fetch. Two GETs it sends make the Hub
+work without changing anything: `/api/wifi-scan` starts a radio scan, and
+`/api/plugins/marketplace` downloads the plugin repositories when its 10-minute cache has expired.
 
 ```sh
 HNG_CONTRACT_HUB=192.168.1.20:8089 npm run contract:hub
