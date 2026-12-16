@@ -1189,11 +1189,18 @@ const de: Catalog = {
   },
   bt_input: {
     target: 'Ziel: {device}',
+    host_connected: 'verbunden',
+    host_disconnected: 'nicht verbunden',
+    host_stopped: 'Bluetooth ist aus',
     release_all: 'Alle loslassen',
     released: 'Alle Tasten auf {device} losgelassen',
     release_all_failed: 'Tasten konnten nicht losgelassen werden: {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} nicht gesendet: {error}',
+    key_kept:
+      '{key} → {device}, nicht verbunden: Der Hub verbindet es erneut und behält nur die erste Taste',
+    key_unsure:
+      '{key} ist vielleicht nicht bei {device} angekommen: Der Hub hat nicht rechtzeitig geantwortet.',
     release_failed:
       '{key} ist auf {device} vielleicht noch gedrückt: {error}. „Alle loslassen“ löst sie.',
     navigation: 'Navigation',
@@ -1207,7 +1214,6 @@ const de: Catalog = {
     key_caps_lock: 'Feststell',
     key_enter: 'Eingabe',
     key_space: 'Leertaste',
-    key_home: 'Pos1',
     key_end: 'Ende',
     key_page_up: 'Bild auf',
     key_page_down: 'Bild ab',
@@ -1219,8 +1225,11 @@ const de: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Text zum Tippen',
-    text_hint: 'Wird auf dem Host wie auf seiner eigenen Tastatur getippt.',
+    text_hint:
+      'Getippt wie auf einer US-englischen Tastatur: Stellen Sie das Layout des Hosts auf US-Englisch.',
     text_too_long: 'Höchstens {max} Bytes; kürzen Sie den Text.',
+    text_untypeable: 'Diese Zeichen kann der Hub nicht tippen: {chars}',
+    text_not_connected: 'Nicht gesendet: {device} ist nicht verbunden. Der Text bleibt hier.',
     text_sent: 'Auf {device} getippt',
     text_failed: 'Text nicht gesendet: {error}',
     clear: 'Leeren',
@@ -1228,6 +1237,7 @@ const de: Catalog = {
     touchpad: 'Touchpad',
     touchpad_hint:
       'Ziehen zum Bewegen, tippen zum Klicken. Am rechten Rand oder mit zwei Fingern scrollen.',
+    no_mouse_page: 'Der Host von {device} hat keine Mausseite: Er ignoriert das Touchpad.',
     scroll_zone: 'Scrollen',
     mouse_left: 'Linksklick',
     mouse_middle: 'Mittelklick',

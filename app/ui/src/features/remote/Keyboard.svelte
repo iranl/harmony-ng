@@ -8,7 +8,7 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
-  import type { BtSocket } from '../../lib/services/bluetooth';
+  import type { BtHub } from '../../lib/services/bluetooth';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import type { SendOptions } from '../devices/command-sender.svelte';
   import {
@@ -32,7 +32,7 @@
   interface Props {
     device: Device;
     sender: Pick<BtSender, 'send'>;
-    ws: BtSocket;
+    ws: BtHub;
   }
 
   let { device, sender, ws }: Props = $props();
@@ -63,7 +63,9 @@
     },
   };
 
-  const key = (bt: BtKey) => btRemoteKey(bt, device, modifiers);
+  // A consumer key takes no modifier: the toggles stay on for the next keyboard key.
+  const key = (bt: BtKey) => btRemoteKey(bt, device, bt.consumer ? undefined : modifiers);
+  const senderOf = (bt: BtKey) => (bt.consumer ? sender : keySender);
 </script>
 
 <div class="keyboard">
@@ -76,14 +78,18 @@
         <div class="up">{@render iconKey(NAV_KEYS.up, icons.up)}</div>
         <div class="left">{@render iconKey(NAV_KEYS.left, icons.left)}</div>
         <div class="ok">
-          <RemoteKeyButton key={key(NAV_KEYS.select)} sender={keySender} shape="round" />
+          <RemoteKeyButton
+            key={key(NAV_KEYS.select)}
+            sender={senderOf(NAV_KEYS.select)}
+            shape="round"
+          />
         </div>
         <div class="right">{@render iconKey(NAV_KEYS.right, icons.right)}</div>
         <div class="down">{@render iconKey(NAV_KEYS.down, icons.down)}</div>
       </div>
       <div class="row">
         {#each [NAV_KEYS.back, NAV_KEYS.home, NAV_KEYS.menu] as bt (bt.code)}
-          <RemoteKeyButton key={key(bt)} sender={keySender} />
+          <RemoteKeyButton key={key(bt)} sender={senderOf(bt)} />
         {/each}
       </div>
     </section>
@@ -92,7 +98,7 @@
       <SectionLabel id={`${uid}-media`} label={t('bt_input.media')} />
       <div class="media">
         {#each MEDIA_KEYS as bt (bt.code)}
-          <RemoteKeyButton key={key(bt)} sender={keySender} />
+          <RemoteKeyButton key={key(bt)} sender={senderOf(bt)} />
         {/each}
       </div>
     </section>
@@ -109,7 +115,7 @@
               {@render modifierKey(modifier)}
             {/each}
             {#each row.keys as bt (bt.code)}
-              <RemoteKeyButton key={key(bt)} sender={keySender} />
+              <RemoteKeyButton key={key(bt)} sender={senderOf(bt)} />
             {/each}
           </div>
         {/each}
@@ -119,7 +125,7 @@
 </div>
 
 {#snippet iconKey(bt: BtKey, paths: readonly string[])}
-  <RemoteKeyButton key={key(bt)} sender={keySender} shape="round">
+  <RemoteKeyButton key={key(bt)} sender={senderOf(bt)} shape="round">
     <Icon {paths} />
   </RemoteKeyButton>
 {/snippet}

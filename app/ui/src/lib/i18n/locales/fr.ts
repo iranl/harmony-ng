@@ -1178,11 +1178,17 @@ const fr: Catalog = {
   },
   bt_input: {
     target: 'Cible : {device}',
+    host_connected: 'connecté',
+    host_disconnected: 'non connecté',
+    host_stopped: 'Bluetooth arrêté',
     release_all: 'Tout relâcher',
     released: 'Toutes les touches relâchées sur {device}',
     release_all_failed: 'Impossible de relâcher les touches : {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} non envoyée : {error}',
+    key_kept:
+      '{key} → {device}, qui n’est pas connecté : le Hub le reconnecte et ne garde que la première touche',
+    key_unsure: '{key} n’est peut-être pas arrivée sur {device} : le Hub n’a pas répondu à temps.',
     release_failed:
       '{key} est peut-être encore enfoncée sur {device} : {error}. « Tout relâcher » la libère.',
     navigation: 'Navigation',
@@ -1196,7 +1202,6 @@ const fr: Catalog = {
     key_caps_lock: 'Verr. maj',
     key_enter: 'Entrée',
     key_space: 'Espace',
-    key_home: 'Accueil',
     key_end: 'Fin',
     key_page_up: 'Page préc.',
     key_page_down: 'Page suiv.',
@@ -1208,8 +1213,11 @@ const fr: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Texte à taper',
-    text_hint: 'Tapé sur l’hôte comme sur son propre clavier.',
+    text_hint:
+      'Tapé comme sur un clavier anglais américain : réglez la disposition de l’hôte sur US.',
     text_too_long: '{max} octets au plus ; raccourcissez le texte.',
+    text_untypeable: 'Le Hub ne sait pas taper ces caractères : {chars}',
+    text_not_connected: 'Non envoyé : {device} n’est pas connecté. Le texte reste ici.',
     text_sent: 'Tapé sur {device}',
     text_failed: 'Texte non envoyé : {error}',
     clear: 'Effacer',
@@ -1217,6 +1225,7 @@ const fr: Catalog = {
     touchpad: 'Pavé tactile',
     touchpad_hint:
       'Glissez pour déplacer, touchez pour cliquer. Défilez sur le bord droit ou à deux doigts.',
+    no_mouse_page: 'L’hôte de {device} n’a pas de page souris : il ignore le pavé tactile.',
     scroll_zone: 'Défiler',
     mouse_left: 'Clic gauche',
     mouse_middle: 'Clic milieu',

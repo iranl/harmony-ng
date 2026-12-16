@@ -1174,11 +1174,17 @@ const nl: Catalog = {
   },
   bt_input: {
     target: 'Doel: {device}',
+    host_connected: 'verbonden',
+    host_disconnected: 'niet verbonden',
+    host_stopped: 'Bluetooth staat uit',
     release_all: 'Alles loslaten',
     released: 'Alle toetsen losgelaten op {device}',
     release_all_failed: 'Kon de toetsen niet loslaten: {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} niet verzonden: {error}',
+    key_kept:
+      '{key} → {device}, niet verbonden: de Hub verbindt opnieuw en bewaart alleen de eerste toets',
+    key_unsure: '{key} is misschien niet bij {device} aangekomen: de Hub antwoordde niet op tijd.',
     release_failed:
       '{key} is op {device} misschien nog ingedrukt: {error}. ‘Alles loslaten’ laat hem los.',
     navigation: 'Navigatie',
@@ -1192,7 +1198,6 @@ const nl: Catalog = {
     key_caps_lock: 'Caps',
     key_enter: 'Enter',
     key_space: 'Spatie',
-    key_home: 'Home',
     key_end: 'End',
     key_page_up: 'Page up',
     key_page_down: 'Page down',
@@ -1204,8 +1209,11 @@ const nl: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Tekst om te typen',
-    text_hint: 'Wordt op de host getypt alsof op zijn eigen toetsenbord.',
+    text_hint:
+      'Getypt als op een Amerikaans-Engels toetsenbord: zet de indeling van de host op Engels (VS).',
     text_too_long: 'Hoogstens {max} bytes; maak de tekst korter.',
+    text_untypeable: 'Deze tekens kan de Hub niet typen: {chars}',
+    text_not_connected: 'Niet verzonden: {device} is niet verbonden. De tekst blijft hier.',
     text_sent: 'Getypt op {device}',
     text_failed: 'Tekst niet verzonden: {error}',
     clear: 'Wissen',
@@ -1213,6 +1221,7 @@ const nl: Catalog = {
     touchpad: 'Touchpad',
     touchpad_hint:
       'Sleep om te bewegen, tik om te klikken. Scroll aan de rechterrand of met twee vingers.',
+    no_mouse_page: 'De host van {device} heeft geen muispagina: hij negeert het touchpad.',
     scroll_zone: 'Scrollen',
     mouse_left: 'Linkerklik',
     mouse_middle: 'Middelklik',

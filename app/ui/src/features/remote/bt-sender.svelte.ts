@@ -1,7 +1,13 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { appSnackbar, type SnackbarService } from '../../lib/components/snackbar.svelte.js';
 import { t } from '../../lib/i18n/index.svelte';
-import { releaseAllBtKeys, sendBtKey, type BtSocket } from '../../lib/services/bluetooth';
+import {
+  btHostState,
+  btReportUnsent,
+  releaseAllBtKeys,
+  sendBtKey,
+  type BtHub,
+} from '../../lib/services/bluetooth';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { errorMessage } from '../../lib/util/errors';
 import type { CommandSender, SendOptions } from '../devices/command-sender.svelte';
@@ -13,8 +19,12 @@ import { deviceHost, fallbackCommand } from './bt-keys';
  * Bluetooth name, sent to the host the device is linked to.
  *
  * A tap is one `tap`. A held key goes `down`, stays down while the host repeats it (the beats
- * send nothing) and goes `up` when let go. A key the Hub cannot send falls back to the device's
- * saved command of that function, if it has one; else a snackbar says why.
+ * send nothing) and goes `up` when let go, or after 10 s, when `hub_btstack` lets it go itself.
+ *
+ * A key that cannot reach the host falls back to the device's saved command of that function, if
+ * it has one (3.19): when the host is not connected (the Hub would only keep the first key until
+ * it connects again), or when the Hub refused the key. A key that may have gone out (no answer in
+ * time, or the socket closed under it) falls back to nothing, so a toggle is not sent twice.
  */
 export class BtSender {
   /** The status line: the last key that went out. */
@@ -26,7 +36,7 @@ export class BtSender {
   private presses = 0;
 
   constructor(
-    private readonly ws: BtSocket,
+    private readonly ws: BtHub,
     private readonly fallback: Pick<CommandSender, 'send' | 'status'>,
     private readonly snackbar: Pick<SnackbarService, 'show'> = appSnackbar(),
   ) {}
@@ -38,22 +48,36 @@ export class BtSender {
     const code = command.name;
     if (action === 'release') return this.release(device, code, label);
     const press = ++this.presses;
+    const state = btHostState(this.ws.btStatus, host);
+    const saved = fallbackCommand(device, code);
+    if (state === 'disconnected' && saved) return this.fallBack(device, saved, label, press);
     try {
       await sendBtKey(this.ws, code, action === 'press' ? 'down' : 'tap', host);
       if (action === 'press') this.held.add(heldId(host, code));
       if (press === this.presses) {
-        this.status = t('bt_input.key_sent', { key: label, device: device.name });
+        const sent = state === 'disconnected' ? 'bt_input.key_kept' : 'bt_input.key_sent';
+        this.status = t(sent, { key: label, device: device.name });
       }
     } catch (error) {
       if (press === this.presses) this.status = '';
-      const saved = fallbackCommand(device, code);
-      if (!saved) {
+      if (!btReportUnsent(error)) {
+        this.snackbar.show(t('bt_input.key_unsure', { key: label, device: device.name }));
+      } else if (saved) {
+        await this.fallBack(device, saved, label, press);
+      } else {
         this.snackbar.show(t('bt_input.key_failed', { key: label, error: errorMessage(error) }));
-        return;
       }
-      await this.fallback.send(device, saved, { label });
-      if (press === this.presses) this.status = this.fallback.status;
     }
+  }
+
+  private async fallBack(
+    device: Device,
+    saved: DeviceCommand,
+    label: string,
+    press: number,
+  ): Promise<void> {
+    await this.fallback.send(device, saved, { label });
+    if (press === this.presses) this.status = this.fallback.status;
   }
 
   /** Lets go every key and mouse button held on the device's host (9.01). */

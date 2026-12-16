@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
-import type { Device, DeviceCommand } from '../../lib/services/types';
+import type { BtStatusEvent, Device, DeviceCommand } from '../../lib/services/types';
+import { HubWsError } from '../../lib/services/wsRequests';
 import { btAckFixture, btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
+import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { streamer } from '../../test/fixtures/remote';
 import { BtSender } from './bt-sender.svelte';
 
 const host = 'AA:BB:CC:DD:EE:01';
 
-function setup(answer?: Parameters<typeof btSocket>[0]) {
-  const ws = btSocket(answer);
+function setup(answer?: Parameters<typeof btSocket>[0], status: BtStatusEvent | null = null) {
+  const ws = btSocket(answer, status);
   const fallback = {
     status: '',
     send: vi.fn(async (device: Device, command: DeviceCommand) => {
@@ -70,12 +72,70 @@ describe('BtSender', () => {
     expect(sender.status).toBe('Back → Streaming Box (fallback)');
   });
 
-  it('falls back when the socket is down too', async () => {
-    const { sender, fallback } = setup(() => Promise.reject(new Error('not open')));
+  it.each(['not-open', 'send'] as const)(
+    'falls back when the key never left on the socket (%s)',
+    async (kind) => {
+      const { sender, fallback } = setup(() => Promise.reject(new HubWsError(kind, kind)));
 
-    await sender.send(streamer, { name: 'select' }, { action: 'press', label: 'OK' });
+      await sender.send(streamer, { name: 'select' }, { action: 'press', label: 'OK' });
 
-    expect(fallback.send).toHaveBeenCalledWith(streamer, { name: 'Select' }, { label: 'OK' });
+      expect(fallback.send).toHaveBeenCalledWith(streamer, { name: 'Select' }, { label: 'OK' });
+    },
+  );
+
+  it.each(['timeout', 'closed'] as const)(
+    'sends nothing more for a key that may have gone out (%s)',
+    async (kind) => {
+      const { sender, fallback, snackbar } = setup(() =>
+        Promise.reject(new HubWsError(kind, kind)),
+      );
+
+      await sender.send(streamer, { name: 'play_pause' }, { label: 'Play/pause' });
+
+      // A toggle sent twice would undo itself.
+      expect(fallback.send).not.toHaveBeenCalled();
+      expect(snackbar.show).toHaveBeenCalledWith(
+        'Play/pause may not have reached Streaming Box: the Hub did not answer in time.',
+      );
+    },
+  );
+
+  it('sends the saved command, and no key, while the host is not connected', async () => {
+    const { sender, fallback, ws } = setup(undefined, btStatusFixture);
+
+    await sender.send(streamer, { name: 'play_pause' }, { label: 'Play/pause' });
+
+    expect(ws.sendAction).not.toHaveBeenCalled();
+    expect(fallback.send).toHaveBeenCalledWith(
+      streamer,
+      { name: 'PlayPause' },
+      { label: 'Play/pause' },
+    );
+    expect(sender.status).toBe('PlayPause → Streaming Box (fallback)');
+  });
+
+  it('says that the Hub keeps only the first key for a host that is not connected', async () => {
+    const { sender, keys } = setup(undefined, btStatusFixture);
+
+    await sender.send(streamer, { name: 'f5' }, { label: 'F5' });
+
+    expect(keys()).toEqual([{ key: 'f5', keyAction: 'tap', target: host }]);
+    expect(sender.status).toBe(
+      'F5 → Streaming Box, which is not connected: the Hub connects it again and keeps only the first key',
+    );
+  });
+
+  it('sends the key to a connected host, though the device has a saved command', async () => {
+    const connected = {
+      ...btStatusFixture,
+      hosts: btStatusFixture.hosts.map((each) => ({ ...each, connected: true })),
+    };
+    const { sender, fallback, keys } = setup(undefined, connected);
+
+    await sender.send(streamer, { name: 'play_pause' }, { label: 'Play/pause' });
+
+    expect(keys()).toEqual([{ key: 'play_pause', keyAction: 'tap', target: host }]);
+    expect(fallback.send).not.toHaveBeenCalled();
   });
 
   it('says why a key with no saved command was not sent', async () => {
