@@ -1046,7 +1046,8 @@ void record_activity_start(const char *id) {
 }
 
 static void apply_theme_visual(const char *name, bool scheduled) {
-    if (scheduled && name && !strcmp(name, g_theme.name)) return;
+    /* A scheduled palette can have the requested name but still use manual navigation. */
+    if (name && !strcmp(name, g_theme.name) && (scheduled || !strcmp(name, g_theme_manual))) return;
     pthread_mutex_lock(&g_render_mutex); /* the old theme's fonts are freed */
     theme_layout_t manual_layout = g_theme.layout;
     bool footer = g_theme.footer_navigation;

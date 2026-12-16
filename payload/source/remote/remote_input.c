@@ -373,12 +373,11 @@ void handle_screen_touch_tap(int x, int y) {
     }
 
     if (is_tap && y < UI_CONTENT_Y) {
-        if (ui_footer_visible()) return;
         header_layout_t l;
         pthread_mutex_lock(&g_render_mutex); /* measures text with the theme fonts, which a theme change frees */
         header_layout(&l);
         pthread_mutex_unlock(&g_render_mutex);
-        if (x < HDR_GEAR_W) {
+        if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
         } else if (x >= l.link_x - 4 && x < l.link_x + l.link_w + 4) {
@@ -410,7 +409,6 @@ void handle_screen_touch_tap(int x, int y) {
                 else if (g_current_view == VIEW_DEVICES) changed = numpad_open();
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 if (!ui_open_running_activity()) {
-                    ui_clear_activity_confirm();
                     open_device_browser();
                 }
                 changed = true;
