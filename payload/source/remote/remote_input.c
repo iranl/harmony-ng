@@ -393,7 +393,7 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    /* Left to right goes back; right to left advances along the primary pages
+    /* Left to right goes back along the primary pages, right to left advances
      * (activities -> commands -> number pad -> favorites -> device browser -> settings) */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();

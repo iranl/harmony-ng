@@ -802,7 +802,8 @@ int main(void) {
         assert(g_night_end_hour == 0);
         g_night_start_hour = 21; g_night_end_hour = 8;
         assert(ui_go_back() && g_settings_subview == SETTINGS_VIEW_CATEGORIES && g_selected_category == 1);
-        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(ui_go_back() && g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1);
+        g_current_view = VIEW_ACTIVITIES;
         assert(!ui_go_back());
         g_current_view = VIEW_DEVICES;
         assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
