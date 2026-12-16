@@ -2,7 +2,8 @@ import { commandIndex, commandSlot } from '../../../lib/services/devices';
 import type {
   Activity,
   Device,
-  RemoteKeyBinding,
+  RemoteKeyPage,
+  RemoteScreenButton,
   RemoteSlotMap,
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
@@ -15,13 +16,7 @@ import { actionKindOf, commandsOf, deviceById, keptValue, withMinutes } from './
  */
 
 /** One button: a device command or the sleep timer, with how the remote draws it. */
-export interface ScreenButton extends RemoteKeyBinding {
-  icon?: string;
-  /** Read as the Hub reads it: see {@link widthOf}. */
-  width?: string | number;
-  /** No label when the button has an icon. */
-  iconOnly?: boolean;
-}
+export type ScreenButton = RemoteScreenButton;
 
 export type ScreenButtonsAt =
   { scope: 'activity'; activityId: string } | { scope: 'device'; deviceId: string };
@@ -112,14 +107,13 @@ export function withScreenButtons(
     activities[at.activityId] = { ...activities[at.activityId], screen_buttons: list ?? [] };
     return { ...map, activities };
   }
-  // A device page holds key bindings and this list, which its type has no room for.
-  const devices: Record<string, Record<string, unknown>> = { ...map.devices };
-  const page: Record<string, unknown> = { ...devices[at.deviceId] };
-  delete page['screen_buttons'];
+  const devices = { ...map.devices };
+  const page: RemoteKeyPage = { ...devices[at.deviceId] };
+  delete page.screen_buttons;
   if (list !== null) devices[at.deviceId] = { ...page, screen_buttons: list };
   else if (Object.keys(page).length > 0) devices[at.deviceId] = page;
   else delete devices[at.deviceId];
-  return { ...map, devices: devices as RemoteSlotMap['devices'] };
+  return { ...map, devices };
 }
 
 /**
