@@ -208,7 +208,7 @@ devices and activities) into Harmony-NG, and names the activities it brings in. 
 the previous owner's, deploy with `--start-fresh`: the Hub starts with no devices and activities,
 later deployments leave the old setup out too, and the stock files stay on the Hub (a restore to
 stock uses them). To bring it in after all, deploy with `--import-stock-setup` while the Hub has
-no devices of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
+no devices or activities of its own yet. A Hub that already has a Harmony-NG setup keeps it either way.
 
 The installer automatically:
 1. Validates available flash memory before writing.
