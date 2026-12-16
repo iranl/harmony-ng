@@ -1293,7 +1293,8 @@ const de: Catalog = {
     run_not_connected:
       '{host} ist nicht verbunden: Der Hub würde nichts von diesem Makro tippen. Verbinden Sie ihn zuerst.',
     run_no_keyboard: '{host} hat keine Tastaturseite: Der Hub würde keinen Text des Makros tippen.',
-    run_ps3: '{host} ist eine PlayStation 3: Der Hub würde keinen Text des Makros tippen.',
+    run_ps3:
+      '{host} ist eine PlayStation 3: Der Hub würde vom Text des Makros nur die Ziffern tippen.',
     save_title: 'Als Befehl speichern',
     save_hint:
       'Der Hub bewahrt es bei den Befehlen des Geräts auf; es läuft von dieser Seite, nicht von einer Fernbedienungstaste.',

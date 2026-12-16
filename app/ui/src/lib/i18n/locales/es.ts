@@ -1269,7 +1269,8 @@ const es: Catalog = {
       '{host} no está conectado: el Hub no escribiría nada de esta macro. Conéctalo primero.',
     run_no_keyboard:
       '{host} no tiene página de teclado: el Hub no escribiría ningún texto de la macro.',
-    run_ps3: '{host} es una PlayStation 3: el Hub no escribiría ningún texto de la macro.',
+    run_ps3:
+      '{host} es una PlayStation 3: el Hub solo escribiría los dígitos del texto de la macro.',
     save_title: 'Guardar como comando',
     save_hint:
       'El Hub la guarda con los comandos del dispositivo; se ejecuta desde esta página, no desde un botón del mando.',

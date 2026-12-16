@@ -1256,7 +1256,7 @@ const en = {
     run_not_connected:
       '{host} is not connected: the Hub would type nothing of this macro. Connect it first.',
     run_no_keyboard: "{host} has no keyboard page: the Hub would type none of the macro's text.",
-    run_ps3: "{host} is a PlayStation 3: the Hub would type none of the macro's text.",
+    run_ps3: "{host} is a PlayStation 3: the Hub would type only the digits of the macro's text.",
     save_title: 'Save as a command',
     save_hint:
       "The Hub keeps it with the device's commands; it runs from this page, not from a remote button.",

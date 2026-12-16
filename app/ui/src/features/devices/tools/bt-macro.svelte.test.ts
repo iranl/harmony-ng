@@ -97,10 +97,11 @@ describe('macroBlocked', () => {
     expect(macroBlocked([{ op: 'text', text: 'hi' }], status, player)).toBeNull();
   });
 
-  it('refuses a text for a PS3 host, which takes no text', () => {
+  it('refuses a text a PS3 host would not type whole: one with more than digits', () => {
     const ps3 = connected.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
     const status = { ...btStatusFixture, hosts: ps3 };
-    expect(macroBlocked([{ op: 'text', text: '1234' }], status, player)).toBe('ps3');
+    expect(macroBlocked([{ op: 'text', text: '1234' }], status, player)).toBeNull();
+    expect(macroBlocked([{ op: 'text', text: '12a' }], status, player)).toBe('ps3');
     expect(macroBlocked([{ op: 'key', key: 'up' }], status, player)).toBeNull();
   });
 
