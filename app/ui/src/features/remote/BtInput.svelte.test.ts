@@ -36,7 +36,7 @@ function setup(
       action,
       ...payload,
     }));
-  return { ws, http, sent, view, user: userEvent.setup() };
+  return { ws, http, sender, sent, view, user: userEvent.setup() };
 }
 
 const keyboard = () => screen.getByRole('group', { name: 'Keyboard' });
@@ -238,7 +238,19 @@ describe('BtInput, keyboard', () => {
       command: 'Back',
       live: true,
     });
-    expect(screen.getByText('Back → Streaming Box · Back')).toBeInTheDocument();
+    // Said once: the key's line is its command's.
+    expect(screen.getAllByText('Back → Streaming Box · Back')).toHaveLength(1);
+  });
+
+  it('says what the device’s sender sent, such as Power, until the next key', async () => {
+    const { sender, user } = setup('keyboard');
+
+    await sender.send(streamer, { name: 'PlayPause' });
+    expect(screen.getByText('Sent PlayPause to Streaming Box')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Back → Streaming Box')).toBeInTheDocument();
+    expect(screen.queryByText('Sent PlayPause to Streaming Box')).toBeNull();
   });
 
   it('says why a key with nothing to fall back to was not sent', async () => {

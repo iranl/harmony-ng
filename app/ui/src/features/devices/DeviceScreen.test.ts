@@ -209,6 +209,15 @@ describe('DeviceScreen', () => {
       await expectOnScreen(['Skip back']);
     });
 
+    it('says what Power sent in the keyboard and touchpad modes too', async () => {
+      renderDevice('#/devices/2002');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Keyboard' }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Power on or off' }));
+
+      expect(await screen.findByText('Sent PowerToggle to Media Player')).toBeInTheDocument();
+    });
+
     it('starts another device on its buttons', async () => {
       const { rerender } = renderDevice('#/devices/3002', { tab: remoteTab() });
       await userEvent.click(await screen.findByRole('tab', { name: 'Touchpad' }));
