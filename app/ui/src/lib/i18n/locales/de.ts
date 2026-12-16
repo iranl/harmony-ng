@@ -87,6 +87,13 @@ const de: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Taste',
+    ha_kind_switch: 'Schalter',
+    ha_kind_slider: 'Schieberegler',
+    ha_kind_select: 'Auswahl aus Optionen',
+    ha_needs_value:
+      'Braucht einen Wert: gesendet von einer Fernbedienungstaste oder einem Aktivitätsschritt, der ihn festlegt.',
+    ha_unknown_kind: 'Ein Bedienelement, das die App noch nicht senden kann.',
     state: 'Gerätezustand',
     state_on: 'An',
     state_off: 'Aus',

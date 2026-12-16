@@ -2382,7 +2382,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "es": [
     "terms.activity",
@@ -4768,7 +4774,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "fr": [
     "terms.activity",
@@ -7155,7 +7167,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "it": [
     "terms.activity",
@@ -9541,7 +9559,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "nl": [
     "terms.activity",
@@ -11928,6 +11952,12 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ]
 }

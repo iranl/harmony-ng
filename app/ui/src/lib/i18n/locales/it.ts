@@ -86,6 +86,13 @@ const it: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Pulsante',
+    ha_kind_switch: 'Interruttore',
+    ha_kind_slider: 'Cursore',
+    ha_kind_select: 'Scelta tra opzioni',
+    ha_needs_value:
+      'Richiede un valore: inviato da un tasto del telecomando o da un passo di attività che lo imposta.',
+    ha_unknown_kind: 'Un controllo che l’app non sa ancora inviare.',
     state: 'Stato del dispositivo',
     state_on: 'Acceso',
     state_off: 'Spento',

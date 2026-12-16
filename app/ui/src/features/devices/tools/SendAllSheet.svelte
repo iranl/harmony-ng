@@ -17,15 +17,24 @@
     disabled?: boolean;
     onclose: () => void;
     http?: Pick<HubHttpClient, 'post'>;
+    /** Every device, for the Home Assistant commands a Combined device's `ha` commands point at. */
+    devices?: readonly Device[];
   }
 
-  let { open, device, disabled = false, onclose, http = appHubHttp }: Props = $props();
+  let {
+    open,
+    device,
+    disabled = false,
+    onclose,
+    http = appHubHttp,
+    devices = [],
+  }: Props = $props();
 
   // The sheet sends with the client it opened with: the device page never passes another one.
   // svelte-ignore state_referenced_locally
   const run = new CommandRun(http);
 
-  const commands = $derived(runnableCommands(device));
+  const commands = $derived(runnableCommands(device, devices));
 </script>
 
 <Sheet
