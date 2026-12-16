@@ -77,9 +77,17 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
         this.client.getRemoteMappings(),
         this.client.getBtRemotePairStatus()
       ]);
+      // Save All posts the whole map and the Hub replaces its file with it: after a failed read
+      // (a map too large for the Hub answers 500) Save stays off, the editor's empty map would
+      // wipe the remote's
+      this.b25MapLoadError = mRes.status === 'fulfilled' ? null : (mRes.reason?.message || String(mRes.reason));
       if (mRes.status === 'fulfilled' && mRes.value) {
         this.b25MapData = mRes.value;
+      } else if (this.b25MapLoadError) {
+        showToast(tf('failed_to_load_error', { error: this.b25MapLoadError }), 'danger');
       }
+      const saveBtn = document.getElementById('b25SaveAllBtn');
+      if (saveBtn) saveBtn.disabled = Boolean(this.b25MapLoadError);
       const st = stRes.status === 'fulfilled' ? stRes.value : null;
       this.updateB25StatusUI(st);
 
@@ -308,10 +316,51 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       const actTargetSel = document.getElementById('b25TargetActivity');
       if (actTargetSel) actTargetSel.value = actTargetId;
     }
-    this.updateB25CommandDropdown(stageObj?.command, stageObj?.commandId || '');
+    this.updateB25CommandDropdown(stageObj?.command, stageObj?.commandId || '', stageObj?.transport || '', stageObj?.plugin || '');
   }
 
-  updateB25CommandDropdown(curVal, curCmdId = '') {
+  // The plugin a binding names for a device's command (docs/API.md 3.10), '' for a command that is
+  // not a plugin's. The Hub stores no plugin on most plugin commands: it finds it as
+  // commandPluginId() does (the command's plugin, else the PLUGIN:<id>: of its code, else the
+  // device's; device_command_plugin_id() in payload/source/net_device.h)
+  bindingCommandPlugin(c, dev) {
+    const code = `${c?.keyCode || ''} ${c?.raw || ''}`;
+    const isPlugin = c?.transport === 'plugin' || Boolean(c?.plugin) || /(^|\s)PLUGIN:/i.test(code);
+    return isPlugin ? this.commandPluginId(c, dev) : '';
+  }
+
+  // What picks one command among same-named ones of a device (docs/API.md 3.10): its id,
+  // transport and plugin, each when it has one. A binding of the key editors names its command
+  // with them, as the new app's do.
+  commandSlot(c, dev) {
+    const plugin = this.bindingCommandPlugin(c, dev);
+    return {
+      ...(c?.id ? { commandId: String(c.id) } : {}),
+      ...(c?.transport ? { transport: c.transport } : {}),
+      ...(plugin ? { plugin } : {})
+    };
+  }
+
+  // Which of a device's commands a binding names, as the Hub finds it (find_device_command() in
+  // payload/source/hw_action.c): by its id, else by its name (without case) with its transport
+  // and plugin, else the first of its name (when the transport or plugin names no command, the
+  // Hub sends nothing; the editor shows this one, and a save binds it); -1 when none
+  bindingCommandIndex(cmds, b, dev) {
+    const named = c => String(c?.name || '').toLowerCase() === String(b?.command || '').toLowerCase();
+    const tries = [
+      c => Boolean(b?.commandId) && String(c.id) === String(b.commandId),
+      c => Boolean(b?.transport || b?.plugin) && named(c) && (!b.transport || c.transport === b.transport) &&
+        (!b.plugin || this.bindingCommandPlugin(c, dev) === b.plugin),
+      c => named(c)
+    ];
+    for (const test of tries) {
+      const i = cmds.findIndex(test);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  updateB25CommandDropdown(curVal, curCmdId = '', curTr = '', curPlug = '') {
     const devId = document.getElementById('b25TargetDevice')?.value;
     const cmdSel = document.getElementById('b25TargetCommand');
     if (!cmdSel) return;
@@ -319,15 +368,14 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const cmds = dev?.commands || [];
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
-    const hasIdMatch = Boolean(curCmdId && cmds.some(c => c.id === curCmdId));
-    let matched = false;
-    cmdSel.innerHTML = cmds.map(c => {
+    const selIdx = this.bindingCommandIndex(cmds, { command: curVal, commandId: curCmdId, transport: curTr, plugin: curPlug }, dev);
+    cmdSel.innerHTML = cmds.map((c, i) => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
-      const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+      const plug = this.bindingCommandPlugin(c, dev);
+      const badge = c.transport === 'plugin' && plug ? plug : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-      const sel = !matched && (hasIdMatch ? c.id === curCmdId : c.name === curVal);
-      if (sel) matched = true;
-      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      const sel = i === selIdx;
+      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(plug)}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
 
@@ -386,6 +434,11 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
 
   async saveAllB25Mappings() {
     const btn = document.getElementById('b25SaveAllBtn');
+    if (this.b25MapLoadError) {
+      // Save is off then; open the page again to read the map
+      showToast(tf('failed_to_load_error', { error: this.b25MapLoadError }), 'danger');
+      return;
+    }
     try {
       if (btn) btn.textContent = t('saving_ellipsis');
       await this.client.saveRemoteMappings(this.b25MapData);
@@ -446,6 +499,7 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
           this.b25MapData.activities[actId][btn] = { type: 'device_cmd', deviceId: devId, command: cmd.name,
             ...keptValue(prev, devId, cmd.name) };
           mapped++;
+          Object.assign(this.b25MapData.activities[actId][btn], this.commandSlot(cmd, dev));
           break;
         }
       }
