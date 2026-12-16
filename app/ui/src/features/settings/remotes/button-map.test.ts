@@ -142,6 +142,95 @@ describe('button-map', () => {
     expect(buildAction(none, { devices, existing: null, ignoreDefault: true })).toEqual(NOTHING);
   });
 
+  it('keeps the fixed value of a binding that still names the same command', () => {
+    // docs/API.md 12.4: a Home Assistant slider or select carries a value no editor sets yet
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      value: 'HDMI 2',
+    };
+    expect(buildAction(form({ action: 'command' }), { devices, existing })).toMatchObject({
+      deviceId: '1',
+      command: 'Mute',
+      value: 'HDMI 2',
+    });
+    // the round trip of the editor: the form read from the binding builds it back with its value
+    const opened = formFor(existing, 'short', devices, activities);
+    expect(buildAction(opened, { devices, existing })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      commandId: '7',
+      transport: 'ir',
+      value: 'HDMI 2',
+    });
+    // a binding stored by the Bluetooth remote names the device targetDevice: the same binding
+    const bt = { action: 'device_cmd', targetDevice: '1', command: 'Mute', value: 0.4 };
+    expect(buildAction(form({ action: 'command' }), { devices, existing: bt })).toMatchObject({
+      value: 0.4,
+    });
+    // another command: the value was the old command's
+    const other = buildAction(form({ action: 'command', commandIndex: '1' }), {
+      devices,
+      existing,
+    });
+    expect(other).toMatchObject({ command: 'PowerOff' });
+    expect(other).not.toHaveProperty('value');
+    const layer = {
+      type: 'layer_toggle',
+      on: { deviceId: '1', command: 'Mute', value: 'HDMI 1' },
+      off: { deviceId: '1', command: 'Mute', value: 'HDMI 2' },
+    };
+    const built = buildAction(
+      form({
+        action: 'layer_toggle',
+        layerOnDevice: '1',
+        layerOnCommand: 'Mute',
+        layerOffDevice: '1',
+        layerOffCommand: 'PowerOff',
+      }),
+      { devices, existing: layer },
+    );
+    expect(built?.on).toEqual({ deviceId: '1', command: 'Mute', value: 'HDMI 1' });
+    expect(built?.off).toEqual({ deviceId: '1', command: 'PowerOff' });
+  });
+
+  it('keeps the value only on the same command of a name on two transports', () => {
+    // a combined device: Input on infrared and on Home Assistant (docs/API.md 3.10, 12.3)
+    const combined = [
+      {
+        id: '4',
+        name: 'Receiver',
+        commands: [
+          { id: '1', name: 'Input', transport: 'ir' },
+          { id: '2', name: 'Input', transport: 'ha' },
+        ],
+      } as Device,
+    ];
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '4',
+      command: 'Input',
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    };
+    const opened = formFor(existing, 'short', combined, activities);
+    expect(opened.commandIndex).toBe('1');
+    expect(buildAction(opened, { devices: combined, existing })).toMatchObject({
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    });
+    const ir = buildAction({ ...opened, commandIndex: '0' }, { devices: combined, existing });
+    expect(ir).toMatchObject({ command: 'Input', commandId: '1', transport: 'ir' });
+    expect(ir).not.toHaveProperty('value');
+  });
+
   it('sets one stage and keeps the others, with the key timings the Hub takes', () => {
     const stop = { type: 'activity_stop', action: 'activity_stop' };
     const draft = { command: 'Mute', longPress: stop, longPressMs: 600 };

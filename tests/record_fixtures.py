@@ -17,10 +17,16 @@ host build with the sample configuration, so they can be refreshed after a chang
   /api/device-state, its answer and the entry after it; one on the WebSocket action, its ack and
   the 409 of the same seq again), ws_device_state.ndjson (the event of the REST report)
 
-Usage: python3 tests/record_fixtures.py [--out DIR]
+Usage: python3 tests/record_fixtures.py [--out DIR] [--ha-commands-only]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
 and a synthetic mfg blob (unit id 20140101120000-000001); volatile values (ts, uptime, seq,
 mtimes, ip) are kept as recorded.
+
+Home Assistant commands (API.md 12.4): ha_command_exchange.ndjson (the ha_command frames a bridge
+got and the ha_command_result it sent back, in order), ha_send_answers.json (what POST
+/api/ir-send answered: ok, the integration's error, no answer within 2 s, no bridge). Their names
+keep them out of the app's ws_*.ndjson replay: the bridge's frames are not bus events.
+--ha-commands-only records just these two.
 """
 
 import argparse
@@ -32,10 +38,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, SAMPLE_CONFIG, REPO_ROOT  # noqa: E402
+from hub_harness import HubHarness, SAMPLE_CONFIG, REPO_ROOT, WsClient, _http  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 import bt_status_seed  # noqa: E402
 
@@ -146,11 +153,89 @@ def write_ndjson(out_dir, name, frames):
     print("  wrote %s (%d frames)" % (name, len(frames)))
 
 
+HA_HOST = "127.0.0.2"  # not trusted as loopback: the bridge needs its admin token
+HA_LIGHTS = {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "group": "light",
+             "area": "Living room", "state": True, "commands": [
+                 {"key": "toggle", "name": "PowerToggle", "label": "Power", "kind": "switch", "class": "power_toggle"},
+                 {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider", "class": "action",
+                  "stateField": "level"}]}
+
+
+def record_ha_commands(out_dir):
+    """12.4: a fake bridge answers ha_command frames; the frames, its results and the REST answers"""
+    print("[-] Recording the Home Assistant command fixtures into %s" % out_dir)
+    users = {"auth_enabled": True, "users": [{"username": "admin", "password": "secret123", "role": "admin"}]}
+    with HubHarness(port=PORT, host=HA_HOST, extra_config_files={"users.json": users}) as hub:
+        def call(method, path, body, tok, host=HA_HOST):
+            hdrs = {"Content-Type": "application/json"}
+            if tok:
+                hdrs["Authorization"] = "Bearer %s" % tok
+            return _http(host, hub.port, method, path, json.dumps(body).encode(), hdrs, 6.0)
+
+        st, r = call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"}, None)
+        session = r["access_token"]
+        st, r = call("POST", "/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, session)
+        bridge = WsClient(HA_HOST, hub.port, "/ws?token=%s" % r["token"], timeout=5.0)
+        bridge.recv_json(3)  # snapshot
+        bridge.send_json({"action": "ha_catalog", "msgId": 1, "instance": "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f",
+                          "name": "Home", "devices": [HA_LIGHTS]})
+        while True:
+            m = bridge.recv_json(5)
+            if m.get("type") == "ack" and m.get("msgId") == 1:
+                break
+        lights = m["devices"][0]["deviceId"]
+
+        def next_command():
+            while True:
+                m = bridge.recv_json(5)
+                if m.get("type") == "ha_command":
+                    return m
+
+        exchange, answers = [], {}
+
+        def one(name, body, result, host=HA_HOST, tok=session):
+            box = {}
+            t = threading.Thread(target=lambda: box.update(r=call("POST", "/api/ir-send", body, tok, host)))
+            t.start()
+            cmd = next_command()
+            exchange.append(cmd)
+            if result is not None:
+                res = dict({"action": "ha_command_result", "requestId": cmd["requestId"]}, **result)
+                bridge.send_json(res)
+                exchange.append(res)
+            t.join(6)
+            st, r = box["r"]
+            answers[name] = {"request": body, "status": st, "body": r}
+            time.sleep(0.6)  # past the device's interDeviceDelay and the duplicate filter
+
+        one("ok", {"deviceId": lights, "command": "PowerToggle"}, {"ok": True})
+        one("error", {"deviceId": lights, "command": "Brightness", "value": 0.6},
+            {"ok": False, "error": "Entity light.living is unavailable"})
+        one("remote_key", {"deviceId": lights, "command": "PowerToggle", "origin": "remote", "slot": 1},
+            {"ok": True}, host="127.0.0.1", tok=None)
+        answers.pop("remote_key")  # the frame is what counts (origin and slot)
+        one("timeout", {"deviceId": lights, "command": "PowerToggle"}, None)
+        bridge.close()
+        time.sleep(0.5)
+        body = {"deviceId": lights, "command": "PowerToggle"}
+        st, r = call("POST", "/api/ir-send", body, session)
+        answers["no_bridge"] = {"request": body, "status": st, "body": r}
+        write_ndjson(out_dir, "ha_command_exchange.ndjson", exchange)
+        write_json(out_dir, "ha_send_answers.json", answers)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT_DIR)
+    ap.add_argument("--ha-commands-only", action="store_true",
+                    help="record only ha_command_exchange.ndjson and ha_send_answers.json")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    if args.ha_commands_only:
+        record_ha_commands(args.out)
+        scrub_dir(args.out)
+        print("[+] done")
+        return 0
 
     with tempfile.NamedTemporaryFile(prefix="mfg_", suffix=".bin", delete=False) as f:
         f.write(mfg_blob(UNIT_ID))
@@ -423,6 +508,7 @@ def main():
                 os.remove(p)
             except OSError:
                 pass
+    record_ha_commands(args.out)
     scrub_dir(args.out)
     print("[+] done")
     return 0
