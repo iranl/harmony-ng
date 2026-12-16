@@ -2553,6 +2553,9 @@ const nl: Catalog = {
     },
     in_sync: 'gesynchroniseerd',
     sync_pending: 'update in afwachting',
+    ble_connected: 'BLE-afstandsbediening verbonden',
+    ble_paired: 'BLE-afstandsbediening gekoppeld',
+    keyboard_ready: 'toetsenbord klaar',
     bt_off: 'Bluetooth uit',
     no_host: 'Geen host verbonden',
     hosts: {

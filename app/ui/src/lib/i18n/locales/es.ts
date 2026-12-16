@@ -2533,6 +2533,9 @@ const es: Catalog = {
     },
     in_sync: 'sincronizado',
     sync_pending: 'actualización pendiente',
+    ble_connected: 'Mando BLE conectado',
+    ble_paired: 'Mando BLE emparejado',
+    keyboard_ready: 'teclado listo',
     bt_off: 'Bluetooth desactivado',
     no_host: 'Ningún host conectado',
     hosts: {

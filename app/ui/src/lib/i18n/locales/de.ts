@@ -2574,6 +2574,9 @@ const de: Catalog = {
     },
     in_sync: 'synchron',
     sync_pending: 'Update ausstehend',
+    ble_connected: 'BLE-Fernbedienung verbunden',
+    ble_paired: 'BLE-Fernbedienung gekoppelt',
+    keyboard_ready: 'Tastatur bereit',
     bt_off: 'Bluetooth aus',
     no_host: 'Kein Host verbunden',
     hosts: {

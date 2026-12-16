@@ -2532,6 +2532,9 @@ const it: Catalog = {
     },
     in_sync: 'sincronizzato',
     sync_pending: 'aggiornamento in attesa',
+    ble_connected: 'Telecomando BLE connesso',
+    ble_paired: 'Telecomando BLE associato',
+    keyboard_ready: 'tastiera pronta',
     bt_off: 'Bluetooth disattivato',
     no_host: 'Nessun host connesso',
     hosts: {
