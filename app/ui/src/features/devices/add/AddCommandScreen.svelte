@@ -310,21 +310,30 @@
           onselect={(segment) => (pluginView = segment as PluginView)}
           panelId={(id) => `plugin-add-${id}`}
         />
+        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
         <div
           class="panel"
           role="tabpanel"
-          id={`plugin-add-${pluginView}`}
-          aria-labelledby={segmentTabId('plugin-add', pluginView)}
+          id="plugin-add-custom"
+          aria-labelledby={segmentTabId('plugin-add', 'custom')}
+          hidden={pluginView !== 'custom'}
         >
-          {#if pluginView === 'custom'}
-            <PluginCustomCommand
-              {device}
-              {choice}
-              {plugin}
-              add={(fields) => add(device, choice, fields)}
-              test={(name) => sendPlugin(device, choice, name)}
-            />
-          {:else if catalogue?.plugin !== plugin || catalogue.commands === null}
+          <PluginCustomCommand
+            {device}
+            {choice}
+            {plugin}
+            add={(fields) => add(device, choice, fields)}
+            test={(name) => sendPlugin(device, choice, name)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-catalogue"
+          aria-labelledby={segmentTabId('plugin-add', 'catalogue')}
+          hidden={pluginView !== 'catalogue'}
+        >
+          {#if catalogue?.plugin !== plugin || catalogue.commands === null}
             <p class="loading" role="status">{t('app.loading')}</p>
           {:else if catalogue.error}
             <EmptyState message={t('command_add.plugin_load_failed', { error: catalogue.error })} />
