@@ -82,6 +82,11 @@ Every device command has an effective command class that governs how `PRESS`, `R
     - Infrared commands (`ir`)
     - Bluetooth HID keys (`bt`)
     - Plugin commands (`plugin`) without a `fire_once` name heuristic
+  - **Always `repeatable` here** for a Home Assistant command (a `HomeAssistant` device's
+    command, or a Combined device's `ha` command, docs/API.md 12.3), whatever its name: its
+    press, holds and release go to the bridge, where its own class decides (12.4: only a `step`
+    command ticks while held, at most every 300 ms; any other is sent once on the press, and a
+    hold or release sends nothing). An explicit `"commandClass"` still counts.
 
 Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`).
 
@@ -95,6 +100,7 @@ Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per comma
 | **HTTP / TCP (`http`, `tcp`)** | Single async request | Single async request | No-op | No-op | Same (always one-shot) |
 | **BLE Adv (`BLE_ADV:`)** | Single `adv <hex>` | Single `adv <hex>` | No-op | No-op | Same (always one-shot) |
 | **MQTT Device (`mqtt`)** | Pulse `"1"` then `"0"` | Pulse `"1"` then `"0"` | No-op | No-op | Same (always one-shot) |
+| **Home Assistant (`ha`)** | One `ha_command` (waits for the result only for a REST, WebSocket or MQTT tap, 12.4) | One `ha_command` | Another `ha_command` only for a `step` command, one in flight, at most every 300 ms | Nothing sent; the held key ends | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` (only with an explicit `"commandClass"`) |
 | **Device Macro (`macro`)** | Run `macroSteps` asynchronously | Run `macroSteps` asynchronously | No-op | No-op (unless explicitly cancellable) | Same (`fire_once` by default) |
 
 ## 6. Device Command Macros (`macroSteps`)

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "config_sanitize.h"
+#include "step_value.h"
 #include "config_store.h"
 #include "cJSON.h"
 #include "hw_action.h"
@@ -236,6 +237,20 @@ int command_same_slot(const cJSON *dev, const cJSON *a, const cJSON *b) {
         if (ha && hb && strcmp(pa, pb) != 0) return 0;
     }
     return 1;
+}
+
+/* Another command of dev in cmd's own (name, transport, plugin) slot: its name copied into dup,
+ * returns 1. A pair elsewhere on the device does not count (command-save, API.md 3.5). */
+int device_command_slot_shared(const cJSON *dev, const cJSON *cmd, char *dup, size_t dup_sz) {
+    const cJSON *o = NULL;
+    const cJSON *cmds = dev && cmd ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+    cJSON_ArrayForEach(o, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+        if (o != cmd && command_same_slot(dev, cmd, o)) {
+            clean_display_name(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name")), dup, dup_sz);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* A name two of the device's commands share in the same (transport, plugin) slot: copied into dup, returns 1 */
@@ -1423,6 +1438,18 @@ void sanitize_activity_steps(cJSON *steps) {
             }
             if (hold_val > 0 && !is_bt) {
                 cJSON_AddNumberToObject(clean_step, "hold", hold_val); /* a raw BTCommand is always a tap */
+            }
+            /* the fixed value of a Home Assistant slider or select (12.4), at most what a stored
+             * step holds (step_value.h: a number, or a text of 1 to STEP_VALUE_MAX - 2 bytes).
+             * Anything else is kept as false: the save's check (hw_steps_value_check, after
+             * this) answers it "value out of range", and nothing larger reaches the flash. The
+             * save drops a value whose command takes none (hw_steps_drop_unused_values). */
+            const cJSON *step_val = cJSON_GetObjectItemCaseSensitive(s, "value");
+            if (!is_bt && step_val && !cJSON_IsNull(step_val)) {
+                int fits = (cJSON_IsNumber(step_val) && step_val->valuedouble == step_val->valuedouble) ||
+                           (cJSON_IsString(step_val) && step_val->valuestring && step_val->valuestring[0] &&
+                            strlen(step_val->valuestring) <= STEP_VALUE_MAX - 2);
+                cJSON_AddItemToObject(clean_step, "value", fits ? cJSON_Duplicate(step_val, 1) : cJSON_CreateFalse());
             }
             cJSON_AddItemToArray(new_arr, clean_step);
         }

@@ -7,6 +7,7 @@ import {
   bindingOf,
   boundCommand,
   deviceBinding,
+  keyBinding,
   keyState,
   withBinding,
   withoutBindings,
@@ -57,6 +58,27 @@ describe('bindings', () => {
       transport: 'plugin',
       plugin: 'kodi',
     });
+  });
+
+  it('keeps a fixed value only when the key still names the same device and command', () => {
+    // docs/API.md 12.4: a re-applied key keeps the value; on a combined device only the same one
+    // of a repeated name (commandIndex), and another command or device drops it.
+    const tcpPlay = { action: 'device_cmd', deviceId: '2004', command: 'Play', value: 40 };
+    expect(keyBinding(receiver, 0, tcpPlay)).toEqual({
+      action: 'device_cmd',
+      deviceId: '2004',
+      command: 'Play',
+      commandId: 'c_00000001',
+      transport: 'tcp',
+      value: 40,
+    });
+    expect(keyBinding(receiver, 1, tcpPlay)).not.toHaveProperty('value');
+    const irPlay = { ...tcpPlay, commandId: 'c_00000002', transport: 'ir', value: 'Movie' };
+    expect(keyBinding(receiver, 1, irPlay).value).toBe('Movie');
+    expect(keyBinding(receiver, 0, irPlay)).not.toHaveProperty('value');
+    const otherDevice = { ...tcpPlay, deviceId: '2001', commandId: 'c_00000001' };
+    expect(keyBinding(receiver, 0, otherDevice)).not.toHaveProperty('value');
+    expect(keyBinding(receiver, 0, undefined)).not.toHaveProperty('value');
   });
 
   it('finds the bound command by id first, then by name', () => {
@@ -114,6 +136,29 @@ describe('autoMap', () => {
       back: { action: 'device_cmd', deviceId: '3001', command: 'Exit' },
     });
     expect(mapped.activities?.['-1']).toBe(map.activities?.['-1']);
+  });
+
+  it('keeps the fixed value of a key already bound to the command it maps', () => {
+    const device: Device = { id: '3001', name: 'Box', type: 'BT', commands: ['OK', 'Exit'] };
+    const start = withBinding(
+      withBinding(map, '10', 'select', {
+        action: 'device_cmd',
+        deviceId: '3001',
+        command: 'OK',
+        value: 7,
+      }),
+      '10',
+      'back',
+      { action: 'device_cmd', deviceId: '3001', command: 'Home', value: 9 },
+    );
+    const keys = autoMap(start, '10', device).map.activities?.['10'];
+    expect(keys?.select).toEqual({
+      action: 'device_cmd',
+      deviceId: '3001',
+      command: 'OK',
+      value: 7,
+    });
+    expect(keys?.back).toEqual({ action: 'device_cmd', deviceId: '3001', command: 'Exit' });
   });
 
   it('binds only the keys whose command it finds', () => {
