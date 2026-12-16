@@ -698,6 +698,8 @@ const es: Catalog = {
       other: '{count} archivos coinciden.',
     },
     community_none: 'Ningún archivo de {source} coincide.',
+    community_first:
+      'Los primeros {count} de {total} archivos: añada una palabra para afinar la búsqueda.',
     community_files: 'Archivos',
     community_file: 'Archivo',
     community_other_files: 'Otros archivos',

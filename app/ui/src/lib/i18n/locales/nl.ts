@@ -698,6 +698,8 @@ const nl: Catalog = {
       other: '{count} bestanden komen overeen.',
     },
     community_none: 'Geen bestand van {source} komt overeen.',
+    community_first:
+      'De eerste {count} van {total} bestanden: voeg een woord toe om de zoekopdracht te verfijnen.',
     community_files: 'Bestanden',
     community_file: 'Bestand',
     community_other_files: 'Andere bestanden',

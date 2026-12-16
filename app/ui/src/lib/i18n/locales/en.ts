@@ -701,6 +701,7 @@ const en = {
       other: '{count} files match.',
     },
     community_none: 'No file of {source} matches.',
+    community_first: 'The first {count} of {total} files: add a word to narrow the search.',
     community_files: 'Files',
     community_file: 'File',
     community_other_files: 'Other files',

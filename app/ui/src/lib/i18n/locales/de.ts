@@ -708,6 +708,8 @@ const de: Catalog = {
       other: '{count} Dateien passen.',
     },
     community_none: 'Keine Datei von {source} passt.',
+    community_first:
+      'Die ersten {count} von {total} Dateien: Fügen Sie ein Wort hinzu, um die Suche einzugrenzen.',
     community_files: 'Dateien',
     community_file: 'Datei',
     community_other_files: 'Andere Dateien',

@@ -707,6 +707,8 @@ const fr: Catalog = {
       other: '{count} fichiers correspondent.',
     },
     community_none: 'Aucun fichier de {source} ne correspond.',
+    community_first:
+      'Les {count} premiers de {total} fichiers : ajoutez un mot pour affiner la recherche.',
     community_files: 'Fichiers',
     community_file: 'Fichier',
     community_other_files: 'Autres fichiers',

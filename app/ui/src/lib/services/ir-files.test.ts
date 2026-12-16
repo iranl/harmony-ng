@@ -30,15 +30,34 @@ const names = (commands: readonly IrFileCommand[]) => commands.map(({ name }) =>
 describe('community infrared files', () => {
   it('reads a Flipper file: NEC-family signals as keycodes, raw ones as raw codes', () => {
     expect(parseFlipper(flipperFixture)).toEqual([
+      // Samsung32 with Samsung's header.
       {
         name: 'Power',
-        code: necKeycode(7, 7, 0xe6),
+        code: necKeycode('samsung', 7, 7, 0xe6),
         kind: 'keycode',
         protocol: 'Samsung32',
       },
-      // NECext gives its subdevice; plain NEC the device's complement.
-      { name: 'Input', code: necKeycode(0x86, 0xff, 0x2a), kind: 'keycode', protocol: 'NECext' },
-      { name: 'Mute', code: necKeycode(4, 251, 9), kind: 'keycode', protocol: 'NEC' },
+      // NECext gives its subdevice and both command bytes; a second byte of 00 is the
+      // complement; plain NEC has the device's complement as its subdevice.
+      {
+        name: 'Input',
+        code: necKeycode('nec', 0x86, 0xff, 0x2a),
+        kind: 'keycode',
+        protocol: 'NECext',
+      },
+      {
+        name: 'Scene',
+        code: necKeycode('nec', 0x7a, 0x85, 0x41, 0x3c),
+        kind: 'keycode',
+        protocol: 'NECext',
+      },
+      {
+        name: 'Pure direct',
+        code: necKeycode('nec', 0x7a, 0x85, 0x42),
+        kind: 'keycode',
+        protocol: 'NECext',
+      },
+      { name: 'Mute', code: necKeycode('nec', 4, 251, 9), kind: 'keycode', protocol: 'NEC' },
       {
         name: 'Netflix',
         code: rawFromTimings(38_000, [9024, 4512, 579, 552, 579, 1694, 579, 40000, 9024]),
@@ -52,10 +71,19 @@ describe('community infrared files', () => {
 
   it('reads an irdb CSV file: NEC-family rows as keycodes, quoted names kept', () => {
     expect(parseIrdbCsv(irdbCsvFixture)).toEqual([
-      { name: 'POWER', code: necKeycode(4, 251, 8), kind: 'keycode', protocol: 'NEC1' },
+      { name: 'POWER', code: necKeycode('nec', 4, 251, 8), kind: 'keycode', protocol: 'NEC1' },
       // An empty subdevice is the device's complement too.
-      { name: 'VOL+, louder', code: necKeycode(4, 251, 2), kind: 'keycode', protocol: 'NEC1' },
-      { name: 'SAT', code: necKeycode(7, 7, 1), kind: 'keycode', protocol: 'NECx1' },
+      {
+        name: 'VOL+, louder',
+        code: necKeycode('nec', 4, 251, 2),
+        kind: 'keycode',
+        protocol: 'NEC1',
+      },
+      // NECx has Samsung's header, and the device itself as its default subdevice.
+      { name: 'SAT', code: necKeycode('samsung', 7, 7, 1), kind: 'keycode', protocol: 'NECx1' },
+      { name: 'TV/AV', code: necKeycode('samsung', 7, 7, 11), kind: 'keycode', protocol: 'NECx2' },
+      // A 16-bit function, which no keycode here holds.
+      { name: 'GUIDE', code: '', kind: 'unsupported', protocol: 'NEC1-f16' },
       { name: 'SLEEP', code: '', kind: 'unsupported', protocol: 'Sony12' },
     ]);
     expect(parseIrdbCsv('"say ""hi""",NEC1,300,-1,1\n')).toEqual([
@@ -66,16 +94,15 @@ describe('community infrared files', () => {
   it('reads a LIRC file: space-encoded codes and raw codes as raw codes', () => {
     const commands = parseLirc(lircFixture);
     expect(names(commands)).toEqual(['KEY_POWER', 'KEY_MUTE', 'KEY_STANDBY', 'KEY_OK', 'KEY_BACK']);
-    // 0xA90 on 12 bits after the header; the gap fills the code to 44,664 µs (CONST_LENGTH).
+    // 0xA90 on 12 bits after the header; the gap fills a frame to 44,664 µs (CONST_LENGTH). A
+    // Sony receiver acts on a repeated frame only: the code holds three.
+    const frame = [
+      2478, 476, 1276, 513, 660, 513, 1276, 513, 660, 513, 1276, 513, 660, 513, 660, 513, 1276, 513,
+      660, 513, 660, 513, 660, 513, 660, 25683,
+    ];
     expect(commands[0]).toEqual({
       name: 'KEY_POWER',
-      code: rawFromTimings(
-        38_000,
-        [
-          2478, 476, 1276, 513, 660, 513, 1276, 513, 660, 513, 1276, 513, 660, 513, 660, 513, 1276,
-          513, 660, 513, 660, 513, 660, 513, 660, 25683,
-        ],
-      ),
+      code: rawFromTimings(38_000, [...frame, ...frame, ...frame]),
       kind: 'raw',
       protocol: 'LIRC',
     });
@@ -106,8 +133,16 @@ describe('community infrared files', () => {
     expect(remote(`${base}\nflags SPACE_ENC|REVERSE\npost_data_bits 1\npost_data 0x0`).code).toBe(
       rawFromTimings(38_000, [...pulse(1), ...pulse(0), 500, 32000]),
     );
+    // A trailing mark without a gap gets the end gap, so a repeated frame starts with its mark;
+    // min_repeat 1 sends the frame twice.
+    const frame = [...pulse(0), ...pulse(1), 400, 100_000];
+    expect(remote('bits 2\none 1000 2000\nzero 500 2000\nptrail 400\nmin_repeat 1').code).toBe(
+      rawFromTimings(38_000, [...frame, ...frame]),
+    );
     // Without one and zero there is nothing to build the code from.
     expect(remote('bits 2\nflags SPACE_ENC').code).toBe('');
+    // A setting this reader does not build (a lead, pre or post pulse, a foot): not sent.
+    expect(remote(`${base}\nplead 600`)).toMatchObject({ code: '', protocol: 'plead' });
     // A value that is no number cannot be sent either.
     expect(
       parseLirc(`begin remote\n${base}\nbegin codes\nK oops\nend codes\nend remote`)[0].code,

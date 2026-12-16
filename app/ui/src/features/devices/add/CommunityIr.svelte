@@ -70,10 +70,17 @@
     read(
       () => community.files(asked.source),
       (files) => {
-        found = searchFiles(files, asked.query);
-        return found.length === 0
-          ? t('command_add.community_none', { source: SOURCE_NAMES[asked.source] })
-          : t('command_add.community_found', { count: found.length });
+        const search = searchFiles(files, asked.query);
+        found = search.files;
+        if (search.total === 0) {
+          return t('command_add.community_none', { source: SOURCE_NAMES[asked.source] });
+        }
+        return search.total > found.length
+          ? t('command_add.community_first', {
+              count: formatNumber(found.length),
+              total: formatNumber(search.total),
+            })
+          : t('command_add.community_found', { count: search.total });
       },
     );
   }

@@ -66,17 +66,19 @@ describe('community infrared databases', () => {
 
   it('finds the files whose label holds every word, the first hundred', () => {
     const files = readTree('flipper', flipperTreeFixture, '.ir');
-    expect(searchFiles(files, 'samsung tv').map(({ path }) => path)).toEqual([
+    expect(searchFiles(files, 'samsung tv').files.map(({ path }) => path)).toEqual([
       'TVs/Samsung/Samsung_BN59-01315J.ir',
     ]);
-    expect(searchFiles(files, '  ')).toEqual(files);
-    expect(searchFiles(files, 'lg samsung')).toEqual([]);
+    expect(searchFiles(files, '  ')).toEqual({ files, total: 2 });
+    expect(searchFiles(files, 'lg samsung')).toEqual({ files: [], total: 0 });
     const many: CommunityFile[] = Array.from({ length: 150 }, (_, n) => ({
       source: 'irdb',
       path: `${n}.csv`,
       label: `TV ${n}`,
     }));
-    expect(searchFiles(many, 'tv')).toHaveLength(100);
+    const search = searchFiles(many, 'tv');
+    expect(search.files).toHaveLength(100);
+    expect(search.total).toBe(150);
   });
 
   it('reads a database’s files and a file’s commands from the Internet, once each', async () => {

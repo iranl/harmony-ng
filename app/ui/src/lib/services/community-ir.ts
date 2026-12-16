@@ -118,12 +118,19 @@ export function readSmartIrDoc(text: string): CommunityFile[] {
   return files;
 }
 
-/** The files whose label holds every word of the query, case aside; the first ones without. */
-export function searchFiles(files: readonly CommunityFile[], query: string): CommunityFile[] {
+/** What a search found: the first files, and how many match in all. */
+export interface FileSearch {
+  readonly files: CommunityFile[];
+  readonly total: number;
+}
+
+/** The files whose label holds every word of the query, case aside; all without one. */
+export function searchFiles(files: readonly CommunityFile[], query: string): FileSearch {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return files
-    .filter(({ label }) => words.every((word) => label.toLowerCase().includes(word)))
-    .slice(0, SEARCH_LIMIT);
+  const found = files.filter(({ label }) =>
+    words.every((word) => label.toLowerCase().includes(word)),
+  );
+  return { files: found.slice(0, SEARCH_LIMIT), total: found.length };
 }
 
 /** The databases, each list and file read once per object. */

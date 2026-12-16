@@ -81,12 +81,16 @@ describe('ir codes', () => {
     expect(rawFromBroadlink('')).toBe('');
   });
 
-  it('writes an NEC code as the Hub’s 32-bit keycode', () => {
-    // LG Power (NEC device 4, function 8) and Samsung Power, as the legacy client gives them.
-    expect(necKeycode(4, 251, 8)).toBe('G:Toshiba 32 Bit:(0x20DF10EF)(Repeat)():3');
-    expect(necKeycode(7, 7, 0xe6)).toBe('G:Toshiba 32 Bit:(0xE0E06798)(Repeat)():3');
-    expect(necKeycode(256, 0, 0)).toBe('');
-    expect(necKeycode(1, Number.NaN, 0)).toBe('');
-    expect(necKeycode(1, 1, -1)).toBe('');
+  it('writes an NEC-family code as the Hub’s 32-bit keycode for its header', () => {
+    // LG Power (NEC device 4, function 8), with NEC's 9 ms header.
+    expect(necKeycode('nec', 4, 251, 8)).toBe('G:Toshiba 32 Bit:(0x20DF10EF)(Repeat)():3');
+    // Samsung Power, the same bits with Samsung's 4.5 ms header (ir_encoder.c sends 4500/4500).
+    expect(necKeycode('samsung', 7, 7, 0xe6)).toBe('G:Samsung 32 Bit:()(0xE0E06798)():3');
+    // A last byte that is not the function's complement, as NECext may give.
+    expect(necKeycode('nec', 1, 2, 3, 0x10)).toBe('G:Toshiba 32 Bit:(0x8040C008)(Repeat)():3');
+    expect(necKeycode('nec', 256, 0, 0)).toBe('');
+    expect(necKeycode('nec', 1, Number.NaN, 0)).toBe('');
+    expect(necKeycode('nec', 1, 1, -1)).toBe('');
+    expect(necKeycode('nec', 1, 1, 1, 300)).toBe('');
   });
 });

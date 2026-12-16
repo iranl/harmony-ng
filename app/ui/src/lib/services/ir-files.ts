@@ -1,7 +1,9 @@
 import { isRecord } from '../util/guards';
 import {
+  END_GAP_US,
   joinRaw,
   necKeycode,
+  type NecHeader,
   rawFromBroadlink,
   rawFromPronto,
   rawFromSignedTimings,
@@ -73,14 +75,17 @@ const hexBytes = (text: string) =>
 /** A Flipper `parsed` signal of the NEC family as a keycode; '' for another protocol. */
 function flipperKeycode(protocol: string, address: number[], code: number[]): string {
   const [device, second] = address;
+  const [command, last] = code;
   switch (protocol) {
     case 'NEC':
     case 'Pioneer':
-      return necKeycode(device, ~device & 0xff, code[0]);
+      return necKeycode('nec', device, ~device & 0xff, command);
     case 'NECext':
-      return necKeycode(device, second, code[0]);
+      // Both command bytes as the file gives them; a second byte of 00 is most often one a
+      // conversion left out (Flipper-IRDB's `_Converted_` folder): the complement then.
+      return necKeycode('nec', device, second, command, last || undefined);
     case 'Samsung32':
-      return necKeycode(device, device, code[0]);
+      return necKeycode('samsung', device, device, command);
     default:
       return '';
   }
@@ -144,8 +149,20 @@ function csvCells(line: string): string[] {
 }
 
 /**
+ * The irdb protocols sent as NEC-family keycodes: NEC1, NEC2 and Pioneer with NEC's header and the
+ * device's complement as default subdevice; NECx1, NECx2 and Samsung32 with Samsung's header and
+ * the device itself. The `-f16` variants have a 16-bit function, which no keycode here holds.
+ */
+function irdbHeader(protocol: string): { header: NecHeader; complement: boolean } | null {
+  if (/-f16$/i.test(protocol)) return null;
+  if (/^(NECx[12]|Samsung32)$/i.test(protocol)) return { header: 'samsung', complement: false };
+  if (/^(NEC[12]?|Pioneer)$/i.test(protocol)) return { header: 'nec', complement: true };
+  return null;
+}
+
+/**
  * A probonopd/irdb CSV file: `functionname,protocol,device,subdevice,function`. An NEC-family
- * protocol becomes a keycode, its subdevice the device's complement when empty or -1.
+ * protocol becomes a keycode (`irdbHeader`), its default subdevice used when empty or -1.
  */
 export function parseIrdbCsv(text: string): IrFileCommand[] {
   return lines(text)
@@ -153,10 +170,12 @@ export function parseIrdbCsv(text: string): IrFileCommand[] {
     .filter(([name = '']) => name !== '' && name !== 'functionname')
     .map(([name, protocol = '', device = '', subdevice = '', fn = '']) => {
       const label = cleanName(name);
-      if (!/^(NEC|Samsung32|Pioneer)/i.test(protocol)) return unsupported(label, protocol);
+      const family = irdbHeader(protocol);
+      if (!family) return unsupported(label, protocol);
       const d = Number(device);
-      const s = subdevice === '' || subdevice === '-1' ? ~d & 0xff : Number(subdevice);
-      const code = necKeycode(d, /^Samsung32/i.test(protocol) ? d : s, Number(fn));
+      const fallback = family.complement ? ~d & 0xff : d;
+      const s = subdevice === '' || subdevice === '-1' ? fallback : Number(subdevice);
+      const code = necKeycode(family.header, d, /^Samsung32$/i.test(protocol) ? d : s, Number(fn));
       return command(label, code, 'keycode', protocol);
     })
     .filter(({ name }) => name !== '');
@@ -215,7 +234,10 @@ function lircSpaceTimings({ flags, params }: LircRemote, value: bigint): number[
   field(bits('post_data_bits'), data('post_data'));
   timings.mark(params['ptrail']?.[0] ?? 0);
   const gap = params['gap']?.[0] ?? 0;
-  timings.space(flags.includes('CONST_LENGTH') ? Math.max(gap - timings.total, 1) : gap);
+  if (gap > 0)
+    timings.space(flags.includes('CONST_LENGTH') ? Math.max(gap - timings.total, 1) : gap);
+  // A frame ends with a space, so the next one starts with its mark.
+  timings.space(timings.values.length % 2 ? END_GAP_US : 0);
   return timings.values;
 }
 
@@ -268,18 +290,43 @@ export function parseLirc(text: string): IrFileCommand[] {
   return out.filter(({ name }) => name !== '');
 }
 
+/** Settings this reader does not build: a code that needs one cannot be sent. */
+const LIRC_UNREAD = ['plead', 'pre', 'post', 'foot'];
+
+/** Whether a remote sends Sony SIRC: a header of about 2.4 ms and 0.6 ms, 12, 15 or 20 bits. */
+function isSony({ params }: LircRemote): boolean {
+  const [mark = 0, space = 0] = params['header'] ?? [];
+  const bits = params['bits']?.[0] ?? 0;
+  return (
+    Math.abs(mark - 2400) <= 300 && Math.abs(space - 600) <= 200 && [12, 15, 20].includes(bits)
+  );
+}
+
+/**
+ * How many frames a tap sends: the Hub sends a raw code once (docs/API.md 5.1), so it holds the
+ * remote's `min_repeat` repeats, and three frames at least for Sony, whose receivers act only on a
+ * repeated frame.
+ */
+function lircFrames(remote: LircRemote): number {
+  const frames = (remote.params['min_repeat']?.[0] ?? 0) + 1;
+  return Math.max(frames, isSony(remote) ? 3 : 1);
+}
+
 /** One line of a remote's `codes`: its name and its value, as the remote's encoding sends it. */
 function lircCode(remote: LircRemote, name: string, value: string): IrFileCommand {
   const label = cleanName(name);
   const encoding = remote.flags.filter((flag) => !['CONST_LENGTH', 'REVERSE'].includes(flag));
   const spaceEncoded =
     encoding.length === 0 ? remote.params['one'] !== undefined : encoding.includes('SPACE_ENC');
-  if (!spaceEncoded || !/^(0x)?[0-9a-f]+$/i.test(value)) {
-    return unsupported(label, encoding.join('|') || 'LIRC');
+  const unread = LIRC_UNREAD.filter((setting) => remote.params[setting]?.length);
+  if (!spaceEncoded || unread.length > 0 || !/^(0x)?[0-9a-f]+$/i.test(value)) {
+    return unsupported(label, [...encoding, ...unread].join('|') || 'LIRC');
   }
   const bits = BigInt(value.toLowerCase().startsWith('0x') ? value : `0x${value}`);
+  const frame = lircSpaceTimings(remote, bits);
+  const timings = Array.from({ length: lircFrames(remote) }, () => frame).flat();
   const carrier = remote.params['frequency']?.[0] || 38_000;
-  return command(label, rawFromTimings(carrier, lircSpaceTimings(remote, bits)), 'raw', 'LIRC');
+  return command(label, rawFromTimings(carrier, timings), 'raw', 'LIRC');
 }
 
 /** A Harmony code a SmartIR file may hold as it is: a keycode or a raw code. */

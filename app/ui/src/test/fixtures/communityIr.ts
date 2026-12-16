@@ -22,6 +22,18 @@ protocol: NECext
 address: 86 FF 00 00
 command: 2A D5 00 00
 #
+name: Scene
+type: parsed
+protocol: NECext
+address: 7A 85 00 00
+command: 41 3C 00 00
+#
+name: Pure direct
+type: parsed
+protocol: NECext
+address: 7A 85 00 00
+command: 42 00 00 00
+#
 name: Mute
 type: parsed
 protocol: NEC
@@ -45,6 +57,8 @@ export const irdbCsvFixture = `functionname,protocol,device,subdevice,function
 POWER,NEC1,4,-1,8
 "VOL+, louder",NEC1,4,,2
 SAT,NECx1,7,7,1
+TV/AV,NECx2,7,-1,11
+GUIDE,NEC1-f16,4,-1,300
 SLEEP,Sony12,1,-1,54
 `;
 
@@ -74,7 +88,7 @@ begin remote
 end remote
 
 begin remote
-  name  Philips_RC5
+  name  Philips_RC5_and_min_repeat
   bits  13
   flags RC5|CONST_LENGTH
   one   889 889

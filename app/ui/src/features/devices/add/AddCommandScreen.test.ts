@@ -330,8 +330,23 @@ describe('AddCommandScreen', () => {
       expect(communityDownload).toHaveBeenCalledTimes(1);
     });
 
+    it('says how many files match when it lists only the first hundred', async () => {
+      const tree = Array.from({ length: 150 }, (_, n) => ({ path: `TVs/X/${n}.ir`, type: 'blob' }));
+      communityDownload.mockImplementationOnce(async () => Response.json({ tree }));
+      renderScreen('2001', 'ir');
+      await openTab();
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'tvs');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(
+        await screen.findByText('The first 100 of 150 files: add a word to narrow the search.'),
+      ).toBeVisible();
+      expect(
+        within(screen.getByRole('list', { name: 'Files' })).getAllByRole('button'),
+      ).toHaveLength(100);
+    });
+
     it('opens a file, tests a command, and imports those the Hub can send', async () => {
-      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 4 }));
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 6 }));
       await openTab();
       await userEvent.type(
         screen.getByRole('searchbox', { name: 'Brand, model or file' }),
@@ -348,6 +363,8 @@ describe('AddCommandScreen', () => {
       ).toEqual([
         'Power Samsung32 · Harmony keycode',
         'Input NECext · Harmony keycode',
+        'Scene NECext · Harmony keycode',
+        'Pure direct NECext · Harmony keycode',
         'Mute NEC · Harmony keycode',
         'Netflix Raw timings',
         'Teletext RC5 Not supported',
@@ -355,7 +372,7 @@ describe('AddCommandScreen', () => {
       expect(screen.getByRole('checkbox', { name: 'Teletext' })).toBeDisabled();
       expect(screen.getByRole('checkbox', { name: 'Teletext' })).not.toBeChecked();
       expect(screen.queryByRole('button', { name: 'Send Teletext' })).toBeNull();
-      expect(screen.getByText('The Hub can send 4 of these 5 commands.')).toBeVisible();
+      expect(screen.getByText('The Hub can send 6 of these 7 commands.')).toBeVisible();
 
       const commands = parseIrFile('flipper', flipperFixture);
       await userEvent.click(screen.getByRole('button', { name: 'Send Power' }));
@@ -364,12 +381,12 @@ describe('AddCommandScreen', () => {
         port: 7,
       });
 
-      await userEvent.click(screen.getByRole('button', { name: 'Import selected (4)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (6)' }));
       expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
         deviceId: '2001',
-        commands: commands.slice(0, 4).map(({ name, code }) => ({ name, raw: code })),
+        commands: commands.slice(0, 6).map(({ name, code }) => ({ name, raw: code })),
       });
-      await waitFor(() => expect(status()).toHaveTextContent('4 commands added.'));
+      await waitFor(() => expect(status()).toHaveTextContent('6 commands added.'));
     });
 
     it('searches another database, and says why a file could not be read', async () => {

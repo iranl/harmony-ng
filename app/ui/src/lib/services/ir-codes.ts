@@ -7,7 +7,7 @@
 /** The most timings a raw code holds (payload/source/ir_encoder.h, `IR_RAW_MAX_TIMINGS`). */
 const RAW_MAX_TIMINGS = 2048;
 /** The gap put after a code that ends with a mark, in microseconds. */
-const END_GAP_US = 100_000;
+export const END_GAP_US = 100_000;
 
 const hex = (value: number) => value.toString(16).toUpperCase();
 
@@ -121,16 +121,32 @@ function reverseBits(byte: number): number {
 const isByte = (value: number) => Number.isInteger(value) && value >= 0 && value <= 255;
 
 /**
- * An NEC-family code (device, subdevice, function) as the Hub's 32-bit NEC keycode, least
- * significant bit first, with the function's complement (legacy `keyFromParts`).
+ * The header of an NEC-family code: NEC's 9 ms mark and 4.5 ms space, or Samsung's 4.5 ms and
+ * 4.5 ms (Samsung32, NECx). The Hub's encoder (ir_encoder.c) sends each with its own keycode.
  */
-export function necKeycode(device: number, subdevice: number, command: number): string {
-  if (![device, subdevice, command].every(isByte)) return '';
+export type NecHeader = 'nec' | 'samsung';
+
+/**
+ * An NEC-family code (device, subdevice, function, and the function's complement unless the code
+ * gives another byte) as the Hub's 32-bit keycode for its header, least significant bit first
+ * (legacy `keyFromParts`, which gave every one NEC's header).
+ */
+export function necKeycode(
+  header: NecHeader,
+  device: number,
+  subdevice: number,
+  command: number,
+  last = ~command & 0xff,
+): string {
+  if (![device, subdevice, command, last].every(isByte)) return '';
   const value =
     ((reverseBits(device) << 24) |
       (reverseBits(subdevice) << 16) |
       (reverseBits(command) << 8) |
-      reverseBits(~command & 0xff)) >>>
+      reverseBits(last)) >>>
     0;
-  return `G:Toshiba 32 Bit:(0x${hex(value).padStart(8, '0')})(Repeat)():3`;
+  const bits = `0x${hex(value).padStart(8, '0')}`;
+  return header === 'samsung'
+    ? `G:Samsung 32 Bit:()(${bits})():3`
+    : `G:Toshiba 32 Bit:(${bits})(Repeat)():3`;
 }

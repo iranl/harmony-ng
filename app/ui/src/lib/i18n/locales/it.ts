@@ -699,6 +699,8 @@ const it: Catalog = {
       other: '{count} file corrispondono.',
     },
     community_none: 'Nessun file di {source} corrisponde.',
+    community_first:
+      'I primi {count} di {total} file: aggiungi una parola per restringere la ricerca.',
     community_files: 'File',
     community_file: 'File',
     community_other_files: 'Altri file',
