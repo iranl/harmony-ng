@@ -1,7 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
 import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
+  btHostState,
+  btHostKeys,
+  btTextRefused,
+  btHostTakesMouse,
+  BtRefusedError,
+  btReportUnsent,
+  type BtSocket,
   cancelBtPin,
   connectBtHost,
   disconnectBtHost,
@@ -9,10 +19,16 @@ import {
   getBtStatus,
   linkBtDevice,
   reconnectBtHost,
+  releaseAllBtKeys,
+  sendBtKey,
+  sendBtMouse,
   sendBtPin,
+  sendBtText,
   startBtPairing,
   stopBtPairing,
+  untypeableChars,
 } from './bluetooth';
+import { HubWsError } from './wsRequests';
 
 const hub = () =>
   mockHubHttp(
@@ -101,5 +117,184 @@ describe('Bluetooth service', () => {
     const http = hub();
     await call(http);
     expect(http.post).toHaveBeenCalledWith(path, body);
+  });
+});
+
+describe('Bluetooth keys, text and mouse', () => {
+  const host = 'AA:BB:CC:DD:EE:01';
+
+  it.each([
+    [
+      'taps a key on the default host',
+      (ws: BtSocket) => sendBtKey(ws, 'enter'),
+      'bt_key',
+      { key: 'enter', keyAction: 'tap' },
+    ],
+    [
+      'holds a key down on a host',
+      (ws: BtSocket) => sendBtKey(ws, 'ctrl+a', 'down', host),
+      'bt_key',
+      { key: 'ctrl+a', keyAction: 'down', target: host },
+    ],
+    [
+      'lets every key go',
+      (ws: BtSocket) => releaseAllBtKeys(ws, host),
+      'bt_key',
+      { key: 'release_all', keyAction: 'tap', target: host },
+    ],
+    [
+      'types a text',
+      (ws: BtSocket) => sendBtText(ws, 'hello', host),
+      'bt_text',
+      { text: 'hello', target: host },
+    ],
+    [
+      'moves the mouse and scrolls',
+      (ws: BtSocket) => sendBtMouse(ws, { dx: 10, dy: -5, wheel: 1 }),
+      'bt_mouse',
+      { dx: 10, dy: -5, buttons: 0, wheel: 1 },
+    ],
+    [
+      'clicks a mouse button, the field named as the socket names it',
+      (ws: BtSocket) => sendBtMouse(ws, { click: 'middle' }, host),
+      'bt_mouse',
+      { mouseAction: 'click', button: 'middle', target: host },
+    ],
+  ])('%s', async (_name, call, action, payload) => {
+    const ws = btSocket();
+    await call(ws);
+    expect(ws.sendAction).toHaveBeenCalledWith(action, payload);
+  });
+
+  it("rejects with the Hub's reason when it refuses", async () => {
+    const ws = btSocket(async (action) => btRefusedFixture(action));
+
+    const sent = sendBtKey(ws, 'enter');
+
+    await expect(sent).rejects.toBeInstanceOf(BtRefusedError);
+    await expect(sent).rejects.toMatchObject({ code: 503, message: 'Bluetooth stack not running' });
+  });
+
+  it('rejects as the socket does when it is not open', async () => {
+    const closed = new Error('Hub WebSocket is not open');
+    const ws = btSocket(async () => Promise.reject(closed));
+
+    await expect(sendBtText(ws, 'hello')).rejects.toBe(closed);
+  });
+});
+
+describe('the target host', () => {
+  const tv = 'AA:BB:CC:DD:EE:01';
+  const player = 'aa:bb:cc:dd:ee:ff';
+
+  it('says whether the host is connected, its address in any case', () => {
+    expect(btHostState(null, tv)).toBe('unknown');
+    expect(btHostState({ ...btStatusFixture, running: false }, tv)).toBe('stopped');
+    expect(btHostState(btStatusFixture, tv)).toBe('disconnected');
+    expect(btHostState(btStatusFixture, player)).toBe('connected');
+    expect(btHostState(btStatusFixture, '11:11:11:11:11:11')).toBe('disconnected');
+  });
+
+  it('reads the default host, the status’s `host`, when the device has no link', () => {
+    // `target` is the Bluetooth LE remote: never a host.
+    expect(btHostState(btStatusFixture, undefined)).toBe('connected');
+    expect(btHostTakesMouse(btStatusFixture, undefined)).toBe(false);
+    expect(btHostState({ ...btStatusFixture, host: null }, undefined)).toBe('disconnected');
+  });
+
+  it('takes the default host’s state from `host`, though its entry of `hosts` says otherwise', () => {
+    // The host chosen was forgotten: `host` names another host, connected in `hosts`.
+    const forgotten = { ...btStatusFixture, host: { ...btStatusFixture.host, connected: false } };
+    expect(btHostState(forgotten, undefined)).toBe('disconnected');
+    // No host chosen yet: any connected host takes the keys, `host` names one that dropped.
+    const anyHost = {
+      ...btStatusFixture,
+      host: { connected: true, addr: tv.toUpperCase(), name: 'Television', pairing: false },
+    };
+    expect(btHostState(anyHost, undefined)).toBe('connected');
+    expect(btHostKeys(anyHost, undefined)).toBe('media');
+    // The profile comes from the entry too.
+    const ps3 = anyHost.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    expect(btHostKeys({ ...anyHost, hosts: ps3 }, undefined)).toBe('ps3');
+  });
+
+  it('reads a default host missing from `hosts` from `host` alone', () => {
+    const unlisted = {
+      ...btStatusFixture,
+      host: { connected: true, addr: '11:11:11:11:11:11', name: 'New', pairing: false },
+    };
+    expect(btHostState(unlisted, undefined)).toBe('connected');
+    expect(btHostTakesMouse(unlisted, undefined)).toBe(true);
+  });
+
+  it('says which keys the host takes: all, the media ones, or a PS3’s BD Remote ones', () => {
+    expect(btHostKeys(btStatusFixture, player)).toBe('keyboard');
+    expect(btHostKeys(btStatusFixture, tv)).toBe('media');
+    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    expect(btHostKeys({ ...btStatusFixture, hosts: ps3 }, player)).toBe('ps3');
+    expect(btHostKeys(null, player)).toBe('keyboard');
+  });
+
+  it('refuses a text a host would not type whole: any for a media host, all but digits for a PS3', () => {
+    expect(btTextRefused(btStatusFixture, player, 'hello')).toBeNull();
+    expect(btTextRefused(btStatusFixture, tv, '1234')).toBe('no_keyboard');
+    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    const status = { ...btStatusFixture, hosts: ps3 };
+    expect(btTextRefused(status, player, '1234\n')).toBeNull();
+    expect(btTextRefused(status, player, '12a')).toBe('ps3');
+  });
+
+  it('says whether the host takes mouse reports, yes when the Hub does not say', () => {
+    expect(btHostTakesMouse(btStatusFixture, player)).toBe(false);
+    expect(btHostTakesMouse(null, player)).toBe(true);
+    const withMouse = btStatusFixture.hosts.map((each) => ({ ...each, pages: ['mouse'] }));
+    expect(btHostTakesMouse({ ...btStatusFixture, hosts: withMouse }, player)).toBe(true);
+  });
+});
+
+describe('btReportUnsent', () => {
+  it('is sure for a refusal or a frame that never left, not for a timeout or a closed socket', () => {
+    expect(btReportUnsent(new BtRefusedError(503, 'stopped'))).toBe(true);
+    expect(btReportUnsent(new HubWsError('not-open', ''))).toBe(true);
+    expect(btReportUnsent(new HubWsError('send', ''))).toBe(true);
+    expect(btReportUnsent(new HubWsError('timeout', ''))).toBe(false);
+    expect(btReportUnsent(new HubWsError('closed', ''))).toBe(false);
+    expect(btReportUnsent(new Error('?'))).toBe(false);
+  });
+});
+
+/** The bytes `text_char_key` has a key for (payload/source/hub_btstack/bt_hid.c). */
+function hubTextChars(): Set<string> {
+  const source = readFileSync(
+    resolve(process.cwd(), '../../payload/source/hub_btstack/bt_hid.c'),
+    'utf8',
+  );
+  const start = source.indexOf('static bool text_char_key(');
+  const body = source.slice(start, source.indexOf('\n}', start));
+  const escapes: Record<string, string> = { n: '\n', r: '\r', t: '\t', '\\': '\\', "'": "'" };
+  const char = (literal: string) => (literal.startsWith('\\') ? escapes[literal[1]] : literal);
+  const chars = new Set<string>();
+  for (const [, from, to] of body.matchAll(/c >= '(.)' && c <= '(.)'/g)) {
+    for (let code = from.charCodeAt(0); code <= to.charCodeAt(0); code++) {
+      chars.add(String.fromCharCode(code));
+    }
+  }
+  for (const [, literal] of body.matchAll(/c == '(\\?.)'/g)) chars.add(char(literal));
+  return chars;
+}
+
+describe('untypeableChars', () => {
+  it('lets through exactly the characters hub_btstack types', () => {
+    const typed = hubTextChars();
+    expect(typed.size).toBeGreaterThan(80);
+    for (let code = 0; code < 256; code++) {
+      const char = String.fromCharCode(code);
+      expect(untypeableChars(char).length === 0, JSON.stringify(char)).toBe(typed.has(char));
+    }
+  });
+
+  it('names each skipped character once, in order', () => {
+    expect(untypeableChars('café (à emporter)')).toEqual(['é', '(', 'à', ')']);
+    expect(untypeableChars('hello, world!')).toEqual([]);
   });
 });

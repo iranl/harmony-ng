@@ -443,4 +443,74 @@ describe('late authentication responses', () => {
     await expect(reply).rejects.toMatchObject({ kind: 'unauthorized' });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
+
+  describe('getBlob', () => {
+    const image = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    const blobResponse = (body: Blob, status = 200) =>
+      ({ ok: status >= 200 && status < 300, status, blob: async () => body }) as Response;
+
+    it('returns the file the Hub sends, with the token and the accept header asked for', async () => {
+      const fetch = vi.fn(async () => blobResponse(image));
+      const client = new HubHttpClient({ token: 'pat_test', fetch });
+
+      const file = await client.getBlob('/api/custom-icons/proxy-fetch?url=x', {
+        headers: { Accept: 'image/*' },
+      });
+
+      expect(file).toBe(image);
+      const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+      expect(init.method).toBe('GET');
+      expect(new Headers(init.headers).get('Accept')).toBe('image/*');
+      expect(new Headers(init.headers).get('Authorization')).toBe('Bearer pat_test');
+    });
+
+    it('fails a refused download with the error the Hub sent', async () => {
+      const client = new HubHttpClient({
+        fetch: async () => blobResponse(new Blob(['{"ok":false,"error":"Download failed"}']), 502),
+      });
+
+      await expect(client.getBlob('/api/custom-icons/proxy-fetch')).rejects.toMatchObject({
+        kind: 'http',
+        status: 502,
+        message: 'Download failed',
+      });
+    });
+
+    it('names a 401 unauthorized and calls the hook, as a JSON request does', async () => {
+      const onUnauthorized = vi.fn();
+      const client = new HubHttpClient({
+        onUnauthorized,
+        fetch: async () => blobResponse(new Blob(['Unauthorized']), 401),
+      });
+
+      await expect(client.getBlob('/api/custom-icons/proxy-fetch')).rejects.toMatchObject({
+        kind: 'unauthorized',
+      });
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    });
+
+    it('times out a Hub that stalls while sending the file', async () => {
+      vi.useFakeTimers();
+      const client = new HubHttpClient({
+        timeoutMs: 50,
+        fetch: async (_url, init) =>
+          ({
+            ok: true,
+            status: 200,
+            blob: () =>
+              new Promise<Blob>((_resolve, reject) =>
+                init.signal?.addEventListener('abort', () =>
+                  reject(new DOMException('Aborted', 'AbortError')),
+                ),
+              ),
+          }) as Response,
+      });
+
+      const assertion = expect(client.getBlob('/api/x')).rejects.toMatchObject({
+        kind: 'timeout',
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await assertion;
+    });
+  });
 });

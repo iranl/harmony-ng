@@ -14,7 +14,6 @@
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
-  import { deviceTransports } from '../../lib/services/devices';
   import type { HubHttpClient } from '../../lib/services/http';
   import {
     getRemoteLayouts,
@@ -25,7 +24,8 @@
   import { errorMessage } from '../../lib/util/errors';
   import { CommandSender } from '../devices/command-sender.svelte';
   import SendStatus from '../devices/SendStatus.svelte';
-  import PlaceholderNote from '../shell/PlaceholderNote.svelte';
+  import { bluetoothDevice } from './bt-keys';
+  import BtInput from './BtInput.svelte';
   import Keypad from './Keypad.svelte';
   import { activityDevices, bindKeys } from './keys';
   import { onScreenKeys } from './layout';
@@ -72,11 +72,8 @@
   const bindings = $derived(bindKeys(devices));
   type Mode = 'buttons' | 'keyboard' | 'touchpad';
   // Keyboard and touchpad go to the activity's Bluetooth device (UI_INVENTORY 3.05).
-  const modes = $derived<Mode[]>(
-    devices.some((device) => deviceTransports(device).includes('bluetooth'))
-      ? ['buttons', 'keyboard', 'touchpad']
-      : ['buttons'],
-  );
+  const btDevice = $derived(bluetoothDevice(devices));
+  const modes = $derived<Mode[]>(btDevice ? ['buttons', 'keyboard', 'touchpad'] : ['buttons']);
   let chosenMode = $state<Mode>('buttons');
   const mode = $derived(modes.includes(chosenMode) ? chosenMode : 'buttons');
   const MODE_LABELS = {
@@ -175,9 +172,8 @@
           {@render more()}
         </aside>
       {/if}
-    {:else}
-      <!-- The keyboard and the touchpad come with their own lot (plan lot 06). -->
-      <PlaceholderNote text={t('screen.placeholder')} />
+    {:else if btDevice}
+      <BtInput {mode} device={btDevice} {sender} />
     {/if}
   </div>
 </div>

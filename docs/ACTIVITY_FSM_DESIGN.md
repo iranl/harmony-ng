@@ -1,12 +1,16 @@
 # Activity transitions as a state machine
 
-Design document, version 0.8 (2026-12-14). Status: agreed (roadmap task 3.1, discussion #452),
+Design document, version 0.9 (2026-12-14). Status: agreed (roadmap task 3.1, discussion #452),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.9: a reported input that is not one of the device's names no longer refuses the
+device's entry: the entry is applied with the input null and the report's answer names the
+device (5.1, `docs/API.md` 13.4; decided on #549). The rest of a report a reporter knows is kept.
 
 Changes in 0.8: a new transition drops the tail steps of an earlier one that have not gone out
 yet, and its plan covers their power steps (3). Section 8 points to the reply protocol of
@@ -191,7 +195,8 @@ A device's inputs are a list in its configuration, a name and the command that s
 
 Names are 1 to 63 bytes and unique without case; each `command` names a command of the device.
 The stock migration fills the list from the stock configuration (`InputFeature.Inputs[]`, a
-name and its actions per input), and the device editors edit it. For a `HomeAssistant` device
+name and its actions per input; an input of several commands takes the last one, the command
+that selects it), and the device editors edit it. For a `HomeAssistant` device
 the list is the `options` of its input `select` (`docs/API.md` 12.2). An input in a state
 report, in a `verified` step (`input=<name>`) and in the skip rule of 5.3 is one of these names.
 A reporter whose own names differ (a Home Assistant source list) maps them to the Hub's names on
@@ -220,7 +225,7 @@ every entry names a Hub device:
 | `device` | Hub device id | all |
 | `available` | bool: the reporter can see the device | machine, UIs |
 | `power` | `on`, `off`, `unknown` | machine, UIs |
-| `input` | one of the device's input names (5), or null; another name refuses that device's entry | machine, UIs |
+| `input` | one of the device's input names (5), or null; another name is dropped (the entry is applied with input null, the answer says so) | machine, UIs |
 | `volume`, `muted`, `playing`, `app` | 0..1, bool, `playing`/`paused`/`idle`, string; each may be null | UIs only |
 | `level` | 0..1: brightness, position or speed; may be null | UIs only |
 | `session`, `seq` | reporter start id, counter per report | ordering |
