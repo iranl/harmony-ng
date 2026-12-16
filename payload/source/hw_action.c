@@ -978,6 +978,9 @@ int hw_send_result_http(int rc, const char **text) {
      * nothing went out, as POST /api/ir-send and send_command answer it */
     case HW_ERR_VALUE_MISSING: code = 400; t = "value required (the command has a range)"; break;
     case HW_ERR_VALUE_NOT_INT: code = 400; t = "value must be an integer"; break;
+    /* an infrared command without a code (an activity step, a Help answer): nothing went out,
+     * as POST /api/ir-send and send_command answer it */
+    case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
     default: break;
     }
     if (text) *text = t;
@@ -1700,6 +1703,16 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         ret = 0;
     } else if (keycode_str[0]) {
         ret = send_ir_command(target_dev, target_cmd, keycode_str, ir_ports, actual_dev_id, command, action, 1);
+    } else {
+        /* an infrared command without a code: nothing went out. Not a press for the duplicate
+         * filter either: a retry within 90 ms answered 0 as if it had been sent. Only a tap or
+         * press set that record (above): a hold or release leaves another command's record, and
+         * logs nothing (one line per key press, not one per beat of a held key) */
+        if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
+            printf("[!] Command '%s' of device '%s' not sent: it has no code\n", command, dev_name[0] ? dev_name : target);
+            s_last_press_ms = 0;
+        }
+        ret = HW_ERR_NO_CODE;
     }
 
     clock_gettime(CLOCK_MONOTONIC, &ts);

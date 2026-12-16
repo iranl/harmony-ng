@@ -100,28 +100,29 @@ impl DeviceChecksum {
     }
 }
 
-/// Computes a checksum piece by piece.
-pub(super) enum Hasher {
+/// Computes a checksum piece by piece (also the SHA-256 of a release's
+/// files, `crate::release`).
+pub(crate) enum Hasher {
     Md5(Md5),
     Sha256(Sha256),
 }
 
 impl Hasher {
-    pub(super) fn new(algorithm: ChecksumAlgorithm) -> Self {
+    pub(crate) fn new(algorithm: ChecksumAlgorithm) -> Self {
         match algorithm {
             ChecksumAlgorithm::Md5 => Self::Md5(Md5::new()),
             ChecksumAlgorithm::Sha256 => Self::Sha256(Sha256::new()),
         }
     }
 
-    pub(super) fn update(&mut self, bytes: &[u8]) {
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
         match self {
             Self::Md5(hasher) => hasher.update(bytes),
             Self::Sha256(hasher) => hasher.update(bytes),
         }
     }
 
-    pub(super) fn finish(self) -> Checksum {
+    pub(crate) fn finish(self) -> Checksum {
         let (algorithm, digest) = match self {
             Self::Md5(hasher) => (ChecksumAlgorithm::Md5, hasher.finalize().to_vec()),
             Self::Sha256(hasher) => (ChecksumAlgorithm::Sha256, hasher.finalize().to_vec()),

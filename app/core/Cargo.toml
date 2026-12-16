@@ -12,19 +12,24 @@ name = "hng_core"
 path = "src/lib.rs"
 
 [dependencies]
+flate2.workspace = true
 getrandom.workspace = true
 md-5.workspace = true
 mdns-sd.workspace = true
+ring.workspace = true
 russh.workspace = true
+rustls.workspace = true
 serde.workspace = true
 # `preserve_order` keeps the fields of an event and of a journal line in the
 # order of the contract (`run`, `seq`, `type` first) through the redaction,
 # which works on `serde_json::Value`.
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
+tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+ureq.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
