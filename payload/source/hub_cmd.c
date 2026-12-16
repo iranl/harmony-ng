@@ -658,7 +658,9 @@ static cJSON *activity_key_run(const cJSON *req, const char *action, int role, i
         cJSON_Delete(st);
         sent = code == 200;
     } else {
-        r = ack(req, action, 1, 200, NULL); /* a layer turned, or a hold or release with nothing held */
+        /* a layer turned, a hold or release with nothing held, or a layer key during an activity
+         * switch (kind none: bound, but nothing turned yet) */
+        r = ack(req, action, 1, 200, NULL);
     }
     if (r && keyrep) {
         if (!sent && !cJSON_GetObjectItemCaseSensitive(r, "reason")) cJSON_AddStringToObject(r, "reason", "failed");

@@ -2256,13 +2256,15 @@ a script) sends what the remote sends without copying the key map's rules. Capab
   `api`); an activity start or stop and Help as the actions `start_activity`, `stop_activity`
   and `activity_help` (10.4, 10.5, 10.6b); a sleep timer as `POST /api/sleep-timer` (4.4a). The
   answer is theirs, with their fields (`state` of a start, the Help fields). A layer toggle turns
-  the slot's layer, as the remote's key does. A binding runs whatever the token's role: a `user`
+  the slot's layer, as the remote's key does; while an activity switch is under way it turns
+  nothing (as on the remote) and answers `200` with `kind` `none`, not `unbound`: the key is
+  bound, so press it again once the switch is done instead of trying another key. A binding runs whatever the token's role: a `user`
   may press a key bound to Help, as anyone may on the remote. A Home Assistant command (12.4) is
   answered here when it is handed to the bridge; the WebSocket and MQTT actions (10.7f) wait for
   its result. Off (`PowerOffActivity`) and Help with no activity running are `no_activity`.
 - **Response `200 OK`** (what the key resolved to; `kind` `command`, `activity_start`,
   `activity_stop`, `help`, `sleep_timer`, `layer`, or `none` for a `hold` or `release` with no
-  key held):
+  key held and for a layer toggle during an activity switch):
   ```json
   {"ok": true, "slot": 1, "button": "VolumeUp", "kind": "command", "deviceId": "4", "command": "VolumeUp"}
   {"ok": true, "slot": 1, "button": "Red", "kind": "activity_start", "activity": "2"}

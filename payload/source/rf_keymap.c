@@ -1035,7 +1035,8 @@ static int binding_has_explicit_short(const cJSON *b) {
     return 0;
 }
 
-/* 1 when it turned the slot's layer on or off, 0 when it did nothing */
+/* 1 when it turned the slot's layer on or off, 0 when it did nothing, -1 when it did nothing
+ * because an activity switch is under way (the key is bound: pressed again later, it turns) */
 static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char *act_id,
                                         unsigned long switches, int is_press, int layer_on,
                                         char *dev_id_buf, size_t dev_len,
@@ -1050,7 +1051,7 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     if (!layer_name_ok(target_layer)) target_layer = "";
 
     int this_on = target_layer[0] ? (layer_on && strcmp(s_layer_name[slot], target_layer) == 0) : layer_on;
-    if (!this_on && switch_under_way()) return 0;
+    if (!this_on && switch_under_way()) return -1;
 
     if (!this_on && target_layer[0]) {
         cJSON *map = get_remote_map_unlocked(slot);
@@ -1307,8 +1308,10 @@ static void run_remote_button_stage_at(uint8_t slot, const char *button_name, co
         } else {
             printf("[*] RF Dispatch: %s opens the Sleep Timer screen on remotes that have it\n", button_name);
         }
-    } else if (layer_turned && res) {
+    } else if (layer_turned > 0 && res) {
         res->kind = RF_KEY_LAYER;
+    } else if (layer_turned < 0 && res) {
+        res->switching = 1;
     }
 }
 
@@ -1616,8 +1619,10 @@ emit_screen:
         } else {
             post_sleep_timer(sleep_minutes, held_key);
         }
-    } else if (layer_turned && api) {
+    } else if (layer_turned > 0 && api) {
         api->kind = RF_KEY_LAYER;
+    } else if (layer_turned < 0 && api) {
+        api->switching = 1;
     }
 }
 
@@ -2426,7 +2431,9 @@ rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *
     if (out->dev[0] && out->cmd[0]) out->kind = RF_KEY_COMMAND;
     /* nothing to stop, no activity to repair: the remote's Off and Help would do nothing either */
     if ((out->kind == RF_KEY_ACTIVITY_STOP || out->kind == RF_KEY_HELP) && !api_running(act)) out->kind = RF_KEY_NONE;
-    if (out->kind != RF_KEY_NONE || follow_up) return RF_API_OK;
+    /* a layer key while an activity switch is under way is bound (GET /api/activity-keys lists
+     * it) but does nothing yet: ok, kind none, not unbound (a client would run another key) */
+    if (out->kind != RF_KEY_NONE || follow_up || out->switching) return RF_API_OK;
     return api_running(act) ? RF_API_UNBOUND : RF_API_NO_ACTIVITY;
 }
 
@@ -2468,7 +2475,7 @@ rf_api_reason_t rf_keymap_api_favorite(uint8_t slot, const char *label, rf_key_r
     if (!api_running(act)) return RF_API_NO_ACTIVITY;
     if (idx < 0) return RF_API_UNKNOWN_FAVORITE;
     dispatch_screen_stage(slot, act, idx, 1, KD_STAGE_SHORT, "tap", get_monotonic_ms(), out);
-    return out->kind != RF_KEY_NONE ? RF_API_OK : RF_API_UNBOUND;
+    return out->kind != RF_KEY_NONE || out->switching ? RF_API_OK : RF_API_UNBOUND;
 }
 
 static void api_copy_str(cJSON *dst, const cJSON *src, const char *name) {

@@ -5843,6 +5843,7 @@ components:
         kind:
           type: string
           enum: [command, activity_start, activity_stop, help, sleep_timer, layer, none]
+          description: none for a hold or release with no key held, and for a layer toggle while an activity switch is under way (the key is bound; nothing turned)
         deviceId: {type: string, description: kind command}
         command: {type: string, description: kind command}
         activity: {type: string, description: kind activity_start}

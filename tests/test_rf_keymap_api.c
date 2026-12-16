@@ -291,6 +291,28 @@ int main(void) {
            "a layer_toggle with no command: kind layer, nothing sent");
     rf_keymap_layer_set(1, 0, NULL);
 
+    /* 5b. A layer key while an activity switch is under way: bound (listed), but the layer does not
+       turn yet. ok with kind none, not unbound: a client falls back on another key after unbound */
+    write_file(s_state_path, "starting\n");
+    write_file(s_target_path, "2\n");
+    keys = rf_keymap_api_keys(1, &why);
+    expect(keys && keys_have(keys, "Guide"), "during a switch the key list still has the layer key Guide");
+    cJSON_Delete(keys);
+    s_posts = 0;
+    rf_api_reason_t sw = rf_keymap_api_key(1, "Guide", "tap", &r);
+    printf("    (Guide during a switch: reason=%s kind=%s dev=%s cmd=%s)\n", rf_api_reason_str(sw), rf_key_kind_str(r.kind),
+           r.dev, r.cmd);
+    expect(sw == RF_API_OK && r.kind == RF_KEY_NONE && !r.dev[0] && !r.cmd[0] && s_posts == 0,
+           "Guide during a switch: ok, kind none, nothing sent (not unbound)");
+    expect(rf_keymap_layer_active(1, lact, sizeof(lact), lname, sizeof(lname)) == 0, "and the layer stays off");
+    sw = rf_keymap_api_key(1, "Menu", "press", &r);
+    expect(sw == RF_API_OK && r.kind == RF_KEY_NONE, "a layer key's press during a switch: ok, kind none");
+    rf_keymap_api_key(1, "Menu", "release", &r);
+    write_file(s_state_path, "running\n");
+    unlink(s_target_path);
+    check_key("the switch done: Guide turns the layer on", 1, "Guide", RF_API_OK, "3", "Green");
+    rf_keymap_layer_set(1, 0, NULL);
+
     /* 6. Keys that are not a device command: their kind comes back, nothing is asked for */
     const char *kinds_map =
         "{\"activities\":{"
@@ -424,6 +446,19 @@ int main(void) {
            "a favorite that starts an activity: kind activity_start, not started here");
     set_map(fav_map, "-1\n");
     check_fav("nothing running: no_activity", "BBC One", RF_API_NO_ACTIVITY, NULL, NULL);
+    /* a favorite that toggles a layer, during an activity switch: ok, kind none (as a key) */
+    set_map("{\"activities\":{\"10\":{\"favorites\":[{\"label\":\"Layer\",\"action\":\"layer_toggle\"}]},\"20\":{}},"
+            "\"layers\":{\"10\":{}}}", "10\n");
+    write_file(s_state_path, "starting\n");
+    write_file(s_target_path, "20\n");
+    s_posts = 0;
+    expect(rf_keymap_api_favorite(1, "Layer", &r) == RF_API_OK && r.kind == RF_KEY_NONE && s_posts == 0,
+           "a layer favorite during a switch: ok, kind none (not unbound)");
+    write_file(s_state_path, "running\n");
+    unlink(s_target_path);
+    expect(rf_keymap_api_favorite(1, "Layer", &r) == RF_API_OK && r.kind == RF_KEY_LAYER,
+           "the switch done: the layer favorite turns the layer");
+    rf_keymap_layer_set(1, 0, NULL);
 
     set_map(fav_map, "10\n");
     cJSON *favs = rf_keymap_api_favorites(1, NULL, &why);

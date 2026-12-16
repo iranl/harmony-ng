@@ -118,6 +118,8 @@ typedef struct {
     char value[RF_VALUE_MAX]; /* the binding's fixed value (JSON text), "" for none */
     char activity[64];
     int sleep_minutes;
+    int switching; /* RF_KEY_NONE from a bound layer key: an activity switch is under way, so
+                      the layer did not turn (RF_API_OK, not RF_API_UNBOUND) */
 } rf_key_result_t;
 
 typedef enum {
