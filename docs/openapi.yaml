@@ -1792,7 +1792,9 @@ paths:
         client's request: a device command as send_command, an activity start or stop and Help
         as start_activity, stop_activity and activity_help, a sleep timer as POST /api/sleep-timer;
         the answer is theirs (reason failed with their code when refused). A hold or release
-        with no key held does nothing (kind none).
+        with no key held does nothing (kind none). A hold more than 2 s after the key's last
+        press or hold repeats nothing; a release, however late, sends the release of the command
+        the press sent (not a new lookup).
         A tap, press or release gives a button event with source activity_key. Capability
         activity_keys. See docs/API.md 4.12 for the key names (no RF remote has SkipForward or
         SkipBackward: only a map that binds them).

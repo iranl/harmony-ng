@@ -20,7 +20,9 @@
 int g_log_level = 3;
 
 volatile bool g_running = true;
-uint64_t get_monotonic_ms(void) { return 0; }
+/* the test's clock: 0 unless a check moves it (the 2 s a held key stays fresh) */
+static uint64_t s_now_ms;
+uint64_t get_monotonic_ms(void) { return s_now_ms; }
 void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
 /* slot 3 has no remote paired (its map reloads when the file changes); the others keep a pushed map */
@@ -340,6 +342,51 @@ int main(void) {
     check_kind("its release: nothing (the start is not asked twice)", "Red", "release", RF_API_OK, RF_KEY_NONE, &r);
     check_kind("an activity key's hold after its press: nothing", "Red", "press", RF_API_OK, RF_KEY_ACTIVITY_START, &r);
     check_kind("  (the hold)", "Red", "hold", RF_API_OK, RF_KEY_NONE, &r);
+
+    /* 6c. A late release (more than 2 s after the last press or hold): it still sends the release
+       of the command the press stored, even after the activity changed, so a Bluetooth key does
+       not stay held on its host; a late hold repeats nothing and leaves the press for its release */
+    const char *late_map =
+        "{\"activities\":{"
+        "\"10\":{\"VolumeUp\":" BTN("1", "VolUp") ",\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"}},"
+        "\"20\":{\"VolumeUp\":" BTN("2", "OtherVolUp") "}"
+        "}}";
+    set_map(late_map, "10\n");
+    s_now_ms = 100000;
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "VolUp") == 0, "late: press at t");
+    s_now_ms += 2500;
+    s_posts = 0;
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.dev, "1") == 0 && strcmp(r.cmd, "VolUp") == 0 && s_posts == 0,
+           "a release 2.5 s after the press: the held command's release");
+    check_kind("and the press is over: a second release, nothing", "VolumeUp", "release", RF_API_OK, RF_KEY_NONE, &r);
+
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && strcmp(r.cmd, "VolUp") == 0,
+           "late: press in activity 10");
+    write_file(s_act_path, "20\n");
+    s_now_ms += 2500;
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.dev, "1") == 0 && strcmp(r.cmd, "VolUp") == 0,
+           "activity 20 by the late release: the command the press stored, not 20's binding");
+    write_file(s_act_path, "10\n");
+
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && strcmp(r.cmd, "VolUp") == 0, "late: press");
+    s_now_ms += 1500;
+    expect(rf_keymap_api_key(1, "VolumeUp", "hold", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND,
+           "a hold 1.5 s after the press repeats the command");
+    s_now_ms += 2500;
+    check_kind("a hold 2.5 s after the last hold: nothing", "VolumeUp", "hold", RF_API_OK, RF_KEY_NONE, &r);
+    s_now_ms += 2500;
+    check_kind("nor a second late hold (the first did not refresh the key)", "VolumeUp", "hold", RF_API_OK,
+               RF_KEY_NONE, &r);
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "VolUp") == 0, "the release after late holds: the command's release");
+
+    check_kind("press of an activity key", "Red", "press", RF_API_OK, RF_KEY_ACTIVITY_START, &r);
+    s_now_ms += 2500;
+    check_kind("its late release: nothing (the press sent no command)", "Red", "release", RF_API_OK, RF_KEY_NONE, &r);
+    s_now_ms = 0;
 
     /* 7. Only the press: a longPress or doublePress is never run */
     const char *stages_map =

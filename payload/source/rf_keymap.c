@@ -45,7 +45,9 @@ static unsigned long s_layer_switches[MAX_PAIRED_REMOTES + 1];
 #define HELD_KEYS_PER_SLOT 4
 /* A press is over once no frame of the key came for this long: its release was lost, and a
  * hold or a release that comes later belongs to a press that was lost too. A remote sends a
- * hold at least every 300 ms. */
+ * hold at least every 300 ms. An API key (rf_keymap_api_key()) is not a radio frame: its late
+ * hold repeats nothing, but its release, however late, still sends the release of the command
+ * its press stored (a Bluetooth key stays held on its host until that release). */
 #define HELD_STALE_MS 2000
 typedef struct {
     char button[32];
@@ -135,6 +137,36 @@ static int held_for_hold(uint8_t slot, const char *button, uint64_t now_ms) {
     int has = held_for_frame_unlocked(slot, button, now_ms) != NULL;
     pthread_mutex_unlock(&g_map_lock);
     return has;
+}
+
+/* An API key's hold: whether a press of this key is held and not stale. A stale one is not
+ * forgotten here, so the key's release still finds it (rf_keymap_api_key()). */
+static int held_fresh_for_api(uint8_t slot, const char *button, uint64_t now_ms) {
+    pthread_mutex_lock(&g_map_lock);
+    held_key_t *h = held_find_unlocked(slot, button);
+    int fresh = h && !(now_ms > h->seen_ms && now_ms - h->seen_ms > HELD_STALE_MS);
+    pthread_mutex_unlock(&g_map_lock);
+    return fresh;
+}
+
+/* An API key's release: the command the press stored, whatever its age and whatever the layer
+ * or the activity is by now, and the press is forgotten. 0 when no press of this key is held. */
+static int held_take_for_api(uint8_t slot, const char *button, rf_key_result_t *out) {
+    pthread_mutex_lock(&g_map_lock);
+    held_key_t *h = held_find_unlocked(slot, button);
+    if (h) {
+        if (h->dev[0] && h->cmd[0]) {
+            snprintf(out->dev, sizeof(out->dev), "%s", h->dev);
+            snprintf(out->cmd, sizeof(out->cmd), "%s", h->cmd);
+            snprintf(out->cmd_id, sizeof(out->cmd_id), "%s", h->cmd_id);
+            snprintf(out->tr, sizeof(out->tr), "%s", h->tr);
+            snprintf(out->plug, sizeof(out->plug), "%s", h->plug);
+            snprintf(out->value, sizeof(out->value), "%s", h->value);
+        }
+        h->button[0] = '\0';
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return h != NULL;
 }
 
 static void held_drop(uint8_t slot, const char *button) {
@@ -2373,9 +2405,16 @@ rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *
     if (!api_have_map(slot)) return RF_API_NO_MAP;
     uint64_t now = get_monotonic_ms();
     /* a hold repeats, a release ends, the key a press left held (by this client or the slot's
-     * remote); without one they run nothing and refuse nothing */
+     * remote); without one they run nothing and refuse nothing. A release sends the release of
+     * the command the press stored, however late it comes (not a new lookup: the layer or the
+     * activity may have changed since); a hold more than HELD_STALE_MS after the key's last
+     * press or hold repeats nothing, and leaves the press for its release. */
     int follow_up = strcmp(action, "hold") == 0 || strcmp(action, "release") == 0;
-    if (follow_up && !held_for_hold(slot, button, now)) return RF_API_OK;
+    if (strcmp(action, "release") == 0) {
+        if (held_take_for_api(slot, button, out) && out->dev[0] && out->cmd[0]) out->kind = RF_KEY_COMMAND;
+        return RF_API_OK;
+    }
+    if (follow_up && !held_fresh_for_api(slot, button, now)) return RF_API_OK;
     unsigned long switches = get_activity_switches();
     char act[32] = "-1";
     get_current_activity(act, sizeof(act));
