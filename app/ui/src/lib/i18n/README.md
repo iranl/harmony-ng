@@ -36,7 +36,7 @@ The public API:
   When no request made after it is applied (each failed, or loaded and was replaced by a newer
   one), its language is still shown (not stored), so failed `setLocale()` calls during start-up
   do not leave the UI in English. From then on, while no language is saved, a change of the
-  browser language (`languagechange`) is followed.
+  browser language (`languagechange`) is followed, unless a language picked is still loading.
 - `followBrowserLocale(): Promise<void>`: forgets the saved choice and shows the browser
   language, else English, as at a first start. Same rules as `setLocale()`: the last request
   wins, and a catalogue that fails to load keeps the current language and the saved choice.

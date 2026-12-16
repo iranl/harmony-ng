@@ -62,6 +62,10 @@ let locale = $state<Locale>(DEFAULT_LOCALE);
 let followingBrowser = $state(true);
 /** Whether the browser's `languagechange` is listened to (from the first `initLocale()`). */
 let watchingBrowser = false;
+/** Counts the browser's `languagechange` events, so a component reading the language reacts. */
+let browserLanguageChanges = $state(0);
+/** The latest `setLocale()` request while it is loading, 0 when none is. */
+let pickRequest = 0;
 // The catalogue is always replaced whole, never changed in place: no deep proxy is needed.
 let catalog = $state.raw<Catalog>(en);
 /** The selected language's catalogue, kept while a test shows another one. */
@@ -237,8 +241,12 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
-/** The first browser language the app has, else English (`fr-CA` → `fr`). */
+/**
+ * The first browser language the app has, else English (`fr-CA` → `fr`). Reactive when read
+ * from a component, once `initLocale()` listens to the browser's changes.
+ */
 export function detectBrowserLocale(): Locale {
+  void browserLanguageChanges;
   if (typeof navigator === 'undefined') return DEFAULT_LOCALE;
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const tag of tags) {
@@ -262,7 +270,12 @@ export function detectBrowserLocale(): Locale {
 export async function setLocale(next: Locale): Promise<void> {
   if (!isLocale(next)) throw new Error(`Unsupported locale "${String(next)}".`);
   const request = ++localeRequest;
-  await applyLocale(next, request, 'pick');
+  pickRequest = request;
+  try {
+    await applyLocale(next, request, 'pick');
+  } finally {
+    if (pickRequest === request) pickRequest = 0;
+  }
 }
 
 /**
@@ -277,13 +290,15 @@ export async function followBrowserLocale(): Promise<void> {
 
 /**
  * While no language is saved, a change of the browser (or system) language shows the new one.
- * One that cannot be loaded keeps the language shown; Settings then offers "System" again.
+ * One that cannot be loaded keeps the language shown; Settings then offers "System" again. A
+ * language picked and still loading wins: the change is not followed then.
  */
 function watchBrowserLanguage(): void {
   if (watchingBrowser || typeof window === 'undefined') return;
   watchingBrowser = true;
   window.addEventListener('languagechange', () => {
-    if (followingBrowser) followBrowserLocale().catch(() => undefined);
+    browserLanguageChanges += 1;
+    if (followingBrowser && pickRequest === 0) followBrowserLocale().catch(() => undefined);
   });
 }
 
