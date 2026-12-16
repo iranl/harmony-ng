@@ -1584,6 +1584,7 @@ const de: Catalog = {
     key_caps_lock: 'Feststell',
     key_enter: 'Eingabe',
     key_space: 'Leertaste',
+    key_home: 'Pos1',
     key_end: 'Ende',
     key_page_up: 'Bild auf',
     key_page_down: 'Bild ab',

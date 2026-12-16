@@ -96,7 +96,7 @@ export const KEYBOARD_ROWS: readonly BtKeyRow[] = [
     before: ['ctrl', 'win', 'alt'],
     keys: [
       named('space', 'bt_input.key_space', true),
-      named('keyboardhome', 'remote.key_home'),
+      named('keyboardhome', 'bt_input.key_home'),
       named('end', 'bt_input.key_end'),
       named('pageup', 'bt_input.key_page_up', true),
       named('pagedown', 'bt_input.key_page_down', true),

@@ -1554,6 +1554,7 @@ const nb: Catalog = {
     key_caps_lock: 'Caps',
     key_enter: 'Enter',
     key_space: 'Mellomrom',
+    key_home: 'Home',
     key_end: 'End',
     key_page_up: 'Page up',
     key_page_down: 'Page down',

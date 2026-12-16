@@ -72,8 +72,6 @@ Used for directional navigation, text input, Enter, and system shortcuts.
 | **4** | `HID:07:0021` | **9** | `HID:07:0026` |
 
 ### Built-in Key Names
-
-Use `keyboardhome` for keyboard Home (07:004A). The `home` name still sends Android Home (0C:0223).
 A command of a Bluetooth device that has no usable `HID:` code is sent by its name. The Hub knows the names below (upper and lower case are the same, except for single letters). A name that is not in the list sends nothing.
 
 | Command name | Sent as |
@@ -94,7 +92,7 @@ A command of a Bluetooth device that has no usable `HID:` code is sent by its na
 | `red`, `green`, `yellow`, `blue` | `HID:0C:0069`, `HID:0C:006A`, `HID:0C:006C`, `HID:0C:006B` |
 | `0` to `9`, `Number0` to `Number9` | the codes of the Numeric Keys table |
 | `escape` / `esc`, `backspace`, `tab`, `space` | `HID:07:0029`, `HID:07:002A`, `HID:07:002B`, `HID:07:002C` |
-| `insert`, `delete`, `end`, `pageup`, `pagedown`, `capslock` | `HID:07:0049`, `HID:07:004C`, `HID:07:004D`, `HID:07:004B`, `HID:07:004E`, `HID:07:0039` |
+| `insert`, `delete`, `keyboardhome`, `end`, `pageup`, `pagedown`, `capslock` | `HID:07:0049`, `HID:07:004C`, `HID:07:004A`, `HID:07:004D`, `HID:07:004B`, `HID:07:004E`, `HID:07:0039` |
 | `minus`, `equal`, `leftbracket`, `rightbracket`, `backslash` | `HID:07:002D`, `HID:07:002E`, `HID:07:002F`, `HID:07:0030`, `HID:07:0031` |
 | `semicolon`, `apostrophe`, `grave`, `comma`, `period`, `slash` | `HID:07:0033`, `HID:07:0034`, `HID:07:0035`, `HID:07:0036`, `HID:07:0037`, `HID:07:0038` |
 | `F1` to `F12` | `HID:07:003A` to `HID:07:0045` |

@@ -1553,6 +1553,7 @@ const es: Catalog = {
     key_caps_lock: 'Bloq Mayús',
     key_enter: 'Intro',
     key_space: 'Espacio',
+    key_home: 'Inicio',
     key_end: 'Fin',
     key_page_up: 'Re Pág',
     key_page_down: 'Av Pág',
