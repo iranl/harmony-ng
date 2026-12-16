@@ -2,6 +2,26 @@
 
 This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
+## One command
+
+With the prerequisites of section 1 in place, `tools/install_hub.py` runs the whole install from the release bundle or the repository:
+
+```bash
+python tools/install_hub.py                          # asks how the Hub is connected
+python tools/install_hub.py --wifi-ssid "YourNetwork"  # sets the Hub's Wi-Fi over USB; asks for the password
+python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>   # Pro 2400, or a Hub USB does not see
+```
+
+It runs the tools of the manual steps below, one after the other: `root_hub_usb.py` (or `root_hub_lan.py <ip> --no-shell`), which roots the Hub and takes the stock backup; `--backup-only` when that backup is missing; `install_kernel6.py <ip> --no-deploy --yes` after it asks whether the Hub is on battery-backed power; `deploy_hub.py <ip>`; then it checks that `hub_daemon` runs and that the web UI answers on port 8089, and prints its address.
+
+- Nothing more is written to the Hub until a stock backup taken in this run opens as a tar with entries. When there is none, it stops.
+- Run it again after any stop: with `--hub-ip`, a Hub that answers over SSH is inspected, and the steps it has done (Wi-Fi, root, stock backup on a Hub no longer stock, an unchanged 6.18 system) are skipped. The deploy only uploads what changed.
+- A changed SSH host key stops it until you answer; `--yes` does not answer that question.
+- The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
+- Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question and keeps the Hub's Wi-Fi), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the firmware check is left out there).
+
+The sections below are the same install step by step.
+
 ---
 
 ## 1. Prerequisites & Getting the Files
