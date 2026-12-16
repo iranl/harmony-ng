@@ -1525,6 +1525,7 @@ const es: Catalog = {
     test_help: 'Envía estos pasos a los dispositivos ahora, sin guardarlos.',
     test_done: 'El Hub ejecutó los pasos.',
     test_failed: 'La prueba no se ejecutó: {reason}',
+    test_timeout: 'El Hub no respondió a tiempo: puede que aún esté enviando los pasos.',
     no_steps: 'Sin pasos.',
     add_command: 'Añadir un comando',
     add_delay: 'Añadir una pausa',

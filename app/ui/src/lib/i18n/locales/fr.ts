@@ -1541,6 +1541,7 @@ const fr: Catalog = {
     test_help: 'Envoie ces étapes aux appareils maintenant, sans les enregistrer.',
     test_done: 'Le Hub a exécuté les étapes.',
     test_failed: 'Le test n’a pas abouti : {reason}',
+    test_timeout: 'Le Hub n’a pas répondu à temps : il envoie peut-être encore les étapes.',
     no_steps: 'Aucune étape.',
     add_command: 'Ajouter une commande',
     add_delay: 'Ajouter un délai',

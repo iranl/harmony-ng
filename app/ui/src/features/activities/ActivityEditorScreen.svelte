@@ -30,7 +30,7 @@
   } from './draft';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
-  import { LiveTest } from './editor/live-test.svelte';
+  import { appLiveTest, type LiveTest } from './editor/live-test.svelte';
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
@@ -50,6 +50,8 @@
     hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
+    /** The app's, so a test still running keeps the button off in a later editor. */
+    liveTest?: Pick<LiveTest, 'running' | 'run'>;
   }
 
   let {
@@ -58,11 +60,10 @@
     hub = getHub(),
     snackbar = appSnackbar(),
     inventory = appInventory(),
+    liveTest = appLiveTest(),
   }: Props = $props();
 
   const router = getRouter();
-  // svelte-ignore state_referenced_locally
-  const liveTest = new LiveTest(http, snackbar);
   const editId = $derived(params.id);
   const powerOff = $derived(editId === POWER_OFF_ID);
   const steps = $derived(wizardSteps(powerOff));

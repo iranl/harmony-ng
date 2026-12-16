@@ -1,6 +1,12 @@
-import { showFailure, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
+import {
+  appSnackbar,
+  showFailure,
+  type SnackbarService,
+} from '../../../lib/components/snackbar.svelte.js';
 import { t } from '../../../lib/i18n/index.svelte';
 import { testSequence, type ActivitiesHttp } from '../../../lib/services/activities';
+import { appHubHttp } from '../../../lib/services/app-hub';
+import { HubError } from '../../../lib/services/http';
 import type { ActivityStep } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
@@ -24,9 +30,24 @@ export class LiveTest {
       await testSequence(this.http, steps);
       this.snackbar.show(t('activity_editor.test_done'));
     } catch (error) {
-      showFailure(this.snackbar, t('activity_editor.test_failed', { reason: errorMessage(error) }));
+      // The Hub goes on sending when the request gives up: the test may well be running.
+      const timedOut = error instanceof HubError && error.kind === 'timeout';
+      showFailure(
+        this.snackbar,
+        timedOut
+          ? t('activity_editor.test_timeout')
+          : t('activity_editor.test_failed', { reason: errorMessage(error) }),
+      );
     } finally {
       this.running = false;
     }
   }
+}
+
+let instance: LiveTest | undefined;
+
+/** The app's Test Live, one for every editor screen: leaving one does not end its test. */
+export function appLiveTest(): LiveTest {
+  instance ??= new LiveTest(appHubHttp, appSnackbar());
+  return instance;
 }

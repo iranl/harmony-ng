@@ -1538,6 +1538,7 @@ const nl: Catalog = {
     test_help: 'Stuurt deze stappen nu naar de apparaten, zonder ze op te slaan.',
     test_done: 'De Hub heeft de stappen uitgevoerd.',
     test_failed: 'De test is mislukt: {reason}',
+    test_timeout: 'De Hub antwoordde niet op tijd: hij stuurt de stappen misschien nog.',
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',
     add_delay: 'Pauze toevoegen',

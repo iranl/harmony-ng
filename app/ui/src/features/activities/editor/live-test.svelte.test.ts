@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
 import type { ActivitiesHttp } from '../../../lib/services/activities';
 import { HubError } from '../../../lib/services/http';
-import { LiveTest } from './live-test.svelte';
+import { appLiveTest, LiveTest } from './live-test.svelte';
 
 const steps = [{ type: 'Command', deviceId: '1', command: 'PowerOn' }];
 
@@ -13,7 +13,7 @@ function setup(answer: () => Promise<unknown>) {
 }
 
 describe('LiveTest', () => {
-  it('sends the steps and says how many the Hub ran', async () => {
+  it('sends the steps and says the Hub ran them', async () => {
     const { http, snackbar, test } = setup(async () => ({ ok: true, executed: 1 }));
 
     await test.run(steps);
@@ -21,7 +21,7 @@ describe('LiveTest', () => {
     expect(http.post).toHaveBeenCalledExactlyOnceWith(
       '/api/activity-test-sequence',
       { steps },
-      { timeoutMs: 12000 },
+      { timeoutMs: 12000 + 10000 },
     );
     expect(snackbar.current?.message).toBe('The Hub ran the steps.');
     expect(test.running).toBe(false);
@@ -59,5 +59,20 @@ describe('LiveTest', () => {
 
     await test.run(steps);
     expect(http.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the Hub may still be sending when it did not answer in time', async () => {
+    const { snackbar, test } = setup(async () => {
+      throw new HubError('timeout', 'The Hub did not answer within 22000 ms');
+    });
+
+    await test.run(steps);
+    expect(snackbar.current?.message).toBe(
+      'The Hub did not answer in time: it may still be sending the steps.',
+    );
+  });
+
+  it('is one for the whole app', () => {
+    expect(appLiveTest()).toBe(appLiveTest());
   });
 });

@@ -1511,6 +1511,7 @@ const en = {
     test_help: 'Sends these steps to the devices now, without saving them.',
     test_done: 'The Hub ran the steps.',
     test_failed: 'The test did not run: {reason}',
+    test_timeout: 'The Hub did not answer in time: it may still be sending the steps.',
     no_steps: 'No steps.',
     add_command: 'Add a command',
     add_delay: 'Add a delay',

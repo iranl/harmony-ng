@@ -14,6 +14,7 @@ import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory } from '../../lib/services/types';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
+import { LiveTest } from './editor/live-test.svelte';
 
 const inventory: Inventory = {
   devices: [
@@ -39,7 +40,12 @@ const music: Activity = {
 /** A Hub that stores what it is sent and lists it back, as docs/API.md 4.1 and 4.6 say. */
 function fakeHub(
   stored: Activity[],
-  options: { refuse?: boolean; forget?: boolean; dropSteps?: boolean } = {},
+  options: {
+    refuse?: boolean;
+    forget?: boolean;
+    dropSteps?: boolean;
+    testAnswer?: () => Promise<unknown>;
+  } = {},
 ) {
   let activities = [...stored];
   const saves: ActivitySaveRequest[] = [];
@@ -52,7 +58,9 @@ function fakeHub(
       posts.push(path);
       if (options.refuse) throw new HubError('http', 'Activity file too large');
       // Test Live (docs/API.md 4.8): the steps run, nothing is stored.
-      if (path === '/api/activity-test-sequence') return { ok: true, executed: 1 };
+      if (path === '/api/activity-test-sequence') {
+        return options.testAnswer ? options.testAnswer() : { ok: true, executed: 1 };
+      }
       if (path === '/api/activity-delete') {
         activities = activities.filter((activity) => activity.id !== body.id);
         return { ok: true };
@@ -70,17 +78,19 @@ function fakeHub(
   return { http, saves, posts };
 }
 
-function open(params: RouteParams, hub = fakeHub([music])) {
+function open(params: RouteParams, hub = fakeHub([music]), liveTest?: LiveTest) {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
+  const http = hub.http as unknown as HubHttpClient;
   const store = { configChanged: null, configRevisions: {}, staleFiles: [], markFresh: vi.fn() };
   const { rerender, unmount } = render(ActivityEditorScreen, {
     context: routerContext(router),
     props: {
       params,
-      http: hub.http as unknown as HubHttpClient,
+      http,
       snackbar,
+      liveTest: liveTest ?? new LiveTest(http, snackbar),
       hub: store,
       inventory: new InventoryStore(
         { ...hub.http, baseUrl: '' } as unknown as HubHttpClient,
@@ -313,10 +323,53 @@ describe('ActivityEditorScreen, an existing activity', () => {
       {
         steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, extra: 'kept' }],
       },
-      { timeoutMs: 12000 + 1300 },
+      { timeoutMs: 12000 + 10000 + 1300 },
     );
     expect(snackbar.current?.message).toBe('The Hub ran the steps.');
     expect(saves).toEqual([]);
+  });
+
+  it('keeps the button off while a test runs, on both tabs and in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const hub = fakeHub([music], {
+      testAnswer: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const liveTest = new LiveTest(hub.http as unknown as HubHttpClient, new SnackbarService());
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, hub, liveTest);
+    await openSequences();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+
+    // Leaving the editor does not end the Hub's test: the next editor waits for it too.
+    unmount();
+    open({ id: '2' }, hub, liveTest);
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(hub.posts).toEqual(['/api/activity-test-sequence']);
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+  });
+
+  it('tests the Power Off steps live', async () => {
+    const { http } = open({ id: '-1' });
+    await screen.findByText('Step 1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      { steps: [{ type: 'Delay', deviceId: '0', command: '', delay: 1000 }] },
+      { timeoutMs: 12000 + 1000 },
+    );
   });
 
   it('offers no test for a sequence without steps', async () => {
