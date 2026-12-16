@@ -14,6 +14,8 @@ export interface SendOptions {
   label?: string;
   /** A saved button's fixed value for its command (docs/API.md 12.4). */
   value?: number | string;
+  /** What the command is shown as (a Home Assistant command's label): the line and log say it. */
+  title?: string;
 }
 
 /** One command that went out, or that the Hub refused, for the send log. */
@@ -71,7 +73,7 @@ export class CommandSender extends StatusSender {
       return;
     }
     if (action === 'release') return this.release(device, command, label);
-    const name = command.name;
+    const name = options.title || command.name;
     const press = ++this.presses;
     const entry = this.record({ label, device: device.name, command: name });
     try {

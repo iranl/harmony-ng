@@ -86,6 +86,13 @@ const it: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Pulsante',
+    ha_kind_switch: 'Interruttore',
+    ha_kind_slider: 'Cursore',
+    ha_kind_select: 'Scelta tra opzioni',
+    ha_needs_value:
+      'Richiede un valore: inviato da un tasto del telecomando o da un passo di attività che lo imposta.',
+    ha_unknown_kind: 'Un controllo che l’app non sa ancora inviare.',
     state: 'Stato del dispositivo',
     state_on: 'Acceso',
     state_off: 'Spento',
@@ -708,6 +715,18 @@ const it: Catalog = {
     community_kind_raw: 'Tempi grezzi',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Stati del condizionatore',
+    community_ac_help:
+      'Questo file imposta ogni stato dell’apparecchio con un proprio codice. Scegli le modalità, le velocità della ventola, l’oscillazione e le temperature da importare; i codici che non impostano alcuno stato, come Spento, restano selezionati.',
+    community_ac_first:
+      'Questo file ha più codici di quanti un telecomando ne accetti ({max} per dispositivo): scegli prima le modalità da importare.',
+    community_ac_modes: 'Modalità',
+    community_ac_fans: 'Velocità della ventola',
+    community_ac_swing: 'Oscillazione',
+    community_ac_min: 'Temperatura più bassa',
+    community_ac_max: 'Temperatura più alta',
+    import_too_many:
+      'Un telecomando accetta al massimo {max} comandi di un dispositivo; dopo questa importazione ne avrebbe {total}. Scegline meno.',
     partly_added: {
       one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
       other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',
@@ -716,6 +735,12 @@ const it: Catalog = {
       'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
+    rename_layer: 'Rinomina',
+    rename_layer_title: 'Rinomina il livello {name}',
+    layer_name: 'Nome del livello',
+    layer_rename_hint:
+      'I tasti che attivano il livello seguono il suo nuovo nome. Uno script che lo attiva per nome (/api/rf/layer) deve usare quello nuovo.',
+    layer_exists: 'Esiste già un livello con questo nome.',
     input_settings: 'Ingresso e affidabilità RF',
     key_ack_label: 'ACK tasti e nuovo tentativo',
     key_ack_desc: 'Conferma pressione e rilascio via RF e riprova una volta.',
@@ -765,6 +790,10 @@ const it: Catalog = {
     unmapped: 'Non assegnato',
   },
   remote_map: {
+    clear_map: 'Cancella la mappa',
+    clear_map_title: 'Cancellare la mappa dello slot {slot}?',
+    clear_map_message:
+      'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
     slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",

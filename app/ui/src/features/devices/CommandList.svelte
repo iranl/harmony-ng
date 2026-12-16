@@ -14,8 +14,11 @@
     commandBadge,
     commandDetails,
     commandKey,
+    commandTitle,
+    haDetails,
     irAlternative,
     isLockedCommand,
+    unsentReason,
     type CommandMatch,
   } from './devices';
 
@@ -31,6 +34,11 @@
     disabled?: boolean;
     /** An edit button beside each command, for administrators. */
     onedit?: (command: DeviceCommand) => void;
+    /**
+     * Every device of the Hub, to find the Home Assistant command a Combined device's `ha`
+     * command points at: its label and its control (docs/API.md 3.10, 12.2).
+     */
+    devices?: readonly Device[];
   }
 
   let {
@@ -40,6 +48,7 @@
     sender,
     disabled = false,
     onedit,
+    devices = [],
   }: Props = $props();
 
   /**
@@ -61,15 +70,19 @@
 <ListGroup {labelledby}>
   {#each matches as match (commandKey(match))}
     {@const { device, command } = match}
+    <!-- A slider, a select or a control this app does not know is shown and not sent (12.4). -->
     <ListRow
-      title={command.name}
-      subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(device, command)].join(
-        ' · ',
-      ) || undefined}
+      title={commandTitle(device, command, devices)}
+      subtitle={[
+        ...(showDevice ? [device.name] : []),
+        ...commandDetails(device, command),
+        ...haDetails(device, command, devices),
+      ].join(' · ') || undefined}
       badge={commandBadge(device, command)}
       badges={extraBadges(device, command)}
-      {disabled}
-      onclick={() => void sender.send(device, command)}
+      disabled={disabled || unsentReason(device, command, devices) !== null}
+      onclick={() =>
+        void sender.send(device, command, { title: commandTitle(device, command, devices) })}
       trailing={onedit ? editButton : undefined}
     >
       {#snippet leading()}<span class="send"><Icon paths={sendPaths} size={20} /></span>{/snippet}
