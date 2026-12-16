@@ -8,11 +8,19 @@ import {
 import type {
   ActivityStep,
   Device,
+  DeviceInput,
   StateProbe,
   StateSource,
   StoredSequence,
 } from '../../../lib/services/types';
 import { commandStep, readSequence, stepKind } from '../../activities/sequence';
+import {
+  filledInputs,
+  hasInputProblems,
+  inputCommands,
+  inputProblems,
+  readInputs,
+} from './device-inputs';
 
 /**
  * A device's settings as its settings page edits them (docs/API.md 3.2, 3.10, 13), and what a
@@ -83,6 +91,8 @@ export interface DeviceForm {
   probeHost: string;
   probePort: number;
   probeUrl: string;
+  /** The inputs as typed: a save trims the names and leaves out the empty rows. */
+  inputs: DeviceInput[];
 }
 
 /** What the page shows of a device, by how the Hub reaches it. */
@@ -268,6 +278,7 @@ export function deviceForm(device: Device): DeviceForm {
     btTrigger: triggerOf(device),
     stateSource: device.stateSource ?? 'assumed',
     ...probeFields(device.stateProbe),
+    inputs: readInputs(device),
   };
 }
 
@@ -385,6 +396,9 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
       const probe = stateProbe(form);
       if (json(probe) !== json(device.stateProbe)) changes.stateProbe = probe;
     }
+    // The whole list replaces the stored one; left out, the Hub keeps it (and follows renames).
+    const inputs = filledInputs(form.inputs);
+    if (json(inputs) !== json(filledInputs(stored.inputs))) changes.inputs = inputs;
   }
   return changes;
 }
@@ -404,6 +418,9 @@ export function formProblem(device: Device, form: DeviceForm): MessageKey | null
     if (steps.some((step) => stepKind(step) === 'command' && !step.command)) {
       return 'device_settings.step_command_required';
     }
+  }
+  if (!kinds.ha && hasInputProblems(inputProblems(form.inputs, inputCommands(device)))) {
+    return 'device_inputs.invalid';
   }
   if (form.stateSource === 'probe') {
     if (form.probeKind === 'device' && !kinds.network)

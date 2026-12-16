@@ -4,6 +4,7 @@ import type {
   ActivityStep,
   Device,
   DeviceCommand,
+  DeviceInput,
   DeviceUser,
   Inventory,
   NetConnectionSave,
@@ -59,6 +60,8 @@ export interface DeviceChanges extends NetConnectionSave {
   btTriggerCommandName?: string;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
+  /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
+  inputs?: DeviceInput[];
   /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
   http?: NetConnectionSave;
   tcp?: NetConnectionSave;

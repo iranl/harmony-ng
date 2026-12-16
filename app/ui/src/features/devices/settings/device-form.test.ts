@@ -277,6 +277,47 @@ describe('formChanges', () => {
   });
 });
 
+describe('inputs', () => {
+  const listed: Device = { ...tv, inputs: [{ name: 'HDMI 1', command: 'Input HDMI 1' }] };
+
+  it('sends the whole list once it changed, names trimmed and empty rows left out', () => {
+    expect(edited(listed, () => {})).toEqual({});
+    // Rows added and left empty, and spaces around a name, change nothing.
+    expect(
+      edited(listed, (form) => {
+        form.inputs = [
+          { name: ' HDMI 1 ', command: 'Input HDMI 1' },
+          { name: '', command: '' },
+        ];
+      }),
+    ).toEqual({});
+    expect(
+      edited(listed, (form) => {
+        form.inputs.push({ name: 'TV ', command: 'PowerOn' });
+      }),
+    ).toEqual({
+      inputs: [
+        { name: 'HDMI 1', command: 'Input HDMI 1' },
+        { name: 'TV', command: 'PowerOn' },
+      ],
+    });
+    // An emptied list removes it.
+    expect(edited(listed, (form) => (form.inputs = []))).toEqual({ inputs: [] });
+  });
+
+  it('never sends a Home Assistant device’s list, which Home Assistant gives', () => {
+    const ha: Device = { ...lamp, inputs: [{ name: 'TV', command: 'Source' }] };
+    expect(edited(ha, (form) => (form.inputs = []))).toEqual({});
+    expect(formProblem(ha, { ...deviceForm(ha), inputs: [{ name: '', command: 'x' }] })).toBeNull();
+  });
+
+  it('keeps a list that breaks a rule from being saved', () => {
+    const form = deviceForm(listed);
+    form.inputs.push({ name: 'hdmi 1', command: 'PowerOn' });
+    expect(formProblem(listed, form)).toBe('device_inputs.invalid');
+  });
+});
+
 describe('formProblem', () => {
   const problem = (device: Device, edit: (form: ReturnType<typeof deviceForm>) => void) => {
     const form = deviceForm(device);
