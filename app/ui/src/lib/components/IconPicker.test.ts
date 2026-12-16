@@ -14,10 +14,10 @@ const drawn = ['M9 9h1'];
 
 /** A Hub that answers the icon routes as the fixtures say, and records the deletes. */
 function hub(options: { lists?: () => Promise<unknown> } = {}) {
-  let custom = customIconsFixture.icons;
+  let custom = customIconsFixture;
   // The answer is what the Hub held when asked, even when it comes late.
   const get = vi.fn(async (path: string) => {
-    const answer = path === '/api/icons' ? iconNamesFixture : { ok: true, icons: custom.slice() };
+    const answer = path === '/api/icons' ? iconNamesFixture : custom.slice();
     await options.lists?.();
     return answer;
   });
@@ -51,6 +51,12 @@ const tiles = () => within(icons()).getAllByRole('radio');
 const category = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 const search = (text: string) =>
   userEvent.type(screen.getByRole('searchbox', { name: 'Search icons' }), text);
+const image = (name: string) =>
+  screen
+    .getByRole('radio', { name: new RegExp(`^${name} `) })
+    .closest('label')
+    ?.querySelector('img')
+    ?.getAttribute('src');
 /** The stock set and the Hub's lists have been read. */
 const loaded = () => screen.findByRole('radio', { name: /^Kodi / });
 
@@ -218,6 +224,11 @@ describe('IconPicker', () => {
     const { snackbar } = open('tv', http);
     await loaded();
 
+    // Only the uploaded tiles have a delete button: the Hub would answer one for a stock file too.
+    expect(
+      screen.getAllByRole('button', { name: /^Delete / }).map((each) => each.ariaLabel),
+    ).toEqual(['Delete Activity 12', 'Delete Kodi']);
+    const before = image('Activity 12');
     await userEvent.click(screen.getByRole('button', { name: 'Delete Kodi' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Delete the icon Kodi?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
@@ -227,6 +238,8 @@ describe('IconPicker', () => {
     });
     await waitFor(() => expect(screen.queryByRole('radio', { name: /^Kodi / })).toBeNull());
     expect(snackbar.show).toHaveBeenCalledWith('Kodi deleted');
+    // The uploaded icons get new addresses, so a replaced one is not drawn from the old copy.
+    expect(image('Activity 12')).not.toBe(before);
   });
 
   it('keeps an uploaded icon when the delete is cancelled or refused', async () => {

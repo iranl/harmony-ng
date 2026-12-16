@@ -21,7 +21,7 @@
   /**
    * A custom icon (docs/UI_INVENTORY.md 18.04): an image from an address (downloaded by the Hub,
    * only when asked) or from a file, resized in the page, maybe made a white silhouette, then
-   * uploaded; the Hub sends it to the remotes itself.
+   * uploaded. The remotes draw it once an activity or a device using it is pushed to them.
    */
   interface Props {
     http: Pick<HubHttpClient, 'getBlob' | 'post'>;

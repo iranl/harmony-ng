@@ -105,8 +105,13 @@ export function buildCatalog(options: {
   custom: readonly CustomIcon[];
   /** The Hub's origin; empty on the Hub's own page. */
   baseUrl: string;
+  /**
+   * Changes on each upload or delete: a replaced icon keeps its address, which the Hub serves as
+   * `immutable`, so the browser's copy is told from the new one by it.
+   */
+  revision: number;
 }): CatalogIcon[] {
-  const { stock, hubNames, custom, baseUrl } = options;
+  const { stock, hubNames, custom, baseUrl, revision } = options;
   const customKeys = new Set(custom.map((icon) => iconFileKey(icon.filename)));
   const served = new Set(hubNames.map(iconFileKey));
   const uploaded = custom.map<CatalogIcon>((icon) => {
@@ -116,8 +121,7 @@ export function buildCatalog(options: {
       label,
       category: 'custom',
       text: `${label} ${icon.filename} custom`.toLowerCase(),
-      // A replaced icon keeps its address: its size tells the browser's copy from the new one.
-      image: imageUrl(baseUrl, `${icon.url}?v=${icon.size}`),
+      image: imageUrl(baseUrl, `${icon.url}?v=${revision}`),
     };
   });
   const stockFiles = new Set([...Object.keys(stock), ...hubNames]);

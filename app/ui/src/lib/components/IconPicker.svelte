@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  /**
+   * Starts at the page load, so a copy from an earlier visit is not reused, and moves on with each
+   * upload or delete: the uploaded icons' addresses then change (icon-catalog.ts).
+   */
+  let revision = Date.now();
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t, type MessageKey } from '../i18n/index.svelte';
@@ -146,7 +154,13 @@
       if ('error' in read && catalog.length > 0) return;
       const [hubNames, uploaded] = 'lists' in read ? read.lists : [[], []];
       custom = uploaded;
-      catalog = buildCatalog({ stock, hubNames, custom: uploaded, baseUrl: http.baseUrl });
+      catalog = buildCatalog({
+        stock,
+        hubNames,
+        custom: uploaded,
+        baseUrl: http.baseUrl,
+        revision,
+      });
     } catch (error) {
       // The stock set is a file of the app: a page offline after an update cannot load it.
       if (run === reads) failed = errorMessage(error);
@@ -156,6 +170,7 @@
   onMount(load);
 
   function uploadedIcon(filename: string): void {
+    revision++;
     void load();
     onchange(filename);
   }
@@ -164,6 +179,7 @@
     deleting = null;
     try {
       await deleteCustomIcon(http, choice.key);
+      revision++;
       snackbar.show(t('icon_picker.deleted', { name: choice.label }));
     } catch (error) {
       showFailure(

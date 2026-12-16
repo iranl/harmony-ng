@@ -49,6 +49,9 @@ describe('custom icon', () => {
   it('names an icon as the Hub stores it', () => {
     expect(customIconName('  My Kodi Box! ')).toBe('my_kodi_box_');
     expect(customIconName('custom_lamp')).toBe('lamp');
+    // The Hub adds no second prefix: "Custom lamp" is stored as custom_lamp.png.
+    expect(customIconName('Custom lamp')).toBe('lamp');
+    expect(customIconName('custom.custom_lamp')).toBe('lamp');
     // A name typed with a dot keeps what follows it.
     expect(customIconName('kodi.box')).toBe('kodi_box');
     expect(customIconName('a'.repeat(80))).toHaveLength(48);

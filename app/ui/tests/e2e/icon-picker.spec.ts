@@ -74,7 +74,7 @@ async function fakeHub(page: Page): Promise<FakeHub> {
       size: 90,
       id: filename.replace(/\.png$/, ''),
     }));
-    return route.fulfill({ json: { ok: true, icons } });
+    return route.fulfill({ json: icons });
   });
   await page.route('**/assets/icons/*.png', (route) =>
     route.fulfill({ contentType: 'image/png', body: PNG }),

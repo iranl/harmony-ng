@@ -32,15 +32,20 @@ function customIcon(value: unknown): CustomIcon | null {
   };
 }
 
+/** The Hub answers with the list itself; an `{icons}` object is read too. */
 export async function getCustomIcons(http: Pick<HubHttpClient, 'get'>): Promise<CustomIcon[]> {
   const reply = await http.get<unknown>('/api/custom-icons');
-  const icons = isRecord(reply) && Array.isArray(reply.icons) ? reply.icons : [];
+  const icons = Array.isArray(reply)
+    ? reply
+    : isRecord(reply) && Array.isArray(reply.icons)
+      ? reply.icons
+      : [];
   return icons.map(customIcon).filter((icon) => icon !== null);
 }
 
 /**
- * Stores a PNG as `custom_<name>.png`; the Hub then sends it to the paired touchscreen remotes
- * itself. `png` is the image's base64, without a `data:` prefix.
+ * Stores a PNG as `custom_<name>.png`. The remotes draw it once an activity or a device using it
+ * is pushed to them. `png` is the image's base64, without a `data:` prefix.
  */
 export function uploadCustomIcon(
   http: Pick<HubHttpClient, 'post'>,
@@ -61,11 +66,17 @@ export function deleteCustomIcon(
 
 /**
  * An image from another site, downloaded by the Hub (admin only): the page cannot read another
- * origin's image itself. Up to 20 s on the Hub, so the request waits a little longer.
+ * origin's image itself. Up to 20 s on the Hub, so the request waits a little longer. The Hub
+ * labels every answer `image/png`; a browser reads an SVG only when its type says so.
  */
-export function fetchIconImage(http: Pick<HubHttpClient, 'getBlob'>, url: string): Promise<Blob> {
-  return http.getBlob(`/api/custom-icons/proxy-fetch?url=${encodeURIComponent(url)}`, {
+export async function fetchIconImage(
+  http: Pick<HubHttpClient, 'getBlob'>,
+  url: string,
+): Promise<Blob> {
+  const blob = await http.getBlob(`/api/custom-icons/proxy-fetch?url=${encodeURIComponent(url)}`, {
     headers: { Accept: 'image/*' },
     timeoutMs: 25000,
   });
+  const start = (await blob.slice(0, 256).text()).replace(/^\uFEFF/, '').trimStart();
+  return /^<(svg|\?xml)[\s>]/i.test(start) ? new Blob([blob], { type: 'image/svg+xml' }) : blob;
 }

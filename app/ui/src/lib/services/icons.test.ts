@@ -29,13 +29,20 @@ describe('icon services', () => {
   });
 
   it('lists the uploaded icons with their address and size, skipping broken entries', async () => {
-    const reply = { ...customIconsFixture, icons: [...customIconsFixture.icons, { url: '/x' }] };
-    const http = mockHubHttp(async () => reply, vi.fn());
+    const http = mockHubHttp(async () => [...customIconsFixture, { url: '/x' }], vi.fn());
 
     expect(await getCustomIcons(http)).toEqual([
       { filename: 'custom_kodi.png', url: '/assets/icons/custom_kodi.png', size: 1240 },
       { filename: 'activity_12.png', url: '/assets/icons/activity_12.png', size: 980 },
     ]);
+  });
+
+  it('reads the list inside an `icons` object too, and anything else as none', async () => {
+    const answers: unknown[] = [{ ok: true, icons: customIconsFixture }, { ok: true }];
+    const http = mockHubHttp(async () => answers.shift(), vi.fn());
+
+    expect(await getCustomIcons(http)).toHaveLength(2);
+    expect(await getCustomIcons(http)).toEqual([]);
   });
 
   it('gives an uploaded icon without an address the one the Hub serves it at', async () => {
@@ -81,4 +88,17 @@ describe('icon services', () => {
       { headers: { Accept: 'image/*' }, timeoutMs: 25000 },
     );
   });
+
+  it.each([['<svg xmlns="http://www.w3.org/2000/svg"/>'], ['\uFEFF  <?xml version="1.0"?><svg/>']])(
+    'gives an SVG the Hub labels image/png its own type: %s',
+    async (text) => {
+      const answer = new Blob([text], { type: 'image/png' });
+      const getBlob = vi.fn(async () => answer);
+
+      const file = await fetchIconImage({ getBlob } as unknown as HubHttpClient, 'https://x/a.svg');
+
+      expect(file.type).toBe('image/svg+xml');
+      expect(file.size).toBe(answer.size);
+    },
+  );
 });

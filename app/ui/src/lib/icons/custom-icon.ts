@@ -13,13 +13,16 @@ const BUDGET_BYTES = 12 * 1024;
 /** The Hub keeps `custom_<name>.png` in a 64-byte file name. */
 const NAME_MAX = 48;
 
-/** The name as the Hub stores it: lower case, letters, digits, `-` and `_`. */
+/**
+ * The name as the Hub stores it: lower case, letters, digits, `-` and `_`, without the `custom_`
+ * the Hub adds (it adds none to a name that has it already).
+ */
 export function customIconName(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/^custom_/, '')
     .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/^(custom_)+/, '')
     .slice(0, NAME_MAX);
 }
 

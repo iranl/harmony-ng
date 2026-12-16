@@ -135,6 +135,23 @@ describe('CustomIconForm', () => {
     );
   });
 
+  it('stays empty after an upload when an image asked for before it decodes late', async () => {
+    let late: (image: HTMLImageElement) => void = () => {};
+    const { http, choose } = open();
+    await choose(png('first.png'));
+    await screen.findByText('64 × 64 px, 900 bytes');
+    vi.mocked(decodeImage).mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    await choose(png('second.png'));
+
+    await userEvent.click(button('Upload and send to the remotes'));
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    late(picture('second.png'));
+
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(screen.queryByRole('img', { name: 'Preview' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Icon name' })).toBeNull();
+  });
+
   it('says why when the file is no image or the Hub cannot fetch the address', async () => {
     vi.mocked(decodeImage).mockRejectedValueOnce(new DOMException('bad', 'EncodingError'));
     const { http, choose } = open();

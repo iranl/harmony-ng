@@ -44,6 +44,7 @@ describe('icon catalogue', () => {
       hubNames: ['tv.png', 'custom_kodi.png', 'extra_icon.png'],
       custom: [{ filename: 'custom_kodi.png', url: '/assets/icons/custom_kodi.png', size: 12 }],
       baseUrl: 'http://hub.example:8089/',
+      revision: 7,
     });
 
     expect(catalog[0]).toEqual({
@@ -51,7 +52,7 @@ describe('icon catalogue', () => {
       label: 'Kodi',
       category: 'custom',
       text: 'kodi custom_kodi.png custom',
-      image: 'http://hub.example:8089/assets/icons/custom_kodi.png?v=12',
+      image: 'http://hub.example:8089/assets/icons/custom_kodi.png?v=7',
     });
     expect(catalog.map((icon) => icon.key)).toEqual([
       'custom_kodi.png',
@@ -74,13 +75,19 @@ describe('icon catalogue', () => {
   });
 
   it('escapes a file name in its address, on the Hub’s own origin', () => {
-    const [icon] = buildCatalog({ stock: {}, hubNames: ['a b#.png'], custom: [], baseUrl: '' });
+    const [icon] = buildCatalog({
+      stock: {},
+      hubNames: ['a b#.png'],
+      custom: [],
+      baseUrl: '',
+      revision: 0,
+    });
 
     expect(icon.image).toBe('/assets/icons/a%20b%23.png');
   });
 
   it('filters by category and by name, file name or search word, in any case', () => {
-    const catalog = buildCatalog({ stock, hubNames: [], custom: [], baseUrl: '' });
+    const catalog = buildCatalog({ stock, hubNames: [], custom: [], baseUrl: '', revision: 0 });
     const keys = (category: Parameters<typeof filterIcons>[1], query: string) =>
       filterIcons(catalog, category, query).map((icon) => icon.key);
 
