@@ -1581,9 +1581,6 @@ const en = {
     delete_message: 'Its steps are deleted with it; its devices stay.',
     deleted: '{name} deleted',
     icon_saved: 'Icon of {name} changed',
-    queued: '{name} starts when the current change ends.',
-    start_failed: 'Could not start {name}: {reason}',
-    turn_off_failed: 'Could not turn off: {reason}',
     save_failed: 'Could not save the change: {reason}',
     delete_failed: 'Could not delete {name}: {reason}',
     save_failed_named: 'Could not save {name}: {reason}',
@@ -1855,6 +1852,16 @@ const en = {
     power_off_steps: 'Power-off steps',
     turn_on_help: 'Sent after the Hub turned the devices on.',
     turn_off_help: 'Sent before the Hub turns the devices off.',
+    test_live: 'Test live',
+    testing: 'Testing…',
+    test_waiting: 'Waiting for the Hub…',
+    test_help: 'Sends these steps to the devices now, without saving them.',
+    test_done: 'The Hub ran the steps.',
+    test_failed: 'The test did not run: {reason}',
+    test_unanswered:
+      'No answer from the Hub: it may still be sending the steps. “Test live” comes back once they would be over.',
+    test_incomplete:
+      'Choose a command for every step to test them: the Hub skips a step without one.',
     step_buttons: 'Buttons',
     buttons_question: 'Which device does each set of keys control?',
     buttons_help:

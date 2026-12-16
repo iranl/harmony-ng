@@ -1612,9 +1612,6 @@ const nl: Catalog = {
     delete_message: 'De stappen worden mee verwijderd; de apparaten blijven.',
     deleted: '{name} verwijderd',
     icon_saved: 'Pictogram van {name} gewijzigd',
-    queued: '{name} start als de huidige wissel klaar is.',
-    start_failed: '{name} kon niet starten: {reason}',
-    turn_off_failed: 'Uitschakelen mislukt: {reason}',
     save_failed: 'De wijziging kon niet worden opgeslagen: {reason}',
     delete_failed: '{name} kon niet worden verwijderd: {reason}',
     save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
@@ -1894,6 +1891,16 @@ const nl: Catalog = {
     power_off_steps: 'Stappen bij alles uit',
     turn_on_help: 'Verstuurd nadat de Hub de apparaten heeft aangezet.',
     turn_off_help: 'Verstuurd voordat de Hub de apparaten uitschakelt.',
+    test_live: 'Live testen',
+    testing: 'Bezig met testen…',
+    test_waiting: 'Wachten op de Hub…',
+    test_help: 'Stuurt deze stappen nu naar de apparaten, zonder ze op te slaan.',
+    test_done: 'De Hub heeft de stappen uitgevoerd.',
+    test_failed: 'De test is mislukt: {reason}',
+    test_unanswered:
+      'Geen antwoord van de Hub: hij stuurt de stappen misschien nog. ‘Live testen’ komt terug zodra ze voorbij zouden zijn.',
+    test_incomplete:
+      'Kies een commando voor elke stap om ze te testen: de Hub slaat een stap zonder commando over.',
     step_buttons: 'Knoppen',
     buttons_question: 'Welk apparaat bedient elke groep toetsen?',
     buttons_help:

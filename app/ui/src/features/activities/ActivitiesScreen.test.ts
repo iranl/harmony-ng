@@ -6,6 +6,7 @@ import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
+import { ActivityControl } from '../../lib/services/activity-control.svelte';
 import { HubStore, type HubStoreHttp } from '../../lib/services/hub.svelte';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type {
@@ -66,7 +67,7 @@ interface Options {
   activities?: ActivitiesResponse;
   running?: ActivityStateEvent | null;
   fail?: boolean;
-  answer?: Record<string, unknown>;
+  /** A real store: the screen then goes through a real activity control, as in the app. */
   hub?: HubStore;
 }
 
@@ -79,12 +80,13 @@ function renderScreen(options: Options = {}) {
     }),
     post: vi.fn(async (path: string, body: unknown) => {
       posts.push({ path, body });
-      return options.answer ?? { ok: true, success: true, state: 'starting' };
+      return { ok: true };
     }),
   };
   const router = createRouter();
   const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
   const snackbar = new SnackbarService();
+  const control = { startActivity: vi.fn(async () => {}), powerOff: vi.fn(async () => {}) };
   const hub = options.hub ?? {
     activityState: options.running ?? null,
     configChanged: null,
@@ -101,9 +103,12 @@ function renderScreen(options: Options = {}) {
       session: { role: options.role ?? 'admin' },
       hub,
       inventory: new InventoryStore({ ...http, baseUrl: '' } as unknown as HubHttpClient, hub),
+      control: options.hub
+        ? new ActivityControl(options.hub, http as unknown as HubHttpClient)
+        : control,
     },
   });
-  return { http, posts, navigate, snackbar, hub };
+  return { http, posts, navigate, snackbar, control };
 }
 
 const rows = () => within(screen.getByRole('list', { name: 'All activities' }));
@@ -157,7 +162,7 @@ describe('ActivitiesScreen', () => {
   });
 
   it('shows the running activity, what comes next, and turns it off at once', async () => {
-    const { posts } = renderScreen({ running });
+    const { control } = renderScreen({ running });
 
     const card = await screen.findByRole('region', { name: 'Watch TV' });
     expect(within(card).getByText('Running now')).toBeInTheDocument();
@@ -166,7 +171,7 @@ describe('ActivitiesScreen', () => {
     expect(rows().getByText(/^Running · TV, Receiver/)).toBeInTheDocument();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }));
-    expect(posts).toEqual([{ path: '/api/activity-stop', body: {} }]);
+    expect(control.powerOff).toHaveBeenCalledOnce();
   });
 
   it('opens the remote from the running activity', async () => {
@@ -177,19 +182,22 @@ describe('ActivitiesScreen', () => {
   });
 
   it('turns off the running activity from its own row and from Power Off', async () => {
-    const { posts } = renderScreen({ activities: list('1', 2) });
+    const { control, posts } = renderScreen({ activities: list('1', 2) });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Turn off Watch TV' }));
     await userEvent.click(screen.getByRole('button', { name: 'Turn everything off' }));
-    expect(posts.map((post) => post.path)).toEqual(['/api/activity-stop', '/api/activity-stop']);
+    expect(control.powerOff).toHaveBeenCalledTimes(2);
+    expect(posts).toEqual([]);
   });
 
-  it('starts an activity, and says so when the Hub queues it', async () => {
-    const { posts, snackbar } = renderScreen({ answer: { success: true, state: 'queued' } });
+  it('starts an activity through the activity control, which reports a refusal', async () => {
+    const { control, posts, snackbar } = renderScreen();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Start Music' }));
-    expect(posts).toEqual([{ path: '/api/activity-start', body: { activity: '2' } }]);
-    expect(snackbar.current?.message).toBe('Music starts when the current change ends.');
+    expect(control.startActivity).toHaveBeenCalledExactlyOnceWith('2');
+    // The activity banner follows the start and says why the Hub refused it: not this screen.
+    expect(posts).toEqual([]);
+    expect(snackbar.current).toBeNull();
   });
 
   it('follows a start the Hub took while the socket is down', async () => {
@@ -231,27 +239,6 @@ describe('ActivitiesScreen', () => {
       await screen.findByRole('heading', { name: 'Everything’s off' }, { timeout: 2000 }),
     ).toBeInTheDocument();
     expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
-  });
-
-  it('leaves a queued request to the transition that runs', async () => {
-    const { hub, posts } = renderScreen({ running, answer: { success: true, state: 'queued' } });
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Start Music' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Turn off Watch TV' }));
-    expect(posts.map((post) => post.path)).toEqual(['/api/activity-start', '/api/activity-stop']);
-    expect(hub.expectTransition).not.toHaveBeenCalled();
-  });
-
-  it('says why a start failed and offers to try again', async () => {
-    const { http, snackbar } = renderScreen();
-    http.post.mockRejectedValueOnce(new HubError('http', 'Interlock busy'));
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Start Music' }));
-    expect(snackbar.current?.message).toBe('Could not start Music: Interlock busy');
-
-    snackbar.current?.action?.onclick();
-    await tick();
-    expect(http.post).toHaveBeenCalledTimes(2);
   });
 
   it('opens the editor, a copy and the Power Off steps', async () => {

@@ -1616,9 +1616,6 @@ const fr: Catalog = {
     delete_message: 'Ses étapes sont supprimées avec elle ; ses appareils restent.',
     deleted: '{name} supprimée',
     icon_saved: 'Icône de {name} changée',
-    queued: '{name} démarre quand le changement en cours se termine.',
-    start_failed: 'Impossible de lancer {name} : {reason}',
-    turn_off_failed: 'Impossible d’éteindre : {reason}',
     save_failed: 'Impossible d’enregistrer la modification : {reason}',
     delete_failed: 'Impossible de supprimer {name} : {reason}',
     save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
@@ -1898,6 +1895,16 @@ const fr: Catalog = {
     power_off_steps: 'Étapes d’extinction générale',
     turn_on_help: 'Envoyées après que le Hub a allumé les appareils.',
     turn_off_help: 'Envoyées avant que le Hub éteigne les appareils.',
+    test_live: 'Tester en direct',
+    testing: 'Test en cours…',
+    test_waiting: 'En attente du Hub…',
+    test_help: 'Envoie ces étapes aux appareils maintenant, sans les enregistrer.',
+    test_done: 'Le Hub a exécuté les étapes.',
+    test_failed: 'Le test n’a pas abouti : {reason}',
+    test_unanswered:
+      'Pas de réponse du Hub : il envoie peut-être encore les étapes. « Tester en direct » revient une fois qu’elles seraient terminées.',
+    test_incomplete:
+      'Choisissez une commande pour chaque étape pour les tester : le Hub saute une étape sans commande.',
     step_buttons: 'Boutons',
     buttons_question: 'Quel appareil chaque groupe de touches commande-t-il ?',
     buttons_help:

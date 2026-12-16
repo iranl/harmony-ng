@@ -1598,9 +1598,6 @@ const es: Catalog = {
     delete_message: 'Sus pasos se eliminan con ella; sus dispositivos se quedan.',
     deleted: '{name} eliminada',
     icon_saved: 'Icono de {name} cambiado',
-    queued: '{name} se inicia cuando termine el cambio en curso.',
-    start_failed: 'No se pudo iniciar {name}: {reason}',
-    turn_off_failed: 'No se pudo apagar: {reason}',
     save_failed: 'No se pudo guardar el cambio: {reason}',
     delete_failed: 'No se pudo eliminar {name}: {reason}',
     save_failed_named: 'No se pudo guardar {name}: {reason}',
@@ -1877,6 +1874,16 @@ const es: Catalog = {
     power_off_steps: 'Pasos del apagado general',
     turn_on_help: 'Enviados después de que el Hub encienda los dispositivos.',
     turn_off_help: 'Enviados antes de que el Hub apague los dispositivos.',
+    test_live: 'Probar en vivo',
+    testing: 'Probando…',
+    test_waiting: 'Esperando al Hub…',
+    test_help: 'Envía estos pasos a los dispositivos ahora, sin guardarlos.',
+    test_done: 'El Hub ejecutó los pasos.',
+    test_failed: 'La prueba no se ejecutó: {reason}',
+    test_unanswered:
+      'Sin respuesta del Hub: puede que aún esté enviando los pasos. «Probar en vivo» vuelve cuando hayan terminado.',
+    test_incomplete:
+      'Elige un comando para cada paso para probarlos: el Hub omite un paso sin comando.',
     step_buttons: 'Botones',
     buttons_question: '¿Qué dispositivo controla cada grupo de teclas?',
     buttons_help:

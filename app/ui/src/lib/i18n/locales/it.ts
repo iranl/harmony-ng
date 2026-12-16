@@ -1599,9 +1599,6 @@ const it: Catalog = {
     delete_message: 'I suoi passi vengono eliminati con essa; i dispositivi restano.',
     deleted: '{name} eliminata',
     icon_saved: 'Icona di {name} cambiata',
-    queued: '{name} si avvia al termine del cambio in corso.',
-    start_failed: 'Impossibile avviare {name}: {reason}',
-    turn_off_failed: 'Impossibile spegnere: {reason}',
     save_failed: 'Impossibile salvare la modifica: {reason}',
     delete_failed: 'Impossibile eliminare {name}: {reason}',
     save_failed_named: 'Impossibile salvare {name}: {reason}',
@@ -1880,6 +1877,16 @@ const it: Catalog = {
     power_off_steps: 'Passi dello spegnimento generale',
     turn_on_help: 'Inviati dopo che l’Hub ha acceso i dispositivi.',
     turn_off_help: 'Inviati prima che l’Hub spenga i dispositivi.',
+    test_live: 'Prova dal vivo',
+    testing: 'Prova in corso…',
+    test_waiting: 'In attesa dell’Hub…',
+    test_help: 'Invia subito questi passaggi ai dispositivi, senza salvarli.',
+    test_done: 'L’Hub ha eseguito i passaggi.',
+    test_failed: 'La prova non è riuscita: {reason}',
+    test_unanswered:
+      'Nessuna risposta dall’Hub: potrebbe ancora inviare i passaggi. «Prova dal vivo» torna quando sarebbero finiti.',
+    test_incomplete:
+      'Scegli un comando per ogni passo per provarli: l’Hub salta un passo senza comando.',
     step_buttons: 'Pulsanti',
     buttons_question: 'Quale dispositivo controlla ogni gruppo di tasti?',
     buttons_help:

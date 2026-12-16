@@ -1628,9 +1628,6 @@ const de: Catalog = {
     delete_message: 'Ihre Schritte werden mitgelöscht; ihre Geräte bleiben.',
     deleted: '{name} gelöscht',
     icon_saved: 'Symbol von {name} geändert',
-    queued: '{name} startet, wenn der laufende Wechsel endet.',
-    start_failed: '{name} konnte nicht gestartet werden: {reason}',
-    turn_off_failed: 'Ausschalten nicht möglich: {reason}',
     save_failed: 'Die Änderung konnte nicht gespeichert werden: {reason}',
     delete_failed: '{name} konnte nicht gelöscht werden: {reason}',
     save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
@@ -1907,6 +1904,16 @@ const de: Catalog = {
     power_off_steps: 'Schritte beim Ausschalten',
     turn_on_help: 'Gesendet, nachdem der Hub die Geräte eingeschaltet hat.',
     turn_off_help: 'Gesendet, bevor der Hub die Geräte ausschaltet.',
+    test_live: 'Live testen',
+    testing: 'Test läuft…',
+    test_waiting: 'Warte auf den Hub…',
+    test_help: 'Sendet diese Schritte jetzt an die Geräte, ohne sie zu speichern.',
+    test_done: 'Der Hub hat die Schritte ausgeführt.',
+    test_failed: 'Der Test ist fehlgeschlagen: {reason}',
+    test_unanswered:
+      'Keine Antwort vom Hub: Er sendet die Schritte vielleicht noch. „Live testen“ ist wieder verfügbar, sobald sie vorbei wären.',
+    test_incomplete:
+      'Wähle für jeden Schritt einen Befehl, um sie zu testen: Der Hub überspringt einen Schritt ohne Befehl.',
     step_buttons: 'Tasten',
     buttons_question: 'Welches Gerät steuert jede Tastengruppe?',
     buttons_help:
