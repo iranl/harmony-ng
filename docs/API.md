@@ -17,8 +17,9 @@
 ### 1.1 Health Check
 #### `GET /health` or `GET /`
 Returns service status. `/health` needs no credentials. `GET /` gives this answer only on a Hub
-without a web UI: when one is installed, `/` is its `index.html`. The new app (`app/ui`) is
-served at `/app/` (`/app` is redirected there).
+without a web UI. The new app (`app/ui`) is served at `/app/` (`/app` is redirected there), and
+`/` is redirected there too (`302`, with `Cache-Control: no-store`) when the Hub has it. The
+legacy web UI is at `/index.html`, and at `/` on a Hub without the new app.
 - **Response `200 OK`**:
   ```json
   {
