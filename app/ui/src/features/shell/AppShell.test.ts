@@ -74,6 +74,7 @@ function createHub(connection: HubConnectionState) {
   return {
     connection,
     configChanged: null,
+    connectingVisible: false,
     resyncCount: 0,
     rfStatus: null,
     snapshot: null,
@@ -172,7 +173,12 @@ describe('AppShell', () => {
     expect(await screen.findByRole('heading', { name: 'Remote' }, { timeout: 5000 })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(nav).toBeTruthy();
-    expect(screen.getAllByRole('link')).toHaveLength(4);
+    expect(within(nav).getAllByRole('link')).toHaveLength(4);
+    // Under the title, the Hub and its connection, a link to the Hubs page (UI_DESIGN 6.2).
+    expect(screen.getByRole('link', { name: 'Hub · connected' })).toHaveAttribute(
+      'href',
+      '#/settings/hubs',
+    );
     expect(container.querySelector('.bottom-bar')).not.toBeNull();
     expect(container.querySelector('.nav-rail')).toBeNull();
     expect(screen.getByRole('link', { name: 'Remote' })).toHaveAttribute('aria-current', 'page');
@@ -517,7 +523,7 @@ describe('AppShell', () => {
       refresh: vi.fn(),
     });
 
-    expect(await screen.findByText('This screen is not available yet.')).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: 'Language' })).toBeTruthy();
     expect(screen.queryByText(adminOnlyText)).toBeNull();
   });
 

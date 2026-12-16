@@ -2392,6 +2392,26 @@ const fr: Catalog = {
     load_failed: 'Impossible de lire le stockage USB : {error}',
     action_failed: 'Le Hub a refusé : {error}',
   },
+  connection: {
+    connected: '{name} · connecté',
+    connecting_short: '{name} · connexion…',
+    unreachable: '{name} · injoignable',
+    signed_out: '{name} · déconnecté',
+    connecting: 'Connexion au Hub…',
+  },
+  app_version: {
+    title: 'Cette app est trop ancienne pour le Hub',
+    message:
+      'Le Hub demande la version {required} ou plus récente de l’app ; celle-ci est la {current}. Rechargez-la pour obtenir la nouvelle version.',
+    reload: 'Recharger',
+    clear_cache: 'Vider le cache et recharger',
+    continue: 'Continuer quand même',
+  },
+  app_settings: {
+    language: 'Langue',
+    language_hint: 'Gardée sur cet appareil.',
+    language_failed: 'La langue n’a pas pu être chargée : {error}',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',

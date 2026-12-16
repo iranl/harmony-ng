@@ -2409,6 +2409,26 @@ const de: Catalog = {
     load_failed: 'Der USB-Speicher konnte nicht gelesen werden: {error}',
     action_failed: 'Der Hub hat abgelehnt: {error}',
   },
+  connection: {
+    connected: '{name} · verbunden',
+    connecting_short: '{name} · verbindet…',
+    unreachable: '{name} · nicht erreichbar',
+    signed_out: '{name} · abgemeldet',
+    connecting: 'Verbindung zum Hub…',
+  },
+  app_version: {
+    title: 'Diese App ist zu alt für den Hub',
+    message:
+      'Der Hub braucht die App in Version {required} oder neuer; diese ist {current}. Laden Sie sie neu, um die neuere Version zu erhalten.',
+    reload: 'Neu laden',
+    clear_cache: 'Cache leeren und neu laden',
+    continue: 'Trotzdem fortfahren',
+  },
+  app_settings: {
+    language: 'Sprache',
+    language_hint: 'Wird auf diesem Gerät gespeichert.',
+    language_failed: 'Die Sprache konnte nicht geladen werden: {error}',
+  },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',
