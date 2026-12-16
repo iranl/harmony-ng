@@ -23,6 +23,11 @@ function fakeHub(status: NetworkStatus = structuredClone(networkStatusFixture)) 
       throw new HubError('http', 'not here', { status: 404 });
     },
     async (path: string, body: { ssid?: string; country?: string }): Promise<unknown> => {
+      if (path === '/api/ethernet-save') {
+        const config: Record<string, unknown> = { ...body };
+        delete config.apply;
+        Object.assign(state.status.config!, config);
+      }
       if (path === '/api/wifi-forget') {
         state.status.wifi_fallbacks = state.status.wifi_fallbacks?.filter((s) => s !== body.ssid);
       }
@@ -59,6 +64,10 @@ describe('NetworkScreen', () => {
     expect(screen.getByText('192.0.2.10')).toBeInTheDocument();
     expect(screen.getByText('Connected to HomeNet, 192.0.2.10')).toBeInTheDocument();
     expect(screen.getByText('No adapter found')).toBeInTheDocument();
+    expect(screen.getByText('255.255.255.0')).toBeInTheDocument();
+    expect(screen.getByText('192.0.2.1')).toBeInTheDocument();
+    expect(screen.getByText('02:00:00:00:00:02')).toBeInTheDocument();
+    expect(screen.getByText('Device: USB network and console')).toBeInTheDocument();
     expect(screen.getByLabelText('Interfaces (ifconfig)')).toHaveTextContent('Link encap');
     await waitFor(() =>
       expect(screen.getByLabelText('Counters and routes')).toHaveTextContent('Routing table'),
@@ -128,11 +137,63 @@ describe('NetworkScreen', () => {
     expect(http.post.mock.calls[1][1]).toEqual({ action: 'reboot' });
   });
 
+  it('turns the USB Wi-Fi adapter on, and says when the Hub found none', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    expect(
+      await screen.findByText(
+        'A USB Wi-Fi 5 adapter plugged in at start becomes the Hub’s Wi-Fi, with 5 GHz networks.',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('switch', { name: 'USB Wi-Fi adapter' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() =>
+      expect(http.post.mock.calls[0]?.[1]).toMatchObject({ usb_wifi_adapter: true }),
+    );
+
+    // Stored on, the Hub found no adapter at its last start.
+    expect(
+      await screen.findByText('On, but no adapter was found at the last start.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says when the USB Wi-Fi adapter is the Hub’s Wi-Fi', async () => {
+    const status: NetworkStatus = structuredClone(networkStatusFixture);
+    status.config!.usb_wifi_adapter = true;
+    status.wifi_usb_adapter = true;
+    renderScreen(fakeHub(status).http);
+    expect(await screen.findByText('The adapter is the Hub’s Wi-Fi now.')).toBeInTheDocument();
+  });
+
+  it('saves the Wi-Fi network and restarts the Hub after asking', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Hidden network' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save and restart' })[1]);
+    const dialog = screen.getByRole('alertdialog', { name: 'Save and restart the Hub?' });
+    expect(http.post).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save and restart' }));
+
+    expect(http.post.mock.calls).toEqual([
+      [
+        '/api/wifi-save',
+        expect.objectContaining({ ssid: 'HomeNet', hidden: true, apply: 'reboot' }),
+        { timeoutMs: 30_000 },
+      ],
+    ]);
+    expect(
+      await screen.findByText('The Hub restarts with the new settings: back in about a minute.'),
+    ).toBeVisible();
+    expect(appSnackbar().current?.message).toBe('Saved: the Hub restarts.');
+  });
+
   it('fills the Wi-Fi form from a scan and switches after the Hub’s test', async () => {
     const { http } = fakeHub();
     renderScreen(http);
     await userEvent.click(await screen.findByRole('button', { name: 'Find networks' }));
     const sheet = await screen.findByRole('dialog', { name: 'Networks nearby' });
+    expect(await within(sheet).findByText('Strong signal (-45 dBm)')).toBeInTheDocument();
+    expect(within(sheet).getByText('Weak signal (-80 dBm)')).toBeInTheDocument();
     await userEvent.click(await within(sheet).findByRole('button', { name: /Guest/ }));
 
     const ssid = screen.getByRole('textbox', { name: 'Network name (SSID)' });
