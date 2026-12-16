@@ -2012,7 +2012,8 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_tool.script_chars"
   ],
   "es": [
     "terms.activity",
@@ -4028,7 +4029,8 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_tool.script_chars"
   ],
   "fr": [
     "terms.activity",
@@ -6045,7 +6047,8 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_tool.script_chars"
   ],
   "it": [
     "terms.activity",
@@ -8061,7 +8064,8 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_tool.script_chars"
   ],
   "nl": [
     "terms.activity",
@@ -10078,6 +10082,7 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_tool.script_chars"
   ]
 }

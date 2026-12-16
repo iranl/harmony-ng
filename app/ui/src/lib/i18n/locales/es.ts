@@ -1238,6 +1238,7 @@ const es: Catalog = {
     script_wait: 'Línea {line}: WAIT admite de 0 a 10000 milisegundos.',
     script_key: 'Línea {line}: un nombre de tecla tiene como mucho 64 caracteres.',
     script_text: 'Línea {line}: un texto tiene como mucho 240 bytes.',
+    script_chars: 'Línea {line}: el Hub no puede escribir estos caracteres: {chars}',
     script_too_long: 'Como mucho {max} bytes, tal como lo guarda el Hub.',
     gap: 'Pausa entre pasos (ms)',
     gap_range: 'De 0 a {max} ms.',

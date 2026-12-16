@@ -1241,6 +1241,7 @@ const it: Catalog = {
     script_wait: 'Riga {line}: WAIT accetta da 0 a 10000 millisecondi.',
     script_key: 'Riga {line}: un nome di tasto ha al massimo 64 caratteri.',
     script_text: 'Riga {line}: un testo ha al massimo 240 byte.',
+    script_chars: 'Riga {line}: l’Hub non sa digitare questi caratteri: {chars}',
     script_too_long: 'Al massimo {max} byte, come lo salva l’Hub.',
     gap: 'Pausa tra i passi (ms)',
     gap_range: 'Da 0 a {max} ms.',

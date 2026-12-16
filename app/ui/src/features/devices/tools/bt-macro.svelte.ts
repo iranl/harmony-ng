@@ -2,6 +2,7 @@ import {
   BT_TEXT_MAX_BYTES,
   sendBtKey,
   sendBtText,
+  untypeableChars,
   type BtSocket,
 } from '../../../lib/services/bluetooth';
 import type { Device, DeviceCommand } from '../../../lib/services/types';
@@ -16,7 +17,8 @@ export type BtMacroStep =
 /** Why a script cannot run, and on which line (from 1). */
 export type BtScriptError =
   | { readonly reason: 'empty' }
-  | { readonly reason: 'syntax' | 'wait' | 'key' | 'text'; readonly line: number };
+  | { readonly reason: 'syntax' | 'wait' | 'key' | 'text'; readonly line: number }
+  | { readonly reason: 'chars'; readonly line: number; readonly chars: readonly string[] };
 
 export const WAIT_MAX_MS = 10000;
 /** The gap between steps the legacy studio used. */
@@ -32,7 +34,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
  * Reads a script, one step a line, as the legacy studio (`parseBtScript`): `TEXT words` types
  * the words, `KEY name` taps a key, `WAIT ms` waits 0 to 10000 ms; blank lines and lines
  * starting with `#` are skipped. The whole script is checked before anything is sent, also what
- * the Hub would refuse: a text over 240 bytes, a key name over 64 characters.
+ * the Hub would refuse: a text over 240 bytes, a key name over 64 characters, and the characters
+ * `hub_btstack` would skip in a text.
  */
 export function parseBtScript(script: string): BtMacroStep[] | BtScriptError {
   const steps: BtMacroStep[] = [];
@@ -54,6 +57,8 @@ export function parseBtScript(script: string): BtMacroStep[] | BtScriptError {
       steps.push({ op: 'key', key: arg });
     } else {
       if (new TextEncoder().encode(arg).length > BT_TEXT_MAX_BYTES) return { reason: 'text', line };
+      const chars = untypeableChars(arg);
+      if (chars.length > 0) return { reason: 'chars', line, chars };
       steps.push({ op: 'text', text: arg });
     }
   }

@@ -59,6 +59,9 @@
 
   function describe(error: BtScriptError): string {
     if (error.reason === 'empty') return t('bt_tool.script_empty');
+    if (error.reason === 'chars') {
+      return t('bt_tool.script_chars', { line: error.line, chars: error.chars.join(' ') });
+    }
     const messages = {
       syntax: 'bt_tool.script_syntax',
       wait: 'bt_tool.script_wait',

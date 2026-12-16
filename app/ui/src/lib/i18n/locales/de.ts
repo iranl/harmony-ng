@@ -1265,6 +1265,7 @@ const de: Catalog = {
     script_wait: 'Zeile {line}: WAIT nimmt 0 bis 10000 Millisekunden.',
     script_key: 'Zeile {line}: ein Tastenname hat höchstens 64 Zeichen.',
     script_text: 'Zeile {line}: ein Text hat höchstens 240 Bytes.',
+    script_chars: 'Zeile {line}: Diese Zeichen kann der Hub nicht tippen: {chars}',
     script_too_long: 'Höchstens {max} Bytes, wie der Hub es speichert.',
     gap: 'Pause zwischen den Schritten (ms)',
     gap_range: '0 bis {max} ms.',

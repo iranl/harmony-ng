@@ -22,6 +22,11 @@ describe('parseBtScript', () => {
     ['a wait over 10 s', '\nWAIT 10001', { reason: 'wait', line: 2 }],
     ['a key name over 64 characters', `KEY ${'a'.repeat(65)}`, { reason: 'key', line: 1 }],
     ['a text over 240 bytes', `TEXT ${'é'.repeat(121)}`, { reason: 'text', line: 1 }],
+    [
+      'a text the Hub cannot type',
+      'KEY enter\nTEXT café (to go)',
+      { reason: 'chars', line: 2, chars: ['é', '(', ')'] },
+    ],
     ['no step at all', '# nothing\n\n', { reason: 'empty' }],
   ])('refuses %s', (_name, script, error) => {
     expect(parseBtScript(script)).toEqual(error);

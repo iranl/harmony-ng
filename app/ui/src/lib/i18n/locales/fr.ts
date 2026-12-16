@@ -1253,6 +1253,7 @@ const fr: Catalog = {
     script_wait: 'Ligne {line} : WAIT prend de 0 à 10000 millisecondes.',
     script_key: 'Ligne {line} : un nom de touche a 64 caractères au plus.',
     script_text: 'Ligne {line} : un texte a 240 octets au plus.',
+    script_chars: 'Ligne {line} : le Hub ne sait pas taper ces caractères : {chars}',
     script_too_long: '{max} octets au plus, comme le Hub l’enregistre.',
     gap: 'Pause entre les étapes (ms)',
     gap_range: 'De 0 à {max} ms.',

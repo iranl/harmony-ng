@@ -1228,6 +1228,7 @@ const en = {
     script_wait: 'Line {line}: WAIT takes 0 to 10000 milliseconds.',
     script_key: 'Line {line}: a key name has at most 64 characters.',
     script_text: 'Line {line}: a text has at most 240 bytes.',
+    script_chars: 'Line {line}: the Hub cannot type these characters: {chars}',
     script_too_long: 'At most {max} bytes, as the Hub stores it.',
     gap: 'Gap between steps (ms)',
     gap_range: '0 to {max} ms.',

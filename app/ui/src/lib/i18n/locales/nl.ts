@@ -1249,6 +1249,7 @@ const nl: Catalog = {
     script_wait: 'Regel {line}: WAIT neemt 0 tot 10000 milliseconden.',
     script_key: 'Regel {line}: een toetsnaam heeft hoogstens 64 tekens.',
     script_text: 'Regel {line}: een tekst heeft hoogstens 240 bytes.',
+    script_chars: 'Regel {line}: deze tekens kan de Hub niet typen: {chars}',
     script_too_long: 'Hoogstens {max} bytes, zoals de Hub het opslaat.',
     gap: 'Pauze tussen stappen (ms)',
     gap_range: '0 tot {max} ms.',
