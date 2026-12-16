@@ -428,8 +428,8 @@ The stock icon archive (`icons.tar.gz` from `/cache`, `/data/harmony` or the web
 `application/gzip`; `404` when the Hub has none.
 
 #### `GET /api/custom-icons`
-Lists the uploaded icons: `{"ok": true, "icons": [{"filename", "url", "size", "type", "id"}]}`
-(`type` `activity` or `device` when the file name tells it).
+Lists the uploaded icons, as an array: `[{"filename", "url", "size", "type", "id"}]` (`type`
+`activity` or `device` when the file name tells it).
 
 #### `POST /api/custom-icons`
 Uploads one PNG: `{"type": "activity", "id": "12", "image_base64": "<base64 PNG>"}` (or `name`
