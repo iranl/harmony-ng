@@ -2279,7 +2279,7 @@ a script) sends what the remote sends without copying the key map's rules. Capab
   | --- | --- | --- |
   | `400` | `invalid_slot` | `slot` not an integer from 1 to 6 |
   | `400` | `bad_request` | no `button`, a name with other characters, another `action` or one that is not text, a body that is not a JSON object |
-  | `404` | `no_map` | the slot has no map (or one that does not parse) |
+  | `404` | `no_map` | the slot has no map (or one that does not parse); never for the `release` of a held key, which sends the command its press stored |
   | `409` | `no_activity` | no activity runs and no fallback entry binds the key |
   | `409` | `unbound` | the key runs nothing in the running activity: nothing was sent |
   | `503` | `rf_unavailable` | `hub_rf` is not running |

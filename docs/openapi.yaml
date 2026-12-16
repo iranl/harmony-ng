@@ -1843,7 +1843,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/KeyRefusal'
         '404':
-          description: no_map (the slot has no button map)
+          description: no_map (the slot has no button map; never for the release of a held key)
           content:
             application/json:
               schema:

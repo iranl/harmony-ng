@@ -551,6 +551,16 @@ int main(void) {
     check_key("slot 3 (no remote): its map", 3, "VolumeUp", RF_API_OK, "1", "VolUp");
     write_file(s_map3_path, "{\"activities\":{\"10\":{\"VolumeUp\":" BTN("6", "NewVol") "}}}");
     check_key("slot 3: a map saved since is read without a push", 3, "VolumeUp", RF_API_OK, "6", "NewVol");
+    /* a press held on slot 3, then its map removed: the release still sends the stored command
+       (it needs no map), and only a key with nothing held is no_map */
+    expect(rf_keymap_api_key(3, "VolumeUp", "press", &r) == RF_API_OK && strcmp(r.cmd, "NewVol") == 0, "slot 3: press");
+    unlink(s_map3_path);
+    rf_api_reason_t nm = rf_keymap_api_key(3, "VolumeUp", "release", &r);
+    printf("    (release after the map went: reason=%s kind=%s cmd=%s)\n", rf_api_reason_str(nm), rf_key_kind_str(r.kind), r.cmd);
+    expect(nm == RF_API_OK && r.kind == RF_KEY_COMMAND && strcmp(r.dev, "6") == 0 && strcmp(r.cmd, "NewVol") == 0,
+           "slot 3, map removed since the press: the release sends the stored command");
+    expect(rf_keymap_api_key(3, "VolumeUp", "release", &r) == RF_API_NO_MAP, "a release with nothing held and no map: no_map");
+    write_file(s_map3_path, one_act);
     set_map(one_act, "10\n");
     check_key("slot 1 (a paired remote): its map", 1, "VolumeUp", RF_API_OK, "1", "VolUp");
     write_file(s_map_path, "{\"activities\":{\"10\":{\"VolumeUp\":" BTN("6", "NewVol") "}}}");

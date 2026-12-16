@@ -2416,8 +2416,15 @@ rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *
     api_result_init(out);
     if (!layer_slot_ok(slot)) return RF_API_INVALID_SLOT;
     if (!api_key_name_ok(button) || !api_action_ok(action)) return RF_API_BAD_REQUEST;
-    if (!api_have_map(slot)) return RF_API_NO_MAP;
     uint64_t now = get_monotonic_ms();
+    /* the release of a held press needs no map: the press stored its command, and a map removed
+     * or broken since must not keep a Bluetooth key held */
+    int is_release = strcmp(action, "release") == 0;
+    if (is_release && held_take_for_api(slot, button, now, out)) {
+        if (out->dev[0] && out->cmd[0]) out->kind = RF_KEY_COMMAND;
+        return RF_API_OK;
+    }
+    if (!api_have_map(slot)) return RF_API_NO_MAP;
     /* a hold repeats, a release ends, the key a press left held (by this client or the slot's
      * remote); without one they run nothing and refuse nothing. A release sends the release of
      * the command the press stored, up to HW_HOLD_MAX_MS after the key's last press or hold (not
@@ -2425,10 +2432,7 @@ rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *
      * HELD_STALE_MS after the key's last press or hold repeats nothing, and leaves the press for
      * its release. */
     int follow_up = strcmp(action, "hold") == 0 || strcmp(action, "release") == 0;
-    if (strcmp(action, "release") == 0) {
-        if (held_take_for_api(slot, button, now, out) && out->dev[0] && out->cmd[0]) out->kind = RF_KEY_COMMAND;
-        return RF_API_OK;
-    }
+    if (is_release) return RF_API_OK; /* nothing held (taken above) */
     if (follow_up && !held_fresh_for_api(slot, button, now)) return RF_API_OK;
     unsigned long switches = get_activity_switches();
     char act[32] = "-1";
