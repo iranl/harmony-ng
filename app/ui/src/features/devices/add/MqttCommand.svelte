@@ -4,9 +4,10 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { formatNumber, t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import type { CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
   import { nameKey, type TransportChoice } from '../devices';
-  import { nameInSlot, type NewCommand } from './add-command';
+  import { nameInSlot } from './add-command';
   import CreatorStatus from './CreatorStatus.svelte';
   import { MQTT_ACTIONS, mqttPulseMs, mqttTopic } from './mqtt-topic';
   import { CreatorRequest } from './request.svelte';
@@ -24,7 +25,7 @@
     baseTopic: string | null;
     /** Publishes one pulse of the command; resolves to what the status line says. */
     test: (name: string) => Promise<string>;
-    add: (command: NewCommand) => Promise<string>;
+    add: (fields: CommandFields) => Promise<string>;
   }
 
   let { device, choice, baseTopic, test, add }: Props = $props();
@@ -55,7 +56,7 @@
     checked = true;
     if (nameProblem) return;
     const trimmed = name.trim();
-    if (await request.run(() => add({ name: trimmed, code: `G:MQTT:${trimmed}` }))) {
+    if (await request.run(() => add({ name: trimmed, raw: `G:MQTT:${trimmed}` }))) {
       name = '';
       checked = false;
       // Leaving was asked for while the save ran: nothing is unsaved any more.

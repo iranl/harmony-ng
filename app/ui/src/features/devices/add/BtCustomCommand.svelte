@@ -1,13 +1,14 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
+  import type { CommandFields } from '../../../lib/services/commands';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { Device } from '../../../lib/services/types';
   import { cleanCode } from '../command-codes';
   import { commandForm, typedCodeProblem } from '../command-form';
   import { nameKey, type TransportChoice } from '../devices';
-  import { nameInSlot, type NewCommand } from './add-command';
+  import { nameInSlot } from './add-command';
   import { BT_SUGGESTIONS } from './bt-keys';
   import CreatorStatus from './CreatorStatus.svelte';
   import Suggestions from './Suggestions.svelte';
@@ -22,7 +23,7 @@
     device: Device;
     choice: TransportChoice;
     test: (code: string) => Promise<string>;
-    add: (command: NewCommand) => Promise<string>;
+    add: (fields: CommandFields) => Promise<string>;
   }
 
   let { device, choice, test, add }: Props = $props();
@@ -63,7 +64,7 @@
   async function save(): Promise<void> {
     checked = true;
     if (nameProblem || codeProblem) return;
-    if (await request.run(() => add({ name: name.trim(), code: cleanCode(code) }))) {
+    if (await request.run(() => add({ name: name.trim(), raw: cleanCode(code) }))) {
       name = code = '';
       checked = false;
       // Leaving was asked for while the save ran: nothing is unsaved any more.
