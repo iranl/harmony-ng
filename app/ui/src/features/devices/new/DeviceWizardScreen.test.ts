@@ -10,6 +10,7 @@ import type { NewDevice } from '../../../lib/services/devices';
 import { HubError } from '../../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../../lib/services/inventory.svelte';
 import type { Device, InstalledPlugin, MarketplacePlugin } from '../../../lib/services/types';
+import { customIconsFixture, iconNamesFixture } from '../../../test/fixtures/icons';
 import { runningPlugin } from '../../../test/fixtures/plugins';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import DeviceWizardScreen from './DeviceWizardScreen.svelte';
@@ -109,6 +110,8 @@ function fakeHub(options: HubOptions = {}) {
       }
       if (path === '/api/plugins') return { ok: true, plugins: installed };
       if (path.startsWith('/api/plugins/marketplace')) return { marketplace: [receiverOffer] };
+      if (path === '/api/icons') return iconNamesFixture;
+      if (path === '/api/custom-icons') return customIconsFixture;
       if (path === '/api/ha-bridge') {
         return { connected: true, name: 'Home', devices: 2, notExported: 0 };
       }
@@ -194,6 +197,24 @@ describe('DeviceWizardScreen', () => {
     ]);
     expect(hub.snackbar.current?.message).toBe('Living TV created');
     expect(hub.router.leavePending).toBe(false);
+  });
+
+  it('stores an icon picked among all the icons by its file name', async () => {
+    const hub = open();
+    await click(/^Infrared/);
+    await userEvent.type(field('Name'), 'Lamp');
+    await userEvent.type(field('Manufacturer'), 'Acme');
+    await userEvent.type(field('Model'), 'L1');
+    await click('Next: Icon');
+
+    // The legacy wizard's icons first, the TV ticked; the Hub's uploaded icons after them.
+    expect(screen.getByRole('radio', { name: 'TV / display' })).toBeChecked();
+    await click('Custom');
+    await userEvent.click(await screen.findByRole('radio', { name: /^Kodi / }));
+    await click('Create device');
+
+    await waitFor(() => expect(hub.saves).toHaveLength(1));
+    expect(hub.saves[0]).toMatchObject({ name: 'Lamp', icon: 'custom_kodi.png' });
   });
 
   it('keeps the input and shows why when the Hub refuses the device', async () => {

@@ -6,6 +6,7 @@ import type {
   DeviceCommand,
   DeviceUser,
   Inventory,
+  NetConnectionSave,
   StateProbe,
   StateSource,
 } from './types';
@@ -26,9 +27,10 @@ export function firstOfEachId(devices: readonly Device[]): Device[] {
 
 /**
  * The settings a device save changes (docs/API.md 3.2, 3.10, 13): a field left out keeps what the
- * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value.
+ * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value. An
+ * HTTP or TCP device's connection is among its fields (3.9).
  */
-export interface DeviceChanges {
+export interface DeviceChanges extends NetConnectionSave {
   name?: string;
   manufacturer?: string;
   model?: string;
@@ -57,6 +59,9 @@ export interface DeviceChanges {
   btTriggerCommandName?: string;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
+  /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
+  http?: NetConnectionSave;
+  tcp?: NetConnectionSave;
 }
 
 /** Saves settings of a device the Hub has (docs/API.md 3.2). */

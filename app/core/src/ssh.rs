@@ -24,6 +24,7 @@ mod session;
 mod shell;
 mod transfer;
 
+pub(crate) use checksum::Hasher;
 pub use checksum::{Checksum, ChecksumAlgorithm};
 pub use host_keys::HostKeyStore;
 pub use key::KeyPair;

@@ -1,7 +1,6 @@
 <script lang="ts">
   import lockIcon from '@phosphor-icons/core/assets/regular/lock.svg?raw';
   import { untrack } from 'svelte';
-  import Banner from '../../lib/components/Banner.svelte';
   import BottomBar, { type NavigationItem } from '../../lib/components/BottomBar.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
@@ -9,6 +8,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import NavRail from '../../lib/components/NavRail.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
+  import { setScreenStatus } from '../../lib/components/screen-status';
   import Snackbar from '../../lib/components/Snackbar.svelte';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -22,7 +22,7 @@
     type ActivityHub,
   } from '../../lib/services/activity-control.svelte';
   import { appHubHttp, appHubs, appSession } from '../../lib/services/app-hub';
-  import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
+  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { HubsStore } from '../../lib/services/hubs.svelte';
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
@@ -31,8 +31,11 @@
   import UpdateBanner from '../update/UpdateBanner.svelte';
   import UpdateLayer from '../update/UpdateLayer.svelte';
   import ActivityBanner from './ActivityBanner.svelte';
+  import ConnectionBanner from './ConnectionBanner.svelte';
   import { DryRunState } from './dry-run.svelte';
   import DryRunBanner from './DryRunBanner.svelte';
+  import { hubStatus } from './hub-status';
+  import OutdatedAppDialog from './OutdatedAppDialog.svelte';
   import RfBanners from './RfBanners.svelte';
   import { tabs } from './nav';
   import { setTopBarContext, TopBarSlot } from './top-bar.svelte';
@@ -41,7 +44,15 @@
   type ShellHub = ActivityHub &
     Pick<
       HubStore,
-      'configChanged' | 'resyncCount' | 'rfStatus' | 'updateState' | 'start' | 'dispose' | 'retry'
+      | 'configChanged'
+      | 'connectingVisible'
+      | 'resyncCount'
+      | 'rfStatus'
+      | 'snapshot'
+      | 'updateState'
+      | 'start'
+      | 'dispose'
+      | 'retry'
     >;
   type ShellSession = Pick<SessionStore, 'status' | 'role' | 'signIn' | 'refresh'>;
 
@@ -94,24 +105,18 @@
     })),
   );
 
-  interface ConnectionBanner {
-    tone: 'error' | 'warning';
-    messageKey: 'errors.hub_unreachable';
-    retry: boolean;
-  }
-
-  // One entry per connection state: a new state fails the type check until the shell says what
-  // it shows for it. Unauthorized shows the sign-in card instead of a banner.
-  const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
-    connecting: null,
-    connected: null,
-    unreachable: { tone: 'error', messageKey: 'errors.hub_unreachable', retry: true },
-    unauthorized: null,
-  };
-
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
-  const connectionBanner = $derived(needsHub ? null : connectionBanners[hub.connection]);
+  // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
+  setScreenStatus(() =>
+    needsHub
+      ? null
+      : hubStatus(
+          hub.connection,
+          hub.connectingVisible,
+          hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
+        ),
+  );
   // Over the current screen, which comes back once signed in: the route does not change.
   const signInNeeded = $derived(
     !needsHub && (session.status === 'signed-out' || hub.connection === 'unauthorized'),
@@ -238,16 +243,8 @@
     {/if}
     <!-- The bottom bar sticks to the bottom too: what sticks in a screen (a Save bar) stays above it. -->
     <main class="shell__content" style:--shell-bottom-inset="{shellHeight - mainHeight}px">
-      {#if connectionBanner}
-        <Banner
-          tone={connectionBanner.tone}
-          message={t(connectionBanner.messageKey)}
-          action={connectionBanner.retry
-            ? { label: t('actions.retry'), onclick: () => hub.retry() }
-            : undefined}
-        />
-      {/if}
       {#if !needsHub}
+        <ConnectionBanner {hub} />
         <DryRunBanner
           {hub}
           {dryRun}
@@ -281,6 +278,10 @@
 </div>
 
 <UpdateLayer {hub} {update} />
+
+{#if wrapped && !needsHub}
+  <OutdatedAppDialog {hub} http={appHubHttp} />
+{/if}
 
 <Dialog
   open={router.leavePending}

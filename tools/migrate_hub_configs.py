@@ -47,6 +47,21 @@ RF_DEVICE_ID_MAX = 4
 # Delay for migrated input steps when the stock InputFeature has none (ms)
 DEFAULT_INPUT_STEP_DELAY_MS = 300
 
+# A device's input list (docs/API.md 3.2, config_sanitize.h DEVICE_INPUTS_MAX and
+# DEVICE_INPUT_NAME_MAX): at most 32 entries, names of 1 to 63 bytes of UTF-8 text without
+# control characters, unique without case; each names a command of the device
+DEVICE_INPUTS_MAX = 32
+DEVICE_INPUT_NAME_MAX = 63
+# A stock input of several commands keeps its last one only when the commands before it just close
+# a menu (compared without case), and no input becomes a navigation key: an input reached by a walk
+# through the device's source menu ("Source, DirectionDown, Select") would store Select, which
+# selects nothing, and a command in the list fires once instead of repeating while held
+STOCK_INPUT_MENU_CLOSERS = frozenset({"exit"})
+STOCK_INPUT_NAVIGATION = frozenset({
+    "directionup", "directiondown", "directionleft", "directionright", "select", "ok", "enter",
+    "back", "return", "exit", "menu",
+})
+
 # Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names.
 # Its gesture keys (STOCK_GESTURE_KEYS) are not hard keys: they come from gesture entries only.
 HUB_BUTTON_NAMES = (
@@ -230,6 +245,137 @@ def _stock_action_steps(actions: Any) -> List[Dict[str, Any]]:
     return steps
 
 
+def input_name_ok(name: Any) -> bool:
+    """A device input name the Hub stores: 1 to 63 bytes of UTF-8, no control character
+    (U+0000 to U+001F, U+007F to U+009F, as config_sanitize.c utf8_text_ok()), and no space at
+    either end."""
+    if not isinstance(name, str) or not name or name[0] == " " or name[-1] == " ":
+        return False
+    if len(name.encode("utf-8", "surrogatepass")) > DEVICE_INPUT_NAME_MAX:
+        return False
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False  # a lone surrogate
+    return not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in name)
+
+
+def _fold(text: str) -> str:
+    """Case folded as the Hub compares names (strcasecmp: ASCII letters only)."""
+    return text.translate(_ASCII_LOWER)
+
+
+_ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
+def _command_named(commands: List[Dict[str, Any]], name: str) -> Optional[str]:
+    """The stored name of the device's command the Hub would match by this name (case ignored)."""
+    want = _fold(str(name))
+    for c in commands:
+        cname = c.get("name") if isinstance(c, dict) else None
+        if isinstance(cname, str) and _fold(cname) == want:
+            return cname
+    return None
+
+
+def clean_device_inputs(inputs: Any, commands: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """A device's "inputs" kept by the rules the Hub checks (entries it would drop are left out)."""
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for e in inputs if isinstance(inputs, list) else []:
+        if len(out) >= DEVICE_INPUTS_MAX or not isinstance(e, dict):
+            continue
+        name, cmd = e.get("name"), e.get("command")
+        if not input_name_ok(name) or _fold(name) in seen or not isinstance(cmd, str):
+            continue
+        stored = _command_named(commands, cmd)
+        if stored is None:
+            continue
+        seen.add(_fold(name))
+        out.append({"name": name, "command": stored})
+    return out
+
+
+def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], dev_name: str,
+                        warnings: List[str]) -> List[Dict[str, str]]:
+    """The device's input list from its stock InputFeature (Inputs[], a name and its actions).
+
+    An input becomes an entry named as in stock. Its command is the command of its actions (sent
+    once or repeated, as "HDMI 2" = InputHdmi2, InputHdmi2), or, for an input of several commands,
+    the last one: stock puts the command that selects the input last ("TV" = Exit, Exit, InputTv;
+    "SmartHub" = Exit, delay, Exit, SmartHub), the earlier ones (Exit presses that close a menu,
+    delays) are not kept, with a warning. An input whose earlier commands do more than close a
+    menu, or whose command is a navigation key (a walk through a source menu: "Source,
+    DirectionDown, Select"), an input without actions, one whose command was not migrated, inputs
+    with different names that end up with the same command (HDMI 1 = Source, HDMI 2 = Source,
+    Source: that command cannot select each of them), and every input of a device that cycles
+    through a Source key (InputType 4) are left out with a warning: their steps still come from
+    the activities (stock_input_steps)."""
+    feat = _stock_feature(item, "InputFeature")
+    raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
+    if not raw:
+        return []
+    if feat.get("InputType") == 4:
+        warnings.append(f"device '{dev_name}': {len(raw)} inputs not migrated as its input list "
+                        f"(stock InputType 4 cycles through one key)")
+        return []
+    cands: List[Tuple[str, str, List[str]]] = []  # (name, stored command, stock commands)
+    seen: Dict[str, str] = {}
+    for inp in raw:
+        iname = str(inp.get("InputName") or "").strip()
+        if not iname:
+            continue
+        names = [st["command"] for st in _stock_action_steps(inp.get("Actions"))]
+        distinct = {_fold(n) for n in names}
+        if _fold(iname) in seen:
+            if names and _fold(seen[_fold(iname)]) == _fold(names[-1]):
+                continue  # the same input listed twice
+            warnings.append(f"device '{dev_name}': input '{iname}' listed twice, the second left out")
+            continue
+        if not input_name_ok(iname):
+            warnings.append(f"device '{dev_name}': input '{iname[:70]}' left out (a name is 1 to 63 bytes "
+                            f"without control characters)")
+            continue
+        if not distinct:
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (no command)")
+            continue
+        last = _fold(names[-1])
+        if last in STOCK_INPUT_NAVIGATION or any(_fold(n) not in STOCK_INPUT_MENU_CLOSERS
+                                                 for n in names if _fold(n) != last):
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list (stock sends "
+                            f"{', '.join(names)}: not one command that selects it)")
+            continue
+        stored = _command_named(commands, names[-1])
+        if stored is None:
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
+                            f"(command '{names[-1]}' not migrated)")
+            continue
+        seen[_fold(iname)] = stored
+        cands.append((iname, stored, names))
+    # Inputs with different names that end up with the same command (HDMI 1 = Source, HDMI 2 =
+    # Source, Source) are all left out: that command cannot select each of them.
+    sharing: Dict[str, List[str]] = {}
+    for iname, stored, _ in cands:
+        sharing.setdefault(_fold(stored), []).append(iname)
+    out: List[Dict[str, str]] = []
+    for iname, stored, names in cands:
+        group = sharing[_fold(stored)]
+        if len(group) > 1:
+            if iname == group[0]:
+                listed = ", ".join("'" + n + "'" for n in group)
+                warnings.append(f"device '{dev_name}': inputs {listed} not in its "
+                                f"input list (all send {stored}: one command cannot select each of them)")
+            continue
+        if len(out) >= DEVICE_INPUTS_MAX:
+            warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
+            continue
+        if len({_fold(n) for n in names}) > 1:
+            warnings.append(f"device '{dev_name}': input '{iname}' takes its last command, {stored} "
+                            f"(stock sends {', '.join(names)}; the commands before it are not kept)")
+        out.append({"name": iname, "command": stored})
+    return out
+
+
 def migrate_stock_devices(device_list_path: str, function_list_path: Optional[str] = None,
                           warnings: Optional[List[str]] = None) -> Dict[str, Any]:
     """Convert stock Logitech DeviceList.json to canonical devices.json."""
@@ -387,6 +533,10 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             dev_obj["mqttTopic"] = "{base_topic}/button/{device}/{command}"
             dev_obj["mqttPulseMs"] = 1000
 
+        inputs = stock_device_inputs(item, clean_cmds, name, warnings)
+        if inputs:
+            dev_obj["inputs"] = inputs
+
         clean_devices.append(dev_obj)
 
     return {"devices": clean_devices}
@@ -476,7 +626,8 @@ def _stock_activity_actions(actions: Optional[List[Dict[str, Any]]]) -> List[Dic
     """The Hub runs steps in array order. Stock exports can list them in creation order."""
     def run_order(item):
         index, action = item
-        return _int(action.get("ActionOrder", action.get("Order")), index, keep_zero=True)
+        order = action.get("ActionOrder")
+        return _int(action.get("Order") if order is None else order, index, keep_zero=True)
 
     steps = []
     for _, action in sorted(enumerate(actions or []), key=run_order):
@@ -1204,6 +1355,9 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
             clean_dev["mqttEnabled"] = True
             clean_dev["mqttTopic"] = d.get("mqttTopic") or "{base_topic}/button/{device}/{command}"
             clean_dev["mqttPulseMs"] = _int(d.get("mqttPulseMs"), 1000)
+        inputs = clean_device_inputs(d.get("inputs"), clean_dev["commands"])
+        if inputs:
+            clean_dev["inputs"] = inputs
 
         clean_devs.append(clean_dev)
 
@@ -1331,6 +1485,28 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
         })
 
     return {"activities": clean_acts}, id_map
+
+
+# The size of a remote map the Hub reads (payload/source/remote_slots.h REMOTE_MAP_FILE_MAX): hub_rf
+# and hub_btstack load a map file below it, and GET /api/rf-mapping answers 500 for a larger one
+REMOTE_MAP_FILE_MAX = 256 * 1024
+
+
+def write_remote_map(path: str, map_obj: Any, warnings: List[str]) -> bool:
+    """A remote map file as the Hub's editors save it: compact (indented, a map takes about 1.7
+    times the bytes). One the Hub would not read is not written (the rest of the migration goes
+    on; the editors build that remote's map again): False, with a warning, also on stderr."""
+    text = json.dumps(map_obj, separators=(",", ":"), ensure_ascii=False)
+    size = len(text.encode("utf-8"))
+    if size >= REMOTE_MAP_FILE_MAX:
+        msg = (f"{os.path.basename(path)} not migrated: it would be {size} bytes, the Hub reads remote maps "
+               f"below {REMOTE_MAP_FILE_MAX} bytes. That remote has no key map until one is made in the editor")
+        warnings.append(msg)
+        print(f"[!] {msg}", file=sys.stderr)
+        return False
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return True
 
 
 def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
@@ -1490,9 +1666,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
             slot_obj = generate_default_remote_map(activities_obj, devices_obj, product, roles)
 
         if slot_obj:
-            with open(os.path.join(dest_harmony, f"remote_slot{slot}_map.json"), "w", encoding="utf-8") as f:
-                json.dump(slot_obj, f, indent=2)
-            stats[f"slot{slot}_map"] = True
+            stats[f"slot{slot}_map"] = write_remote_map(os.path.join(dest_harmony, f"remote_slot{slot}_map.json"),
+                                                        slot_obj, warnings)
 
     # 5. Bluetooth Remote Map (Physical Bluetooth HID remote, e.g. Homatics B25)
     if cfg_dir:
@@ -1503,9 +1678,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
             if id_map:
                 bt_map_obj = remap_remote_map_activities(bt_map_obj, id_map)
             bt_map_obj = remap_remote_map_devices(bt_map_obj, cfg_dev_map)
-            with open(os.path.join(dest_harmony, "bt_remote_map.json"), "w", encoding="utf-8") as f:
-                json.dump(bt_map_obj, f, indent=2)
-            stats["bt_remote_map"] = True
+            stats["bt_remote_map"] = write_remote_map(os.path.join(dest_harmony, "bt_remote_map.json"),
+                                                      bt_map_obj, warnings)
 
     # 6. MQTT config
     if cfg_dir:
@@ -1587,9 +1761,7 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
         if id_map:
             map_data = remap_remote_map_activities(map_data, id_map)
         map_data = remap_remote_map_devices(map_data, dev_map)
-        with open(os.path.join(dest_harmony, fname), "w", encoding="utf-8") as f:
-            json.dump(map_data, f, indent=2)
-        stats[stat] = True
+        stats[stat] = write_remote_map(os.path.join(dest_harmony, fname), map_data, warnings)
 
     net_data = bundle.get("network")
     if net_data:

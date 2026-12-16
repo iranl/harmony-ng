@@ -31,7 +31,9 @@ export type ActivityHub = Pick<
   | 'configChanged'
   | 'staleFiles'
   | 'markFresh'
->;
+> &
+  // Optional: the shell's store doubles predate it.
+  Partial<Pick<HubStore, 'expectTransition'>>;
 
 /** `unknown` while the Hub is out of reach: never shown as off (docs/UI_DESIGN.md 1.4). */
 export type ActivityPhase = 'unknown' | 'off' | 'starting' | 'running' | 'stopping';
@@ -269,6 +271,8 @@ export class ActivityControl {
       this.request = { target, stage: 'sent' };
     try {
       const answer = await call();
+      // Without a socket, nothing else would tell the app the transition began.
+      if (answer.state !== 'queued') this.hub.expectTransition?.();
       const request = this.request;
       if (request?.target !== target) return;
       if (answer.state === 'queued') this.request = null;
