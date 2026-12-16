@@ -62,8 +62,9 @@ export interface LeaveGuardOptions {
   /** The screen's changes go to the remotes: the RF banner holds Push back while they are unsaved. */
   readonly holdsPush?: boolean;
   /**
-   * The changes are on their way to the Hub: until it answers, leaving does not offer to discard
-   * them and the top bar's Back is off. A failed save leaves them unsaved, guarded again.
+   * The changes are on their way to the Hub. Leaving then waits for its answer without asking:
+   * it goes on once they are stored, and asks as usual if they are still unsaved (the save
+   * failed, or the form changed meanwhile). Until then the screen stays, Push held back.
    */
   readonly saving?: () => boolean;
 }
@@ -88,7 +89,9 @@ const notSaving = () => false;
  * A screen with unsaved changes registers a leave guard ({@link guardUnsavedChanges}). Leaving it
  * then waits for the user's answer (`leavePending`): `navigate()` and `back()` ask first,
  * a link or the browser's Back and Forward have the address put back while the user is asked,
- * and a reload or a closed tab gets the browser's own prompt.
+ * and a reload or a closed tab gets the browser's own prompt. While the screen saves them,
+ * leaving waits for the save instead, without asking; then it goes on, or asks if the changes
+ * are still unsaved.
  */
 export class Router {
   path = $state('/');
@@ -100,6 +103,8 @@ export class Router {
   navigation = $state.raw<NavigationEvent>({ id: 0, kind: 'initial', scroll: null });
   /** The way out the user took while a form had unsaved changes, run on "Discard". */
   private pendingLeave = $state.raw<(() => void) | null>(null);
+  /** The way out the user took while the form was saved, run once the save ends. */
+  private heldLeave: (() => void) | null = null;
 
   private readonly routeTable: readonly AppRoute[];
   private readonly redirectTable: readonly Redirect[];
@@ -167,7 +172,7 @@ export class Router {
   ): Promise<void> {
     const path = normalizePath(to);
     if (path !== this.path && this.mustAsk()) {
-      this.pendingLeave = () => void this.navigate(to, options);
+      this.holdLeave(() => void this.navigate(to, options));
       return;
     }
     const replace = options.replace ?? false;
@@ -184,7 +189,7 @@ export class Router {
    */
   back(fallback?: string): void {
     if (this.currentIndex > 0) {
-      if (this.mustAsk()) this.pendingLeave = () => window.history.back();
+      if (this.mustAsk()) this.holdLeave(() => window.history.back());
       else window.history.back();
       return;
     }
@@ -194,8 +199,9 @@ export class Router {
   }
 
   /**
-   * Makes leaving the current screen ask "Discard changes?" while `dirty()` is true, until the
-   * returned function removes the guard. Screens use {@link guardUnsavedChanges}.
+   * Makes leaving the current screen ask "Discard changes?" while `dirty()` is true, or wait
+   * while `saving()` is, until the returned function removes the guard. Screens use
+   * {@link guardUnsavedChanges}.
    */
   addLeaveGuard(
     dirty: () => boolean,
@@ -211,7 +217,7 @@ export class Router {
 
   /** True while the current screen's form has unsaved changes (a leave guard says so). */
   get unsavedChanges(): boolean {
-    return this.leaveGuards.some((guard) => guard.dirty() && !guard.saving());
+    return this.leaveGuards.some((guard) => guard.dirty());
   }
 
   /** True while the current screen saves its changes (a leave guard says so). */
@@ -227,6 +233,18 @@ export class Router {
   /** True while the user is asked whether to discard unsaved changes. */
   get leavePending(): boolean {
     return this.pendingLeave !== null;
+  }
+
+  /**
+   * A save of the current screen ended (its guard's `saving()` turned false): a way out held
+   * meanwhile goes on, or asks "Discard changes?" if the changes are still unsaved.
+   */
+  saveEnded(): void {
+    const leave = this.heldLeave;
+    if (leave === null || this.saving) return;
+    this.heldLeave = null;
+    if (this.mustAsk()) this.pendingLeave = leave;
+    else leave();
   }
 
   /** "Discard": leaves the way the user asked to. */
@@ -358,7 +376,7 @@ export class Router {
 
   private readonly handleBeforeUnload = (event: BeforeUnloadEvent): void => {
     // A reload or a closed tab would also cut a save short: the browser asks then too.
-    if (this.discarding || !this.leaveGuards.some((guard) => guard.dirty())) return;
+    if (!this.mustAsk()) return;
     event.preventDefault();
     // Chrome and Edge before 119, still in the build targets, prompt only on returnValue.
     event.returnValue = '';
@@ -366,6 +384,12 @@ export class Router {
 
   private mustAsk(): boolean {
     return !this.discarding && this.unsavedChanges;
+  }
+
+  /** Asks whether to discard the unsaved changes, or waits for the save that carries them. */
+  private holdLeave(leave: () => void): void {
+    if (this.saving) this.heldLeave = leave;
+    else this.pendingLeave = leave;
   }
 
   private syncLocation(kind: 'push' | 'pop'): void {
@@ -412,11 +436,11 @@ export class Router {
     if (storedIndex >= 0 && storedIndex !== this.currentIndex) {
       const delta = storedIndex - this.currentIndex;
       window.history.go(-delta);
-      this.pendingLeave = () => window.history.go(delta);
+      this.holdLeave(() => window.history.go(delta));
     } else {
       // A link or a typed address added an entry without an index, after the current one.
       window.history.back();
-      this.pendingLeave = () => void this.navigate(path);
+      this.holdLeave(() => void this.navigate(path));
     }
   }
 
@@ -467,10 +491,18 @@ export function getRouter(): Router {
 }
 
 /**
- * Makes leaving the calling screen ask "Discard changes?" while `dirty()` is true. Call it while
- * the screen initialises; the guard goes away with the screen.
+ * Makes leaving the calling screen ask "Discard changes?" while `dirty()` is true, or wait while
+ * `options.saving()` is. Call it while the screen initialises; the guard goes away with the
+ * screen.
  */
 export function guardUnsavedChanges(dirty: () => boolean, options?: LeaveGuardOptions): void {
   const router = getRouter();
   $effect(() => router.addLeaveGuard(dirty, options));
+  const saving = options?.saving;
+  if (saving) {
+    // Runs once the save's state has settled, its stored changes no longer dirty.
+    $effect(() => {
+      if (!saving()) untrack(() => router.saveEnded());
+    });
+  }
 }

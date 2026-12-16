@@ -372,8 +372,10 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 **Settings page** (a device's settings, MQTT, remote settings):
 - section labels over list groups; a Save bar fixed at the bottom, disabled until something
   changed, showing the first problem above the button;
-- leaving with unsaved changes asks; switches that act at once (a toggle that needs no other
-  field) save at once and say so in a snackbar.
+- leaving with unsaved changes asks; leaving while they are being saved waits for the Hub
+  without asking, then goes on, or asks if they are still unsaved (the save failed, or the
+  form changed meanwhile); switches that act at once (a toggle that needs no other field) save
+  at once and say so in a snackbar.
 
 **Saves:** the Hub is the only source of truth. A save shows progress, then re-reads what the
 Hub stored; a refused save keeps the user's input and shows the Hub's message. If the

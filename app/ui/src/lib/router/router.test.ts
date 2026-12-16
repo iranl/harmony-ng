@@ -219,12 +219,12 @@ describe('Router leave guards', () => {
     expect(app.pushHeld).toBe(true);
   });
 
-  it('leaves without asking while the changes are saved, and guards them again if the save fails', async () => {
+  it('waits for a save without asking, then leaves once the changes are stored', async () => {
     const app = await started();
     await app.navigate('/devices/tv-1');
+    let dirty = true;
     let saving = true;
-    app.addLeaveGuard(() => true, { holdsPush: true, saving: () => saving });
-    expect(app.unsavedChanges).toBe(false);
+    app.addLeaveGuard(() => dirty, { holdsPush: true, saving: () => saving });
     expect(app.saving).toBe(true);
     // Until the Hub stores them, a push would not carry them.
     expect(app.pushHeld).toBe(true);
@@ -233,16 +233,35 @@ describe('Router leave guards', () => {
     // A reload would cut the save short.
     expect(unload.defaultPrevented).toBe(true);
 
-    saving = false;
-    expect(app.saving).toBe(false);
-    await app.navigate('/settings');
-    expect(app.leavePending).toBe(true);
-
-    app.cancelLeave();
-    saving = true;
     await app.navigate('/settings');
     expect(app.leavePending).toBe(false);
-    expect(app.path).toBe('/settings');
+    expect(app.path).toBe('/devices/tv-1');
+    // Another way out replaces the one held.
+    await app.navigate('/remote');
+
+    dirty = saving = false;
+    app.saveEnded();
+    await vi.waitFor(() => expect(app.path).toBe('/remote'));
+    expect(app.leavePending).toBe(false);
+  });
+
+  it('asks once a save ends with the changes still unsaved, and leaves nothing held', async () => {
+    const app = await started();
+    await app.navigate('/devices/tv-1');
+    let saving = true;
+    app.addLeaveGuard(() => true, { saving: () => saving });
+    window.location.hash = '#/settings';
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1'));
+    expect(app.leavePending).toBe(false);
+
+    // The save failed, or the form changed while it ran.
+    saving = false;
+    app.saveEnded();
+    expect(app.leavePending).toBe(true);
+    app.cancelLeave();
+    app.saveEnded();
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/devices/tv-1');
   });
 
   it('asks before navigating away, and stays on "Keep editing"', async () => {

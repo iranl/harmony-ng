@@ -39,7 +39,8 @@
     hubId: string | undefined;
     mdns: boolean;
     /** After a save: the page reads the network again and says where the Hub went. */
-    onsaved: (notice?: MoveNotice) => void;
+    /** Reads the network again; the save counts as running until the forms show what it stored. */
+    onsaved: (notice?: MoveNotice) => Promise<void>;
   }
 
   let { http, config, adapterInUse, hubId, mdns, onsaved }: Props = $props();
@@ -89,7 +90,7 @@
                 : 'network.restarting',
         ),
       );
-      onsaved(
+      await onsaved(
         mode === 'save'
           ? undefined
           : {

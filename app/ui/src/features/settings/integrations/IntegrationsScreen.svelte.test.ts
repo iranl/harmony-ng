@@ -8,7 +8,7 @@ import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { mqttStatusFixture, mqttStatusResponseFixture } from '../../../test/fixtures/mqttStatus';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import IntegrationsScreen from './IntegrationsScreen.svelte';
 
 /** A Hub that stores the MQTT settings it is sent, as `POST /api/mqtt-save` does. */
@@ -36,6 +36,7 @@ function fakeHub() {
 function renderScreen(
   http: ReturnType<typeof fakeHub>['http'],
   mqttStatus: MqttStatusEvent | null = mqttStatusFixture,
+  router = createRouter(),
 ) {
   const hub = $state({ mqttStatus, sendCommand: vi.fn() });
   const props = {
@@ -43,7 +44,7 @@ function renderScreen(
     hub,
     inventory: { devices: [], error: null, follow: vi.fn(), load: vi.fn() },
   };
-  render(IntegrationsScreen, { props, context: routerContext(createRouter()) });
+  render(IntegrationsScreen, { props, context: routerContext(router) });
   return hub;
 }
 
@@ -82,6 +83,23 @@ describe('IntegrationsScreen', () => {
     await userEvent.click(save());
     expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', { password: 'n3w-secret' });
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveValue(''));
+  });
+
+  it('waits for the save before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = createRouter();
+    renderScreen(http, mqttStatusFixture, router);
+    const host = await screen.findByRole('textbox', { name: 'Broker address' });
+    await userEvent.clear(host);
+    await userEvent.type(host, 'broker.lan');
+    const answer = holdNextCall(http.post);
+    await userEvent.click(save());
+    await router.navigate('/remote');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/remote'));
   });
 
   it('keeps the input when the Hub refuses, and blocks what it would refuse', async () => {

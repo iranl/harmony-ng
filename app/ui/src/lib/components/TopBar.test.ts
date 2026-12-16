@@ -25,16 +25,6 @@ describe('TopBar', () => {
     expect(onback).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps back off while asked to wait', async () => {
-    const onback = vi.fn();
-    render(TopBar, { title: 'Device', backLabel: 'Back', onback, backDisabled: true });
-
-    const back = screen.getByRole('button', { name: 'Back' });
-    expect(back).toBeDisabled();
-    await userEvent.click(back);
-    expect(onback).not.toHaveBeenCalled();
-  });
-
   it('calls back from the keyboard', async () => {
     const onback = vi.fn();
     render(TopBar, { title: 'Device', backLabel: 'Back', onback });

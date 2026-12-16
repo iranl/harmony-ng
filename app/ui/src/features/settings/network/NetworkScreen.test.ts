@@ -8,7 +8,7 @@ import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { networkStatusFixture, wifiScanFixture } from '../../../test/fixtures/network';
 import { hubSettingsFixture } from '../../../test/fixtures/settings';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import NetworkScreen from './NetworkScreen.svelte';
 
 /** A Hub whose network answers as stored; `status` changes what the next read gives. */
@@ -158,6 +158,20 @@ describe('NetworkScreen', () => {
     await waitFor(() => expect(appSnackbar().current?.message).toBe('The Hub joined Guest.'));
   });
 
+  it('waits for an Ethernet save before leaving, without asking', async () => {
+    const { http } = fakeHub();
+    const router = renderScreen(http);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Wi-Fi setup over USB' }));
+    const answer = holdNextCall(http.post);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await router.navigate('/settings');
+    expect(router.leavePending).toBe(false);
+    expect(router.path).toBe('/');
+
+    answer();
+    await waitFor(() => expect(router.path).toBe('/settings'));
+  });
+
   it('keeps the stored password when none is typed', async () => {
     const { http } = fakeHub();
     renderScreen(http);
@@ -292,6 +306,25 @@ describe('NetworkScreen', () => {
       },
       { timeoutMs: 30_000 },
     );
+  });
+
+  it('asks once the country is applied if the network typed is still unsaved', async () => {
+    const { http } = fakeHub();
+    const router = renderScreen(http);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Network name (SSID)' }), '2');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Country or region' }),
+      'Norway (NO)',
+    );
+    const answer = holdNextCall(http.post);
+    await userEvent.click(screen.getByRole('button', { name: 'Apply country' }));
+    await router.navigate('/settings');
+    expect(router.leavePending).toBe(false);
+
+    // The country went alone: the network is not saved.
+    answer();
+    await waitFor(() => expect(router.leavePending).toBe(true));
+    expect(router.path).toBe('/');
   });
 
   it('holds the form while the country applies, and asks before leaving one not applied', async () => {

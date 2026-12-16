@@ -23,13 +23,14 @@ async function holdSave(
 }
 
 const discard = (page: Page) => page.getByRole('alertdialog', { name: 'Discard changes?' });
-const back = (page: Page) => page.getByRole('button', { name: 'Back', exact: true });
+const tab = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name });
 
 test.beforeEach(async ({ page }) => {
   await a11yHub(page);
 });
 
-test('a settings page keeps Back off while it saves, and lets a tab go without asking', async ({
+test('a settings page left during its save waits for it, then goes without asking', async ({
   page,
 }) => {
   const release = await holdSave(page, '/api/settings', (body) => ({
@@ -39,20 +40,17 @@ test('a settings page keeps Back off while it saves, and lets a tab go without a
   await page.getByRole('textbox', { name: 'Hub name' }).fill('Living room');
   await page.getByRole('button', { name: 'Save' }).click();
 
-  await expect(back(page)).toBeDisabled();
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Remote' })
-    .click();
-  await expect(page).toHaveURL(/#\/remote$/);
+  await tab(page, 'Remote').click();
+  await expect(page).toHaveURL(/#\/settings\/hub$/);
   await expect(discard(page)).toHaveCount(0);
 
-  // The save goes on once the user is elsewhere.
   release();
+  await expect(page).toHaveURL(/#\/remote$/);
   await expect(page.getByText('Hub settings saved')).toBeVisible();
+  await expect(discard(page)).toHaveCount(0);
 });
 
-test('device settings guard their changes again once a save fails', async ({ page }) => {
+test('device settings left during a save that fails stay, and ask', async ({ page }) => {
   const release = await holdSave(page, '/api/device-save', () => ({
     status: 500,
     json: { ok: false, error: 'Storage full' },
@@ -60,31 +58,38 @@ test('device settings guard their changes again once a save fails', async ({ pag
   await page.goto('/#/devices/2001/settings');
   await page.getByRole('textbox', { name: 'Name' }).fill('Living TV');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(back(page)).toBeDisabled();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(discard(page)).toHaveCount(0);
 
   release();
-  await expect(back(page)).toBeEnabled();
-  await back(page).click();
   await expect(discard(page)).toBeVisible();
+  await discard(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page).toHaveURL(/#\/devices\/2001\/settings$/);
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
 });
 
-test('the on-screen buttons editor keeps Done off while it saves, then closes without asking', async ({
+test('the on-screen buttons editor keeps Done off while it saves, and an edit made meanwhile asks', async ({
   page,
 }) => {
   const release = await holdSave(page, '/api/ui-remote-layout', () => ({ json: { ok: true } }));
   await page.goto('/#/remote');
   await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
   const editor = page.getByRole('region', { name: 'On-screen buttons' });
-  await editor.getByRole('button', { name: 'Add a button' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New button' });
-  await sheet.getByLabel('Command').selectOption({ index: 1 });
-  await sheet.getByRole('button', { name: 'Save' }).click();
+  const addButton = async (index: number) => {
+    await editor.getByRole('button', { name: 'Add a button' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New button' });
+    await sheet.getByLabel('Command').selectOption({ index });
+    await sheet.getByRole('button', { name: 'Save' }).click();
+  };
+  await addButton(1);
   await editor.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(editor.getByRole('button', { name: 'Done' })).toBeDisabled();
 
-  const done = editor.getByRole('button', { name: 'Done' });
-  await expect(done).toBeDisabled();
-  release();
-  await done.click();
+  // Not in the request: still unsaved once the Hub answers.
+  await addButton(2);
+  await tab(page, 'Devices').click();
   await expect(discard(page)).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
+  release();
+  await expect(discard(page)).toBeVisible();
+  await expect(page).toHaveURL(/#\/remote$/);
 });
