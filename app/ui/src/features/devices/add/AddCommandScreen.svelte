@@ -8,7 +8,7 @@
   import { getRouter } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
-  import { sendBtKey, type BtSocket } from '../../../lib/services/bluetooth';
+  import { btHostState, sendBtKey, type BtHub } from '../../../lib/services/bluetooth';
   import { saveCommand, type CommandFields } from '../../../lib/services/commands';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
@@ -22,6 +22,7 @@
     type NetTransport,
   } from '../../../lib/services/net-devices';
   import type { Device, NetConnectionSave } from '../../../lib/services/types';
+  import { deviceHost } from '../../remote/bt-keys';
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
@@ -41,7 +42,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: BtSocket & Pick<HubStore, 'mqttStatus'>;
+    hub?: BtHub & Pick<HubStore, 'mqttStatus'>;
     http?: Pick<HubHttpClient, 'post'>;
   }
 
@@ -71,8 +72,12 @@
 
   async function testBtKey(on: Device, code: string): Promise<string> {
     // The device's host, or the one it is linked to (legacy `sendBtKey`); else the one connected.
-    await sendBtKey(hub, code, 'tap', on.bdaddr || on.btHost || undefined);
-    return t('command_add.key_sent');
+    // The ack only says the key reached hub_btstack: the pushed status says whether the host has it.
+    const host = deviceHost(on);
+    const state = btHostState(hub.btStatus, host);
+    await sendBtKey(hub, code, 'tap', host);
+    if (state === 'connected') return t('command_add.key_sent');
+    return t(state === 'disconnected' ? 'command_add.key_host_off' : 'command_add.key_handed');
   }
 
   async function testMqtt(on: Device, name: string): Promise<string> {
@@ -142,12 +147,16 @@
 {#snippet creators(device: Device, choice: TransportChoice)}
   <div class="page">
     {#if choices.length > 1}
-      <SelectField
-        label={t('commands.transport_filter')}
-        options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
-        value={choiceKey(choice)}
-        onchange={pick}
-      />
+      <!-- The field keeps what was picked: drawn again when a leave is asked, and when "Keep
+           editing" stays, it shows the transport the screen is on. -->
+      {#key router.leavePending}
+        <SelectField
+          label={t('commands.transport_filter')}
+          options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
+          value={choiceKey(choice)}
+          onchange={pick}
+        />
+      {/key}
     {/if}
     <!-- A creator belongs to one device and transport: another starts it afresh. -->
     {#key `${device.id}/${choiceKey(choice)}`}

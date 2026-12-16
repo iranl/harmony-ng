@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { Device, HubAck } from '../../../lib/services/types';
+import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
+import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
@@ -54,10 +55,13 @@ function renderScreen(
   id: string,
   transport: string,
   post: (path: string, body: unknown) => Promise<unknown> = async () => mqttTestPulseFixture,
+  { btStatus = btStatusFixture as BtStatusEvent | null, extra = [] as Device[] } = {},
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den].map((device) => ({
-    ...device,
-  }));
+  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den, ...extra].map(
+    (device) => ({
+      ...device,
+    }),
+  );
   const tab = devicesTab(devices);
   tab.inventoryHttp.get.mockImplementation(async () => ({
     devices: devices.map((device) => ({ ...device })),
@@ -72,7 +76,7 @@ function renderScreen(
       return { ok: true, commandId: 'c_9' };
     },
   );
-  const hub = { ...btSocket(), mqttStatus: mqttStatusFixture };
+  const hub = { ...btSocket(undefined, btStatus), mqttStatus: mqttStatusFixture };
   window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
   const router = createRouter();
   const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
@@ -122,6 +126,43 @@ describe('AddCommandScreen', () => {
       hub.sendAction.mockResolvedValueOnce(btRefusedFixture('bt_key'));
       await userEvent.click(screen.getByRole('button', { name: 'Test Mute on the host' }));
       expect(status()).toHaveTextContent('Bluetooth stack not running');
+    });
+
+    it('says when the host is not connected, or when the Hub has not said', async () => {
+      renderScreen('3020', 'bt');
+      await userEvent.click(await screen.findByRole('button', { name: 'Test Back on the host' }));
+      expect(status()).toHaveTextContent(
+        'Key sent, but the host is not connected: the Hub connects it again and keeps only the first key.',
+      );
+    });
+
+    it('says the Hub has not told whether the host is connected before its first status', async () => {
+      renderScreen('2002', 'bt', undefined, { btStatus: null });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(status()).toHaveTextContent(
+        'Key handed to the Hub, which has not said whether the host is connected.',
+      );
+    });
+
+    it('sends to the connected host for a device whose address is all zeros', async () => {
+      const zero: Device = {
+        id: '3090',
+        name: 'Box',
+        type: 'BT',
+        bdaddr: '00:00:00:00:00:00',
+        commands: [],
+      };
+      const { hub } = renderScreen('3090', 'bt', undefined, { extra: [zero] });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:00E9',
+        keyAction: 'tap',
+      });
+      expect(status()).toHaveTextContent('Key sent to the host.');
     });
 
     it('adds a key, then marks it added once the list is read again', async () => {
@@ -474,6 +515,21 @@ describe('AddCommandScreen', () => {
       await waitFor(() => expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt'));
       await showTransport('mqtt');
       expect(await screen.findByRole('button', { name: 'Test publish' })).toBeVisible();
+    });
+
+    it('shows the transport it stays on when the user keeps editing', async () => {
+      const { router } = renderScreen('3020', 'mqtt');
+      await userEvent.type(await screen.findByLabelText('Command name'), 'Scene');
+      const transport = screen.getByRole('combobox', { name: 'Transport' });
+
+      await userEvent.selectOptions(transport, 'bt');
+      expect(router.leavePending).toBe(true);
+      router.cancelLeave();
+
+      await waitFor(() =>
+        expect(screen.getByRole('combobox', { name: 'Transport' })).toHaveValue('mqtt'),
+      );
+      expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt');
     });
 
     it('drops the answer of a test made before another transport was picked', async () => {

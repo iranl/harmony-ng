@@ -8,6 +8,8 @@ import {
   saveSpeed,
   savedSpeed,
   TouchGesture,
+  WHEEL_NOTCH_PX,
+  WheelSteps,
 } from './touchpad';
 
 describe('TouchGesture', () => {
@@ -18,7 +20,7 @@ describe('TouchGesture', () => {
     expect(gesture.move(104, 99, 2.5)).toEqual({ dx: 2, dy: 3 });
   });
 
-  it('scrolls in the scroll zone, one wheel step per stretch, a finger drawn down scrolling up', () => {
+  it('scrolls in the scroll zone, one wheel step per stretch, a finger drawn down scrolling down', () => {
     const gesture = new TouchGesture(300, 100, 0, true);
     expect(gesture.move(300, 100 + SCROLL_STEP_PX - 1, 6)).toBeNull();
     expect(gesture.move(300, 100 + SCROLL_STEP_PX, 6)).toEqual({ wheel: -1 });
@@ -37,6 +39,20 @@ describe('TouchGesture', () => {
     const moved = new TouchGesture(0, 0, 1000, false);
     moved.move(6, 8, 6);
     expect(moved.tapped(1100)).toBe(false);
+  });
+});
+
+describe('WheelSteps', () => {
+  it('sends a step per notch of travel, down negative, and keeps the rest', () => {
+    const wheel = new WheelSteps();
+    expect(wheel.add({ deltaY: 40, deltaMode: 0 })).toBe(0);
+    expect(wheel.add({ deltaY: 70, deltaMode: 0 })).toBe(-1);
+    expect(wheel.add({ deltaY: -WHEEL_NOTCH_PX * 2 - 10, deltaMode: 0 })).toBe(2);
+  });
+
+  it('reads lines and pages as pixels', () => {
+    expect(new WheelSteps().add({ deltaY: 3, deltaMode: 1 })).toBe(-1);
+    expect(new WheelSteps().add({ deltaY: -1, deltaMode: 2 })).toBe(8);
   });
 });
 
@@ -90,6 +106,23 @@ describe('MouseStream', () => {
       { dx: 127, dy: -127, wheel: 0 },
       { dx: 127, dy: -3, wheel: 0 },
       { dx: 46, dy: 0, wheel: 0 },
+    ]);
+  });
+
+  it('finishes a split move before the click queued after it', async () => {
+    const { mouse, sent, answer } = stream();
+
+    mouse.move(1, 0);
+    mouse.move(300, 0);
+    mouse.click('left');
+    for (let index = 0; index < 5; index++) await answer();
+
+    expect(sent).toEqual([
+      { dx: 1, dy: 0, wheel: 0 },
+      { dx: 127, dy: 0, wheel: 0 },
+      { dx: 127, dy: 0, wheel: 0 },
+      { dx: 46, dy: 0, wheel: 0 },
+      { click: 'left' },
     ]);
   });
 

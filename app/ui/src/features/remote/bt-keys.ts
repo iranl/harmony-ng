@@ -16,6 +16,11 @@ export interface BtKey {
   readonly label: MessageKey | { readonly text: string };
   /** A held key goes down and stays down, the host repeating it, until it is let go. */
   readonly repeats: boolean;
+  /**
+   * `hub_btstack` sends it as a consumer (media) key, which carries no modifier
+   * (`send_host_consumer_report`): Ctrl then Mute would be a plain Mute.
+   */
+  readonly consumer?: true;
 }
 
 /** A modifier is a toggle: it applies to the next key, then lets go (as the legacy page). */
@@ -32,6 +37,10 @@ const named = (code: string, label: MessageKey, repeats = false): BtKey => ({
   code,
   label,
   repeats,
+});
+const consumer = (code: string, label: MessageKey, repeats = false): BtKey => ({
+  ...named(code, label, repeats),
+  consumer: true,
 });
 const letters = (row: string) => [...row].map((letter) => char(letter));
 
@@ -87,7 +96,8 @@ export const KEYBOARD_ROWS: readonly BtKeyRow[] = [
     before: ['ctrl', 'win', 'alt'],
     keys: [
       named('space', 'bt_input.key_space', true),
-      named('home', 'bt_input.key_home'),
+      // No Home: `hub_btstack`'s `home` is Android's Home, in the navigation block; it has no
+      // name for the keyboard's Home (usage 0x4A) yet.
       named('end', 'bt_input.key_end'),
       named('pageup', 'bt_input.key_page_up', true),
       named('pagedown', 'bt_input.key_page_down', true),
@@ -102,24 +112,24 @@ export const NAV_KEYS = {
   left: named('left', 'remote.key_left', true),
   right: named('right', 'remote.key_right', true),
   select: named('select', 'remote.key_select'),
-  back: named('back', 'remote.key_back'),
-  home: named('home', 'remote.key_home'),
-  menu: named('menu', 'remote.key_menu'),
+  back: consumer('back', 'remote.key_back'),
+  home: consumer('home', 'remote.key_home'),
+  menu: consumer('menu', 'remote.key_menu'),
 } as const satisfies Record<string, BtKey>;
 
-const PLAY_PAUSE = named('play_pause', 'bt_input.key_play_pause');
-const VOLUME_DOWN = named('vol_down', 'remote.key_volume_down', true);
-const VOLUME_UP = named('vol_up', 'remote.key_volume_up', true);
+const PLAY_PAUSE = consumer('play_pause', 'bt_input.key_play_pause');
+const VOLUME_DOWN = consumer('vol_down', 'remote.key_volume_down', true);
+const VOLUME_UP = consumer('vol_up', 'remote.key_volume_up', true);
 
 /** Media keys and the quick shortcuts, previous and next track (9.04, 3.17). */
 export const MEDIA_KEYS: readonly BtKey[] = [
-  named('prev', 'bt_input.key_previous_track'),
-  named('rewind', 'remote.key_rewind', true),
+  consumer('prev', 'bt_input.key_previous_track'),
+  consumer('rewind', 'remote.key_rewind', true),
   PLAY_PAUSE,
-  named('fastforward', 'remote.key_fast_forward', true),
-  named('next', 'bt_input.key_next_track'),
+  consumer('fastforward', 'remote.key_fast_forward', true),
+  consumer('next', 'bt_input.key_next_track'),
   VOLUME_DOWN,
-  named('mute', 'remote.key_mute'),
+  consumer('mute', 'remote.key_mute'),
   VOLUME_UP,
 ];
 
