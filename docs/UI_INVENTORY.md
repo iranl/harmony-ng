@@ -281,7 +281,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
 | 7.4.10 | Plugin commands: catalog with filter (the default commands and, since #422, the optional ones), add one, add the defaults | `#addModePluginPresets`, `renderPluginPresetsList` | ❌ | 7.5 | ☑ #626 |
 | 7.4.11 | Plugin custom command (`PLUGIN:<id>:<cmd>`), test, save | `#addModePluginCustom` | ❌ | 7.5 | ☑ #626 |
-| 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☑ this PR |
+| 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☑ #659 |
 | 7.4.13 | Command sequence (macro) of a device: command steps of any of its transports, waits, holds, up to 32 steps, saved as one command (#497) | `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #508 |
 
 ## 8. Bluetooth settings and hosts
