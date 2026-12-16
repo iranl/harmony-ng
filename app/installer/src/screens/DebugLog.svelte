@@ -150,7 +150,8 @@
   }
 
   .lines {
-    max-height: 18rem;
+    /* The window may give it more room: beside the steps, it takes the window's height. */
+    max-height: var(--debug-log-height, 18rem);
     overflow-y: auto;
     padding: var(--space-2);
     border: 1px solid var(--divider);

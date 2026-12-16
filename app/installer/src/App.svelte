@@ -22,7 +22,8 @@
 
   // svelte-ignore state_referenced_locally
   const install = new Install(backend);
-  let main = $state<HTMLElement>();
+  let screenArea = $state<HTMLElement>();
+  const showLog = $derived(install.screen !== 'start' || install.log.length > 0);
 
   onMount(() => {
     void install.load();
@@ -36,24 +37,29 @@
   $effect(() => {
     if (install.screen === shownScreen) return;
     shownScreen = install.screen;
-    void tick().then(() => main?.querySelector<HTMLElement>('h1')?.focus());
+    void tick().then(() => screenArea?.querySelector<HTMLElement>('h1')?.focus());
   });
 </script>
 
-<main bind:this={main}>
-  <img class="mark" src={theme === 'dark' ? markDark : mark} alt="" width="56" height="56" />
-  {#if install.screen === 'start'}
-    <StartScreen {install} />
-  {:else if install.screen === 'run'}
-    <RunScreen {install} />
-  {:else if install.screen === 'done'}
-    <DoneScreen {install} />
-  {:else}
-    <FailedScreen {install} />
-  {/if}
-  <!-- What the installer does and what the Hub answers, from the first run on. -->
-  {#if install.screen !== 'start' || install.log.length > 0}
-    <DebugLog {install} />
+<main class:with-log={showLog}>
+  <div class="screen" bind:this={screenArea}>
+    <img class="mark" src={theme === 'dark' ? markDark : mark} alt="" width="56" height="56" />
+    {#if install.screen === 'start'}
+      <StartScreen {install} />
+    {:else if install.screen === 'run'}
+      <RunScreen {install} />
+    {:else if install.screen === 'done'}
+      <DoneScreen {install} />
+    {:else}
+      <FailedScreen {install} />
+    {/if}
+  </div>
+  <!-- What the installer does and what the Hub answers, from the first run on: beside the steps
+  in a wide window, under them in a narrow one. -->
+  {#if showLog}
+    <div class="log">
+      <DebugLog {install} />
+    </div>
   {/if}
 </main>
 
@@ -78,15 +84,36 @@
 
   main {
     box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
+    display: grid;
+    gap: var(--space-5);
     max-width: 40rem;
     margin: 0 auto;
     padding: var(--space-5) var(--gutter) var(--space-6);
   }
 
+  .screen {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
   .mark {
     align-self: flex-start;
+  }
+
+  @media (min-width: 60rem) {
+    main.with-log {
+      grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+      max-width: 90rem;
+    }
+
+    /* The log stays in view while the steps scroll. */
+    .log {
+      position: sticky;
+      top: var(--space-5);
+      align-self: start;
+      --debug-log-height: calc(100vh - 16rem);
+    }
   }
 </style>
