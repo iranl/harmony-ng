@@ -77,7 +77,27 @@ The Plugins view has three tabs:
   - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the WebUI downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
 - **Upload Archive**: Click **Upload Archive (.tar.gz)** in the top bar to install a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role.
-- **Space**: the Hub checks the unpacked size against the free space of `/data` (256 KB stay free for the configuration) and of `/tmp` (RAM) before it unpacks. The new version is copied next to the installed one and swapped in only when every file was written: a failed install leaves the installed version as it was. One install runs at a time (HTTP 409 for a second one).
+- **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
+
+#### Updating a plugin with little free space
+
+Use **Update** to keep the plugin's data, including its pairings. Uninstalling first deletes that data. An update keeps a disabled plugin disabled and a manually stopped plugin stopped. If space runs out during staging, the installed plugin stays in place. Free space elsewhere and try again.
+
+The Hub can share identical regular files at the same path between the two versions. It compares the bytes again after the old process stops. A file that cannot be shared needs room for a full copy. When the plugin partition is JFFS2, the Hub can also check the remaining space as it writes an update in batches of up to 64 KiB. On the 6.18 Hub this is the flash under the root overlay, which the Hub finds through the mount table. A plugin folder on a USB stick (ext4) has no batches. This can help with compressible files. A smaller download does not guarantee the update will fit. A first install always needs room for a full copy.
+
+If the new version of an update cannot start, the Hub puts the installed version back and starts it again, and the update answers an error. A first install that cannot start stays installed and not running; the watchdog tries again, as before.
+
+An update that was cut (power loss) or that failed to put either version back leaves hidden `.<id>.new` or `.<id>.old` folders. The Hub puts a version back in place at start-up and before the next install of that plugin (and uninstall removes those leftovers too), so installing again is enough. Non-directory leftovers are removed automatically; if a recovery rename still fails or the `<id>` entry is not a directory (for which uninstall answers 404), the install answers "A previous plugin update could not be recovered; check the plugin folder and try again".
+
+The existing admin-only `GET /api/plugins` response adds optional fields under `storage` for clients that show space estimates.
+
+| Field | Meaning |
+| --- | --- |
+| `reserve_bytes` | Space the installer sets aside for other data. |
+| `reuse_unchanged` | The installer can try to share identical files. Every Hub with this field answers `true`; actual savings depend on the installed files and filesystem. |
+| `update_window_bytes` | Maximum batch size for low-space updates. Present only when the plugin partition supports batches (JFFS2). The total space needed can be much larger. |
+
+Older Hubs may omit these fields. Let the Hub make the final space check. A successful switch means the files were staged and the requested start was accepted. It does not confirm that a plugin stays healthy or that it understands the previous version's data.
 
 ### Adding Community Repositories
 1. Go to the **Repositories** tab in the Plugins view.
@@ -258,7 +278,7 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 | `action` | `string` | Action lifecycle verb: `"tap"`, `"press"`, `"repeat"`, or `"release"`. |
 | `value` | `number` | Numeric argument of the command, 0 when none was given. Set by `POST /api/ir-send` (`"value"`) and by an MQTT `command/<device>/<command>` payload that is a plain integer. A command with `"range": [min, max]` only receives values in that range: the Hub refuses others. |
 | `ts` | `number` | When `hub_daemon` queued the datagram: `CLOCK_MONOTONIC` in milliseconds (same clock in the plugin). A plugin may drop a `repeat` that waited too long. |
-| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands`. |
+| `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands` and `inputs`. |
 
 #### Delivery
 `hub_daemon` sends with `MSG_DONTWAIT` and never waits for a plugin: when the plugin's socket queue is full (a plugin stuck on a slow or unreachable device), the datagram is dropped and logged as `Plugin '<id>' busy (queue full)`. A plugin must keep its receive loop short and must not block on network I/O for long.
@@ -304,6 +324,8 @@ A plugin whose device has `"stateSource": "plugin"` may report device state (`av
 ```
 
 Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`.
+
+**The reported `input` is checked against the device's inputs** (`docs/API.md` 3.2, capability `device_inputs`). When the device has an input list, `input` must be one of its names, compared without case for ASCII letters, and it is stored as the list spells it. Any other name is dropped: the entry is applied with `input` null, `power` and the display fields as reported (the Hub logs the device and the reason, `"input is not one of the device's inputs"`; a datagram gets no answer). An `input` that is empty, longer than 63 bytes or not UTF-8 text still rejects that device's whole entry: the device goes to `unknown` until a report the Hub takes. A device without a list takes any name of 1 to 63 bytes. The user sets the names, so a plugin reads them instead of assuming its own: `GET http://127.0.0.1:8089/api/inventory` gives each device with its `inputs` (`[{"name", "command"}]`). A request from `127.0.0.1` needs no token, with or without authentication. Map the device's own input to one of those names (for example by the command the entry names), and send `"input": null` when none of them matches; read the list at each plugin start, and again when the configuration changes (the WebSocket event `config_changed`, `docs/API.md` 10.10).
 
 #### KeyCode Overrides
 For custom keybindings, commands can specify a direct keycode override in the format:

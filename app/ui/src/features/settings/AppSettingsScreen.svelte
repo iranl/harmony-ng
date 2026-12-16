@@ -2,18 +2,31 @@
   import SelectField from '../../lib/components/SelectField.svelte';
   import { initRemoteLayout, isRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import LanguageField from './app/LanguageField.svelte';
 
+  /** The app's own preferences, kept on this device (docs/UI_DESIGN.md 7.6 App). */
   const layout = initRemoteLayout();
 </script>
 
-<SelectField
-  label={t('remote.control_layout')}
-  value={layout.preference}
-  options={[
-    { value: 'standard', label: t('remote.layout_standard') },
-    { value: 'split', label: t('remote.layout_split') },
-  ]}
-  onchange={(value) => {
-    if (isRemoteLayout(value)) layout.setPreference(value);
-  }}
-/>
+<div class="app-settings">
+  <LanguageField />
+  <SelectField
+    label={t('remote.control_layout')}
+    value={layout.preference}
+    options={[
+      { value: 'standard', label: t('remote.layout_standard') },
+      { value: 'split', label: t('remote.layout_split') },
+    ]}
+    onchange={(value) => {
+      if (isRemoteLayout(value)) layout.setPreference(value);
+    }}
+  />
+</div>
+
+<style>
+  .app-settings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+</style>

@@ -387,9 +387,154 @@ describe('DeviceScreen', () => {
       expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();
     });
 
+    it('shows the commands of the transport picked, and all again without a pick', async () => {
+      renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+      const search = screen.getByRole('searchbox', { name: 'Search commands' });
+      const transports = screen.getByRole('group', { name: 'Transport' });
+
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+      expect(search).toHaveAccessibleDescription('1 of 3 commands');
+
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(within(transports).getByRole('button', { name: 'Bluetooth' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('lets a pick go once a reload drops its transport', async () => {
+      const shown = renderDevice('#/devices/3001/commands', { tab: tab() });
+      await commandList();
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+
+      shown.inventoryHttp.get.mockResolvedValueOnce({
+        devices: [{ ...livingTv, transports: ['ir'] }],
+      });
+      shown.hub.configRevisions = { devices: 1 };
+
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Transport' })).toBeNull());
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+
+      // The transport coming back with a later reload does not bring the pick back with it.
+      shown.inventoryHttp.get.mockResolvedValueOnce({ devices: [livingTv] });
+      shown.hub.configRevisions = { devices: 2 };
+
+      const back = await screen.findByRole('group', { name: 'Transport' });
+      expect(within(back).getByRole('button', { name: 'Bluetooth' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('drops the pick when the screen stays for another combined device', async () => {
+      const { rerender } = renderDevice('#/devices/3001/commands', {
+        tab: devicesTab([livingTv, { ...livingTv, id: '3004', name: 'Bedroom TV' }]),
+      });
+      await commandList();
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(1);
+
+      await rerender({ params: { id: '3004' } });
+
+      expect(await screen.findByRole('heading', { name: 'Bedroom TV' })).toBeTruthy();
+      const next = screen.getByRole('group', { name: 'Transport' });
+      for (const chip of within(next).getAllByRole('button')) {
+        expect(chip).toHaveAttribute('aria-pressed', 'false');
+      }
+      expect(within(await commandList()).getAllByRole('button')).toHaveLength(3);
+    });
+
+    it('lights the IR badge of a plugin command while its alternative is on', async () => {
+      renderDevice('#/devices/3003/commands', {
+        tab: devicesTab([
+          {
+            id: '3003',
+            name: 'Smart TV',
+            type: 'plugin:lgtv',
+            plugin: 'lgtv',
+            config: { useIr: 'true' },
+            commands: [
+              {
+                name: 'HDMI 1',
+                keyCode: 'PLUGIN:lgtv:hdmi1',
+                irKeyCode: 'G:NEC1:(1)()():3',
+                irWhen: 'useIr',
+              },
+              { name: 'Home', keyCode: 'PLUGIN:lgtv:home' },
+            ],
+          },
+        ]),
+      });
+
+      const rows = within(await commandList()).getAllByRole('button');
+      expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'HDMI 1 Sent as infrared: useIr is on IR',
+        'Home',
+      ]);
+      expect(within(rows[0]).getByText('IR')).toHaveClass('active');
+    });
+
+    it('opens the command creators on the transport picked, else the first one', async () => {
+      renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
+      await commandList();
+      const add = screen.getByRole('link', { name: 'Add command' });
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+
+      const transports = screen.getByRole('group', { name: 'Transport' });
+      // Infrared has no creator here yet: the link stays on Bluetooth.
+      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+    });
+
+    it('offers Add command on a device without commands, to administrators only', async () => {
+      const empty: Device = { id: '3002', name: 'Box', type: 'BT', commands: [] };
+      renderDevice('#/devices/3002/commands', { role: 'admin', tab: devicesTab([empty]) });
+      expect(await screen.findByRole('link', { name: 'Add command' })).toHaveAttribute(
+        'href',
+        '#/devices/3002/commands/add/bt',
+      );
+    });
+
+    it('leaves the IR badge unlit while the setting reads as off', async () => {
+      renderDevice('#/devices/3003/commands', {
+        tab: devicesTab([
+          {
+            id: '3003',
+            name: 'Smart TV',
+            type: 'plugin:lgtv',
+            plugin: 'lgtv',
+            config: { useIr: 'false' },
+            commands: [
+              {
+                name: 'HDMI 1',
+                keyCode: 'PLUGIN:lgtv:hdmi1',
+                irKeyCode: 'G:NEC1:(1)()():3',
+                irWhen: 'useIr',
+              },
+            ],
+          },
+        ]),
+      });
+
+      const [row] = within(await commandList()).getAllByRole('button');
+      expect(row.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'HDMI 1 Infrared once useIr is on IR',
+      );
+      expect(within(row).getByText('IR')).not.toHaveClass('active');
+    });
+
     it('offers no editor to the user role', async () => {
       renderDevice('#/devices/3001/commands', { tab: tab() });
       await commandList();
+      expect(screen.queryByRole('link', { name: 'Add command' })).toBeNull();
 
       expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
       expect(screen.queryByRole('button', { name: 'New sequence' })).toBeNull();

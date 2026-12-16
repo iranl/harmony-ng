@@ -211,6 +211,8 @@ export interface BtKeyBinding {
   plugin?: string;
   activityId?: string;
   targetActivity?: string;
+  /** The fixed value of a Home Assistant slider or select (docs/API.md 12.4). */
+  value?: number | string;
   [key: string]: unknown;
 }
 
@@ -557,6 +559,30 @@ export interface HubSettings {
   update_repo_default: string;
 }
 
+/** The connection of an HTTP or TCP device (docs/API.md 3.9): the device's own fields, or a combined device's `http` or `tcp`. */
+export type NetConnection = Pick<
+  Device,
+  | 'netHost'
+  | 'netPort'
+  | 'netTls'
+  | 'netTlsVerify'
+  | 'netTimeoutMs'
+  | 'httpHeaders'
+  | 'httpAuthType'
+  | 'httpUser'
+  | 'hasHttpPassword'
+  | 'hasHttpToken'
+>;
+
+/**
+ * A connection as a save sends it (docs/API.md 3.9): its fields, and a password or token that
+ * replaces the stored one; left out, the Hub keeps it while the host, port and TLS stay the same.
+ */
+export type NetConnectionSave = Omit<NetConnection, 'hasHttpPassword' | 'hasHttpToken'> & {
+  httpPassword?: string;
+  httpToken?: string;
+};
+
 export interface HttpHeader {
   name: string;
   value: string;
@@ -587,9 +613,15 @@ export interface RemoteBindingAction {
   targetActivity?: string;
   minutes?: number;
   layer?: string;
-  on?: { deviceId?: string; command?: string };
-  off?: { deviceId?: string; command?: string };
+  on?: { deviceId?: string; command?: string; value?: number | string };
+  off?: { deviceId?: string; command?: string; value?: number | string };
   script?: string;
+  /**
+   * The fixed value of a Home Assistant slider or select (docs/API.md 12.4). No editor sets it
+   * yet; an edit keeps it while the binding names the same command (on a combined device, the
+   * same one of a name on two transports).
+   */
+  value?: number | string;
 }
 
 export interface RemoteKeyBinding extends RemoteBindingAction {
@@ -709,6 +741,9 @@ export interface Device {
   httpUser?: string;
   hasHttpPassword?: boolean;
   hasHttpToken?: boolean;
+  /** A combined device's HTTP and TCP connections (docs/API.md 3.10). */
+  http?: NetConnection;
+  tcp?: NetConnection;
   transports?: string[];
   /** A combined device's plugins and each one's `config` (docs/API.md 3.10). */
   plugins?: Record<string, Record<string, unknown>>;
@@ -1271,6 +1306,8 @@ export interface PluginDeviceDefinition {
   display_name?: string;
   config_fields?: PluginConfigField[];
   default_commands?: PluginDefaultCommand[];
+  /** Commands a device of the plugin may add, offered in its catalogue (docs/PLUGINS.md). */
+  optional_commands?: PluginDefaultCommand[];
 }
 
 /** An entry of `GET /api/plugins` (payload/source/plugin_mgr.c, `plugin_mgr_get_installed_json`). */

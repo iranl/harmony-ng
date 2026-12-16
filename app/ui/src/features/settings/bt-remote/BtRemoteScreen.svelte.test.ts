@@ -173,6 +173,46 @@ describe('BtRemoteScreen', () => {
     expect(save).toBeDisabled();
   });
 
+  it("keeps a key's fixed value when it is applied again, not on another command", async () => {
+    // docs/API.md 12.4: only the same device and command, on a combined device the same slot
+    const valued = {
+      action: 'device_cmd',
+      deviceId: '2004',
+      command: 'Play',
+      commandId: 'c_00000001',
+      transport: 'tcp',
+      value: 40,
+    };
+    const { http } = setup({
+      map: { ...storedMap, activities: { '-1': { vol_up: valued, mute: valued } } },
+    });
+    await waitFor(() => expect(key('Volume up: Play on Receiver')).toBeInTheDocument());
+
+    await userEvent.click(key(/^Volume up/));
+    let sheet = within(screen.getByRole('dialog', { name: 'Key: Volume up' }));
+    expect(sheet.getByLabelText('Command')).toHaveValue('0');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+
+    await userEvent.click(key(/^Mute/));
+    sheet = within(screen.getByRole('dialog', { name: 'Key: Mute' }));
+    await userEvent.selectOptions(sheet.getByLabelText('Command'), 'Play (ir)');
+    await userEvent.click(sheet.getByRole('button', { name: 'Apply' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save mappings' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalled());
+    const saved = http.post.mock.calls[0][1] as BtRemoteMap;
+    expect(saved.activities?.['-1']).toEqual({
+      vol_up: valued,
+      mute: {
+        action: 'device_cmd',
+        deviceId: '2004',
+        command: 'Play',
+        commandId: 'c_00000002',
+        transport: 'ir',
+      },
+    });
+  });
+
   it('keeps a key whose action this app does not edit', async () => {
     setup();
     await userEvent.selectOptions(await screen.findByLabelText('Activity'), '1001');

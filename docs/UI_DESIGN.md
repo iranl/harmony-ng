@@ -155,8 +155,11 @@ layout with the remote scaled to the height.
   Home Assistant and restored after a reload. Old routes redirect.
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
-- The Hub name, connection state and language are not in a permanent header. Connection shows
-  as a dot next to the screen title; Hub and language live in Settings.
+- The Hub name, connection state and language are not in a permanent header. Under the title of
+  the four tab screens, a line names the Hub and its connection in words with a dot ("Living
+  room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
+  and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
+  none. Language lives in Settings, App.
 
 ### 6.3 Where today's sections go
 
@@ -314,6 +317,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Remote keys | key, icon key, captioned key, D-pad ring and OK, rocker, colour key, number key |
 | Step list | rows with device, command and a state glyph, used by start, stop, repair and the dry run |
 | Command picker | sheet with device chips on top, a search field, the command list with a check on the current one; closes on pick |
+| Icon picker | search field and category chips over the icon tiles: the app's own icons first, then the Hub's and the stock set, in batches; a custom icon is added from an address or a file and deleted from its tile |
 
 ## 9. Showing state
 
@@ -453,10 +457,10 @@ need USB or SSH and exist only in the desktop app.
 
 ## 16. Budget
 
-- Everything the web app needs is in the Hub's image: one page, its scripts and stylesheets,
+- Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 500 KiB for the whole app with
-  every translation.
+  load (the page, what it loads and one translation), under 700 KiB for the whole app with
+  every translation, which the Hub stores gzipped on its flash.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.

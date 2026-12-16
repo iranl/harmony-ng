@@ -14,6 +14,7 @@
     type ProblemCode,
   } from '../draft';
   import { activityIconName } from '../icons';
+  import type { ActivityButtons } from './activity-buttons.svelte';
 
   /**
    * What will be saved, each part a way back to its step, and what the checks found before the
@@ -24,10 +25,12 @@
     devices: Device[];
     problems: DraftProblem[];
     powerOff: boolean;
-    onopen: (step: 'name' | 'devices' | 'inputs' | 'sequences') => void;
+    /** The Buttons step's choice, of the draft's devices. */
+    buttons: Pick<ActivityButtons, 'summary'>;
+    onopen: (step: 'name' | 'devices' | 'inputs' | 'buttons' | 'sequences') => void;
   }
 
-  let { draft, devices, problems, powerOff, onopen }: Props = $props();
+  let { draft, devices, problems, powerOff, buttons, onopen }: Props = $props();
 
   const problemKeys: Record<ProblemCode, MessageKey> = {
     name_missing: 'activity_editor.problem_name_missing',
@@ -96,6 +99,12 @@
         subtitle={inputs.join(' · ') || t('activity_editor.no_inputs_at_all')}
         chevron
         onclick={() => onopen('inputs')}
+      />
+      <ListRow
+        title={t('activity_editor.step_buttons')}
+        subtitle={buttons.summary(draftDevices(draft, devices))}
+        chevron
+        onclick={() => onopen('buttons')}
       />
     {/if}
     <ListRow

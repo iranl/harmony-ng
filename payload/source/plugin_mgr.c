@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "plugin_mgr.h"
+#include "plugin_stage.h"
+#include "atomic_file.h"
 #include "http_util.h"
 #include "config_store.h"
 #include "cmd_range.h"
@@ -38,7 +40,8 @@ static uint64_t compute_dir_size_bytes(const char *dir_path) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         char subpath[512];
-        snprintf(subpath, sizeof(subpath), "%s/%s", dir_path, de->d_name);
+        int n = snprintf(subpath, sizeof(subpath), "%s/%s", dir_path, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(subpath)) continue;
         struct stat st;
         if (lstat(subpath, &st) == 0) {
             if (S_ISDIR(st.st_mode)) {
@@ -980,6 +983,9 @@ int plugin_mgr_restart(const char *plugin_id) {
 
 static void delete_dir_recursive(const char *dir_path) {
     if (!dir_path || !dir_path[0]) return;
+    struct stat root;
+    if (lstat(dir_path, &root)) return;
+    if (!S_ISDIR(root.st_mode)) { unlink(dir_path); return; }
     DIR *d = opendir(dir_path);
     if (!d) {
         unlink(dir_path);
@@ -990,7 +996,8 @@ static void delete_dir_recursive(const char *dir_path) {
     while ((de = readdir(d)) != NULL) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         char subpath[512];
-        snprintf(subpath, sizeof(subpath), "%s/%s", dir_path, de->d_name);
+        int n = snprintf(subpath, sizeof(subpath), "%s/%s", dir_path, de->d_name);
+        if (n < 0 || (size_t)n >= sizeof(subpath)) continue;
         struct stat st;
         if (lstat(subpath, &st) == 0) {
             if (S_ISDIR(st.st_mode)) {
@@ -1004,57 +1011,10 @@ static void delete_dir_recursive(const char *dir_path) {
     rmdir(dir_path);
 }
 
-/* Copies a plugin's files; -1 at the first file that cannot be written in full (flash full).
- * Every file is made executable, as the old "chmod -R 755" did: the entrypoint must be. */
-static int copy_dir_recursive(const char *src_dir, const char *dst_dir) {
-    if (!src_dir || !dst_dir) return -1;
-    if (mkdir(dst_dir, 0755) != 0 && errno != EEXIST) return -1;
-    DIR *d = opendir(src_dir);
-    if (!d) return -1;
-    int rc = 0;
-    struct dirent *de;
-    while (rc == 0 && (de = readdir(d)) != NULL) {
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
-        if (de->d_name[0] == '.') {
-            printf("[!] Plugin file %s/%s not installed: names starting with a dot are skipped\n", src_dir, de->d_name);
-            continue;
-        }
-        char s_path[512], d_path[512];
-        snprintf(s_path, sizeof(s_path), "%s/%s", src_dir, de->d_name);
-        snprintf(d_path, sizeof(d_path), "%s/%s", dst_dir, de->d_name);
-        struct stat st;
-        if (lstat(s_path, &st) != 0) { rc = -1; break; }
-        if (S_ISDIR(st.st_mode)) {
-            rc = copy_dir_recursive(s_path, d_path);
-        } else if (S_ISREG(st.st_mode)) {
-            FILE *sf = fopen(s_path, "rb");
-            FILE *df = sf ? fopen(d_path, "wb") : NULL;
-            if (!sf || !df) rc = -1;
-            char buf[4096];
-            size_t n;
-            while (rc == 0 && (n = fread(buf, 1, sizeof(buf), sf)) > 0) {
-                if (fwrite(buf, 1, n, df) != n) rc = -1;
-            }
-            if (rc == 0 && ferror(sf)) rc = -1;
-            if (df && fclose(df) != 0) rc = -1;
-            if (sf) fclose(sf);
-            if (rc == 0 && chmod(d_path, 0755) != 0) rc = -1;
-        }
-    }
-    closedir(d);
-    return rc;
-}
-
 /* Space kept free on /data for the configuration: an install that leaves less is refused */
 #ifndef PLUGIN_FLASH_RESERVE
 #define PLUGIN_FLASH_RESERVE (256ULL * 1024)
 #endif
-
-static uint64_t free_bytes_at(const char *path) {
-    struct statvfs vfs;
-    if (statvfs(path, &vfs) != 0) return 0;
-    return (uint64_t)vfs.f_bavail * vfs.f_frsize;
-}
 
 /* a host test points these at /proc (0 blocks, like ramfs) and a meminfo file of its own */
 #ifndef PLUGIN_TMP_STATFS_PATH
@@ -1100,6 +1060,13 @@ int plugin_mgr_uninstall(const char *plugin_id) {
     }
 
     do_stop(plugin_id);
+    {
+        char leftover[300];
+        snprintf(leftover, sizeof(leftover), "%s/.%s.new", HARMONY_PLUGINS_DIR, plugin_id);
+        delete_dir_recursive(leftover);
+        snprintf(leftover, sizeof(leftover), "%s/.%s.old", HARMONY_PLUGINS_DIR, plugin_id);
+        delete_dir_recursive(leftover);
+    }
     delete_dir_recursive(plug_dir);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
@@ -1120,28 +1087,40 @@ int plugin_mgr_uninstall(const char *plugin_id) {
 
 /* Writes where a plugin came from, for a later pull:
  * {"url": ..., "dev": true|false, "repository": <repository.json URL of its catalog entry>} */
-static void write_source(const char *dir, const char *url, const char *repo, int dev) {
-    if (!url || !url[0]) return;
+static int write_source(const char *dir, const char *url, const char *repo, int dev) {
+    if (!url || !url[0]) return 0;
     cJSON *o = cJSON_CreateObject();
-    cJSON_AddStringToObject(o, "url", url);
-    cJSON_AddBoolToObject(o, "dev", dev);
-    if (repo && repo[0]) cJSON_AddStringToObject(o, "repository", repo);
+    if (!o || !cJSON_AddStringToObject(o, "url", url) || !cJSON_AddBoolToObject(o, "dev", dev) ||
+        (repo && repo[0] && !cJSON_AddStringToObject(o, "repository", repo))) {
+        cJSON_Delete(o);
+        return -1;
+    }
     char *txt = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
-    if (!txt) return;
+    if (!txt) return -1;
     char path[300];
     snprintf(path, sizeof(path), "%s/.source.json", dir);
-    FILE *f = fopen(path, "w");
-    if (f) {
-        fputs(txt, f);
-        fclose(f);
-    }
+    int rc = atomic_file_write(path, txt, strlen(txt));
     free(txt);
+    return rc;
 }
 
-/* Puts the files of src_dir in place of the installed plugin. The new version is copied
- * next to the old one first: a copy that fails (flash full) leaves the old version as it was.
- * A plugin that was disabled stays disabled: the marker was inside the replaced directory. */
+static int plugin_space(uint64_t need, char *err, size_t cap) {
+    uint64_t avail = free_bytes_at(HARMONY_PLUGINS_DIR);
+    if (avail >= PLUGIN_FLASH_RESERVE && need <= avail - PLUGIN_FLASH_RESERVE) return 0;
+    if (err) snprintf(err, cap, "Not enough flash space: %llu KB to write, %llu KB free "
+                      "(%llu KB kept for configuration). No plugin data was removed.",
+                      (unsigned long long)(need / 1024 + (need % 1024 != 0)),
+                      (unsigned long long)(avail / 1024),
+                      (unsigned long long)(PLUGIN_FLASH_RESERVE / 1024));
+    return -1;
+}
+
+static void recover_replaced_dir(const char *id);
+#define START_FAILED_MARK ".start-failed"
+
+/* The install lock serializes package changes; the per-plugin lock also keeps
+ * start/stop/disable and the watchdog out of this one replacement. */
 static int replace_plugin_dir(const char *plug_id, const char *src_dir, const char *source_url,
                               const char *source_repo, int dev, char *err_msg, size_t err_msg_sz) {
     char dest_dir[256], new_dir[256], old_dir[256];
@@ -1150,58 +1129,100 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     snprintf(old_dir, sizeof(old_dir), "%s/.%s.old", HARMONY_PLUGINS_DIR, plug_id);
     mkdir(HARMONY_PLUGIN_ROOT, 0755);
     mkdir(HARMONY_PLUGINS_DIR, 0755);
-    delete_dir_recursive(new_dir);
-    delete_dir_recursive(old_dir);
-
-    uint64_t need = compute_dir_size_bytes(src_dir);
-    uint64_t avail = free_bytes_at(HARMONY_PLUGINS_DIR);
-    if (need + PLUGIN_FLASH_RESERVE > avail) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough flash space: the plugin needs %llu KB, %llu KB free (%llu KB kept for the configuration)",
-                              (unsigned long long)(need / 1024), (unsigned long long)(avail / 1024),
-                              (unsigned long long)(PLUGIN_FLASH_RESERVE / 1024));
-        return -1;
-    }
-    if (copy_dir_recursive(src_dir, new_dir) != 0) {
-        delete_dir_recursive(new_dir);
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to write the plugin files (flash full?); the installed version is unchanged");
-        return -1;
-    }
-    write_source(new_dir, source_url, source_repo, dev);
-
-    struct stat st;
-    int had_old = (stat(dest_dir, &st) == 0);
-    int was_disabled = had_old && !is_plugin_enabled(plug_id);
-    if (was_disabled) {
-        char dis_path[300];
-        snprintf(dis_path, sizeof(dis_path), "%s/disabled", new_dir);
-        int fd = open(dis_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) close(fd);
-    }
-
-    /* no start of this plugin (watchdog, restart) between the two renames */
+    /* The install and per-plugin locks protect recovery renames as well as replacement. */
     if (!busy_take(plug_id)) {
-        delete_dir_recursive(new_dir);
         if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin is being started or stopped; try again");
         return PLUGIN_ERR_BUSY;
     }
-    do_stop(plug_id);
-    int rc = 0;
-    if (had_old && rename(dest_dir, old_dir) != 0) {
-        delete_dir_recursive(new_dir);
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to replace the installed version");
-        rc = -1;
-    } else if (rename(new_dir, dest_dir) != 0) {
-        if (had_old) rename(old_dir, dest_dir);
-        delete_dir_recursive(new_dir);
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to put the new version in place");
-        rc = -1;
-    } else {
-        delete_dir_recursive(old_dir);
+    recover_replaced_dir(plug_id);
+    struct stat st;
+    int had_old = lstat(dest_dir, &st) == 0;
+    if ((had_old ? !S_ISDIR(st.st_mode) : errno != ENOENT) ||
+        !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT) {
+        busy_drop(plug_id);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "A previous plugin update could not be recovered; check the plugin folder and try again");
+        return -1;
     }
-    if (!was_disabled) do_start(plug_id);
+    int rc = -1;
+    int was_disabled = had_old && !is_plugin_enabled(plug_id);
+    int start = !was_disabled && !(had_old && is_stopped_by_request(plug_id));
+    struct plugin_stage stage;
+    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
+    if (stage_plan(&stage, src_dir, new_dir, had_old ? dest_dir : NULL) ||
+        write_source(new_dir, source_url, source_repo, dev)) goto write_failed;
+    if (was_disabled) {
+        char path[300];
+        snprintf(path, sizeof(path), "%s/disabled", new_dir);
+        if (atomic_file_write(path, "", 0)) goto write_failed;
+    }
+    if (plugin_space(stage.copy_bytes, NULL, 0)) {
+        if (!had_old || !stage_window_available(HARMONY_PLUGINS_DIR) ||
+            plugin_space(STAGE_WINDOW, NULL, 0)) {
+            plugin_space(stage.copy_bytes, err_msg, err_msg_sz);
+            goto done;
+        }
+        stage.protected_bytes = PLUGIN_FLASH_RESERVE;
+    }
+    if (stage_tree(&stage, STAGE_COPY, 0, 0)) {
+        if (!stage.shortfall) goto write_failed;
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough flash space after checking the update in batches. The installed version is unchanged.");
+        goto done;
+    }
+    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
+    atomic_file_sync_dir(new_dir);
+
+    if (had_old && do_stop(plug_id) != 0) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Could not stop the installed plugin");
+        goto done;
+    }
+    if (stage.links && stage_tree(&stage, STAGE_CHECK, 0, 0)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin files changed during update; try again");
+        goto restart_old;
+    }
+    if (had_old && rename(dest_dir, old_dir)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to replace the installed version");
+        goto restart_old;
+    }
+    if (rename(new_dir, dest_dir)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to put the new version in place");
+        goto restore_old;
+    }
+    atomic_file_sync_dir(dest_dir);
+    if (start && do_start(plug_id) != 0) {
+        /* A first install stays installed and not running; the watchdog tries again, as before.
+         * An update goes back to the installed version; the mark tells recovery which tree did
+         * not start. */
+        if (!had_old) {
+            printf("[!] Plugin '%s' was installed but could not start\n", plug_id);
+        } else {
+            char mark[300];
+            if (err_msg) snprintf(err_msg, err_msg_sz, "The new version could not start; the installed version was put back");
+            snprintf(mark, sizeof(mark), "%s/" START_FAILED_MARK, dest_dir);
+            if (atomic_file_write(mark, "", 0)) {
+                printf("[!] Plugin '%s': could not write %s; rolling back anyway\n", plug_id, START_FAILED_MARK);
+            }
+            if (rename(dest_dir, new_dir)) goto recovery;
+            goto restore_old;
+        }
+    }
+    if (had_old) delete_dir_recursive(old_dir);
+    rc = 0;
+    goto done;
+
+restore_old:
+    if (had_old && rename(old_dir, dest_dir)) goto recovery;
+restart_old:
+    if (had_old && start && do_start(plug_id) != 0 && err_msg)
+        snprintf(err_msg, err_msg_sz, "Update failed and the previous plugin could not start");
+    goto done;
+recovery:
+    if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin switch failed; previous files kept for recovery");
+    goto done;
+write_failed:
+    if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to stage the plugin files; the installed version is unchanged");
+done:
+    if (rc != 0) delete_dir_recursive(new_dir);
     busy_drop(plug_id);
-    /* a new version without "needs": ["ipv6"] (or one that stays disabled): the marker goes when
-     * no other enabled plugin needs it, as after a disable or an uninstall */
     ipv6_marker_refresh();
     return rc;
 }
@@ -1211,6 +1232,48 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
  * before the first rename. Without .<id>.old it is a first install cut during its copy
  * (half the files, maybe a cut script) and goes. Puts a version back in place, then removes
  * what is left. */
+static int start_failed(const char *dir) {
+    char mark[300];
+    snprintf(mark, sizeof(mark), "%s/" START_FAILED_MARK, dir);
+    return access(mark, F_OK) == 0;
+}
+
+static void recover_replaced_dir(const char *id) {
+    char dest[256], nw[256], old[256];
+    snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, id);
+    snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
+    snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
+    struct stat st;
+    if (lstat(dest, &st) != 0) {
+        if (errno != ENOENT) return;
+        if (!lstat(old, &st)) {
+            if (!S_ISDIR(st.st_mode)) {
+                unlink(old);
+                delete_dir_recursive(nw);
+                return;
+            }
+            /* a marked .new is a version that did not start: the installed one goes back */
+            int ready = !lstat(nw, &st) && S_ISDIR(st.st_mode) && !start_failed(nw);
+            if ((!ready || rename(nw, dest)) && rename(old, dest)) return;
+            atomic_file_sync_dir(dest);
+            printf("[*] Plugin '%s' put back in place after an interrupted install\n", id);
+        } else {
+            if (errno == ENOENT) delete_dir_recursive(nw);
+            return;
+        }
+    } else if (!S_ISDIR(st.st_mode)) {
+        return;
+    } else if (start_failed(dest) && !lstat(old, &st) && S_ISDIR(st.st_mode)) {
+        /* cut after the mark, before the version that did not start left <id> */
+        delete_dir_recursive(nw);
+        if (rename(dest, nw) || rename(old, dest)) return;
+        atomic_file_sync_dir(dest);
+        printf("[*] Plugin '%s': the installed version put back after a failed update\n", id);
+    }
+    delete_dir_recursive(nw);
+    delete_dir_recursive(old);
+}
+
 static void recover_replaced_dirs(void) {
     char names[32][80];
     int n = 0;
@@ -1227,19 +1290,7 @@ static void recover_replaced_dirs(void) {
     for (int i = 0; i < n; i++) {
         char id[80];
         snprintf(id, sizeof(id), "%.*s", (int)strlen(names[i]) - 5, names[i] + 1);
-        if (!is_safe_plugin_id(id)) continue;
-        char dest[256], nw[256], old[256];
-        snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, id);
-        snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
-        snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
-        struct stat st;
-        if (stat(dest, &st) != 0 && stat(old, &st) == 0) {
-            if ((stat(nw, &st) == 0 && rename(nw, dest) == 0) || rename(old, dest) == 0) {
-                printf("[*] Plugin '%s' put back in place after an interrupted install\n", id);
-            }
-        }
-        snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, names[i]);
-        delete_dir_recursive(dest);
+        if (is_safe_plugin_id(id)) recover_replaced_dir(id);
     }
 }
 
@@ -1546,7 +1597,8 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
     if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
-    if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring)) {
+    if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring) ||
+        !strcmp(j_ep->valuestring, "disabled") || !strncmp(j_ep->valuestring, "disabled/", 9)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing a valid entrypoint (relative path)");
         return -1;
     }
@@ -1688,12 +1740,10 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         return -1;
     }
     mkdir(HARMONY_PLUGIN_ROOT, 0755);
-    mkdir(HARMONY_PLUGINS_DIR, 0755); /* statvfs needs the folder */
-    if (unpacked + PLUGIN_FLASH_RESERVE > free_bytes_at(HARMONY_PLUGINS_DIR)) {
-        if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough flash space for %llu KB of plugin files",
-                              (unsigned long long)(unpacked / 1024));
-        return -1;
-    }
+    mkdir(HARMONY_PLUGINS_DIR, 0755);
+    /* The full unpacked size is a RAM cost. The flash cost depends on which
+     * files in this verified release can be linked from the existing version. */
+    if (plugin_space(0, err_msg, err_msg_sz)) return -1;
     mkdir(tmp_unpack, 0755);
 
     char cmd[512];
@@ -2149,6 +2199,10 @@ cJSON *plugin_mgr_get_storage_json(void) {
     uint64_t free_bytes = (uint64_t)vfs.f_bavail * vfs.f_frsize;
     uint64_t used_bytes = (total_bytes >= free_bytes) ? (total_bytes - free_bytes) : 0;
 
+    cJSON_AddBoolToObject(obj, "reuse_unchanged", 1);
+    cJSON_AddNumberToObject(obj, "reserve_bytes", (double)PLUGIN_FLASH_RESERVE);
+    if (stage_window_available(HARMONY_PLUGINS_DIR))
+        cJSON_AddNumberToObject(obj, "update_window_bytes", STAGE_WINDOW);
     cJSON_AddNumberToObject(obj, "total_bytes", (double)total_bytes);
     cJSON_AddNumberToObject(obj, "free_bytes", (double)free_bytes);
     cJSON_AddNumberToObject(obj, "used_bytes", (double)used_bytes);

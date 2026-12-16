@@ -201,6 +201,10 @@ static int manifest_has(const char *id, const char *text) {
     return hit;
 }
 
+#ifdef PLUGIN_UPDATE_TESTS
+#include "plugin_update_cases.h"
+#endif
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* progress survives an abort in CI logs */
     char err[256] = {0};
@@ -212,6 +216,14 @@ int main(void) {
     unlink(RUN "/marketplace_cache.json");
     /* /tmp has no size here (statfs of /proc, as ramfs on the Hub): free RAM is read from this */
     write_file(PLUGIN_MEMINFO_PATH, MEMINFO_PLENTY, 0);
+
+#ifdef PLUGIN_UPDATE_TESTS
+    test_space_updates();
+    test_update_rules();
+#ifdef PLUGIN_UPDATE_TESTS_ONLY
+    return 0;
+#endif
+#endif
 
     /* 1. Unreadable and corrupt archives */
     assert(plugin_mgr_install_archive("/tmp/non_existent_archive.tar.gz", NULL, err, sizeof(err)) == -1 && err[0]);
@@ -856,6 +868,10 @@ int main(void) {
         usleep(300000); /* its stop waits 1 s for a leader that ignores SIGTERM */
         assert(plugin_mgr_set_enabled("slowstop", 0) == PLUGIN_ERR_BUSY);
         assert(access(ROOT "/plugins/slowstop/disabled", F_OK) != 0);
+        {   FILE *lf = fopen(ROOT "/plugins/.slowstop.old", "w"); assert(lf); fputs("x", lf); fclose(lf);
+            int brc = plugin_mgr_install_archive("/tmp/test_slowstop.tar.gz", NULL, err, sizeof(err));
+            assert(brc == PLUGIN_ERR_BUSY && !access(ROOT "/plugins/.slowstop.old", F_OK));
+            unlink(ROOT "/plugins/.slowstop.old"); }
         pthread_join(t, NULL);
         assert(t_rc == 0 && plugin_mgr_is_running("slowstop"));
     }
