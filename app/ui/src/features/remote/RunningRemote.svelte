@@ -1,5 +1,6 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+  import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import type { Snippet } from 'svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -14,7 +15,11 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
-  import { activityDevices } from './keys';
+  import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+  import { activityDevices, bindKeys } from './keys';
+  import LayoutEditor from './LayoutEditor.svelte';
+  import { defaultGrid, legacyKeypadCell, type DefaultLayout } from './layout-edit';
+  import { isOldActivityDefault } from './legacy-layout';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
   import { wideWindow } from './wide-window.svelte';
@@ -36,6 +41,8 @@
     sender?: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide?: { readonly current: boolean };
+    /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
+    canEdit?: boolean;
   }
 
   let {
@@ -47,14 +54,25 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
+    canEdit = false,
   }: Props = $props();
 
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
+  const editPaths = phosphorPaths(editIcon);
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
+  const bindings = $derived(bindKeys(devices));
+  const split = $derived(initRemoteLayout().preference === 'split');
+  // The legacy default's keys of the keypad stay in a saved grid for the legacy remotes, unlisted.
+  const layoutDefault = $derived<DefaultLayout>({
+    grid: () => defaultGrid(devices, bindings),
+    isDefault: (grid) => isOldActivityDefault(grid, inventory),
+    keypadCell: legacyKeypadCell(devices, inventory),
+  });
   let switchOpen = $state(false);
+  let editing = $state(false);
 </script>
 
 <div class="running">
@@ -64,6 +82,7 @@
         <button
           type="button"
           class="switch"
+          disabled={editing}
           aria-haspopup="dialog"
           aria-describedby={`${uid}-switch`}
           onclick={() => (switchOpen = true)}
@@ -79,24 +98,49 @@
         <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
       </p>
     </div>
+    {#if canEdit}
+      <IconButton
+        aria-label={t('remote_edit.open')}
+        icon={editGlyph}
+        disabled={editing}
+        onclick={() => (editing = true)}
+      />
+    {/if}
     <IconButton
       class="power"
       aria-label={t('terms.turn_off')}
       icon={powerGlyph}
+      disabled={editing}
       onclick={() => void control.powerOff()}
     />
   </header>
 
   {@render notice?.()}
 
-  <RemoteControls
-    {devices}
-    buttonDevices={inventory}
-    layoutKey={layoutKey('activity', activity.id)}
-    {http}
-    {sender}
-    {wide}
-  />
+  {#if editing}
+    <LayoutEditor
+      scope="activity"
+      id={activity.id}
+      {devices}
+      {inventory}
+      {bindings}
+      {split}
+      fallback={layoutDefault}
+      {http}
+      onclose={() => (editing = false)}
+    />
+  {:else}
+    <!-- Mounted again after editing: it reads the layout as saved. -->
+    <RemoteControls
+      {devices}
+      buttonDevices={inventory}
+      layoutKey={layoutKey('activity', activity.id)}
+      keypadCell={layoutDefault.keypadCell}
+      {http}
+      {sender}
+      {wide}
+    />
+  {/if}
 </div>
 
 <SwitchActivitySheet
@@ -107,6 +151,7 @@
 />
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
+{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 
 <style>
   .running {

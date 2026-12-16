@@ -143,13 +143,13 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☑ #538 |
 | 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☑ #538, #617 |
 | 3.06 | Remote grid: 40 slots, default layout made from the activity's devices (navigation, volume, channel, transport, numbers) | `engine_base.js` `generateDefaultLayout`, `engine_views.js` `renderRemoteGrid` | ✅ | 7.3 | ☑ #538 |
-| 3.07 | Edit mode (pencil): tap a slot to add or change a button | `toggleEditMode`, `openSlotEditorModal` | ✅ | 7.3, 7.4 buttons editor | ☐ |
-| 3.08 | Slot editor: device, command, label | `openSlotEditorModal` | ✅ | 7.4 | ☐ |
-| 3.09 | Slot editor: style (dark, cyan accent, green, orange, red) | `openSlotEditorModal` `editBtnVariant` | ❌ | 7.4 | ☐ |
-| 3.10 | Slot editor: hold-repeat (auto, on, off) | `openSlotEditorModal` `editBtnHoldRepeat` | ❌ | 7.4 | ☐ |
-| 3.11 | Clear a slot | `openSlotEditorModal` | ✅ | 7.4 | ☐ |
-| 3.12 | Save the layout to the Hub, restore the Hub's layout, reset to the default layout | `saveCurrentLayoutToHub`, `restoreLayoutFromHub`, `resetCurrentLayout` (`/api/ui-remote-layout`) | ❌ kept on the device only | 7.4 | ☐ |
-| 3.13 | A saved layout is cleaned of buttons whose device or command no longer exists | `sanitizeGrid`, `loadLayout` | ❌ | 7.3 | ☐ cleaned on the remote: #538; the saved layout is migrated by the buttons editor (lot 07) |
+| 3.07 | Edit mode (pencil): tap a slot to add or change a button | `toggleEditMode`, `openSlotEditorModal` | ✅ | 7.3, 7.4 buttons editor | ☑ the header's pencil (admins) opens the on-screen buttons editor in place of the keypad: the buttons of More keys, tap one to change it, add one: #642 |
+| 3.08 | Slot editor: device, command, label | `openSlotEditorModal` | ✅ | 7.4 | ☑ any device of the Hub (the activity's first), the command by its place (a combined device's transports), the label; a command the keypad already has is said not to show in More keys: #642 |
+| 3.09 | Slot editor: style (dark, cyan accent, green, orange, red) | `openSlotEditorModal` `editBtnVariant` | ❌ | 7.4 | ☑ stored for the legacy remotes, which draw it: #642 |
+| 3.10 | Slot editor: hold-repeat (auto, on, off) | `openSlotEditorModal` `editBtnHoldRepeat` | ❌ | 7.4 | ☑ with what auto does for the command: #642 |
+| 3.11 | Clear a slot | `openSlotEditorModal` | ✅ | 7.4 | ☑ Remove, and Move up or down among the listed buttons (the keypad's keys keep their slots): #642 |
+| 3.12 | Save the layout to the Hub, restore the Hub's layout, reset to the default layout | `saveCurrentLayoutToHub`, `restoreLayoutFromHub`, `resetCurrentLayout` (`/api/ui-remote-layout`) | ❌ kept on the device only | 7.4 | ☑ Save to the Hub (the other layouts read first and sent back; a failed read sends nothing), Take the Hub’s back, Back to the default (saved as no layout, so the remote follows its devices again); unsaved changes are asked about on leaving, and Power and the activity switch are off while editing: #642 |
+| 3.13 | A saved layout is cleaned of buttons whose device or command no longer exists | `sanitizeGrid`, `loadLayout` | ❌ | 7.3 | ☑ cleaned on the remote: #538; the editor clears them in the saved layout, says how many, and saves it clean: #642 |
 | 3.14 | Hold to repeat: a held volume or channel key repeats; tap vs hold sent to the Hub | `attachHoldToRepeat`, `isRepeatableCommand` | ❌ tap only | 10.1 | ☑ #538 |
 | 3.15 | Commands: every command of the activity's devices, grouped by device, with search | `renderAllCommandsView` | ✅ | 7.3 More keys | ☑ #538 |
 | 3.16 | Keypad: 0 to 9, with a device picker when several devices have numbers | `renderKeypadView` | 🟡 0 to 9 plus Clear and Enter; no picker: the key goes to the first device that takes it; sends the bare digit, where the legacy keypad takes the device's command named `1`, `number1`, `num1` or `digit1` (the Hub has no alias for digits, so a key saved as `Number1` is not found) | 7.3 | ☑ #538 |

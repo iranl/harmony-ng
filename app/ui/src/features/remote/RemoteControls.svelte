@@ -6,7 +6,11 @@
   import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
-  import { getRemoteLayouts, type RemoteLayout } from '../../lib/services/remote-layouts';
+  import {
+    getRemoteLayouts,
+    type LayoutButton,
+    type RemoteLayout,
+  } from '../../lib/services/remote-layouts';
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import type { CommandSender } from '../devices/command-sender.svelte';
@@ -34,9 +38,11 @@
     sender: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide: { readonly current: boolean };
+    /** A key of the keypad that a default layout left in its slot: not an on-screen button. */
+    keypadCell?: (button: LayoutButton, slot: number) => boolean;
   }
 
-  let { devices, buttonDevices, layoutKey, http, sender, wide }: Props = $props();
+  let { devices, buttonDevices, layoutKey, http, sender, wide, keypadCell }: Props = $props();
 
   const uid = $props.id();
   const bindings = $derived(bindKeys(devices));
@@ -56,7 +62,7 @@
   let layoutError = $state<string | null>(null);
   const controlLayout = initRemoteLayout();
   const split = $derived(controlLayout.preference === 'split');
-  const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings, split));
+  const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings, { split, keypadCell }));
 
   /**
    * The saved buttons. The remote is mounted again for another activity or device, so one read
