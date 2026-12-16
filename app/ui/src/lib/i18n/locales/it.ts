@@ -86,6 +86,13 @@ const it: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Pulsante',
+    ha_kind_switch: 'Interruttore',
+    ha_kind_slider: 'Cursore',
+    ha_kind_select: 'Scelta tra opzioni',
+    ha_needs_value:
+      'Richiede un valore: inviato da un tasto del telecomando o da un passo di attività che lo imposta.',
+    ha_unknown_kind: 'Un controllo che l’app non sa ancora inviare.',
     state: 'Stato del dispositivo',
     state_on: 'Acceso',
     state_off: 'Spento',
@@ -708,6 +715,18 @@ const it: Catalog = {
     community_kind_raw: 'Tempi grezzi',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Stati del condizionatore',
+    community_ac_help:
+      'Questo file imposta ogni stato dell’apparecchio con un proprio codice. Scegli le modalità, le velocità della ventola, l’oscillazione e le temperature da importare; i codici che non impostano alcuno stato, come Spento, restano selezionati.',
+    community_ac_first:
+      'Questo file ha più codici di quanti un telecomando ne accetti ({max} per dispositivo): scegli prima le modalità da importare.',
+    community_ac_modes: 'Modalità',
+    community_ac_fans: 'Velocità della ventola',
+    community_ac_swing: 'Oscillazione',
+    community_ac_min: 'Temperatura più bassa',
+    community_ac_max: 'Temperatura più alta',
+    import_too_many:
+      'Un telecomando accetta al massimo {max} comandi di un dispositivo; dopo questa importazione ne avrebbe {total}. Scegline meno.',
     partly_added: {
       one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
       other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',
@@ -2570,6 +2589,9 @@ const it: Catalog = {
     },
     in_sync: 'sincronizzato',
     sync_pending: 'aggiornamento in attesa',
+    ble_connected: 'Telecomando Bluetooth connesso',
+    ble_paired: 'Telecomando Bluetooth associato',
+    keyboard_ready: 'tastiera pronta',
     bt_off: 'Bluetooth disattivato',
     no_host: 'Nessun host connesso',
     hosts: {

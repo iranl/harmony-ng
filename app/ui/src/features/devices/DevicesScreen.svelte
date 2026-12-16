@@ -66,7 +66,7 @@
   let query = $state('');
   const searching = $derived(query.trim() !== '');
   const shown = $derived(shownDevices(inventory.devices ?? []));
-  const results = $derived(searchDevices(shown, query));
+  const results = $derived(searchDevices(shown, query, inventory.devices ?? shown));
   const unreachable = $derived(hub.connection === 'unreachable');
   const devicesPaths = phosphorPaths(devicesIcon);
   const searchPaths = phosphorPaths(searchIcon);
@@ -131,6 +131,7 @@
             showDevice
             {sender}
             disabled={unreachable}
+            devices={inventory.devices ?? []}
           />
         </section>
       {/if}

@@ -6,6 +6,7 @@ import { Router } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
+import { haCombinedFixture, haLightsFixture } from '../../test/fixtures/haDevices';
 import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
@@ -67,6 +68,53 @@ describe('DeviceScreen', () => {
         .map((option) => option.textContent),
     ).toContain('Projector');
     expect(screen.getByText('IR · Example · Beam-1')).toBeVisible();
+  });
+
+  it('shows a Home Assistant command by its label and control, and sends no slider without a value', async () => {
+    const { http } = renderDevice('#/devices/21/commands', {
+      tab: devicesTab([haLightsFixture, haCombinedFixture]),
+    });
+    const rows = within(await commandList()).getAllByRole('button');
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Toggle Switch',
+      'Dim + Button',
+      'Brightness Slider · Takes a value: sent from a remote key or an activity step that sets one.',
+      'Scene Choice of options · Takes a value: sent from a remote key or an activity step that sets one.',
+      'Colour A control this app cannot send yet.',
+    ]);
+    expect(rows[2]).toBeDisabled();
+    expect(rows[4]).toBeDisabled();
+    await userEvent.click(rows[0]);
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '21',
+      command: 'PowerToggle',
+      transport: 'ha',
+      live: true,
+    });
+    // The line says the command as it is shown.
+    expect(await screen.findByText('Sent Toggle to Living lights')).toBeVisible();
+
+    // The search finds it by its label too.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'dim');
+    expect(
+      within(await commandList())
+        .getAllByRole('button')
+        .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual(['Dim + Button']);
+  });
+
+  it('shows a Combined device’s ha command as the command it points at', async () => {
+    renderDevice('#/devices/30/commands', {
+      tab: devicesTab([haLightsFixture, haCombinedFixture]),
+    });
+    const rows = within(await commandList()).getAllByRole('button');
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'PowerOn IR',
+      'Toggle Switch Home Assistant',
+      'Brightness Slider · Takes a value: sent from a remote key or an activity step that sets one. Home Assistant',
+    ]);
+    expect(rows[1]).toBeEnabled();
+    expect(rows[2]).toBeDisabled();
   });
 
   it('puts the device name and its power in the top bar', async () => {

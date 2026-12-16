@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Device, DeviceStateEntry } from '../../lib/services/types';
+import { haCombinedFixture, haLightsFixture } from '../../test/fixtures/haDevices';
+import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import {
@@ -22,6 +23,11 @@ import {
   powerState,
   stateDetails,
   transportBadge,
+  commandTitle,
+  haCommand,
+  haDetails,
+  haKind,
+  unsentReason,
   deviceProperties,
   switchableDevices,
   transportChoices,
@@ -452,5 +458,79 @@ describe('combined transports', () => {
     expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
       'Sent as infrared: cec is on',
     ]);
+  });
+});
+
+describe('Home Assistant commands', () => {
+  const lights = haLightsFixture;
+  const combined = haCombinedFixture;
+  const devices = [lights, combined];
+  const [toggle, dim, brightness, scene, colour] = lights.commands as DeviceCommand[];
+  const [powerOn, ha, dimmer] = combined.commands as DeviceCommand[];
+
+  it('finds the command a Combined device’s ha command points at, by device and key', () => {
+    expect(haCommand(lights, toggle, [])).toBe(toggle);
+    expect(haCommand(combined, ha, devices)).toBe(toggle);
+    expect(haCommand(combined, dimmer, devices)).toBe(brightness);
+    // Not a Home Assistant command, a target that is not here, a key the device lacks.
+    expect(haCommand(combined, powerOn, devices)).toBeNull();
+    expect(haCommand(combined, ha, [])).toBeNull();
+    expect(haCommand(combined, { ...ha, ha: { device: '21', key: 'gone' } }, devices)).toBeNull();
+    expect(haCommand(combined, { ...ha, ha: { device: '30', key: 'toggle' } }, devices)).toBeNull();
+  });
+
+  it('gives each its control, a press without one, and unknown for another', () => {
+    expect([toggle, dim, brightness, scene, colour].map((c) => haKind(lights, c, []))).toEqual([
+      'switch',
+      'button',
+      'slider',
+      'select',
+      'unknown',
+    ]);
+    expect(haKind(lights, { name: 'Old' }, [])).toBe('button');
+    expect(haKind(combined, dimmer, devices)).toBe('slider');
+    expect(haKind(combined, powerOn, devices)).toBeNull();
+  });
+
+  it('sends no slider or select without a value, and no control it does not know', () => {
+    expect(unsentReason(lights, toggle, [])).toBeNull();
+    expect(unsentReason(lights, dim, [])).toBeNull();
+    expect(unsentReason(lights, brightness, [])).toBe('devices.ha_needs_value');
+    expect(unsentReason(lights, scene, [])).toBe('devices.ha_needs_value');
+    expect(unsentReason(lights, colour, [])).toBe('devices.ha_unknown_kind');
+    expect(unsentReason(combined, dimmer, devices)).toBe('devices.ha_needs_value');
+    // Without the list, a Combined device's ha command is sent as before: the Hub decides.
+    expect(unsentReason(combined, dimmer, [])).toBeNull();
+    expect(unsentReason(combined, powerOn, devices)).toBeNull();
+  });
+
+  it('finds a command by the label it is shown with, as well as by its name', () => {
+    const found = (query: string) =>
+      searchDevices([lights, combined], query).commands.map(({ device, command }) =>
+        commandTitle(device, command, devices),
+      );
+    // "Dim +" by its label, and the Combined device's "Dimmer", shown as its target's label.
+    expect(found('dim')).toEqual(['Dim +', 'Brightness']);
+    expect(found('brightnessup')).toEqual(['Dim +']);
+    // A Combined device's ha command, by its target's label; the list it searches may leave
+    // that device out, as the Devices tab leaves out hidden ones.
+    expect(
+      searchDevices([combined], 'toggle', devices).commands.map(({ command }) => command.name),
+    ).toEqual(['Lights']);
+  });
+
+  it('shows the label and the control, and why a tap does not send', () => {
+    expect(commandTitle(lights, dim, [])).toBe('Dim +');
+    expect(commandTitle(combined, ha, devices)).toBe('Toggle');
+    expect(commandTitle(combined, powerOn, devices)).toBe('PowerOn');
+    expect(commandTitle(lights, { name: 'Bare' }, [])).toBe('Bare');
+    expect(haDetails(lights, toggle, [])).toEqual(['Switch']);
+    expect(haDetails(lights, brightness, [])).toEqual([
+      'Slider',
+      'Takes a value: sent from a remote key or an activity step that sets one.',
+    ]);
+    expect(haDetails(lights, colour, [])).toEqual(['A control this app cannot send yet.']);
+    expect(haDetails(lights, { name: 'Old' }, [])).toEqual([]);
+    expect(haDetails(combined, powerOn, devices)).toEqual([]);
   });
 });

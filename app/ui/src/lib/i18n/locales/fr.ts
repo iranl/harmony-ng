@@ -86,6 +86,13 @@ const fr: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Bouton',
+    ha_kind_switch: 'Interrupteur',
+    ha_kind_slider: 'Curseur',
+    ha_kind_select: 'Choix parmi des options',
+    ha_needs_value:
+      'Prend une valeur : envoyée par une touche de télécommande ou une étape d’activité qui la fixe.',
+    ha_unknown_kind: 'Une commande que l’app ne sait pas encore envoyer.',
     state: 'État de l’appareil',
     state_on: 'Allumé',
     state_off: 'Éteint',
@@ -716,6 +723,18 @@ const fr: Catalog = {
     community_kind_raw: 'Durées brutes',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'États du climatiseur',
+    community_ac_help:
+      'Ce fichier règle chaque état de l’appareil avec son propre code. Choisissez les modes, vitesses de ventilation, oscillations et températures à importer ; les codes qui ne règlent aucun état, comme Arrêt, restent cochés.',
+    community_ac_first:
+      'Ce fichier a plus de codes qu’une télécommande n’en prend ({max} par appareil) : choisissez d’abord les modes à importer.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Vitesses de ventilation',
+    community_ac_swing: 'Oscillation',
+    community_ac_min: 'Température la plus basse',
+    community_ac_max: 'Température la plus haute',
+    import_too_many:
+      'Une télécommande prend au plus {max} commandes d’un appareil ; après cet import, il en aurait {total}. Choisissez-en moins.',
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',
@@ -2594,6 +2613,9 @@ const fr: Catalog = {
     },
     in_sync: 'synchronisée',
     sync_pending: 'mise à jour en attente',
+    ble_connected: 'Télécommande Bluetooth connectée',
+    ble_paired: 'Télécommande Bluetooth appairée',
+    keyboard_ready: 'clavier prêt',
     bt_off: 'Bluetooth désactivé',
     no_host: 'Aucun hôte connecté',
     hosts: {

@@ -97,6 +97,12 @@ const en = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Button',
+    ha_kind_switch: 'Switch',
+    ha_kind_slider: 'Slider',
+    ha_kind_select: 'Choice of options',
+    ha_needs_value: 'Takes a value: sent from a remote key or an activity step that sets one.',
+    ha_unknown_kind: 'A control this app cannot send yet.',
     state: 'Device state',
     state_on: 'On',
     state_off: 'Off',
@@ -709,6 +715,18 @@ const en = {
     community_kind_raw: 'Raw timings',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Air conditioner states',
+    community_ac_help:
+      'This file sets each state of the unit with its own code. Pick the modes, fan speeds, swing and temperatures to import; the codes that set no state, such as Off, are always ticked.',
+    community_ac_first:
+      'This file has more codes than a remote takes ({max} for a device): pick the modes to import first.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Fan speeds',
+    community_ac_swing: 'Swing',
+    community_ac_min: 'Lowest temperature',
+    community_ac_max: 'Highest temperature',
+    import_too_many:
+      'A remote takes at most {max} commands of a device; after this import it would have {total}. Pick fewer.',
     partly_added: {
       one: '{count} command added, then the Hub refused the rest: {error}',
       other: '{count} commands added, then the Hub refused the rest: {error}',
@@ -2533,6 +2551,9 @@ const en = {
     },
     in_sync: 'in sync',
     sync_pending: 'update pending',
+    ble_connected: 'Bluetooth remote connected',
+    ble_paired: 'Bluetooth remote paired',
+    keyboard_ready: 'keyboard ready',
     bt_off: 'Bluetooth off',
     no_host: 'No host connected',
     hosts: {

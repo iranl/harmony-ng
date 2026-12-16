@@ -87,6 +87,13 @@ const de: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Taste',
+    ha_kind_switch: 'Schalter',
+    ha_kind_slider: 'Schieberegler',
+    ha_kind_select: 'Auswahl aus Optionen',
+    ha_needs_value:
+      'Braucht einen Wert: gesendet von einer Fernbedienungstaste oder einem Aktivitätsschritt, der ihn festlegt.',
+    ha_unknown_kind: 'Ein Bedienelement, das die App noch nicht senden kann.',
     state: 'Gerätezustand',
     state_on: 'An',
     state_off: 'Aus',
@@ -717,6 +724,18 @@ const de: Catalog = {
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Zustände der Klimaanlage',
+    community_ac_help:
+      'Diese Datei stellt jeden Zustand des Geräts mit einem eigenen Code ein. Wählen Sie die Modi, Lüfterstufen, Schwenkung und Temperaturen für den Import; Codes, die keinen Zustand einstellen, wie Aus, bleiben angehakt.',
+    community_ac_first:
+      'Diese Datei hat mehr Codes, als eine Fernbedienung annimmt ({max} pro Gerät): Wählen Sie zuerst die Modi für den Import.',
+    community_ac_modes: 'Modi',
+    community_ac_fans: 'Lüfterstufen',
+    community_ac_swing: 'Schwenkung',
+    community_ac_min: 'Niedrigste Temperatur',
+    community_ac_max: 'Höchste Temperatur',
+    import_too_many:
+      'Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts; nach diesem Import hätte es {total}. Wählen Sie weniger.',
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
@@ -2613,6 +2632,9 @@ const de: Catalog = {
     },
     in_sync: 'synchron',
     sync_pending: 'Update ausstehend',
+    ble_connected: 'Bluetooth-Fernbedienung verbunden',
+    ble_paired: 'Bluetooth-Fernbedienung gekoppelt',
+    keyboard_ready: 'Tastatur bereit',
     bt_off: 'Bluetooth aus',
     no_host: 'Kein Host verbunden',
     hosts: {
