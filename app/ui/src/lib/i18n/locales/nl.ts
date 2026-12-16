@@ -255,7 +255,7 @@ const nl: Catalog = {
     invert_help: 'Toont een donker logo op het donkere scherm van de afstandsbediening.',
     name: 'Pictogramnaam',
     name_taken: 'Er is al een pictogram met deze naam: uploaden vervangt het.',
-    upload: 'Uploaden en naar de afstandsbedieningen sturen',
+    upload: 'Uploaden',
     replace_title: 'Pictogram {name} vervangen?',
     replace: 'Vervangen',
     not_image: 'Dit bestand is geen afbeelding die de browser kan lezen.',

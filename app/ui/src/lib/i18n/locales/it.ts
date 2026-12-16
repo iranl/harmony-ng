@@ -255,7 +255,7 @@ const it: Catalog = {
     invert_help: 'Mostra un logo scuro sullo schermo scuro del telecomando.',
     name: 'Nome dell’icona',
     name_taken: 'Un’icona ha già questo nome: il caricamento la sostituisce.',
-    upload: 'Carica e invia ai telecomandi',
+    upload: 'Carica',
     replace_title: 'Sostituire l’icona {name}?',
     replace: 'Sostituisci',
     not_image: 'Questo file non è un’immagine che il browser sa leggere.',

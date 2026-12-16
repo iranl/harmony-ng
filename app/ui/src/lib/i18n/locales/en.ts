@@ -264,7 +264,7 @@ const en = {
     invert_help: 'Shows a dark logo on the remote’s dark screen.',
     name: 'Icon name',
     name_taken: 'An icon has this name: uploading replaces it.',
-    upload: 'Upload and send to the remotes',
+    upload: 'Upload',
     replace_title: 'Replace the icon {name}?',
     replace: 'Replace',
     not_image: 'This file is not an image the browser can read.',

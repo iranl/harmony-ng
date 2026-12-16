@@ -138,7 +138,7 @@ for (const layout of layouts) {
       });
       await expect(sheet.getByRole('img', { name: 'Preview' })).toBeVisible();
       await expect(sheet.getByRole('textbox', { name: 'Icon name' })).toHaveValue('living_lamp');
-      await sheet.getByRole('button', { name: 'Upload and send to the remotes' }).click();
+      await sheet.getByRole('button', { name: 'Upload' }).click();
 
       await expect(sheet).toBeHidden();
       await expect(page.getByRole('button', { name: /^Icon/ })).toContainText('Living lamp');

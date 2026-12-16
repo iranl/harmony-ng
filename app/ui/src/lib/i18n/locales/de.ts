@@ -259,7 +259,7 @@ const de: Catalog = {
     invert_help: 'Zeigt ein dunkles Logo auf dem dunklen Bildschirm der Fernbedienung.',
     name: 'Symbolname',
     name_taken: 'Ein Symbol hat diesen Namen: Das Hochladen ersetzt es.',
-    upload: 'Hochladen und an die Fernbedienungen senden',
+    upload: 'Hochladen',
     replace_title: 'Symbol {name} ersetzen?',
     replace: 'Ersetzen',
     not_image: 'Diese Datei ist kein Bild, das der Browser lesen kann.',

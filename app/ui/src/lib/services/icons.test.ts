@@ -73,6 +73,15 @@ describe('icon services', () => {
     });
   });
 
+  it.each([['<!DOCTYPE html><html><svg/></html>'], ['<?xml version="1.0"?><rss/>'], ['\x89PNG']])(
+    'keeps the type of anything that is no SVG: %s',
+    async (text) => {
+      const answer = new Blob([text], { type: 'image/png' });
+      const getBlob = async () => answer;
+      expect(await fetchIconImage({ getBlob } as unknown as HubHttpClient, 'x')).toBe(answer);
+    },
+  );
+
   it('has the Hub download an image from another site, waiting past its 20 s', async () => {
     const image = new Blob();
     const getBlob = vi.fn(async () => image);
@@ -89,16 +98,20 @@ describe('icon services', () => {
     );
   });
 
-  it.each([['<svg xmlns="http://www.w3.org/2000/svg"/>'], ['\uFEFF  <?xml version="1.0"?><svg/>']])(
-    'gives an SVG the Hub labels image/png its own type: %s',
-    async (text) => {
-      const answer = new Blob([text], { type: 'image/png' });
-      const getBlob = vi.fn(async () => answer);
+  it.each([
+    ['<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    ['\uFEFF  <?xml version="1.0"?><svg/>'],
+    [
+      `<?xml version="1.0"?>\n<!-- Generator: ${'x'.repeat(240)} -->\n` +
+        '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd">\n<svg viewBox="0 0 1 1"/>',
+    ],
+  ])('gives an SVG the Hub labels image/png its own type: %s', async (text) => {
+    const answer = new Blob([text], { type: 'image/png' });
+    const getBlob = vi.fn(async () => answer);
 
-      const file = await fetchIconImage({ getBlob } as unknown as HubHttpClient, 'https://x/a.svg');
+    const file = await fetchIconImage({ getBlob } as unknown as HubHttpClient, 'https://x/a.svg');
 
-      expect(file.type).toBe('image/svg+xml');
-      expect(file.size).toBe(answer.size);
-    },
-  );
+    expect(file.type).toBe('image/svg+xml');
+    expect(file.size).toBe(answer.size);
+  });
 });

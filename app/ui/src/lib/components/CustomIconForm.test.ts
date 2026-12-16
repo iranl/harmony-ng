@@ -71,7 +71,7 @@ describe('CustomIconForm', () => {
     expect(screen.getByText('64 × 64 px, 900 bytes')).toBeInTheDocument();
     expect(nameField()).toHaveValue('kodi_box');
 
-    await userEvent.click(button('Upload and send to the remotes'));
+    await userEvent.click(button('Upload'));
 
     expect(http.post).toHaveBeenCalledWith('/api/custom-icons', {
       name: 'kodi_box',
@@ -92,7 +92,7 @@ describe('CustomIconForm', () => {
     const invert = await screen.findByRole('switch', { name: /White silhouette/ });
     expect(invert).toBeChecked();
     await userEvent.type(nameField(), '{Control>}a{/Control}My Lamp!');
-    await userEvent.click(button('Upload and send to the remotes'));
+    await userEvent.click(button('Upload'));
 
     expect(http.post).toHaveBeenCalledWith('/api/custom-icons', {
       name: 'my_lamp_',
@@ -105,13 +105,13 @@ describe('CustomIconForm', () => {
     await choose(png('lamp.png'));
 
     expect(await screen.findByText('An icon has this name: uploading replaces it.')).toBeVisible();
-    await userEvent.click(button('Upload and send to the remotes'));
+    await userEvent.click(button('Upload'));
     expect(http.post).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(http.post).not.toHaveBeenCalled();
 
-    await userEvent.click(button('Upload and send to the remotes'));
+    await userEvent.click(button('Upload'));
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(http.post).toHaveBeenCalledTimes(1);
   });
@@ -143,7 +143,7 @@ describe('CustomIconForm', () => {
     vi.mocked(decodeImage).mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
     await choose(png('second.png'));
 
-    await userEvent.click(button('Upload and send to the remotes'));
+    await userEvent.click(button('Upload'));
     await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
     late(picture('second.png'));
 
@@ -194,6 +194,6 @@ describe('CustomIconForm', () => {
     });
     await choose(png('photo.png'));
     expect(await screen.findByText(/still over 16 KB/)).toBeInTheDocument();
-    expect(button('Upload and send to the remotes')).toBeDisabled();
+    expect(button('Upload')).toBeDisabled();
   });
 });

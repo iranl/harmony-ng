@@ -255,7 +255,7 @@ const fr: Catalog = {
     invert_help: 'Affiche un logo sombre sur l’écran sombre de la télécommande.',
     name: 'Nom de l’icône',
     name_taken: 'Une icône porte ce nom : l’envoi la remplace.',
-    upload: 'Envoyer aux télécommandes',
+    upload: 'Envoyer',
     replace_title: 'Remplacer l’icône {name} ?',
     replace: 'Remplacer',
     not_image: 'Ce fichier n’est pas une image que le navigateur sait lire.',

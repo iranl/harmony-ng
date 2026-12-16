@@ -254,7 +254,7 @@ const es: Catalog = {
     invert_help: 'Muestra un logotipo oscuro en la pantalla oscura del mando.',
     name: 'Nombre del icono',
     name_taken: 'Ya hay un icono con este nombre: subirlo lo reemplaza.',
-    upload: 'Subir y enviar a los mandos',
+    upload: 'Subir',
     replace_title: '¿Reemplazar el icono {name}?',
     replace: 'Reemplazar',
     not_image: 'Este archivo no es una imagen que el navegador pueda leer.',

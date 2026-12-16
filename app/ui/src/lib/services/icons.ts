@@ -64,6 +64,9 @@ export function deleteCustomIcon(
   });
 }
 
+/** An `<svg>` element first, after white space, an XML declaration, comments and a DOCTYPE. */
+const SVG_START = /^(?:<\?xml[^>]*>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|\s)*<svg[\s>/]/i;
+
 /**
  * An image from another site, downloaded by the Hub (admin only): the page cannot read another
  * origin's image itself. Up to 20 s on the Hub, so the request waits a little longer. The Hub
@@ -77,6 +80,6 @@ export async function fetchIconImage(
     headers: { Accept: 'image/*' },
     timeoutMs: 25000,
   });
-  const start = (await blob.slice(0, 256).text()).replace(/^\uFEFF/, '').trimStart();
-  return /^<(svg|\?xml)[\s>]/i.test(start) ? new Blob([blob], { type: 'image/svg+xml' }) : blob;
+  const start = await blob.slice(0, 1024).text();
+  return SVG_START.test(start) ? new Blob([blob], { type: 'image/svg+xml' }) : blob;
 }

@@ -1,9 +1,34 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { HubError, type HubHttpClient } from '../services/http';
-import { customIconsFixture, iconNamesFixture } from '../../test/fixtures/icons';
+import {
+  customIconsFixture,
+  iconNamesFixture,
+  uploadedIconFixture,
+} from '../../test/fixtures/icons';
 import IconPicker from './IconPicker.svelte';
+
+// The page load, before IconPicker.svelte is read: the uploaded icons' revision starts there.
+const PAGE_LOAD = vi.hoisted(() => {
+  const time = new Date('2026-12-16T08:00:00Z');
+  vi.setSystemTime(time);
+  return time.getTime();
+});
+afterAll(() => vi.useRealTimers());
+
+// jsdom neither decodes nor draws images: the drawing is custom-icon.test.ts's.
+vi.mock('../icons/custom-icon', async (actual) => ({
+  ...(await actual<typeof import('../icons/custom-icon')>()),
+  decodeImage: vi.fn(async () => ({}) as HTMLImageElement),
+  resizeIcon: vi.fn(() => ({
+    dataUrl: 'data:image/png;base64,x',
+    base64: 'x',
+    size: 64,
+    bytes: 9,
+  })),
+  suggestsInvert: vi.fn(() => false),
+}));
 
 const own = [
   { key: 'tv', label: 'TV / display', paths: ['M0 0h1'] },
@@ -26,7 +51,8 @@ function hub(options: { lists?: () => Promise<unknown> } = {}) {
     custom = custom.filter((icon) => icon.filename !== filename);
     return { ok: true, deleted: filename };
   });
-  const http = { baseUrl: '', get, request, post: vi.fn(), getBlob: vi.fn() };
+  const post = vi.fn(async () => uploadedIconFixture);
+  const http = { baseUrl: '', get, request, post, getBlob: vi.fn() };
   return { http: http as unknown as HubHttpClient & typeof http, get, request };
 }
 
@@ -240,6 +266,27 @@ describe('IconPicker', () => {
     expect(snackbar.show).toHaveBeenCalledWith('Kodi deleted');
     // The uploaded icons get new addresses, so a replaced one is not drawn from the old copy.
     expect(image('Activity 12')).not.toBe(before);
+  });
+
+  it('gives the uploaded icons addresses from the page load, new ones after an upload', async () => {
+    const { http } = hub();
+    const { onchange } = open('tv', http);
+    await loaded();
+    const first = image('Kodi');
+    // The page load, moved on by the uploads and deletes of the tests before this one.
+    const revision = Number(/^\/assets\/icons\/custom_kodi\.png\?v=(\d+)$/.exec(first ?? '')?.[1]);
+    expect(revision - PAGE_LOAD).toBeGreaterThanOrEqual(0);
+    expect(revision - PAGE_LOAD).toBeLessThan(100);
+
+    await userEvent.click(screen.getByText('Add your own icon'));
+    await userEvent.upload(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['png'], 'living lamp.png', { type: 'image/png' }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    await waitFor(() => expect(onchange).toHaveBeenCalledWith('custom_living_lamp.png'));
+    await waitFor(() => expect(image('Kodi')).not.toBe(first));
   });
 
   it('keeps an uploaded icon when the delete is cancelled or refused', async () => {
