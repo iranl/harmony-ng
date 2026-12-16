@@ -14,6 +14,7 @@
     commandBadge,
     commandDetails,
     commandKey,
+    irAlternative,
     isLockedCommand,
     type CommandMatch,
   } from './devices';
@@ -41,9 +42,16 @@
     onedit,
   }: Props = $props();
 
-  /** The pills after the transport's: a command the Hub keeps for a Bluetooth link. */
+  /**
+   * The pills after the transport's: a command the Hub keeps for a Bluetooth link, and an infrared
+   * alternative, lit while it is in use.
+   */
   function extraBadges(device: Device, command: DeviceCommand): BadgeProps[] {
-    return isLockedCommand(device, command) ? [{ label: t('commands.locked_badge') }] : [];
+    const ir = irAlternative(device, command);
+    return [
+      ...(isLockedCommand(device, command) ? [{ label: t('commands.locked_badge') }] : []),
+      ...(ir ? [{ label: t('devices.transport_ir'), active: ir.on }] : []),
+    ];
   }
 
   const sendPaths = phosphorPaths(sendIcon);
@@ -55,8 +63,9 @@
     {@const { device, command } = match}
     <ListRow
       title={command.name}
-      subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(command)].join(' · ') ||
-        undefined}
+      subtitle={[...(showDevice ? [device.name] : []), ...commandDetails(device, command)].join(
+        ' · ',
+      ) || undefined}
       badge={commandBadge(device, command)}
       badges={extraBadges(device, command)}
       {disabled}

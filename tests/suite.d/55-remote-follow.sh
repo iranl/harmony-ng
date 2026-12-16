@@ -6,6 +6,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap
     "$SCRIPT_DIR/test_rf_keymap_fallback.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -Wl,--wrap=fopen -lpthread -lm
 "$BUILD_DIR/test_rf_keymap_fallback"
+# hub_rf loads a key map below the size the API serves, saves and restores (REMOTE_MAP_FILE_MAX)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_map_size" \
+    "$SCRIPT_DIR/test_rf_keymap_map_size.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -Wl,--wrap=fopen -lpthread -lm
+"$BUILD_DIR/test_rf_keymap_map_size"
 # The "sleep_timer" action of a key and of a screen button: the press asks for POST /api/sleep-timer (issue #338)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_sleep" \
     "$SCRIPT_DIR/test_rf_keymap_sleep.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \

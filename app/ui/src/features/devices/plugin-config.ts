@@ -10,7 +10,7 @@ export const fieldType = (field: PluginConfigField) => field.type?.toLowerCase()
 export const isBooleanField = (field: PluginConfigField) => fieldType(field) === 'boolean';
 
 /** A stored value that turns a boolean field on, as the Hub reads it: true, non-zero, "true", "1". */
-function flagOn(value: unknown): boolean {
+export function flagOn(value: unknown): boolean {
   if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string') return value.toLowerCase() === 'true' || value === '1';
   return value === true;
