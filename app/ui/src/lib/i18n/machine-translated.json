@@ -1979,7 +1979,14 @@
     "bt_input.host_disconnected",
     "bt_input.host_stopped",
     "bt_input.no_keyboard_page",
-    "bt_input.text_no_keyboard"
+    "bt_input.text_no_keyboard",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "es": [
     "terms.activity",
@@ -3962,7 +3969,14 @@
     "bt_input.host_disconnected",
     "bt_input.host_stopped",
     "bt_input.no_keyboard_page",
-    "bt_input.text_no_keyboard"
+    "bt_input.text_no_keyboard",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "fr": [
     "terms.activity",
@@ -5946,7 +5960,14 @@
     "bt_input.host_disconnected",
     "bt_input.host_stopped",
     "bt_input.no_keyboard_page",
-    "bt_input.text_no_keyboard"
+    "bt_input.text_no_keyboard",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "it": [
     "terms.activity",
@@ -7929,7 +7950,14 @@
     "bt_input.host_disconnected",
     "bt_input.host_stopped",
     "bt_input.no_keyboard_page",
-    "bt_input.text_no_keyboard"
+    "bt_input.text_no_keyboard",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "nl": [
     "terms.activity",
@@ -9913,6 +9941,13 @@
     "bt_input.host_disconnected",
     "bt_input.host_stopped",
     "bt_input.no_keyboard_page",
-    "bt_input.text_no_keyboard"
+    "bt_input.text_no_keyboard",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ]
 }
