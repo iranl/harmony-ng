@@ -104,10 +104,32 @@ class FromBackup(unittest.TestCase):
 
         argv = ["harmony_firmware.py", "extract-icons", "--archive", str(archive)]
         with patch.object(fw, "REPO_DIR", hub), patch.object(sys, "argv", argv), \
+                patch.object(fw, "MIN_STOCK_ICONS", 2), \
                 patch.object(fw, "query_latest_remote_firmware", no_network), \
                 patch.object(fw, "urlopen_verified", no_network):
             fw.main()
         self.assertTrue(archive.is_file())
+
+    def test_a_cut_backup_is_passed_over(self):
+        backup = remote_backup(self.tmp / "b.tar", BACKUP_FILES)
+        archive = self.tmp / "icons.tar.gz"
+        self.assertEqual(fw.icons_from_remote_backup(backup, archive, fw.MIN_STOCK_ICONS), 0)
+        self.assertFalse(archive.exists())
+        self.assertLess(fw.MIN_STOCK_ICONS, 1350)
+
+        # extract-icons tries the older, full backup next
+        hub = self.tmp / "harmony-hub-v4.0.0"
+        folder = hub / "backups" / "remote"
+        full = remote_backup(folder / "full.tar", BACKUP_FILES)
+        cut = remote_backup(folder / "cut.tar", {"opt/luadraws/appscommon/asset/tv.png": PNG})
+        os.utime(full, (time.time() - 100, time.time() - 100))
+        self.assertEqual(fw.remote_backup_candidates(hub)[0], cut.resolve())
+        argv = ["harmony_firmware.py", "extract-icons", "--archive", str(archive)]
+        with patch.object(fw, "REPO_DIR", hub), patch.object(sys, "argv", argv), \
+                patch.object(fw, "MIN_STOCK_ICONS", 2):
+            fw.main()
+        with tarfile.open(archive) as tar:
+            self.assertEqual(len(tar.getnames()), 2)
 
     def test_archive_with_android_or_out_dir_does_not_skip_firmware_extraction(self):
         hub = self.tmp / "harmony-hub-v4.0.0"

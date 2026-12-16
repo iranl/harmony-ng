@@ -675,6 +675,9 @@ def find_7z_executable() -> Optional[str]:
 # Where a remote keeps the icons of its screen: the same folder extract_remote_icons() takes from
 # a firmware bundle, so an archive built from either has the same files under the same names.
 REMOTE_ICON_DIR = "opt/luadraws/appscommon/asset/"
+# The stock set has about 1,350 icons. A backup with far fewer is a cut one: its archive would keep
+# the deploy from ever offering the full set.
+MIN_STOCK_ICONS = 1000
 
 
 def remote_backup_candidates(base: Optional[pathlib.Path] = None) -> list[pathlib.Path]:
@@ -702,11 +705,11 @@ def remote_backup_candidates(base: Optional[pathlib.Path] = None) -> list[pathli
     return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def icons_from_remote_backup(backup: pathlib.Path, archive_path: pathlib.Path) -> int:
+def icons_from_remote_backup(backup: pathlib.Path, archive_path: pathlib.Path, minimum: int = 1) -> int:
     """Build the icon archive from a remote backup (a plain tar): its PNGs below
     opt/luadraws/appscommon/asset/, as icons/<path>, as extract_remote_icons() packs them. Needs
     neither 7-Zip nor the network. Returns the icons packed; 0 (and no archive) when the backup
-    has none."""
+    has fewer than minimum."""
     with tarfile.open(backup) as src:
         members = []
         for m in src.getmembers():
@@ -716,7 +719,7 @@ def icons_from_remote_backup(backup: pathlib.Path, archive_path: pathlib.Path) -
             rel = name[len(REMOTE_ICON_DIR):]
             if rel and ".." not in pathlib.PurePosixPath(rel).parts:
                 members.append((rel, m))
-        if not members:
+        if len(members) < minimum:
             return 0
         members.sort(key=lambda item: item[0])
         archive_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1182,14 +1185,17 @@ def main():
         for backup in backups:
             print(f"[*] Taking the stock icons from a remote backup on this computer: {backup}")
             try:
-                count = icons_from_remote_backup(backup, pathlib.Path(args.archive))
+                # a backup named by the user is taken as it is
+                count = icons_from_remote_backup(backup, pathlib.Path(args.archive),
+                                                 1 if args.from_backup else MIN_STOCK_ICONS)
             except (OSError, tarfile.TarError) as e:
                 print(f"    [!] Could not read it ({e})")
                 continue
             if count:
                 print(f"[+] {count} icons packed into {args.archive} (no download needed)")
                 return
-            print("    [!] It has no icons (no opt/luadraws/appscommon/asset in it)")
+            print("    [!] It has no icons (no opt/luadraws/appscommon/asset in it)" if args.from_backup else
+                  f"    [!] It does not have the stock icon set (fewer than {MIN_STOCK_ICONS} icons)")
         if args.from_backup:
             sys.exit(1)
         if args.firmware:
