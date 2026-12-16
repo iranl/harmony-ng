@@ -10,7 +10,7 @@ import { createRouter } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
-import type { Device } from '../../lib/services/types';
+import type { Device, UserRole } from '../../lib/services/types';
 import {
   lamp,
   movieActivity,
@@ -33,11 +33,13 @@ function setup({
   layouts = { ok: true, layouts: {} },
   devices = remoteDevicesFixture,
   admin = true,
+  session = { role: admin ? 'admin' : 'user' },
 }: {
   /** The Hub's layouts, or the error its read fails with; a save replaces them. */
   layouts?: RemoteLayouts | Error;
   devices?: Device[];
   admin?: boolean;
+  session?: { role: UserRole | null };
 } = {}) {
   const harness = activityHarness({ state: activityState(movieActivity.id, 2) });
   stops.push(harness.stop);
@@ -59,7 +61,7 @@ function setup({
     props: {
       control: harness.control,
       inventory,
-      admin,
+      session,
       noHub: false,
       http: harness.http as unknown as HubHttpClient,
     },
@@ -931,5 +933,19 @@ describe('the on-screen buttons editor', () => {
     setup({ admin: false });
     await findKeypad();
     expect(screen.queryByRole('button', { name: 'Edit on-screen buttons' })).toBeNull();
+  });
+
+  it('offers editing once the session says it is an admin’s, after the remote opened', async () => {
+    const session = $state<{ role: UserRole | null }>({ role: null });
+    setup({ session });
+    await findKeypad();
+    expect(screen.queryByRole('button', { name: 'Edit on-screen buttons' })).toBeNull();
+
+    session.role = 'admin';
+    expect(await screen.findByRole('button', { name: 'Edit on-screen buttons' })).toBeEnabled();
+    session.role = 'user';
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Edit on-screen buttons' })).toBeNull(),
+    );
   });
 });
