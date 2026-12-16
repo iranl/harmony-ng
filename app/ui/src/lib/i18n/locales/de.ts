@@ -1723,6 +1723,25 @@ const de: Catalog = {
     save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
     copy_name: '{name} (Kopie)',
   },
+  device_inputs: {
+    help: 'Die Eingänge, die eine Aktivität auf diesem Gerät wählen kann, jeweils mit dem Befehl, der ihn auswählt.',
+    ha: 'Home Assistant liefert die Eingänge dieses Geräts: die Optionen seiner Quellenauswahl.',
+    none: 'Noch keine Eingänge.',
+    row: 'Eingang {n}',
+    name: 'Name des Eingangs',
+    command: 'Befehl',
+    command_choose: 'Befehl wählen',
+    add: 'Eingang hinzufügen',
+    remove: 'Eingang {n} entfernen',
+    too_many: 'Höchstens {max} Eingänge.',
+    name_required: 'Benennen Sie den Eingang.',
+    name_long: 'Höchstens {max} Bytes.',
+    name_control: 'Keine Steuerzeichen im Namen.',
+    name_taken: 'Ein anderer Eingang hat diesen Namen.',
+    command_required: 'Wählen Sie den Befehl, der diesen Eingang auswählt.',
+    command_missing: 'Das Gerät hat keinen Befehl mit diesem Namen.',
+    invalid: 'Korrigieren Sie zuerst die Eingänge.',
+  },
   device_settings: {
     details: 'Details',
     name: 'Name',
@@ -1807,7 +1826,6 @@ const de: Catalog = {
     probe_port_invalid: 'Geben Sie einen Port von 1 bis 65535 an.',
     probe_url_invalid: 'Geben Sie eine http://-Adresse an.',
     inputs: 'Eingänge',
-    no_inputs: 'Keine: Befehle namens Input… sind die Eingänge, die Aktivitäten wählen können.',
     visibility: 'Sichtbarkeit und Sender',
     hide_on_remote: 'Auf der Fernbedienung ausblenden',
     hide_on_remote_detail:
@@ -2424,6 +2442,17 @@ const de: Catalog = {
     wifi_saved: 'Gespeichert: Der Hub verbindet sich beim nächsten Start mit {ssid}.',
     wifi_joined: 'Der Hub hat sich mit {ssid} verbunden.',
     wifi_failed: 'Der Hub ist in seinem Netzwerk geblieben: {error}',
+    country: 'Land oder Region',
+    country_world: 'Standard (Welt)',
+    country_hint:
+      'Land festlegen, um seine WLAN-Kanäle zu aktivieren, z. B. Kanal 12 und 13 außerhalb der USA.',
+    country_with_network:
+      'Das neue Land geht mit dem Netzwerk: Testen, Speichern und anwenden sowie Speichern und neu starten probieren beides zusammen. Land anwenden setzt es allein.',
+    country_apply: 'Land anwenden',
+    country_applied: 'WLAN-Land aktualisiert.',
+    country_failed: 'Der Hub hat sein Land behalten: {error}',
+    country_no_answer:
+      'Keine Antwort vom Hub. Öffne diese Seite erneut, um zu sehen, welches Land er behalten hat.',
     error_ssid_empty: 'Geben Sie den Netzwerknamen ein.',
     error_ssid: 'Der Name muss 1 bis 32 Byte lang sein, ohne Zeilenumbrüche.',
     error_password:

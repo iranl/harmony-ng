@@ -1707,6 +1707,25 @@ const nl: Catalog = {
     save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
     copy_name: '{name} (kopie)',
   },
+  device_inputs: {
+    help: 'De ingangen die een activiteit op dit apparaat kan kiezen, elk met het commando dat de ingang kiest.',
+    ha: 'Home Assistant levert de ingangen van dit apparaat: de opties van zijn bronkeuze.',
+    none: 'Nog geen ingangen.',
+    row: 'Ingang {n}',
+    name: 'Naam van de ingang',
+    command: 'Commando',
+    command_choose: 'Kies een commando',
+    add: 'Ingang toevoegen',
+    remove: 'Ingang {n} verwijderen',
+    too_many: 'Hoogstens {max} ingangen.',
+    name_required: 'Geef de ingang een naam.',
+    name_long: 'Hoogstens {max} bytes.',
+    name_control: 'Geen stuurtekens in een naam.',
+    name_taken: 'Een andere ingang heeft deze naam.',
+    command_required: 'Kies het commando dat deze ingang kiest.',
+    command_missing: 'Het apparaat heeft geen commando met die naam.',
+    invalid: 'Corrigeer eerst de ingangen.',
+  },
   device_settings: {
     details: 'Details',
     name: 'Naam',
@@ -1793,8 +1812,6 @@ const nl: Catalog = {
     probe_port_invalid: 'Geef een poort van 1 tot 65535 op.',
     probe_url_invalid: 'Geef een http://-adres op.',
     inputs: 'Ingangen',
-    no_inputs:
-      'Geen: commando’s met de naam Input… zijn de ingangen die activiteiten kunnen kiezen.',
     visibility: 'Zichtbaarheid en zenders',
     hide_on_remote: 'Verbergen op de afstandsbediening',
     hide_on_remote_detail:
@@ -2403,6 +2420,17 @@ const nl: Catalog = {
     wifi_saved: 'Opgeslagen: de Hub maakt bij de volgende start verbinding met {ssid}.',
     wifi_joined: 'De Hub heeft verbinding gemaakt met {ssid}.',
     wifi_failed: 'De Hub is op zijn netwerk gebleven: {error}',
+    country: 'Land of regio',
+    country_world: 'Standaard (wereld)',
+    country_hint:
+      'Stel je land in om zijn wifikanalen in te schakelen, zoals 12 en 13 buiten de VS.',
+    country_with_network:
+      'Het nieuwe land gaat mee met het netwerk: Testen, Opslaan en toepassen en Opslaan en herstarten proberen beide samen. Land toepassen stelt het alleen in.',
+    country_apply: 'Land toepassen',
+    country_applied: 'Wifiland bijgewerkt.',
+    country_failed: 'De Hub heeft zijn land behouden: {error}',
+    country_no_answer:
+      'Geen antwoord van de Hub. Open deze pagina opnieuw om te zien welk land hij heeft behouden.',
     error_ssid_empty: 'Geef de netwerknaam op.',
     error_ssid: 'De naam moet 1 tot 32 bytes zijn, zonder regeleinden.',
     error_password:

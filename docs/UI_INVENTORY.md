@@ -15,7 +15,10 @@ until the new app has every function listed here (task 5.10), then both old UIs 
   every part; until then each PR that brings a part names it in the cell, for example
   `☐ media keys: #412`.
 - **Keep the list true until task 5.10**: a PR that adds, changes or removes a function of the
-  legacy UI changes its row (or adds one) in the same PR.
+  legacy UI changes its row (or adds one) in the same PR. The UI Inventory check of CI fails a PR
+  that changes `android-app/src/` or `android-app/index.html` and not this file. When a PR changes
+  no function (a fix, a refactor), its author says so in the PR; a maintainer sets the label
+  `no-inventory-change` and re-runs the check.
 - **`frontend/`**: ✅ has every part of the row, 🟡 has part of it (the cell says what is
   missing), ❌ does not have it. `frontend/` gets no more changes; the column says what can be
   carried over from it.
@@ -33,6 +36,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
   `android-app/index.html` and every module under `android-app/src/`, compared with
   `frontend/src/`. Two independent passes were made and merged; each point where they disagreed
   was checked in the code.
+- Brought up to `bcb42221` (2026-12-16) from the diff of every PR merged since `5cff7b59` that
+  changed `android-app/`.
 - Checked live on a Hub running v3.1.2 (`f4947a4`, legacy UI): every screen, editor and settings
   sheet opened and closed without saving or sending anything. What the Hub showed matched this
   list; the few differences came from commits after that build. The running-activity remote,
@@ -98,7 +103,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.01 | Three bottom tabs: Activities (running remote), Devices, Settings | `index.html` `.app-nav-tabs` | ✅ Remote, Devices, Setup | 6.2 four tabs | ☑ #378: replaced by the four tabs Remote, Activities, Devices and Settings (UI_DESIGN 6.2) |
 | 2.1.02 | Side drawer listing every section with a subtitle (15 entries) | `index.html` `#appDrawer` | ❌ setup menu instead | 6.2, 7.6 Settings list | ☑ #491 (the list), #507 (the status lines): replaced by the Settings list, one row per section with its status line (UI_DESIGN 7.6) |
 | 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☑ #378: the top bar of every sub-page has Back |
-| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631: on Settings, App, not in a header (UI_DESIGN 6.2); "System" follows the browser language |
+| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT; NB and NN since #468), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631, on Settings, App, not in a header (UI_DESIGN 6.2); "System" follows the browser language; NB and NN: #654 |
 | 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 Hub line under the tab titles | ☑ #631: under the title of the four tab screens (Remote, Activities, Devices, Settings), the Hub's name and connection, a link to Settings, Hubs; in every app, not only the native one. A screen with its own subtitle keeps it: the Remote tab shows the line only while loading, out of reach or switching, as its off and unknown screens have their own subtitle and a running activity its own title. Sub-pages show none (UI_DESIGN 6.2) |
 | 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☑ #491 |
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
@@ -139,7 +144,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 |---|---|---|---|---|---|
 | 3.01 | 📱 No Hub configured: card with "Scan Network" and "Manage Hubs" | `renderActivityRemote` | ❌ | 7.7 | ☐ card, Manage Hubs: #509 |
 | 3.02 | Hub unreachable: card with "Retry Connection" | `renderActivityRemote` | ❌ | 10.3 | ☑ #509 |
-| 3.03 | Nothing running: one Start button per activity, with its icon | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☑ #509 |
+| 3.03 | Nothing running: a "Standby" heading over a grid of activity tiles (icon, name on several lines), one tap starts it (#498) | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☑ #509 |
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☑ #538 |
 | 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☑ #538, #617 |
 | 3.06 | Remote grid: 40 slots, default layout made from the activity's devices (navigation, volume, channel, transport, numbers) | `engine_base.js` `generateDefaultLayout`, `engine_views.js` `renderRemoteGrid` | ✅ | 7.3 | ☑ #538 |
@@ -159,6 +164,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.20 | Mouse: touchpad with tap to click, scroll zone, left, middle, right click, wheel, speed (saved) | `engine_bt_input.js` `renderMouseView` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
 | 3.21 | Bluetooth target shown: "Target: <name>" of the activity's Bluetooth device (no picker in the remote) | `engine_bt_input.js` | ✅ | 7.3 | ☑ #617 |
 | 3.22 | Power Off from the banner | `#btnBannerPowerOff`, `stopActivity` | ✅ | 7.3 | ☑ #509 |
+| 3.23 | Edit mode: drag a button onto another to swap them, or onto an empty slot to move it; a press without movement still opens the slot editor (#339) | `remote/engine_views.js` | ❌ | 7.4 | ☑ Move up or down in the list of buttons, no drag: #642 |
 
 ## 4. Devices tab (device remotes)
 
@@ -222,7 +228,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☑ #537 (name, type, manufacturer, model, the 23 icons), #618 (the full picker) |
-| 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
+| 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugins, one or more since #395, each with its settings | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
 | 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☑ #537 |
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
 | 7.1.05 | From template (Denon, Kodi, Sonos, ...): search, pick, fill the fields, transports; installs the plugin it needs | `#tplModal`, `openTemplatePicker`, `createDeviceFromTemplate` | ❌ | 7.5 | ☑ #537 |
@@ -234,7 +240,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.01 | Device selector, properties line (type, brand, model) | `#manageDeviceSelect`, `updateStudioDeviceView` | ✅ list then device | 7.5 device page | ☑ #644 |
 | 7.2.02 | Mobile segmented nav: Commands, Add / Learn, Device Settings | `#irStudioMobileNav` | 🟡 one page of cards | 7.5 | ☑ #644: one column at every width; Commands tab, Add command (#621) and the Settings gear (#539) are the three places |
 | 7.2.03 | Edit details: name, manufacturer, model (the type is shown but not saved: only "Convert to combined" changes it) | `#devEditConfigBox`, `saveDeviceDetails` | ❌ only icon, visibility and plugin settings can be changed | 7.5 device settings | ☑ #539 |
-| 7.2.04 | Change transports of a combined device; convert a device to combined | `saveDeviceTransports`, `#btnDevConvertCombined` | ❌ | 7.5 | ☑ #539 |
+| 7.2.04 | Change transports of a combined device, and its plugins (one or more, #395); convert a device to combined | `saveDeviceTransports`, `#btnDevConvertCombined` | ❌ | 7.5 | ☑ #539 |
 | 7.2.05 | Icon | `#editDevIcon` | ✅ | 7.5 | ☑ #539 |
 | 7.2.06 | IR timings: inter-device delay, inter-key delay, hold inter-key delay, press min repeats | `#devEditTimingsBox` | ❌ | 7.5 | ☑ #539 |
 | 7.2.07 | Power: power-on delay, keep powered on | `#devEditPowerBox` (`/ir/device-power`) | ❌ | 7.5 | ☑ #539 |
@@ -247,6 +253,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |
 | 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
+| 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☐ |
 
 ### 7.3 Commands of a device
 
@@ -257,6 +264,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.3.03 | Edit modal: name, protocol (raw, keycode), payload, repeats (1 to 10; the app takes 1 to 20, as the Hub stores them), emitter port, test | `#cmdEditModal`, `openCommandEditModal` | ❌ | 7.5 | ☑ #545 |
 | 7.3.04 | Combined device: pick the transport the add and edit panels work on | `#combinedTransportRow` | ❌ | 7.5 | ☑ #615 |
 | 7.3.05 | "IR" badge on a plugin command with an infrared alternative, lit while the alternative is on | `plugin_fields.js` `irAltBadgeHtml` | ✅ `plugin-fields.js` `irAltBadge` | 7.5 | ☑ #615 |
+| 7.3.06 | Hold behaviour of a command: auto, fire once, repeat while held; a badge in the list (#497) | `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #545 |
 
 ### 7.4 Adding commands
 
@@ -271,8 +279,10 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.07 | MQTT command: name, common actions, topic and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview` | ❌ | 7.5 | ☑ #621 |
 | 7.4.08 | HTTP or TCP connection: host, port, timeout, TLS (verify, pin, insecure), headers, auth (none, basic, bearer); save, test, forget pinned key | `#addModeNet`, `saveNetConnection`, `forgetNetPin` | ❌ | 7.5 | ☑ #624 |
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
-| 7.4.10 | Plugin commands: catalog with filter, add one, add all | `#addModePluginPresets`, `renderPluginPresetsList` | ❌ | 7.5 | ☑ #626 |
+| 7.4.10 | Plugin commands: catalog with filter (the default commands and, since #422, the optional ones), add one, add the defaults | `#addModePluginPresets`, `renderPluginPresetsList` | ❌ | 7.5 | ☑ #626 |
 | 7.4.11 | Plugin custom command (`PLUGIN:<id>:<cmd>`), test, save | `#addModePluginCustom` | ❌ | 7.5 | ☑ #626 |
+| 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☐ |
+| 7.4.13 | Command sequence (macro) of a device: command steps of any of its transports, waits, holds, up to 32 steps, saved as one command (#497) | `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #508 |
 
 ## 8. Bluetooth settings and hosts
 
@@ -288,6 +298,7 @@ Legacy: `#view-bluetooth`, `app/app_bluetooth.js`, `app/bt_pin_dialog.js`, `app/
 | 8.05 | Paired hosts: connect, disconnect, forget, assign to a device | `#btDevicesList` | 🟡 no assign | 7.6 Bluetooth | ☑ #513 |
 | 8.06 | Diagnostics log with Clear | `#btLog`, `appendBtLog` | ❌ | ? 7.6 Bluetooth | ☑ #513 |
 | 8.07 | Live refresh from `bt_status` events | `onLiveState` | ✅ | 9 | ☑ #513 |
+| 8.08 | HID pages a keyboard host gets (keyboard, media keys, mouse): chosen when pairing, on this page and on the device page; changed for a known host, sent at once when it is connected; a page it did not pair with asks for a new pairing (#349) | `app/bt_pages_ui.js`, `app/app_bluetooth.js`, `#curDevBtPairPages` | ❌ | 7.6 Bluetooth, 7.5 | ☐ this page's pairing and hosts: #513; not the device page's pairing (7.2.13) |
 
 ## 9. Bluetooth keyboard and macros
 
@@ -318,6 +329,7 @@ Legacy: `#view-remotes`, `app/app_remotes_b25.js`. `frontend/`: `views/setup/b25
 | 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☑ #513 |
 | 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☑ #513 |
 | 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.08 | Clear Map: empties the editor's map after a confirmation, written by Save all (#342) | `clearAllB25Mappings` | ❌ | 7.6 Remotes | ☑ #513 |
 
 ## 11. Harmony RF remote
 
@@ -343,7 +355,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 
 | ID | Function | `frontend/` | Target | New app |
 |---|---|---|---|---|
-| 11.2.01 | Remote language | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.01 | Remote language (Hebrew since #459) | ❌ | 7.6 Remotes | ☑ #506, Hebrew: #459 |
 | 11.2.02 | Confirm activity switch | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.2.03 | Headless mode (no screen), with two confirmations | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.2.04 | Display brightness (1 to 5) | ❌ | 7.6 Remotes | ☑ #506 |
@@ -355,6 +367,9 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.2.10 | Physical button navigation | ✅ | 7.6 Remotes | ☑ #506 |
 | 11.2.11 | Motion (gyro) wake | ❌ | 7.6 Remotes | ☑ #506 |
 | 11.2.12 | Power debug log | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.13 | On-screen number pad on or off (#421) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.14 | Font size: normal, large, extra-large (#421) | ❌ | 7.6 Remotes | ☑ #506 |
+| 11.2.15 | Key delivery acknowledgement and retry (#497) | ❌ | 7.6 Remotes | ☑ #506 |
 
 ### 11.3 Button map
 
@@ -363,7 +378,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.01 | No remote paired: message | `#rfNoRemotesPairedMsg` | ❌ | 7.6 Remotes | ☑ #540 |
 | 11.3.02 | Slot switcher | `#rfRemoteSlotSelectorBar`, `switchRemoteSlot` | ✅ | 7.6 Remotes | ☑ #540 |
 | 11.3.03 | Scope: activity or device; activity picker (with Off / idle defaults); device picker | `#remoteActivitySelectCard` | ✅ | 7.4 button maps | ☑ #540 |
-| 11.3.04 | Copy the mappings of another slot | `copySlotMappings` | ✅ | 7.6 Remotes | ☑ #540 |
+| 11.3.04 | Copy another slot's mappings, its remote settings or both (#421); a remote without a screen leaves out what it cannot show | `copySlotMappings`, `#rfCopySlotModal` | ✅ | 7.6 Remotes | ☑ #540 |
 | 11.3.05 | Save all to the Hub; push to the remote | `saveAllRemoteMappings`, `pushRemoteConfiguration` | ✅ | 7.4 | ☑ #540 |
 | 11.3.06 | Touch remote picture with hotspots: Off, transport, Exit, Menu, volume, D-pad, channel, Mute, Back, DVR, Guide, Info, colours, home-automation keys | `#remoteShell` | ✅ drawn by the remote renderer | 7.4 | ☑ #540 |
 | 11.3.07 | Screen preview drawn by the remote's own code (wasm) | `updateRemoteScreenCanvas` | ✅ `remote/remote-renderer.js` | 7.4 | ☑ #540 |
@@ -371,12 +386,19 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.09 | Number pad page of touch remotes | `#remoteNumpadPanel` | ✅ | 7.4 | ☑ #540 |
 | 11.3.10 | Screen view bar: Activities, Buttons, Devices | `#remoteScreenViewBar` | ✅ | 7.4 | ☑ #540 |
 | 11.3.11 | Capacitive keys reserved for physical navigation | `selectRemoteButton` | ✅ | 7.4 | ☑ #540 |
-| 11.3.12 | Mapping modal actions: none, command, start activity, stop activity, help | `#remoteBtnModal` | ✅ | 7.4 | ☑ #540 |
+| 11.3.12 | Mapping modal actions: none, command, start activity, stop activity, help; a key with no binding of its own shows the one the Hub falls back to (Off / idle, `default`, the only activity), and none overrides it (#391) | `#remoteBtnModal` | ✅ | 7.4 | ☑ #540 |
 | 11.3.13 | ~~Mapping modal actions: sequence, script (`KEY ...`)~~ Dropped: the Hub runs neither from a remote key (`rf_keymap.c` has no script or sequence action). Sequence: removed in #473. Custom Script: offered by the legacy page, never run by the Hub. The new app shows a stored one, read-only with a note, keeps it on save and lets the key be cleared or rebound | `#remoteSequenceFields`, `#remoteScriptFields` | ❌ | 7.4 | ☑ #540 |
 | 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☑ add, label, move, remove on the slot page: #619; the icon, from the full icon picker, with icon only once it has one: #641 |
 | 11.3.15 | Preset: map navigation and volume from a device | `autoMapRemotePreset` | ❌ | 7.4 | ☑ #540 |
 | 11.3.16 | Preset: map the number keys from a device | `autoMapRemoteNumbers` | ✅ | 7.4 | ☑ #540 |
-| 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☐ slot page: #540 |
+| 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☑ slot page: #540 (per activity, hidden in Off / idle, the note and no boxes when the slot's remote reports no gesture screen); tested: #647 |
+| 11.3.18 | Clear Map: empties the slot's map in the editor after a confirmation, written by Save all (#342) | `clearAllRemoteMappings` | ✅ | 7.4 | ☐ |
+| 11.3.19 | Sleep timer action on a key or a screen button: open the remote's sleep timer screen, start it for 15 min to 4 h, or cancel it (#346) | `app/app_remotes_screen.js` `sleepTimerOptions` | ❌ | 7.4 | ☑ keys: #506; screen buttons: #619 |
+| 11.3.20 | Number pad per activity: on or off, the device its keys control (#421) | `#remoteActNumpadEnabled`, `#remoteActNumpadDevice` | ❌ | 7.4 | ☑ #540 |
+| 11.3.21 | Favorites grid per activity (3×4, scrolls past 12): on or off, icon only, add, label, icon, command, confirm (#421) | `#remoteSectionFavorites` | ❌ | 7.4 | ☐ the binding of a saved favorite: #540; no on or off, icon only, add, label or icon |
+| 11.3.22 | Screen buttons: width (full, half, third), icon only, confirm with a second press (#421) | `renderRemoteScreenButtons` | ❌ | 7.4 | ☑ #619 |
+| 11.3.23 | Long press and double press of a key, each with its own binding; long press time and double press window (#497) | `app/app_remotes_screen.js` | ❌ | 7.4 | ☑ #506, #540 |
+| 11.3.24 | Key layers: create, rename, delete, map a layer's keys; the Toggle Key Layer action, with its target layer and a feedback command for on and off (#497) | `app/app_remotes_screen.js` | ❌ | 7.4 | ☐ all but rename: #540 |
 
 ## 12. MQTT and Home Assistant
 
@@ -406,6 +428,7 @@ Legacy: `#view-network`, `app/app_settings_system.js`. `frontend/`: `views/setup
 | 13.08 | Test a Wi-Fi network before switching | `testWifiConfig` (`/api/wifi-test`) | ❌ | 7.6 Network | ☑ #515 |
 | 13.09 | Test-before-switch on save, new address message | `saveWifiConfig` | ✅ | 7.6 Network | ☑ #515 |
 | 13.10 | Fallback networks, forget one | `renderWifiFallbacks`, `forgetWifiNetwork` | ✅ | 7.6 Network | ☑ #515 |
+| 13.11 | Wi-Fi country: default (world) or a country, for local channels such as 12 and 13; Apply (#541) | `app/app_settings_system.js`, `index.html` | ❌ | 7.6 Network | ☐ |
 
 ## 14. Backup and restore
 
@@ -447,7 +470,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.06 | RF and Bluetooth services: state, enable, disable with confirmation | `toggleRfService`, `toggleBtService` | 🟡 the switch acts at once, no confirmation | 7.6 System | ☑ #507 |
 | 16.07 | Logs: source (daemon, btstack, rf, network, system), refresh, auto-refresh every 3 s | `refreshLogs` | 🟡 no auto-refresh | 7.6 System | ☑ #507 |
 | 16.08 | System info: kernel, firmware, uptime, load, memory, ZRAM state and use | `refreshSystemInfo` | 🟡 firmware, uptime, flash free, installed build; no kernel, load, memory or ZRAM | 7.6 System | ☑ #507 |
-| 16.09 | Verbose debug logging | `#systemDebugForm` | ❌ | ? 7.6 System | ☑ #507 |
+| 16.09 | Log level: errors only, default, developer, debug (an on or off switch before #343); Save stays off until the Hub's level is read | `#systemDebugForm`, `#sysLogLevelSelect` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.10 | Sign-in on or off; admin user and password | `#systemAuthForm`, `saveWebUiAuth` | 🟡 no on or off switch, no admin edit | 7.6 Users and access | ☑ #514 |
 | 16.11 | Users (non-admin): list, add, delete | `loadUserAccounts`, `addNonAdminUser` | ✅ with role | 7.6 Users and access | ☑ #514 |
 | 16.12 | Personal access tokens: list, create (name, role), copy once, revoke | `loadPersonalAccessTokens`, `createPersonalAccessToken` | ✅ | 7.6 Users and access | ☑ #514 |
@@ -462,8 +485,9 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.21 | USB storage for icons: state, set up, scan, disable | `refreshUsbStorage` | ✅ | ? 7.6 System | ☑ #546 |
 | 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☑ #515 |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☑ #507 |
-| 16.24 | Revert to stock: two steps, type `RESET`, progress | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
+| 16.24 | Revert to stock: two steps, type `RESET`, progress; hidden on a Hub running Linux 5 or later, an error answer shown (#396) | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☑ #507 |
 | 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☑ #507 |
+| 16.26 | Kernel driver packages of USB Wi-Fi (Network) and USB storage (System): state, install, remove, update the Hub when they come with a newer system (#444) | `app/app_settings_system.js` `kpkgButton` | ❌ | 7.6 Network, 7.6 System | ☑ #444 |
 
 ## 17. Hub management
 
@@ -502,7 +526,7 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☑ #374, #630 (the poll stops at the first settled state, as the legacy one did; `GET /api/activity` carries no `failedSteps`, so failed steps arrive over the socket only; the Activities tab shows the polled state, the remote shows "unknown" while the socket is down) |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☑ #630 |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub" comes with the on-screen buttons editor (lot 07) |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub": the on-screen buttons editor is for admins (#642), following the session's role once it is read: #647 |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☑ #507 (the Hub checks its update source; the app asks it) |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☑ #485 |
 

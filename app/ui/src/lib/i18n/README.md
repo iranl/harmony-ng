@@ -51,7 +51,8 @@ The public API:
   the selected catalogue falls back to English with a `console.warn`; an unknown key returns
   itself and warns. In production the English fallback still applies, without the warning.
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
-  `formatRelativeTime(value, unit, options?)`: `Intl` formatting in the current language.
+  `formatRelativeTime(value, unit, options?)`, `formatRegion(code)`: `Intl` formatting in the
+  current language.
 - `LOCALES`, `DEFAULT_LOCALE`, `isLocale(value)` for a language selector.
 
 `LOCALES` gives each language's own name (`Deutsch`, `Español`, …); those names are proper names
