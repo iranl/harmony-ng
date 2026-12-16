@@ -16,6 +16,7 @@
 #include "ws_server.h"
 #include "cJSON.h"
 #include "icon_pack.h"
+#include "remote_slots.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -279,7 +280,7 @@ static int is_http_keep_alive(const char *req) {
  * old 2 MB, the saves that carry a whole button map or the web remote layouts get 256 KB,
  * everything else HTTP_BODY_MAX. */
 #define HTTP_BODY_MAX (64 * 1024)
-#define HTTP_BODY_MAX_MAP (256 * 1024)
+#define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
 #define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
 static long http_body_limit(const char *req) {
     static const struct { const char *route; long max; } limits[] = {

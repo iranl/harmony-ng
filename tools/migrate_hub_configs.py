@@ -1311,6 +1311,28 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
     return {"activities": clean_acts}, id_map
 
 
+# The size of a remote map the Hub reads (payload/source/remote_slots.h REMOTE_MAP_FILE_MAX): hub_rf
+# and hub_btstack load a map file below it, and GET /api/rf-mapping answers 500 for a larger one
+REMOTE_MAP_FILE_MAX = 256 * 1024
+
+
+def write_remote_map(path: str, map_obj: Any, warnings: List[str]) -> bool:
+    """A remote map file as the Hub's editors save it: compact (indented, a map takes about 1.7
+    times the bytes). One the Hub would not read is not written (the rest of the migration goes
+    on; the editors build that remote's map again): False, with a warning, also on stderr."""
+    text = json.dumps(map_obj, separators=(",", ":"), ensure_ascii=False)
+    size = len(text.encode("utf-8"))
+    if size >= REMOTE_MAP_FILE_MAX:
+        msg = (f"{os.path.basename(path)} not migrated: it would be {size} bytes, the Hub reads remote maps "
+               f"below {REMOTE_MAP_FILE_MAX} bytes. That remote has no key map until one is made in the editor")
+        warnings.append(msg)
+        print(f"[!] {msg}", file=sys.stderr)
+        return False
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return True
+
+
 def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
     """Inspect any directory (or backup) and migrate all configs to canonical v2.0."""
     os.makedirs(os.path.join(dest_harmony, "config"), exist_ok=True)
@@ -1468,9 +1490,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
             slot_obj = generate_default_remote_map(activities_obj, devices_obj, product, roles)
 
         if slot_obj:
-            with open(os.path.join(dest_harmony, f"remote_slot{slot}_map.json"), "w", encoding="utf-8") as f:
-                json.dump(slot_obj, f, indent=2)
-            stats[f"slot{slot}_map"] = True
+            stats[f"slot{slot}_map"] = write_remote_map(os.path.join(dest_harmony, f"remote_slot{slot}_map.json"),
+                                                        slot_obj, warnings)
 
     # 5. Bluetooth Remote Map (Physical Bluetooth HID remote, e.g. Homatics B25)
     if cfg_dir:
@@ -1481,9 +1502,8 @@ def migrate_directory(source_root: str, dest_harmony: str) -> Dict[str, Any]:
             if id_map:
                 bt_map_obj = remap_remote_map_activities(bt_map_obj, id_map)
             bt_map_obj = remap_remote_map_devices(bt_map_obj, cfg_dev_map)
-            with open(os.path.join(dest_harmony, "bt_remote_map.json"), "w", encoding="utf-8") as f:
-                json.dump(bt_map_obj, f, indent=2)
-            stats["bt_remote_map"] = True
+            stats["bt_remote_map"] = write_remote_map(os.path.join(dest_harmony, "bt_remote_map.json"),
+                                                      bt_map_obj, warnings)
 
     # 6. MQTT config
     if cfg_dir:
@@ -1565,9 +1585,7 @@ def migrate_bundle_file(bundle_path: str, dest_harmony: str) -> Dict[str, Any]:
         if id_map:
             map_data = remap_remote_map_activities(map_data, id_map)
         map_data = remap_remote_map_devices(map_data, dev_map)
-        with open(os.path.join(dest_harmony, fname), "w", encoding="utf-8") as f:
-            json.dump(map_data, f, indent=2)
-        stats[stat] = True
+        stats[stat] = write_remote_map(os.path.join(dest_harmony, fname), map_data, warnings)
 
     net_data = bundle.get("network")
     if net_data:
