@@ -1958,7 +1958,17 @@
     "screen_buttons.device_default_capped",
     "screen_buttons.limit",
     "screen_buttons.slot_full",
-    "screen_buttons.label_hint_device"
+    "screen_buttons.label_hint_device",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "es": [
     "terms.activity",
@@ -3920,7 +3930,17 @@
     "screen_buttons.device_default_capped",
     "screen_buttons.limit",
     "screen_buttons.slot_full",
-    "screen_buttons.label_hint_device"
+    "screen_buttons.label_hint_device",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "fr": [
     "terms.activity",
@@ -5883,7 +5903,17 @@
     "screen_buttons.device_default_capped",
     "screen_buttons.limit",
     "screen_buttons.slot_full",
-    "screen_buttons.label_hint_device"
+    "screen_buttons.label_hint_device",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "it": [
     "terms.activity",
@@ -7845,7 +7875,17 @@
     "screen_buttons.device_default_capped",
     "screen_buttons.limit",
     "screen_buttons.slot_full",
-    "screen_buttons.label_hint_device"
+    "screen_buttons.label_hint_device",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "nl": [
     "terms.activity",
@@ -9808,6 +9848,16 @@
     "screen_buttons.device_default_capped",
     "screen_buttons.limit",
     "screen_buttons.slot_full",
-    "screen_buttons.label_hint_device"
+    "screen_buttons.label_hint_device",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ]
 }
