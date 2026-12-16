@@ -299,6 +299,55 @@ describe('RemoteButtonsScreen', () => {
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(reads));
   });
 
+  it('keeps setup guidance off an unpaired slot', async () => {
+    setup({ slot: '3', map: {} });
+    await ready();
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy from a slot' }).closest('.banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy from a slot' })).toBeEnabled();
+  });
+
+  it('guides a single remote to the editor and keeps manual copy in the toolbar', async () => {
+    setup({ map: {}, rfStatus: { ...rfStatusFixture, slots: rfStatusFixture.slots.slice(0, 1) } });
+    await ready();
+    await screen.findByText('No buttons assigned. Assign buttons below.');
+    expect(screen.getByRole('button', { name: 'Copy from a slot' }).closest('.banner')).toBeNull();
+  });
+
+  it('keeps the prompt away while the last binding is removed and saved', async () => {
+    const { http } = setup();
+    await ready();
+    await userEvent.click(key('Mute'));
+    const editor = await screen.findByRole('dialog');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Remove the binding' }));
+    expect(save()).toBeEnabled();
+    const copy = () => screen.getByRole('button', { name: 'Copy from a slot' });
+    expect(copy().closest('.banner')).toBeNull();
+    let finish!: () => void;
+    // Once the save succeeds, the draft is clean but the read-back is still pending.
+    http.get.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          finish = () => done({ activities: {} });
+        }),
+    );
+    await userEvent.click(save());
+    expect(copy()).toBeDisabled();
+    expect(screen.queryByText(/No buttons assigned/)).toBeNull();
+    finish();
+    await screen.findByText(/No buttons assigned/);
+    expect(copy().closest('.banner')).toBeTruthy();
+  });
+
+  it('offers copying on an empty map without writing until the user confirms', async () => {
+    const { posts } = setup({ map: { ok: true, mappings: [] } });
+    await ready();
+    expect((await screen.findAllByText(/No buttons assigned/)).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from a slot' }));
+    expect(await screen.findByRole('dialog', { name: 'Copy to slot 1' })).toBeTruthy();
+    expect(posts).toEqual([]);
+  });
+
   it("copies another slot's mappings to this one and shows the copy", async () => {
     const { posts, hubMap, snackbar } = setup();
     await ready();

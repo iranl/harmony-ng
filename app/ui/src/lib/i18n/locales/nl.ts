@@ -797,6 +797,10 @@ const nl: Catalog = {
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
+    no_buttons: 'Geen knoppen toegewezen.',
+    setup_here: 'Geen knoppen toegewezen. Wijs hieronder knoppen toe.',
+    setup_empty:
+      'Geen knoppen toegewezen. Kopieer de knoppen van een andere plek of stel ze hier in.',
     slot_empty:
       'Nog geen afstandsbediening op plek {slot}: deze toetsen gelden voor de afstandsbediening die daar wordt gekoppeld.',
     load_failed: 'De toetsindeling van de plek kon niet worden gelezen: {error}',
