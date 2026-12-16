@@ -24,6 +24,8 @@ describe('pasted codes', () => {
     expect(pastedCode('HID:0C:00E9')).toBe('');
     expect(pastedCode('G:MQTT:PowerOn')).toBe('');
     expect(pastedCode('0000 006D 0002')).toBe('');
+    // A Pronto code cut short is not read as timings.
+    expect(pastedCode('0000 0067 0000 0015 0060')).toBe('');
     expect(pasteProblem('  ')).toBe('command_add.paste_required');
     expect(pasteProblem('hello')).toBe('command_add.paste_unreadable');
     expect(pasteProblem('9000 -4500 560 -560')).toBeNull();

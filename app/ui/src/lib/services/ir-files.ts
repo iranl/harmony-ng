@@ -290,26 +290,32 @@ export function parseLirc(text: string): IrFileCommand[] {
   return out.filter(({ name }) => name !== '');
 }
 
-/** Settings this reader does not build: a code that needs one cannot be sent. */
+/** Settings this reader does not build: a code that needs one (above 0) cannot be sent. */
 const LIRC_UNREAD = ['plead', 'pre', 'post', 'foot'];
 
-/** Whether a remote sends Sony SIRC: a header of about 2.4 ms and 0.6 ms, 12, 15 or 20 bits. */
-function isSony({ params }: LircRemote): boolean {
-  const [mark = 0, space = 0] = params['header'] ?? [];
-  const bits = params['bits']?.[0] ?? 0;
+/**
+ * Whether a frame is Sony SIRC: a header of about 2.4 ms and 0.6 ms, then 12, 15 or 20 bits, so
+ * 13, 16 or 21 marks in all. Counted in the frame, since files split the bits differently
+ * (`bits 11` and a `ptrail`, or `post_data_bits`).
+ */
+function isSony(frame: readonly number[]): boolean {
+  const [mark = 0, space = 0] = frame;
+  const marks = Math.ceil(frame.length / 2);
   return (
-    Math.abs(mark - 2400) <= 300 && Math.abs(space - 600) <= 200 && [12, 15, 20].includes(bits)
+    Math.abs(mark - 2400) <= 300 && Math.abs(space - 600) <= 200 && [13, 16, 21].includes(marks)
   );
 }
 
 /**
  * How many frames a tap sends: the Hub sends a raw code once (docs/API.md 5.1), so it holds the
  * remote's `min_repeat` repeats, and three frames at least for Sony, whose receivers act only on a
- * repeated frame.
+ * repeated frame. A remote with its own short `repeat` signal (NEC's) repeats with that, not the
+ * whole code, which a device could take for a second press: one frame then.
  */
-function lircFrames(remote: LircRemote): number {
-  const frames = (remote.params['min_repeat']?.[0] ?? 0) + 1;
-  return Math.max(frames, isSony(remote) ? 3 : 1);
+function lircFrames({ params }: LircRemote, frame: readonly number[]): number {
+  if (params['repeat']?.some((value) => value > 0)) return 1;
+  const frames = (params['min_repeat']?.[0] ?? 0) + 1;
+  return Math.max(frames, isSony(frame) ? 3 : 1);
 }
 
 /** One line of a remote's `codes`: its name and its value, as the remote's encoding sends it. */
@@ -318,13 +324,15 @@ function lircCode(remote: LircRemote, name: string, value: string): IrFileComman
   const encoding = remote.flags.filter((flag) => !['CONST_LENGTH', 'REVERSE'].includes(flag));
   const spaceEncoded =
     encoding.length === 0 ? remote.params['one'] !== undefined : encoding.includes('SPACE_ENC');
-  const unread = LIRC_UNREAD.filter((setting) => remote.params[setting]?.length);
+  const unread = LIRC_UNREAD.filter((setting) =>
+    remote.params[setting]?.some((value) => value > 0),
+  );
   if (!spaceEncoded || unread.length > 0 || !/^(0x)?[0-9a-f]+$/i.test(value)) {
     return unsupported(label, [...encoding, ...unread].join('|') || 'LIRC');
   }
   const bits = BigInt(value.toLowerCase().startsWith('0x') ? value : `0x${value}`);
   const frame = lircSpaceTimings(remote, bits);
-  const timings = Array.from({ length: lircFrames(remote) }, () => frame).flat();
+  const timings = Array.from({ length: lircFrames(remote, frame) }, () => frame).flat();
   const carrier = remote.params['frequency']?.[0] || 38_000;
   return command(label, rawFromTimings(carrier, timings), 'raw', 'LIRC');
 }

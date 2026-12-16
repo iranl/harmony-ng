@@ -141,12 +141,30 @@ describe('community infrared files', () => {
     );
     // Without one and zero there is nothing to build the code from.
     expect(remote('bits 2\nflags SPACE_ENC').code).toBe('');
-    // A setting this reader does not build (a lead, pre or post pulse, a foot): not sent.
+    // A setting this reader does not build (a lead, pre or post pulse, a foot): not sent; one
+    // of 0 changes nothing.
     expect(remote(`${base}\nplead 600`)).toMatchObject({ code: '', protocol: 'plead' });
+    expect(remote(`${base}\nplead 0\npre 0 0\nfoot 0 0`).code).toBe(remote(base).code);
+    // A remote with NEC's short repeat signal repeats with it, not the whole code: one frame.
+    expect(remote(`${base}\nmin_repeat 2\nrepeat 9000 2250`).code).toBe(remote(base).code);
     // A value that is no number cannot be sent either.
     expect(
       parseLirc(`begin remote\n${base}\nbegin codes\nK oops\nend codes\nend remote`)[0].code,
     ).toBe('');
+  });
+
+  it('sends three frames of Sony timings, however the file splits the bits', () => {
+    const sony = (settings: string) =>
+      parseLirc(
+        `begin remote\nheader 2400 600\none 1200 600\nzero 600 600\ngap 45000\nflags SPACE_ENC|CONST_LENGTH\n${settings}\nbegin codes\nK 0x0\nend codes\nend remote`,
+      )[0].code;
+    const frames = (code: string) => (code.match(/P960S258/g) ?? []).length;
+    // Twelve bits as 11 and a trailing mark, or as 8 and 4 bits of post data.
+    expect(frames(sony('bits 11\nptrail 600'))).toBe(3);
+    expect(frames(sony('bits 8\npost_data_bits 4\npost_data 0x0'))).toBe(3);
+    expect(frames(sony('bits 15'))).toBe(3);
+    // Another count of bits is no Sony code.
+    expect(frames(sony('bits 14'))).toBe(1);
   });
 
   it('reads a SmartIR file: Broadlink, Pronto and lists of codes, states as names', () => {

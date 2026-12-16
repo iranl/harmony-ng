@@ -10,6 +10,8 @@ import { cleanCode, irProtocol } from '../command-codes';
 export function pastedCode(text: string): string {
   const code = cleanCode(text);
   if (irProtocol(code)) return code;
+  // A Pronto code cut short, which timings would otherwise read.
+  if (/^0000 /.test(code)) return '';
   const words = code
     .replace(/[[\],]/g, ' ')
     .trim()
