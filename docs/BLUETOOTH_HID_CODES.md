@@ -72,6 +72,8 @@ Used for directional navigation, text input, Enter, and system shortcuts.
 | **4** | `HID:07:0021` | **9** | `HID:07:0026` |
 
 ### Built-in Key Names
+
+Use `keyboardhome` for keyboard Home (07:004A). The `home` name still sends Android Home (0C:0223).
 A command of a Bluetooth device that has no usable `HID:` code is sent by its name. The Hub knows the names below (upper and lower case are the same, except for single letters). A name that is not in the list sends nothing.
 
 | Command name | Sent as |
