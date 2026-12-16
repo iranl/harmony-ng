@@ -20,6 +20,7 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { ActivityStep, Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
     draftChanged,
@@ -192,10 +193,6 @@
     else open(current + 1);
   }
 
-  function reason(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
   // Gone, the editor shows no address: a save that answers then leaves the user where they went.
   onDestroy(() => (opening += 1));
 
@@ -228,8 +225,8 @@
       if (router.leavePending) router.confirmLeave();
       else router.back('/activities');
     } catch (error) {
-      if (address === opening) saveError = { reason: reason(error), say: told.refused };
-      else showFailure(snackbar, told.failure(reason(error)));
+      if (address === opening) saveError = { reason: errorMessage(error), say: told.refused };
+      else showFailure(snackbar, told.failure(errorMessage(error)));
     } finally {
       if (address === opening) saving = false;
     }
