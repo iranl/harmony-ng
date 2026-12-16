@@ -2369,6 +2369,16 @@ const en = {
     wifi_saved: 'Saved: the Hub joins {ssid} at its next start.',
     wifi_joined: 'The Hub joined {ssid}.',
     wifi_failed: 'The Hub stayed on its network: {error}',
+    country: 'Country or region',
+    country_world: 'Default (world)',
+    country_hint:
+      'Set your country to enable its Wi-Fi channels, such as 12 and 13 outside the US.',
+    country_with_network:
+      'The new country goes with the network: Test, Save and apply and Save and restart try both together. Apply country sets it alone.',
+    country_apply: 'Apply country',
+    country_applied: 'Wi-Fi country updated.',
+    country_failed: 'The Hub kept its country: {error}',
+    country_no_answer: 'No answer from the Hub. Open this page again to see which country it kept.',
     error_ssid_empty: 'Enter the network name.',
     error_ssid: 'The name must be 1 to 32 bytes, without line breaks.',
     error_password: 'The password must be 8 to 63 characters, or the 64-digit hex key.',

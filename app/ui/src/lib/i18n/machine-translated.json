@@ -2371,7 +2371,15 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "network.country",
+    "network.country_world",
+    "network.country_hint",
+    "network.country_with_network",
+    "network.country_apply",
+    "network.country_applied",
+    "network.country_failed",
+    "network.country_no_answer"
   ],
   "es": [
     "terms.activity",
@@ -4746,7 +4754,15 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "network.country",
+    "network.country_world",
+    "network.country_hint",
+    "network.country_with_network",
+    "network.country_apply",
+    "network.country_applied",
+    "network.country_failed",
+    "network.country_no_answer"
   ],
   "fr": [
     "terms.activity",
@@ -7122,7 +7138,15 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "network.country",
+    "network.country_world",
+    "network.country_hint",
+    "network.country_with_network",
+    "network.country_apply",
+    "network.country_applied",
+    "network.country_failed",
+    "network.country_no_answer"
   ],
   "it": [
     "terms.activity",
@@ -9497,7 +9521,15 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "network.country",
+    "network.country_world",
+    "network.country_hint",
+    "network.country_with_network",
+    "network.country_apply",
+    "network.country_applied",
+    "network.country_failed",
+    "network.country_no_answer"
   ],
   "nl": [
     "terms.activity",
@@ -11873,6 +11905,14 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "network.country",
+    "network.country_world",
+    "network.country_hint",
+    "network.country_with_network",
+    "network.country_apply",
+    "network.country_applied",
+    "network.country_failed",
+    "network.country_no_answer"
   ]
 }

@@ -1128,6 +1128,8 @@ export interface NetworkStatus {
   wifi_usb_adapter?: boolean;
   /** The stored networks after the Hub's own one, best first; left out by an older Hub. */
   wifi_fallbacks?: string[];
+  /** The stored Wi-Fi country (`DE`), `""` for the world default; left out by an older Hub. */
+  wifi_country?: string;
   config?: EthernetConfig;
   /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
   ifconfig?: string;
@@ -1181,6 +1183,14 @@ export interface WifiRequest {
   hidden: boolean;
   /** With an empty password: the key stored for this SSID. */
   keep_password: boolean;
+  /** A Wi-Fi country tried with the network; left out, the Hub keeps the stored one. */
+  country?: string;
+}
+
+/** `POST /api/wifi-country` (docs/API.md 8.2): the country set, `""` when cleared. */
+export interface WifiCountryResponse {
+  ok: true;
+  country: string;
 }
 
 export interface WifiSaveRequest extends WifiRequest {

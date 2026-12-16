@@ -2442,6 +2442,17 @@ const de: Catalog = {
     wifi_saved: 'Gespeichert: Der Hub verbindet sich beim nächsten Start mit {ssid}.',
     wifi_joined: 'Der Hub hat sich mit {ssid} verbunden.',
     wifi_failed: 'Der Hub ist in seinem Netzwerk geblieben: {error}',
+    country: 'Land oder Region',
+    country_world: 'Standard (Welt)',
+    country_hint:
+      'Land festlegen, um seine WLAN-Kanäle zu aktivieren, z. B. Kanal 12 und 13 außerhalb der USA.',
+    country_with_network:
+      'Das neue Land geht mit dem Netzwerk: Testen, Speichern und anwenden sowie Speichern und neu starten probieren beides zusammen. Land anwenden setzt es allein.',
+    country_apply: 'Land anwenden',
+    country_applied: 'WLAN-Land aktualisiert.',
+    country_failed: 'Der Hub hat sein Land behalten: {error}',
+    country_no_answer:
+      'Keine Antwort vom Hub. Öffne diese Seite erneut, um zu sehen, welches Land er behalten hat.',
     error_ssid_empty: 'Geben Sie den Netzwerknamen ein.',
     error_ssid: 'Der Name muss 1 bis 32 Byte lang sein, ohne Zeilenumbrüche.',
     error_password:

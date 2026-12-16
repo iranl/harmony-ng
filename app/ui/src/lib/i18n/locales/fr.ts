@@ -2427,6 +2427,16 @@ const fr: Catalog = {
     wifi_saved: 'Enregistré : le Hub rejoindra {ssid} à son prochain démarrage.',
     wifi_joined: 'Le Hub a rejoint {ssid}.',
     wifi_failed: 'Le Hub est resté sur son réseau : {error}',
+    country: 'Pays ou région',
+    country_world: 'Par défaut (monde)',
+    country_hint:
+      'Définissez votre pays pour activer ses canaux Wi-Fi, comme les canaux 12 et 13 hors des États-Unis.',
+    country_with_network:
+      'Le nouveau pays accompagne le réseau : Tester, Enregistrer et appliquer et Enregistrer et redémarrer essaient les deux ensemble. Appliquer le pays le règle seul.',
+    country_apply: 'Appliquer le pays',
+    country_applied: 'Pays Wi-Fi mis à jour.',
+    country_failed: 'Le Hub a gardé son pays : {error}',
+    country_no_answer: 'Pas de réponse du Hub. Rouvrez cette page pour voir quel pays il a gardé.',
     error_ssid_empty: 'Saisissez le nom du réseau.',
     error_ssid: 'Le nom doit faire de 1 à 32 octets, sans retour à la ligne.',
     error_password:
