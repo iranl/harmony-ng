@@ -213,12 +213,36 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
-        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", NULL
+        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", "inputs", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
         if (strcasecmp(key, reserved_dev_keys[k]) == 0) return 1;
     }
     return 0;
+}
+
+/* "inputs" of a device save (3.2): 0 when the save leaves it out; 1 with the list to check in
+ * *out (the caller frees it; NULL for null or "", which remove the list); -1 when it is neither a
+ * list nor null. A form post (the legacy UI) sends the list as JSON text, as "commands". */
+static int save_inputs_param(const cJSON *p, cJSON **out) {
+    *out = NULL;
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, "inputs");
+    if (!j) return 0;
+    if (cJSON_IsNull(j)) return 1;
+    if (cJSON_IsString(j)) {
+        if (!j->valuestring || !j->valuestring[0]) return 1;
+        cJSON *parsed = cJSON_Parse(j->valuestring);
+        if (cJSON_IsArray(parsed) || cJSON_IsNull(parsed)) {
+            if (cJSON_IsArray(parsed)) *out = parsed;
+            else cJSON_Delete(parsed);
+            return 1;
+        }
+        cJSON_Delete(parsed);
+        return -1;
+    }
+    if (!cJSON_IsArray(j)) return -1;
+    *out = cJSON_Duplicate(j, 1);
+    return 1;
 }
 
 /* A "plugin" field or "plugin:<id>" type names a safe plugin id (or is absent) */
@@ -898,10 +922,24 @@ int remote_maps_drop_section(const char *section, const char *id) {
 
 static pthread_mutex_t s_capture_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* The device list without the credentials of HTTP devices (net_device.h) */
+/* The device list without the credentials of HTTP devices (net_device.h), with the input list of
+ * each HomeAssistant device that has one (3.1, taken from its input select: it is not stored). The
+ * shared tree is printed as it is when neither applies; with views only, a tree of references to
+ * it (no copy); with credentials to hide, a copy is changed. */
 static void send_devices_masked(int client_fd, const cJSON *root) {
-    if (!config_devices_have_secrets(root)) {
+    int secrets = config_devices_have_secrets(root);
+    if (!secrets && !config_devices_have_input_views(root)) {
         send_cjson_resp(client_fd, 200, (cJSON *)root); /* printed only */
+        return;
+    }
+    if (!secrets) { /* views only: references to the shared tree, no copy */
+        cJSON *view = config_devices_with_input_views(root);
+        if (!view) {
+            send_json_error(client_fd, 500, "Out of memory");
+            return;
+        }
+        send_cjson_resp(client_fd, 200, view);
+        cJSON_Delete(view);
         return;
     }
     cJSON *copy = cJSON_Duplicate(root, 1);
@@ -910,6 +948,7 @@ static void send_devices_masked(int client_fd, const cJSON *root) {
         return;
     }
     config_mask_device_secrets(copy);
+    config_devices_add_input_views(copy);
     send_cjson_resp(client_fd, 200, copy);
     cJSON_Delete(copy);
 }
@@ -1826,6 +1865,23 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                  * their catalog fields; a save takes the few fields of the Hub's own. A change
                  * of HomeAssistant devices alone starts no remote sync. */
                 if (found_dev && device_is_home_assistant(found_dev)) {
+                    /* its inputs are the options of its input select (12.2): taken from the
+                     * catalog, so a save may send them back unchanged but not change them */
+                    cJSON *ha_in = NULL;
+                    int ha_in_given = save_inputs_param(p, &ha_in);
+                    if (ha_in_given) {
+                        cJSON *view = device_inputs_view(found_dev);
+                        int same = ha_in_given > 0 && (ha_in && cJSON_GetArraySize(ha_in) > 0
+                                                           ? view && cJSON_Compare(ha_in, view, 1)
+                                                           : view == NULL);
+                        cJSON_Delete(view);
+                        cJSON_Delete(ha_in);
+                        if (!same) {
+                            snprintf(bad_msg, sizeof(bad_msg), "inputs: the inputs of a Home Assistant device are the "
+                                     "options of its input select, set by Home Assistant");
+                            goto device_save_done;
+                        }
+                    }
                     if (ha_device_save_apply(found_dev, p, bad_msg, sizeof(bad_msg)) == 0 &&
                         (save_failed = config_store_save_devices_ha(root)) == 0) {
                         root = NULL;
@@ -2370,7 +2426,26 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
+                /* Inputs (3.2, design 5): a list in this save replaces the stored one, checked against
+                 * the commands the device has after this save (400 naming the entry); null, "" or []
+                 * removes it; left out, the stored list is kept and an entry follows its command
+                 * when this save renamed it (by command id). An entry whose command this save
+                 * removed is left out by the sanitizer, with a log line. */
+                cJSON *in_list = NULL;
+                int in_given = save_inputs_param(p, &in_list);
+                if (!in_given && j_cmds) device_inputs_follow_renames(found_dev, stored_cmds);
                 cJSON_Delete(stored_cmds);
+                if (in_given < 0 && !bad_msg[0]) {
+                    snprintf(bad_msg, sizeof(bad_msg), "inputs must be a list of {\"name\", \"command\"}, or null");
+                } else if (in_given > 0 && !bad_msg[0]) {
+                    cJSON *canon = NULL;
+                    if (device_inputs_check(in_list, found_dev, &canon, bad_msg, sizeof(bad_msg)) == 0) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "inputs");
+                        if (canon && cJSON_GetArraySize(canon) > 0) cJSON_AddItemToObject(found_dev, "inputs", canon);
+                        else cJSON_Delete(canon);
+                    }
+                }
+                cJSON_Delete(in_list);
                 /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
                  * "assumed" removes the source (assumed is the default), null removes the probe */
                 const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");

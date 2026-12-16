@@ -48,6 +48,8 @@
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
+  import ScreenButtonList from './ScreenButtonList.svelte';
+  import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
     isHeadless,
     KEYBOARD,
@@ -105,6 +107,12 @@
   const layerNames = $derived(Object.keys(map.layers ?? {}));
   const reserving = $derived(physicalNavOn(config));
   const noLayer = $derived(scope === 'layer' && !layer);
+  /** Whose on-screen buttons the page edits: an activity's (Off has none) or a device page's. */
+  const screenAt = $derived.by((): ScreenButtonsAt | null => {
+    if (screenless) return null;
+    if (scope === 'device') return deviceId ? { scope, deviceId } : null;
+    return scope === 'activity' && activityId !== OFF_ID ? { scope, activityId } : null;
+  });
 
   // A remote without a screen browses no device: its keys use the activity maps only.
   $effect(() => {
@@ -284,7 +292,23 @@
       {names}
       onedit={() => (editing = { key: selected })}
     />
-    {#each [['screen_buttons', 'remotes.screen_buttons_section'], ['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
+    {#if screenAt}
+      <ScreenButtonList
+        bind:map
+        at={screenAt}
+        {devices}
+        {names}
+        deviceId={newButtonDevice(activityId, activities, devices)}
+        onmultipress={screenAt.scope === 'activity'
+          ? (index) =>
+              (editing = {
+                key: screenRows('screen_buttons')[index]!.title,
+                item: { kind: 'screen_buttons', index },
+              })
+          : null}
+      />
+    {/if}
+    {#each [['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
       {@const rows = screenRows(kind)}
       {#if rows.length > 0}
         <BindingList

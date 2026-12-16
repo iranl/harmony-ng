@@ -12,7 +12,7 @@
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { Device } from '../../../lib/services/types';
   import { powerRole, withDeviceInput, type ActivityDraft, type PowerRole } from '../draft';
-  import { moveItem } from '../sequence';
+  import { moveItem } from '../../../lib/util/list';
 
   /**
    * The participating devices and their power-on order (docs/UI_INVENTORY.md 6.09): the Hub
