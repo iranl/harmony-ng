@@ -2786,6 +2786,11 @@ const fr: Catalog = {
     unnamed: 'Télécommande Bluetooth',
     pair: 'Appairer',
     pairing_with: 'Appairage avec {addr} : la télécommande a 2 minutes pour se joindre.',
+    unpair: 'Désappairer',
+    unpair_title: 'Désappairer {name} ?',
+    unpair_message:
+      'Le Hub oublie cette télécommande jusqu’au prochain appairage. L’affectation de ses touches est conservée.',
+    unpaired: 'Télécommande désappairée : le Hub l’a oubliée.',
     failed: 'Télécommande Bluetooth : {error}',
     mapping: 'Affectation des touches',
     load_failed: 'Impossible de lire l’affectation des touches : {error}',

@@ -2762,6 +2762,11 @@ const es: Catalog = {
     unnamed: 'Mando Bluetooth',
     pair: 'Emparejar',
     pairing_with: 'Emparejando con {addr}: el mando tiene 2 minutos para unirse.',
+    unpair: 'Desemparejar',
+    unpair_title: '¿Desemparejar {name}?',
+    unpair_message:
+      'El Hub olvida este mando hasta que se vuelva a emparejar. Su asignación de teclas se conserva.',
+    unpaired: 'Mando desemparejado: el Hub lo ha olvidado.',
     failed: 'Mando Bluetooth: {error}',
     mapping: 'Asignación de teclas',
     load_failed: 'No se pudo leer la asignación de teclas: {error}',

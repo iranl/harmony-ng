@@ -2759,6 +2759,11 @@ const it: Catalog = {
     unnamed: 'Telecomando Bluetooth',
     pair: 'Associa',
     pairing_with: 'Associazione con {addr}: il telecomando ha 2 minuti per collegarsi.',
+    unpair: 'Dissocia',
+    unpair_title: 'Dissociare {name}?',
+    unpair_message:
+      'L’Hub dimentica questo telecomando finché non viene associato di nuovo. La mappa dei tasti resta.',
+    unpaired: 'Telecomando dissociato: l’Hub lo ha dimenticato.',
     failed: 'Telecomando Bluetooth: {error}',
     mapping: 'Assegnazione dei tasti',
     load_failed: 'Impossibile leggere l’assegnazione dei tasti: {error}',

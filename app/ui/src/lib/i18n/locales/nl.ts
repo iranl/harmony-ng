@@ -2781,6 +2781,11 @@ const nl: Catalog = {
     unnamed: 'Bluetooth-afstandsbediening',
     pair: 'Koppelen',
     pairing_with: 'Koppelen met {addr}: de afstandsbediening heeft 2 minuten om te koppelen.',
+    unpair: 'Ontkoppelen',
+    unpair_title: '{name} ontkoppelen?',
+    unpair_message:
+      'De Hub vergeet deze afstandsbediening tot ze opnieuw is gekoppeld. De toetstoewijzing blijft bewaard.',
+    unpaired: 'Afstandsbediening ontkoppeld: de Hub is ze vergeten.',
     failed: 'Bluetooth-afstandsbediening: {error}',
     mapping: 'Toetstoewijzing',
     load_failed: 'De toetstoewijzing kon niet worden gelezen: {error}',
