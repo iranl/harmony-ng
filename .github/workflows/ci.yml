@@ -71,7 +71,7 @@ jobs:
           # the labels as they are now, not as the event had them: a label set later counts on a re-run
           labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
           grep -qx 'no-inventory-change' <<< "$labels" && exit 0
-          echo "::error::This pull request changes android-app/src or android-app/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, set the label no-inventory-change and re-run this job."
+          echo "::error::This pull request changes android-app/src or android-app/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, say so in the pull request: a maintainer sets the label no-inventory-change and re-runs this job."
           exit 1
 
   check-version-sync:
