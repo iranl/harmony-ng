@@ -156,7 +156,7 @@ A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN to
    ```bash
    python tools/root_hub_lan.py <YOUR_HUB_IP>
    ```
-   It provisions offline (`mode=2`), enables XMPP, stages Dropbear and takes the stock backup, the same as for the Pro 2400 above. Look at its summary: without a `Persistence: SESSION-ONLY` line, SSH survives a restart. With that line, do not restart the Hub before the kernel install ([section 4](#the-linux-618-hub-system)), as on the Pro 2400. Continue with **Step 2.4**.
+   It provisions offline (`mode=2`), enables XMPP, stages Dropbear and takes the stock backup, the same as for the Pro 2400 above. Look at its summary: without a `Persistence:` line, SSH survives a restart. With that line (`SESSION-ONLY` or `NOT VERIFIED`), do not restart the Hub before the kernel install ([section 4](#the-linux-618-hub-system)), as on the Pro 2400. Continue with **Step 2.4**.
 
 > [!TIP]
 > Try `root_hub_usb.py` (Step 2.2) first — it checks and updates firmware and is the tested path for Standard Hubs. Fall back to the LAN tool only when the Hub never appears on USB on any cable or PC.

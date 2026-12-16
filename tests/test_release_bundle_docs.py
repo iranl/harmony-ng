@@ -5,11 +5,13 @@ build outputs, then the archives are unpacked and checked.
 - the Hub bundle has the tools its guide names, and they start from the unpacked bundle;
 - each bundle has README.md, LICENSE and its guides;
 - every relative link in those documents points to a file of the same bundle, every other link
-  into the repository to a file at the release's tag (scripts/pin_bundle_docs.py).
+  into the repository to a file at the packaged commit (scripts/pin_bundle_docs.py).
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import pathlib
 import re
@@ -21,6 +23,7 @@ import tempfile
 import textwrap
 import unittest
 import zipfile
+from unittest import mock
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR / "scripts"))
@@ -41,6 +44,11 @@ def packaging_step() -> str:
     assert m, "release.yml has no Package Release Assets step"
     script = textwrap.dedent(re.sub(r"(?m)^[ \t]+$", "", m[1]))
     return script.replace("${{ needs.prepare-version.outputs.version }}", VERSION)
+
+
+def packaged_commit() -> str:
+    return subprocess.run(["git", "-C", str(REPO_DIR), "rev-parse", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout.strip()
 
 
 class ReleaseBundles(unittest.TestCase):
@@ -96,15 +104,38 @@ class ReleaseBundles(unittest.TestCase):
                         self.assertTrue((doc.parent / m["target"].partition("#")[0]).exists())
 
     def test_pinned_links_name_files_of_the_release(self):
-        pinned = re.compile(rf"https://(?:github\.com/iranl/harmony-ng/(?:blob|tree)|"
-                            rf"raw\.githubusercontent\.com/iranl/harmony-ng)/v{re.escape(VERSION)}/([^)\s\"'#]+)")
+        # a page opens at blob/ or tree/, an image shows only from raw.githubusercontent.com
+        commit = packaged_commit()
+        page = re.compile(rf"https://github\.com/iranl/harmony-ng/(?:blob|tree)/{commit}/([^)\s\"'#]+)")
+        image = re.compile(rf"https://raw\.githubusercontent\.com/iranl/harmony-ng/{commit}/([^)\s\"'#]+)")
         for kind, top in self.bundle.items():
-            found = pinned.findall((top / "README.md").read_text(encoding="utf-8"))
-            self.assertIn("docs/API.md", found)
-            self.assertIn("docs/images/hub_webui.png", found)
-            for path in found:
-                with self.subTest(bundle=kind, path=path):
-                    self.assertTrue((REPO_DIR / path).exists())
+            readme = (top / "README.md").read_text(encoding="utf-8")
+            self.assertIn("docs/API.md", page.findall(readme))
+            self.assertIn("docs/images/hub_webui.png", image.findall(readme))
+            for doc in [top / "README.md", *(top / "docs").glob("*.md")]:
+                text = doc.read_text(encoding="utf-8")
+                for path in page.findall(text) + image.findall(text):
+                    with self.subTest(bundle=kind, doc=doc.name, path=path):
+                        self.assertTrue((REPO_DIR / path).exists())
+
+    def test_links_to_files_in_the_bundle_stay_relative(self):
+        for doc, links in (("README.md", {"docs/FIRST_INSTALL_HUB.md"}),
+                           ("docs/FIRST_INSTALL_HUB.md", {"../tools/root_hub_lan.py", "../tools/udev/60-harmony.rules"})):
+            text = (self.bundle["hub"] / doc).read_text(encoding="utf-8")
+            kept = {m["target"].partition("#")[0] for m in pin_bundle_docs.relative_links(text)}
+            with self.subTest(doc=doc):
+                self.assertLessEqual(links, kept)
+
+    def test_a_missing_target_stops_the_step(self):
+        """Under bash -e, as Actions runs it: the script fails, and nothing hides that."""
+        calls = [line.strip() for line in packaging_step().splitlines() if "pin_bundle_docs.py" in line]
+        self.assertEqual(calls, [f"python scripts/pin_bundle_docs.py staging_{kind}" for kind in DOCS])
+        for link, want in (("docs/API.md", 0), ("docs/NO_SUCH.md", 1)):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp:
+                (pathlib.Path(tmp) / "README.md").write_text(f"[a]({link})", encoding="utf-8")
+                with mock.patch.object(sys, "argv", ["pin_bundle_docs.py", tmp]), \
+                     contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(pin_bundle_docs.main(), want)
 
     def test_hub_tools_start_from_the_bundle(self):
         for tool in ("root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
@@ -122,14 +153,14 @@ class PinLinks(unittest.TestCase):
         self.staging = pathlib.Path(tmp.name)
 
     def pin(self, text):
-        return pin_bundle_docs.pin(text, "docs", self.staging, "1.2.3")
+        return pin_bundle_docs.pin(text, "docs", self.staging, "c0ffee")
 
     def test_anchor_and_title_kept(self):
         self.assertEqual(self.pin('[a](API.md#x "T")')[0],
-                         '[a](https://github.com/iranl/harmony-ng/blob/v1.2.3/docs/API.md#x "T")')
+                         '[a](https://github.com/iranl/harmony-ng/blob/c0ffee/docs/API.md#x "T")')
 
     def test_folder_and_parent(self):
-        self.assertEqual(self.pin("[a](../tools/bin)")[0], "[a](https://github.com/iranl/harmony-ng/tree/v1.2.3/tools/bin)")
+        self.assertEqual(self.pin("[a](../tools/bin)")[0], "[a](https://github.com/iranl/harmony-ng/tree/c0ffee/tools/bin)")
 
     def test_code_and_external_links_untouched(self):
         for text in ("`[a](API.md)`", "```sh\n[a](API.md)\n```\n", "[a](https://example.com/API.md)", "[a](#here)"):
@@ -138,6 +169,12 @@ class PinLinks(unittest.TestCase):
 
     def test_unknown_target_is_reported(self):
         self.assertEqual(self.pin("[a](NO_SUCH.md) [b](../../outside.md)")[1], ["NO_SUCH.md", "../../outside.md"])
+
+    def test_relative_reference_definition_is_reported(self):
+        for text, want in (("[a][api]\n\n[api]: API.md\n", ["API.md"]), ("[api]: https://example.com\n", []),
+                           ("[^1]: a note\n", []), ("```\n[api]: API.md\n```\n", [])):
+            with self.subTest(text=text):
+                self.assertEqual(self.pin(text)[1], want)
 
 
 if __name__ == "__main__":

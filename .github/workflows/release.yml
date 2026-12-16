@@ -528,11 +528,11 @@ jobs:
               cp -rf payload/config/* staging_hub/config/
             fi
             # Install instructions of this exact release. Their links to files that are not in
-            # the bundle go to the release's tag on GitHub (tests/test_release_bundle_docs.py).
+            # the bundle go to the packaged commit on GitHub (tests/test_release_bundle_docs.py).
             cp -f README.md LICENSE staging_hub/
             mkdir -p staging_hub/docs
             cp -f docs/FIRST_INSTALL_HUB.md staging_hub/docs/
-            python scripts/pin_bundle_docs.py --version "$VERSION" staging_hub
+            python scripts/pin_bundle_docs.py staging_hub
 
             (cd staging_hub && zip -r "${RELEASE_DIR}/harmony-hub-v${VERSION}.zip" .)
             tar -czvf "${RELEASE_DIR}/harmony-hub-v${VERSION}.tar.gz" -C staging_hub .
@@ -570,7 +570,7 @@ jobs:
             cp -f README.md LICENSE staging_remote/
             mkdir -p staging_remote/docs
             cp -f docs/FIRST_INSTALL_REMOTE.md docs/FIRST_INSTALL_HUB.md docs/RNDIS_AND_NETWORK_SETUP.md staging_remote/docs/
-            python scripts/pin_bundle_docs.py --version "$VERSION" staging_remote
+            python scripts/pin_bundle_docs.py staging_remote
 
             (cd staging_remote && zip -r "${RELEASE_DIR}/harmony-remote-v${VERSION}.zip" .)
             tar -czvf "${RELEASE_DIR}/harmony-remote-v${VERSION}.tar.gz" -C staging_remote .
