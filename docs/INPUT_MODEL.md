@@ -78,6 +78,7 @@ Every device command has an effective command class that governs how `PRESS`, `R
     - `MQTT` device pulses
     - `BT` `Connect` / `Disconnect` / `BT_CONNECT` / `BT_DISCONNECT`
     - Commands whose name is a toggle/power/input action (`PowerToggle`, `PowerOn`, `PowerOff`, `Mute`, `Input*`, `Toggle*`)
+    - Commands named by an entry of the device's `inputs` (docs/API.md 3.2), whatever their name
   - **Defaults to `repeatable`** for:
     - Infrared commands (`ir`)
     - Bluetooth HID keys (`bt`)

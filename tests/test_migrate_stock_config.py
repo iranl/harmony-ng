@@ -34,12 +34,24 @@ def press(*names):
 DEVICE_LIST = {"DevicesWithFeatures": [
     {"Device": {"Id-": TV, "Name": "TV", "Transport": 33, "ControlPort": 7, "PressMinRepeats": 1},
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
-                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT")]
+                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT",
+                                  "InputHdmi1")]
      + [ir("HIDDirectionUp", 32)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
-          "Inputs": [{"InputName": "TV", "Actions": press("Exit", "InputTv")},
-                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")}]},
+          # the real stock shapes of a Samsung TV: the selecting command last, Exit presses (and a
+          # delay) before it
+          "Inputs": [{"InputName": "TV", "Actions": press("Exit", "Exit", "InputTv")},
+                     {"InputName": "Smart Hub", "Actions": [
+                         {"__type": "IRPressAction", "IRCommandName": "Exit", "Order": 0, "Duration": None},
+                         {"__type": "IRDelayAction", "Order": 1, "Delay": 2000},
+                         {"__type": "IRPressAction", "IRCommandName": "Exit", "Order": 2, "Duration": None},
+                         {"__type": "IRPressAction", "IRCommandName": "SmartHub", "Order": 3, "Duration": None}]},
+                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")},
+                     {"InputName": "Hdmi 2", "Actions": press("InputHdmi2")},
+                     {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
+                     {"InputName": "Tuner", "Actions": None},
+                     {"InputName": "HDMI 1", "Actions": press("inputhdmi1")}]},
          {"__type": "PowerFeature", "PowerTypeId": 1, "PowerOnDelay": 5000, "IsPowerAlwaysOn": False,
           "PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff"), "PowerToggleActions": None}]},
     {"Device": {"Id-": SOUNDBAR, "Name": "Soundbar", "Transport": 1, "ControlPort": 7, "PressMinRepeats": 0},
@@ -203,12 +215,33 @@ class StockMigrationTest(unittest.TestCase):
         watch = self.activities["Watch TV"]
         self.assertEqual(watch["deviceIds"], ["1", "2"])
         self.assertEqual([(s["deviceId"], s["command"]) for s in watch["startSequence"]],
-                         [("1", "Exit"), ("1", "InputTv")])
+                         [("1", "Exit"), ("1", "Exit"), ("1", "InputTv")])
         self.assertTrue(self.warned("input 'eARC' on 'Soundbar' not migrated"))
         player = self.activities["Player"]
         self.assertEqual([(s["deviceId"], s["command"]) for s in player["startSequence"]],
                          [("1", "InputHdmi2"), ("1", "InputHdmi2"), ("3", "Home")])
         self.assertEqual([s["order"] for s in player["startSequence"]], [0, 1, 2])
+
+    def test_device_inputs(self):
+        """InputFeature.Inputs[] becomes the device's input list (docs/API.md 3.2): an input is an
+        entry, named as in stock, with the migrated name of its command (sent once or repeated), or
+        of its last command when it has several (the Exit presses before it are not kept, with a
+        warning); one without actions, of a command not migrated, a name listed twice and every
+        input of a device that cycles (InputType 4) are left out, with a warning"""
+        self.assertEqual(self.devices["TV"].get("inputs"), [{"name": "TV", "command": "InputTv"},
+                                                          {"name": "Smart Hub", "command": "SmartHub"},
+                                                          {"name": "HDMI 2", "command": "InputHdmi2"},
+                                                          {"name": "HDMI 1", "command": "InputHdmi1"}])
+        self.assertTrue(self.warned("input 'TV' takes its last command, InputTv (stock sends Exit, Exit, InputTv; "
+                                    "the commands before it are not kept)"))
+        self.assertTrue(self.warned("input 'Smart Hub' takes its last command, SmartHub (stock sends Exit, Exit, "
+                                    "SmartHub; the commands before it are not kept)"))
+        self.assertTrue(self.warned("input 'Keyboard' not in its input list (command 'HIDDirectionUp' not migrated)"))
+        self.assertTrue(self.warned("input 'Tuner' not in its input list (no command)"))
+        self.assertFalse(self.warned("input 'Hdmi 2' listed twice"))  # the same input again (other case): silent
+        self.assertNotIn("inputs", self.devices["Soundbar"])
+        self.assertTrue(self.warned("device 'Soundbar': 1 inputs not migrated as its input list (stock InputType 4"))
+        self.assertNotIn("inputs", self.devices["Player"])
 
     def test_stock_activity_map(self):
         watch_id = self.activities["Watch TV"]["id"]

@@ -453,6 +453,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "activity_help") == 0) rest_path = "/api/activity/help";
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
         else if (strcmp(action, "device_state") == 0) rest_path = "/api/device-state"; /* admin only */
+        else if (strcmp(action, "device_power") == 0) rest_path = "/api/device-power";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
@@ -919,6 +920,29 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
         ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "device_power") == 0) {
+        /* POST /api/device-power (4.4b): the reply's fields on success; on a 409 the running job
+         * as well (ack_with keeps only the error of a failure) */
+        cJSON *rest = NULL;
+        /* the job's Home Assistant steps go out with this route's origin (WebSocket api, MQTT
+         * mqtt) and are refused where a direct command from here would be: over MQTT they need
+         * the broker login (12.1, 12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = device_power_request(req, &rest);
+        ha_ctx_pop(hprev);
+        cJSON *r = ack_with(req, action, code, rest);
+        if (r && code == 409 && rest) {
+            const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");
+            const cJSON *bi = cJSON_GetObjectItemCaseSensitive(rest, "busyId");
+            if (cJSON_IsString(b)) cJSON_AddStringToObject(r, "busy", b->valuestring);
+            if (cJSON_IsString(bi)) cJSON_AddStringToObject(r, "busyId", bi->valuestring);
+        }
         cJSON_Delete(rest);
         return r;
     }
