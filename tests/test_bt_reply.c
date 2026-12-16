@@ -540,7 +540,7 @@ static void test_no_daemon(void) {
     /* each key also sends the release of the key before it */
     CHECK(s_reports[0] == 2 * 3000 - 1, "all 3000 keys went out with nobody reading the replies (%d reports)", s_reports[0]);
     CHECK(bt_reply_lost_count() > lost, "the replies the full socket did not take are lost (%u)", bt_reply_lost_count() - lost);
-    CHECK(fastest_us < 5000, "and hub_btstack never waited for the socket (%ld us for the fastest key with a lost reply)", fastest_us);
+    CHECK(fastest_us < 1000, "and hub_btstack never waited for the socket (%ld us for the fastest key with a lost reply)", fastest_us);
     unsigned lost_full = bt_reply_lost_count() - lost;
     CHECK(s_log_lines == 1 && strstr(s_log_last, "Replies to hub_daemon lost: its socket is full (1 since") != NULL,
           "a full socket is logged once, not per line (%d lines: '%s')", s_log_lines, s_log_last);
