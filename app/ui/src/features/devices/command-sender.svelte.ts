@@ -5,12 +5,15 @@ import { sendDeviceCommand, type KeyAction } from '../../lib/services/devices';
 import { HubError, hubUnreachable, type HubHttpClient } from '../../lib/services/http';
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { errorMessage } from '../../lib/util/errors';
+import { StatusSender } from './status-sender.svelte';
 
 export interface SendOptions {
   /** The part of a key press; a tap when left out. */
   action?: KeyAction;
   /** The remote key that sent it, for the status line: "OK → Shield · Select". */
   label?: string;
+  /** What the command is shown as (a Home Assistant command's label): the line and log say it. */
+  title?: string;
 }
 
 /** One command that went out, or that the Hub refused, for the send log. */
@@ -34,19 +37,28 @@ const LOG_SIZE = 50;
  * 7.3, 7.5). What went out is said in a status line and kept in a log; a failure is shown in a
  * snackbar, with Retry where it helps (section 10.3), so a refused command never looks sent.
  */
-export class CommandSender {
-  /** The status line: the last command that went out. */
-  status = $state('');
+export class CommandSender extends StatusSender {
   /** The presses of this screen, newest first. */
   log = $state<SentCommand[]>([]);
 
   constructor(
     private readonly http: Pick<HubHttpClient, 'post'> = appHubHttp,
     private readonly snackbar: Pick<SnackbarService, 'show'> = appSnackbar(),
-  ) {}
+  ) {
+    super();
+  }
 
   /** Counts the presses: only the latest one's answer writes the status line. */
   private presses = 0;
+
+  /**
+   * Clears the status line for another device: the answer of a press still on its way is
+   * dropped, so the previous device's line never shows on the next one's page.
+   */
+  clearStatus(): void {
+    this.presses += 1;
+    this.status = '';
+  }
 
   async send(device: Device, command: DeviceCommand, options: SendOptions = {}): Promise<void> {
     const { action = 'tap', label } = options;
@@ -57,7 +69,7 @@ export class CommandSender {
       return;
     }
     if (action === 'release') return this.release(device, command, label);
-    const name = command.name;
+    const name = options.title || command.name;
     const press = ++this.presses;
     const entry = this.record({ label, device: device.name, command: name });
     try {

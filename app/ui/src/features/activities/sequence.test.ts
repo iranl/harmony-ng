@@ -3,7 +3,6 @@ import type { ActivityStep } from '../../lib/services/types';
 import {
   commandStep,
   delayStep,
-  moveItem,
   readSequence,
   stepKind,
   stepUsesCommand,
@@ -82,21 +81,6 @@ describe('readSequence', () => {
   });
 });
 
-describe('moveItem', () => {
-  it('moves one item and leaves the list it was given as it was', () => {
-    const list = ['a', 'b', 'c'];
-
-    expect(moveItem(list, 2, 0)).toEqual(['c', 'a', 'b']);
-    expect(moveItem(list, 0, 1)).toEqual(['b', 'a', 'c']);
-    expect(list).toEqual(['a', 'b', 'c']);
-  });
-
-  it('changes nothing for a move off either end', () => {
-    expect(moveItem(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
-    expect(moveItem(['a', 'b'], 1, 2)).toEqual(['a', 'b']);
-  });
-});
-
 describe('withCommand', () => {
   it('drops what pointed at the old command and keeps the rest of the step', () => {
     const step: ActivityStep = {
@@ -119,6 +103,20 @@ describe('withCommand', () => {
       hold: 1500,
       on_fail: 'retry',
     });
+  });
+
+  it('keeps a fixed value for the same command and drops it for another', () => {
+    // docs/API.md 12.4: a step on a Home Assistant slider or select carries its value
+    const step: ActivityStep = {
+      type: 'Command',
+      deviceId: '3',
+      command: 'Input',
+      value: 'HDMI 2',
+    };
+    expect(readSequence([step])).toEqual([step]);
+    expect(withCommand(step, '3', 'Input')).toEqual(step);
+    expect(withCommand(step, '3', 'Volume')).not.toHaveProperty('value');
+    expect(withCommand(step, '4', 'Input')).not.toHaveProperty('value');
   });
 
   it('turns a raw Bluetooth step into a device command step, and back', () => {

@@ -4,8 +4,10 @@ import type {
   ActivityStep,
   Device,
   DeviceCommand,
+  DeviceInput,
   DeviceUser,
   Inventory,
+  NetConnectionSave,
   StateProbe,
   StateSource,
 } from './types';
@@ -26,9 +28,10 @@ export function firstOfEachId(devices: readonly Device[]): Device[] {
 
 /**
  * The settings a device save changes (docs/API.md 3.2, 3.10, 13): a field left out keeps what the
- * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value.
+ * Hub stored. `pressMinRepeats` `''` and `stateSource` / `stateProbe` `null` remove the value. An
+ * HTTP or TCP device's connection is among its fields (3.9).
  */
-export interface DeviceChanges {
+export interface DeviceChanges extends NetConnectionSave {
   name?: string;
   manufacturer?: string;
   model?: string;
@@ -57,6 +60,11 @@ export interface DeviceChanges {
   btTriggerCommandName?: string;
   stateSource?: StateSource | null;
   stateProbe?: StateProbe | null;
+  /** The whole list, which replaces the stored one; `[]` removes it (3.2). */
+  inputs?: DeviceInput[];
+  /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
+  http?: NetConnectionSave;
+  tcp?: NetConnectionSave;
 }
 
 /** Saves settings of a device the Hub has (docs/API.md 3.2). */
@@ -202,6 +210,30 @@ export function sendDeviceCommand(
   return action === 'release'
     ? http.post('/api/ir-send', key, { keepalive: true })
     : http.post('/api/ir-send', key);
+}
+
+/** How a code sent as it is goes out (docs/API.md 5.1, "Request by Raw Pronto"). */
+export interface CodePress {
+  /** The IR port mask: 1 the Hub, 2 and 4 the blasters, 7 all. */
+  readonly port: number;
+  /** N of the press; left out, the Hub sends 3. */
+  readonly repeats?: number;
+}
+
+/**
+ * Sends an infrared code that no command holds yet (Pronto hex, learned timings or a `G:`
+ * keycode), to try it before it is saved.
+ */
+export function sendIrCode(
+  http: Pick<HubHttpClient, 'post'>,
+  code: string,
+  { port, repeats }: CodePress,
+): Promise<unknown> {
+  return http.post('/api/ir-send', {
+    pronto: code,
+    port,
+    ...(repeats !== undefined && { repeats }),
+  });
 }
 
 /** How the Hub reaches a device: the badge of docs/UI_DESIGN.md 7.5. */

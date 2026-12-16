@@ -12,7 +12,9 @@ import {
   summarizeBinding,
   withLayer,
   withoutLayer,
+  withRenamedLayer,
   withScreenItem,
+  withMinutes,
   withStage,
   type ActionForm,
 } from './button-map';
@@ -49,6 +51,33 @@ describe('button-map', () => {
     );
     expect(withLayer(map, 'gaming').layers?.['gaming']).toEqual({ Select: { command: 'Ok' } });
     expect(Object.keys(withoutLayer(map, 'gaming').layers ?? {})).toEqual(['kodi']);
+  });
+
+  it('renames a layer in its place, and the keys that toggle it follow', () => {
+    const toggle = (layer: string) => ({ action: 'layer_toggle', layer });
+    const map = {
+      activities: {
+        '100': {
+          Red: toggle('kodi'),
+          Blue: { ...toggle('tv'), longPress: toggle('kodi') },
+          screen_buttons: [{ label: 'Kodi', ...toggle('kodi') }],
+        },
+      },
+      devices: { '7': { Green: toggle('kodi') } },
+      layers: { tv: {}, kodi: { Yellow: toggle('kodi') }, music: {} },
+    } as unknown as RemoteSlotMap;
+    const before = structuredClone(map);
+
+    const next = withRenamedLayer(map, 'kodi', 'media');
+    expect(Object.keys(next.layers ?? {})).toEqual(['tv', 'media', 'music']);
+    expect(next.activities['100']).toEqual({
+      Red: toggle('media'),
+      Blue: { ...toggle('tv'), longPress: toggle('media') },
+      screen_buttons: [{ label: 'Kodi', ...toggle('media') }],
+    });
+    expect(next.devices).toEqual({ '7': { Green: toggle('media') } });
+    expect(next.layers?.['media']).toEqual({ Yellow: toggle('media') });
+    expect(map).toEqual(before);
   });
 
   it('starts the form from the first device, its first command and the first startable activity', () => {
@@ -137,10 +166,116 @@ describe('button-map', () => {
     expect(buildAction(form({ action: 'script' }), { devices, existing: script })).toEqual(script);
   });
 
+  it('reads the sleep minutes a number field gives, typed, emptied or out of range', () => {
+    const sleep = (sleepMinutes: string | number) =>
+      buildAction(form({ action: 'sleep_timer', sleepMinutes }), { devices, existing: null });
+
+    // A number field binds a number, and `null` once emptied.
+    expect(sleep(45)).toMatchObject({ minutes: 45 });
+    expect(sleep(null as unknown as number)).toEqual({
+      type: 'sleep_timer',
+      action: 'sleep_timer',
+    });
+    expect(sleep('')).not.toHaveProperty('minutes');
+    expect(sleep(0)).toMatchObject({ minutes: 0 });
+    expect(sleep(500)).toMatchObject({ minutes: 240 });
+    expect(sleep(-3)).toMatchObject({ minutes: 0 });
+    expect(withMinutes(12.6)).toEqual({ minutes: 13 });
+  });
+
   it('stores None as nothing only where a default would apply otherwise', () => {
     const none = form({ action: 'none' });
     expect(buildAction(none, { devices, existing: null })).toBeNull();
     expect(buildAction(none, { devices, existing: null, ignoreDefault: true })).toEqual(NOTHING);
+  });
+
+  it('keeps the fixed value of a binding that still names the same command', () => {
+    // docs/API.md 12.4: a Home Assistant slider or select carries a value no editor sets yet
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      value: 'HDMI 2',
+    };
+    expect(buildAction(form({ action: 'command' }), { devices, existing })).toMatchObject({
+      deviceId: '1',
+      command: 'Mute',
+      value: 'HDMI 2',
+    });
+    // the round trip of the editor: the form read from the binding builds it back with its value
+    const opened = formFor(existing, 'short', devices, activities);
+    expect(buildAction(opened, { devices, existing })).toEqual({
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '1',
+      command: 'Mute',
+      commandId: '7',
+      transport: 'ir',
+      value: 'HDMI 2',
+    });
+    // a binding stored by the Bluetooth remote names the device targetDevice: the same binding
+    const bt = { action: 'device_cmd', targetDevice: '1', command: 'Mute', value: 0.4 };
+    expect(buildAction(form({ action: 'command' }), { devices, existing: bt })).toMatchObject({
+      value: 0.4,
+    });
+    // another command: the value was the old command's
+    const other = buildAction(form({ action: 'command', commandIndex: '1' }), {
+      devices,
+      existing,
+    });
+    expect(other).toMatchObject({ command: 'PowerOff' });
+    expect(other).not.toHaveProperty('value');
+    const layer = {
+      type: 'layer_toggle',
+      on: { deviceId: '1', command: 'Mute', value: 'HDMI 1' },
+      off: { deviceId: '1', command: 'Mute', value: 'HDMI 2' },
+    };
+    const built = buildAction(
+      form({
+        action: 'layer_toggle',
+        layerOnDevice: '1',
+        layerOnCommand: 'Mute',
+        layerOffDevice: '1',
+        layerOffCommand: 'PowerOff',
+      }),
+      { devices, existing: layer },
+    );
+    expect(built?.on).toEqual({ deviceId: '1', command: 'Mute', value: 'HDMI 1' });
+    expect(built?.off).toEqual({ deviceId: '1', command: 'PowerOff' });
+  });
+
+  it('keeps the value only on the same command of a name on two transports', () => {
+    // a combined device: Input on infrared and on Home Assistant (docs/API.md 3.10, 12.3)
+    const combined = [
+      {
+        id: '4',
+        name: 'Receiver',
+        commands: [
+          { id: '1', name: 'Input', transport: 'ir' },
+          { id: '2', name: 'Input', transport: 'ha' },
+        ],
+      } as Device,
+    ];
+    const existing = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: '4',
+      command: 'Input',
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    };
+    const opened = formFor(existing, 'short', combined, activities);
+    expect(opened.commandIndex).toBe('1');
+    expect(buildAction(opened, { devices: combined, existing })).toMatchObject({
+      commandId: '2',
+      transport: 'ha',
+      value: 'HDMI 2',
+    });
+    const ir = buildAction({ ...opened, commandIndex: '0' }, { devices: combined, existing });
+    expect(ir).toMatchObject({ command: 'Input', commandId: '1', transport: 'ir' });
+    expect(ir).not.toHaveProperty('value');
   });
 
   it('sets one stage and keeps the others, with the key timings the Hub takes', () => {

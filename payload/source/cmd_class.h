@@ -69,6 +69,20 @@ static inline int cmd_class_dev_is_mqtt(const cJSON *dev) {
     return 0;
 }
 
+/* A command an entry of the device's "inputs" names (docs/API.md 3.2) selects an input: with the
+ * class "auto" it fires once while held, as Input* and Source* do (design section 6). Names are
+ * compared without case, as the list matches them. */
+static inline int cmd_class_named_in_inputs(const cJSON *dev, const char *name) {
+    if (!dev || !name || !name[0]) return 0;
+    const cJSON *e = NULL;
+    const cJSON *in = cJSON_GetObjectItemCaseSensitive(dev, "inputs");
+    cJSON_ArrayForEach(e, (cJSON_IsArray(in) ? in : NULL)) {
+        const char *ec = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "command"));
+        if (ec && strcasecmp(ec, name) == 0) return 1;
+    }
+    return 0;
+}
+
 static inline int hw_command_is_repeatable(const cJSON *dev, const cJSON *cmd) {
     if (cmd) {
         const char *cc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "commandClass"));
@@ -78,10 +92,16 @@ static inline int hw_command_is_repeatable(const cJSON *dev, const cJSON *cmd) {
         if (device_command_is_macro(cmd)) return 0;
     }
     int combined = device_is_combined(dev);
+    /* A Home Assistant command (a HomeAssistant device's, or a Combined device's "ha" command,
+     * docs/API.md 12.3): its press, holds and release go to ha_command_send(), whose class decides
+     * (12.4: only a "step" command ticks while held, any other is sent once on the press). Never
+     * fired once here, by its transport or its name: a held step command of a Combined device then
+     * stepped once, and a press became a tap. An explicit commandClass still counts (above). */
+    if (device_is_home_assistant(dev) || (combined && cmd && device_command_transport(dev, cmd) == DEV_TR_HA))
+        return 1;
     if (combined) {
         int tr = device_command_transport(dev, cmd);
-        if (tr == DEV_TR_HTTP || tr == DEV_TR_TCP || tr == DEV_TR_MQTT ||
-            tr == DEV_TR_HA || tr == DEV_TR_MACRO) return 0;
+        if (tr == DEV_TR_HTTP || tr == DEV_TR_TCP || tr == DEV_TR_MQTT || tr == DEV_TR_MACRO) return 0;
     } else if (dev) {
         if (net_device_kind(dev) != NET_KIND_NONE) return 0;
         const cJSON *dp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
@@ -97,6 +117,7 @@ static inline int hw_command_is_repeatable(const cJSON *dev, const cJSON *cmd) {
                    strncmp(kc, "G:MQTT", 6) == 0)) return 0;
         const char *cname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
         if (cmd_class_name_is_fire_once_default(cname)) return 0;
+        if (cmd_class_named_in_inputs(dev, cname)) return 0;
     }
     return 1;
 }

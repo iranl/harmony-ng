@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import Banner from './Banner.svelte';
 
 const icon = createRawSnippet(() => ({
@@ -99,5 +100,15 @@ describe('Banner', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Hide until the next version' }));
     expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows its action busy, without running it again, while it runs', async () => {
+    const onclick = vi.fn();
+    render(Banner, { message: 'Hub unreachable', action: { label: 'Retry', onclick, busy: true } });
+
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(retry);
+    expect(onclick).not.toHaveBeenCalled();
   });
 });

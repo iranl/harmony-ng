@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatDate,
   formatNumber,
+  followBrowserLocale,
+  formatRegion,
   formatRelativeTime,
   getLocale,
   initLocale,
+  isFollowingBrowser,
   isLocale,
   LOCALE_STORAGE_KEY,
   setLocale,
@@ -194,6 +197,51 @@ describe('locale', () => {
     languages.mockReturnValue(['ja-JP']);
     await expect(initLocale()).resolves.toBe('en');
   });
+
+  it('forgets the saved language and follows the browser language', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA', 'en']);
+    await setLocale('de');
+    expect(isFollowingBrowser()).toBe(false);
+
+    await followBrowserLocale();
+
+    expect(getLocale()).toBe('fr');
+    expect(document.documentElement.lang).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    expect(isFollowingBrowser()).toBe(true);
+
+    await setLocale('it');
+    expect(isFollowingBrowser()).toBe(false);
+  });
+
+  it('follows a change of the browser language while no language is saved', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-CA']);
+    await followBrowserLocale();
+    await initLocale();
+    expect(getLocale()).toBe('fr');
+
+    languages.mockReturnValue(['de-DE']);
+    window.dispatchEvent(new Event('languagechange'));
+    await vi.waitFor(() => expect(getLocale()).toBe('de'));
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+
+    await setLocale('it');
+    languages.mockReturnValue(['nl-NL']);
+    window.dispatchEvent(new Event('languagechange'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getLocale()).toBe('it');
+  });
+
+  it('follows the browser at start-up only when no language is saved', async () => {
+    await setLocale('de');
+    localStorage.clear();
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(true);
+
+    localStorage.setItem(STORED_LOCALE, 'it');
+    await initLocale();
+    expect(isFollowingBrowser()).toBe(false);
+  });
 });
 
 describe('formatting', () => {
@@ -213,5 +261,12 @@ describe('formatting', () => {
       }),
     ).toBe('31. Dezember 2024');
     expect(formatRelativeTime(-2, 'hour')).toBe('vor 2 Stunden');
+  });
+
+  it('names a country in the current language, and gives back a code it cannot read', async () => {
+    expect(formatRegion('DE')).toBe('Germany');
+    await setLocale('fr');
+    expect(formatRegion('DE')).toBe('Allemagne');
+    expect(formatRegion('not a code')).toBe('not a code');
   });
 });

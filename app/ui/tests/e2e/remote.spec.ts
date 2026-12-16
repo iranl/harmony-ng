@@ -273,3 +273,36 @@ test('shows More keys beside the keypad on a wide window, and previews the key u
   await keypad(page).getByRole('button', { name: 'Mute' }).hover();
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
 });
+
+test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+
+  const editor = page.getByRole('region', { name: 'On-screen buttons' });
+  await expect(editor.getByText(/^1 button was taken out/)).toBeVisible();
+  await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
+  await editor.getByRole('button', { name: 'Add a button' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New button' });
+  await sheet.getByLabel('Command').selectOption('PowerToggle');
+  await sheet.getByLabel('Label').fill('TV power');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
+
+  await expect
+    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
+    .toBe(1);
+  const { body } = hub.posts.find(({ path }) => path === 'ui-remote-layout')!;
+  const grid = (body as { layouts: { activity_1001: { grid: unknown[] } } }).layouts.activity_1001
+    .grid;
+  expect(grid).toHaveLength(40);
+  expect(grid.slice(0, 2)).toEqual([
+    { deviceId: '2001', command: 'Source', label: 'TV input' },
+    { deviceId: '2001', command: 'PowerToggle', label: 'TV power' },
+  ]);
+
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
+});

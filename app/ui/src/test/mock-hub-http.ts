@@ -11,7 +11,7 @@ export function mockHubHttp<Get extends Answer, Post extends Answer>(
   get: Get,
   post: Post,
 ): HubHttpClient & { get: Mock<Get>; post: Mock<Post> } {
-  return { get: vi.fn(get), post: vi.fn(post) } as unknown as HubHttpClient & {
+  return { baseUrl: '', get: vi.fn(get), post: vi.fn(post) } as unknown as HubHttpClient & {
     get: Mock<Get>;
     post: Mock<Post>;
   };

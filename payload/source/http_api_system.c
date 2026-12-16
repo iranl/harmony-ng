@@ -21,6 +21,7 @@
 #include "http_api_ota.h"
 #include "hub_cmd.h"
 #include "hub_log.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -949,8 +950,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "hub_name");
             if (item && cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                strncpy(s.hub_name, item->valuestring, sizeof(s.hub_name) - 1);
-                s.hub_name[sizeof(s.hub_name) - 1] = '\0';
+                utf8_copy(s.hub_name, sizeof(s.hub_name), item->valuestring);
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "ntp_server");
             if (item && cJSON_IsString(item) && item->valuestring) {

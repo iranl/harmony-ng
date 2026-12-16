@@ -1,5 +1,10 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
-import type { MqttConfig, MqttSaveRequest } from '../../../lib/services/types';
+import type {
+  MqttConfig,
+  MqttSaveRequest,
+  MqttStatus,
+  MqttStatusResponse,
+} from '../../../lib/services/types';
 import { byteLength } from '../../../lib/util/text';
 
 /** The broker settings as the page edits them (docs/API.md 8.1). */
@@ -35,6 +40,12 @@ export function mqttForm(config: Partial<MqttConfig> | undefined): MqttForm {
     discoveryPrefix: config?.discoveryPrefix || DEFAULT_DISCOVERY_PREFIX,
     haDiscovery: config?.haDiscovery !== false,
   };
+}
+
+/** The broker's state from `GET /api/mqtt-status`, until the Hub pushes an `mqtt_status`. */
+export function mqttStatusOf(response: MqttStatusResponse): MqttStatus {
+  const { enabled, haDiscovery } = mqttForm(response.config);
+  return { ...response, enabled, haDiscovery };
 }
 
 const TEXT_FIELDS = ['host', 'username', 'baseTopic', 'clientId', 'discoveryPrefix'] as const;

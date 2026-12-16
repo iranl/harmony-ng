@@ -1,0 +1,209 @@
+import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
+import type { LayoutButton } from '../../lib/services/remote-layouts';
+import type { Device, DeviceCommand } from '../../lib/services/types';
+import { roleKey, type KeyBindings } from './keys';
+import { DEFAULT_ON_SCREEN, savedKey } from './layout';
+import { LEGACY_SLOT_ROLES, legacyDefaultGrid, sameCell } from './legacy-layout';
+
+/**
+ * The on-screen buttons editor (docs/UI_INVENTORY.md 3.07 to 3.13): edits the legacy 5 by 8 grid
+ * an activity's or a device's layout is stored as, so the legacy remotes keep reading it. Pure
+ * functions; the editor keeps the state.
+ */
+
+/** The legacy grid's slots: every saved grid has exactly these, or the legacy remote drops it. */
+export const GRID_SLOTS = 40;
+
+/** The legacy button styles (`editBtnVariant`): dark, cyan accent, green, orange, red. */
+export const BUTTON_VARIANTS = ['', 'primary', 'accent', 'warning', 'danger'] as const;
+export type ButtonVariant = (typeof BUTTON_VARIANTS)[number];
+
+/** Hold to repeat (`editBtnHoldRepeat`): as the command says, always, never. */
+export type HoldRepeat = 'auto' | 'on' | 'off';
+
+export type Grid = (LayoutButton | null)[];
+
+/** What a scope's layout falls back to: the default, and how to tell the default's cells. */
+export interface DefaultLayout {
+  /** The default grid; a draft equal to it is saved as no layout at all. */
+  grid: () => Grid;
+  /** A grid an older legacy remote saved as its default, never edited. */
+  isDefault?: (grid: readonly (LayoutButton | null)[]) => boolean;
+  /** A key of the keypad still where the default put it: kept for the legacy remotes, unlisted. */
+  keypadCell?: (button: LayoutButton, slot: number) => boolean;
+}
+
+/**
+ * Whether a cell is a key of the keypad that a legacy default put in that slot, unchanged: the
+ * default of the scope's devices, or the older one of every device. Its device can differ from
+ * the keypad's own (the legacy remote picks devices its own way), so it is told by its slot.
+ */
+export function legacyKeypadCell(
+  scopeDevices: readonly Device[],
+  devices: readonly Device[],
+): (button: LayoutButton, slot: number) => boolean {
+  const defaults = [legacyDefaultGrid(scopeDevices), legacyDefaultGrid(devices)];
+  return (button, slot) => {
+    const role = LEGACY_SLOT_ROLES.get(slot);
+    return (
+      role !== undefined &&
+      !DEFAULT_ON_SCREEN.includes(role) &&
+      defaults.some((grid) => sameCell(grid[slot], button))
+    );
+  };
+}
+
+/**
+ * The default grid of the editor: the legacy default for the legacy remotes, its on-screen
+ * buttons being those More keys shows without a saved layout (their device, command and name),
+ * each in its legacy slot.
+ */
+export function defaultGrid(scopeDevices: readonly Device[], bindings: KeyBindings): Grid {
+  const grid = legacyDefaultGrid(scopeDevices);
+  for (const [slot, role] of LEGACY_SLOT_ROLES) {
+    if (!DEFAULT_ON_SCREEN.includes(role)) continue;
+    const binding = bindings[role];
+    grid[slot] = binding
+      ? {
+          deviceId: binding.device.id,
+          command: binding.command.name,
+          ...commandSlot(binding.command),
+          label: roleKey(role, bindings).label,
+        }
+      : null;
+  }
+  return grid;
+}
+
+/**
+ * The grid to edit, from the one stored: the default when none is stored, it has no button, or
+ * it is still the default (engine_base.js `loadLayout`). A button whose device or command is no
+ * longer on the Hub is cleared (3.13); `dropped` counts them, and a grid left empty is the default.
+ */
+export function editableGrid(
+  stored: unknown,
+  devices: readonly Device[],
+  fallback: DefaultLayout,
+): { grid: Grid; dropped: number } {
+  const saved = Array.isArray(stored) ? (stored as unknown[]) : [];
+  const buttons = saved.map((cell) => (isButton(cell) ? cell : null));
+  if (!buttons.some(Boolean) || fallback.isDefault?.(buttons)) {
+    return { grid: fallback.grid(), dropped: 0 };
+  }
+  let dropped = 0;
+  const grid = Array.from({ length: GRID_SLOTS }, (_, slot) => {
+    const button = buttons[slot] ?? null;
+    if (button && !savedKey(button, devices)) {
+      dropped += 1;
+      return null;
+    }
+    return button;
+  });
+  return { grid: grid.some(Boolean) ? grid : fallback.grid(), dropped };
+}
+
+function isButton(cell: unknown): cell is LayoutButton {
+  return (
+    cell !== null &&
+    typeof cell === 'object' &&
+    typeof (cell as LayoutButton).command === 'string' &&
+    (cell as LayoutButton).command !== ''
+  );
+}
+
+/** The grid with `button` in `slot`, or in the first free slot; null when every slot is taken. */
+export function withButton(grid: Grid, slot: number | null, button: LayoutButton): Grid | null {
+  const at = slot ?? grid.indexOf(null);
+  if (at < 0) return null;
+  return grid.map((cell, index) => (index === at ? button : cell));
+}
+
+/** The grid with `slot` cleared (3.11). */
+export const withoutButton = (grid: Grid, slot: number): Grid =>
+  grid.map((cell, index) => (index === slot ? null : cell));
+
+/**
+ * The grid with the button of `slots[index]` swapped with the next shown one before or after it:
+ * the slots between them (keys the keypad has) stay where they are.
+ */
+export function moved(grid: Grid, slots: readonly number[], index: number, by: -1 | 1): Grid {
+  const from = slots[index];
+  const to = slots[index + by];
+  if (from === undefined || to === undefined) return grid;
+  return grid.map((cell, slot) => (slot === from ? grid[to]! : slot === to ? grid[from]! : cell));
+}
+
+/** The fields of the button editor (3.08 to 3.10). */
+export interface LayoutButtonForm {
+  deviceId: string;
+  /** The command's place among the device's: one name can be on two transports. */
+  commandIndex: string;
+  label: string;
+  variant: ButtonVariant;
+  holdRepeat: HoldRepeat;
+}
+
+const commandsOf = (devices: readonly Device[], id: string): DeviceCommand[] =>
+  devices.find((device) => device.id === id)?.commands.map(commandOf) ?? [];
+
+/** The editor's fields for `button`; a new one starts on `deviceId`'s first command. */
+export function layoutButtonForm(
+  button: LayoutButton | null,
+  devices: readonly Device[],
+  deviceId: string,
+): LayoutButtonForm {
+  const target = button ? String(button.deviceId) : deviceId;
+  const commands = commandsOf(devices, target);
+  // The command the remote sends for it: names match as the legacy engine matched them.
+  const sent = button ? savedKey(button, devices)?.binding?.command : undefined;
+  const index = sent
+    ? commandIndex(commands, { command: sent.name, ...commandSlot(sent) })
+    : button || commands.length === 0
+      ? -1
+      : 0;
+  const variant = BUTTON_VARIANTS.find((each) => each === (button?.variant ?? '')) ?? '';
+  return {
+    deviceId: target,
+    commandIndex: index >= 0 ? String(index) : '',
+    label: button?.label ?? '',
+    variant,
+    holdRepeat: button?.holdRepeat === undefined ? 'auto' : button.holdRepeat ? 'on' : 'off',
+  };
+}
+
+/** The command the form names; undefined while it names none. */
+export function formCommand(
+  form: LayoutButtonForm,
+  devices: readonly Device[],
+): DeviceCommand | undefined {
+  return form.commandIndex === ''
+    ? undefined
+    : commandsOf(devices, form.deviceId)[Number(form.commandIndex)];
+}
+
+const SLOT_FIELDS = ['commandId', 'transport', 'plugin'] as const;
+
+/**
+ * The button the form describes, keeping what the editor does not show; null while it names no
+ * command. An empty label, an auto hold and the dark style are left out, as the legacy remote
+ * reads them: the command's name, the command's own repeat, no style.
+ */
+export function layoutButtonFromForm(
+  form: LayoutButtonForm,
+  button: LayoutButton | null,
+  devices: readonly Device[],
+): LayoutButton | null {
+  const command = formCommand(form, devices);
+  if (!command) return null;
+  const next: LayoutButton = { ...button, deviceId: form.deviceId, command: command.name };
+  for (const field of SLOT_FIELDS) delete next[field];
+  Object.assign(next, commandSlot(command));
+  const label = form.label.trim();
+  if (label) next.label = label;
+  else delete next.label;
+  if (form.variant) next.variant = form.variant;
+  else delete next.variant;
+  if (form.holdRepeat === 'auto') delete next.holdRepeat;
+  else next.holdRepeat = form.holdRepeat === 'on';
+  return next;
+}

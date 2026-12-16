@@ -11,7 +11,7 @@
     bindingDevice,
     bindingKind,
     boundCommand,
-    deviceBinding,
+    keyBinding,
     type BindingKind,
   } from './b25-map';
 
@@ -125,7 +125,8 @@
       case 'unmapped':
         return onapply(null);
       case 'device_cmd':
-        if (device && command) onapply(deviceBinding(device.id, commands[Number(command)]));
+        // the key's binding it replaces: the same command keeps its fixed value (12.4)
+        if (device && command) onapply(keyBinding(device, Number(command), binding));
         return;
       case 'activity_start':
         if (activityId) onapply({ action: 'activity_start', activityId });

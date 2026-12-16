@@ -28,7 +28,9 @@
  *         (a device left out or rejected goes to unknown), 2 (available false stores unknown),
  *         3 (90 s of silence: unknown, session forgotten), states []; input moves since, a
  *         display field only sends an event; each entry rejection and whole-report 400; the 403
- *         of a sender that is not the bridge (a test hook: no bridge on main yet)
+ *         of a sender that is not the bridge (a test hook: no bridge on main yet); a reported
+ *         input follows the device's list (a respelling keeps since), also for a read before the tick;
+ *         a read and a report while the tick rebuilds after a save see the saved list
  *
  * Build: see tests/suite.d/18-device-state.sh
  */
@@ -44,8 +46,16 @@ static cJSON *s_root;
  * the caller gets its (now older) snapshot */
 static cJSON *s_race_next, *s_race_old;
 static int s_race_armed;
+/* test_reader_during_rebuild(): at the next acquire (a rebuild of the tick has begun), a read and
+ * a report on another thread come in before that rebuild is done */
+static int s_reader_armed;
+static void reader_during_rebuild(void);
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     (void)snap;
+    if (s_reader_armed) {
+        s_reader_armed = 0;
+        reader_during_rebuild();
+    }
     if (s_race_armed) {
         s_race_armed = 0;
         s_race_old = s_root;
@@ -791,7 +801,7 @@ static int is_unknown(const char *id) {
 
 static void reset_reporter(void) {
     memset(&g_rep_ha, 0, sizeof(g_rep_ha));
-    __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
+    g_built_count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST); /* the table follows */
 }
 
 static void test_report_numbers(void) {
@@ -1065,6 +1075,37 @@ static void test_report_reload_race(void) {
     s_race_old = NULL;
 }
 
+/* A read and a report that come while the tick is still rebuilding the table after a save (iranl
+ * on #549): each sees the saved list, not the old table. A flag the tick had already taken sent
+ * both to the old table: no entry for device 8, and its report rejected. */
+static int s_mid_entries = -1, s_mid_code;
+static char s_mid_ans[sizeof(s_ans)];
+static void reader_during_rebuild(void) {
+    cJSON *arr = device_state_entries("8");
+    s_mid_entries = cJSON_GetArraySize(arr);
+    cJSON_Delete(arr);
+    s_mid_code = rep(2, 1, "[{\"device\": \"8\", \"available\": true, \"power\": \"on\"}]", 5100000);
+    snprintf(s_mid_ans, sizeof(s_mid_ans), "%s", s_ans);
+}
+
+static void test_reader_during_rebuild(void) {
+    printf("[-] 13.4 a read and a report while the tick rebuilds after a save see the saved list\n");
+    reset_reporter();
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}]}", 5100000);
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"},"
+                         " {\"id\": \"8\", \"stateSource\": \"ha\"}]}");
+    device_state_config_changed(); /* the save */
+    s_reader_armed = 1;
+    device_state_tick();           /* its rebuild lets the other thread in at the snapshot */
+    CHECK(s_reader_armed == 0, "the read and the report came while the tick was rebuilding");
+    CHECK(s_mid_entries == 1, "the read lists device 8 of the saved list (%d entries)", s_mid_entries);
+    CHECK(s_mid_code == 200 && strstr(s_mid_ans, "\"accepted\":1,\"rejected\":[]"),
+          "the report for device 8, just given the ha source, is taken (%d %s)", s_mid_code, s_mid_ans);
+    CHECK(ent("8") != NULL, "and the table keeps the saved list after the tick");
+    reset_reporter();
+}
+
 static void test_report_rejections(void) {
     printf("[-] 13.4 entry rejections and whole-report refusals\n");
     reset_reporter();
@@ -1190,6 +1231,69 @@ static void test_report_rejections(void) {
     s_have_instance = 0;
 }
 
+/* A reported input after a save of the device's list (13.4): a respelling is not a change of
+ * value (since stays), a name the list lost is (input null, since moves); a read right after the
+ * save (GET, the snapshot, the MQTT list) already sees the new list, before any tick */
+#define FOLLOW_DEV(a, b) "{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\", \"commands\": [" \
+    "{\"id\": \"c1\", \"name\": \"InputHdmi1\"}, {\"id\": \"c2\", \"name\": \"InputTv\"}], \"inputs\": [" \
+    "{\"name\": \"" a "\", \"command\": \"InputHdmi1\"}, {\"name\": \"" b "\", \"command\": \"InputTv\"}]}]}"
+
+static void test_input_follow_list(void) {
+    printf("[-] 13.4 a reported input follows the device's list\n");
+    reset_reporter();
+    long long now = 95000000;
+    load(FOLLOW_DEV("HDMI 1", "TV"), now);
+    take(now, WALL);
+    CHECK(rep(200, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", now) == 200 &&
+          strcmp(ent("1")->rep.input, "HDMI 1") == 0 && ent("1")->since_ms == now, "HDMI 1 reported (%s)", s_ans);
+    take(now, WALL);
+    load(FOLLOW_DEV("Hdmi 1", "TV"), now + 5000);
+    CHECK(strcmp(ent("1")->rep.input, "Hdmi 1") == 0 && ent("1")->dirty, "a list that spells it otherwise: given out as the list spells it, in the next event");
+    CHECK(ent("1")->since_ms == now, "a respelling is no change of value: since stays (%lld, was %lld)", ent("1")->since_ms, now);
+    take(now + 5000, WALL);
+    /* a save that drops the name, read before the main loop's tick */
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse(FOLLOW_DEV("HDMI One", "TV"));
+    device_state_config_changed();
+    cJSON *arr = device_state_entries("1");
+    const cJSON *o = cJSON_GetArrayItem(arr, 0);
+    CHECK(o && cJSON_IsNull(cJSON_GetObjectItem(o, "input")) && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(o, "power")), "on") == 0,
+          "a read right after a save that dropped the name: input null, the rest kept, before any tick");
+    cJSON_Delete(arr);
+    CHECK(ent("1")->since_ms != now, "a name the list lost is a change of value: since moves");
+    reset_reporter();
+}
+
+/* A reported input not in the device's list (13.4, option B of #549): the entry is applied with
+ * input null, its power and display fields kept, and the answer names the device in
+ * inputs_dropped (left out when nothing was dropped); an input null after a name moves since */
+static void test_input_dropped(void) {
+    printf("[-] 13.4 a reported input not in the list is dropped, the entry applied\n");
+    reset_reporter();
+    long long now = 96000000;
+    load(FOLLOW_DEV("HDMI 1", "TV"), now);
+    take(now, WALL);
+    CHECK(rep(300, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 1\"}]", now) == 200 &&
+          strstr(s_ans, "inputs_dropped") == NULL, "a name of the list: taken, no inputs_dropped (%s)", s_ans);
+    take(now, WALL);
+    now += 2000;
+    CHECK(rep(300, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 9\", \"volume\": 0.5}]", now) == 200,
+          "a name not in the list: 200 (%s)", s_ans);
+    cJSON *a = cJSON_Parse(s_ans);
+    const cJSON *d = cJSON_GetObjectItem(a, "inputs_dropped");
+    const cJSON *d0 = cJSON_GetArrayItem(d, 0);
+    CHECK(cJSON_GetObjectItem(a, "accepted")->valueint == 1 && cJSON_GetArraySize(cJSON_GetObjectItem(a, "rejected")) == 0 &&
+          cJSON_GetArraySize(d) == 1 && strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d0, "device")), "1") == 0 &&
+          strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(d0, "error")), "input is not one of the device's inputs") == 0,
+          "accepted, not rejected, named in inputs_dropped (%s)", s_ans);
+    cJSON_Delete(a);
+    ds_entry_t *e = ent("1");
+    CHECK(e->available && e->power == DS_P_ON && !(e->rep.set & DS_F_INPUT) && e->rep.input[0] == '\0' &&
+          (e->rep.set & DS_F_VOLUME) && e->rep.volume == 0.5, "applied with input null, power and volume kept");
+    CHECK(e->since_ms == now && e->dirty, "the input went from HDMI 1 to null: since moves, in the next event");
+    reset_reporter();
+}
+
 static void test_plugin_reports(void) {
     printf("[-] 13.4 / 1.5 plugin state reports\n");
     long long now = 90000000;
@@ -1267,11 +1371,14 @@ int main(void) {
     test_report_rules();
     test_report_rejections();
     test_report_reload_race();
+    test_reader_during_rebuild();
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();
     test_report_order_and_bounds();
     test_plugin_reports();
+    test_input_follow_list();
+    test_input_dropped();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

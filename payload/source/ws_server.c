@@ -236,23 +236,81 @@ static int send_all(int fd, const void *buf, size_t len) {
     return 0;
 }
 
+/* Output queue of each client. Frames are written with MSG_DONTWAIT; what the socket does not
+ * take at once waits here and the main loop sends it on (ws_server_tick). The writes used to
+ * block (2 s per send() call, and send_all() went on as long as each call moved a byte) under
+ * one lock for all clients, so a client that read a few bytes now and then held the main loop
+ * and every other sender. A client whose queue grows past WS_TXQ_MAX_BYTES, or that has not
+ * taken its queue within WS_TXQ_MAX_AGE_S, is dropped. */
+#define WS_TXQ_MAX_BYTES (256 * 1024)
+#define WS_TXQ_MAX_AGE_S 5
+struct ws_txq {
+    pthread_mutex_t lock;
+    unsigned int gen; /* client the queue belongs to (g_client_gen) */
+    char *buf;
+    size_t len;  /* bytes in buf */
+    size_t off;  /* bytes of buf already sent */
+    time_t since; /* when the queue last went from empty to not empty */
+};
+static struct ws_txq g_txq[WS_MAX_CLIENTS] = { [0 ... WS_MAX_CLIENTS - 1] = { .lock = PTHREAD_MUTEX_INITIALIZER } };
+
+/* call with g_txq[slot].lock held: 1 while slot still holds fd of generation gen. The removers
+ * take the queue's lock around their close, so under it the answer stays true until the frame
+ * is queued and sent: a frame never lands on a connection that took the fd number since. Lock
+ * order: a queue's lock, then g_clients_lock. */
+#ifdef TEST_HARNESS
+void (*ws_test_after_lookup)(int client_fd);
+#endif
+
+static int slot_holds(int slot, int fd, unsigned int gen) {
+    pthread_mutex_lock(&g_clients_lock);
+    int holds = g_clients[slot] == fd && g_client_gen[slot] == gen;
+    pthread_mutex_unlock(&g_clients_lock);
+    return holds;
+}
+
+/* call with q->lock held: the queue of a client that is gone */
+static void txq_drop(struct ws_txq *q) {
+    free(q->buf);
+    q->buf = NULL;
+    q->len = q->off = 0;
+    q->gen = 0;
+}
+
 void ws_remove_client(int client_fd) {
-    int found = 0;
+    int slot = -1;
+    unsigned int gen = 0;
     pthread_mutex_lock(&g_clients_lock);
     for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
         if (g_clients[i] == client_fd) {
-            g_clients[i] = -1;
-            g_client_checked[i] = 0;
-            cred_wipe(g_client_cred[i], sizeof(g_client_cred[i])); /* the kept credential goes with it */
-            if (g_client_count > 0) g_client_count--;
-            found = 1;
+            slot = (int)i;
+            gen = g_client_gen[i];
             break;
         }
     }
     pthread_mutex_unlock(&g_clients_lock);
+    if (slot < 0) return;
+    /* Removed and closed under the queue's lock: a sender that checked this client under the
+     * same lock is done with the fd before it can be given to another connection */
+    struct ws_txq *q = &g_txq[slot];
+    int found = 0;
+    pthread_mutex_lock(&q->lock);
+    pthread_mutex_lock(&g_clients_lock);
+    if (g_clients[slot] == client_fd && g_client_gen[slot] == gen) {
+        g_clients[slot] = -1;
+        g_client_checked[slot] = 0;
+        cred_wipe(g_client_cred[slot], sizeof(g_client_cred[slot])); /* the kept credential goes with it */
+        if (g_client_count > 0) g_client_count--;
+        found = 1;
+    }
+    pthread_mutex_unlock(&g_clients_lock);
     /* Close only a registered client: a broadcast and the main loop can both see a dead
      * socket, and the second close would hit an fd that may already be reused */
-    if (found) close(client_fd);
+    if (found) {
+        if (q->gen == gen) txq_drop(q);
+        close(client_fd);
+    }
+    pthread_mutex_unlock(&q->lock);
 }
 
 void ws_close_all(void) {
@@ -355,23 +413,6 @@ void ws_set_client_ping_interval(int client_fd, unsigned int gen, int secs) {
     pthread_mutex_unlock(&g_clients_lock);
 }
 
-/* Output queue of each client. Frames are written with MSG_DONTWAIT; what the socket does not
- * take at once waits here and the main loop sends it on (ws_server_tick). The writes used to
- * block (2 s per send() call, and send_all() went on as long as each call moved a byte) under
- * one lock for all clients, so a client that read a few bytes now and then held the main loop
- * and every other sender. A client whose queue grows past WS_TXQ_MAX_BYTES, or that has not
- * taken its queue within WS_TXQ_MAX_AGE_S, is dropped. */
-#define WS_TXQ_MAX_BYTES (256 * 1024)
-#define WS_TXQ_MAX_AGE_S 5
-struct ws_txq {
-    pthread_mutex_t lock;
-    unsigned int gen; /* client the queue belongs to (g_client_gen) */
-    char *buf;
-    size_t len;  /* bytes in buf */
-    size_t off;  /* bytes of buf already sent */
-    time_t since; /* when the queue last went from empty to not empty */
-};
-static struct ws_txq g_txq[WS_MAX_CLIENTS] = { [0 ... WS_MAX_CLIENTS - 1] = { .lock = PTHREAD_MUTEX_INITIALIZER } };
 
 /* Sends what the socket takes without waiting; called with q->lock held. 0 while the client is
  * fine (queue empty or still waiting), -1 when it has to go. */
@@ -394,7 +435,9 @@ static int txq_flush(int fd, struct ws_txq *q) {
 
 /* Queues one whole frame (header and payload) for the client on fd and sends what it can.
  * -1 when fd is not a client, or the client cannot keep up (the caller drops it). */
-static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *payload, size_t plen) {
+/* want_gen 0: whichever client holds fd; else only that client (the fd may have been taken again) */
+static int ws_queue_frame_gen(int fd, unsigned int want_gen, const uint8_t *hdr, size_t hlen, const void *payload,
+                              size_t plen) {
     int slot = -1;
     unsigned int gen = 0;
     pthread_mutex_lock(&g_clients_lock);
@@ -406,11 +449,20 @@ static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *p
         }
     }
     pthread_mutex_unlock(&g_clients_lock);
-    if (slot < 0) return -1;
+    if (slot < 0 || (want_gen && gen != want_gen)) return -1;
+#ifdef TEST_HARNESS
+    if (ws_test_after_lookup) ws_test_after_lookup(fd);
+#endif
 
     struct ws_txq *q = &g_txq[slot];
     int rc = 0;
     pthread_mutex_lock(&q->lock);
+    /* the check again under the queue's lock: the client may have gone, and its fd number been
+     * taken by another connection, between the look-up and here */
+    if (!slot_holds(slot, fd, gen)) {
+        pthread_mutex_unlock(&q->lock);
+        return -1;
+    }
     if (q->gen != gen) { /* a new client in the slot: the old one's bytes are not for it */
         free(q->buf);
         q->buf = NULL;
@@ -446,7 +498,11 @@ static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *p
     return rc;
 }
 
-int ws_send_text(int client_fd, const char *text) {
+static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *payload, size_t plen) {
+    return ws_queue_frame_gen(fd, 0, hdr, hlen, payload, plen);
+}
+
+static int ws_send_text_to(int client_fd, unsigned int gen, const char *text) {
     if (client_fd < 0 || !text) return -1;
 
     size_t payload_len = strlen(text);
@@ -469,7 +525,16 @@ int ws_send_text(int client_fd, const char *text) {
         hlen = 10;
     }
 
-    return ws_queue_frame(client_fd, header, hlen, text, payload_len);
+    return ws_queue_frame_gen(client_fd, gen, header, hlen, text, payload_len);
+}
+
+int ws_send_text(int client_fd, const char *text) {
+    return ws_send_text_to(client_fd, 0, text);
+}
+
+int ws_send_text_gen(int client_fd, unsigned int gen, const char *text) {
+    if (!gen) return -1;
+    return ws_send_text_to(client_fd, gen, text);
 }
 
 void ws_broadcast_text(const char *text) {
@@ -536,23 +601,33 @@ static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
     for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
         if (g_clients[i] == client_fd && g_client_gen[i] == gen) {
             slot = (int)i;
-            g_clients[i] = -1;
-            g_client_checked[i] = 0;
-            cred_wipe(g_client_cred[i], sizeof(g_client_cred[i]));
-            if (g_client_count > 0) g_client_count--;
             break;
         }
     }
     pthread_mutex_unlock(&g_clients_lock);
     if (slot < 0) return; /* gone meanwhile: someone else closed it */
+    /* removed and closed under the queue's lock (see ws_remove_client) */
     struct ws_txq *q = &g_txq[slot];
     pthread_mutex_lock(&q->lock);
-    if (q->gen != gen || q->len <= q->off) {
-        uint8_t frame[4] = {0x88, 0x02, (uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
-        if (send(client_fd, frame, sizeof(frame), MSG_NOSIGNAL | MSG_DONTWAIT) < 0) { /* best effort */ }
+    int found = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    if (g_clients[slot] == client_fd && g_client_gen[slot] == gen) {
+        g_clients[slot] = -1;
+        g_client_checked[slot] = 0;
+        cred_wipe(g_client_cred[slot], sizeof(g_client_cred[slot]));
+        if (g_client_count > 0) g_client_count--;
+        found = 1;
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    if (found) {
+        if (q->gen != gen || q->len <= q->off) {
+            uint8_t frame[4] = {0x88, 0x02, (uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
+            if (send(client_fd, frame, sizeof(frame), MSG_NOSIGNAL | MSG_DONTWAIT) < 0) { /* best effort */ }
+        }
+        if (q->gen == gen) txq_drop(q);
+        close(client_fd);
     }
     pthread_mutex_unlock(&q->lock);
-    close(client_fd);
 }
 
 void ws_close_client(int client_fd, unsigned int gen, int code) {
@@ -867,7 +942,7 @@ int ws_server_tick(void) {
         struct ws_txq *q = &g_txq[i];
         pthread_mutex_lock(&q->lock);
         if (q->len > q->off) {
-            if (fds[i] < 0 || q->gen != gens[i]) {
+            if (fds[i] < 0 || q->gen != gens[i] || !slot_holds((int)i, fds[i], gens[i])) {
                 free(q->buf);
                 q->buf = NULL;
                 q->len = q->off = 0;

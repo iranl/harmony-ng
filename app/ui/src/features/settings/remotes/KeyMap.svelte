@@ -27,6 +27,7 @@
   import ButtonMapContext from './ButtonMapContext.svelte';
   import {
     copyOf,
+    deviceById,
     isValidLayerName,
     keyMapOf,
     screenItemDraft,
@@ -35,6 +36,7 @@
     summarizeBinding,
     withLayer,
     withoutLayer,
+    withRenamedLayer,
     withScreenItem,
     type MapContext,
     type MappingScope,
@@ -47,6 +49,8 @@
   import { numbersDevice, presetBinding, type PresetChange, type PresetKind } from './presets';
   import type { KeyState } from './RemotePicture.svelte';
   import RemoteKeysView from './RemoteKeysView.svelte';
+  import ScreenButtonList from './ScreenButtonList.svelte';
+  import { newButtonDevice, type ScreenButtonsAt } from './screen-buttons';
   import {
     isHeadless,
     KEYBOARD,
@@ -69,6 +73,8 @@
     devices: readonly Device[];
     http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
     loadRenderer?: typeof loadRemoteRenderer;
+    /** The activity the map opens on; the Off context by default. */
+    activityId?: string;
   }
 
   let {
@@ -79,10 +85,10 @@
     devices,
     http,
     loadRenderer,
+    activityId = $bindable(OFF_ID),
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
-  let activityId = $state(OFF_ID);
   let deviceId = $state('');
   let layer = $state('');
   let selected = $state('Select');
@@ -104,6 +110,12 @@
   const layerNames = $derived(Object.keys(map.layers ?? {}));
   const reserving = $derived(physicalNavOn(config));
   const noLayer = $derived(scope === 'layer' && !layer);
+  /** Whose on-screen buttons the page edits: an activity's (Off has none) or a device page's. */
+  const screenAt = $derived.by((): ScreenButtonsAt | null => {
+    if (screenless) return null;
+    if (scope === 'device') return deviceId ? { scope, deviceId } : null;
+    return scope === 'activity' && activityId !== OFF_ID ? { scope, activityId } : null;
+  });
 
   // A remote without a screen browses no device: its keys use the activity maps only.
   $effect(() => {
@@ -184,8 +196,10 @@
   );
 
   function applyPreset(device: string, changes: PresetChange[]): void {
+    // a key already bound to the same command keeps its fixed value (presetBinding)
+    const bound = deviceById(devices, device);
     map = changes.reduce(
-      (next, change) => withBinding(next, at, change.key, presetBinding(device, change.command)),
+      (next, change) => withBinding(next, at, change.key, presetBinding(bound, device, change)),
       map,
     );
     preset = null;
@@ -215,6 +229,10 @@
   {layerNames}
   {screenless}
   oncreatelayer={createLayer}
+  onrenamelayer={(name) => {
+    map = withRenamedLayer(map, layer, name);
+    layer = name;
+  }}
   ondeletelayer={() => (map = withoutLayer(map, layer))}
 />
 {#if layerError}
@@ -281,7 +299,23 @@
       {names}
       onedit={() => (editing = { key: selected })}
     />
-    {#each [['screen_buttons', 'remotes.screen_buttons_section'], ['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
+    {#if screenAt}
+      <ScreenButtonList
+        bind:map
+        at={screenAt}
+        {devices}
+        {names}
+        deviceId={newButtonDevice(activityId, activities, devices)}
+        onmultipress={screenAt.scope === 'activity'
+          ? (index) =>
+              (editing = {
+                key: screenRows('screen_buttons')[index]!.title,
+                item: { kind: 'screen_buttons', index },
+              })
+          : null}
+      />
+    {/if}
+    {#each [['favorites', 'remotes.favorites_section']] as const as [kind, label] (kind)}
       {@const rows = screenRows(kind)}
       {#if rows.length > 0}
         <BindingList

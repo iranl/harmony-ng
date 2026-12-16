@@ -120,7 +120,7 @@ TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
 K6_DEFER_KB=0
 K6_PF=v4
-install_room_kb() {{ echo 100; }}
+install_room_kb() {{ _irk_kb=100; }}
 download_retry() {{ echo "${{1%%\\?*}}" >> '{r}/downloads'; cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2" 2>/dev/null; }}
 # as hub_util ota-verify for the files the manifest gives a SHA-256 (the images here have none)
 verify_files() {{
@@ -1108,16 +1108,20 @@ class PruneWww(unittest.TestCase):
     def test_unused_bundles_go_used_ones_stay(self):
         self.gz("index.html.gz", '<script src="./assets/index-CURRENT1.js"></script>'
                                  '<link href="./assets/index-CSSNOW12.css">')
-        self.gz("assets/index-CURRENT1.js.gz", 'import("./web-LAZYNOW1.js"); fetch("remote_render.wasm")')
-        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "remote_render.wasm.gz", "favicon-X.png"):
+        # the bundle imports the language chunk statically (android-app/vite.config.js)
+        self.gz("assets/index-CURRENT1.js.gz", 'import "./web-languages-LANGNOW1.js"; import("./web-LAZYNOW1.js"); '
+                                               'fetch("remote_render.wasm")')
+        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "web-languages-LANGNOW1.js.gz",
+                     "remote_render.wasm.gz", "favicon-X.png"):
             (self.assets / keep).write_bytes(b"k" * 100)
-        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz"):
+        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz",
+                    "web-languages-LANGOLD1.js.gz"):
             (self.assets / old).write_bytes(b"o" * 2048)
         out = self.run_it()
         self.assertEqual(sorted(p.name for p in self.assets.iterdir()),
                          ["favicon-X.png", "index-CSSNOW12.css.gz", "index-CURRENT1.js.gz", "remote_render.wasm.gz",
-                          "web-LAZYNOW1.js.gz"])
-        self.assertIn("Removed web UI files no page loads (8 KB)", out)
+                          "web-LAZYNOW1.js.gz", "web-languages-LANGNOW1.js.gz"])
+        self.assertIn("Removed web UI files no page loads (10 KB)", out)
         self.assertFalse(list((self.root / "tmp").iterdir()), "its temporary file is removed")
 
     def test_no_page_removes_nothing(self):
@@ -1125,6 +1129,160 @@ class PruneWww(unittest.TestCase):
             (self.assets / name).write_bytes(b"o" * 2048)
         self.assertEqual(self.run_it(), "")
         self.assertEqual(len(list(self.assets.iterdir())), 2)
+
+
+class RoomMeasurement(unittest.TestCase):
+    """Exercise the real preflight with a missing result at each depth of the walk."""
+
+    def check_room(self, fault, icons=True, expect_rc=None, setup_fn=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "cache").mkdir()
+            if icons:
+                (root / "cache/icons.tar.gz").write_bytes(b"x" * 4096)
+            (root / "pkg/scripts").mkdir(parents=True)
+            (root / "pkg/scripts/test.sh").write_bytes(b"abc")
+            if setup_fn:
+                setup_fn(root)
+            funcs = "".join(function_text(n) for n in (
+                "file_md5", "flash_bytes", "www_room_bytes", "install_room_kb", "room_need_kb",
+                "install_room_check", "drop_icons", "icons_dest", "pkg_dropbear", "link_kept"))
+            funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
+            script = funcs + """
+df() { echo header; echo 'flash 1000 935 65'; }
+flash_free_kb() { echo 69; }
+flash_reserve_kb() { echo 1; }
+room_hint() { :; }
+kpkg_hint() { :; }
+gzip() { return 1; }
+""" + fault + '\ninstall_room_check pkg\n'
+            r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
+            if expect_rc is None:
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+            else:
+                self.assertEqual(r.returncode, expect_rc, r.stdout)
+            self.assertEqual(r.stderr, "")
+            return r.stdout, (root / "cache/icons.tar.gz").exists()
+
+    def test_file_measurement_failed(self):
+        out, kept = self.check_room('wc() { return 1; }')
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_installed_file_measurement_failed(self):
+        def setup(root):
+            (root / "data/harmony").mkdir(parents=True)
+            (root / "data/harmony/test.sh").write_bytes(b"FAIL_INSTALLED")
+        out, kept = self.check_room(
+            'wc() { _d=$(cat); case "$_d" in *FAIL_INSTALLED*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }',
+            setup_fn=setup)
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_www_file_measurement_failed(self):
+        def setup(root):
+            (root / "pkg/www").mkdir(parents=True)
+            (root / "pkg/www/index.html.gz").write_bytes(b"FAIL_WWW")
+        out, kept = self.check_room(
+            'wc() { _d=$(cat); case "$_d" in *FAIL_WWW*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }',
+            setup_fn=setup)
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_installed_www_measurement_failed(self):
+        # Exercise both replacement and files removed by step E. Only the
+        # installed file has the marker, so the package scan still succeeds.
+        for name in ("index.html.gz", "assets/index-old.js.gz",
+                     "assets/icons/old.png", "app/old.js"):
+            with self.subTest(name=name):
+                def setup(root):
+                    (root / "pkg/www").mkdir(parents=True)
+                    (root / "pkg/www/index.html.gz").write_bytes(b"new")
+                    old = root / "cache/www" / name
+                    old.parent.mkdir(parents=True)
+                    old.write_bytes(b"FAIL_OLD")
+
+                out, kept = self.check_room(
+                    'wc() { _d=$(cat); case "$_d" in FAIL_OLD) return 1;; '
+                    '*) printf "%s" "$_d" | command wc -c;; esac; }',
+                    setup_fn=setup)
+                self.assertIn("Could not measure", out)
+                self.assertTrue(kept)
+
+    def test_missing_reserve(self):
+        out, kept = self.check_room('flash_reserve_kb() { :; }')
+        self.assertIn("Could not measure", out)
+        self.assertTrue(kept)
+
+    def test_failed_icons_estimate_keeps_archive(self):
+        out, kept = self.check_room('install_room_kb() { [ -z "$ICONS_GONE" ] || return 1; _irk_kb=66; }')
+        self.assertIn("Nothing was changed: restart the Hub and run the update again.", out)
+        self.assertTrue(kept)
+
+    def test_no_icons_no_second_walk(self):
+        out, _ = self.check_room('install_room_kb() { [ -z "$ICONS_GONE" ] || echo repeated >&2; _irk_kb=66; }',
+                                 icons=False)
+        self.assertIn("67 KB", out)
+
+    def test_no_free_space_reading_after_removal(self):
+        out, kept = self.check_room('install_room_kb() { _irk_kb=66; }\nflash_free_kb() { :; }', expect_rc=0)
+        self.assertFalse(kept)
+
+    def test_drop_icons_unreadable_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "cache").mkdir()
+            (root / "cache/icons.tar.gz").write_bytes(b"FAIL_ICON")
+            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "drop_icons"))
+            funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
+            script = funcs + """
+_fb_bytes=99999999
+gzip() { return 1; }
+wc() { _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }
+drop_icons 10 100
+"""
+            r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(r.stderr, "")
+            self.assertTrue((root / "cache/icons.tar.gz").exists())
+
+    def test_kernel6_fetch_unreadable_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "cache").mkdir()
+            (root / "cache/icons.tar.gz").write_bytes(b"FAIL_ICON")
+            (root / "proc").mkdir()
+            (root / "proc/mtd").write_text("")
+            (root / "proc/mounts").write_text("")
+            (root / "tmp").mkdir()
+            (root / "tmp/manifest.json").write_text(
+                '{"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}'
+            )
+            (root / "tmp/harmony-hub-rootfs.sqfs").write_bytes(b"r" * (200 * 1024))
+            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "kernel6_fetch"))
+            funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
+            script = f"""
+TMPDIR="{tmp}/tmp"
+K6=0
+_fb_bytes=99999999
+uname() {{ echo harmony; }}
+download_retry() {{ :; }}
+verify_files() {{ return 0; }}
+kpkg_platform() {{ echo v4; }}
+kpkg_prune() {{ :; }}
+kpkg_plan() {{ KPKG_KB=0; }}
+flash_free_kb() {{ echo 10; }}
+flash_reserve_kb() {{ echo 1; }}
+kpkg_hint() {{ :; }}
+df() {{ echo header; echo 'flash 1000 990 10'; }}
+gzip() {{ return 1; }}
+wc() {{ _d=$(cat); case "$_d" in *FAIL_ICON*) return 1;; *) printf "%s" "$_d" | command wc -c;; esac; }}
+""" + funcs + '\nkernel6_fetch\n'
+            r = subprocess.run(["sh", "-c", script], cwd=root, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(r.stderr, "")
+            self.assertNotIn("decided with the package's room check", r.stdout)
+            self.assertTrue((root / "cache/icons.tar.gz").exists())
 
 
 class InstallRoomKb(unittest.TestCase):
@@ -1152,7 +1310,7 @@ class InstallRoomKb(unittest.TestCase):
                                                   "icons_dest", "www_room_bytes", "link_kept", "flash_bytes",
                                                   "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
-        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
+        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1" && echo "$_irk_kb"\n')
         self.pkg = r / "pkg"
 
     def tearDown(self):

@@ -275,3 +275,27 @@ export function pluginDefaultCommands(
       };
     });
 }
+
+/**
+ * The plugin's catalogue of commands (legacy `pluginSelectableCommands`): its default commands,
+ * then its optional ones, as a new device's are made; a name given twice (case aside) is kept once.
+ */
+export function pluginCatalogue(
+  pluginId: string,
+  definition: PluginDeviceDefinition | undefined,
+): DeviceCommand[] {
+  const listed = [
+    ...(definition?.default_commands ?? []),
+    ...(definition?.optional_commands ?? []),
+  ];
+  const seen = new Set<string>();
+  return pluginDefaultCommands(
+    pluginId,
+    definition && { ...definition, default_commands: listed },
+  ).filter(({ name }) => {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

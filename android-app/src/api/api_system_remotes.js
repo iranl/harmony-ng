@@ -188,6 +188,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
     }
+    // a list as JSON text, as "commands" ("[]" removes it)
+    if (Array.isArray(data.inputs)) {
+      payload.inputs = JSON.stringify(data.inputs);
+    }
     return this.postForm('/ir/device', payload);
   }
 

@@ -54,6 +54,94 @@ class MigrateInputShapes(unittest.TestCase):
         names = [c["name"] for c in out["devices"][0]["commands"]]
         self.assertEqual(names, ["PowerOn", "Mute"])
 
+    def test_stock_inputs_past_32_one_warning(self):
+        """A stock input past the 32nd is left out with one warning, also when it has several
+        commands (not the "takes its last command" warning as well)"""
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        inputs = [{"InputName": "In %02d" % i, "Actions": press("Input%02d" % i)} for i in range(32)]
+        inputs.append({"InputName": "Extra", "Actions": press("Exit", "InputB")})
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
+        warnings = []
+        cmds = [{"name": "Input%02d" % i} for i in range(32)] + [{"name": "InputB"}, {"name": "Exit"}]
+        out = mig.stock_device_inputs(item, cmds, "TV", warnings)
+        self.assertEqual(len(out), 32)
+        extra = [w for w in warnings if "'Extra'" in w]
+        self.assertEqual(extra, ["device 'TV': input 'Extra' left out (at most 32 inputs)"], warnings)
+
+    def test_stock_inputs_through_a_menu_left_out(self):
+        """A stock input reached by a walk through the device's source menu (iranl on #549) is
+        left out with a warning, not stored as its last key: HDMI 1 = Source, DirectionDown,
+        Select would store Select and HDMI 2 = Source, DirectionDown, DirectionDown would store
+        DirectionDown. Exit presses before the input's own command are still dropped (TV), a
+        command repeated stays (HDMI 3), and no input becomes a navigation key (Ok alone)"""
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        inputs = [{"InputName": "HDMI 1", "Actions": press("Source", "DirectionDown", "Select")},
+                  {"InputName": "HDMI 2", "Actions": press("Source", "DirectionDown", "DirectionDown")},
+                  {"InputName": "AV", "Actions": press("Source", "InputAv")},
+                  {"InputName": "Ok alone", "Actions": press("OK")},
+                  {"InputName": "TV", "Actions": press("Exit", "EXIT", "InputTv")},
+                  {"InputName": "HDMI 3", "Actions": press("InputHdmi3", "InputHdmi3")}]
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
+        cmds = [{"name": n} for n in ("Source", "DirectionDown", "Select", "InputAv", "OK", "Exit",
+                                      "InputTv", "InputHdmi3")]
+        warnings = []
+        out = mig.stock_device_inputs(item, cmds, "TV", warnings)
+        self.assertEqual(out, [{"name": "TV", "command": "InputTv"}, {"name": "HDMI 3", "command": "InputHdmi3"}])
+        for name, sent in (("HDMI 1", "Source, DirectionDown, Select"),
+                           ("HDMI 2", "Source, DirectionDown, DirectionDown"),
+                           ("AV", "Source, InputAv"), ("Ok alone", "OK")):
+            self.assertIn(f"device 'TV': input '{name}' not in its input list (stock sends {sent}: "
+                          f"not one command that selects it)", warnings)
+        self.assertIn("device 'TV': input 'TV' takes its last command, InputTv (stock sends Exit, EXIT, "
+                      "InputTv; the commands before it are not kept)", warnings)
+        self.assertEqual(len(warnings), 5, warnings)
+
+    def test_stock_inputs_sharing_a_command_left_out(self):
+        """Stock inputs with different names that end up with the same command (iranl on #549:
+        HDMI 1 = Source and HDMI 2 = Source, Source both gave Source) are all left out with a
+        warning: no entry would select its input. This is checked before the 32 limit, so they
+        take no place in the list, and on the command as stored (case folded). The same input
+        listed twice with the same command is still one input, without a warning"""
+        press = lambda *names: [{"__type": "IRPressAction", "IRCommandName": n, "Order": i, "Duration": None}
+                                for i, n in enumerate(names)]
+        inputs = [{"InputName": "HDMI 1", "Actions": press("Source")},
+                  {"InputName": "HDMI 2", "Actions": press("Source", "Source")},
+                  {"InputName": "AV", "Actions": press("SOURCE")},
+                  {"InputName": "Netflix", "Actions": press("Netflix")},
+                  {"InputName": "netflix", "Actions": press("Netflix")},
+                  {"InputName": "TV", "Actions": press("Exit", "InputTv")},
+                  {"InputName": "Live TV", "Actions": press("InputTv")}]
+        inputs += [{"InputName": "In %02d" % i, "Actions": press("Input%02d" % i)} for i in range(31)]
+        item = {"DeviceFeatures": [{"__type": "InputFeature", "InputType": 1, "Inputs": inputs}]}
+        cmds = [{"name": n} for n in ("Source", "Netflix", "Exit", "InputTv")]
+        cmds += [{"name": "Input%02d" % i} for i in range(31)]
+        warnings = []
+        out = mig.stock_device_inputs(item, cmds, "TV", warnings)
+        self.assertEqual(out[0], {"name": "Netflix", "command": "Netflix"})
+        self.assertEqual([e["name"] for e in out[1:]], ["In %02d" % i for i in range(31)])
+        self.assertEqual(warnings, [
+            "device 'TV': inputs 'HDMI 1', 'HDMI 2', 'AV' not in its input list (all send Source: "
+            "one command cannot select each of them)",
+            "device 'TV': inputs 'TV', 'Live TV' not in its input list (all send InputTv: "
+            "one command cannot select each of them)"])
+
+    def test_device_inputs_kept_by_the_rules_of_the_hub(self):
+        """A harmony-ng config migrated again keeps its input lists (docs/API.md 3.2): the entries
+        the Hub would store, the command in its stored case; the others are left out"""
+        dev = {"id": "1", "name": "TV", "commands": [{"name": "InputHdmi1"}, {"name": "InputTv"}],
+               "inputs": [{"name": "HDMI 1", "command": "inputhdmi1"}, {"name": "hdmi 1", "command": "InputTv"},
+                          {"name": "X", "command": "Nope"}, {"name": "y" * 64, "command": "InputTv"},
+                          {"name": "Bad\u0085", "command": "InputTv"}, {"name": " Pad", "command": "InputTv"}, "junk", {"name": "TV", "command": "InputTv"}]}
+        out = mig.sanitize_devices_json({"devices": [dev, {"id": "2", "name": "Box", "commands": []}]})
+        self.assertEqual(out["devices"][0]["inputs"], [{"name": "HDMI 1", "command": "InputHdmi1"},
+                                                       {"name": "TV", "command": "InputTv"}])
+        self.assertNotIn("inputs", out["devices"][1])
+        many = {"id": "3", "name": "Amp", "commands": [{"name": "Src"}],
+                "inputs": [{"name": "In %d" % i, "command": "Src"} for i in range(40)]}
+        self.assertEqual(len(mig.sanitize_devices_json({"devices": [many]})["devices"][0]["inputs"]), 32)
+
     def test_short_text_activity_id_and_non_object_entry(self):
         acts, id_map = mig.sanitize_activities_json({"activities": ["junk", {"id": "tv", "name": "TV"},
                                                                     {"id": "2", "name": "Movie", "order": "first"}]})
