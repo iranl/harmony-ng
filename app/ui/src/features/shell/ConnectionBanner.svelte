@@ -21,9 +21,9 @@
   const view = $derived(connectionView(hub.connection, hub.connectingVisible, retrying));
 
   function retry(): void {
+    // From out of reach, the store always starts connecting again.
     hub.retry();
-    // A store already disposed (the Hub was just removed) starts nothing: no spinner then.
-    retrying = hub.connection === 'connecting';
+    retrying = true;
   }
 </script>
 

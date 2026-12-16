@@ -74,6 +74,19 @@ describe('OutdatedAppDialog', () => {
     expect(await dialog()).toHaveTextContent('version 4.2.0');
   });
 
+  it('takes Escape as Continue anyway', async () => {
+    const { hub, get } = open();
+    await dialog();
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await reconnect(hub);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await tick();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('reads /health only once the Hub is connected', async () => {
     const { hub, get } = open('4.1.0', 'connecting');
     await tick();

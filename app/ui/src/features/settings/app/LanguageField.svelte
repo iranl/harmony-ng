@@ -18,7 +18,9 @@
 
   let { snackbar = appSnackbar() }: Props = $props();
 
-  let value = $state<string>(getLocale());
+  // Follows the language the app shows, also when two picks overlap and the earlier one fails;
+  // a pick sets it until then.
+  let value = $derived<string>(getLocale());
   const options = LOCALES.map((locale) => ({ value: locale.code, label: locale.name }));
 
   async function choose(code: string): Promise<void> {

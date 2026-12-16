@@ -71,11 +71,15 @@ function minWidth(query: string): number {
   return Number(/\d+/.exec(query)?.[0] ?? 0);
 }
 
-function createHub(connection: HubConnectionState, snapshot: HubStore['snapshot'] = null) {
+function createHub(
+  connection: HubConnectionState,
+  snapshot: HubStore['snapshot'] = null,
+  connectingVisible = false,
+) {
   return {
     connection,
     configChanged: null,
-    connectingVisible: false,
+    connectingVisible,
     resyncCount: 0,
     rfStatus: null,
     snapshot,
@@ -389,6 +393,12 @@ describe('AppShell', () => {
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('link', { name: 'Hub' })).toHaveAttribute('href', '#/settings/hubs');
+  });
+
+  it('says connecting under the title once the grace period is over', async () => {
+    renderShell(createHub('connecting', null, true));
+
+    expect(await screen.findByRole('link', { name: 'Hub · connecting…' })).toBeTruthy();
   });
 
   it('shows the sign-in card instead of the screen when the Hub refuses the socket', async () => {
