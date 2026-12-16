@@ -668,6 +668,72 @@ describe('AddCommandScreen', () => {
     });
   });
 
+  describe('ReadyWare', () => {
+    const PRONTO = '0000 006D 0002 0000 0010 0020 0030 0040';
+
+    it('opens Remote Finder on the search, then imports a HarmonyNG batch export', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 1 }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      await userEvent.type(
+        screen.getByRole('searchbox', { name: 'Brand, model or device type' }),
+        'Sony',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open ReadyWare' }));
+      expect(open).toHaveBeenCalledWith(
+        'https://readyware.net/signal-editor.html?q=Sony#finder',
+        '_blank',
+        'noopener',
+      );
+
+      const file = new File(
+        [
+          JSON.stringify({
+            commands: [
+              { name: 'Netflix', raw: PRONTO },
+              { name: 'Wifi', raw: 'not infrared' },
+            ],
+          }),
+        ],
+        'sony.json',
+        { type: 'application/json' },
+      );
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      const rows = within(await screen.findByRole('list', { name: 'Commands of sony.json' }));
+      expect(rows.getByRole('checkbox', { name: 'Netflix' })).toBeChecked();
+      expect(status()).toHaveTextContent(
+        '1 command was skipped: only infrared commands can be imported.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: [{ name: 'Netflix', raw: PRONTO }],
+      });
+    });
+
+    it('rejects an oversized file before reading it', async () => {
+      renderScreen('2001', 'ir');
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      const file = new File(['{}'], 'large.json', { type: 'application/json' });
+      Object.defineProperty(file, 'size', { value: 4_000_001 });
+      const read = vi.spyOn(file, 'text');
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      await waitFor(() => expect(status()).toHaveTextContent(/under 4 MB/));
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('says why a file could not be read', async () => {
+      renderScreen('2001', 'ir');
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      const file = new File(['not json'], 'notes.json', { type: 'application/json' });
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      await waitFor(() =>
+        expect(status()).toHaveTextContent('Choose a HarmonyNG JSON export under 4 MB.'),
+      );
+      expect(screen.queryByRole('list', { name: /Commands of/ })).toBeNull();
+    });
+  });
+
   describe('Bluetooth standard keys', () => {
     it('marks the keys the device has, and filters by name or code', async () => {
       renderScreen('2002', 'bt');
