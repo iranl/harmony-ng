@@ -2,10 +2,11 @@
 //!
 //! The tool shares every device operation with the desktop app through
 //! `hng-core`. This first milestone parses the global contract (commands,
-//! `--json`, exit codes), finds Hubs on the network, and reports the other
-//! device commands as not implemented yet.
+//! `--json`, exit codes), finds Hubs on the network, verifies releases, and
+//! reports the other device commands as not implemented yet.
 
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use clap::{Parser, Subcommand};
 use hng_core::error::Error;
 use hng_core::hub;
 use hng_core::output::{Output, OutputFormat};
+use hng_core::release::{Channel, Keys, Platform, Source, Verifier};
 use hng_core::version::VersionInfo;
 
 /// Install and manage Harmony-NG devices.
@@ -36,6 +38,12 @@ enum Command {
     Hub {
         #[command(subcommand)]
         command: HubCommand,
+    },
+
+    /// Release operations.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
     },
 }
 
@@ -63,6 +71,42 @@ enum HubCommand {
         )]
         wait: u64,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum ReleaseCommand {
+    /// Check a release's signature and files: an offline bundle, a GitHub
+    /// release, or the current release of an update channel.
+    Verify {
+        /// The offline bundle: a release's signed staging archive
+        /// (ota-staging-v<version>.tar.gz).
+        #[arg(value_name = "BUNDLE", conflicts_with_all = ["release", "source", "platform"])]
+        bundle: Option<PathBuf>,
+
+        /// Download this GitHub release, such as 4.0.0.
+        #[arg(long, value_name = "VERSION", conflicts_with_all = ["source", "platform"])]
+        release: Option<String>,
+
+        /// The update channel: stable, beta, nightly, pr:<number> or
+        /// branch:<name>.
+        #[arg(long, default_value = "stable", value_parser = parse::<Channel>)]
+        channel: Channel,
+
+        /// The platform whose release branch to download, and which the
+        /// release must be built for: v4 or v4-time64.
+        #[arg(long, default_value = "v4", value_parser = parse::<Platform>)]
+        platform: Platform,
+
+        /// A mirror of the release branches, as the update source setting.
+        #[arg(long, value_name = "URL")]
+        source: Option<String>,
+    },
+}
+
+/// Reads an argument with the type's own parser, whose message names the
+/// valid values.
+fn parse<T: std::str::FromStr<Err = Error>>(value: &str) -> Result<T, String> {
+    value.parse().map_err(|error: Error| error.report().message)
 }
 
 fn main() -> ExitCode {
@@ -128,6 +172,28 @@ fn run(cli: &Cli) -> Result<(), Error> {
                 print_result(&hub::discover(Duration::from_secs(*wait))?, cli.json)
             }
         },
+        Command::Release { command } => {
+            let ReleaseCommand::Verify {
+                bundle,
+                release,
+                channel,
+                platform,
+                source,
+            } = command;
+            let verifier = Verifier::new(Keys::project(), channel.clone());
+            let work = std::env::temp_dir();
+            let verified = match (bundle, release) {
+                (Some(bundle), _) => verifier.open(bundle, &work)?,
+                (None, Some(version)) => {
+                    verifier.download(&Source::github_release(version)?, &work)?
+                }
+                (None, None) => {
+                    let source = Source::for_channel(channel, *platform, source.as_deref())?;
+                    verifier.download(&source, &work)?
+                }
+            };
+            print_result(&verified, cli.json)
+        }
     }
 }
 

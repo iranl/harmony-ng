@@ -852,7 +852,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 cJSON_Delete(map);
                 break;
             }
-            /* compact, as the editors save it: the readers take maps up to 200000 bytes */
+            /* compact, as the editors save it: the readers load maps below REMOTE_MAP_FILE_MAX */
             char *out = cJSON_PrintUnformatted(map);
             cJSON_Delete(map);
             /* own temp file (one name per map: rewrites are serialized, and a file left by a power
@@ -1271,6 +1271,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
             } else if (bt_req) {
                 bt_ack_release(bt_req);
+            }
+            /* the same answer by name, by id and for a retry (the duplicate filter, hw_action.c) */
+            if (rc == HW_ERR_NO_CODE) {
+                send_json_error(client_fd, 409, HW_ERR_NO_CODE_TEXT);
+                close(client_fd);
+                return 1;
             }
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
@@ -1831,6 +1837,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, HA_DEVICE_TYPE) == 0 &&
                     !(found_dev && device_is_ha_typed(found_dev))) {
                     snprintf(bad_msg, sizeof(bad_msg), "HomeAssistant devices are made by the Home Assistant catalog only");
+                    goto device_save_done;
+                }
+                /* a name the sanitizer cleans to nothing (only '<', '>' and control characters)
+                 * was stored as "Device" */
+                if (cJSON_IsString(j_name) && j_name->valuestring[0] &&
+                    !command_names_same(j_name->valuestring, j_name->valuestring)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "name must have a character other than <, > and control characters");
                     goto device_save_done;
                 }
                 if (cJSON_IsString(j_name) && j_name->valuestring[0] && ha_name_clash(root, j_name->valuestring, dev_id)) {

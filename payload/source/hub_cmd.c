@@ -639,6 +639,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == -6) return ack(req, action, 0, 404, "Command not found");
             if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
+            if (rc == HW_ERR_NO_CODE) return ack(req, action, 0, 409, HW_ERR_NO_CODE_TEXT);
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
