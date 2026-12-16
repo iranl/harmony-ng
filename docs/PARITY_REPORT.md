@@ -406,7 +406,8 @@ its own `sendDeviceCommand` (used by every command send), not the legacy one. Ev
 Most of the design is met and tested: tokens, type scale, window sizes and rail, tabs and
 routes, Settings list, sign-in and first run, base components, keys (fire on lift, slide-off,
 hold to repeat at 400 and 180 ms, toggles once), wizard and Save bar, reduced motion, axe in both
-themes, eight languages, Phosphor icons, size budgets. Where the app differs:
+themes, eight languages, Phosphor icons, size budgets. Where the app differs (none of these
+is in the legacy UI except the favicon, so only the favicon is a parity gap):
 
 | Section | Difference | Where |
 |---|---|---|
@@ -435,24 +436,31 @@ for other Hubs).
 
 ## Navigation depth
 
-Every function is at most three taps from a tab except these:
+Every function is at most three taps from a tab except those below. Each is compared with the
+legacy UI's path to the same function, counted the same way from its Settings tab (one tap on a
+section card; a native select counts two, open and pick; the tap on the control counts). A
+function deeper in the new app than in the legacy UI is a parity gap (P2); one at the same
+depth or shallower is a design target of `UI_DESIGN.md` (P3).
 
-| Rows | Function | Path | Taps |
-|---|---|---|---|
-| 6.10 to 6.13, 6.15 | Activity sequences: edit a step, add, move, delete, test, save | Activities › More › Edit › Review › Advanced › control | 4 to 5 |
-| 7.2.11 | Bluetooth delay auto-detect | Devices › device › Settings › Auto-detect › Start › Apply | 5 |
-| 7.3.02, 7.3.06 | Delete a command, its hold behaviour | Devices › device › Commands › Edit › control | 4 |
-| 7.4.02 to 7.4.04, 7.4.06, 7.4.11 | Harmony archive, community databases, pasted code, custom code | Devices › device › Commands › Add command › tab | 4 (5 on a combined device) |
-| 7.4.12 | SmartIR air conditioner | … › Add command › Community › database › search › file | about 7 |
-| 10.07 | B25 auto-map for a device | Settings › Bluetooth › Bluetooth remote › device › Auto-map | 4 |
-| 11.3.10 | Screen preview views | Settings › Remotes › Button map › Show the screen › view | 4 |
-| 11.3.23 | Long and double press of a key | Settings › Remotes › Button map › key › Long press | 4 |
-| 11.3.24 | Create or rename a key layer | Settings › Remotes › Button map › Key layer › Create or Rename | 4 to 5 |
-| 11.3.14, 11.3.17, 11.3.21, 11.3.22 | Activity screen buttons, gestures, favourites | Activities › More › Buttons (3), or 4 with several remotes or through Settings | 3 to 4 |
-| 16.16 | Follow a development build | Settings › Hub › Development build › build › Follow this build | 4 |
+| Rows | Function | New app | Taps | Legacy | Taps | Gap |
+|---|---|---|---|---|---|---|
+| 11.3.10 | Screen preview views | Settings › Remotes › Button map › Show the screen › view | 4 | RF remote card › view bar (`#remoteScreenViewBar`) | 2 to 3 | P2 |
+| 11.3.23 | Long and double press of a key of Off (the global page) | Settings › Remotes › Button map › key › Long press | 4 | RF remote card (opens on Off) › key › Long press tab | 3 | P2 |
+| 6.11 to 6.13 | Add a delay or Switched step, move or delete a step, test live | Activities › More › Edit › Review › Advanced › control | 5 | Activities Setup card › Edit & Steps › Turn-On tab › control | 4 | P2 |
+| 6.10, 6.15 | Edit a step, save | Activities › More › Edit › Review › Advanced | 4 | as above | 3 to 4 | P3 |
+| 11.3.23 | Long and double press of an activity's key | as above, activity picked | 4 | RF card › activity select › key › tab | 5 | P3 |
+| 11.3.24 | Create or rename a key layer | Settings › Remotes › Button map › Key layer › Create or Rename | 4 to 5 | RF card › Mapping Scope select › + or ✎ | 4 to 6 | P3 |
+| 11.3.14, 11.3.17, 11.3.21, 11.3.22 | Activity screen buttons, gestures, favourites | Activities › More › Buttons (3), 4 with several remotes or through Settings | 3 to 4 | RF card › activity select › control | 4 | P3 |
+| 7.2.11 | Bluetooth delay auto-detect | Devices › device › Settings › Auto-detect › Start › Apply | 5 | Devices Setup card › device select › Device Settings › Edit Details › Auto-detect › Start › Apply | 6 to 8 | P3 |
+| 7.3.02, 7.3.06 | Delete a command, its hold behaviour | Devices › device › Commands › Edit › control | 4 | Devices Setup card › device select › row control | 2 to 4 | P3 |
+| 7.4.02 to 7.4.04, 7.4.06, 7.4.11 | Harmony archive, community databases, pasted code, custom code | Devices › device › Commands › Add command › tab | 4 (5 on a combined device) | Devices Setup card › device select › Add / Learn › mode | 3 to 7 | P3 |
+| 7.4.12 | SmartIR air conditioner | … › Add command › Community › database › search › file | about 7 | … › Search Database › source › search › result | 7 to 9 | P3 |
+| 10.07 | B25 auto-map for a device | Settings › Bluetooth › Bluetooth remote › device › Auto-map | 4 | BT Remote card › device select › Auto-map › Save All | 5 to 7 | P3 |
+| 16.16 | Follow a development build | Settings › Hub › Development build › build › Follow this build | 4 | System card › channel select › build select › Choose this build | 6 | P3 |
 
-The B25 page (`/settings/remotes/b25`) goes back to Settings, Remotes, but only Settings,
-Bluetooth links to it.
+Where the legacy count depends on a device or activity already being selected, the table gives
+both ends. The B25 page (`/settings/remotes/b25`) goes back to Settings, Remotes, but only
+Settings, Bluetooth links to it.
 
 ## Reference journeys
 
@@ -495,6 +503,9 @@ still running opens "Discard changes? The on-screen buttons are not saved yet", 
 save goes through (`features/remote/LayoutEditor.svelte`, `close()` reads `dirty`, which stays
 true until the Hub answers). The same window exists on every page guarded by
 `guardUnsavedChanges`: leaving while a save runs asks to discard changes that are being saved.
+#702 fixes it in the shared guard: a page tells it when a save runs, leaving then does not ask,
+the top bar's Back is off, and a failed save guards the changes again;
+`tests/e2e/parity-save-latency.spec.ts` holds the save answer on three kinds of page.
 
 ## Gaps
 
@@ -504,8 +515,8 @@ P1 blocks the switch (task 5.10), P2 should be fixed before it, P3 can wait.
 |---|---|---|---|---|
 | 1 | Open rows covered by open PRs | 7.4.01 (#695), 9.02 (#696), 19.04 (#698) | P1 | avias8 |
 | 2 | Test of a Bluetooth script | 7.4.06 | P1 | iranl (#689), then the app |
-| 3 | Done during a save asks to discard the changes being saved | 3.07 to 3.12 | P2 | this audit (fix PR) |
-| 4 | Leaving any guarded page during a save asks to discard | 19.04, design 10.2 | P2 | decision first |
+| 3 | Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved | 3.07 to 3.12, design 10.2 | P2 | #702 (shared guard; settings pages, device settings, network, Integrations, B25, Hub, the buttons editor) |
+| 4 | The same for the pages #702 leaves: the remote settings and button map, and the add-command forms (files of avias8's open PRs), one line each; the activity editor, the device wizard and the command editor, which leave after their save and ask meanwhile | 11.2, 11.3, 7.4, 6.07, 7.1, 7.3 | P2 | Triskae, after avias8's PRs |
 | 5 | Device settings controls never driven by a test: maker and model, plugin switches, inter-device delay, repeats, keep powered on and its delay, Hide in Devices tab, reconnect duration, the auto-detect sheet, blaster, Connect and Disconnect, HID codes link, the delay cap | 7.2.03, 7.2.04, 7.2.06, 7.2.07, 7.2.09 to 7.2.13, 7.2.16, 18.09 | P2 | Triskae |
 | 6 | Remote settings controls tested in the model only: confirm activity, number pad, night end, font size, capacitive buttons, sensitivity, wake on motion, debug, Hebrew; slot card: RF address, confirmed per-slot Unpair, Refresh, Unpair locked during an update, the page's Push | 11.1.03, 11.1.04, 11.1.06, 11.1.08, 11.2.01, 11.2.02, 11.2.07, 11.2.09, 11.2.11 to 11.2.14 | P2 | after avias8's remotes PRs |
 | 7 | Button map: copy settings, number-pad switch, layer delete and Toggle Key Layer, the full key lists of the touch remote and the Companion | 11.3.04, 11.3.06, 11.3.08, 11.3.20, 11.3.24 | P2 | after avias8's remotes PRs |
@@ -514,10 +525,11 @@ P1 blocks the switch (task 5.10), P2 should be fixed before it, P3 can wait.
 | 10 | MQTT form: Enabled, client id, discovery prefix, HA discovery driven only in the model | 12.01 | P2 | Triskae |
 | 11 | Other weak rows: activity row icon, display order, Power on later, Switched step; plugin pairing in the wizard; Bluetooth Refresh and page states; OK, Home and media keys, macro Stop; topics list, action hold; network status rows, USB adapter, Wi-Fi Save and restart, signal; marketplace supported device; system rows, level unknown, mirror save, build list Refresh, build time; storage Refresh, plugin count; remote icon, device number pad | see table | P3 | Triskae |
 | 12 | Native and wrapped app rows | 2.3.01 to 2.3.04, 16.20 | P3 for serving the new app by default; P1 for retiring the Capacitor app | native shell (lots 32 to 34) |
-| 13 | No state strip and no Fix it sheet on the running remote | design 7.3 | P2 | decision first |
-| 14 | No favicon or home-screen icon | design 2 | P2 | Triskae |
-| 15 | No 500 ms hold action | design 10.1 | P3 | decision first |
-| 16 | Functions over three taps | see [Navigation depth](#navigation-depth) | P3 | decision first |
+| 13 | No state strip and no Fix it sheet on the running remote; the legacy UI has neither | design 7.3 | P3, after V4 | design |
+| 14 | No favicon or home-screen icon; the legacy page has both | design 2 | P2 | Triskae (PR) |
+| 15 | No hold action after 500 ms; the legacy UI only repeats a held key (3.14) | design 10.1 | P3, after V4 | design |
+| 16 | Functions deeper than in the legacy UI: screen preview views, long press of an Off key, adding, moving and testing activity steps | 11.3.10, 11.3.23, 6.11 to 6.13 | P2 | Triskae |
+| 16a | Other functions over three taps, no deeper than in the legacy UI | see [Navigation depth](#navigation-depth) | P3, design target | design |
 | 17 | Other design differences | see [`UI_DESIGN.md` sections 1 to 19](#ui_designmd-sections-1-to-19) | P3 | decision first, or the doc follows the app |
 | 18 | Transition simulator | 6.16 | P3 | phase 3 engine |
 
