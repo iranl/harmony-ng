@@ -20,7 +20,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import SAMPLE_CONFIG, HubHarness  # noqa: E402
 
-PORT = 8936
+PORT = 9446
 BUSY = "another Bluetooth script is still running"
 failed = 0
 
