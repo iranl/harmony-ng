@@ -669,6 +669,76 @@ describe('RemoteButtonsScreen', () => {
     });
   });
 
+  it('renames a key layer, refusing a bad or a taken name, and saves its toggles renamed', async () => {
+    const toggle = { action: 'layer_toggle', layer: 'kodi' };
+    const { posts } = setup({
+      map: { activities: { '100': { Red: toggle } }, layers: { kodi: {}, tv: {}, '100': {} } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole('tab', { name: 'Key layer' }));
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), 'kodi');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    const sheet = screen.getByRole('dialog', { name: 'Rename the layer kodi' });
+    const name = within(sheet).getByLabelText('Layer name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'tv');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+    expect(within(sheet).getByText('A layer of that name already exists.')).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, '42');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+    expect(within(sheet).getByText(/^A layer name is 1 to 23 letters/)).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, 'media');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Rename' }));
+
+    expect(screen.queryByRole('dialog', { name: /Rename the layer/ })).toBeNull();
+    expect(screen.getByLabelText('Key layer')).toHaveDisplayValue('media');
+    await userEvent.click(save());
+    expect(posts[0]).toMatchObject({
+      body: {
+        activities: { '100': { Red: { action: 'layer_toggle', layer: 'media' } } },
+        layers: { media: {}, tv: {}, '100': {} },
+      },
+    });
+
+    // An activity's own layer keeps the name it has from the activity.
+    await userEvent.selectOptions(screen.getByLabelText('Key layer'), '100');
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
+  it('leaves nothing to save after clearing a map that is already empty', async () => {
+    setup({ map: { activities: {}, devices: {} } });
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear the map' }),
+    );
+    expect(save()).toBeDisabled();
+  });
+
+  it('clears the map in the editor once confirmed, for Save to write', async () => {
+    const { posts } = setup();
+    await ready();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Clear the map of slot 1?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear the map' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear the map' }),
+    );
+    expect(posts).toEqual([]);
+    await userEvent.click(save());
+    expect(posts).toEqual([
+      { path: '/api/rf-mapping-save?slot=1', body: { activities: {}, devices: {}, layers: {} } },
+    ]);
+  });
+
   it("opens no editor for Off in a touch remote's key layer", async () => {
     setup({ map: { activities: {}, layers: { kodi: {} } } });
     await ready();

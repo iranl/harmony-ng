@@ -36,6 +36,7 @@
     summarizeBinding,
     withLayer,
     withoutLayer,
+    withRenamedLayer,
     withScreenItem,
     type MapContext,
     type MappingScope,
@@ -228,6 +229,10 @@
   {layerNames}
   {screenless}
   oncreatelayer={createLayer}
+  onrenamelayer={(name) => {
+    map = withRenamedLayer(map, layer, name);
+    layer = name;
+  }}
   ondeletelayer={() => (map = withoutLayer(map, layer))}
 />
 {#if layerError}

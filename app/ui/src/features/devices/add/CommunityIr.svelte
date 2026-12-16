@@ -16,7 +16,15 @@
   import type { IrFileCommand } from '../../../lib/services/ir-files';
   import type { Device } from '../../../lib/services/types';
   import type { TransportChoice } from '../devices';
+  import ClimatePicker from './ClimatePicker.svelte';
   import CodeImportList from './CodeImportList.svelte';
+  import {
+    climateMatch,
+    climateOptions,
+    firstChoice,
+    REMOTE_COMMANDS_MAX,
+    type ClimateChoice,
+  } from './climate';
   import { communityCode, SOURCE_NAMES } from './community';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
@@ -47,6 +55,19 @@
   /** The files the last search found. */
   let found = $state.raw<CommunityFile[]>([]);
   let opened = $state.raw<Opened | null>(null);
+  // A SmartIR air conditioner file: what its states offer, and what is picked of them.
+  const climateStates = $derived(opened && climateOptions(opened.commands));
+  let climate = $state.raw<ClimateChoice | null>(null);
+  const crowded = $derived(
+    (opened?.commands.filter(({ code }) => code !== '').length ?? 0) > REMOTE_COMMANDS_MAX,
+  );
+  /** Ticks the codes in the climate choice: a new choice is a new rule, which ticks them again. */
+  const climatePick = $derived.by(() => {
+    if (!opened || !climate) return undefined;
+    const byName = new Map(opened.commands.map((each) => [each.name, each]));
+    const chosen = climate;
+    return ({ name }: { name: string }) => climateMatch(byName.get(name) ?? {}, chosen);
+  });
   // Each read counts: the answer to one made before another is dropped.
   let reads = 0;
 
@@ -91,6 +112,9 @@
       () => community.commands(file),
       (commands) => {
         opened = { file, commands };
+        const states = climateOptions(commands);
+        const sendable = commands.filter(({ code }) => code !== '').length;
+        climate = states && firstChoice(states, sendable);
         return '';
       },
     );
@@ -138,6 +162,14 @@
   {#if opened.commands.length === 0}
     <p class="note">{t('command_add.community_empty', { file: opened.file.label })}</p>
   {:else}
+    {#if climateStates && climate}
+      <ClimatePicker
+        options={climateStates}
+        choice={climate}
+        {crowded}
+        onchange={(next) => (climate = next)}
+      />
+    {/if}
     {#key opened}
       <CodeImportList
         {device}
@@ -147,6 +179,8 @@
         {request}
         {test}
         {addAll}
+        pick={climatePick}
+        maxCommands={climateStates ? REMOTE_COMMANDS_MAX : undefined}
       />
     {/key}
     <p class="note">

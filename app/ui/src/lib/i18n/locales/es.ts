@@ -86,6 +86,13 @@ const es: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Botón',
+    ha_kind_switch: 'Interruptor',
+    ha_kind_slider: 'Control deslizante',
+    ha_kind_select: 'Elección entre opciones',
+    ha_needs_value:
+      'Necesita un valor: se envía desde una tecla del mando o un paso de actividad que lo fija.',
+    ha_unknown_kind: 'Un control que la app aún no puede enviar.',
     state: 'Estado del dispositivo',
     state_on: 'Encendido',
     state_off: 'Apagado',
@@ -707,6 +714,18 @@ const es: Catalog = {
     community_kind_raw: 'Tiempos en bruto',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Estados del aire acondicionado',
+    community_ac_help:
+      'Este archivo fija cada estado del aparato con su propio código. Elija los modos, velocidades del ventilador, oscilación y temperaturas que importar; los códigos que no fijan ningún estado, como Apagado, quedan marcados.',
+    community_ac_first:
+      'Este archivo tiene más códigos de los que admite un mando ({max} por dispositivo): elija primero los modos que importar.',
+    community_ac_modes: 'Modos',
+    community_ac_fans: 'Velocidades del ventilador',
+    community_ac_swing: 'Oscilación',
+    community_ac_min: 'Temperatura más baja',
+    community_ac_max: 'Temperatura más alta',
+    import_too_many:
+      'Un mando admite como máximo {max} comandos de un dispositivo; tras esta importación tendría {total}. Elija menos.',
     partly_added: {
       one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
       other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',
@@ -714,6 +733,12 @@ const es: Catalog = {
     plugin_other: 'Este código es para {plugin}: elija el transporte de ese plugin para añadirlo.',
   },
   remotes: {
+    rename_layer: 'Renombrar',
+    rename_layer_title: 'Renombrar la capa {name}',
+    layer_name: 'Nombre de la capa',
+    layer_rename_hint:
+      'Las teclas que alternan la capa siguen su nuevo nombre. Un script que la activa por su nombre (/api/rf/layer) necesita el nuevo.',
+    layer_exists: 'Ya existe una capa con ese nombre.',
     input_settings: 'Entrada y fiabilidad RF',
     key_ack_label: 'ACK y reintento de teclas',
     key_ack_desc: 'Confirmar pulsación y soltado por RF y reintentar una vez si se pierde.',
@@ -764,6 +789,10 @@ const es: Catalog = {
     unmapped: 'Sin asignar',
   },
   remote_map: {
+    clear_map: 'Borrar el mapa',
+    clear_map_title: '¿Borrar el mapa del slot {slot}?',
+    clear_map_message:
+      'Todas las teclas, botones en pantalla, favoritos y capas de este slot se quitan en el editor. El Hub conserva su mapa hasta que guardes; Revertir lo recupera.',
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',
@@ -2561,6 +2590,9 @@ const es: Catalog = {
     },
     in_sync: 'sincronizado',
     sync_pending: 'actualización pendiente',
+    ble_connected: 'Mando Bluetooth conectado',
+    ble_paired: 'Mando Bluetooth emparejado',
+    keyboard_ready: 'teclado listo',
     bt_off: 'Bluetooth desactivado',
     no_host: 'Ningún host conectado',
     hosts: {

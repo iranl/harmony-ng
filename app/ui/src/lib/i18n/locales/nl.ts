@@ -86,6 +86,13 @@ const nl: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plug-in',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Knop',
+    ha_kind_switch: 'Schakelaar',
+    ha_kind_slider: 'Schuifregelaar',
+    ha_kind_select: 'Keuze uit opties',
+    ha_needs_value:
+      'Heeft een waarde nodig: verstuurd door een afstandsbedieningstoets of een activiteitsstap die hem vastlegt.',
+    ha_unknown_kind: 'Een bediening die de app nog niet kan versturen.',
     state: 'Apparaatstatus',
     state_on: 'Aan',
     state_off: 'Uit',
@@ -707,6 +714,18 @@ const nl: Catalog = {
     community_kind_raw: 'Ruwe tijden',
     community_kind_pronto: 'Pronto-hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Standen van de airco',
+    community_ac_help:
+      'Dit bestand stelt elke stand van het apparaat in met een eigen code. Kies de modi, ventilatorsnelheden, zwenking en temperaturen om te importeren; codes die geen stand instellen, zoals Uit, blijven aangevinkt.',
+    community_ac_first:
+      'Dit bestand heeft meer codes dan een afstandsbediening aankan ({max} per apparaat): kies eerst de modi om te importeren.',
+    community_ac_modes: 'Modi',
+    community_ac_fans: 'Ventilatorsnelheden',
+    community_ac_swing: 'Zwenking',
+    community_ac_min: 'Laagste temperatuur',
+    community_ac_max: 'Hoogste temperatuur',
+    import_too_many:
+      'Een afstandsbediening neemt hoogstens {max} commando’s van een apparaat; na deze import zou het er {total} hebben. Kies er minder.',
     partly_added: {
       one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
       other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',
@@ -715,6 +734,12 @@ const nl: Catalog = {
       'Deze code is voor {plugin}: kies het transport van die plug-in om hem toe te voegen.',
   },
   remotes: {
+    rename_layer: 'Hernoemen',
+    rename_layer_title: 'Laag {name} hernoemen',
+    layer_name: 'Naam van de laag',
+    layer_rename_hint:
+      'De toetsen die de laag omschakelen, volgen de nieuwe naam. Een script dat de laag op naam aanzet (/api/rf/layer), heeft de nieuwe nodig.',
+    layer_exists: 'Er bestaat al een laag met die naam.',
     input_settings: 'Invoer en RF-betrouwbaarheid',
     key_ack_label: 'Toets-ACK en opnieuw proberen',
     key_ack_desc: 'Bevestig indrukken en loslaten via RF en probeer eenmaal opnieuw.',
@@ -765,6 +790,10 @@ const nl: Catalog = {
     unmapped: 'Niet toegewezen',
   },
   remote_map: {
+    clear_map: 'Indeling wissen',
+    clear_map_title: 'Indeling van slot {slot} wissen?',
+    clear_map_message:
+      'Alle toetsen, schermknoppen, favorieten en lagen van dit slot worden in de editor verwijderd. De Hub houdt zijn indeling tot je opslaat; Terugzetten haalt hem terug.',
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',
@@ -2581,6 +2610,9 @@ const nl: Catalog = {
     },
     in_sync: 'gesynchroniseerd',
     sync_pending: 'update in afwachting',
+    ble_connected: 'Bluetooth-afstandsbediening verbonden',
+    ble_paired: 'Bluetooth-afstandsbediening gekoppeld',
+    keyboard_ready: 'toetsenbord klaar',
     bt_off: 'Bluetooth uit',
     no_host: 'Geen host verbonden',
     hosts: {

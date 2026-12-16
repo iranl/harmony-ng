@@ -159,16 +159,16 @@ describe('Wi-Fi country', () => {
   const name = (code: string) => ({ US: 'America', IL: 'Israel' })[code] ?? `Z${code}`;
 
   it('lists the countries by name, with a stored one the list lacks', () => {
-    const options = wifiCountryOptions('', name, 'en');
+    const options = wifiCountryOptions('', name, ['en']);
     expect(options).toHaveLength(WIFI_COUNTRIES.length);
     expect(options.slice(0, 2)).toEqual([
       { value: 'US', label: 'America (US)' },
       { value: 'AT', label: 'ZAT (AT)' },
     ]);
-    const withStored = wifiCountryOptions('IL', name, 'en');
+    const withStored = wifiCountryOptions('IL', name, ['en']);
     expect(withStored).toHaveLength(WIFI_COUNTRIES.length + 1);
     expect(withStored[1]).toEqual({ value: 'IL', label: 'Israel (IL)' });
-    expect(wifiCountryOptions('DE', name, 'en')).toHaveLength(WIFI_COUNTRIES.length);
+    expect(wifiCountryOptions('DE', name, ['en'])).toHaveLength(WIFI_COUNTRIES.length);
   });
 
   it('sends a new country with a test or an applying save, never with a store-only save', () => {

@@ -12,6 +12,10 @@ export interface SendOptions {
   action?: KeyAction;
   /** The remote key that sent it, for the status line: "OK → Shield · Select". */
   label?: string;
+  /** A saved button's fixed value for its command (docs/API.md 12.4). */
+  value?: number | string;
+  /** What the command is shown as (a Home Assistant command's label): the line and log say it. */
+  title?: string;
 }
 
 /** One command that went out, or that the Hub refused, for the send log. */
@@ -59,19 +63,21 @@ export class CommandSender extends StatusSender {
   }
 
   async send(device: Device, command: DeviceCommand, options: SendOptions = {}): Promise<void> {
-    const { action = 'tap', label } = options;
+    const { action = 'tap', label, value } = options;
     // The holds of a held key belong to its press, which the line and the log show. A lost hold
     // costs a beat: an infrared code stops after 600 ms without one (docs/API.md 5.1).
     if (action === 'hold') {
-      await sendDeviceCommand(this.http, device.id, command, { action }).catch(() => undefined);
+      await sendDeviceCommand(this.http, device.id, command, { action, value }).catch(
+        () => undefined,
+      );
       return;
     }
     if (action === 'release') return this.release(device, command, label);
-    const name = command.name;
+    const name = options.title || command.name;
     const press = ++this.presses;
     const entry = this.record({ label, device: device.name, command: name });
     try {
-      await sendDeviceCommand(this.http, device.id, command, { action });
+      await sendDeviceCommand(this.http, device.id, command, { action, value });
       entry.pending = false;
       if (press === this.presses) {
         this.status = label

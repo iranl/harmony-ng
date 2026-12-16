@@ -86,6 +86,13 @@ const fr: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Bouton',
+    ha_kind_switch: 'Interrupteur',
+    ha_kind_slider: 'Curseur',
+    ha_kind_select: 'Choix parmi des options',
+    ha_needs_value:
+      'Prend une valeur : envoyée par une touche de télécommande ou une étape d’activité qui la fixe.',
+    ha_unknown_kind: 'Une commande que l’app ne sait pas encore envoyer.',
     state: 'État de l’appareil',
     state_on: 'Allumé',
     state_off: 'Éteint',
@@ -716,6 +723,18 @@ const fr: Catalog = {
     community_kind_raw: 'Durées brutes',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'États du climatiseur',
+    community_ac_help:
+      'Ce fichier règle chaque état de l’appareil avec son propre code. Choisissez les modes, vitesses de ventilation, oscillations et températures à importer ; les codes qui ne règlent aucun état, comme Arrêt, restent cochés.',
+    community_ac_first:
+      'Ce fichier a plus de codes qu’une télécommande n’en prend ({max} par appareil) : choisissez d’abord les modes à importer.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Vitesses de ventilation',
+    community_ac_swing: 'Oscillation',
+    community_ac_min: 'Température la plus basse',
+    community_ac_max: 'Température la plus haute',
+    import_too_many:
+      'Une télécommande prend au plus {max} commandes d’un appareil ; après cet import, il en aurait {total}. Choisissez-en moins.',
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',
@@ -724,6 +743,12 @@ const fr: Catalog = {
       'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
+    rename_layer: 'Renommer',
+    rename_layer_title: 'Renommer le layer {name}',
+    layer_name: 'Nom du layer',
+    layer_rename_hint:
+      'Les touches qui basculent le layer suivent son nouveau nom. Un script qui l’active par son nom (/api/rf/layer) doit prendre le nouveau.',
+    layer_exists: 'Un layer de ce nom existe déjà.',
     input_settings: 'Entrée et fiabilité RF',
     key_ack_label: 'ACK et réessai des touches',
     key_ack_desc: 'Acquitter appui et relâchement par RF et réessayer une fois.',
@@ -774,6 +799,10 @@ const fr: Catalog = {
     unmapped: 'Non assigné',
   },
   remote_map: {
+    clear_map: 'Effacer la carte',
+    clear_map_title: 'Effacer la carte du slot {slot} ?',
+    clear_map_message:
+      'Toutes les touches, boutons à l’écran, favoris et layers de ce slot sont retirés dans l’éditeur. Le Hub garde sa carte jusqu’à l’enregistrement ; Annuler la rétablit.',
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",
@@ -2584,6 +2613,9 @@ const fr: Catalog = {
     },
     in_sync: 'synchronisée',
     sync_pending: 'mise à jour en attente',
+    ble_connected: 'Télécommande Bluetooth connectée',
+    ble_paired: 'Télécommande Bluetooth appairée',
+    keyboard_ready: 'clavier prêt',
     bt_off: 'Bluetooth désactivé',
     no_host: 'Aucun hôte connecté',
     hosts: {

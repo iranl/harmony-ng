@@ -97,6 +97,12 @@ const en = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Button',
+    ha_kind_switch: 'Switch',
+    ha_kind_slider: 'Slider',
+    ha_kind_select: 'Choice of options',
+    ha_needs_value: 'Takes a value: sent from a remote key or an activity step that sets one.',
+    ha_unknown_kind: 'A control this app cannot send yet.',
     state: 'Device state',
     state_on: 'On',
     state_off: 'Off',
@@ -709,6 +715,18 @@ const en = {
     community_kind_raw: 'Raw timings',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Air conditioner states',
+    community_ac_help:
+      'This file sets each state of the unit with its own code. Pick the modes, fan speeds, swing and temperatures to import; the codes that set no state, such as Off, are always ticked.',
+    community_ac_first:
+      'This file has more codes than a remote takes ({max} for a device): pick the modes to import first.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Fan speeds',
+    community_ac_swing: 'Swing',
+    community_ac_min: 'Lowest temperature',
+    community_ac_max: 'Highest temperature',
+    import_too_many:
+      'A remote takes at most {max} commands of a device; after this import it would have {total}. Pick fewer.',
     partly_added: {
       one: '{count} command added, then the Hub refused the rest: {error}',
       other: '{count} commands added, then the Hub refused the rest: {error}',
@@ -716,6 +734,12 @@ const en = {
     plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
+    rename_layer: 'Rename',
+    rename_layer_title: 'Rename the layer {name}',
+    layer_name: 'Layer name',
+    layer_rename_hint:
+      'The keys that toggle the layer follow its new name. A script that turns it on by name (/api/rf/layer) needs the new one.',
+    layer_exists: 'A layer of that name already exists.',
     input_settings: 'Input & RF reliability',
     key_ack_label: 'Key delivery ACK & retry',
     key_ack_desc: 'Acknowledge key press and release frames and retry once if dropped.',
@@ -765,6 +789,10 @@ const en = {
     unmapped: 'Unmapped',
   },
   remote_map: {
+    clear_map: 'Clear the map',
+    clear_map_title: 'Clear the map of slot {slot}?',
+    clear_map_message:
+      'Every key, screen button, favourite and layer of this slot is removed in the editor. The Hub keeps its map until you save; Revert brings it back.',
     slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
@@ -2523,6 +2551,9 @@ const en = {
     },
     in_sync: 'in sync',
     sync_pending: 'update pending',
+    ble_connected: 'Bluetooth remote connected',
+    ble_paired: 'Bluetooth remote paired',
+    keyboard_ready: 'keyboard ready',
     bt_off: 'Bluetooth off',
     no_host: 'No host connected',
     hosts: {
