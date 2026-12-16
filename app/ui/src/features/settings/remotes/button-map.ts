@@ -164,7 +164,7 @@ const ALIAS_KINDS: Readonly<Record<string, ActionKind>> = {
   poweroff: 'activity_stop',
 };
 
-function actionKindOf(target: RemoteBindingAction | null): ActionKind {
+export function actionKindOf(target: RemoteBindingAction | null): ActionKind {
   if (!target || is(target, 'none')) return 'none';
   if (target.action === 'sleep_timer') return 'sleep_timer';
   const alias = Object.keys(ALIAS_KINDS).find((name) => is(target, name));

@@ -303,6 +303,44 @@ describe('the button editor', () => {
     });
   });
 
+  it.each<[string, ScreenButton]>([
+    ['starts an activity', { label: 'Movie', action: 'activity_start', activityId: '5' }],
+    ['turns everything off', { label: 'Off', action: 'activity_stop' }],
+    ['toggles a layer', { label: 'Layer', action: 'layer_toggle', layer: 'x' }],
+    ['runs a script', { label: 'Lights', type: 'script', script: 'scene' }],
+  ])('keeps an action the editor does not offer on a label edit: one that %s', (_, stored) => {
+    const form = screenButtonForm(stored, devices, lamp.id);
+    expect(form.action).toBe('kept');
+
+    expect(screenButtonFromForm({ ...form, label: 'New' }, stored, devices, 'Sleep')).toEqual({
+      ...stored,
+      label: 'New',
+    });
+    expect(screenButtonFromForm({ ...form, label: '' }, stored, devices, 'Sleep')?.label).toBe(
+      stored.label,
+    );
+  });
+
+  it('drops every field of the stored action when it becomes a command', () => {
+    const stored: ScreenButton = {
+      label: 'Layer',
+      action: 'layer_toggle',
+      layer: 'x',
+      activityId: '5',
+      targetActivity: '5',
+      on: { deviceId: lamp.id, command: 'Toggle' },
+      off: { deviceId: lamp.id, command: 'Toggle' },
+      script: 'scene',
+    };
+    const form = { ...screenButtonForm(stored, devices, lamp.id), action: 'command' as const };
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')).toEqual({
+      label: 'Layer',
+      deviceId: lamp.id,
+      command: 'Toggle',
+    });
+  });
+
   it('saves nothing for a device without commands or a device the Hub no longer has', () => {
     const empty: Device = { id: '9', name: 'Empty', type: 'IR', commands: [] };
     const form = screenButtonForm({}, [empty], '9');

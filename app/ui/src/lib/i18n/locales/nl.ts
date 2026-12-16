@@ -666,6 +666,7 @@ const nl: Catalog = {
     edit_title: 'Schermknop',
     label: 'Label',
     label_hint: 'Leeg gelaten krijgt de knop de naam van zijn opdracht.',
+    action_kept: 'Behouden: {action}',
     label_hint_device:
       'Leeg gelaten krijgt de knop de naam van zijn commando. Een apparaatpagina toont hoogstens 22 tekens, alleen gewone ASCII: een accent of een ander schrift verschijnt als spaties.',
     width: 'Breedte',

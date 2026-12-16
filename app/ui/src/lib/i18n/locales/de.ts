@@ -672,6 +672,7 @@ const de: Catalog = {
     edit_title: 'Bildschirmtaste',
     label: 'Beschriftung',
     label_hint: 'Leer gelassen, trägt die Taste den Namen ihres Befehls.',
+    action_kept: 'Beibehalten: {action}',
     label_hint_device:
       'Leer gelassen, trägt die Taste den Namen ihres Befehls. Eine Geräteseite zeigt höchstens 22 Zeichen, nur einfaches ASCII: Akzente oder andere Schriften erscheinen als Leerzeichen.',
     width: 'Breite',

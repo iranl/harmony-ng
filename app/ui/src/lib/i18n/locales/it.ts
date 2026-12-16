@@ -662,6 +662,7 @@ const it: Catalog = {
     edit_title: 'Pulsante sullo schermo',
     label: 'Etichetta',
     label_hint: 'Se lasciata vuota, il pulsante prende il nome del suo comando.',
+    action_kept: 'Mantieni: {action}',
     label_hint_device:
       'Se lasciato vuoto, il pulsante prende il nome del suo comando. Una pagina dispositivo mostra al massimo 22 caratteri, solo ASCII semplice: un accento o un’altra scrittura appare come spazi.',
     width: 'Larghezza',

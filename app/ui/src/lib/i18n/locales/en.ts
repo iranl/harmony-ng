@@ -660,6 +660,7 @@ const en = {
     edit_title: 'On-screen button',
     label: 'Label',
     label_hint: 'Left empty, the button is named after its command.',
+    action_kept: 'Keep: {action}',
     label_hint_device:
       'Left empty, the button is named after its command. A device page shows 22 characters at most, plain ASCII only: an accent or another script shows as blanks.',
     width: 'Width',

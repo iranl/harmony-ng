@@ -6,7 +6,7 @@ import type {
   RemoteSlotMap,
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
-import { commandsOf, deviceById, keptValue, withMinutes } from './button-map';
+import { actionKindOf, commandsOf, deviceById, keptValue, withMinutes } from './button-map';
 
 /**
  * The on-screen buttons of a touch remote (docs/API.md 7.6, docs/UI_INVENTORY.md 11.3.14): an
@@ -165,8 +165,12 @@ export function widthOf(button: ScreenButton): ScreenButtonWidth {
   return '100';
 }
 
-/** What a button does on a tap, as the Hub runs it (rf_keymap.c). */
-export type ScreenButtonAction = 'command' | 'sleep_timer';
+/**
+ * What the editor makes a button do on a tap. The Hub runs more on a screen button
+ * (`dispatch_screen_stage()` in rf_keymap.c: an activity, Off, help, a layer...); the editor
+ * offers none of those, and `kept` leaves such an action as stored.
+ */
+export type ScreenButtonAction = 'command' | 'sleep_timer' | 'kept';
 
 /** The fields of the button editor. */
 export interface ScreenButtonForm {
@@ -184,6 +188,12 @@ export interface ScreenButtonForm {
 
 export const isSleepTimer = (button: ScreenButton): boolean => button.action === 'sleep_timer';
 
+/** Whether a button does something the editor does not offer, such as starting an activity. */
+export function keepsAction(button: ScreenButton): boolean {
+  const kind = actionKindOf(button);
+  return kind !== 'command' && kind !== 'sleep_timer';
+}
+
 /** The editor's fields for `button`; a new one points at `deviceId`'s first command. */
 export function screenButtonForm(
   button: ScreenButton,
@@ -196,7 +206,7 @@ export function screenButtonForm(
   const index = button.command ? commandIndex(commands, button) : commands.length > 0 ? 0 : -1;
   return {
     label: button.label ?? '',
-    action: isSleepTimer(button) ? 'sleep_timer' : 'command',
+    action: keepsAction(button) ? 'kept' : isSleepTimer(button) ? 'sleep_timer' : 'command',
     deviceId: target,
     commandIndex: index >= 0 ? String(index) : '',
     sleepMinutes: button.minutes === undefined ? '' : String(button.minutes),
@@ -217,12 +227,18 @@ const TARGET_FIELDS = [
   'plugin',
   'minutes',
   'value',
+  'activityId',
+  'targetActivity',
+  'layer',
+  'on',
+  'off',
+  'script',
 ] as const;
 
 /**
  * The button the form describes, keeping what the editor does not show (its icon, its long and
- * double press, the fixed value of its command); `null` while it names no command. An empty label takes the command's name, or
- * `sleepLabel` for the sleep timer.
+ * double press, the fixed value of its command, an action it does not offer); `null` while it
+ * names no command. An empty label takes the command's name, or `sleepLabel` for the sleep timer.
  */
 export function screenButtonFromForm(
   form: ScreenButtonForm,
@@ -233,12 +249,14 @@ export function screenButtonFromForm(
   pageDeviceId?: string,
 ): ScreenButton | null {
   const next: ScreenButton = { ...button };
-  for (const field of TARGET_FIELDS) delete next[field];
-  let name = sleepLabel;
+  if (form.action !== 'kept') for (const field of TARGET_FIELDS) delete next[field];
+  // A kept action has no name to give an empty label: the stored label stays.
+  let name = button.label ?? '';
   if (form.action === 'sleep_timer') {
+    name = sleepLabel;
     next.action = 'sleep_timer';
     Object.assign(next, withMinutes(form.sleepMinutes));
-  } else {
+  } else if (form.action === 'command') {
     const commands = commandsOf(deviceById(devices, form.deviceId));
     const index = Number(form.commandIndex);
     const command = commands[index];

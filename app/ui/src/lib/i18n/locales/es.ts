@@ -661,6 +661,7 @@ const es: Catalog = {
     edit_title: 'Botón en pantalla',
     label: 'Etiqueta',
     label_hint: 'Si se deja vacía, el botón lleva el nombre de su comando.',
+    action_kept: 'Mantener: {action}',
     label_hint_device:
       'Si se deja vacío, el botón lleva el nombre de su comando. Una página de dispositivo muestra 22 caracteres como máximo, solo ASCII simple: un acento u otra escritura se ve como espacios.',
     width: 'Ancho',

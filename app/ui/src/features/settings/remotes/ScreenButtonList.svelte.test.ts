@@ -101,6 +101,34 @@ describe('ScreenButtonList', () => {
     expect(stored()).toEqual([{ ...mute, label: 'Quiet', width: '33', confirm: true }, back]);
   });
 
+  it('keeps a button that starts an activity as it is, unless replaced', async () => {
+    const start: ScreenButton = {
+      label: 'Movie',
+      action: 'activity_start',
+      activityId: movieActivity.id,
+    };
+    const { stored } = setup(movie, [start, mute]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Movie/ }));
+    const action = within(sheet()).getByLabelText('Action type');
+    expect(action).toHaveDisplayValue(`Keep: Start activity: ${movieActivity.name}`);
+    expect(within(sheet()).queryByLabelText('Command')).toBeNull();
+    const label = within(sheet()).getByLabelText('Label');
+    await userEvent.clear(label);
+    await userEvent.type(label, 'Film');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+    expect(stored()).toEqual([{ ...start, label: 'Film' }, mute]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Film/ }));
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Action type'), 'Device command');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+    expect(stored()?.[0]).toEqual({
+      label: 'Film',
+      deviceId: receiver.id,
+      command: 'PowerToggle',
+    });
+  });
+
   it('makes a sleep timer button, which only an activity offers', async () => {
     const { stored } = setup(movie, []);
 

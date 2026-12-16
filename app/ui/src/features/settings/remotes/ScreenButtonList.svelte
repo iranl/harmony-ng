@@ -208,7 +208,7 @@
     button={editing.opened}
     isNew={editing.index === null}
     {at}
-    {devices}
+    {names}
     {deviceId}
     error={changed ? t('screen_buttons.changed') : null}
     onsave={save}

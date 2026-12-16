@@ -670,6 +670,7 @@ const fr: Catalog = {
     edit_title: 'Bouton à l’écran',
     label: 'Libellé',
     label_hint: 'Laissé vide, le bouton prend le nom de sa commande.',
+    action_kept: 'Garder : {action}',
     label_hint_device:
       'Laissé vide, le bouton prend le nom de sa commande. Une page d’appareil affiche 22 caractères au plus, en ASCII simple : un accent ou une autre écriture s’affiche en blancs.',
     width: 'Largeur',

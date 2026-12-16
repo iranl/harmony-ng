@@ -5,8 +5,13 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import type { Device } from '../../../lib/services/types';
-  import { commandsOf, deviceById, SLEEP_TIMER_MAX_MINUTES } from './button-map';
+  import {
+    commandsOf,
+    deviceById,
+    SLEEP_TIMER_MAX_MINUTES,
+    summarizeBinding,
+    type Names,
+  } from './button-map';
   import { commandChoices, deviceOptions } from './command-options';
   import {
     MAX_LABEL_LENGTH,
@@ -25,7 +30,8 @@
     button: ScreenButton;
     isNew: boolean;
     at: ScreenButtonsAt;
-    devices: readonly Device[];
+    /** The activities and devices an action is named by. */
+    names: Names;
     /** The device a new button of an activity starts on. */
     deviceId: string;
     /** Set when the list changed under the sheet: the edit cannot be placed. */
@@ -34,7 +40,9 @@
     onclose: () => void;
   }
 
-  let { button, isNew, at, devices, deviceId, error, onsave, onclose }: Props = $props();
+  let { button, isNew, at, names, deviceId, error, onsave, onclose }: Props = $props();
+
+  const devices = $derived(names.devices);
 
   // The list mounts the sheet for one button: it starts from that button.
   let form = $state(
@@ -45,11 +53,27 @@
   let missing = $state(false);
 
   const onActivity = $derived(at.scope === 'activity');
+  // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
+  const kept = untrack(() => form.action === 'kept');
+  const actions = $derived([
+    ...(kept
+      ? [
+          {
+            value: 'kept',
+            label: t('screen_buttons.action_kept', { action: summarizeBinding(button, names) }),
+          },
+        ]
+      : []),
+    { value: 'command', label: t('remotes.action_command') },
+    ...(onActivity ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }] : []),
+  ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId)));
   const placeholder = $derived(
     form.action === 'sleep_timer'
       ? t('remotes.action_sleep_timer')
-      : (commands[Number(form.commandIndex)]?.name ?? ''),
+      : form.action === 'kept'
+        ? ''
+        : (commands[Number(form.commandIndex)]?.name ?? ''),
   );
 
   function submit(): void {
@@ -81,15 +105,8 @@
     {placeholder}
     bind:value={form.label}
   />
-  {#if onActivity}
-    <SelectField
-      label={t('remotes.action_type')}
-      bind:value={form.action}
-      options={[
-        { value: 'command', label: t('remotes.action_command') },
-        { value: 'sleep_timer', label: t('remotes.action_sleep_timer') },
-      ]}
-    />
+  {#if actions.length > 1}
+    <SelectField label={t('remotes.action_type')} bind:value={form.action} options={actions} />
   {/if}
   {#if form.action === 'sleep_timer'}
     <TextField
@@ -99,7 +116,7 @@
       max={SLEEP_TIMER_MAX_MINUTES}
       bind:value={form.sleepMinutes}
     />
-  {:else}
+  {:else if form.action === 'command'}
     {#if onActivity}
       <SelectField
         label={t('remotes.target_device')}
