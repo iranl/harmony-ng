@@ -813,6 +813,34 @@ describe('RemoteButtonsScreen', () => {
     expect(posts[0]).toMatchObject({ body: { targetHasScreen: false } });
   });
 
+  it('binds the gestures of a running activity on a remote that has the gesture screen', async () => {
+    const rfStatus = structuredClone(rfStatusFixture) as RfStatusEvent;
+    rfStatus.slots[0]!.gestures = true;
+    const { posts } = setup({ rfStatus, map: { activities: { '-1': {}, '100': {} } } });
+    await ready();
+    // Not in Off / idle, where a binding would act unseen in every activity.
+    expect(screen.queryByRole('group', { name: 'Gestures' })).toBeNull();
+
+    await pickActivity('Watch TV');
+    const pad = within(screen.getByRole('group', { name: 'Gestures' }));
+    for (const name of ['Swipe up', 'Swipe down', 'Swipe left', 'Swipe right', 'Tap']) {
+      expect(pad.getByRole('button', { name: new RegExp(`^${name}:`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/has no gesture screen yet/)).toBeNull();
+
+    await userEvent.click(pad.getByRole('button', { name: /^Swipe up:/ }));
+    const editor = await screen.findByRole('dialog', { name: /Swipe up/ });
+    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
+    await userEvent.selectOptions(within(editor).getByLabelText('Target device'), 'TV');
+    await userEvent.selectOptions(within(editor).getByLabelText('Command'), 'Mute');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await userEvent.click(save());
+
+    const [{ body }] = posts as unknown as [{ body: RemoteSlotMap }];
+    expect(body.activities['100']?.['SwipeUp']).toMatchObject({ command: 'Mute' });
+    expect(body.activities['-1']).not.toHaveProperty('SwipeUp');
+  });
+
   it('shows the number pad and the gesture note of a running activity on a touch remote', async () => {
     setup();
     await ready();

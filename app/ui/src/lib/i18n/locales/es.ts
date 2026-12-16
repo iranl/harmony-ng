@@ -86,6 +86,13 @@ const es: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Botón',
+    ha_kind_switch: 'Interruptor',
+    ha_kind_slider: 'Control deslizante',
+    ha_kind_select: 'Elección entre opciones',
+    ha_needs_value:
+      'Necesita un valor: se envía desde una tecla del mando o un paso de actividad que lo fija.',
+    ha_unknown_kind: 'Un control que la app aún no puede enviar.',
     state: 'Estado del dispositivo',
     state_on: 'Encendido',
     state_off: 'Apagado',
@@ -1693,6 +1700,25 @@ const es: Catalog = {
     save_failed_named: 'No se pudo guardar {name}: {reason}',
     copy_name: '{name} (copia)',
   },
+  device_inputs: {
+    help: 'Las entradas que una actividad puede elegir en este dispositivo, cada una con el comando que la selecciona.',
+    ha: 'Home Assistant proporciona las entradas de este dispositivo: las opciones de su selector de fuente.',
+    none: 'Aún no hay entradas.',
+    row: 'Entrada {n}',
+    name: 'Nombre de la entrada',
+    command: 'Comando',
+    command_choose: 'Elija un comando',
+    add: 'Añadir entrada',
+    remove: 'Quitar la entrada {n}',
+    too_many: 'Como máximo {max} entradas.',
+    name_required: 'Ponga nombre a la entrada.',
+    name_long: 'Como máximo {max} bytes.',
+    name_control: 'Sin caracteres de control en el nombre.',
+    name_taken: 'Otra entrada tiene este nombre.',
+    command_required: 'Elija el comando que selecciona esta entrada.',
+    command_missing: 'El dispositivo no tiene ningún comando con ese nombre.',
+    invalid: 'Corrija primero las entradas.',
+  },
   device_settings: {
     details: 'Detalles',
     name: 'Nombre',
@@ -1777,8 +1803,6 @@ const es: Catalog = {
     probe_port_invalid: 'Indique un puerto de 1 a 65535.',
     probe_url_invalid: 'Indique una dirección http://.',
     inputs: 'Entradas',
-    no_inputs:
-      'Ninguna: los comandos llamados Input… son las entradas que pueden elegir las actividades.',
     visibility: 'Visibilidad y emisores',
     hide_on_remote: 'Ocultar en el mando',
     hide_on_remote_detail:
@@ -2385,6 +2409,17 @@ const es: Catalog = {
     wifi_saved: 'Guardado: el Hub se conecta a {ssid} en su próximo arranque.',
     wifi_joined: 'El Hub se conectó a {ssid}.',
     wifi_failed: 'El Hub se quedó en su red: {error}',
+    country: 'País o región',
+    country_world: 'Predeterminado (mundo)',
+    country_hint:
+      'Establece tu país para habilitar sus canales Wi-Fi, como el 12 y el 13 fuera de EE. UU.',
+    country_with_network:
+      'El nuevo país va con la red: Probar, Guardar y aplicar y Guardar y reiniciar prueban ambos a la vez. Aplicar país lo establece solo.',
+    country_apply: 'Aplicar país',
+    country_applied: 'País Wi-Fi actualizado.',
+    country_failed: 'El Hub mantuvo su país: {error}',
+    country_no_answer:
+      'Sin respuesta del Hub. Abre esta página de nuevo para ver qué país mantuvo.',
     error_ssid_empty: 'Escribe el nombre de la red.',
     error_ssid: 'El nombre debe tener de 1 a 32 bytes, sin saltos de línea.',
     error_password:
@@ -2533,6 +2568,9 @@ const es: Catalog = {
     },
     in_sync: 'sincronizado',
     sync_pending: 'actualización pendiente',
+    ble_connected: 'Mando Bluetooth conectado',
+    ble_paired: 'Mando Bluetooth emparejado',
+    keyboard_ready: 'teclado listo',
     bt_off: 'Bluetooth desactivado',
     no_host: 'Ningún host conectado',
     hosts: {

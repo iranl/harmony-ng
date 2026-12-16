@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { haCombinedFixture, haLightsFixture } from '../../../test/fixtures/haDevices';
 import { HubError } from '../../../lib/services/http';
 import type { Device } from '../../../lib/services/types';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
@@ -129,6 +130,13 @@ describe('runnableCommands', () => {
     };
 
     expect(runnableCommands(device)).toEqual([{ name: 'Mute' }, { name: 'Up' }]);
+  });
+
+  it('leaves out the Home Assistant commands a tap cannot send without a value', () => {
+    const names = (device: Device, devices: Device[] = []) =>
+      runnableCommands(device, devices).map(({ name }) => name);
+    expect(names(haLightsFixture)).toEqual(['PowerToggle', 'BrightnessUp']);
+    expect(names(haCombinedFixture, [haLightsFixture])).toEqual(['PowerOn', 'Lights']);
   });
 });
 

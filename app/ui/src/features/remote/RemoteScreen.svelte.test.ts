@@ -43,7 +43,7 @@ function setup({
   render(RemoteScreen, {
     control: harness.control,
     inventory,
-    admin,
+    session: { role: admin ? 'admin' : 'user' },
     noHub,
     http: harness.http as unknown as HubHttpClient,
   });

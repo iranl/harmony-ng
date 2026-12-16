@@ -691,6 +691,17 @@ export interface DeviceCommand {
    * section 6), such as `input` for a scene of a Home Assistant device.
    */
   class?: string;
+  /** A Home Assistant command's text for the UIs (docs/API.md 12.2). */
+  label?: string;
+  /** A Home Assistant command's control: `button`, `switch`, `slider` or `select` (12.2). */
+  kind?: string;
+  /** A `select` command's choices (12.2). */
+  options?: string[];
+  /**
+   * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
+   * `HomeAssistant` device and command key it points at.
+   */
+  ha?: { device?: string; key?: string; exported?: boolean };
   [key: string]: unknown;
 }
 
@@ -698,10 +709,21 @@ export interface DeviceCommand {
  * One device (docs/API.md 3.1). The kind-specific fields are optional because a device only has
  * the ones of its transport (infrared, Bluetooth, MQTT, HTTP/TCP, plugin or combined).
  */
+/**
+ * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
+ * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
+ */
+export interface DeviceInput {
+  name: string;
+  command: string;
+}
+
 export interface Device {
   id: string;
   name: string;
   type: string;
+  /** Its inputs, when it has a list (capability `device_inputs`). */
+  inputs?: DeviceInput[];
   manufacturer?: string;
   model?: string;
   icon?: string;
@@ -1117,6 +1139,8 @@ export interface NetworkStatus {
   wifi_usb_adapter?: boolean;
   /** The stored networks after the Hub's own one, best first; left out by an older Hub. */
   wifi_fallbacks?: string[];
+  /** The stored Wi-Fi country (`DE`), `""` for the world default; left out by an older Hub. */
+  wifi_country?: string;
   config?: EthernetConfig;
   /** The output of `/sbin/ifconfig`, at most 8191 bytes. */
   ifconfig?: string;
@@ -1170,6 +1194,14 @@ export interface WifiRequest {
   hidden: boolean;
   /** With an empty password: the key stored for this SSID. */
   keep_password: boolean;
+  /** A Wi-Fi country tried with the network; left out, the Hub keeps the stored one. */
+  country?: string;
+}
+
+/** `POST /api/wifi-country` (docs/API.md 8.2): the country set, `""` when cleared. */
+export interface WifiCountryResponse {
+  ok: true;
+  country: string;
 }
 
 export interface WifiSaveRequest extends WifiRequest {
@@ -1191,8 +1223,8 @@ export interface MqttConfig {
   has_password: boolean;
 }
 
-/** `GET /api/mqtt-status` (docs/API.md 8.1). */
-export interface MqttStatusResponse extends MqttStatus {
+/** `GET /api/mqtt-status` (docs/API.md 8.1): `enabled` and `haDiscovery` are only in `config`. */
+export interface MqttStatusResponse extends Omit<MqttStatus, 'enabled' | 'haDiscovery'> {
   /** The id a first save stores when it sends none. */
   defaultClientId?: string;
   config?: Partial<MqttConfig>;

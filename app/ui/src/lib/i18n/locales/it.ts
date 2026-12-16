@@ -86,6 +86,13 @@ const it: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Pulsante',
+    ha_kind_switch: 'Interruttore',
+    ha_kind_slider: 'Cursore',
+    ha_kind_select: 'Scelta tra opzioni',
+    ha_needs_value:
+      'Richiede un valore: inviato da un tasto del telecomando o da un passo di attività che lo imposta.',
+    ha_unknown_kind: 'Un controllo che l’app non sa ancora inviare.',
     state: 'Stato del dispositivo',
     state_on: 'Acceso',
     state_off: 'Spento',
@@ -1694,6 +1701,25 @@ const it: Catalog = {
     save_failed_named: 'Impossibile salvare {name}: {reason}',
     copy_name: '{name} (copia)',
   },
+  device_inputs: {
+    help: 'Gli ingressi che un’attività può scegliere su questo dispositivo, ciascuno con il comando che lo seleziona.',
+    ha: 'Home Assistant fornisce gli ingressi di questo dispositivo: le opzioni del suo selettore di sorgente.',
+    none: 'Ancora nessun ingresso.',
+    row: 'Ingresso {n}',
+    name: 'Nome dell’ingresso',
+    command: 'Comando',
+    command_choose: 'Scegli un comando',
+    add: 'Aggiungi ingresso',
+    remove: 'Rimuovi l’ingresso {n}',
+    too_many: 'Al massimo {max} ingressi.',
+    name_required: 'Dai un nome all’ingresso.',
+    name_long: 'Al massimo {max} byte.',
+    name_control: 'Nessun carattere di controllo nel nome.',
+    name_taken: 'Un altro ingresso ha questo nome.',
+    command_required: 'Scegli il comando che seleziona questo ingresso.',
+    command_missing: 'Il dispositivo non ha un comando con questo nome.',
+    invalid: 'Correggi prima gli ingressi.',
+  },
   device_settings: {
     details: 'Dettagli',
     name: 'Nome',
@@ -1780,8 +1806,6 @@ const it: Catalog = {
     probe_port_invalid: 'Indica una porta da 1 a 65535.',
     probe_url_invalid: 'Indica un indirizzo http://.',
     inputs: 'Ingressi',
-    no_inputs:
-      'Nessuno: i comandi chiamati Input… sono gli ingressi che le attività possono scegliere.',
     visibility: 'Visibilità ed emettitori',
     hide_on_remote: 'Nascondi sul telecomando',
     hide_on_remote_detail:
@@ -2385,6 +2409,17 @@ const it: Catalog = {
     wifi_saved: 'Salvato: l’Hub si collega a {ssid} al prossimo avvio.',
     wifi_joined: 'L’Hub si è collegato a {ssid}.',
     wifi_failed: 'L’Hub è rimasto sulla sua rete: {error}',
+    country: 'Paese o regione',
+    country_world: 'Predefinito (mondo)',
+    country_hint:
+      'Imposta il tuo paese per abilitarne i canali Wi-Fi, come il 12 e il 13 fuori dagli Stati Uniti.',
+    country_with_network:
+      'Il nuovo paese va con la rete: Prova, Salva e applica e Salva e riavvia provano entrambi insieme. Applica paese lo imposta da solo.',
+    country_apply: 'Applica paese',
+    country_applied: 'Paese Wi-Fi aggiornato.',
+    country_failed: 'L’Hub ha mantenuto il suo paese: {error}',
+    country_no_answer:
+      'Nessuna risposta dall’Hub. Riapri questa pagina per vedere quale paese ha mantenuto.',
     error_ssid_empty: 'Inserisci il nome della rete.',
     error_ssid: 'Il nome deve essere da 1 a 32 byte, senza a capo.',
     error_password:
@@ -2532,6 +2567,9 @@ const it: Catalog = {
     },
     in_sync: 'sincronizzato',
     sync_pending: 'aggiornamento in attesa',
+    ble_connected: 'Telecomando Bluetooth connesso',
+    ble_paired: 'Telecomando Bluetooth associato',
+    keyboard_ready: 'tastiera pronta',
     bt_off: 'Bluetooth disattivato',
     no_host: 'Nessun host connesso',
     hosts: {
