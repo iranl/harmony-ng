@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
-import type { ActivityStep, BtStatusEvent, Device } from '../../../lib/services/types';
+import type { ActivityStep, BtStatusEvent, Device, HubSnapshot } from '../../../lib/services/types';
+import { snapshotFixture } from '../../../test/fixtures/snapshot';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { pluginsFixture } from '../../../test/fixtures/plugins';
@@ -38,6 +39,7 @@ function setup(
   id: string,
   post: (path: string, body: never) => Promise<unknown> = async () => ({ ok: true }),
   edit: (device: Device) => Device = (device) => device,
+  snapshot: HubSnapshot | null = null,
 ) {
   const devices: Device[] = [...inventoryFixture.devices, plugged].map((device) =>
     device.id === id ? edit({ ...device }) : { ...device },
@@ -63,12 +65,15 @@ function setup(
   );
   const router = createRouter();
   const snackbar = { show: vi.fn(() => 1) };
-  const hub = { btStatus: null as BtStatusEvent | null };
+  const hub = {
+    btStatus: null as BtStatusEvent | null,
+    snapshot,
+  };
   render(DeviceSettingsScreen, {
     props: { params: { id }, inventory: tab.inventory, hub, http, snackbar },
     context: routerContext(router),
   });
-  return { ...tab, http, router, snackbar, devices };
+  return { ...tab, http, router, snackbar, devices, hub };
 }
 
 const save = () => screen.getByRole('button', { name: 'Save' });
@@ -378,6 +383,20 @@ describe('DeviceSettingsScreen', () => {
       await waitFor(() => expect(name).toHaveAccessibleDescription(refusal));
       await userEvent.type(name, ' 2');
       expect(name).not.toHaveAccessibleDescription(refusal);
+    });
+
+    it('shows the inputs only on a Hub whose firmware keeps them', async () => {
+      const snapshot = (capabilities: string[]) => ({
+        ...snapshotFixture,
+        hub: { ...snapshotFixture.hub, capabilities },
+      });
+      setup('2001', undefined, undefined, snapshot(['events', 'device_inputs']));
+      expect(await screen.findByRole('region', { name: 'Inputs' })).toBeVisible();
+      cleanup();
+      // Older firmware drops `inputs` on a save: the section would say saved and lose them.
+      setup('2001', undefined, undefined, snapshot(['events']));
+      await screen.findByRole('button', { name: 'Save' });
+      expect(screen.queryByRole('region', { name: 'Inputs' })).toBeNull();
     });
 
     it('shows a Home Assistant device’s inputs as Home Assistant gives them', async () => {

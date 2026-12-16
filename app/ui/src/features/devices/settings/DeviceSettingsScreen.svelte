@@ -53,7 +53,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'>;
+    hub?: Pick<HubStore, 'btStatus' | 'snapshot'>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -86,6 +86,9 @@
   let pluginReads = 0;
 
   const kinds = $derived(base && deviceKinds(base));
+  // Older firmware (no capability `device_inputs`) drops `inputs` on a save: no section then. A
+  // Hub whose snapshot has not come yet is taken as one that keeps them.
+  const keepsInputs = $derived(hub.snapshot?.hub.capabilities.includes('device_inputs') ?? true);
   const changes = $derived(base && form ? formChanges(base, form) : {});
   const dirty = $derived(Object.keys(changes).length > 0);
   const problem = $derived(base && form ? formProblem(base, form) : null);
@@ -227,12 +230,14 @@
       </section>
 
       <StateSection device={base} {kinds} bind:form />
-      <InputsSection
-        device={base}
-        {kinds}
-        bind:form
-        refusal={inputsRefusal?.rows === JSON.stringify(form.inputs) ? inputsRefusal : null}
-      />
+      {#if keepsInputs}
+        <InputsSection
+          device={base}
+          {kinds}
+          bind:form
+          refusal={inputsRefusal?.rows === JSON.stringify(form.inputs) ? inputsRefusal : null}
+        />
+      {/if}
 
       <section aria-labelledby="ds-visibility">
         <SectionLabel label={t('device_settings.visibility')} id="ds-visibility" />
