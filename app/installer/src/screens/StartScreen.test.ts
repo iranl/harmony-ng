@@ -21,6 +21,7 @@ describe('StartScreen', () => {
     expect(
       screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'What you need' })).toBeInTheDocument();
     const needs = screen.getByRole('list', { name: 'What you need' });
     expect(needs).toHaveTextContent('A USB data cable');
     expect(needs).toHaveTextContent('Wi-Fi network');

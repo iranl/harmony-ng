@@ -171,7 +171,10 @@ afterEach(async () => {
 describe('the installer window', () => {
   it('installs from start to done, answering every kind of prompt', async () => {
     const ipc = mockBackend(OK);
-    await startInstall();
+    render(App);
+    const start = await screen.findByRole('button', { name: 'Start' });
+    expect(screen.getByRole('heading', { name: 'Install Harmony-NG on a Hub' })).not.toHaveFocus();
+    await userEvent.click(start);
     expect(commands(ipc, 'start')[0]).toMatchObject({ script: READY.script });
 
     const link = await screen.findByRole('dialog', { name: 'Find the Hub' });
@@ -181,7 +184,8 @@ describe('the installer window', () => {
     const wifi = await screen.findByRole('dialog', { name: 'Wi-Fi' });
     await userEvent.type(within(wifi).getByLabelText('Wi-Fi password'), 'hunter2{Enter}');
 
-    const deploy = await screen.findByRole('dialog', { name: 'Back up the original firmware' });
+    // Between two steps, the sheet carries the window's title.
+    const deploy = await screen.findByRole('dialog', { name: 'Installing Harmony-NG' });
     expect(within(deploy).getByText('Install Harmony-NG on this Hub now?')).toBeInTheDocument();
     await userEvent.click(within(deploy).getByRole('button', { name: 'Yes' }));
 

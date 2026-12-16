@@ -29,9 +29,12 @@
     return () => void unlisten.then((stop) => stop());
   });
 
-  // A new screen moves the focus to its title, so a screen reader reads where it is.
+  // A new screen moves the focus to its title, so a screen reader reads where it is. The first
+  // screen keeps the focus where the window starts it.
+  let shownScreen = install.screen;
   $effect(() => {
-    void install.screen;
+    if (install.screen === shownScreen) return;
+    shownScreen = install.screen;
     void tick().then(() => main?.querySelector<HTMLElement>('h1')?.focus());
   });
 </script>

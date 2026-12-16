@@ -17,11 +17,9 @@
 
   let { install }: Props = $props();
 
+  const running = $derived(install.steps.find((step) => step.state === 'running'));
   /** The step under way, else the last one that moved. */
-  const current = $derived(
-    install.steps.find((step) => step.state === 'running') ??
-      install.steps.findLast((step) => step.state !== 'waiting'),
-  );
+  const current = $derived(running ?? install.steps.findLast((step) => step.state !== 'waiting'));
   /** What a screen reader hears when a step moves. */
   const announcement = $derived(
     current
@@ -61,7 +59,7 @@
 {#if install.prompt}
   <PromptSheet
     prompt={install.prompt}
-    title={current ? stepLabel(current.id) : ti('run.title')}
+    title={running ? stepLabel(running.id) : ti('run.title')}
     error={install.promptError ? actionErrorText(install.promptError) : null}
     onreply={(reply) => void install.reply(reply)}
   />

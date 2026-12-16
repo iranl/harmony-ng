@@ -4,6 +4,7 @@
   import ListGroup from '@ui/lib/components/ListGroup.svelte';
   import ListRow from '@ui/lib/components/ListRow.svelte';
   import ScreenTitle from '@ui/lib/components/ScreenTitle.svelte';
+  import SectionLabel from '@ui/lib/components/SectionLabel.svelte';
   import { ti } from '../lib/i18n/index.svelte';
   import type { Install } from '../lib/install.svelte';
   import { actionErrorText } from '../lib/messages';
@@ -15,6 +16,7 @@
   let { install }: Props = $props();
 
   const python = $derived(install.setup?.python);
+  const needsId = $props.id();
 </script>
 
 <ScreenTitle title={ti('start.title')} />
@@ -32,7 +34,8 @@
   <Banner tone="error" message={ti('start.python_too_old', { version: python.version })} />
 {/if}
 
-<ListGroup label={ti('start.needs')}>
+<SectionLabel id={needsId} label={ti('start.needs')} />
+<ListGroup labelledby={needsId}>
   <ListRow title={ti('start.need_link')} />
   <ListRow title={ti('start.need_wifi')} />
   <ListRow title={ti('start.need_power')} />
