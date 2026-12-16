@@ -1167,8 +1167,10 @@ const en = {
     key_failed: '{key} not sent: {error}',
     key_kept:
       '{key} → {device}, which is not connected: the Hub connects it again and keeps only the first key',
-    key_unsure: '{key} may not have reached {device}: the Hub did not answer in time.',
+    key_unsure: '{key} may not have reached {device}: no answer from the Hub.',
     release_failed: '{key} may still be held down on {device}: {error}. Release all lets it go.',
+    no_keyboard_page:
+      'The host of {device} has no keyboard page: it takes no letters and no text, only the keys that have a media key.',
     navigation: 'Navigation',
     media: 'Media',
     keyboard: 'Keyboard',
@@ -1195,6 +1197,7 @@ const en = {
     text_too_long: 'At most {max} bytes; shorten the text.',
     text_untypeable: 'The Hub cannot type these characters: {chars}',
     text_not_connected: 'Not sent: {device} is not connected. The text stays here.',
+    text_no_keyboard: 'Not sent: the host of {device} has no keyboard page. The text stays here.',
     text_sent: 'Typed on {device}',
     text_failed: 'Text not sent: {error}',
     clear: 'Clear',

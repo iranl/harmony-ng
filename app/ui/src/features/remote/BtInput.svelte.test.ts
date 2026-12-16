@@ -21,6 +21,7 @@ function setup(
   answer?: Parameters<typeof btSocket>[0],
   storage: KeyValueStorage = memoryStore(),
   status: BtStatusEvent | null = null,
+  device = streamer,
 ) {
   const ws = btSocket(answer, status);
   const http = mockHubHttp(
@@ -28,7 +29,7 @@ function setup(
     async () => ({ ok: true }),
   );
   const sender = new CommandSender(http, { show: vi.fn() });
-  const view = render(BtInput, { mode, device: streamer, sender, ws, storage });
+  const view = render(BtInput, { mode, device, sender, ws, storage });
   /** What went out, as `action payload`. */
   const sent = () =>
     ws.sendAction.mock.calls.map(([action, payload]): Record<string, unknown> => ({
@@ -80,6 +81,36 @@ describe('BtInput, keyboard', () => {
   it('says the host is connected once the Hub reports it', async () => {
     setup('keyboard', undefined, memoryStore(), hostStatus(true));
     expect(screen.getByText('connected')).toBeInTheDocument();
+  });
+
+  it('reads the Hub’s default host for a device with no link, and types there', async () => {
+    const { sent, user } = setup('keyboard', undefined, memoryStore(), btStatusFixture, {
+      ...streamer,
+      bdaddr: undefined,
+    });
+    expect(screen.getByText('connected')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Text to type' }), 'hello{Enter}');
+    expect(sent()).toEqual([{ action: 'bt_text', text: 'hello' }]);
+  });
+
+  it('says a host without the keyboard page takes no letters, and keeps a text', async () => {
+    const { sent, user } = setup('keyboard', undefined, memoryStore(), hostStatus(true, ['media']));
+    expect(
+      screen.getByText(
+        'The host of Streaming Box has no keyboard page: it takes no letters and no text, only the keys that have a media key.',
+      ),
+    ).toBeInTheDocument();
+
+    const box = screen.getByRole('textbox', { name: 'Text to type' });
+    await user.type(box, 'hello{Enter}');
+    expect(sent()).toEqual([]);
+    expect(box).toHaveValue('hello');
+    expect(
+      screen.getByText(
+        'Not sent: the host of Streaming Box has no keyboard page. The text stays here.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('taps the keys of every block on the host, and says the last one', async () => {

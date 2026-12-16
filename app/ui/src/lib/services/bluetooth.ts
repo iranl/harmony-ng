@@ -86,13 +86,21 @@ export type BtHub = BtSocket & Pick<HubStore, 'btStatus'>;
  */
 export type BtHostState = 'unknown' | 'stopped' | 'connected' | 'disconnected';
 
-/** The host a device's reports go to: its own address, or else the Hub's default host. */
+/**
+ * The host a device's reports go to: its own address, or else the Hub's default host, the
+ * status's `host` (docs/API.md 6.1; its `target` is the Bluetooth LE remote, not a host). The
+ * entry of `hosts` gives the pages; the default host may have none there.
+ */
 export function btTargetHost(
   status: BtStatus | null,
   addr: string | undefined,
 ): BtHost | undefined {
-  const wanted = (addr ?? status?.target)?.toUpperCase();
-  return wanted ? status?.hosts.find((host) => host.addr.toUpperCase() === wanted) : undefined;
+  if (!status) return undefined;
+  const wanted = (addr ?? status.host?.addr)?.toUpperCase();
+  const listed = wanted
+    ? status.hosts.find((host) => host.addr.toUpperCase() === wanted)
+    : undefined;
+  return addr ? listed : (listed ?? status.host ?? undefined);
 }
 
 export function btHostState(status: BtStatus | null, addr: string | undefined): BtHostState {
@@ -101,10 +109,23 @@ export function btHostState(status: BtStatus | null, addr: string | undefined): 
   return btTargetHost(status, addr)?.connected ? 'connected' : 'disconnected';
 }
 
+function btHostHasPage(status: BtStatus | null, addr: string | undefined, page: BtPage): boolean {
+  const pages = btTargetHost(status, addr)?.pages;
+  return !pages || pages.includes(page);
+}
+
 /** Whether the host takes mouse reports; a host without the mouse page drops them all. */
 export function btHostTakesMouse(status: BtStatus | null, addr: string | undefined): boolean {
-  const pages = btTargetHost(status, addr)?.pages;
-  return !pages || pages.includes('mouse');
+  return btHostHasPage(status, addr, 'mouse');
+}
+
+/**
+ * Whether the host takes keyboard keys. Without the keyboard page (a media-only or a PS3 host,
+ * `pages: []`), `hub_btstack` sends a key only as the media key of the same meaning, if there is
+ * one, and passes over every character of a text.
+ */
+export function btHostTakesKeyboard(status: BtStatus | null, addr: string | undefined): boolean {
+  return btHostHasPage(status, addr, 'keyboard');
 }
 
 /** A Bluetooth report the Hub refused: `503` when `hub_btstack` is not running, `400` when bad. */

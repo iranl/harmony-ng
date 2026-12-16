@@ -1185,9 +1185,11 @@ const nl: Catalog = {
     key_failed: '{key} niet verzonden: {error}',
     key_kept:
       '{key} → {device}, niet verbonden: de Hub verbindt opnieuw en bewaart alleen de eerste toets',
-    key_unsure: '{key} is misschien niet bij {device} aangekomen: de Hub antwoordde niet op tijd.',
+    key_unsure: '{key} is misschien niet bij {device} aangekomen: geen antwoord van de Hub.',
     release_failed:
       '{key} is op {device} misschien nog ingedrukt: {error}. ‘Alles loslaten’ laat hem los.',
+    no_keyboard_page:
+      'De host van {device} heeft geen toetsenbordpagina: hij neemt geen letters en geen tekst, alleen toetsen met een mediatoets.',
     navigation: 'Navigatie',
     media: 'Media',
     keyboard: 'Toetsenbord',
@@ -1215,6 +1217,8 @@ const nl: Catalog = {
     text_too_long: 'Hoogstens {max} bytes; maak de tekst korter.',
     text_untypeable: 'Deze tekens kan de Hub niet typen: {chars}',
     text_not_connected: 'Niet verzonden: {device} is niet verbonden. De tekst blijft hier.',
+    text_no_keyboard:
+      'Niet verzonden: de host van {device} heeft geen toetsenbordpagina. De tekst blijft hier.',
     text_sent: 'Getypt op {device}',
     text_failed: 'Tekst niet verzonden: {error}',
     clear: 'Wissen',

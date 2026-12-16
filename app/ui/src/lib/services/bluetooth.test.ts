@@ -6,6 +6,7 @@ import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
   btHostState,
+  btHostTakesKeyboard,
   btHostTakesMouse,
   BtRefusedError,
   btReportUnsent,
@@ -216,9 +217,22 @@ describe('the target host', () => {
     expect(btHostState(btStatusFixture, '11:11:11:11:11:11')).toBe('disconnected');
   });
 
-  it('reads the default host when the device has no link', () => {
-    expect(btHostState(btStatusFixture, undefined)).toBe('disconnected');
-    expect(btHostState({ ...btStatusFixture, target: player }, undefined)).toBe('connected');
+  it('reads the default host, the status’s `host`, when the device has no link', () => {
+    // `target` is the Bluetooth LE remote: never a host.
+    expect(btHostState(btStatusFixture, undefined)).toBe('connected');
+    expect(btHostTakesMouse(btStatusFixture, undefined)).toBe(false);
+    const off = { ...btStatusFixture, host: { ...btStatusFixture.host, connected: false } };
+    const hosts = off.hosts.map((each) => ({ ...each, connected: false }));
+    expect(btHostState({ ...off, hosts }, undefined)).toBe('disconnected');
+    expect(btHostState({ ...btStatusFixture, host: null }, undefined)).toBe('disconnected');
+  });
+
+  it('says whether the host takes keyboard keys: not a media-only or a PS3 host', () => {
+    expect(btHostTakesKeyboard(btStatusFixture, player)).toBe(true);
+    expect(btHostTakesKeyboard(btStatusFixture, tv)).toBe(false);
+    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, pages: [] }));
+    expect(btHostTakesKeyboard({ ...btStatusFixture, hosts: ps3 }, player)).toBe(false);
+    expect(btHostTakesKeyboard(null, player)).toBe(true);
   });
 
   it('says whether the host takes mouse reports, yes when the Hub does not say', () => {
