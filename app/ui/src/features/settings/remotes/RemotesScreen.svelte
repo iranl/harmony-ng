@@ -99,7 +99,7 @@
     const current = mapState();
     if (
       current.revision !== previousMap.revision ||
-      current.mtime !== previousMap.mtime ||
+      (previousMap.mtime !== undefined && current.mtime !== previousMap.mtime) ||
       (current.stale && !previousMap.stale)
     ) {
       untrack(() => mapRevision++);

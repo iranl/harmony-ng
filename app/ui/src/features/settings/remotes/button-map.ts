@@ -38,7 +38,7 @@ export interface MapContext {
 }
 
 /** Sync only confirms delivery. A slot can have no keys even after a successful sync.
- * Keep unfamiliar fields (including legacy flat maps) out of the empty-map prompt. */
+ * Keep unfamiliar fields out of the empty-map prompt. */
 export function emptyButtonMap(map: RemoteSlotMap): boolean {
   return Object.entries(map).every(([key, section]) => {
     if (key === 'remote') return true;

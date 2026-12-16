@@ -194,6 +194,16 @@ describe('RemotesScreen', () => {
     expect(screen.queryByText(/No buttons assigned/)).toBeNull();
   });
 
+  it('keeps the button hints without rereading maps on the first snapshot', async () => {
+    const mapping = vi.fn(() => ({ ok: true, mappings: [] }));
+    const { hub } = setup({ mapping });
+    await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 100 } } };
+    await tick();
+    expect(mapping).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2);
+  });
+
   it('follows Hub map changes and reconnects for both touch and screenless slots', async () => {
     let empty = true;
     const mapping = vi.fn(() =>
@@ -201,11 +211,19 @@ describe('RemotesScreen', () => {
     );
     const { hub } = setup({ mapping });
     await waitFor(() => expect(screen.getAllByText('No buttons assigned.')).toHaveLength(2));
-    hub.configRevisions.activities++;
+    hub.snapshot = { ...hub.snapshot, config: { files: { remote_map: 100 } } };
+    await tick();
+    hub.configRevisions = {
+      ...hub.configRevisions,
+      activities: hub.configRevisions.activities + 1,
+    };
     await tick();
     expect(mapping).toHaveBeenCalledTimes(2);
     empty = false;
-    hub.configRevisions.remote_map++;
+    hub.configRevisions = {
+      ...hub.configRevisions,
+      remote_map: hub.configRevisions.remote_map + 1,
+    };
     await waitFor(() => expect(mapping).toHaveBeenCalledTimes(4));
     expect(screen.queryByText('No buttons assigned.')).toBeNull();
     empty = true;
