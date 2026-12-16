@@ -11,6 +11,7 @@
 #include "cJSON.h"
 #include "rf_slot_table.h"
 #include "http_api_ota.h"
+#include "remote_slots.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,11 +46,19 @@ static int import_is_json_section(const char *key) {
     return 0;
 }
 
+/* The sections that hold a remote's button map or the web remote layouts: their readers load
+ * less than REMOTE_MAP_FILE_MAX, the limit of their saves */
+static int import_is_map_section(const char *key) {
+    return strcmp(key, "bt_remote_map") == 0 || strcmp(key, "ui_remote_layout") == 0 ||
+           (strncmp(key, "remote_slot", 11) == 0 && strcmp(key + 12, "_map") == 0);
+}
+
 /* The text for one section's file. A JSON section must be an object, sent as an object or as a
  * string that parses completely to one; devices needs a "devices" array and activities an
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
  * list an export puts in for a file it could not read), -1 when the section is not valid, -2 when
- * devices or activities would be CONFIG_FILE_MAX_BYTES or more. */
+ * devices or activities would be CONFIG_FILE_MAX_BYTES or more, or a map section
+ * REMOTE_MAP_FILE_MAX or more. */
 /* Why an import was refused when that is not the section's form (a Home Assistant device's name) */
 static char g_import_refusal[256];
 
@@ -116,9 +125,15 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
             rc = 1;
         }
     } else if (obj && cJSON_IsObject(obj) && !list) {
-        if (cJSON_IsString(sec)) out->text = strdup(sec->valuestring);
-        else out->text = cJSON_PrintUnformatted(sec);
-        if (out->text) {
+        /* a map section is written compact, also one sent as (indented) text: the limit counts
+         * the bytes of the file */
+        if (cJSON_IsString(sec) && !import_is_map_section(key)) out->text = strdup(sec->valuestring);
+        else out->text = cJSON_PrintUnformatted(obj);
+        if (out->text && import_is_map_section(key) && strlen(out->text) >= REMOTE_MAP_FILE_MAX) {
+            free(out->text);
+            out->text = NULL;
+            rc = -2;
+        } else if (out->text) {
             out->len = strlen(out->text);
             rc = 1;
         }
@@ -525,7 +540,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         int slot_map_restored = 0; /* the import changes the slot table: hub_rf restarts after it */
         int nfiles = 0;
         const char *refused = NULL; /* the section that is not valid */
-        int refused_large = 0;      /* refused is a section over CONFIG_FILE_MAX_BYTES: 413 */
+        int refused_large = 0;      /* refused is over its size limit (413): 1 MB 1, a map's 256 KB 2 */
         int write_failed = 0;
         int auth_before = 0; /* an import that turns authentication on answers what to check */
         /* the accounts before: an imported name that is new must not get the tokens a deleted
@@ -602,7 +617,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             int pr = import_prepare(b_files[i].key, b_files[i].path, sec, &files[nfiles]);
                             if (pr < 0) {
                                 refused = b_files[i].key;
-                                refused_large = pr == -2;
+                                refused_large = pr != -2 ? 0 : import_is_map_section(b_files[i].key) ? 2 : 1;
                             }
                             else if (pr > 0) {
                                 nfiles++;
@@ -693,7 +708,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     int pr = import_prepare(key, file_to_write, p_pay, &files[0]);
                     if (pr <= 0) {
                         refused = tgt;
-                        refused_large = pr == -2;
+                        refused_large = pr != -2 ? 0 : import_is_map_section(key) ? 2 : 1;
                     } else {
                         nfiles = 1;
                         if (strcmp(tgt, "rf_slot_map") == 0) slot_map_restored = slot_table_changes(&files[0]);
@@ -743,8 +758,9 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
             if (refused) {
                 char msg[sizeof(g_import_refusal) + 64];
                 if (refused_large)
-                    snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' would take 1 MB or more, "
-                             "more than the Hub can read back", refused);
+                    snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' would take %s or more, "
+                             "more than the Hub can read back", refused,
+                             refused_large == 2 ? "256 KB" : "1 MB");
                 else if (g_import_refusal[0])
                     snprintf(msg, sizeof(msg), "Import refused, nothing was changed: %s", g_import_refusal);
                 else

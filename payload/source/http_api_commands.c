@@ -163,14 +163,9 @@ static void cmd_resolve_plugin(const cJSON *dev, const cJSON *req, const cJSON *
         return;
     }
     if (raw && net_parse_plugin_keycode(raw, out, out_sz)) return;
-    if (stored) {
-        const char *sp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(stored, "plugin"));
-        if (sp && net_safe_plugin_id(sp)) {
-            net_copy_id(sp, out, out_sz);
-            return;
-        }
-    }
-    device_command_plugin_id(dev, NULL, out, out_sz);
+    /* the stored command's plugin field, else its PLUGIN:<id> code (as the sender reads it), else
+     * the device's: a save without raw (a rename) kept a code-only command on its plugin */
+    device_command_plugin_id(dev, stored, out, out_sz);
 }
 
 static void cmd_set_plugin(cJSON *cmd, int tr, const char *pid) {
@@ -227,6 +222,20 @@ static int cmd_matches_combined_slot(const cJSON *dev, const cJSON *ci, const ch
     return 1;
 }
 
+/* The one plugin command of that name (any plugin), else NULL: a save by name without a plugin in
+ * the request or its code keeps that command on its plugin, as a save by commandId does */
+static cJSON *cmd_one_plugin_cmd(const cJSON *dev, cJSON *cmds, const char *name) {
+    cJSON *ci = NULL, *found = NULL;
+    int count = 0;
+    cJSON_ArrayForEach(ci, cmds) {
+        if (cmd_matches_combined_slot(dev, ci, name, DEV_TR_PLUGIN, NULL)) {
+            found = ci;
+            count++;
+        }
+    }
+    return count == 1 ? found : NULL;
+}
+
 int http_api_commands_handle(int client_fd, const char *method, const char *clean_path,
                              const char *query, const char *body, const char *req) {
     (void)query;
@@ -239,6 +248,15 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         if (p && !cmd_range_request_ok(p)) {
             cJSON_Delete(p);
             send_json_error(client_fd, 400, "range must be [min, max] (integers, min <= max), or null / [] to remove it");
+            close(client_fd);
+            return 1;
+        }
+        /* a name the sanitizer cleans to nothing (only '<', '>' and control characters): the
+         * command would be dropped at the save. command_names_same() is 0 for such a name. */
+        const char *req_name = p ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "name")) : NULL;
+        if (req_name && req_name[0] && !command_names_same(req_name, req_name)) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "name must have a character other than <, > and control characters");
             close(client_fd);
             return 1;
         }
@@ -372,7 +390,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (req_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                        if (req_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, p, cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         cJSON *stored_cand = NULL;
                                         int cand_count = 0;
                                         cJSON_ArrayForEach(ci, cmds) {
@@ -387,7 +406,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             break;
                                         }
                                         if (cmd_tr == DEV_TR_PLUGIN && !target_pid[0]) {
-                                            cmd_resolve_plugin(dev_item, p, NULL, raw_data, target_pid, sizeof(target_pid));
+                                            cmd_resolve_plugin(dev_item, p, cand_count == 1 ? stored_cand : cmd_one_plugin_cmd(dev_item, cmds, name), raw_data, target_pid, sizeof(target_pid));
                                         }
                                         cJSON_ArrayForEach(ci, cmds) {
                                             if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {
@@ -679,6 +698,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     const char *raw_data = (jr && cJSON_IsString(jr)) ? jr->valuestring : "";
                                     /* an HTTP or TCP command of a combined device has no code */
                                     if (!name[0] || (!raw_data[0] && !device_is_combined(dev_item))) continue;
+                                    /* a name the sanitizer cleans to nothing: skipped as one without a
+                                     * name (it was counted, then dropped at the save) */
+                                    if (!command_names_same(name, name)) continue;
                                     int is_ble_cmd = (strncmp(raw_data, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
                                     int is_plugin_cmd = dev_has_plugin || (strncmp(raw_data, "PLUGIN:", 7) == 0 || strncmp(raw_data, "plugin:", 7) == 0);
 
@@ -698,7 +720,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                             bad_transport = 1;
                                             break;
                                         }
-                                        if (cmd_tr == DEV_TR_PLUGIN) cmd_resolve_plugin(dev_item, cmd_in, cmd_match, raw_data, target_pid, sizeof(target_pid));
+                                        if (cmd_tr == DEV_TR_PLUGIN)
+                                            cmd_resolve_plugin(dev_item, cmd_in, (cmd_match || (in_cid && in_cid[0])) ? cmd_match : cmd_one_plugin_cmd(dev_item, cmds, name),
+                                                               raw_data, target_pid, sizeof(target_pid));
                                         if (!cmd_match && !(in_cid && in_cid[0])) {
                                             cJSON_ArrayForEach(ci, cmds) {
                                                 if (cmd_matches_combined_slot(dev_item, ci, name, cmd_tr, target_pid)) {
