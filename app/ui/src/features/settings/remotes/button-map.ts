@@ -38,7 +38,9 @@ export interface MapContext {
 }
 
 export function keyMapOf(map: RemoteSlotMap, at: MapContext): Record<string, RemoteKeyBinding> {
-  if (at.scope === 'device') return map.devices?.[at.deviceId] ?? {};
+  if (at.scope === 'device') {
+    return (map.devices?.[at.deviceId] ?? {}) as Record<string, RemoteKeyBinding>;
+  }
   if (at.scope === 'layer') return at.layer ? (map.layers?.[at.layer] ?? {}) : {};
   return (map.activities?.[at.activityId] ?? {}) as Record<string, RemoteKeyBinding>;
 }

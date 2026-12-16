@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Device, RemoteSlotMap } from '../../../lib/services/types';
 import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
+import { rfMappingFixture } from '../../../test/fixtures/rfMapping';
+import { keyMapOf } from './button-map';
 import {
   changeScreenButtons,
   deviceScreenButtons,
@@ -395,5 +397,31 @@ describe('the button editor', () => {
     expect(screenButtonFromForm({ ...form, width: '50' }, stored, devices, 'Sleep')?.width).toBe(
       '50',
     );
+  });
+});
+
+describe('a map as the Hub answers it', () => {
+  const map: RemoteSlotMap = structuredClone(rfMappingFixture);
+
+  it('reads the screen buttons of an activity and of a device page, with how they are drawn', () => {
+    expect(storedScreenButtons(map, { scope: 'activity', activityId: '100' })).toEqual(
+      rfMappingFixture.activities['100'].screen_buttons,
+    );
+    expect(storedScreenButtons(map, { scope: 'device', deviceId: '1' })?.[0]).toMatchObject({
+      icon: 'guide.png',
+      iconOnly: true,
+    });
+    // The key map of the page holds its keys; the list is not a key.
+    expect(
+      keyMapOf(map, { scope: 'device', activityId: '', deviceId: '1', layer: '' })['Select'],
+    ).toEqual({
+      deviceId: '1',
+      command: 'Ok',
+    });
+  });
+
+  it('gives a device page its commands back without touching its keys', () => {
+    const next = withScreenButtons(map, { scope: 'device', deviceId: '1' }, null);
+    expect(next.devices?.['1']).toEqual({ Select: { deviceId: '1', command: 'Ok' } });
   });
 });
