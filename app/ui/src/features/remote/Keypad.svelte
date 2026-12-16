@@ -503,12 +503,13 @@
   }
 
   /*
-   * Large text (a column narrower than 20 times the text size: 320 px at the default size, 640 px
-   * at 200 %): More keys takes a row of its own, the rockers share one above the keys between them,
+   * Large text (a column narrower than 16 times the text size, where the lower row and a longer
+   * More keys label stop fitting: a 360 px phone's 328 px column past about 128 %, a 320 px
+   * phone's 288 px past 112 %): More keys takes a row of its own, the rockers share one above the keys between them,
    * the split layout's shortcuts go two a row, and a label breaks between its words before it
    * breaks inside one.
    */
-  @container (max-width: 20rem) {
+  @container (max-width: 16rem) {
     .more {
       grid-column: 1 / -1;
       overflow-wrap: break-word;
@@ -526,6 +527,11 @@
     .middle {
       grid-row: 2;
       grid-column: 1 / -1;
+    }
+
+    /* Keyboard focus as the screen reads: VOL, CH, then the keys between them. */
+    .lower {
+      reading-flow: grid-rows;
     }
 
     .overline {
