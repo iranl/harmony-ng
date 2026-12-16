@@ -2604,6 +2604,7 @@ const nb: Catalog = {
     uptime: 'Oppe i {uptime}',
     free: '{size} ledig',
     this_hub: 'Denne huben',
+    theme_signature: 'Signature',
     theme_system: 'Systemtema',
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',

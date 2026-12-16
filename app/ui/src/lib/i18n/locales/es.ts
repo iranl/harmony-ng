@@ -2613,6 +2613,7 @@ const es: Catalog = {
     uptime: 'En marcha desde hace {uptime}',
     free: '{size} libres',
     this_hub: 'Este Hub',
+    theme_signature: 'Signature',
     theme_system: 'Tema del sistema',
     theme_dark: 'Oscuro',
     theme_light: 'Claro',

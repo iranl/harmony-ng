@@ -2612,6 +2612,7 @@ const it: Catalog = {
     uptime: 'In funzione da {uptime}',
     free: '{size} liberi',
     this_hub: 'Questo Hub',
+    theme_signature: 'Signature',
     theme_system: 'Tema di sistema',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
