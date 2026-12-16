@@ -10,9 +10,10 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
+  import type { CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
   import type { TransportChoice } from '../devices';
-  import { hasCommand, type NewCommand } from './add-command';
+  import { hasCommand } from './add-command';
   import { filterBtKeys } from './bt-keys';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
@@ -27,7 +28,7 @@
     /** Taps a code on the device's host; resolves to what the status line says. */
     test: (code: string) => Promise<string>;
     /** Saves the command; resolves to what the status line says. */
-    add: (command: NewCommand) => Promise<string>;
+    add: (fields: CommandFields) => Promise<string>;
   }
 
   let { device, choice, test, add }: Props = $props();
@@ -69,7 +70,7 @@
                   aria-label={t('command_add.add_key', { key: key.name })}
                   disabled={request.busy}
                   icon={plusGlyph}
-                  onclick={() => void request.run(() => add(key))}
+                  onclick={() => void request.run(() => add({ name: key.name, raw: key.code }))}
                 />
               {/if}
             </span>

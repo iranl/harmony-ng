@@ -9,21 +9,31 @@
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import { btHostState, sendBtKey, type BtHub } from '../../../lib/services/bluetooth';
-  import { saveCommand } from '../../../lib/services/commands';
+  import { saveCommand, type CommandFields } from '../../../lib/services/commands';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { testMqttPulse } from '../../../lib/services/mqtt';
-  import type { Device } from '../../../lib/services/types';
+  import {
+    forgetNetPin,
+    saveNetConnection,
+    testNet,
+    type NetTestResult,
+    type NetTransport,
+  } from '../../../lib/services/net-devices';
+  import type { Device, NetConnectionSave } from '../../../lib/services/types';
   import { deviceHost } from '../../remote/bt-keys';
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
-  import { creatableChoices, newCommandFields, type NewCommand } from './add-command';
+  import { creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
   import MqttCommand from './MqttCommand.svelte';
   import { mqttPulseMs } from './mqtt-topic';
+  import { testSummary } from './net';
+  import NetCommandEditor from './NetCommandEditor.svelte';
+  import NetConnectionForm from './NetConnectionForm.svelte';
 
   /**
    * Adds commands to a device (docs/UI_DESIGN.md 7.5), at `/devices/<id>/commands/add/<transport>`
@@ -86,11 +96,47 @@
     return t('command_add.published', { topic });
   }
 
-  /** Saves the command, then reads the list again, so the creators see it among the device's. */
-  async function add(on: Device, to: TransportChoice, command: NewCommand): Promise<string> {
-    await saveCommand(http, on.id, newCommandFields(on, to, command));
+  /** A combined device names the connection a call is about (3.10); another has one. */
+  const connectionOf = (on: Device, transport: NetTransport) =>
+    on.type === 'Combined' ? transport : undefined;
+
+  async function saveConnection(
+    on: Device,
+    transport: NetTransport,
+    connection: NetConnectionSave,
+  ): Promise<string> {
+    await saveNetConnection(http, on.id, connection, connectionOf(on, transport));
     await inventory.load();
-    return t('command_add.added_command', { command: command.name });
+    return t('command_add.net_saved');
+  }
+
+  /** A run's summary for the status line: what a failed one said is the request's error. */
+  function summary(result: NetTestResult): string {
+    const said = testSummary(result);
+    if (!result.ok) throw new Error(said);
+    return said;
+  }
+
+  async function testConnection(on: Device, transport: NetTransport): Promise<string> {
+    const combined = connectionOf(on, transport);
+    return summary(await testNet(http, on.id, combined ? { transport: combined } : {}));
+  }
+
+  async function forgetPin(on: Device, transport: NetTransport): Promise<string> {
+    const removed = await forgetNetPin(http, on.id, connectionOf(on, transport));
+    return t(removed ? 'command_add.net_pin_forgotten' : 'command_add.net_no_pin');
+  }
+
+  async function runCommand(on: Device, name: string): Promise<string> {
+    return summary(await testNet(http, on.id, { command: name }));
+  }
+
+  /** Saves the command, then reads the list again, so the creators see it among the device's. */
+  async function add(on: Device, to: TransportChoice, fields: CommandFields): Promise<string> {
+    const saved = newCommandFields(on, to, fields);
+    await saveCommand(http, on.id, saved);
+    await inventory.load();
+    return t('command_add.added_command', { command: saved.name });
   }
 </script>
 
@@ -141,7 +187,7 @@
             {device}
             {choice}
             test={(code) => testBtKey(device, code)}
-            add={(command) => add(device, choice, command)}
+            add={(fields) => add(device, choice, fields)}
           />
         </div>
         <div
@@ -155,16 +201,32 @@
             {device}
             {choice}
             test={(code) => testBtKey(device, code)}
-            add={(command) => add(device, choice, command)}
+            add={(fields) => add(device, choice, fields)}
           />
         </div>
+      {:else if choice.transport === 'http' || choice.transport === 'tcp'}
+        {@const transport = choice.transport}
+        <NetConnectionForm
+          {device}
+          {transport}
+          save={(connection) => saveConnection(device, transport, connection)}
+          test={() => testConnection(device, transport)}
+          forget={() => forgetPin(device, transport)}
+        />
+        <NetCommandEditor
+          {device}
+          {choice}
+          {transport}
+          add={(fields) => add(device, choice, fields)}
+          test={(name) => runCommand(device, name)}
+        />
       {:else}
         <MqttCommand
           {device}
           {choice}
           baseTopic={hub.mqttStatus?.baseTopic || null}
           test={(name) => testMqtt(device, name)}
-          add={(command) => add(device, choice, command)}
+          add={(fields) => add(device, choice, fields)}
         />
       {/if}
     {/key}

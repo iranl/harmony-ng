@@ -22,6 +22,7 @@ describe('new commands', () => {
   it('offers the transports the screen has creators for, in the device’s order', () => {
     expect(creatableChoices(box)).toEqual([bt]);
     expect(creatableChoices(combined).map(({ transport }) => transport)).toEqual(['bt', 'mqtt']);
+    expect(creatableChoices({ ...box, type: 'TCP' })).toEqual([{ transport: 'tcp', label: 'TCP' }]);
     // A Home Assistant chip has no creator: Add command opens on the next transport.
     expect(
       creatableChoices({ ...combined, transports: ['ha', 'mqtt'] }).map(
@@ -47,7 +48,7 @@ describe('new commands', () => {
   });
 
   it('saves a combined device’s command over the transport and plugin picked', () => {
-    const command = { name: ' Play ', code: 'HID:0C:00B0' };
+    const command = { name: ' Play ', raw: 'HID:0C:00B0' };
     expect(newCommandFields(box, bt, command)).toEqual({ name: 'Play', raw: 'HID:0C:00B0' });
     expect(newCommandFields(combined, bt, command)).toEqual({
       name: 'Play',
