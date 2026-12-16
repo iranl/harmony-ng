@@ -1219,7 +1219,7 @@ const es: Catalog = {
     text_no_keyboard:
       'No enviado: el host de {device} no tiene página de teclado. El texto se queda aquí.',
     text_ps3:
-      'No enviado: el host de {device} es una PlayStation 3, que no admite texto. El texto se queda aquí.',
+      'No enviado: el host de {device} es una PlayStation 3, que solo admite los dígitos de un texto. El texto se queda aquí.',
     text_sent: 'Escrito en {device}',
     text_failed: 'Texto no enviado: {error}',
     clear: 'Borrar',

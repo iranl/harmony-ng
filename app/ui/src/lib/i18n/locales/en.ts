@@ -1208,7 +1208,7 @@ const en = {
     text_not_connected: 'Not sent: {device} is not connected. The text stays here.',
     text_no_keyboard: 'Not sent: the host of {device} has no keyboard page. The text stays here.',
     text_ps3:
-      'Not sent: the host of {device} is a PlayStation 3, which takes no text. The text stays here.',
+      'Not sent: the host of {device} is a PlayStation 3, which takes only the digits of a text. The text stays here.',
     text_sent: 'Typed on {device}',
     text_failed: 'Text not sent: {error}',
     clear: 'Clear',

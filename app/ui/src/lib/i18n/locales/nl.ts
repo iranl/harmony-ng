@@ -1230,7 +1230,7 @@ const nl: Catalog = {
     text_no_keyboard:
       'Niet verzonden: de host van {device} heeft geen toetsenbordpagina. De tekst blijft hier.',
     text_ps3:
-      'Niet verzonden: de host van {device} is een PlayStation 3, die geen tekst neemt. De tekst blijft hier.',
+      'Niet verzonden: de host van {device} is een PlayStation 3, die van een tekst alleen de cijfers neemt. De tekst blijft hier.',
     text_sent: 'Getypt op {device}',
     text_failed: 'Tekst niet verzonden: {error}',
     clear: 'Wissen',

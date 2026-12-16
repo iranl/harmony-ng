@@ -1221,7 +1221,7 @@ const it: Catalog = {
     text_no_keyboard:
       'Non inviato: l’host di {device} non ha la pagina tastiera. Il testo resta qui.',
     text_ps3:
-      'Non inviato: l’host di {device} è una PlayStation 3, che non accetta testo. Il testo resta qui.',
+      'Non inviato: l’host di {device} è una PlayStation 3, che accetta solo le cifre di un testo. Il testo resta qui.',
     text_sent: 'Digitato su {device}',
     text_failed: 'Testo non inviato: {error}',
     clear: 'Cancella',
