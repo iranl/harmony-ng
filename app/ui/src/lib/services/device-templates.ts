@@ -1,3 +1,4 @@
+import { JsonMirror } from './json-mirror';
 import { isRecord } from '../util/guards';
 import { mqttButtonTopic, type NewDevice } from './devices';
 import { pluginDefaultCommands } from './plugins';
@@ -17,8 +18,6 @@ export const TEMPLATE_SOURCES = [
 /** The transports a template may offer, as a Combined device names them (docs/API.md 3.10). */
 export const TEMPLATE_TRANSPORTS = ['ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin'] as const;
 export type TemplateTransportKey = (typeof TEMPLATE_TRANSPORTS)[number];
-
-const FETCH_TIMEOUT_MS = 10_000;
 
 /** An entry of `devices/index.json`. */
 export interface TemplateEntry {
@@ -142,50 +141,20 @@ export function readTemplateIndex(data: unknown): TemplateEntry[] {
   );
 }
 
-/**
- * The templates of the repository. Each file is fetched once per catalog; `no-cache` asks the CDN
- * whether its copy changed (jsDelivr keeps a file 7 days), so a template merged since shows at once.
- */
+/** The templates of the repository, each file downloaded once per catalog (`JsonMirror`). */
 export class TemplateCatalog {
-  private readonly files = new Map<string, Promise<unknown>>();
+  private readonly mirror: JsonMirror;
 
-  constructor(private readonly download: typeof fetch = (...args) => globalThis.fetch(...args)) {}
+  constructor(download?: typeof fetch) {
+    this.mirror = new JsonMirror(TEMPLATE_SOURCES, download);
+  }
 
   async index(): Promise<TemplateEntry[]> {
-    return readTemplateIndex(await this.file('devices/index.json'));
+    return readTemplateIndex(await this.mirror.file('devices/index.json'));
   }
 
   async template(entry: Pick<TemplateEntry, 'file'>): Promise<DeviceTemplate> {
-    return readTemplate(await this.file(entry.file));
-  }
-
-  private file(path: string): Promise<unknown> {
-    let pending = this.files.get(path);
-    if (!pending) {
-      pending = this.fetchFile(path);
-      // A failed download is tried again next time.
-      pending.catch(() => this.files.delete(path));
-      this.files.set(path, pending);
-    }
-    return pending;
-  }
-
-  private async fetchFile(path: string): Promise<unknown> {
-    let lastError: unknown = null;
-    for (const base of TEMPLATE_SOURCES) {
-      try {
-        const response = await this.download(base + path, {
-          cache: 'no-cache',
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    // Both sources failed: the last one's reason (each is tried once per call).
-    throw lastError;
+    return readTemplate(await this.mirror.file(entry.file));
   }
 }
 

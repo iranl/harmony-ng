@@ -136,13 +136,17 @@ export function batchPieces<T>(commands: readonly T[], limit = BATCH_PIECE_BYTES
   return pieces;
 }
 
-/** The Hub refused a piece of a batch after storing the ones before: `stored` commands are in. */
+/**
+ * The Hub refused a piece of a batch after storing the ones before: the first `stored` commands
+ * are in. A screen may give it its own `message`, for the status line.
+ */
 export class CommandsPartlySaved extends Error {
   constructor(
     readonly stored: number,
     cause: unknown,
+    message = `The Hub stored ${stored} commands, then refused the rest`,
   ) {
-    super(`The Hub stored ${stored} commands, then refused the rest`, { cause });
+    super(message, { cause });
     this.name = 'CommandsPartlySaved';
   }
 }
