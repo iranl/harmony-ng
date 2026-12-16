@@ -637,6 +637,11 @@ const de: Catalog = {
     archive_power: 'Strom',
     archive_test: '{command} senden',
     archive_import: 'Auswahl importieren ({count})',
+    archive_replaces: 'Ersetzt',
+    archive_replaced: {
+      one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
+      other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
+    },
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',

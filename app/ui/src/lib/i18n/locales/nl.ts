@@ -627,6 +627,11 @@ const nl: Catalog = {
     archive_power: 'Aan/uit',
     archive_test: '{command} versturen',
     archive_import: 'Selectie importeren ({count})',
+    archive_replaces: 'Vervangt',
+    archive_replaced: {
+      one: 'Het verving de code van een commando met dezelfde naam.',
+      other: '{count} ervan vervingen de code van een commando met dezelfde naam.',
+    },
     partly_added: {
       one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
       other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',

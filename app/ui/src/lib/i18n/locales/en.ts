@@ -630,6 +630,11 @@ const en = {
     archive_power: 'Power',
     archive_test: 'Send {command}',
     archive_import: 'Import selected ({count})',
+    archive_replaces: 'Replaces',
+    archive_replaced: {
+      one: 'It replaced the code of a command of the same name.',
+      other: '{count} of them replaced the code of a command of the same name.',
+    },
     partly_added: {
       one: '{count} command added, then the Hub refused the rest: {error}',
       other: '{count} commands added, then the Hub refused the rest: {error}',

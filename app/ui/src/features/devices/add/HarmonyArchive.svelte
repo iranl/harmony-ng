@@ -19,7 +19,7 @@
   } from '../../../lib/services/harmony-archive';
   import type { Device } from '../../../lib/services/types';
   import { matcher, type TransportChoice } from '../devices';
-  import { hasCommand } from './add-command';
+  import { hasCommand, nameInSlot } from './add-command';
   import { archiveFields, isPowerCommand, named, suggest } from './archive';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
@@ -62,6 +62,10 @@
     const matches = matcher(query);
     return (model?.commands ?? []).filter(({ name }) => matches(name));
   });
+  // What Select all picks: the commands shown that the device lacks, never one it has.
+  const addable = $derived(shown.filter((command) => !hasCommand(device, choice, command)));
+  /** A picked command whose name the device has in the slot: the import replaces its code. */
+  const replaces = (name: string) => picked.has(name) && nameInSlot(device, choice, name);
 
   /** Runs a read of the archive; its answer is kept only while no other read came after it. */
   function read<T>(work: () => Promise<T>, then: (value: T) => void): void {
@@ -123,8 +127,15 @@
 
   function importPicked(commands: readonly ArchiveCommand[]): void {
     const chosen = commands.filter(({ name }) => picked.has(name));
+    // Counted before the save: once the list is read again, every one of them is the device's.
+    const replaced = chosen.filter(({ name }) => replaces(name)).length;
     void request
-      .run(() => addAll(chosen.map(archiveFields)))
+      .run(async () => {
+        const said = await addAll(chosen.map(archiveFields));
+        return replaced
+          ? `${said} ${t('command_add.archive_replaced', { count: replaced })}`
+          : said;
+      })
       .then((done) => {
         if (done) picked = new Set();
       });
@@ -194,8 +205,8 @@
     <Button
       size="small"
       variant="text"
-      disabled={picked.size === commands.length}
-      onclick={() => (picked = new Set(commands.map(({ name }) => name)))}
+      disabled={addable.every(({ name }) => picked.has(name))}
+      onclick={() => (picked = new Set([...picked, ...addable.map(({ name }) => name)]))}
     >
       {t('ir_tools.select_all')}
     </Button>
@@ -216,7 +227,11 @@
           subtitle={command.protocol}
           badges={[
             ...(isPowerCommand(specs, command) ? [{ label: t('command_add.archive_power') }] : []),
-            ...(hasCommand(device, choice, command) ? [{ label: t('command_add.added') }] : []),
+            ...(replaces(command.name)
+              ? [{ label: t('command_add.archive_replaces') }]
+              : hasCommand(device, choice, command)
+                ? [{ label: t('command_add.added') }]
+                : []),
           ]}
         >
           {#snippet leading()}

@@ -294,29 +294,37 @@
           onselect={(segment) => (irView = segment as IrView)}
           panelId={(id) => `ir-add-${id}`}
         />
+        <!-- Both stay drawn, hidden in turn: a learned code or a pick survives a switch of tab,
+             which no leave guard sees since the address stays. -->
         <div
           class="panel"
           role="tabpanel"
-          id={`ir-add-${irView}`}
-          aria-labelledby={segmentTabId('ir-add', irView)}
+          id="ir-add-learn"
+          aria-labelledby={segmentTabId('ir-add', 'learn')}
+          hidden={irView !== 'learn'}
         >
-          {#if irView === 'learn'}
-            <IrLearn
-              {device}
-              {choice}
-              learn={learnCode}
-              test={(code) => testLearned(device, code)}
-              add={(fields) => add(device, choice, fields)}
-            />
-          {:else}
-            <HarmonyArchive
-              {device}
-              {choice}
-              {archive}
-              test={(code) => blast(device, code)}
-              addAll={(all) => addAll(device, choice, all)}
-            />
-          {/if}
+          <IrLearn
+            {device}
+            {choice}
+            learn={learnCode}
+            test={(code) => testLearned(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-archive"
+          aria-labelledby={segmentTabId('ir-add', 'archive')}
+          hidden={irView !== 'archive'}
+        >
+          <HarmonyArchive
+            {device}
+            {choice}
+            {archive}
+            test={(code) => blast(device, code)}
+            addAll={(all) => addAll(device, choice, all)}
+          />
         </div>
       {:else if choice.transport === 'bt'}
         <SegmentedTabs
@@ -433,5 +441,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .panel[hidden] {
+    display: none;
   }
 </style>

@@ -635,6 +635,11 @@ const fr: Catalog = {
     archive_power: 'Alimentation',
     archive_test: 'Envoyer {command}',
     archive_import: 'Importer la sélection ({count})',
+    archive_replaces: 'Remplace',
+    archive_replaced: {
+      one: 'Elle a remplacé le code d’une commande du même nom.',
+      other: '{count} d’entre elles ont remplacé le code d’une commande du même nom.',
+    },
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',

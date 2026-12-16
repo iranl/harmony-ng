@@ -248,7 +248,7 @@ describe('AddCommandScreen', () => {
       expect(rows.getAllByText('Power')).toHaveLength(2);
     });
 
-    it('sends a command once, and imports those picked in one write', async () => {
+    it('sends a command once, and imports those picked, saying which replace one', async () => {
       const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 2 }));
       await openSony();
       await userEvent.click(screen.getByRole('button', { name: 'Send VolumeUp' }));
@@ -262,6 +262,9 @@ describe('AddCommandScreen', () => {
       expect(screen.queryByRole('checkbox', { name: 'VolumeUp' })).toBeNull();
       await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOn' }));
       await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOff' }));
+      // The TV has both: picked by hand, each says it replaces the stored code.
+      const rows = within(screen.getByRole('list', { name: 'Commands of kdl-32bx328' }));
+      expect(rows.getAllByText('Replaces')).toHaveLength(2);
       await userEvent.click(screen.getByRole('button', { name: 'Import selected (2)' }));
       expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
         deviceId: '2001',
@@ -270,8 +273,38 @@ describe('AddCommandScreen', () => {
           { name: 'PowerOff', raw: 'G:Sony 12 Bit:()(0xF50)():3' },
         ],
       });
-      await waitFor(() => expect(status()).toHaveTextContent('2 commands added.'));
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '2 commands added. 2 of them replaced the code of a command of the same name.',
+        ),
+      );
       expect(screen.getByRole('button', { name: 'Import selected (0)' })).toBeDisabled();
+    });
+
+    it('selects all only the commands shown that the device lacks', async () => {
+      renderScreen('2001', 'ir');
+      await openSony();
+      await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'power');
+      // The TV has both power commands: there is nothing to select.
+      expect(screen.getByRole('button', { name: 'Select all' })).toBeDisabled();
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter commands' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+      expect(screen.getByRole('checkbox', { name: 'VolumeUp' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Import selected (1)' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Select all' })).toBeDisabled();
+    });
+
+    it('keeps a learned code across a visit to the archive tab', async () => {
+      renderScreen('2001', 'ir', async () => learnedCodeFixture);
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.click(screen.getByRole('tab', { name: 'Harmony archive' }));
+      expect(screen.getByLabelText('Learned code')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+      expect(screen.getByLabelText('Learned code')).toBeVisible();
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
     });
 
     it('leaves out the commands the device has, and says why a read failed', async () => {

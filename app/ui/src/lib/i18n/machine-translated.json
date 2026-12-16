@@ -2120,7 +2120,9 @@
     "command_add.archive_commands",
     "command_add.archive_power",
     "command_add.archive_test",
-    "command_add.archive_import"
+    "command_add.archive_import",
+    "command_add.archive_replaces",
+    "command_add.archive_replaced"
   ],
   "es": [
     "terms.activity",
@@ -4244,7 +4246,9 @@
     "command_add.archive_commands",
     "command_add.archive_power",
     "command_add.archive_test",
-    "command_add.archive_import"
+    "command_add.archive_import",
+    "command_add.archive_replaces",
+    "command_add.archive_replaced"
   ],
   "fr": [
     "terms.activity",
@@ -6369,7 +6373,9 @@
     "command_add.archive_commands",
     "command_add.archive_power",
     "command_add.archive_test",
-    "command_add.archive_import"
+    "command_add.archive_import",
+    "command_add.archive_replaces",
+    "command_add.archive_replaced"
   ],
   "it": [
     "terms.activity",
@@ -8493,7 +8499,9 @@
     "command_add.archive_commands",
     "command_add.archive_power",
     "command_add.archive_test",
-    "command_add.archive_import"
+    "command_add.archive_import",
+    "command_add.archive_replaces",
+    "command_add.archive_replaced"
   ],
   "nl": [
     "terms.activity",
@@ -10618,6 +10626,8 @@
     "command_add.archive_commands",
     "command_add.archive_power",
     "command_add.archive_test",
-    "command_add.archive_import"
+    "command_add.archive_import",
+    "command_add.archive_replaces",
+    "command_add.archive_replaced"
   ]
 }

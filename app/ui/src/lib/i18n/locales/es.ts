@@ -627,6 +627,11 @@ const es: Catalog = {
     archive_power: 'Encendido',
     archive_test: 'Enviar {command}',
     archive_import: 'Importar selección ({count})',
+    archive_replaces: 'Reemplaza',
+    archive_replaced: {
+      one: 'Reemplazó el código de un comando con el mismo nombre.',
+      other: '{count} de ellos reemplazaron el código de un comando con el mismo nombre.',
+    },
     partly_added: {
       one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
       other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',

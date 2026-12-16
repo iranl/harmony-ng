@@ -628,6 +628,11 @@ const it: Catalog = {
     archive_power: 'Accensione',
     archive_test: 'Invia {command}',
     archive_import: 'Importa selezione ({count})',
+    archive_replaces: 'Sostituisce',
+    archive_replaced: {
+      one: 'Ha sostituito il codice di un comando con lo stesso nome.',
+      other: '{count} di essi hanno sostituito il codice di un comando con lo stesso nome.',
+    },
     partly_added: {
       one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
       other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',
