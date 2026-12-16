@@ -743,6 +743,12 @@ const fr: Catalog = {
       'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
+    rename_layer: 'Renommer',
+    rename_layer_title: 'Renommer le layer {name}',
+    layer_name: 'Nom du layer',
+    layer_rename_hint:
+      'Les touches qui basculent le layer suivent son nouveau nom. Un script qui l’active par son nom (/api/rf/layer) doit prendre le nouveau.',
+    layer_exists: 'Un layer de ce nom existe déjà.',
     input_settings: 'Entrée et fiabilité RF',
     key_ack_label: 'ACK et réessai des touches',
     key_ack_desc: 'Acquitter appui et relâchement par RF et réessayer une fois.',
@@ -793,6 +799,10 @@ const fr: Catalog = {
     unmapped: 'Non assigné',
   },
   remote_map: {
+    clear_map: 'Effacer la carte',
+    clear_map_title: 'Effacer la carte du slot {slot} ?',
+    clear_map_message:
+      'Toutes les touches, boutons à l’écran, favoris et layers de ce slot sont retirés dans l’éditeur. Le Hub garde sa carte jusqu’à l’enregistrement ; Annuler la rétablit.',
     slot: 'Emplacement de télécommande',
     no_remote_paired:
       "Aucune télécommande n'est appairée au Hub. Vous pouvez quand même régler les touches de chaque emplacement : une télécommande appairée ensuite les utilisera.",

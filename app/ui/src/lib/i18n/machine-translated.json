@@ -2397,7 +2397,15 @@
     "devices.ha_kind_slider",
     "devices.ha_kind_select",
     "devices.ha_needs_value",
-    "devices.ha_unknown_kind"
+    "devices.ha_unknown_kind",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "es": [
     "terms.activity",
@@ -4798,7 +4806,15 @@
     "devices.ha_kind_slider",
     "devices.ha_kind_select",
     "devices.ha_needs_value",
-    "devices.ha_unknown_kind"
+    "devices.ha_unknown_kind",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "fr": [
     "terms.activity",
@@ -7200,7 +7216,15 @@
     "devices.ha_kind_slider",
     "devices.ha_kind_select",
     "devices.ha_needs_value",
-    "devices.ha_unknown_kind"
+    "devices.ha_unknown_kind",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "it": [
     "terms.activity",
@@ -9601,7 +9625,15 @@
     "devices.ha_kind_slider",
     "devices.ha_kind_select",
     "devices.ha_needs_value",
-    "devices.ha_unknown_kind"
+    "devices.ha_unknown_kind",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "nl": [
     "terms.activity",
@@ -12003,6 +12035,14 @@
     "devices.ha_kind_slider",
     "devices.ha_kind_select",
     "devices.ha_needs_value",
-    "devices.ha_unknown_kind"
+    "devices.ha_unknown_kind",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ]
 }

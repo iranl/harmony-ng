@@ -744,6 +744,12 @@ const de: Catalog = {
       'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
+    rename_layer: 'Umbenennen',
+    rename_layer_title: 'Ebene {name} umbenennen',
+    layer_name: 'Name der Ebene',
+    layer_rename_hint:
+      'Die Tasten, die die Ebene umschalten, folgen ihrem neuen Namen. Ein Skript, das sie per Namen einschaltet (/api/rf/layer), braucht den neuen.',
+    layer_exists: 'Eine Ebene mit diesem Namen gibt es schon.',
     input_settings: 'Eingabe & RF-Zuverlässigkeit',
     key_ack_label: 'Tasten-ACK & Wiederholung',
     key_ack_desc: 'Drücken und Loslassen per RF bestätigen und bei Verlust einmal wiederholen.',
@@ -794,6 +800,10 @@ const de: Catalog = {
     unmapped: 'Nicht belegt',
   },
   remote_map: {
+    clear_map: 'Belegung löschen',
+    clear_map_title: 'Belegung von Slot {slot} löschen?',
+    clear_map_message:
+      'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
     slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
