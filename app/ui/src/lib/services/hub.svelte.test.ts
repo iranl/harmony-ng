@@ -24,6 +24,7 @@ import { HubStore, getHub, type HubStoreHttp, type HubStoreOptions } from './hub
 interface Harness {
   store: HubStore;
   checkHealth: ReturnType<typeof vi.fn>;
+  get: ReturnType<typeof vi.fn>;
 }
 
 const stores: HubStore[] = [];
@@ -31,17 +32,14 @@ const stores: HubStore[] = [];
 function createStore(overrides: Partial<HubStoreOptions> = {}, health = true): Harness {
   FakeWebSocket.reset();
   const checkHealth = vi.fn(async () => health);
-  const http = {
-    baseUrl: '',
-    checkHealth,
-    get: vi.fn(async () => ({
-      activity: '-1',
-      state: 0,
-      busy: false,
-      sending: false,
-      queued: null,
-    })),
-  } as unknown as HubStoreHttp;
+  const get = vi.fn(async (): Promise<unknown> => ({
+    activity: '-1',
+    state: 0,
+    busy: false,
+    sending: false,
+    queued: null,
+  }));
+  const http = { baseUrl: '', checkHealth, get } as unknown as HubStoreHttp;
 
   const store = new HubStore({
     http,
@@ -53,7 +51,7 @@ function createStore(overrides: Partial<HubStoreOptions> = {}, health = true): H
     ...overrides,
   });
   stores.push(store);
-  return { store, checkHealth };
+  return { store, checkHealth, get };
 }
 
 afterEach(() => {
@@ -65,6 +63,23 @@ afterEach(() => {
 });
 
 describe('HubStore', () => {
+  it('polls a start the Hub took over REST while its socket is down', async () => {
+    vi.useFakeTimers();
+    const { store, get } = createStore({
+      pollIntervalMs: 1000,
+      reconnect: { initialDelayMs: 60000, maxDelayMs: 60000, factor: 2, jitter: 0 },
+    });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    get.mockResolvedValue({ activity: '1001', state: 1, busy: true, sending: true, queued: null });
+
+    store.expectTransition();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(get).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
+    expect(store.activityState).toMatchObject({ activity: '1001', state: 1 });
+  });
+
   it('shows the amber connecting state only after 2 s', async () => {
     vi.useFakeTimers();
     const { store } = createStore();

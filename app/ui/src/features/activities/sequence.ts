@@ -101,8 +101,8 @@ export function stepUsesCommand(step: ActivityStep, deviceId: string, names: str
 export const RAW_BT = /^(HID|BT):/;
 
 /**
- * The step with another command. The command id, transport and plugin pointed at the old
- * command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
+ * The step with another command. The command id, transport, plugin and fixed value pointed at
+ * the old command, so they go; everything else (delay, hold, fields of later formats) stays. A raw
  * Bluetooth step given a device command becomes a device command step.
  */
 export function withCommand(step: ActivityStep, deviceId: string, command: string): ActivityStep {
@@ -115,6 +115,8 @@ export function withCommand(step: ActivityStep, deviceId: string, command: strin
   delete next.commandId;
   delete next.transport;
   delete next.plugin;
+  // The fixed value of a Home Assistant slider or select was the old command's (docs/API.md 12.4).
+  if (!same(step.command, command) || step.deviceId !== deviceId) delete next.value;
   // A raw Bluetooth code has no hold (docs/API.md 4.6).
   if (type === 'BTCommand') delete next.hold;
   return next;
