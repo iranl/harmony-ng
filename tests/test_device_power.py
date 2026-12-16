@@ -29,6 +29,14 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   close only) does not count it as powered off
 - the texts of the steps (descriptions, command names) end on a whole UTF-8 character in the plan
   and the button events (utf8 part, #592)
+- Home Assistant devices (ha part, 12.4, with a fake bridge): a job's Home Assistant steps go out
+  with the origin of the request (REST and WebSocket api, MQTT mqtt), never activity; with
+  authentication off, and over MQTT without a broker login, the request is refused as a direct
+  command from there would be (403) and nothing reaches the bridge, for a HomeAssistant device and
+  a Combined device's "ha" power command; power commands by class (a scene named "Power" is not
+  one, a toggle named "Flip" is: chosen, left out when the state shows the result, not sent again
+  by an activity that takes the job over or a power off queued behind it, and when it cannot be
+  sent the device is not counted as on); a dry run without a bridge marks the step notSent
 Everything is local: no LAN, no device.
 """
 
@@ -55,6 +63,7 @@ PORT_RULES = 9353
 PORT_REVIEW = 9354
 PORT_REVIEW2 = 9355
 PORT_UTF8 = 9356
+PORT_HA = 9357
 BASE = "harmony"
 STREAMER = "00:11:22:33:44:55"  # placeholder
 SPEAKER = "00:11:22:33:44:66"   # placeholder
@@ -169,15 +178,15 @@ def log_since(path, mark):
     return open(path, errors="replace").read()[mark:]
 
 
-def activity(hub):
-    st, s = hub.http_get("/api/activity")
-    return s if isinstance(s, dict) else {}
+def activity(hub, headers=None):
+    st, s = hub.http_get("/api/activity", headers=headers)
+    return s if isinstance(s, dict) and st == 200 else {"busy": "no answer %s" % st}
 
 
-def wait_quiet(hub, timeout=10.0):
+def wait_quiet(hub, timeout=10.0, headers=None):
     end = time.time() + timeout
     while time.time() < end:
-        s = activity(hub)
+        s = activity(hub, headers)
         if not s.get("busy") and not s.get("sending") and not s.get("queued"):
             return True
         time.sleep(0.05)
@@ -1344,10 +1353,341 @@ def utf8_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+# The Home Assistant side (ha part): a catalog with a HomeAssistant device whose discrete power
+# commands go by class, one whose action is named "Power" and whose toggle is "Flip", and a
+# Combined device whose PowerOn is an "ha" command
+HA_USERS = {"auth_enabled": True, "users": [{"username": "admin", "password": "secret123", "role": "admin"}]}
+HA_BASE = "harmony/dptest"
+HA_INST = "5b1e0c7d9a2f4e3b8c6d1a0f9e8d7c6b"
+
+
+def ha_cmd(key, name, kind="button", cls="action"):
+    return {"key": key, "name": name, "label": name, "kind": kind, "class": cls}
+
+
+HA_LAMP = {"key": "light.dp_lamp", "name": "DP lamp", "group": "light", "state": False, "commands": [
+    ha_cmd("on", "LampOn", cls="power_on"), ha_cmd("off", "LampOff", cls="power_off")]}
+HA_FAN = {"key": "switch.dp_fan", "name": "DP fan", "group": "switch", "state": True, "commands": [
+    ha_cmd("scene", "Power"), ha_cmd("t", "Flip", "switch", "power_toggle")]}
+
+
+class HaBridge:
+    """The integration's side: a WebSocket with an admin token that sends a catalog, then answers
+    every ha_command ok and keeps the frames"""
+
+    def __init__(self, hub, tok):
+        self.ws = hub.ws("/ws?token=%s" % tok)
+        self.ws.recv_json(3.0)
+        self.frames = []
+        self.lock = threading.Lock()
+        self.running = False
+        self.thread = None
+        self.seq = 0
+        self.acks = []
+
+    def catalog(self, devices):
+        self.ws.send_json({"action": "ha_catalog", "msgId": 1, "instance": HA_INST, "name": "Home", "devices": devices})
+        end = time.time() + 10
+        while time.time() < end:
+            m = self.ws.recv_json(timeout=max(0.1, end - time.time()))
+            if m and m.get("type") == "ack" and m.get("msgId") == 1:
+                return m
+        return None
+
+    def start(self):
+        self.running = True
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while self.running:
+            try:
+                fr = self.ws.recv_frame(0.05)
+            except (ConnectionError, OSError):
+                return
+            if not fr:
+                continue
+            op, data = fr
+            if op == 0x9:
+                self.ws.send_frame(0xA, data)
+            elif op == 0x8:
+                return
+            elif op == 0x1:
+                m = json.loads(data.decode("utf-8", "replace"))
+                if m.get("type") == "ack" and m.get("action") == "device_state":
+                    with self.lock:
+                        self.acks.append(m)
+                if m.get("type") == "ha_command":
+                    with self.lock:
+                        self.frames.append(m)
+                    try:
+                        self.ws.send_json({"action": "ha_command_result", "requestId": m.get("requestId"), "ok": True})
+                    except OSError:
+                        return
+
+    def report(self, hub, dev, power_state, headers):
+        """A device_state report (12.5, 13.4) of one device; True once the Hub shows it"""
+        self.seq += 1
+        time.sleep(0.35)  # one report per gap (HARMONY_TEST_REPORT_GAP_MS)
+        self.ws.send_json({"action": "device_state", "msgId": 500 + self.seq, "reporter": "ha",
+                           "session": 1764769912000, "seq": self.seq,
+                           "states": [{"device": dev, "available": True, "power": power_state}]})
+        end = time.time() + 5
+        while time.time() < end:
+            st, r = hub.http_get("/api/device-state", headers=headers)
+            e = {x["device"]: x for x in r.get("devices", [])} if st == 200 and isinstance(r, dict) else {}
+            if (e.get(dev) or {}).get("power") == power_state:
+                return True
+            time.sleep(0.05)
+        print("    report not shown: %s %s" % (self.acks[-1:], e.get(dev)))
+        return False
+
+    def mark(self):
+        with self.lock:
+            return len(self.frames)
+
+    def since(self, mark):
+        with self.lock:
+            return list(self.frames[mark:])
+
+    def close(self):
+        self.running = False
+        if self.thread:
+            self.thread.join(3)
+        self.ws.close()
+
+
+def sent(frames):
+    return [(f.get("device"), f.get("commandKey"), f.get("origin")) for f in frames]
+
+
+def ha_checks():
+    print("[-] Home Assistant devices: the origin and the gates of the request, power by class")
+    broker = MockBroker()
+    d = tempfile.mkdtemp(prefix="dp_ha_")
+    log_path = os.path.join(d, "hub.log")
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": HA_BASE,
+                "clientId": "dptest", "haDiscovery": False}
+    br = None
+    mq = None
+    try:
+        with HubHarness(port=PORT_HA, host="127.0.0.2", log_path=log_path,
+                        env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_REPORT_GAP_MS": "300"},
+                        extra_config_files={"users.json": HA_USERS},
+                        extra_data_files={"mqtt.json": mqtt_cfg}) as hub:
+            st, r = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
+            session = r.get("access_token") if isinstance(r, dict) else None
+            auth = {"Authorization": "Bearer %s" % session}
+            st, r = hub.http_post("/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, headers=auth)
+            admin_tok = r.get("token") if isinstance(r, dict) else None
+            check(session and admin_tok, "session and admin token", r)
+            br = HaBridge(hub, admin_tok)
+            ack = br.catalog([HA_LAMP, HA_FAN])
+            ids = {x["key"]: x["deviceId"] for x in (ack or {}).get("devices") or []}
+            lamp, fan = ids.get(HA_LAMP["key"]), ids.get(HA_FAN["key"])
+            check(ack and ack.get("ok") is True and lamp and fan, "catalog accepted", ack)
+            br.start()
+            st, r = hub.http_post("/api/device-save", {"name": "DP combo", "type": "Combined", "transports": ["ir", "ha"]},
+                                  headers=auth)
+            combo = (r or {}).get("deviceId")
+            st2, r2 = hub.http_post("/api/command-save", {"deviceId": combo, "name": "PowerOn", "transport": "ha",
+                                                          "ha": {"device": lamp, "key": "on"}}, headers=auth)
+            check(combo and st2 == 200, "a Combined device whose PowerOn is an ha command", "%s %s" % (r, r2))
+            time.sleep(0.3)
+
+            # ---- REST and WebSocket: the steps go out with origin api, not activity
+            m0 = br.mark()
+            st, r = power(hub, lamp, "on", headers=auth)
+            check(st == 200 and r.get("state") == "started" and [s.get("command") for s in r.get("steps", [])] == ["LampOn"],
+                  "REST: a HomeAssistant device's power on (by class) starts", r)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            check(sent(br.since(m0)) == [(lamp, "on", "api")], "REST: sent to the bridge with origin api (not activity)",
+                  br.since(m0))
+            ws = hub.ws(headers=auth)
+            ws.recv_json(5)
+            m0 = br.mark()
+            m = ws_ask(ws, {"action": "device_power", "device": combo, "power": "on", "msgId": 11})
+            check(m and m.get("ok") is True and m.get("state") == "started", "WebSocket: a Combined ha power on starts", m)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            check(sent(br.since(m0)) == [(lamp, "on", "api")],
+                  "WebSocket: the Combined device's ha PowerOn reaches the bridge with origin api", br.since(m0))
+
+            # ---- MQTT without a broker login: 403 as a direct command, nothing sent
+            mq = MockClient("127.0.0.1", broker.port, "dp-commander")
+            mq.subscribe(HA_BASE + "/cmd/response")
+            time.sleep(0.3)
+
+            def mqtt_power(rid, dev, pw):
+                mq.publish(HA_BASE + "/cmd", json.dumps({"id": rid, "action": "device_power", "device": dev, "power": pw}),
+                           qos=1)
+                got = mq.wait_for(HA_BASE + "/cmd/response", 5, lambda p: json.loads(p).get("id") == rid)
+                return json.loads(got[1]) if got else None
+
+            def mqtt_direct(rid, dev, command):
+                mq.publish(HA_BASE + "/cmd", json.dumps({"id": rid, "action": "send_command", "deviceId": dev,
+                                                         "command": command}), qos=1)
+                got = mq.wait_for(HA_BASE + "/cmd/response", 5, lambda p: json.loads(p).get("id") == rid)
+                return json.loads(got[1]) if got else None
+
+            m0 = br.mark()
+            direct = mqtt_direct("d1", lamp, "LampOff")
+            r1 = mqtt_power("n1", lamp, "off")
+            r2 = mqtt_power("n2", combo, "on")
+            time.sleep(1.0)
+            check(direct and direct.get("code") == 403, "MQTT without a broker login: a direct command is 403", direct)
+            check(r1 and r1.get("ok") is False and r1.get("code") == 403 and r1.get("error") == (direct or {}).get("error"),
+                  "MQTT without a broker login: a HomeAssistant device's power off answers as the direct command", r1)
+            check(r2 and r2.get("ok") is False and r2.get("code") == 403 and r2.get("error") == (direct or {}).get("error"),
+                  "MQTT without a broker login: a Combined device's ha power on answers as the direct command", r2)
+            check(br.since(m0) == [], "MQTT without a broker login: nothing reaches the bridge", br.since(m0))
+            check(wait_quiet(hub, headers=auth), "nothing runs")
+
+            # ---- MQTT with a broker login: sent, origin mqtt
+            st, r = hub.http_post("/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), headers=auth)
+            check(st == 200, "MQTT login saved", r)
+            time.sleep(1.5)
+            mq.close()
+            mq = MockClient("127.0.0.1", broker.port, "dp-commander2")
+            mq.subscribe(HA_BASE + "/cmd/response")
+            time.sleep(0.3)
+            m0 = br.mark()
+            r1 = mqtt_power("l1", lamp, "off")
+            check(r1 and r1.get("ok") is True and r1.get("state") == "started", "MQTT with a broker login: started", r1)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            r2 = mqtt_power("l2", combo, "on")
+            check(r2 and r2.get("ok") is True and r2.get("state") == "started",
+                  "MQTT with a broker login: the Combined device's power on starts", r2)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            check(sent(br.since(m0)) == [(lamp, "off", "mqtt"), (lamp, "on", "mqtt")],
+                  "MQTT with a broker login: sent with origin mqtt (not activity)", br.since(m0))
+
+            # ---- power by class: a scene named Power is not the power command, the toggle Flip is
+            st, r = power(hub, fan, "on", dry=True, headers=auth)
+            check(st == 200 and [s.get("command") for s in r.get("steps", [])] == ["Flip"],
+                  "dry run: the fan's power on is its toggle Flip, not the scene named Power", r)
+            m0 = br.mark()
+            st, r = power(hub, fan, "on", headers=auth)
+            check(st == 200 and r.get("state") == "started", "the fan's power on starts", r)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            check(sent(br.since(m0)) == [(fan, "t", "api")], "the fan's power on sends Flip, never the scene", br.since(m0))
+            # the bridge reports the fan off: a power off leaves the toggle out (it would switch the
+            # fan on); by name Flip was not a toggle and went out
+            check(br.report(hub, fan, "off", auth), "the bridge reports the fan off")
+            st, r = power(hub, fan, "off", headers=auth)
+            check(st == 200 and r.get("powerState") == "off" and r.get("state") == "nothing_to_send" and
+                  r.get("reason") == "already_off",
+                  "the state shows the fan off: its toggle Flip is left out of a power off (already_off)", r)
+
+            # ---- a job's toggle by class is not sent again by an activity that takes it over
+            st, r = hub.http_post("/api/device-save", {"id": fan, "powerOnDelay": 3000}, headers=auth)
+            check(st == 200, "the fan gets a 3 s warm-up", r)
+            st, r = hub.http_post("/api/activity-save", {"id": "61", "name": "Fan on", "deviceIds": [fan],
+                                                         "startSequence": [{"type": "Command", "deviceId": fan,
+                                                                            "command": "Flip"},
+                                                                           {"type": "Command", "deviceId": fan,
+                                                                            "command": "Power"}],
+                                                         "stopSequence": []}, headers=auth)
+            check(st == 200, "an activity whose start sequence has Flip and the scene Power", r)
+            check(br.report(hub, fan, "off", auth), "the bridge reports the fan off")
+            m0 = br.mark()
+            st, r = power(hub, fan, "on", headers=auth)
+            check(st == 200 and r.get("state") == "started", "the fan's power on starts (warm-up 3 s)", r)
+            time.sleep(0.8)
+            st2, r2 = hub.http_post("/api/activity", {"activity": "61"}, headers=auth)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                st3, r3 = hub.http_get("/api/activity", headers=auth)
+                if (r3 or {}).get("activity") == "61" and not (r3 or {}).get("busy") and not (r3 or {}).get("sending"):
+                    break
+                time.sleep(0.2)
+            time.sleep(0.5)
+            keys = [k for _, k, _ in sent(br.since(m0))]
+            check(st2 == 200 and keys == ["t", "scene"],
+                  "the activity taking over the warm-up leaves Flip out (by class a toggle) and sends the scene Power",
+                  sent(br.since(m0)))
+            # a power off queued behind the fan's power-off job: the stop sequence's Flip is a
+            # power command by class and the job has just sent it, so it is left out
+            st, r = hub.http_post("/api/activity-save", {"id": "61", "name": "Fan on", "deviceIds": [fan],
+                                                         "startSequence": [],
+                                                         "stopSequence": [{"type": "Command", "deviceId": fan,
+                                                                           "command": "Flip"}]}, headers=auth)
+            st2, r2 = hub.http_post("/api/device-save", {"id": fan, "interDeviceDelay": 1500}, headers=auth)
+            check(st == 200 and st2 == 200, "the activity's stop sequence has Flip; the fan's gap is 1.5 s", "%s %s" % (r, r2))
+            check(br.report(hub, fan, "on", auth), "the bridge reports the fan on")
+            check(wait_quiet(hub, headers=auth) and activity(hub, auth).get("activity") == "61", "the activity runs")
+            m0 = br.mark()
+            st, r = power(hub, fan, "off", headers=auth)
+            st2, r2 = hub.http_post("/api/poweroff", {}, headers=auth)
+            check(st == 200 and r.get("state") == "started" and st2 == 200, "the fan's power off, then a power off queued",
+                  "%s %s" % (r, r2))
+            check(wait_quiet(hub, headers=auth, timeout=15), "both end")
+            time.sleep(0.4)
+            check([k for _, k, _ in sent(br.since(m0))] == ["t"],
+                  "the queued power off leaves the stop sequence's Flip out (the job sent it)", sent(br.since(m0)))
+            check(br.report(hub, fan, "off", auth), "the bridge reports the fan off")
+
+            # ---- authentication off: 403 over REST and the WebSocket, nothing sent
+            st, r = hub.http_post("/api/system-action", {"action": "auth", "authEnabled": False}, headers=auth)
+            check(st == 200, "authentication off", r)
+            time.sleep(0.3)
+            m0 = br.mark()
+            st1, r1 = hub.http_post("/api/ir-send", {"deviceId": lamp, "command": "LampOn"})
+            st2, r2 = power(hub, lamp, "on")
+            st3, r3 = power(hub, combo, "on")
+            ws2 = hub.ws()
+            ws2.recv_json(5)
+            m = ws_ask(ws2, {"action": "device_power", "device": lamp, "power": "on", "msgId": 21})
+            ws2.close()
+            time.sleep(1.0)
+            check(st1 == 403, "authentication off: a direct command is 403", "%s %s" % (st1, r1))
+            check(st2 == 403 and r2.get("ok") is False and r2.get("error") == (r1 or {}).get("error"),
+                  "authentication off: REST power of a HomeAssistant device answers as the direct command", r2)
+            check(st3 == 403 and r3.get("error") == (r1 or {}).get("error"),
+                  "authentication off: REST power of a Combined device's ha power on answers 403", r3)
+            check(m and m.get("ok") is False and m.get("code") == 403,
+                  "authentication off: WebSocket device_power of a HomeAssistant device answers 403", m)
+            check(br.since(m0) == [], "authentication off: nothing reaches the bridge", br.since(m0))
+            st, r = power(hub, lamp, "on", dry=True)
+            check(st == 200 and r.get("state") == "dry_run", "authentication off: a dry run still answers (sends nothing)", r)
+            hub.http_post("/api/system-action", {"action": "auth", "authEnabled": True})
+            time.sleep(0.3)
+            st, r = hub.http_post("/api/auth/token", {"username": "admin", "password": "secret123"})
+            auth = {"Authorization": "Bearer %s" % (r or {}).get("access_token")}
+
+            # ---- no bridge: the dry run marks the Home Assistant step notSent
+            br.close()
+            br = None
+            time.sleep(0.8)
+            st, r = power(hub, lamp, "off", dry=True, headers=auth)
+            ns = [(x.get("command"), x.get("notSent")) for x in r.get("steps", [])] if isinstance(r, dict) else r
+            check(st == 200 and ns == [("LampOff", "Home Assistant not connected")],
+                  "no bridge: the dry run marks the Home Assistant step notSent", r)
+            st, r = power(hub, combo, "on", dry=True, headers=auth)
+            ns = [(x.get("command"), x.get("notSent")) for x in r.get("steps", []) if x.get("command")] \
+                if isinstance(r, dict) else r
+            check(st == 200 and ns == [("PowerOn", "Home Assistant not connected")],
+                  "no bridge: the dry run marks the Combined device's ha step notSent", r)
+            # the fan's toggle Flip (a power command by class) cannot be sent: the fan is not
+            # counted as on, so a second power on during the warm-up is not answered "running"
+            st, r = power(hub, fan, "on", headers=auth)
+            st2, r2 = power(hub, fan, "on", headers=auth)
+            check(st == 200 and r.get("state") == "started" and not (st2 == 200 and r2.get("state") == "running"),
+                  "no bridge: a toggle by class that could not be sent does not count the fan as on", "%s %s" % (r, r2))
+            wait_quiet(hub, headers=auth)
+            ws.close()
+    finally:
+        if br:
+            br.close()
+        if mq:
+            mq.close()
+        broker.close()
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,roles runs only those parts (for quick
+    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles runs only those parts (for quick
     # reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,roles").split(",") if x]
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
@@ -1358,6 +1698,8 @@ def main():
         review2_checks()
     if "utf8" in parts:
         utf8_checks()
+    if "ha" in parts:
+        ha_checks()
     if "roles" in parts:
         role_checks()
     if failures:
