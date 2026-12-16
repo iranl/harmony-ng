@@ -194,6 +194,8 @@ as "Next: <activity>". A failed step offers Retry, Fix, Stop.
 
 ### 7.3 Remote, running
 
+In All device commands, a pin takes effect immediately and the list reorders on its next opening. Each client stores a flag keyed by Hub origin, device ID, command ID and command name. Changing the Hub address starts a separate set of pins. Pinning sends nothing to the Hub.
+
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line

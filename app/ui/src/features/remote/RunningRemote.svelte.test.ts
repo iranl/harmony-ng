@@ -1,3 +1,4 @@
+import { appHubHttp } from '../../lib/services/app-hub';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -616,7 +617,42 @@ describe('RunningRemote', () => {
       ).toHaveAccessibleName(/^InputHdmi1/);
       await user.click(button('Pin InputHdmi1'));
       expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      expect(button('Pin InputHdmi1')).toHaveFocus();
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
       expect(sends()).toEqual([]);
+    });
+
+    it('isolates identical commands on different devices', async () => {
+      const { sheet, user } = await openMore();
+      await user.click(within(sheet).getByRole('button', { name: 'All device commands' }));
+      const [first, second] = within(sheet).getAllByRole('button', { name: 'Pin DirectionUp' });
+      await user.click(first!);
+      expect(first).toHaveFocus();
+      expect(first).toHaveAttribute('aria-pressed', 'true');
+      expect(second).toHaveAttribute('aria-pressed', 'false');
+      await user.click(first!);
+    });
+
+    it('keeps pins separate across Hub origins', async () => {
+      const { sheet, user } = await openMore();
+      const button = (name: string) => within(sheet).getByRole('button', { name });
+      const original = appHubHttp.baseUrl;
+      await user.click(button('All device commands'));
+      await user.click(button('Pin InputHdmi1'));
+      try {
+        await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+        appHubHttp.setBaseUrl('http://192.0.2.7:8089');
+        await user.click(button('All device commands'));
+        expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'false');
+      } finally {
+        appHubHttp.setBaseUrl(original);
+      }
+      await user.click(within(sheet).getAllByRole('button', { name: 'Back' })[0]!);
+      await user.click(button('All device commands'));
+      expect(button('Pin InputHdmi1')).toHaveAttribute('aria-pressed', 'true');
+      await user.click(button('Pin InputHdmi1'));
     });
 
     it('searches every command of the devices, grouped by device', async () => {

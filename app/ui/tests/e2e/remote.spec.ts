@@ -247,7 +247,7 @@ test('opens More keys in a sheet on a phone: saved buttons, numbers and every co
 
   await sheet.getByRole('button', { name: 'All device commands' }).click();
   await sheet.getByRole('searchbox', { name: 'Search commands' }).fill('hdmi');
-  await sheet.getByRole('button', { name: /InputHdmi1/ }).click();
+  await sheet.getByRole('button', { name: /^InputHdmi1/ }).click();
   await expect
     .poll(() => irSends(hub).at(-1))
     .toEqual({

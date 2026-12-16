@@ -32,11 +32,17 @@
   function pinKey({ device, command }: CommandMatch) {
     return 'command-pin.' + JSON.stringify([scope, device.id, command.id ?? null, command.name]);
   }
+  // Keep rows in place under the pointer and keyboard focus until the next opening.
+  const initial: Record<string, boolean> = {};
+  function pinnedAtOpen(match: CommandMatch) {
+    const key = pinKey(match);
+    return (initial[key] ??= storage.get(key) === '1');
+  }
   let changes = $state<Record<string, boolean>>({});
   const pins = {
     has(match: CommandMatch) {
       const key = pinKey(match);
-      return changes[key] ?? storage.get(key) === '1';
+      return changes[key] ?? pinnedAtOpen(match);
     },
     toggle(match: CommandMatch) {
       const key = pinKey(match);
@@ -54,7 +60,7 @@
         device,
         matches: deviceCommands(device)
           .filter(({ command }) => matches(command.name))
-          .sort((a, b) => Number(pins.has(b)) - Number(pins.has(a))),
+          .sort((a, b) => Number(pinnedAtOpen(b)) - Number(pinnedAtOpen(a))),
       }))
       .filter((group) => group.matches.length > 0);
   });
