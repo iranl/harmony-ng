@@ -1,3 +1,4 @@
+import { emptyMap } from '../empty-map.js';
 import { keptValue } from './binding_value.js';
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
@@ -298,7 +299,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
     }
 
+    const notice = document.getElementById('rfEmptyMapNotice');
+    if (notice) notice.style.display = 'none';
     await this.loadRemoteMap();
+    if (curSlot !== this.selectedRemoteSlot) return;
+    if (notice && slotActive(curSlot) && activeSlots.some(n => n !== curSlot) &&
+        !this.remoteMapLoadError && emptyMap(this.remoteMapData)) notice.style.display = 'block';
     this.refreshRemoteLayerControls();
 
     try {
@@ -349,6 +355,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   }
 
   updateCopySlotNote() {
+    this.pendingMapRead = null;
     const srcSel = document.getElementById('rfCopySourceSelect');
     const noteEl = document.getElementById('rfCopyNonComparableNote');
     const srcSlot = parseInt(srcSel?.value || '1', 10);
@@ -358,13 +365,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const setWrap = document.getElementById('rfCopySettingsWrap');
     const setChk = document.getElementById('rfCopySettingsChk');
     if (setWrap) setWrap.style.display = srcSettings ? 'flex' : 'none';
-    if (setChk) setChk.checked = srcSettings;
+    if (setChk) setChk.checked = false; // Copy settings only by explicit choice.
     if (!noteEl) return;
     const showNote = Boolean(this.remoteIsScreenless && (!srcMeta || srcMeta.hasScreen));
     noteEl.style.display = showNote ? 'block' : 'none';
   }
 
   closeCopySlotModal() {
+    this.pendingMapRead = null;
     const modal = document.getElementById('rfCopySlotModal');
     if (modal) modal.style.display = 'none';
   }
@@ -379,12 +387,35 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       showToast(t('select_copy_option_err', 'Select at least one option to copy.'), 'warning');
       return;
     }
+    if (this.pendingMapRead) return;
+    const client = this.client;
+    const request = {};
+    this.pendingMapRead = request;
+    const current = () => this.pendingMapRead === request && client === this.client &&
+      curSlot === (this.selectedRemoteSlot || 1);
+    let copied = false;
     try {
-      const res = await this.client.copyRFMapping(fromSlot, curSlot, {
+      if (copyMappings) {
+        // The Hub can return an empty default for a missing file. Copying it replaces the target.
+        const source = await client.getRFMapping(fromSlot);
+        if (!current()) return;
+        if (copyMappings !== Boolean(document.getElementById('rfCopyMappingsChk')?.checked) ||
+            copySettings !== (document.getElementById('rfCopySettingsWrap')?.style.display !== 'none' &&
+              Boolean(document.getElementById('rfCopySettingsChk')?.checked))) return;
+        if (!source || typeof source !== 'object' || Array.isArray(source) || source.ok === false)
+          throw new Error(t('unexpected_reply'));
+        if (emptyMap(source)) {
+          showToast(t('empty_map_source'), 'warning');
+          return;
+        }
+      }
+      const res = await client.copyRFMapping(fromSlot, curSlot, {
         copyMappings,
         copySettings,
         targetHasScreen: !this.remoteIsScreenless
       });
+      if (!current()) return;
+      copied = true;
       this.closeCopySlotModal();
       // The Hub copies no settings from a slot it has none stored for (copiedSettings: false)
       if (copySettings && res && res.copiedSettings === false) {
@@ -394,7 +425,10 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
       await this.loadRemoteView();
     } catch (err) {
+      if (!copied && !current()) return;
       showToast(t('push_failed') + (err.message || err), 'danger');
+    } finally {
+      if (this.pendingMapRead === request) this.pendingMapRead = null;
     }
   }
 

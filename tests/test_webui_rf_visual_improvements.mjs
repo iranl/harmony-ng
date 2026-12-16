@@ -80,6 +80,55 @@ await t.check('RF remote config modal populates and saves fontSize and numpadEna
   assert.equal(savedPosts[0].body.numpadEnabled, true);
 });
 
+const populatedMap = async () => ({ activities: { '7': { Home: { command: 'Home' } } } });
+
+await t.check('an empty or unreadable source never replaces the target map', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 2;
+  app.rfCopySlotsMeta = [1, 2].map(slot => ({ slot, active: true, hasScreen: true, name: 'Touch' }));
+  const writes = [];
+  let reads = 0;
+  let source;
+  app.client = {
+    async getRFMapping(slot) {
+      reads++;
+      assert.equal(slot, 1);
+      if (source instanceof Error) throw source;
+      return source;
+    },
+    async copyRFMapping(from, to, options) { writes.push({ from, to, options }); }
+  };
+  app.loadRemoteView = async () => {};
+  app.copySlotMappings();
+  for (source of [{ ok: true, mappings: [] }, { activities: {}, devices: {} },
+    { activities: { '7': { screen_buttons: [], favorites: [] } } }, null, new Error('offline')]) {
+    await app.confirmCopySlotModal();
+    assert.equal(writes.length, 0);
+    assert.equal(document.getElementById('rfCopySlotModal').style.display, 'flex');
+  }
+  assert.equal(reads, 5);
+  document.getElementById('rfCopyMappingsChk').checked = false;
+  document.getElementById('rfCopySettingsChk').checked = true;
+  await app.confirmCopySlotModal();
+  assert.equal(reads, 5);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].options.copySettings, true);
+  assert.equal(writes[0].options.copyMappings, false);
+});
+
+await t.check('closing the copy dialog during the map read cancels the copy', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 2;
+  let writes = 0;
+  app.client = { getRFMapping: populatedMap, async copyRFMapping() { writes++; } };
+  app.loadRemoteView = async () => {};
+  app.copySlotMappings();
+  const pending = app.confirmCopySlotModal();
+  app.closeCopySlotModal();
+  await pending;
+  assert.equal(writes, 0);
+});
+
 await t.check('copySlotMappings lists comparable & non-comparable slots and sends targetHasScreen', async () => {
   const copyCalls = [];
   const app = Object.create(HarmonyAppRemotesScreen.prototype);
@@ -90,6 +139,7 @@ await t.check('copySlotMappings lists comparable & non-comparable slots and send
     { slot: 2, active: true, name: 'Harmony Companion', hasScreen: false }
   ];
   app.client = {
+    getRFMapping: populatedMap,
     async copyRFMapping(from, to, opts) { copyCalls.push({ from, to, opts }); return { ok: true }; }
   };
   app.loadRemoteView = async () => {};
@@ -120,6 +170,7 @@ await t.check('copy to a screen remote offers settings only from a paired screen
     { slot: 4, active: true, name: 'Harmony Ultimate', hasScreen: true }
   ];
   app.client = {
+    getRFMapping: populatedMap,
     async copyRFMapping(from, to, opts) { copyCalls.push({ from, to, opts }); return { ok: true }; }
   };
   app.loadRemoteView = async () => {};
@@ -131,7 +182,7 @@ await t.check('copy to a screen remote offers settings only from a paired screen
     sel.value = slot;
     app.updateCopySlotNote();
     assert.equal(wrap.style.display, offered ? 'flex' : 'none', `settings row for source slot ${slot}`);
-    assert.equal(chk.checked, offered, `settings ticked for source slot ${slot}`);
+    assert.equal(chk.checked, false, `settings ticked for source slot ${slot}`);
   }
   sel.value = '2';
   app.updateCopySlotNote();
@@ -151,7 +202,7 @@ await t.check('copy: a warning only when settings were asked for and the Hub had
     { slot: 4, active: true, name: 'Harmony Ultimate', hasScreen: true }
   ];
   let copied = false;
-  app.client = { async copyRFMapping() { return { ok: true, copiedMappings: true, copiedSettings: copied }; } };
+  app.client = { getRFMapping: populatedMap, async copyRFMapping() { return { ok: true, copiedMappings: true, copiedSettings: copied }; } };
   app.loadRemoteView = async () => {};
   const toasts = () => (document.getElementById('toastContainer')?.children || [])
     .map(c => `${c.className} ${c.innerHTML} ${c.textContent}`).join('\n');
