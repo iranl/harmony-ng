@@ -1,5 +1,5 @@
 import { isRecord } from '../util/guards';
-import { JsonMirror } from './json-mirror';
+import { Mirror } from './mirror';
 
 /**
  * The Logitech Harmony IR archive (github.com/pickysysadmin/logitech-harmony-ir-archive), read
@@ -101,28 +101,28 @@ export function readCodeset(data: unknown): ArchiveCommand[] {
 
 /** The archive, each file read once per object. */
 export class HarmonyArchive {
-  private readonly mirror: JsonMirror;
+  private readonly mirror: Mirror;
 
   constructor(download?: typeof fetch) {
-    this.mirror = new JsonMirror(HARMONY_ARCHIVE_SOURCES, download);
+    this.mirror = new Mirror(HARMONY_ARCHIVE_SOURCES, download);
   }
 
   async manufacturers(): Promise<ArchiveManufacturer[]> {
-    return readManufacturers(await this.mirror.file('index.json'));
+    return readManufacturers(await this.mirror.json('index.json'));
   }
 
   async models(manufacturer: ArchiveManufacturer): Promise<ArchiveModel[]> {
-    return readModels(await this.mirror.file(`devices/${manufacturer.slug}/index.json`));
+    return readModels(await this.mirror.json(`devices/${manufacturer.slug}/index.json`));
   }
 
   async device(manufacturer: ArchiveManufacturer, model: ArchiveModel): Promise<ArchiveDevice> {
-    const device = readDevice(await this.mirror.file(`devices/${manufacturer.slug}/${model.file}`));
+    const device = readDevice(await this.mirror.json(`devices/${manufacturer.slug}/${model.file}`));
     if (!device) throw new Error('The archive has no codeset for this model');
     return device;
   }
 
   async codeset(device: ArchiveDevice): Promise<ArchiveCommand[]> {
-    return readCodeset(await this.mirror.file(device.codeset));
+    return readCodeset(await this.mirror.json(device.codeset));
   }
 }
 

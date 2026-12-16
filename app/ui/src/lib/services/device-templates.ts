@@ -1,4 +1,4 @@
-import { JsonMirror } from './json-mirror';
+import { Mirror } from './mirror';
 import { isRecord } from '../util/guards';
 import { mqttButtonTopic, type NewDevice } from './devices';
 import { pluginDefaultCommands } from './plugins';
@@ -141,20 +141,20 @@ export function readTemplateIndex(data: unknown): TemplateEntry[] {
   );
 }
 
-/** The templates of the repository, each file downloaded once per catalog (`JsonMirror`). */
+/** The templates of the repository, each file downloaded once per catalog (`Mirror`). */
 export class TemplateCatalog {
-  private readonly mirror: JsonMirror;
+  private readonly mirror: Mirror;
 
   constructor(download?: typeof fetch) {
-    this.mirror = new JsonMirror(TEMPLATE_SOURCES, download);
+    this.mirror = new Mirror(TEMPLATE_SOURCES, download);
   }
 
   async index(): Promise<TemplateEntry[]> {
-    return readTemplateIndex(await this.mirror.file('devices/index.json'));
+    return readTemplateIndex(await this.mirror.json('devices/index.json'));
   }
 
   async template(entry: Pick<TemplateEntry, 'file'>): Promise<DeviceTemplate> {
-    return readTemplate(await this.mirror.file(entry.file));
+    return readTemplate(await this.mirror.json(entry.file));
   }
 }
 

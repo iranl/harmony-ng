@@ -1,9 +1,9 @@
-import type { CommandFields } from '../../../lib/services/commands';
 import type {
   ArchiveCommand,
   ArchiveDevice,
   ArchiveManufacturer,
 } from '../../../lib/services/harmony-archive';
+import type { ImportCode } from './add-command';
 
 /** How many names a typed text proposes (legacy `searchHarmonyManufacturers`). */
 const SUGGESTIONS = 50;
@@ -32,11 +32,14 @@ export function named(
 }
 
 /** Whether a command is one of the model's power commands. */
-export function isPowerCommand(device: ArchiveDevice, command: ArchiveCommand): boolean {
-  return [...device.power.on, ...device.power.off].includes(command.name);
+export function isPowerCommand(
+  device: ArchiveDevice,
+  { name }: Pick<ArchiveCommand, 'name'>,
+): boolean {
+  return [...device.power.on, ...device.power.off].includes(name);
 }
 
-/** An archive command as a save sends it: its name and its code. */
-export function archiveFields({ name, code }: ArchiveCommand): CommandFields {
-  return { name, raw: code };
+/** An archive command as the import list shows it: its protocol as what it is. */
+export function archiveCode({ name, code, protocol }: ArchiveCommand): ImportCode {
+  return { name, code, ...(protocol && { detail: protocol }) };
 }

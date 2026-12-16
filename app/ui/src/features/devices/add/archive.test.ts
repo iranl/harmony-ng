@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readDevice } from '../../../lib/services/harmony-archive';
 import { archiveDeviceFixture } from '../../../test/fixtures/harmonyArchive';
-import { archiveFields, isPowerCommand, named, suggest } from './archive';
+import { importFields } from './add-command';
+import { archiveCode, isPowerCommand, named, suggest } from './archive';
 
 const makers = [
   { name: 'Sonic Blue', slug: 'Sonic_Blue', count: 3 },
@@ -29,13 +30,16 @@ describe('archive helpers', () => {
     expect(named(makers, 'Son')).toBeUndefined();
   });
 
-  it('marks the power commands and saves a command by its code', () => {
+  it('marks the power commands, shows a protocol as what a code is, and saves it by its code', () => {
     const device = readDevice(archiveDeviceFixture)!;
-    expect(isPowerCommand(device, { name: 'PowerOff', code: 'x' })).toBe(true);
-    expect(isPowerCommand(device, { name: 'Mute', code: 'x' })).toBe(false);
-    expect(archiveFields({ name: 'Mute', code: 'G:NEC1:(1)()():3', protocol: 'NEC1' })).toEqual({
+    expect(isPowerCommand(device, { name: 'PowerOff' })).toBe(true);
+    expect(isPowerCommand(device, { name: 'Mute' })).toBe(false);
+    const mute = archiveCode({ name: 'Mute', code: 'G:NEC1:(1)()():3', protocol: 'NEC1' });
+    expect(mute).toEqual({ name: 'Mute', code: 'G:NEC1:(1)()():3', detail: 'NEC1' });
+    expect(archiveCode({ name: 'Mute', code: '0000 006D' })).toEqual({
       name: 'Mute',
-      raw: 'G:NEC1:(1)()():3',
+      code: '0000 006D',
     });
+    expect(importFields(mute)).toEqual({ name: 'Mute', raw: 'G:NEC1:(1)()():3' });
   });
 });

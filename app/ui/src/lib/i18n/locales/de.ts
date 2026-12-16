@@ -665,6 +665,14 @@ const de: Catalog = {
     learn_no_receiver: 'Der IR-Empfänger des Hubs antwortet nicht: starten Sie den Hub neu.',
     ir_views: 'Infrarot-Befehle',
     learn_tab: 'Lernen',
+    paste_tab: 'Code einfügen',
+    paste_code: 'Code',
+    paste_hint:
+      'Pronto-Hex, ein Harmony-Rohcode (F…P…S…), ein G:-Keycode oder Zeiten in Mikrosekunden (9000 -4500 …).',
+    paste_required: 'Fügen Sie zuerst einen Code ein.',
+    paste_unreadable:
+      'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
+    paste_sent_as: 'Gesendet als',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
@@ -678,13 +686,37 @@ const de: Catalog = {
     archive_warm_up: 'Aufwärmen: {seconds} s',
     archive_commands: 'Befehle von {model}',
     archive_power: 'Strom',
-    archive_test: '{command} senden',
-    archive_import: 'Auswahl importieren ({count})',
-    archive_replaces: 'Ersetzt',
-    archive_replaced: {
+    import_test: '{command} senden',
+    import_selected: 'Auswahl importieren ({count})',
+    import_replaces: 'Ersetzt',
+    import_replaced: {
       one: 'Er hat den Code eines gleichnamigen Befehls ersetzt.',
       other: '{count} davon haben den Code eines gleichnamigen Befehls ersetzt.',
     },
+    import_unsupported: 'Nicht unterstützt',
+    community_tab: 'Community-Datenbanken',
+    community_notice:
+      'Durchsucht Infrarot-Datenbanken der Community im Internet (GitHub, über jsDelivr): Flipper-IRDB, probonopd/irdb, LIRC-Fernbedienungen und SmartIR.',
+    community_source: 'Datenbank',
+    community_query: 'Marke, Modell oder Datei',
+    community_search: 'Suchen',
+    community_found: {
+      one: '{count} Datei passt.',
+      other: '{count} Dateien passen.',
+    },
+    community_none: 'Keine Datei von {source} passt.',
+    community_first:
+      'Die ersten {count} von {total} Dateien: Fügen Sie ein Wort hinzu, um die Suche einzugrenzen.',
+    community_files: 'Dateien',
+    community_file: 'Datei',
+    community_other_files: 'Andere Dateien',
+    community_commands: 'Befehle von {file}',
+    community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
+    community_readable: 'Der Hub kann {count} dieser {total} Befehle senden.',
+    community_kind_keycode: 'Harmony-Keycode',
+    community_kind_raw: 'Rohe Zeiten',
+    community_kind_pronto: 'Pronto-Hex',
+    community_kind_broadlink: 'Broadlink, 38 kHz',
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',

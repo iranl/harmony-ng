@@ -664,6 +664,14 @@ const fr: Catalog = {
     learn_no_receiver: 'Le récepteur IR du Hub ne répond pas : redémarrez le Hub.',
     ir_views: 'Commandes infrarouges',
     learn_tab: 'Apprendre',
+    paste_tab: 'Coller un code',
+    paste_code: 'Code',
+    paste_hint:
+      'Pronto hex, un code brut Harmony (F…P…S…), un keycode G:, ou des durées en microsecondes (9000 -4500 …).',
+    paste_required: 'Collez d’abord un code.',
+    paste_unreadable:
+      'Le Hub ne peut pas envoyer ceci : collez du Pronto hex, un code brut, un keycode G: ou des durées.',
+    paste_sent_as: 'Envoyé comme',
     archive_tab: 'Archive Harmony',
     archive_notice:
       'Cherche dans l’archive IR Logitech Harmony sur Internet (GitHub, via jsDelivr).',
@@ -677,13 +685,37 @@ const fr: Catalog = {
     archive_warm_up: 'Préchauffage : {seconds} s',
     archive_commands: 'Commandes de {model}',
     archive_power: 'Alimentation',
-    archive_test: 'Envoyer {command}',
-    archive_import: 'Importer la sélection ({count})',
-    archive_replaces: 'Remplace',
-    archive_replaced: {
+    import_test: 'Envoyer {command}',
+    import_selected: 'Importer la sélection ({count})',
+    import_replaces: 'Remplace',
+    import_replaced: {
       one: 'Elle a remplacé le code d’une commande du même nom.',
       other: '{count} d’entre elles ont remplacé le code d’une commande du même nom.',
     },
+    import_unsupported: 'Non pris en charge',
+    community_tab: 'Bases communautaires',
+    community_notice:
+      'Cherche dans des bases infrarouges communautaires sur Internet (GitHub, via jsDelivr) : Flipper-IRDB, probonopd/irdb, télécommandes LIRC et SmartIR.',
+    community_source: 'Base',
+    community_query: 'Marque, modèle ou fichier',
+    community_search: 'Chercher',
+    community_found: {
+      one: '{count} fichier correspond.',
+      other: '{count} fichiers correspondent.',
+    },
+    community_none: 'Aucun fichier de {source} ne correspond.',
+    community_first:
+      'Les {count} premiers de {total} fichiers : ajoutez un mot pour affiner la recherche.',
+    community_files: 'Fichiers',
+    community_file: 'Fichier',
+    community_other_files: 'Autres fichiers',
+    community_commands: 'Commandes de {file}',
+    community_empty: '{file} n’a aucune commande que l’app sait lire.',
+    community_readable: 'Le Hub peut envoyer {count} de ces {total} commandes.',
+    community_kind_keycode: 'Keycode Harmony',
+    community_kind_raw: 'Durées brutes',
+    community_kind_pronto: 'Pronto hex',
+    community_kind_broadlink: 'Broadlink, 38 kHz',
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',

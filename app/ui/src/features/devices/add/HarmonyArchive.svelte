@@ -1,15 +1,8 @@
 <script lang="ts">
-  import playIcon from '@phosphor-icons/core/assets/regular/play.svg?raw';
   import Button from '../../../lib/components/Button.svelte';
-  import EmptyState from '../../../lib/components/EmptyState.svelte';
-  import Icon from '../../../lib/components/Icon.svelte';
-  import IconButton from '../../../lib/components/IconButton.svelte';
-  import ListGroup from '../../../lib/components/ListGroup.svelte';
-  import ListRow from '../../../lib/components/ListRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { formatNumber, t } from '../../../lib/i18n/index.svelte';
-  import { phosphorPaths } from '../../../lib/icons/phosphor';
-  import { CommandsPartlySaved, type CommandFields } from '../../../lib/services/commands';
+  import type { CommandFields } from '../../../lib/services/commands';
   import type {
     ArchiveCommand,
     ArchiveDevice,
@@ -18,16 +11,16 @@
     HarmonyArchive,
   } from '../../../lib/services/harmony-archive';
   import type { Device } from '../../../lib/services/types';
-  import { matcher, type TransportChoice } from '../devices';
-  import { hasCommand, nameInSlot } from './add-command';
-  import { archiveFields, isPowerCommand, named, suggest } from './archive';
+  import type { TransportChoice } from '../devices';
+  import { archiveCode, isPowerCommand, named, suggest } from './archive';
+  import CodeImportList from './CodeImportList.svelte';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
 
   /**
    * The Logitech Harmony IR archive (UI_INVENTORY 7.4.02, legacy `#harmonySearchPanel`), read on
    * the Internet only once asked: a manufacturer, then a model; its specs; its commands, power ones
-   * marked, filtered, each sent once to try it, picked and imported into the device at once.
+   * marked, to import (`CodeImportList`).
    */
   interface Props {
     device: Device;
@@ -46,26 +39,15 @@
 
   const uid = $props.id();
   const request = new CreatorRequest();
-  const playPaths = phosphorPaths(playIcon);
   let manufacturers = $state.raw<ArchiveManufacturer[] | null>(null);
   let models = $state.raw<ArchiveModel[]>([]);
   let model = $state.raw<Model | null>(null);
   let typedManufacturer = $state('');
   let typedModel = $state('');
-  let query = $state('');
-  let picked = $state.raw<ReadonlySet<string>>(new Set());
   // Each read counts: the answer to one made before another is dropped.
   let reads = 0;
 
   const manufacturer = $derived(manufacturers && named(manufacturers, typedManufacturer));
-  const shown = $derived.by(() => {
-    const matches = matcher(query);
-    return (model?.commands ?? []).filter(({ name }) => matches(name));
-  });
-  // What Select all picks: the commands shown that the device lacks, never one it has.
-  const addable = $derived(shown.filter((command) => !hasCommand(device, choice, command)));
-  /** A picked command whose name the device has in the slot: the import replaces its code. */
-  const replaces = (name: string) => picked.has(name) && nameInSlot(device, choice, name);
 
   /** Runs a read of the archive; its answer is kept only while no other read came after it. */
   function read<T>(work: () => Promise<T>, then: (value: T) => void): void {
@@ -108,44 +90,8 @@
         const chosen = await archive.device(from, found);
         return { device: chosen, commands: await archive.codeset(chosen) };
       },
-      (loaded) => {
-        model = loaded;
-        // The commands the device lacks are picked; those it has are left out.
-        picked = new Set(
-          loaded.commands
-            .filter((command) => !hasCommand(device, choice, command))
-            .map(({ name }) => name),
-        );
-      },
+      (loaded) => (model = loaded),
     );
-  }
-
-  function toggle(name: string, on: boolean): void {
-    const others = [...picked].filter((other) => other !== name);
-    picked = new Set(on ? [...others, name] : others);
-  }
-
-  function importPicked(commands: readonly ArchiveCommand[]): void {
-    const chosen = commands.filter(({ name }) => picked.has(name));
-    // Counted before the save: once the list is read again, every one of them is the device's.
-    const replaced = chosen.filter(({ name }) => replaces(name)).length;
-    void request
-      .run(async () => {
-        const said = await addAll(chosen.map(archiveFields)).catch((failure: unknown) => {
-          // The first ones are on the device now: picked again, they would count as replaced.
-          if (failure instanceof CommandsPartlySaved) {
-            const stored = new Set(chosen.slice(0, failure.stored).map(({ name }) => name));
-            picked = new Set([...picked].filter((name) => !stored.has(name)));
-          }
-          throw failure;
-        });
-        return replaced
-          ? `${said} ${t('command_add.archive_replaced', { count: replaced })}`
-          : said;
-      })
-      .then((done) => {
-        if (done) picked = new Set();
-      });
   }
 </script>
 
@@ -207,71 +153,20 @@
       </li>
     {/if}
   </ul>
-  <div class="tools">
-    <TextField type="search" label={t('command_add.plugin_filter')} bind:value={query} />
-    <Button
-      size="small"
-      variant="text"
-      disabled={addable.every(({ name }) => picked.has(name))}
-      onclick={() => (picked = new Set([...picked, ...addable.map(({ name }) => name)]))}
-    >
-      {t('ir_tools.select_all')}
-    </Button>
-    <Button
-      size="small"
-      variant="text"
-      disabled={picked.size === 0}
-      onclick={() => (picked = new Set())}
-    >
-      {t('ir_tools.clear')}
-    </Button>
-  </div>
-  {#if shown.length > 0}
-    <ListGroup label={t('command_add.archive_commands', { model: specs.model })}>
-      {#each shown as command (command.name)}
-        <ListRow
-          title={command.name}
-          subtitle={command.protocol}
-          badges={[
-            ...(isPowerCommand(specs, command) ? [{ label: t('command_add.archive_power') }] : []),
-            ...(replaces(command.name)
-              ? [{ label: t('command_add.archive_replaces') }]
-              : hasCommand(device, choice, command)
-                ? [{ label: t('command_add.added') }]
-                : []),
-          ]}
-        >
-          {#snippet leading()}
-            <input
-              type="checkbox"
-              aria-label={command.name}
-              checked={picked.has(command.name)}
-              onchange={(event) => toggle(command.name, event.currentTarget.checked)}
-            />
-          {/snippet}
-          {#snippet trailing()}
-            <IconButton
-              variant="ghost"
-              aria-label={t('command_add.archive_test', { command: command.name })}
-              disabled={request.busy}
-              icon={playGlyph}
-              onclick={() => void request.run(() => test(command.code))}
-            />
-          {/snippet}
-        </ListRow>
-      {/each}
-    </ListGroup>
-  {:else}
-    <EmptyState message={t('command_add.plugin_no_match', { query: query.trim() })} />
-  {/if}
-  <div class="actions">
-    <Button disabled={request.busy || picked.size === 0} onclick={() => importPicked(commands)}>
-      {t('command_add.archive_import', { count: picked.size })}
-    </Button>
-  </div>
+  {#key model}
+    <CodeImportList
+      {device}
+      {choice}
+      label={t('command_add.archive_commands', { model: specs.model })}
+      commands={commands.map(archiveCode)}
+      {request}
+      badges={(command) =>
+        isPowerCommand(specs, command) ? [{ label: t('command_add.archive_power') }] : []}
+      {test}
+      {addAll}
+    />
+  {/key}
 {/snippet}
-
-{#snippet playGlyph()}<Icon paths={playPaths} size={20} />{/snippet}
 
 <style>
   .note {
@@ -287,25 +182,8 @@
     font-size: var(--size-subtitle);
   }
 
-  .tools,
   .actions {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-
-  .tools > :global(:first-child) {
-    flex: 1 1 16rem;
-  }
-
-  .actions {
     justify-content: flex-end;
-  }
-
-  input[type='checkbox'] {
-    width: 1.25rem;
-    height: 1.25rem;
-    accent-color: var(--primary);
   }
 </style>

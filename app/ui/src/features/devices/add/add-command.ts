@@ -18,6 +18,17 @@ export interface NewCommand {
   readonly code: string;
 }
 
+/** A command a database offers: its code is '' when the Hub cannot send it. */
+export interface ImportCode extends NewCommand {
+  /** What the code is, as the database tells it (a protocol, an encoding). */
+  readonly detail?: string;
+}
+
+/** An imported command as a save sends it: its name and its code. */
+export function importFields({ name, code }: NewCommand): CommandFields {
+  return { name, raw: code };
+}
+
 /** The transports the add-command screen has creators for. */
 const CREATED: readonly ChoiceTransport[] = ['ir', 'bt', 'mqtt', 'http', 'tcp', 'plugin'];
 

@@ -8,6 +8,15 @@ import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types'
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
 import { learnedCodeFixture } from '../../../test/fixtures/ir';
 import { HarmonyArchive } from '../../../lib/services/harmony-archive';
+import { CommunityIr } from '../../../lib/services/community-ir';
+import { parseIrFile } from '../../../lib/services/ir-files';
+import { rawFromSignedTimings } from '../../../lib/services/ir-codes';
+import {
+  flipperFixture,
+  flipperTreeFixture,
+  irdbCsvFixture,
+  irdbIndexFixture,
+} from '../../../test/fixtures/communityIr';
 import {
   archiveCodesetFixture,
   archiveDeviceFixture,
@@ -79,6 +88,18 @@ const download = vi.fn(async (url: string | URL | Request) => {
     : new Response('', { status: 404 });
 });
 
+/** The community databases' files, served by the end of their address. */
+const communityFiles: [string, () => Response][] = [
+  ['/git/trees/main?recursive=1', () => Response.json(flipperTreeFixture)],
+  ['/Samsung_BN59-01315J.ir', () => new Response(flipperFixture)],
+  ['/irdb@master/codes/index', () => new Response(irdbIndexFixture)],
+  ['/irdb@master/codes/LG/TV/4,-1.csv', () => new Response(irdbCsvFixture)],
+];
+const communityDownload = vi.fn(async (url: string | URL | Request) => {
+  const served = communityFiles.find(([end]) => decodeURI(String(url)).endsWith(end));
+  return served ? served[1]() : new Response('', { status: 404 });
+});
+
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
  * next read, and keeps a device's token while its address stays (3.9); `post` answers every call
@@ -130,6 +151,7 @@ function renderScreen(
     http,
     router,
     archive: new HarmonyArchive(download as typeof fetch),
+    community: new CommunityIr(communityDownload as typeof fetch),
   };
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
@@ -178,10 +200,10 @@ describe('AddCommandScreen', () => {
       expect(status()).toHaveTextContent('Code sent.');
 
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Enter a command name.',
       );
-      await userEvent.type(screen.getByLabelText('Command name'), 'Input HDMI 2');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Input HDMI 2');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
         deviceId: '2001',
@@ -212,7 +234,7 @@ describe('AddCommandScreen', () => {
     it('saves a learned code over a combined device’s infrared', async () => {
       const { http } = renderScreen('3020', 'ir', async () => learnedCodeFixture);
       await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
-      await userEvent.type(screen.getByLabelText('Command name'), 'Mute');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Mute');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
         deviceId: '3020',
@@ -220,6 +242,170 @@ describe('AddCommandScreen', () => {
         raw: learnedCodeFixture.raw,
         transport: 'ir',
       });
+    });
+  });
+
+  describe('pasting a code', () => {
+    it('blasts a pasted code, then saves it under a name the slot does not have', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'Paste code' }));
+      const code = screen.getByRole('textbox', { name: 'Code' });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(code).toHaveAccessibleDescription('Paste a code first.');
+      await userEvent.type(code, 'hello');
+      expect(code).toHaveAccessibleDescription(
+        'The Hub cannot send this: paste Pronto hex, a raw code, a G: keycode or timings.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      // Timings go out as the raw code shown.
+      await userEvent.clear(code);
+      await userEvent.type(code, '9000 -4500 560 -560');
+      const raw = rawFromSignedTimings([9000, -4500, 560, -560]);
+      expect(screen.getByLabelText('Sent as')).toHaveTextContent(raw);
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', { pronto: raw, port: 7 });
+
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'poweron');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+      await userEvent.clear(screen.getByRole('textbox', { name: 'Command name' }));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Discrete On');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '2001',
+        name: 'Discrete On',
+        raw,
+      });
+      await waitFor(() => expect(code).toHaveValue(''));
+      expect(screen.queryByLabelText('Sent as')).toBeNull();
+    });
+
+    it('sends Pronto hex as it is, with no copy shown', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'Paste code' }));
+      await userEvent.type(
+        screen.getByRole('textbox', { name: 'Code' }),
+        '0000 006D 0002 0000 0157 00AC 0015 0689',
+      );
+      expect(screen.queryByLabelText('Sent as')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
+        pronto: '0000 006D 0002 0000 0157 00AC 0015 0689',
+        port: 7,
+      });
+    });
+  });
+
+  describe('Community databases', () => {
+    async function openTab(): Promise<void> {
+      await userEvent.click(await screen.findByRole('tab', { name: 'Community databases' }));
+    }
+
+    it('reads a database only on a search, and lists the files that match', async () => {
+      communityDownload.mockClear();
+      renderScreen('2001', 'ir');
+      await openTab();
+      expect(screen.getByRole('combobox', { name: 'Database' })).toHaveValue('flipper');
+      expect(communityDownload).not.toHaveBeenCalled();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'lg');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const files = await screen.findByRole('list', { name: 'Files' });
+      expect(
+        within(files)
+          .getAllByRole('button')
+          .map((row) => row.textContent),
+      ).toEqual([expect.stringContaining('TVs › LG › LG_AKB75095307')]);
+      expect(screen.getByText('1 file matches.')).toBeVisible();
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Brand, model or file' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'zzz');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(await screen.findByText('No file of Flipper-IRDB matches.')).toBeVisible();
+      // The list of files was read once.
+      expect(communityDownload).toHaveBeenCalledTimes(1);
+    });
+
+    it('says how many files match when it lists only the first hundred', async () => {
+      const tree = Array.from({ length: 150 }, (_, n) => ({ path: `TVs/X/${n}.ir`, type: 'blob' }));
+      communityDownload.mockImplementationOnce(async () => Response.json({ tree }));
+      renderScreen('2001', 'ir');
+      await openTab();
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'tvs');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(
+        await screen.findByText('The first 100 of 150 files: add a word to narrow the search.'),
+      ).toBeVisible();
+      expect(
+        within(screen.getByRole('list', { name: 'Files' })).getAllByRole('button'),
+      ).toHaveLength(100);
+    });
+
+    it('opens a file, tests a command, and imports those the Hub can send', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 6 }));
+      await openTab();
+      await userEvent.type(
+        screen.getByRole('searchbox', { name: 'Brand, model or file' }),
+        'samsung',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Samsung_BN59-01315J/ }));
+
+      const list = await screen.findByRole('list', { name: /^Commands of / });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual([
+        'Power Samsung32 · Harmony keycode',
+        'Input NECext · Harmony keycode',
+        'Scene NECext · Harmony keycode',
+        'Pure direct NECext · Harmony keycode',
+        'Mute NEC · Harmony keycode',
+        'Netflix Raw timings',
+        'Teletext RC5 Not supported',
+      ]);
+      expect(screen.getByRole('checkbox', { name: 'Teletext' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'Teletext' })).not.toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Send Teletext' })).toBeNull();
+      expect(screen.getByText('The Hub can send 6 of these 7 commands.')).toBeVisible();
+
+      const commands = parseIrFile('flipper', flipperFixture);
+      await userEvent.click(screen.getByRole('button', { name: 'Send Power' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
+        pronto: commands[0].code,
+        port: 7,
+      });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (6)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: commands.slice(0, 6).map(({ name, code }) => ({ name, raw: code })),
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('6 commands added.'));
+    });
+
+    it('searches another database, and says why a file could not be read', async () => {
+      renderScreen('2001', 'ir');
+      await openTab();
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Database' }), 'irdb');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await userEvent.click(await screen.findByRole('button', { name: /LG › TV/ }));
+      expect(await screen.findByRole('checkbox', { name: 'SLEEP' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'POWER' })).toBeChecked();
+
+      // The list folds away once a file is open, and comes back for another one.
+      expect(screen.queryByRole('list', { name: 'Files' })).toBeNull();
+      expect(screen.getByRole('list', { name: 'File' })).toHaveTextContent('LG › TV › 4,-1');
+      await userEvent.click(screen.getByRole('button', { name: 'Other files' }));
+      expect(screen.queryByRole('list', { name: /^Commands of / })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /Sony › TV/ }));
+      await waitFor(() => expect(status()).toHaveTextContent('HTTP 404'));
+      expect(screen.queryByRole('list', { name: /^Commands of / })).toBeNull();
     });
   });
 
@@ -443,31 +629,31 @@ describe('AddCommandScreen', () => {
 
     it('keeps a custom command being typed across a visit to the standard keys', async () => {
       await openCustom();
-      await userEvent.type(screen.getByLabelText('Command name'), 'Subtitles');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Subtitles');
       await userEvent.click(screen.getByRole('tab', { name: 'Standard keys' }));
-      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Command name', hidden: true })).not.toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
-      expect(screen.getByLabelText('Command name')).toBeVisible();
-      expect(screen.getByLabelText('Command name')).toHaveValue('Subtitles');
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Subtitles');
     });
 
     it('shows what is wrong once a save is asked for, and saves a code typed', async () => {
       const { http } = await openCustom();
       const save = screen.getByRole('button', { name: 'Save' });
       await userEvent.click(save);
-      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Enter a command name.',
       );
       expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
         'Enter the command’s code.',
       );
 
-      await userEvent.type(screen.getByLabelText('Command name'), 'powertoggle');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'powertoggle');
       await userEvent.type(
         screen.getByLabelText('HID code or script'),
         '0000 006D 0022 0002 0157 00AC',
       );
-      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Another command of this device has this name.',
       );
       expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
@@ -475,8 +661,8 @@ describe('AddCommandScreen', () => {
       );
       expect(http.post).not.toHaveBeenCalled();
 
-      await userEvent.clear(screen.getByLabelText('Command name'));
-      await userEvent.type(screen.getByLabelText('Command name'), 'Subtitles');
+      await userEvent.clear(screen.getByRole('textbox', { name: 'Command name' }));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Subtitles');
       await userEvent.clear(screen.getByLabelText('HID code or script'));
       await userEvent.type(screen.getByLabelText('HID code or script'), ' HID:0C:0061 ');
       await userEvent.click(save);
@@ -486,14 +672,16 @@ describe('AddCommandScreen', () => {
         name: 'Subtitles',
         raw: 'HID:0C:0061',
       });
-      await waitFor(() => expect(screen.getByLabelText('Command name')).toHaveValue(''));
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue(''),
+      );
       expect(status()).toHaveTextContent('Subtitles added.');
     });
 
     it('starts from a suggestion and tests it, but not a script', async () => {
       const { hub } = await openCustom();
       await userEvent.click(screen.getByRole('button', { name: 'Search' }));
-      expect(screen.getByLabelText('Command name')).toHaveValue('Search');
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Search');
       expect(screen.getByLabelText('HID code or script')).toHaveValue('HID:0C:0221');
 
       await userEvent.click(screen.getByRole('button', { name: 'Test' }));
@@ -557,7 +745,9 @@ describe('AddCommandScreen', () => {
         name: 'PowerOn',
         raw: 'G:MQTT:PowerOn',
       });
-      await waitFor(() => expect(screen.getByLabelText('Command name')).toHaveValue(''));
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue(''),
+      );
     });
 
     it('asks for a name before a test, refuses one the device has, and says a broker is down', async () => {
@@ -566,13 +756,13 @@ describe('AddCommandScreen', () => {
       });
       await userEvent.click(await screen.findByRole('button', { name: 'Test publish' }));
       expect(http.post).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Enter a command name.',
       );
 
-      await userEvent.type(screen.getByLabelText('Command name'), 'PowerToggle');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'PowerToggle');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Another command of this device has this name.',
       );
       await userEvent.click(screen.getByRole('button', { name: 'Test publish' }));
@@ -701,14 +891,14 @@ describe('AddCommandScreen', () => {
     it('saves an HTTP command, then runs it by name', async () => {
       const { http } = renderScreen('3030', 'http', async () => ({ ok: true, status: 204 }));
       const form = within(await screen.findByRole('form', { name: 'New command' }));
-      await userEvent.type(form.getByLabelText('Command name'), 'off');
+      await userEvent.type(form.getByRole('textbox', { name: 'Command name' }), 'off');
       await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
-      expect(form.getByLabelText('Command name')).toHaveAccessibleDescription(
+      expect(form.getByRole('textbox', { name: 'Command name' })).toHaveAccessibleDescription(
         'Another command of this device has this name.',
       );
 
-      await userEvent.clear(form.getByLabelText('Command name'));
-      await userEvent.type(form.getByLabelText('Command name'), 'Scene');
+      await userEvent.clear(form.getByRole('textbox', { name: 'Command name' }));
+      await userEvent.type(form.getByRole('textbox', { name: 'Command name' }), 'Scene');
       await userEvent.selectOptions(form.getByLabelText('Method'), 'PUT');
       await userEvent.type(form.getByLabelText('Path'), 'scene/{{command} 2');
       await userEvent.type(form.getByLabelText('Body'), 'on');
@@ -740,7 +930,7 @@ describe('AddCommandScreen', () => {
         ),
       );
       expect(form.getByRole('status')).toHaveTextContent('Test passed. · HTTP 204');
-      expect(form.getByLabelText('Command name')).toHaveValue('');
+      expect(form.getByRole('textbox', { name: 'Command name' })).toHaveValue('');
     });
 
     it('saves a combined device’s TCP connection and command over its transport', async () => {
@@ -877,21 +1067,21 @@ describe('AddCommandScreen', () => {
         'vol',
       );
       await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
-      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Netflix');
       await userEvent.type(screen.getByLabelText('Plugin keycode'), 'NETFLIX');
 
       await userEvent.click(screen.getByRole('tab', { name: 'Catalogue' }));
       expect(screen.getByRole('searchbox', { name: 'Filter commands' })).toHaveValue('vol');
-      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Command name', hidden: true })).not.toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
-      expect(screen.getByLabelText('Command name')).toHaveValue('Netflix');
+      expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('Netflix');
       expect(screen.getByLabelText('Plugin keycode')).toHaveValue('NETFLIX');
     });
 
     it('saves a custom action for the device’s plugin, then sends it', async () => {
       const { http } = renderScreen('3050', 'plugin');
       await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
-      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Netflix');
       // Another plugin's code would be sent to this one: it goes to that plugin's transport.
       await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:other:x');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -908,7 +1098,7 @@ describe('AddCommandScreen', () => {
         raw: 'PLUGIN:samsung-tv:NETFLIX',
       });
 
-      await userEvent.type(screen.getByLabelText('Command name'), 'Hdmi1');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Hdmi1');
       await userEvent.type(screen.getByLabelText('Plugin keycode'), 'KEY_HDMI1');
       await userEvent.click(screen.getByRole('button', { name: 'Save and test' }));
       expect(http.post).toHaveBeenCalledWith('/api/command-save', {
@@ -954,7 +1144,7 @@ describe('AddCommandScreen', () => {
 
     it('shows the transport it stays on when the user keeps editing', async () => {
       const { router } = renderScreen('3020', 'mqtt');
-      await userEvent.type(await screen.findByLabelText('Command name'), 'Scene');
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Command name' }), 'Scene');
       const transport = screen.getByRole('combobox', { name: 'Transport' });
 
       await userEvent.selectOptions(transport, 'bt');

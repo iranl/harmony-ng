@@ -25,6 +25,10 @@
     appHarmonyArchive,
     type HarmonyArchive as Archive,
   } from '../../../lib/services/harmony-archive';
+  import {
+    appCommunityIr,
+    type CommunityIr as Community,
+  } from '../../../lib/services/community-ir';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { testMqttPulse } from '../../../lib/services/mqtt';
@@ -43,7 +47,9 @@
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
   import IrLearn from './IrLearn.svelte';
+  import IrPaste from './IrPaste.svelte';
   import HarmonyArchive from './HarmonyArchive.svelte';
+  import CommunityIr from './CommunityIr.svelte';
   import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
@@ -66,6 +72,8 @@
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     /** The Harmony IR archive, read on the Internet when asked. */
     archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
+    /** The community infrared databases, read on the Internet when asked. */
+    community?: Pick<Community, 'files' | 'commands'>;
   }
 
   let {
@@ -74,12 +82,13 @@
     hub = getHub(),
     http = appHubHttp,
     archive = appHarmonyArchive(),
+    community = appCommunityIr(),
   }: Props = $props();
 
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
   type PluginView = 'catalogue' | 'custom';
-  type IrView = 'learn' | 'archive';
+  type IrView = 'learn' | 'paste' | 'archive' | 'community';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -293,7 +302,9 @@
           label={t('command_add.ir_views')}
           segments={[
             { id: 'learn', label: t('command_add.learn_tab') },
+            { id: 'paste', label: t('command_add.paste_tab') },
             { id: 'archive', label: t('command_add.archive_tab') },
+            { id: 'community', label: t('command_add.community_tab') },
           ]}
           selected={irView}
           onselect={(segment) => (irView = segment as IrView)}
@@ -319,6 +330,20 @@
         <div
           class="panel"
           role="tabpanel"
+          id="ir-add-paste"
+          aria-labelledby={segmentTabId('ir-add', 'paste')}
+          hidden={irView !== 'paste'}
+        >
+          <IrPaste
+            {device}
+            {choice}
+            test={(code) => blast(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
           id="ir-add-archive"
           aria-labelledby={segmentTabId('ir-add', 'archive')}
           hidden={irView !== 'archive'}
@@ -327,6 +352,21 @@
             {device}
             {choice}
             {archive}
+            test={(code) => blast(device, code)}
+            addAll={(all) => addAll(device, choice, all)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-community"
+          aria-labelledby={segmentTabId('ir-add', 'community')}
+          hidden={irView !== 'community'}
+        >
+          <CommunityIr
+            {device}
+            {choice}
+            {community}
             test={(code) => blast(device, code)}
             addAll={(all) => addAll(device, choice, all)}
           />
