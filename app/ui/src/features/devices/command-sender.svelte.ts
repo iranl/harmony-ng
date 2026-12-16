@@ -49,6 +49,15 @@ export class CommandSender extends StatusSender {
   /** Counts the presses: only the latest one's answer writes the status line. */
   private presses = 0;
 
+  /**
+   * Clears the status line for another device: the answer of a press still on its way is
+   * dropped, so the previous device's line never shows on the next one's page.
+   */
+  clearStatus(): void {
+    this.presses += 1;
+    this.status = '';
+  }
+
   async send(device: Device, command: DeviceCommand, options: SendOptions = {}): Promise<void> {
     const { action = 'tap', label } = options;
     // The holds of a held key belong to its press, which the line and the log show. A lost hold

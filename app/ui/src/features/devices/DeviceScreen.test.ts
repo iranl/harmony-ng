@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
+import { Router } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
@@ -37,6 +38,37 @@ afterEach(() => {
 });
 
 describe('DeviceScreen', () => {
+  it('shows how the device is controlled, its maker and model, and switches to another', async () => {
+    const navigate = vi.spyOn(Router.prototype, 'navigate');
+    renderDevice('#/devices/2001/commands');
+
+    expect(await screen.findByText('IR · Example · Panel-1')).toBeVisible();
+    const select = screen.getByRole('combobox', { name: 'Device' });
+    expect(select).toHaveValue('2001');
+    // The Devices tab's devices: the projector is hidden there.
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['TV', 'Media Player', 'Receiver', 'Lamp']);
+
+    await userEvent.selectOptions(select, '2004');
+    // The same tab of the other device, as a page of its own. The shell leaves the focus on the
+    // field, so the arrows of a closed select go on through the devices.
+    expect(navigate).toHaveBeenCalledWith('/devices/2004/commands', { keepFocus: true });
+  });
+
+  it('lists a hidden device while it is the one shown', async () => {
+    renderDevice('#/devices/2003');
+    const select = await screen.findByRole('combobox', { name: 'Device' });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toContain('Projector');
+    expect(screen.getByText('IR · Example · Beam-1')).toBeVisible();
+  });
+
   it('puts the device name and its power in the top bar', async () => {
     renderDevice('#/devices/2001');
 
