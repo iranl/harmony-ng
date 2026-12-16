@@ -221,7 +221,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ name, type, manufacturer, model, the 23 icons: #537; the full picker: #618 |
+| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☑ #537 (name, type, manufacturer, model, the 23 icons), #618 (the full picker) |
 | 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
 | 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☑ #537 |
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
@@ -266,9 +266,9 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.02 | Harmony archive: manufacturer then model (datalists), specs card, power commands, target device, select all or none, filter, test blast, import selected | `#harmonySearchPanel`, `setupHarmonyArchiveSearch` | 🟡 manufacturer, model, target device, import of the whole codeset; no specs card, power commands, selection, filter or test | 7.5 | ☐ |
 | 7.4.03 | Community databases: Flipper-IRDB, probonopd/irdb, LIRC, SmartIR; search index, load file, preview, import | `#legacyDbSearchPanel`, `app_devices_irdb.js` | ❌ (`utils/irdb.js` is there, no screen) | 7.5 | ☐ |
 | 7.4.04 | Pronto hex or raw paste: blast, save | `#addModePaste` | ✅ | 7.5 | ☐ |
-| 7.4.05 | BT standard keys: filtered catalog of HID keys, test on host, add | `#addModeBtPresets`, `renderBtPresetsList` | ❌ | 7.5 | ☐ |
-| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☐ |
-| 7.4.07 | MQTT command: name, common actions, topic and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview` | ❌ | 7.5 | ☐ |
+| 7.4.05 | BT standard keys: filtered catalog of HID keys, test on host, add | `#addModeBtPresets`, `renderBtPresetsList` | ❌ | 7.5 | ☑ #621 |
+| 7.4.06 | BT custom HID code or script (`HID:<page>:<usage>`, `BT:SCRIPT:`), quick suggestions, test, save | `#addModeBtCustom` | ❌ | 7.5 | ☐ all but the test of a script: #621 |
+| 7.4.07 | MQTT command: name, common actions, topic and payload preview, test publish, save | `#addModeMqtt`, `updateMqttTopicPreview` | ❌ | 7.5 | ☑ #621 |
 | 7.4.08 | HTTP or TCP connection: host, port, timeout, TLS (verify, pin, insecure), headers, auth (none, basic, bearer); save, test, forget pinned key | `#addModeNet`, `saveNetConnection`, `forgetNetPin` | ❌ | 7.5 | ☐ |
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☐ |
 | 7.4.10 | Plugin commands: catalog with filter, add one, add all | `#addModePluginPresets`, `renderPluginPresetsList` | ❌ | 7.5 | ☐ |
