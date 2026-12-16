@@ -243,13 +243,14 @@ def wifi_refused_message(ssid: str, err: HidErrorResponse) -> str:
     """What a refused Wi-Fi write means. The stock firmware tries the network before it answers
     the write of the settings and refuses the write when it cannot join: on 2026-12-10 a Hub on
     4.15.330 refused a mistyped password so ("Write at offset 0/74 ... code 0x00"), and this tool
-    ended in a traceback. A refused open is a Hub that offers no Wi-Fi setup over USB."""
-    if err.cmd == 0x03:
+    ended in a traceback. Other codes say nothing about the network. A refused open is a Hub that
+    offers no Wi-Fi setup over USB."""
+    if err.cmd == 0x03 and err.code == 0x00:
         return (f"[-] The Hub could not join '{ssid}' and did not take the settings ({err}).\n"
                 "    The usual cause is the password: it is case-sensitive, and nothing shows as you\n"
                 "    type it. Also check that this is a 2.4 GHz network and that the Hub is in reach\n"
-                "    of the router. Nothing was rooted: run the same command again and type the\n"
-                "    password carefully.")
+                "    of the router, and that --wifi-enc matches it (an open network needs its own value).\n"
+                "    Nothing was rooted: run the same command again and type the password carefully.")
     return (f"[-] The Hub refused the Wi-Fi setup over USB ({err}).\n"
             "    Unplug it, wait five seconds, plug it in again and run the same command again.")
 
