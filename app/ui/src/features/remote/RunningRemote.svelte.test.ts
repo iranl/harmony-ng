@@ -938,6 +938,33 @@ describe('the on-screen buttons editor', () => {
     expect(rows()).toEqual(['Lamp Lamp › Toggle']);
   });
 
+  it('keeps Done off while the Hub saves, then closes without asking', async () => {
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } },
+    });
+    let answer: (value: unknown) => void = () => undefined;
+    const post = http.post.getMockImplementation()!;
+    http.post.mockImplementationOnce(async (path: string, body?: unknown) => {
+      await new Promise((done) => (answer = done));
+      return post(path, body);
+    });
+
+    await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
+    // The changes are on their way: Done would offer to discard them.
+    const done = within(editor()).getByRole('button', { name: 'Done' });
+    expect(done).toBeDisabled();
+
+    answer(undefined);
+    await vi.waitFor(() => expect(done).toBeEnabled());
+    await user.click(done);
+    expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).toBeNull();
+    expect(await findKeypad()).toBeInTheDocument();
+  });
+
   it('asks before leaving unsaved changes, and offers no editing to the user role', async () => {
     const { user } = await openEditor({
       ok: true,
