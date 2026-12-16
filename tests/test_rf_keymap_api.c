@@ -410,6 +410,24 @@ int main(void) {
     check_kind("its late release: nothing (the press sent no command)", "Red", "release", RF_API_OK, RF_KEY_NONE, &r);
     s_now_ms = 0;
 
+    /* 6d. A long key name (the API takes up to 63 bytes): its press is held under the whole name,
+       so its hold and release find it (a 31-byte field cut it, and the release found nothing) */
+#define LONG_KEY "ZoomToTheWidestPictureModeOfTheScreenNow"
+#define LONGEST_KEY "Key456789012345678901234567890123456789012345678901234567890123"
+    set_map("{\"activities\":{\"10\":{\"" LONG_KEY "\":" BTN("1", "Zoom") ",\"" LONGEST_KEY "\":" BTN("1", "Max") "}}}",
+            "10\n");
+    expect(strlen(LONG_KEY) == 40 && strlen(LONGEST_KEY) == 63, "(the names are 40 and 63 bytes)");
+    expect(rf_keymap_api_key(1, LONG_KEY, "press", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "Zoom") == 0, "a 40-byte key name: press");
+    expect(rf_keymap_api_key(1, LONG_KEY, "hold", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "Zoom") == 0, "its hold repeats the command");
+    expect(rf_keymap_api_key(1, LONG_KEY, "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "Zoom") == 0, "its release sends the command's release");
+    expect(rf_keymap_api_key(1, LONGEST_KEY, "press", &r) == RF_API_OK && strcmp(r.cmd, "Max") == 0 &&
+           rf_keymap_api_key(1, LONGEST_KEY, "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
+           strcmp(r.cmd, "Max") == 0, "a 63-byte name (the longest): press and release");
+    expect(rf_keymap_api_key(1, LONGEST_KEY "4", "tap", &r) == RF_API_BAD_REQUEST, "a 64-byte name: bad_request");
+
     /* 7. Only the press: a longPress or doublePress is never run */
     const char *stages_map =
         "{\"activities\":{"

@@ -49,8 +49,11 @@ static unsigned long s_layer_switches[MAX_PAIRED_REMOTES + 1];
  * hold repeats nothing, but its release, however late, still sends the release of the command
  * its press stored (a Bluetooth key stays held on its host until that release). */
 #define HELD_STALE_MS 2000
+/* A key name with its NUL: the API takes names up to 63 bytes (api_key_name_ok()), and a press
+ * of one is held under its whole name, or its release would find nothing (28 entries, 64 bytes) */
+#define KEY_NAME_MAX 64
 typedef struct {
-    char button[32];
+    char button[KEY_NAME_MAX];
     char dev[64];
     char cmd[64];
     char cmd_id[32];
@@ -2372,7 +2375,7 @@ const char *rf_key_kind_str(rf_key_kind_t k) {
 /* A key name as the maps write them: letters, digits, '_' and '-'. Leaves out the held-key
  * entries of screen buttons ("#F:..."), which share the held-key table. */
 static int api_key_name_ok(const char *b) {
-    if (!b || !b[0] || strlen(b) >= 64) return 0;
+    if (!b || !b[0] || strlen(b) >= KEY_NAME_MAX) return 0;
     for (const char *p = b; *p; p++) {
         unsigned char c = (unsigned char)*p;
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))

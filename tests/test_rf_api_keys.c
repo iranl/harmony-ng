@@ -167,6 +167,7 @@ int main(void) {
                               "\"plugin\":\"p1\",\"value\":5},"
                 "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"},"
                 "\"Yellow\":{\"action\":\"sleep_timer\",\"minutes\":30},"
+                "\"ZoomToTheWidestPictureModeOfTheScreenNow\":" BTN("1", "Zoom") ","
                 "\"favoritesEnabled\":true,"
                 "\"favorites\":[{\"label\":\"BBC One\",\"icon\":\"bbc.png\",\"deviceId\":\"7\",\"command\":\"Ch101\"}]},"
         "\"20\":{\"favorites\":[{\"label\":\"Arte\",\"deviceId\":\"8\",\"command\":\"Ch7\"}]}"
@@ -202,6 +203,17 @@ int main(void) {
            "key-run with a label: the favorite", raw);
     cJSON_Delete(o);
 
+    /* a 40-byte key name, press then release: the release finds the press under its whole name */
+    o = post("/api/rf/key-run", "{\"slot\":1,\"button\":\"ZoomToTheWidestPictureModeOfTheScreenNow\",\"action\":\"press\"}", &st, raw,
+             sizeof(raw));
+    expect(st == 200 && o && is_ok(o) && strcmp(str(o, "command"), "Zoom") == 0, "key-run: a 40-byte key name's press", raw);
+    cJSON_Delete(o);
+    o = post("/api/rf/key-run", "{\"slot\":1,\"button\":\"ZoomToTheWidestPictureModeOfTheScreenNow\",\"action\":\"release\"}", &st, raw,
+             sizeof(raw));
+    expect(st == 200 && o && is_ok(o) && strcmp(str(o, "kind"), "command") == 0 && strcmp(str(o, "command"), "Zoom") == 0,
+           "and its release: the command (held under the whole name)", raw);
+    cJSON_Delete(o);
+
     refusal("key-run of an unbound key: unbound", "/api/rf/key-run", "{\"slot\":1,\"button\":\"ChannelUp\"}", "unbound");
     refusal("key-run of slot 2 (no map): no_map", "/api/rf/key-run", "{\"slot\":2,\"button\":\"VolumeUp\"}", "no_map");
     /* a slot outside 1 to 6 is refused by hub_rf's check of every /api/rf/ route's slot, before
@@ -223,9 +235,10 @@ int main(void) {
     o = post("/api/rf/key-list", "{\"slot\":1}", &st, raw, sizeof(raw));
     cJSON *keys = o ? cJSON_GetObjectItemCaseSensitive(o, "keys") : NULL;
     expect(st == 200 && o && is_ok(o) && strcmp(str(o, "activity"), "10") == 0 &&
-           cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(o, "layer")) && cJSON_GetArraySize(keys) == 4 &&
-           strcmp(cJSON_GetArrayItem(keys, 0)->valuestring, "PowerOffActivity") == 0,
-           "key-list: activity, layer null, the 4 keys sorted (PowerOffActivity, Red, VolumeUp, Yellow)", raw);
+           cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(o, "layer")) && cJSON_GetArraySize(keys) == 5 &&
+           strcmp(cJSON_GetArrayItem(keys, 0)->valuestring, "PowerOffActivity") == 0 &&
+           strcmp(cJSON_GetArrayItem(keys, 4)->valuestring, "ZoomToTheWidestPictureModeOfTheScreenNow") == 0,
+           "key-list: activity, layer null, the 5 keys sorted (PowerOffActivity, Red, VolumeUp, Yellow, Zoom...)", raw);
     cJSON_Delete(o);
     o = post("/api/rf/key-list", "{\"slot\":9}", &st, raw, sizeof(raw));
     expect(st == 400, "key-list of slot 9: 400", raw);
