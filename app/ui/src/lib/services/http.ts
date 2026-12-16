@@ -183,6 +183,53 @@ export class HubHttpClient {
    * is parsed and other bodies stay as text. Text callers ask for `string`.
    */
   async request<T = unknown>(path: string, options: HubRequestOptions = {}): Promise<T> {
+    const {
+      response,
+      body: text,
+      contextVersion,
+    } = await this.exchange(path, options, (r) => r.text());
+    const bodyData = this.parseJson(text);
+    this.throwIfFailed(response, text, bodyData, contextVersion);
+
+    if (text.trim().length === 0) return undefined as T;
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
+    if (!isJsonContentType(contentType)) return text as T;
+    if (bodyData === undefined) {
+      throw new HubError('parse', 'The Hub answered with invalid JSON', {
+        status: response.status,
+        data: text,
+      });
+    }
+    return bodyData as T;
+  }
+
+  /** A GET whose answer is a file (an image the Hub fetched), with the errors of `request`. */
+  async getBlob(
+    path: string,
+    options: Omit<HubRequestOptions, 'method' | 'body'> = {},
+  ): Promise<Blob> {
+    const { response, body, contextVersion } = await this.exchange(
+      path,
+      { ...options, method: 'GET' },
+      (r) => r.blob(),
+    );
+    if (!response.ok) {
+      const text = await body.text();
+      this.throwIfFailed(response, text, this.parseJson(text), contextVersion);
+    }
+    return body;
+  }
+
+  /**
+   * Sends one request and reads its body with `read`, under the timeout: a Hub that sends
+   * headers then stalls fails the same way as one that never answers.
+   */
+  private async exchange<B>(
+    path: string,
+    options: HubRequestOptions,
+    read: (response: Response) => Promise<B>,
+  ): Promise<{ response: Response; body: B; contextVersion: number }> {
     const contextVersion = this.contextVersion;
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
@@ -201,9 +248,9 @@ export class HubHttpClient {
       headers.set('Authorization', this.bearerToken);
     }
 
-    let body: string | undefined;
+    let payload: string | undefined;
     if (options.body !== undefined) {
-      body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+      payload = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
       if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     }
 
@@ -221,19 +268,17 @@ export class HubHttpClient {
     }
 
     let response: Response;
-    let text: string;
+    let body: B;
     try {
       response = await this.fetchImpl(joinUrl(this.base, path), {
         redirect: 'error',
         method,
         headers,
-        body,
+        body: payload,
         signal: controller.signal,
         ...(options.keepalive && { keepalive: true }),
       });
-      // Keep the timeout armed while reading the body: a Hub that sends headers then stalls must
-      // fail the same way as one that never answers.
-      text = await response.text();
+      body = await read(response);
     } catch (error) {
       if (timedOut) {
         throw new HubError('timeout', `The Hub did not answer within ${timeoutMs} ms`, {
@@ -253,9 +298,16 @@ export class HubHttpClient {
       if (timer !== undefined) clearTimeout(timer);
       caller?.removeEventListener('abort', forwardAbort);
     }
+    return { response, body, contextVersion };
+  }
 
-    const bodyData = this.parseJson(text);
-
+  /** Throws the HubError of a 401 or another failed status; a success passes. */
+  private throwIfFailed(
+    response: Response,
+    text: string,
+    bodyData: unknown,
+    contextVersion: number,
+  ): void {
     if (response.status === 401) {
       if (contextVersion === this.contextVersion) this.notifyUnauthorized();
       throw new HubError('unauthorized', errorMessage(bodyData, text, 401), {
@@ -270,18 +322,6 @@ export class HubHttpClient {
         data: bodyData,
       });
     }
-
-    if (text.trim().length === 0) return undefined as T;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
-    if (!isJsonContentType(contentType)) return text as T;
-    if (bodyData === undefined) {
-      throw new HubError('parse', 'The Hub answered with invalid JSON', {
-        status: response.status,
-        data: text,
-      });
-    }
-    return bodyData as T;
   }
 
   get<T = unknown>(path: string, options: Omit<HubRequestOptions, 'method'> = {}): Promise<T> {

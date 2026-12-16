@@ -1,11 +1,12 @@
 import type { IconChoice } from '../../lib/components/IconChoiceGrid.svelte';
 import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+import { iconFileLabel } from '../../lib/icons/icon-catalog';
 import { deviceIconPaths } from '../../lib/icons/item-icons';
 
 /**
  * The 23 icons of the legacy device wizard (`#newDeviceIcon` in android-app/index.html), stored
- * as these keys. Brand names are names, not translated. The full picker of the Hub's icon library
- * is lot 17's.
+ * as these keys. Brand names are names, not translated. The full picker (`IconPicker`) shows them
+ * first.
  */
 const DEVICE_ICONS: Readonly<Record<string, MessageKey | { brand: string }>> = {
   tv: 'device_icons.tv',
@@ -38,20 +39,21 @@ const iconName = (key: string): string => {
   return typeof name === 'string' ? t(name) : name.brand;
 };
 
-/**
- * Each icon drawn as the app and the remotes draw a device that has it (`deviceIconPaths`). A
- * stored icon the list lacks (one set by another client) stays first, as "Current icon".
- */
-export function deviceIconChoices(current = ''): IconChoice[] {
-  const unlisted = current && !Object.hasOwn(DEVICE_ICONS, current) ? [current] : [];
-  return [...unlisted, ...Object.keys(DEVICE_ICONS)].map((key) => ({
+/** How the app and the remotes draw a device that has this stored icon (`deviceIconPaths`). */
+export function drawDeviceIcon(icon: string): readonly string[] {
+  return deviceIconPaths({ icon, name: '' });
+}
+
+/** Each of the legacy wizard's icons, drawn as the app draws a device that has it. */
+export function deviceIconChoices(): IconChoice[] {
+  return Object.keys(DEVICE_ICONS).map((key) => ({
     key,
-    label: Object.hasOwn(DEVICE_ICONS, key) ? iconName(key) : t('activity_icons.current'),
-    paths: deviceIconPaths({ icon: key, name: '' }),
+    label: iconName(key),
+    paths: drawDeviceIcon(key),
   }));
 }
 
-/** The name of a stored icon, or the stored value when the list lacks it. */
+/** The name of a stored icon; another one (an uploaded or a stock file) by its file name. */
 export function deviceIconName(icon: string): string {
-  return Object.hasOwn(DEVICE_ICONS, icon) ? iconName(icon) : icon;
+  return Object.hasOwn(DEVICE_ICONS, icon) ? iconName(icon) : iconFileLabel(icon);
 }

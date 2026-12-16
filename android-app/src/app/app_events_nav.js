@@ -54,6 +54,7 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { deviceDelayError } from './form_limits.js';
+import { readInputRows, checkInputRows, inputsPayload, renderInputRows, inputsTableToSend } from './device_inputs.js';
 import { HarmonyAppIconPicker } from './app_icons_picker.js';
 import { showAlert } from './app_icons_ui.js';
 import { deviceUsersOf, deviceUsersText } from './decision_dialogs.js';
@@ -448,6 +449,9 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         const curId = this.selectedIrDeviceId || sel?.value;
         const dev = (this.inventory.devices || []).find(d => String(d.id) === String(curId));
         if (dev) {
+          // opened by the user: edits left unsaved before are dropped, the stored list is shown
+          this.devInputsDirty = false;
+          if (typeof this.renderDeviceInputs === 'function') this.renderDeviceInputs(dev);
           if (typeof this.updateDeviceStudioPluginTypes === 'function') {
             this.updateDeviceStudioPluginTypes();
           }
@@ -548,6 +552,29 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         this.handleEditDeviceTypeChanged(val, curDev ? { ...curDev, config: curDev.plugins?.[curDev.plugin] || curDev.config } : null);
       }
     });
+    // Inputs table (docs/API.md 3.2): add a row, remove a row; saved with the device details
+    document.getElementById('btnAddDevInput')?.addEventListener('click', () => {
+      const list = document.getElementById('devInputsList');
+      if (!list || this.devInputsReadOnly) return;
+      const rows = readInputRows(list);
+      rows.push({ name: '', command: '' });
+      this.devInputsDirty = true;
+      list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
+      list.querySelector('.dev-input-row:last-child .dev-input-name')?.focus();
+    });
+    document.getElementById('devInputsList')?.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('.dev-input-remove');
+      const list = document.getElementById('devInputsList');
+      if (!btn || !list || this.devInputsReadOnly) return;
+      const rows = readInputRows(list);
+      rows.splice(Number(btn.getAttribute('data-idx')), 1);
+      this.devInputsDirty = true;
+      list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
+    });
+    // a typed name or a picked command is an edit the next draw of the same device keeps
+    const markInputsDirty = () => { if (!this.devInputsReadOnly) this.devInputsDirty = true; };
+    document.getElementById('devInputsList')?.addEventListener('input', markInputsDirty);
+    document.getElementById('devInputsList')?.addEventListener('change', markInputsDirty);
     document.getElementById('btnSaveDevDetails')?.addEventListener('click', async () => {
       const sel = document.getElementById('manageDeviceSelect');
       const devId = this.selectedIrDeviceId || sel?.value;
@@ -643,6 +670,16 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       }
 
       const stat = document.getElementById('devEditStatus');
+      /* the inputs table: sent only when changed, for the device it was drawn for, and never for
+       * a Home Assistant device; checked as the Hub checks it */
+      const sendInputs = inputsTableToSend({ readOnly: this.devInputsReadOnly, dirty: this.devInputsDirty,
+        tableDeviceId: this.devInputsDeviceId, savedDeviceId: devId });
+      const inputRows = sendInputs ? readInputRows(document.getElementById('devInputsList')) : null;
+      const inputsProblem = inputRows ? checkInputRows(inputRows) : null;
+      if (inputsProblem) {
+        if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(inputsProblem)}</span>`;
+        return;
+      }
       const delayProblem = deviceDelayError(t('delay_label_inter_device'), idd) || deviceDelayError(t('delay_label_inter_key'), ikd) ||
         deviceDelayError(t('delay_label_hold_inter_key'), hikd) || (pod < 0 ? t('power_on_delay_negative') : null) ||
         (timingsShown && pmrText !== '' && (isNaN(pmr) || pmr < 0 || pmr > 20) ? `${t('press_min_repeats')}: 0-20` : null);
@@ -676,9 +713,11 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           btReconnectDurationSec: isNaN(btDur) ? 0 : btDur,
           btReconnectDelaySec: isNaN(btDly) ? -1 : btDly,
           btTriggerDeviceId: btTrigDevId,
-          btTriggerCommandName: btTrigCmdName
+          btTriggerCommandName: btTrigCmdName,
+          inputs: inputRows ? inputsPayload(inputRows) : undefined
         });
         if (stat) stat.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
+        this.devInputsDirty = false; // saved: the next draw shows the Hub's list
         await this.refreshData();
         const box = document.getElementById('devEditConfigBox');
         if (box) setTimeout(() => { box.style.display = 'none'; }, 1000);

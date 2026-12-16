@@ -309,6 +309,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Remote keys | key, icon key, captioned key, D-pad ring and OK, rocker, colour key, number key |
 | Step list | rows with device, command and a state glyph, used by start, stop, repair and the dry run |
 | Command picker | sheet with device chips on top, a search field, the command list with a check on the current one; closes on pick |
+| Icon picker | search field and category chips over the icon tiles: the app's own icons first, then the Hub's and the stock set, in batches; a custom icon is added from an address or a file and deleted from its tile |
 
 ## 9. Showing state
 

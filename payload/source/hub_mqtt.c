@@ -15,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include "hub_mqtt.h"
+#include "config_sanitize.h"
 #include "hub_events.h"
 #include "hub_cmd.h"
 #include "hub_ws.h"
@@ -56,7 +57,12 @@ static void publish_ha_bridge_state(void);
 
 #define MQTT_V2_MARKER "/data/harmony/mqtt_v2_migrated"
 #define MAX_INVENTORY_DEVICES 64
-#define CHUNK_MAX_BYTES 3800   /* under the 4 KB packet buffer with the topic and headers */
+/* A device's topic without its "inputs" is kept under this (split by command names), so it fits
+ * the client's 4 KB packet buffer with the topic and headers. "inputs" goes on top, whole, in the
+ * device's topic or its part 1: at most 32 entries of a 63-byte name and a 127-byte command name,
+ * about 6.9 KB (twice that if every character were a quote or a backslash). Such a topic is over
+ * 4 KB: mqtt_client.c then builds the packet in a malloc'd buffer, up to MQTT_MAX_PACKET (64 KB). */
+#define CHUNK_MAX_BYTES 3800
 
 /* MQTT configuration */
 static char g_mqtt_host[128] = "";
@@ -74,6 +80,10 @@ static char g_status_topic[160] = "harmony/hub/status";
 static struct {
     char id[32];
     char hash[17];
+    /* what the broker may hold for the device: widened at every attempt, narrowed (and the hash
+     * stored) only when every publish and clear of it went out */
+    int whole;                /* inventory/<id> may be retained */
+    int parts;                /* inventory/<id>/1..parts may be retained */
 } g_inv_pub[MAX_INVENTORY_DEVICES];
 static int g_inv_pub_count;
 static char g_inventory_version[9] = "";
@@ -175,8 +185,8 @@ static int pub_json(const char *suffix, const cJSON *obj, int retain, int qos) {
     return rc;
 }
 
-static void pub_clear(const char *full_topic) {
-    mqtt_publish_ex(full_topic, "", 0, 1, 1);
+static int pub_clear(const char *full_topic) {
+    return mqtt_publish_ex(full_topic, "", 0, 1, 1);
 }
 
 int hub_mqtt_publish_plain(const char *topic, const char *payload) {
@@ -232,19 +242,46 @@ static int inv_pub_find(const char *id) {
     return -1;
 }
 
-/* Publishes one device as inventory/<id> (split into parts when it does not fit the packet) */
-static void publish_device_chunk(const char *id, cJSON *chunk) {
-    char suffix[80];
-    char *txt = cJSON_PrintUnformatted(chunk);
-    if (!txt) return;
-    size_t len = strlen(txt);
-    if (len <= CHUNK_MAX_BYTES) {
-        snprintf(suffix, sizeof(suffix), "inventory/%s", id);
-        pub_json(suffix, chunk, 1, 1);
-        free(txt);
-        return;
+/* Clears the retained inventory/<id>/<n> parts from..to (a device published whole, or in fewer
+ * parts, than before). 0: every clear went out. */
+static int clear_device_parts(const char *id, int from, int to) {
+    char topic[256];
+    int rc = 0;
+    for (int part = from; part <= to; part++) {
+        snprintf(topic, sizeof(topic), "%s/inventory/%s/%d", g_mqtt_base_topic, id, part);
+        if (pub_clear(topic) != 0) rc = -1;
     }
+    return rc;
+}
+
+/* Publishes one device as inventory/<id>, or split into parts when its command names do not fit
+ * the packet. The split counts the command names only: "inputs" (at most 32 entries) goes whole,
+ * in part 1, so a device with few commands and a long input list stays one topic. The retained
+ * topics the device may have in its other form are cleared: *whole (inventory/<id> may be
+ * retained) and *parts (inventory/<id>/1..*parts may be). Both are widened by this attempt and
+ * narrowed to the new form only when every publish and clear went out; a failed one (a send error)
+ * leaves them wide, so the next republish (a reconnect, a sync) clears what this one could not.
+ * Returns 0 when everything went out. */
+static int publish_device_chunk(const char *id, cJSON *chunk, int *whole, int *parts_io) {
+    char suffix[80];
+    int rc = 0;
+    cJSON *inputs = cJSON_DetachItemFromObjectCaseSensitive(chunk, "inputs");
+    char *txt = cJSON_PrintUnformatted(chunk);
+    if (!txt) {
+        if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
+        return -1;
+    }
+    size_t len = strlen(txt);
     free(txt);
+    if (len <= CHUNK_MAX_BYTES) {
+        if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
+        snprintf(suffix, sizeof(suffix), "inventory/%s", id);
+        *whole = 1;
+        if (pub_json(suffix, chunk, 1, 1) != 0) rc = -1;
+        if (*parts_io > 0 && clear_device_parts(id, 1, *parts_io) != 0) rc = -1;
+        if (rc == 0) *parts_io = 0;
+        return rc;
+    }
     /* Split the command names over several parts */
     cJSON *cmds = cJSON_DetachItemFromObjectCaseSensitive(chunk, "commands");
     int ncmd = cmds ? cJSON_GetArraySize(cmds) : 0;
@@ -257,13 +294,28 @@ static void publish_device_chunk(const char *id, cJSON *chunk) {
         for (int i = (part - 1) * per_part; i < part * per_part && i < ncmd; i++) {
             cJSON_AddItemToArray(arr, cJSON_Duplicate(cJSON_GetArrayItem(cmds, i), 1));
         }
+        if (part == 1 && inputs) cJSON_AddItemToObject(pc, "inputs", cJSON_Duplicate(inputs, 1));
         cJSON_AddNumberToObject(pc, "part", part);
         cJSON_AddNumberToObject(pc, "parts", parts);
         snprintf(suffix, sizeof(suffix), "inventory/%s/%d", id, part);
-        pub_json(suffix, pc, 1, 1);
+        if (pub_json(suffix, pc, 1, 1) != 0) rc = -1;
         cJSON_Delete(pc);
     }
-    cJSON_Delete(cmds);
+    if (cmds) cJSON_AddItemToObject(chunk, "commands", cmds);
+    if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
+    int prev_parts = *parts_io;
+    if (parts > *parts_io) *parts_io = parts;
+    if (*whole) {
+        char topic[256];
+        snprintf(topic, sizeof(topic), "%s/inventory/%s", g_mqtt_base_topic, id);
+        if (pub_clear(topic) != 0) rc = -1;
+    }
+    if (prev_parts > parts && clear_device_parts(id, parts + 1, prev_parts) != 0) rc = -1;
+    if (rc == 0) {
+        *whole = 0;
+        *parts_io = parts;
+    }
+    return rc;
 }
 
 /* Rebuilds config and inventory. force: republish every chunk (a reconnect). */
@@ -328,18 +380,32 @@ static void publish_inventory(int force) {
             const char *nm = cJSON_IsString(c) ? c->valuestring : obj_str(c, "name");
             if (nm && nm[0]) cJSON_AddItemToArray(cmds, cJSON_CreateString(nm));
         }
+        /* the device's inputs (docs/API.md 3.1): stored, or a HomeAssistant device's input select */
+        cJSON *inputs = device_inputs_view(d);
+        if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
         char *txt = cJSON_PrintUnformatted(chunk);
         char h[17] = "";
         if (txt) short_hash(txt, strlen(txt), h, 16);
         free(txt);
         int k = inv_pub_find(id);
         if (force || k < 0 || strcmp(g_inv_pub[k].hash, h) != 0) {
-            publish_device_chunk(id, chunk);
+            /* a device not published by this run may have its whole topic from an earlier one */
+            int whole = k >= 0 ? g_inv_pub[k].whole : 1;
+            int parts = k >= 0 ? g_inv_pub[k].parts : 0;
+            int rc = publish_device_chunk(id, chunk, &whole, &parts);
             if (k < 0 && g_inv_pub_count < MAX_INVENTORY_DEVICES) {
                 k = g_inv_pub_count++;
                 snprintf(g_inv_pub[k].id, sizeof(g_inv_pub[k].id), "%s", id);
+                g_inv_pub[k].hash[0] = '\0';
             }
-            if (k >= 0) snprintf(g_inv_pub[k].hash, sizeof(g_inv_pub[k].hash), "%s", h);
+            if (k >= 0) {
+                g_inv_pub[k].whole = whole;
+                g_inv_pub[k].parts = parts;
+                /* the hash only when it all went out; a failed pass clears it, so the next change
+                 * of config republishes the device even when it goes back to what it was */
+                if (rc == 0) snprintf(g_inv_pub[k].hash, sizeof(g_inv_pub[k].hash), "%s", h);
+                else g_inv_pub[k].hash[0] = '\0';
+            }
         }
         cJSON_Delete(chunk);
     }
@@ -350,7 +416,15 @@ static void publish_inventory(int force) {
         if (!still) {
             char topic[256];
             snprintf(topic, sizeof(topic), "%s/inventory/%s", g_mqtt_base_topic, g_inv_pub[i].id);
-            pub_clear(topic);
+            int rc = pub_clear(topic);
+            if (clear_device_parts(g_inv_pub[i].id, 1, g_inv_pub[i].parts) != 0) rc = -1;
+            if (rc != 0) {
+                /* kept: the next republish clears it again. Some of its topics may be gone: a
+                 * device restored unchanged meanwhile must not match the old hash and stay
+                 * unpublished */
+                g_inv_pub[i].hash[0] = '\0';
+                continue;
+            }
             g_inv_pub[i] = g_inv_pub[g_inv_pub_count - 1];
             g_inv_pub_count--;
             i--;
@@ -1076,6 +1150,25 @@ static void on_device_state_report(const char *topic, const char *payload, size_
             warned[k].ms = now ? now : 1;
         } else {
             HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+        }
+    } else {
+        /* an input outside a device's list is dropped, the entry applied with input null (13.4):
+         * this topic has no reply, so the log says it, a warning at most once a minute */
+        static uint64_t drop_warned_ms;
+        const cJSON *drop = ans ? cJSON_GetObjectItemCaseSensitive(ans, "inputs_dropped") : NULL;
+        if (cJSON_IsArray(drop) && cJSON_GetArraySize(drop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(drop, 0);
+            const char *dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device"));
+            const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error"));
+            uint64_t now = mono_ms();
+            if (!drop_warned_ms || now - drop_warned_ms >= 60000) {
+                HUB_LOG_WARN("MQTT device_state/report: input of %d device(s) dropped, input null (first %s: %s)",
+                             cJSON_GetArraySize(drop), dev ? dev : "?", why ? why : "?");
+                drop_warned_ms = now ? now : 1;
+            } else {
+                HUB_LOG_DEV("MQTT device_state/report: input of %d device(s) dropped, input null (first %s: %s)",
+                            cJSON_GetArraySize(drop), dev ? dev : "?", why ? why : "?");
+            }
         }
     }
     cJSON_Delete(ans);
