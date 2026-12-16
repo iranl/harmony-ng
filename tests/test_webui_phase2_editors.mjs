@@ -130,6 +130,40 @@ await t.check('Combined device command macro & commandClass modal work across tr
   assert.equal(posts[0].payload.macroSteps[3].transport, 'http');
 });
 
+await t.check('macro editor keeps stopOnError, also on a step that gets another command', async () => {
+  const posts = [];
+  const dev = { id: '10', name: 'ComboAV', type: 'Combined', transports: ['ir', 'bt'], commands: [
+    { id: 'c1', name: 'PowerOn', transport: 'ir', raw: '0000 006d' },
+    { id: 'c2', name: 'Home', transport: 'bt', keyCode: 'HID:KBD:HOME' }] };
+  const studio = Object.create(HarmonyAppDevicesStudio.prototype);
+  studio.inventory = { devices: [dev] };
+  studio.installedPlugins = [];
+  studio.client = {
+    postJson: async (url, payload) => { posts.push(payload); return { ok: true, commandId: 'm1' }; },
+    withCommandTransport: (d) => d
+  };
+  studio.refreshData = async () => {};
+  studio.renderIrView = () => {};
+  studio.openDevMacroModal(dev, null);
+  document.getElementById('macroCmdName').value = 'Guarded';
+  studio._macroSteps = [
+    { type: 'command', commandId: 'c1', command: 'PowerOn', transport: 'ir', stopOnError: true },
+    { type: 'command', commandId: 'c1', command: 'PowerOn', transport: 'ir' }
+  ];
+  /* the fake DOM does not parse innerHTML: stand in for the two command selects */
+  const listEl = document.getElementById('macroStepsList');
+  const change = [];
+  listEl.querySelectorAll = sel => sel !== '.macro-step-cmd' ? [] : [0, 1].map(i => ({
+    addEventListener: (_type, fn) => { change[i] = () => fn({ target: { dataset: { idx: String(i) }, value: '1' } }); }
+  }));
+  studio.renderMacroStepsList();
+  delete listEl.querySelectorAll;
+  change[0]();
+  change[1]();
+  await studio.saveDevMacro(false);
+  assert.deepEqual(posts[0].macroSteps.map(s => [s.command, s.stopOnError]), [['Home', true], ['Home', undefined]]);
+});
+
 await t.check('RF config modal reads & saves keyAckEnabled, longPressMs, doublePressMs', async () => {
   const saved = [];
   const rfApp = Object.create(HarmonyAppRemotesRf.prototype);

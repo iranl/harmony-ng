@@ -760,7 +760,7 @@ const en = {
     delete_layer: 'Delete layer',
     no_layers: 'No key layers created yet.',
     screen_buttons_section: 'On-screen buttons',
-    favorites_section: 'Favorites',
+    favorites_section: 'Favourites',
     stage_short: 'Short press',
     stage_long: 'Long press',
     stage_double: 'Double press',
@@ -796,6 +796,9 @@ const en = {
     slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
+    no_buttons: 'No buttons assigned.',
+    setup_here: 'No buttons assigned. Assign buttons below.',
+    setup_empty: 'No buttons assigned. Copy from another slot or set up buttons here.',
     slot_empty: 'No remote in slot {slot} yet: these keys apply to the remote paired there.',
     load_failed: "The slot's key map could not be read: {error}",
     save: 'Save to the Hub',
@@ -884,6 +887,13 @@ const en = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Add a favourite',
+    help_favorites:
+      'The activity’s favourites grid on the remote’s screen: three a row, four rows a screen, scrolling past 12.',
+    none_favorites: 'No favourites yet.',
+    favorites_on: 'Show the favourites grid',
+    favorites_icon_only: 'Icons only',
+    favorites_icon_only_hint: 'No labels under the favourites that have an icon.',
     help_activity: 'The buttons on the remote’s screen during this activity, in this order.',
     help_device: 'The buttons of this device’s page on the remote’s screen.',
     device_default: {
@@ -2709,6 +2719,10 @@ const en = {
     unnamed: 'Bluetooth remote',
     pair: 'Pair',
     pairing_with: 'Pairing with {addr}: the remote has 2 minutes to join.',
+    unpair: 'Unpair',
+    unpair_title: 'Unpair {name}?',
+    unpair_message: 'The Hub forgets this remote until it is paired again. Its key map stays.',
+    unpaired: 'Remote unpaired: the Hub has forgotten it.',
     failed: 'Bluetooth remote: {error}',
     mapping: 'Key mapping',
     load_failed: 'The key map could not be read: {error}',

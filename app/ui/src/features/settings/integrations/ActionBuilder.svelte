@@ -258,7 +258,7 @@
 
   .timing {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
     gap: var(--space-4);
     margin-top: var(--space-4);
   }

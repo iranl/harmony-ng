@@ -96,6 +96,63 @@ int rf_keymap_layer_set(uint8_t slot, int on, const char *name);
 /* The activity switches the daemon has begun (orchestrator.c), 0 when it has written none */
 unsigned long get_activity_switches(void);
 
+/* A client acting as a remote slot in the running activity (docs/API.md 4.12, 4.13): the key or
+ * favorite is looked up as the slot's remote's would be, by the same code, and runs its press
+ * only (no longPress or doublePress). What it did: */
+typedef enum {
+    RF_KEY_NONE = 0,       /* nothing to run */
+    RF_KEY_COMMAND,        /* a device command, in dev, cmd, cmd_id, tr, plug, value */
+    RF_KEY_ACTIVITY_START, /* start the activity in activity */
+    RF_KEY_ACTIVITY_STOP,  /* stop the running activity */
+    RF_KEY_HELP,           /* Help for the running activity */
+    RF_KEY_SLEEP_TIMER,    /* set the sleep timer to sleep_minutes, 0 cancels it */
+    RF_KEY_LAYER           /* a layer_toggle turned the slot's layer over and had nothing to send */
+} rf_key_kind_t;
+/* hub_rf runs none of them but the layer: the caller (hub_daemon, which asked over its API port
+ * and may be waiting on its main loop) runs what the binding asks for, so its answer is the
+ * outcome, and hub_rf never calls back into it during the request */
+
+typedef struct {
+    rf_key_kind_t kind;
+    char dev[64], cmd[64], cmd_id[32], tr[16], plug[64];
+    char value[RF_VALUE_MAX]; /* the binding's fixed value (JSON text), "" for none */
+    char activity[64];
+    int sleep_minutes;
+    int switching; /* RF_KEY_NONE from a bound layer key: an activity switch is under way, so
+                      the layer did not turn (RF_API_OK, not RF_API_UNBOUND) */
+} rf_key_result_t;
+
+typedef enum {
+    RF_API_OK = 0,
+    RF_API_INVALID_SLOT,     /* not 1 to MAX_PAIRED_REMOTES */
+    RF_API_BAD_REQUEST,      /* no button or label, an action other than tap, press, hold, release */
+    RF_API_NO_MAP,           /* the slot has no map file (or one that does not parse) */
+    RF_API_NO_ACTIVITY,      /* nothing runs: no favorites, and a key the map binds nowhere */
+    RF_API_UNBOUND,          /* the key or favorite ran nothing: nothing was sent */
+    RF_API_UNKNOWN_FAVORITE  /* the running activity has no favorite with that label */
+} rf_api_reason_t;
+
+/* "ok", "invalid_slot", "bad_request", "no_map", "no_activity", "unbound", "unknown_favorite" */
+const char *rf_api_reason_str(rf_api_reason_t r);
+/* "command", "activity_start", "activity_stop", "help", "sleep_timer", "layer", "none" */
+const char *rf_key_kind_str(rf_key_kind_t k);
+/* A key of slot: button a key name (letters, digits, '_' and '-', under 64 bytes), action "tap",
+ * "press", "hold" or "release". Shares the slot's held-key state with its remote: a hold or a
+ * release acts only on a key a press left held, and is RF_API_OK with RF_KEY_NONE otherwise.
+ * A hold more than 2 s after the key's last press or hold repeats nothing; a release up to 10 s
+ * (HW_HOLD_MAX_MS) after it hands back the release of the command the press stored (not a new
+ * lookup), an older one nothing. */
+rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *action, rf_key_result_t *out);
+/* The running activity's favorite whose label matches (ASCII case ignored; the first in the
+ * list when several do), tapped */
+rf_api_reason_t rf_keymap_api_favorite(uint8_t slot, const char *label, rf_key_result_t *out);
+/* {"activity", "enabled", "favorites": [{"label", "icon", "deviceId", "command", "action"}]} of
+ * activity (NULL: the running one); NULL with *reason set when there is none */
+cJSON *rf_keymap_api_favorites(uint8_t slot, const char *activity, rf_api_reason_t *reason);
+/* {"activity", "layer", "keys": [names]}: the keys whose press does something now, after the
+ * layer that is on and the fallback entries; NULL with *reason set */
+cJSON *rf_keymap_api_keys(uint8_t slot, rf_api_reason_t *reason);
+
 #ifdef __cplusplus
 }
 #endif

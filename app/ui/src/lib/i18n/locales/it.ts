@@ -797,6 +797,9 @@ const it: Catalog = {
     slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",
+    no_buttons: 'Nessun tasto assegnato.',
+    setup_here: 'Nessun tasto assegnato. Assegna i tasti qui sotto.',
+    setup_empty: 'Nessun tasto assegnato. Copia i tasti da un altro slot o configurali qui.',
     slot_empty:
       'Ancora nessun telecomando nello slot {slot}: questi tasti valgono per il telecomando che vi sarà associato.',
     load_failed: 'Impossibile leggere la mappa dei tasti dello slot: {error}',
@@ -888,6 +891,13 @@ const it: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Aggiungi un preferito',
+    help_favorites:
+      'La griglia dei preferiti dell’attività sullo schermo del telecomando: tre per riga, quattro righe per schermata, scorre oltre i 12.',
+    none_favorites: 'Ancora nessun preferito.',
+    favorites_on: 'Mostra la griglia dei preferiti',
+    favorites_icon_only: 'Solo icone',
+    favorites_icon_only_hint: 'Nessuna etichetta sotto i preferiti con un’icona.',
     help_activity:
       'I pulsanti sullo schermo del telecomando durante questa attività, in questo ordine.',
     help_device: 'I pulsanti della pagina di questo dispositivo sullo schermo del telecomando.',
@@ -2750,6 +2760,11 @@ const it: Catalog = {
     unnamed: 'Telecomando Bluetooth',
     pair: 'Associa',
     pairing_with: 'Associazione con {addr}: il telecomando ha 2 minuti per collegarsi.',
+    unpair: 'Dissocia',
+    unpair_title: 'Dissociare {name}?',
+    unpair_message:
+      'L’Hub dimentica questo telecomando finché non viene associato di nuovo. La mappa dei tasti resta.',
+    unpaired: 'Telecomando dissociato: l’Hub lo ha dimenticato.',
     failed: 'Telecomando Bluetooth: {error}',
     mapping: 'Assegnazione dei tasti',
     load_failed: 'Impossibile leggere l’assegnazione dei tasti: {error}',

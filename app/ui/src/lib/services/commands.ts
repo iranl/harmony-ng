@@ -231,6 +231,7 @@ export function saveMacro(
               ...(step.transport && { transport: step.transport }),
               ...(step.plugin && { plugin: step.plugin }),
               ...(Number(step.hold) > 0 && { hold: clamp(Number(step.hold), MACRO_LIMITS.hold) }),
+              ...(step.stopOnError && { stopOnError: true }),
             },
       ),
     },

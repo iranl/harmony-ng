@@ -23,8 +23,7 @@
     background: var(--key);
     color: var(--text-variant);
     font-size: var(--size-caption);
-    line-height: 1;
-    white-space: nowrap;
+    line-height: 1.2;
   }
 
   .active {

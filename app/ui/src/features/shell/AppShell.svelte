@@ -10,6 +10,7 @@
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { setScreenStatus } from '../../lib/components/screen-status';
   import Snackbar from '../../lib/components/Snackbar.svelte';
+  import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -145,6 +146,14 @@
       ? undefined
       : fillPattern(router.route.parent, router.params),
   );
+
+  // The bottom bar and a bar stuck above it (a Save bar): what Tab reaches scrolls clear of both.
+  $effect(() => {
+    const root = document.documentElement;
+    const height = shellHeight - mainHeight + appSnackbar().clearance;
+    root.style.setProperty('--shell-scroll-bottom', `${height}px`);
+    return () => root.style.removeProperty('--shell-scroll-bottom');
+  });
 
   $effect(() => {
     const stopActivities = untrack(() => {

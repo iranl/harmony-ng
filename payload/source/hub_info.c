@@ -37,6 +37,8 @@ static const char *const k_capabilities[] = {
     "bt_ack",
     "device_inputs",
     "device_power",
+    "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
+    "favorites",     /* GET /api/favorites, POST /api/favorite, favorite (4.13) */
     /* "ha_bridge" (API.md 12): not yet, although the commands of 12.4 are in (discussion #461):
      * it goes here once the remote capability filter (12.3) and the bindings' values are in */
     NULL
