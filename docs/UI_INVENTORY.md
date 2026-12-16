@@ -15,7 +15,9 @@ until the new app has every function listed here (task 5.10), then both old UIs 
   every part; until then each PR that brings a part names it in the cell, for example
   `☐ media keys: #412`.
 - **Keep the list true until task 5.10**: a PR that adds, changes or removes a function of the
-  legacy UI changes its row (or adds one) in the same PR.
+  legacy UI changes its row (or adds one) in the same PR. The UI Inventory check of CI fails a PR
+  that changes `android-app/src/` or `android-app/index.html` and not this file; a PR that changes
+  no function (a fix, a refactor) carries the label `no-inventory-change`, then re-runs the check.
 - **`frontend/`**: ✅ has every part of the row, 🟡 has part of it (the cell says what is
   missing), ❌ does not have it. `frontend/` gets no more changes; the column says what can be
   carried over from it.
