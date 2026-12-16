@@ -1345,6 +1345,15 @@ const it: Catalog = {
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
   remote: {
+    key_page_up: 'Pagina su',
+    key_page_down: 'Pagina giù',
+    control_layout: 'Disposizione comandi',
+    layout_standard: 'Standard',
+    layout_split: 'Navigazione + riproduzione',
+    control_page: 'Pagina comandi',
+    navigation_page: 'Navigazione',
+    playback_page: 'Riproduzione',
+
     off_title: 'È tutto spento',
     off_subtitle: 'Cosa vuoi fare?',
     unknown_title: 'Stato sconosciuto',
@@ -2808,6 +2817,7 @@ const it: Catalog = {
     language: 'Lingua',
     language_hint: 'Salvata su questo dispositivo.',
     language_failed: 'Impossibile caricare la lingua: {error}',
+    language_system: 'Sistema ({language})',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

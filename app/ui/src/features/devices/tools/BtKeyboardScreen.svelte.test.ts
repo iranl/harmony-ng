@@ -171,6 +171,24 @@ describe('BtKeyboardScreen', () => {
     ]);
   });
 
+  it('runs a macro once the text typed from the keyboard is typed', async () => {
+    const { keys, user } = setup();
+    await screen.findByRole('option', { name: 'Television' });
+    await user.type(screen.getByRole('textbox', { name: 'Text to type' }), 'hello world');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'KEY enter');
+    const gap = screen.getByRole('spinbutton', { name: 'Gap between steps (ms)' });
+    await user.clear(gap);
+    await user.type(gap, '0');
+
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    // The Hub types the eleven characters first: the key waits for them.
+    expect(keys().map(({ action }) => action)).toEqual(['bt_text']);
+
+    expect(await screen.findByText('Macro finished')).toBeInTheDocument();
+    expect(keys().map(({ action }) => action)).toEqual(['bt_text', 'bt_key']);
+  });
+
   it('runs no macro on a host that would type nothing of it, and says why', async () => {
     const { hub, keys, user } = setup();
     hub.btStatus = btStatusFixture;

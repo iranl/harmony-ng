@@ -35,7 +35,14 @@ The public API:
   language's catalogue cannot be loaded (the UI then stays in English); catch it at start-up.
   When no request made after it is applied (each failed, or loaded and was replaced by a newer
   one), its language is still shown (not stored), so failed `setLocale()` calls during start-up
-  do not leave the UI in English.
+  do not leave the UI in English. From then on, while no language is saved, a change of the
+  browser language (`languagechange`) is followed, unless a language picked is still loading.
+- `followBrowserLocale(): Promise<void>`: forgets the saved choice and shows the browser
+  language, else English, as at a first start. Same rules as `setLocale()`: the last request
+  wins, and a catalogue that fails to load keeps the current language and the saved choice.
+- `isFollowingBrowser(): boolean`: true while no language is saved; reactive. Settings shows
+  "System" then.
+- `detectBrowserLocale(): Locale`: the first browser language the app has, else English.
 - `t(key, params?)`: translation with `{name}` interpolation. A numeric `count` is written in the
   language's format (1234 is `1.234` in German); every other value is inserted as given, so pass
   a quantity through `formatNumber()` first, and ports, years, ids or codes as they are. Plural

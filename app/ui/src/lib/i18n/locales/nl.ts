@@ -1355,6 +1355,15 @@ const nl: Catalog = {
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
   },
   remote: {
+    key_page_up: 'Pagina omhoog',
+    key_page_down: 'Pagina omlaag',
+    control_layout: 'Bedieningsindeling',
+    layout_standard: 'Standaard',
+    layout_split: 'Navigatie + afspelen',
+    control_page: 'Bedieningspagina',
+    navigation_page: 'Navigatie',
+    playback_page: 'Afspelen',
+
     off_title: 'Alles staat uit',
     off_subtitle: 'Wat wil je doen?',
     unknown_title: 'Status onbekend',
@@ -2830,6 +2839,7 @@ const nl: Catalog = {
     language: 'Taal',
     language_hint: 'Bewaard op dit apparaat.',
     language_failed: 'De taal kon niet worden geladen: {error}',
+    language_system: 'Systeem ({language})',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',

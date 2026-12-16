@@ -1332,6 +1332,15 @@ const en = {
     save_failed: 'The settings were not saved: {error}',
   },
   remote: {
+    key_page_up: 'Page up',
+    key_page_down: 'Page down',
+    control_layout: 'Control layout',
+    layout_standard: 'Standard',
+    layout_split: 'Navigation + playback',
+    control_page: 'Control page',
+    navigation_page: 'Navigation',
+    playback_page: 'Playback',
+
     off_title: 'Everything’s off',
     off_subtitle: 'What do you want to do?',
     unknown_title: 'State unknown',
@@ -2767,6 +2776,7 @@ const en = {
     language: 'Language',
     language_hint: 'Kept on this device.',
     language_failed: 'The language could not be loaded: {error}',
+    language_system: 'System ({language})',
   },
   errors: {
     generic: 'Something went wrong: {error}',

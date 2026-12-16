@@ -1362,6 +1362,15 @@ const fr: Catalog = {
     save_failed: 'Les réglages n’ont pas été enregistrés : {error}',
   },
   remote: {
+    key_page_up: 'Page précédente',
+    key_page_down: 'Page suivante',
+    control_layout: 'Disposition des commandes',
+    layout_standard: 'Standard',
+    layout_split: 'Navigation + lecture',
+    control_page: 'Page de commandes',
+    navigation_page: 'Navigation',
+    playback_page: 'Lecture',
+
     off_title: 'Tout est éteint',
     off_subtitle: 'Que voulez-vous faire ?',
     unknown_title: 'État inconnu',
@@ -2835,6 +2844,7 @@ const fr: Catalog = {
     language: 'Langue',
     language_hint: 'Gardée sur cet appareil.',
     language_failed: 'La langue n’a pas pu être chargée : {error}',
+    language_system: 'Système ({language})',
   },
   errors: {
     generic: 'Une erreur est survenue : {error}',
