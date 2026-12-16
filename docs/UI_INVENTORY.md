@@ -95,15 +95,15 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 2.1.01 | Three bottom tabs: Activities (running remote), Devices, Settings | `index.html` `.app-nav-tabs` | ✅ Remote, Devices, Setup | 6.2 four tabs | ☐ |
-| 2.1.02 | Side drawer listing every section with a subtitle (15 entries) | `index.html` `#appDrawer` | ❌ setup menu instead | 6.2, 7.6 Settings list | ☐ |
-| 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☐ |
-| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☐ |
-| 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 dot next to title | ☐ |
+| 2.1.01 | Three bottom tabs: Activities (running remote), Devices, Settings | `index.html` `.app-nav-tabs` | ✅ Remote, Devices, Setup | 6.2 four tabs | ☑ #378: replaced by the four tabs Remote, Activities, Devices and Settings (UI_DESIGN 6.2) |
+| 2.1.02 | Side drawer listing every section with a subtitle (15 entries) | `index.html` `#appDrawer` | ❌ setup menu instead | 6.2, 7.6 Settings list | ☑ #491 (the list), #507 (the status lines): replaced by the Settings list, one row per section with its status line (UI_DESIGN 7.6) |
+| 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☑ #378: the top bar of every sub-page has Back |
+| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631: on Settings, App, not in a header (UI_DESIGN 6.2) |
+| 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 Hub line under the tab titles | ☑ #631: under the title of the four tab screens (Remote, Activities, Devices, Settings), the Hub's name and connection, a link to Settings, Hubs; in every app, not only the native one. A screen with its own subtitle keeps it: the Remote tab shows the line only while loading, out of reach or switching, as its off and unknown screens have their own subtitle and a running activity its own title. Sub-pages show none (UI_DESIGN 6.2) |
 | 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☑ #491 |
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
-| 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☐ |
-| 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☐ |
+| 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☑ #378 |
+| 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☑ #378 |
 
 ### 2.2 Banners and overlays (above every view)
 
@@ -115,9 +115,9 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.2.04 | Update banner: new Hub release, "Update Hub", kernel update notice, next major dismissed per version | `#hubUpdateBanner`, `checkBanners` | ❌ | 9 | ☑ #507 |
 | 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #506 |
 | 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☑ #506 |
-| 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☐ |
-| 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☐ |
-| 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☐ |
+| 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☑ #500 |
+| 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☑ #631: "Connecting to the Hub…" after the grace period; Unreachable with Retry, busy while the Hub is asked again (the banner itself: #378) |
+| 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☑ #376, #502 |
 | 2.2.10 | Sleep timer next to Power Off while an activity runs: 15 min to 4 h, the time left, cancel (#346) | `index.html` `#bannerSleepTimer`, `app/app_activities_state.js` `updateSleepTimerControl` | ❌ | 7.3 | ☑ #509 |
 
 ### 2.3 Platform (Capacitor)
@@ -128,7 +128,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.3.02 | 📱 Haptic tap on remote buttons | `remote/engine_base.js` (`@capacitor/haptics`) | ✅ | 15 | ☐ |
 | 2.3.03 | Settings kept in Capacitor Preferences on Android, `localStorage` in a browser | `storage.js` | ✅ `storage.js` | 15 | ☐ |
 | 2.3.04 | Status bar colour from the `theme-color` meta (`@capacitor/status-bar` is a dependency, imported nowhere) | `index.html` | ✅ same meta | 15 | ☐ |
-| 2.3.05 | 📱 App too old for the Hub (`/health` `min_app_version`): modal with Reload, Clear cache, Continue anyway | `showOutdatedAppModal` | ❌ | 15 | ☐ |
+| 2.3.05 | 📱 App too old for the Hub (`/health` `min_app_version`): modal with Reload, Clear cache, Continue anyway | `showOutdatedAppModal` | ❌ | 15 | ☑ #631: in wrapped apps only, as the legacy check was native only; the app's release against `min_app_version`. Unlike the legacy modal, no Reload or Clear cache: a wrapped app loads its own bundle, so neither brings a newer one. The dialog says to install the newer release, with Continue anyway, which holds until the app is closed unless the Hub asks for a newer version |
 
 ## 3. Remote tab (running activity)
 
@@ -482,15 +482,15 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 18.01 | Confirm and alert dialogs (Esc closes) | `app/app_icons_ui.js` `showConfirm`, `showAlert` | 🟡 `components/confirm.js`; Esc does not close | 8 | ☐ |
-| 18.02 | Sign-in dialog (user, password, error) | `#loginModalOverlay` | ✅ `components/login-modal.js` | 7.7 | ☐ |
+| 18.01 | Confirm and alert dialogs (Esc closes) | `app/app_icons_ui.js` `showConfirm`, `showAlert` | 🟡 `components/confirm.js`; Esc does not close | 8 | ☑ #376 |
+| 18.02 | Sign-in dialog (user, password, error) | `#loginModalOverlay` | ✅ `components/login-modal.js` | 7.7 | ☑ #485 |
 | 18.03 | Icon picker: search 600+ icons, categories (all, custom, activities, devices, home, commands, settings), loads in batches | `#iconPickerModal`, `renderIconPickerGrid` | 🟡 search, uploaded and stock | 8 | ☐ |
 | 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☐ |
 | 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☑ #514 |
 | 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☑ #539 |
 | 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
 | 18.08 | Forget a Bluetooth host | `bt_forget.js` | ✅ | 7.6 Bluetooth | ☑ #513 |
-| 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☐ |
+| 18.09 | Form limits: user name, password, Wi-Fi passphrase, device delay | `app/form_limits.js` | 🟡 user and Wi-Fi only | 10.3 | ☑ #514 (user name and password), #515 (Wi-Fi passphrase), #539 (device delays) |
 
 ## 19. Background behaviour
 
