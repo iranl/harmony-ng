@@ -111,12 +111,25 @@ for (const layout of layouts) {
   });
 }
 
-test('names an icon for the tab and a home-screen shortcut, which the app serves', async ({
+test('names a tab icon for each scheme and a home-screen icon, which the app serves', async ({
   page,
 }) => {
   await page.goto('/');
-  for (const rel of ['icon', 'apple-touch-icon']) {
-    const href = await page.locator(`link[rel="${rel}"]`).getAttribute('href');
+  const icons = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) =>
+      links.map((link) => [
+        link.getAttribute('rel'),
+        link.getAttribute('media'),
+        link.getAttribute('href'),
+      ]),
+    );
+  expect(icons).toEqual([
+    ['icon', null, './icon.png'],
+    ['icon', '(prefers-color-scheme: dark)', './icon-dark.png'],
+    ['apple-touch-icon', null, './apple-touch-icon.png'],
+  ]);
+  for (const [, , href] of icons) {
     const icon = await page.request.get(new URL(href ?? '', page.url()).href);
     expect(icon.ok()).toBe(true);
     expect(icon.headers()['content-type']).toBe('image/png');
