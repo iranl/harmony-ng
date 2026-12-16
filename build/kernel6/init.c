@@ -185,7 +185,7 @@ static void merge_into(const char *from, const char *to) {
 /* Copies one file whole: written under another name first, so a cut copy never has the real one.
  * 0 when it is there. */
 static int copy_file(const char *from, const char *to) {
-    char buf[4096], part[300];
+    char buf[4096], part[520];
     ssize_t n = -1;
     int in = open(from, O_RDONLY), out, ok;
     if (in < 0) return -1;
@@ -204,7 +204,7 @@ static int copy_file(const char *from, const char *to) {
 
 /* Copies the PSKEY files (*.psr) of one folder into another; returns how many */
 static int copy_pskeys(const char *from, const char *to) {
-    char a[256], b[256];
+    char a[512], b[512];
     struct dirent *e;
     int count = 0;
     DIR *d = opendir(from);
@@ -221,11 +221,37 @@ static int copy_pskeys(const char *from, const char *to) {
     return count;
 }
 
+/* A factory reset: wipe() erases and mounts the data partition again (0 when it is mounted), the
+ * PSKEY files of dir (else of old_dir) are in RAM (keep) meanwhile and go back into dir, which
+ * is made again with its parent folders. */
+static void reset_keeping_pskeys(const char *dir, const char *old_dir, const char *keep, int (*wipe)(void)) {
+    char path[256];
+    int kept = copy_pskeys(dir, keep);
+    if (kept == 0) kept = copy_pskeys(old_dir, keep);
+    if (wipe() != 0 || kept == 0) return;
+    for (size_t i = 1; dir[i] && i < sizeof(path); i++) {
+        if (dir[i] != '/') continue;
+        snprintf(path, sizeof(path), "%.*s", (int)i, dir);
+        mkdir(path, 0755);
+    }
+    if (copy_pskeys(keep, dir) != kept)
+        msg("factory reset:", "not every Bluetooth PSKEY file could be kept", 0);
+    sync();
+}
+
 /* the data partition on /overlay, its cache/ bound on /cache */
 static int mount_flash(void) {
     if (mnt("mtd:data", "/overlay", "jffs2", 0, NULL) != 0) return -1;
     mkdir("/overlay/cache", 0755);
     return mnt("/overlay/cache", "/cache", NULL, MS_BIND, NULL);
+}
+
+static int wipe_data(void) {
+    msg("factory reset:", "erasing the data partition", 0);
+    umount("/cache");
+    umount("/overlay");
+    erase_mtd("data", 0);
+    return mount_flash();
 }
 
 /* the root partition holds a squashfs with XZ compression (ours, not the stock LZMA root) */
@@ -524,21 +550,8 @@ int main(void) {
         merge_into(CACHE_IMPORT, "/overlay/cache");
         sync();
     }
-    if (access(RESET_FLAG, F_OK) == 0) {
-        int kept = copy_pskeys(PSKEY_DIR, PSKEY_KEEP);
-        if (kept == 0) kept = copy_pskeys(PSKEY_DIR_OLD, PSKEY_KEEP);
-        msg("factory reset:", "erasing the data partition", 0);
-        umount("/cache");
-        umount("/overlay");
-        erase_mtd("data", 0);
-        if (mount_flash() == 0 && kept > 0) {
-            mkdir("/overlay/upper", 0755);
-            mkdir("/overlay/upper/kernel6", 0755);
-            if (copy_pskeys(PSKEY_KEEP, PSKEY_DIR) != kept)
-                msg("factory reset:", "not every Bluetooth PSKEY file could be kept", 0);
-            sync();
-        }
-    }
+    if (access(RESET_FLAG, F_OK) == 0)
+        reset_keeping_pskeys(PSKEY_DIR, PSKEY_DIR_OLD, PSKEY_KEEP, wipe_data);
 
 #ifdef HARMONY_RECOVERY_SERIAL
     /* recovery build (RAM boot over U-Boot): keep the serial console, Bluetooth stays off it */

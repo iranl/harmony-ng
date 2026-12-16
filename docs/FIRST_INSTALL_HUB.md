@@ -371,8 +371,13 @@ The Bluetooth chip needs three files of the stock firmware (`csr8811-a06.psr`, `
 
 To check, run `ls /lib/firmware/` on the Hub over SSH. When the three files are missing, put them back in one of these ways:
 
-- **From the backup of the switch**: save the current setup (`python tools/backup_hub.py`), go back to stock with `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`, then switch again with `tools/install_kernel6.py`. The switch copies the files from the stock system.
 - **From another Hub**: copy `/lib/firmware/csr8811-*.psr` of a stock Hub, or of a Linux 6.18 Hub whose Bluetooth works, to `/kernel6/firmware/` on this one (`mkdir -p /kernel6/firmware` first), then restart it. The files hold no address or other data of a Hub: the Bluetooth address is added at each boot.
+- **From an extracted stock root file system**, or any folder that has the files in `lib/firmware/`: `python tools/install_kernel6.py <hub-ip> --stock-root <folder> --no-deploy` adds the missing ones (it also updates the kernel and system when the Hub's differ from the ones beside the tool), then restart the Hub.
+- **From the backup of the switch**: this puts the Hub back as it was on the day of the switch, so everything changed since is lost. Keep it first:
+  1. In the web UI, download the full backup bundle (**Backup & Restore**). It holds the devices, activities, button maps, settings and Bluetooth pairings, not the plugins.
+  2. Go back to stock: `python tools/rollback_kernel6.py <hub-ip> <backup-dir>`.
+  3. Switch again: `python tools/install_kernel6.py <hub-ip>`. It copies the files from the stock system and deploys Harmony-NG.
+  4. Import the bundle in the web UI and install your plugins again.
 
 ### Restore Stock with Full Configuration
 On a **stock-kernel** Hub, to restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay. On a **Linux 6.18** Hub, `restore_stock.py` is not used—use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` instead.
