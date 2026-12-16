@@ -52,12 +52,15 @@
   const seconds = (ms: number) =>
     formatNumber(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-  // Each opening starts afresh from the form's trigger. The reset reads the phase: untracked, a
-  // measure that starts would reset itself.
+  // Each opening, and only an opening, starts afresh from the form's trigger. Both are untracked:
+  // the reset reads the phase, so a measure that starts would reset itself, and a list read during
+  // a measure gives the form a new trigger, which would end it.
   $effect.pre(() => {
     if (!open) return;
-    chosen = trigger;
-    untrack(() => calibration.reset());
+    untrack(() => {
+      chosen = trigger;
+      calibration.reset();
+    });
   });
 
   onDestroy(() => calibration.stop());
