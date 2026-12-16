@@ -1,0 +1,411 @@
+//! The events of `install_hub.py --json`, contract version 1.
+//!
+//! With `--json` the installer writes one JSON object per line on stdout; every object has
+//! `"v": 1` and a `"type"`. The app answers a prompt with one JSON line on stdin. These types are
+//! the whole contract on the app's side: what comes in is parsed and checked here, what goes out
+//! is built here, so another implementation (hng-core) only has to produce the same events.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The only contract version this app reads.
+pub const CONTRACT_VERSION: u64 = 1;
+
+/// The install steps, in the order the installer runs them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepId {
+    Detect,
+    Wifi,
+    Root,
+    Backup,
+    Deploy,
+    Kernel6,
+    Verify,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Start,
+    Progress,
+    Done,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepEvent {
+    pub id: StepId,
+    pub status: StepStatus,
+    pub message: String,
+    /// 0 to 100, only with `progress`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    Text,
+    Secret,
+    Choice,
+    Confirm,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptEvent {
+    pub id: String,
+    pub kind: PromptKind,
+    pub label: String,
+    /// The options of a `choice` prompt, empty for the other kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogLevel {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogEvent {
+    pub level: LogLevel,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultStatus {
+    Ok,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubAddress {
+    pub address: String,
+    pub web_ui: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultError {
+    pub step: StepId,
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultEvent {
+    pub status: ResultStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubAddress>,
+    /// Where the verified stock backup was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ResultError>,
+}
+
+/// One line of the installer's stdout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Step(StepEvent),
+    Prompt(PromptEvent),
+    Log(LogEvent),
+    Result(ResultEvent),
+}
+
+/// Why a line of stdout was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LineError {
+    #[error("contract version {0} is not supported (this app reads version {CONTRACT_VERSION})")]
+    UnsupportedVersion(String),
+    #[error("invalid line: {0}")]
+    Invalid(String),
+}
+
+/// Parses one line of stdout into an event, checking the version and the rules serde cannot.
+pub fn parse_line(line: &str) -> Result<Event, LineError> {
+    let value: Value =
+        serde_json::from_str(line).map_err(|error| LineError::Invalid(error.to_string()))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| LineError::Invalid("not a JSON object".into()))?;
+    match object.get("v") {
+        None => return Err(LineError::Invalid("no \"v\" field".into())),
+        Some(version) if version.as_u64() != Some(CONTRACT_VERSION) => {
+            return Err(LineError::UnsupportedVersion(version.to_string()));
+        }
+        Some(_) => {}
+    }
+    let event: Event =
+        serde_json::from_value(value).map_err(|error| LineError::Invalid(error.to_string()))?;
+    check(&event).map_err(|reason| LineError::Invalid(reason.into()))?;
+    Ok(event)
+}
+
+fn check(event: &Event) -> Result<(), &'static str> {
+    match event {
+        Event::Step(step) => match step.percent {
+            Some(_) if step.status != StepStatus::Progress => {
+                Err("\"percent\" is only sent with \"progress\"")
+            }
+            Some(percent) if percent > 100 => Err("\"percent\" is over 100"),
+            _ => Ok(()),
+        },
+        Event::Prompt(prompt) if prompt.kind == PromptKind::Choice && prompt.choices.is_empty() => {
+            Err("a \"choice\" prompt has no choices")
+        }
+        Event::Result(result)
+            if result.status == ResultStatus::Failed && result.error.is_none() =>
+        {
+            Err("a failed result has no \"error\"")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The value of an answer: text for `text`, `secret` and `choice`, a boolean for `confirm`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AnswerValue {
+    Bool(bool),
+    Text(String),
+}
+
+/// What the app writes on stdin for a prompt: an answer or a cancel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Reply {
+    Answer { id: String, value: AnswerValue },
+    Cancel { id: String, cancel: bool },
+}
+
+impl Reply {
+    pub fn id(&self) -> &str {
+        match self {
+            Reply::Answer { id, .. } | Reply::Cancel { id, .. } => id,
+        }
+    }
+}
+
+/// Why a reply was not sent.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReplyError {
+    #[error("no prompt \"{0}\" is waiting for an answer")]
+    NoSuchPrompt(String),
+    #[error("the answer does not fit the prompt \"{0}\"")]
+    Mismatch(String),
+    #[error("the installer is not running")]
+    NotRunning,
+}
+
+impl PromptEvent {
+    /// Checks that `reply` answers this prompt: a boolean for `confirm`, text for the others, one
+    /// of the choices for `choice`; a cancel always fits.
+    pub fn accepts(&self, reply: &Reply) -> bool {
+        match reply {
+            Reply::Cancel { id, cancel } => *id == self.id && *cancel,
+            Reply::Answer { id, value } if *id == self.id => match (self.kind, value) {
+                (PromptKind::Confirm, AnswerValue::Bool(_)) => true,
+                (PromptKind::Choice, AnswerValue::Text(text)) => {
+                    self.choices.iter().any(|choice| choice.value == *text)
+                }
+                (PromptKind::Text | PromptKind::Secret, AnswerValue::Text(_)) => true,
+                _ => false,
+            },
+            Reply::Answer { .. } => false,
+        }
+    }
+
+    /// The reply as it may be kept in the log: the value of a secret is never written.
+    pub fn loggable(&self, reply: &Reply) -> Reply {
+        match reply {
+            Reply::Answer { id, .. } if self.kind == PromptKind::Secret => Reply::Answer {
+                id: id.clone(),
+                value: AnswerValue::Text("(hidden)".into()),
+            },
+            other => other.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prompt(kind: PromptKind) -> PromptEvent {
+        PromptEvent {
+            id: "p".into(),
+            kind,
+            label: "Label".into(),
+            choices: vec![Choice {
+                value: "usb".into(),
+                label: "USB".into(),
+            }],
+            default: None,
+        }
+    }
+
+    fn answer(value: AnswerValue) -> Reply {
+        Reply::Answer {
+            id: "p".into(),
+            value,
+        }
+    }
+
+    #[test]
+    fn parses_every_type() {
+        let step = parse_line(
+            r#"{"v":1,"type":"step","id":"backup","status":"progress","message":"m","percent":40}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            step,
+            Event::Step(StepEvent {
+                id: StepId::Backup,
+                status: StepStatus::Progress,
+                message: "m".into(),
+                percent: Some(40),
+            })
+        );
+        let prompt = parse_line(
+            r#"{"v":1,"type":"prompt","id":"link","kind":"choice","label":"How?","choices":[{"value":"usb","label":"USB"}],"default":"usb"}"#,
+        )
+        .unwrap();
+        let Event::Prompt(prompt) = prompt else {
+            panic!("not a prompt")
+        };
+        assert_eq!(prompt.choices.len(), 1);
+        assert_eq!(prompt.default.as_deref(), Some("usb"));
+        assert_eq!(
+            parse_line(r#"{"v":1,"type":"log","level":"warn","message":"w"}"#).unwrap(),
+            Event::Log(LogEvent {
+                level: LogLevel::Warn,
+                message: "w".into()
+            })
+        );
+        let result = parse_line(
+            r#"{"v":1,"type":"result","status":"ok","hub":{"address":"h","web_ui":"http://h/app/"},"backup":"/b"}"#,
+        )
+        .unwrap();
+        let Event::Result(result) = result else {
+            panic!("not a result")
+        };
+        assert_eq!(result.hub.unwrap().web_ui, "http://h/app/");
+        assert_eq!(result.backup.as_deref(), Some("/b"));
+    }
+
+    #[test]
+    fn refuses_other_versions() {
+        let line = r#"{"v":2,"type":"log","level":"info","message":"m"}"#;
+        assert_eq!(
+            parse_line(line),
+            Err(LineError::UnsupportedVersion("2".into()))
+        );
+        let text = r#"{"v":"1","type":"log","level":"info","message":"m"}"#;
+        assert!(matches!(
+            parse_line(text),
+            Err(LineError::UnsupportedVersion(_))
+        ));
+        let missing = r#"{"type":"log","level":"info","message":"m"}"#;
+        assert!(matches!(parse_line(missing), Err(LineError::Invalid(_))));
+    }
+
+    #[test]
+    fn refuses_invalid_lines() {
+        for line in [
+            "Rooting the Hub...",
+            "[1]",
+            r#"{"v":1,"type":"party"}"#,
+            r#"{"v":1,"type":"step","id":"flash","status":"start","message":"m"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"maybe","message":"m"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"start"}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"start","message":"m","percent":5}"#,
+            r#"{"v":1,"type":"step","id":"root","status":"progress","message":"m","percent":101}"#,
+            r#"{"v":1,"type":"prompt","id":"p","kind":"choice","label":"l"}"#,
+            r#"{"v":1,"type":"result","status":"failed"}"#,
+        ] {
+            assert!(
+                matches!(parse_line(line), Err(LineError::Invalid(_))),
+                "accepted {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_the_edges_of_the_rules() {
+        let full = r#"{"v":1,"type":"step","id":"deploy","status":"progress","message":"m","percent":100}"#;
+        assert!(parse_line(full).is_ok());
+        let no_percent = r#"{"v":1,"type":"step","id":"deploy","status":"progress","message":"m"}"#;
+        assert!(parse_line(no_percent).is_ok());
+        let cancelled = r#"{"v":1,"type":"result","status":"cancelled"}"#;
+        assert!(parse_line(cancelled).is_ok());
+    }
+
+    #[test]
+    fn checks_that_a_reply_fits_its_prompt() {
+        let text = AnswerValue::Text("usb".into());
+        assert!(prompt(PromptKind::Text).accepts(&answer(text.clone())));
+        assert!(prompt(PromptKind::Secret).accepts(&answer(text.clone())));
+        assert!(prompt(PromptKind::Choice).accepts(&answer(text.clone())));
+        assert!(!prompt(PromptKind::Choice).accepts(&answer(AnswerValue::Text("lan".into()))));
+        assert!(prompt(PromptKind::Confirm).accepts(&answer(AnswerValue::Bool(false))));
+        assert!(!prompt(PromptKind::Confirm).accepts(&answer(text.clone())));
+        assert!(!prompt(PromptKind::Text).accepts(&answer(AnswerValue::Bool(true))));
+        let other = Reply::Answer {
+            id: "q".into(),
+            value: text,
+        };
+        assert!(!prompt(PromptKind::Text).accepts(&other));
+        let cancel = Reply::Cancel {
+            id: "p".into(),
+            cancel: true,
+        };
+        assert!(prompt(PromptKind::Confirm).accepts(&cancel));
+    }
+
+    #[test]
+    fn writes_replies_as_the_contract_says() {
+        let secret = answer(AnswerValue::Text("hunter2".into()));
+        assert_eq!(
+            serde_json::to_string(&secret).unwrap(),
+            r#"{"id":"p","value":"hunter2"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&answer(AnswerValue::Bool(true))).unwrap(),
+            r#"{"id":"p","value":true}"#
+        );
+        let cancel = Reply::Cancel {
+            id: "p".into(),
+            cancel: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&cancel).unwrap(),
+            r#"{"id":"p","cancel":true}"#
+        );
+    }
+
+    #[test]
+    fn never_logs_a_secret() {
+        let reply = answer(AnswerValue::Text("hunter2".into()));
+        let logged = prompt(PromptKind::Secret).loggable(&reply);
+        assert!(!serde_json::to_string(&logged).unwrap().contains("hunter2"));
+        assert_eq!(prompt(PromptKind::Text).loggable(&reply), reply);
+    }
+}

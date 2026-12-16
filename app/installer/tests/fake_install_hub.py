@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""A stand-in for tools/install_hub.py --json that plays scripted scenarios.
+
+It speaks contract version 1 (one JSON object per line on stdout, answers on stdin) and touches
+nothing: the installer app's tests and screenshots run against it, never against a Hub.
+
+    fake_install_hub.py --json [--scenario NAME]
+
+The scenario can also come from FAKE_INSTALL_HUB_SCENARIO; FAKE_INSTALL_HUB_DELAY waits that many
+seconds between events, for screenshots.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+SCENARIOS = (
+    "ok",
+    "fail_root",
+    "cancel_wifi",
+    "resume",
+    "invalid_line",
+    "unknown_version",
+    "no_result",
+    "hang",
+)
+DELAY = float(os.environ.get("FAKE_INSTALL_HUB_DELAY", "0"))
+
+
+def send(event_type, **fields):
+    print(json.dumps({"v": 1, "type": event_type, **fields}), flush=True)
+    time.sleep(DELAY)
+
+
+def step(step_id, status, message, **extra):
+    send("step", id=step_id, status=status, message=message, **extra)
+
+
+def ask(prompt_id, kind, label, **extra):
+    send("prompt", id=prompt_id, kind=kind, label=label, **extra)
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit("stdin closed")
+    reply = json.loads(line)
+    if reply.get("id") != prompt_id:
+        sys.exit(f"answer for {reply.get('id')!r}, expected {prompt_id!r}")
+    if reply.get("cancel"):
+        send("result", status="cancelled")
+        sys.exit(1)
+    return reply["value"]
+
+
+def detect():
+    step("detect", "start", "Looking for a Hub on USB and on the network")
+    link = ask(
+        "link",
+        "choice",
+        "How is the Hub connected?",
+        choices=[
+            {"value": "usb", "label": "USB cable"},
+            {"value": "lan", "label": "Network (LAN)"},
+        ],
+        default="usb",
+    )
+    step("detect", "done", f"Harmony Hub found ({link.upper()})")
+
+
+def wifi():
+    step("wifi", "start", "Wi-Fi details for the Hub")
+    ssid = ask("wifi_ssid", "text", "Wi-Fi network name", default="Home")
+    password = ask("wifi_password", "secret", "Wi-Fi password")
+    send("log", level="info", message=f"Wi-Fi {ssid}: password of {len(password)} characters")
+    step("wifi", "done", f"Hub joins {ssid}")
+
+
+def install(start_at="root"):
+    order = ["root", "backup", "deploy", "kernel6", "verify"]
+    for step_id in order[: order.index(start_at)]:
+        step(step_id, "skipped", "Already done on this Hub")
+    if start_at == "root":
+        step("root", "start", "Opening a root shell")
+        step("root", "done", "Root shell open")
+        step("backup", "start", "Saving the stock firmware")
+        for percent in (25, 50, 75, 100):
+            step("backup", "progress", "Saving the stock firmware", percent=percent)
+        step("backup", "done", "Stock backup verified")
+    if start_at in ("root", "backup", "deploy"):
+        if not ask("deploy", "confirm", "Install Harmony-NG on this Hub now?", default="true"):
+            send("result", status="cancelled")
+            sys.exit(1)
+        step("deploy", "start", "Copying Harmony-NG to the Hub")
+        step("deploy", "progress", "Copying Harmony-NG to the Hub", percent=60)
+        step("deploy", "done", "Harmony-NG installed")
+    step("kernel6", "skipped", "Linux 6.18 not requested")
+    step("verify", "start", "Waiting for the Hub's services")
+    step("verify", "done", "The web UI answers")
+    send(
+        "result",
+        status="ok",
+        hub={"address": "192.0.2.10", "web_ui": "http://192.0.2.10/app/"},
+        backup="/home/user/harmony-ng-backups/hub-stock.tar",
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--json", action="store_true", required=True)
+    parser.add_argument(
+        "--scenario",
+        choices=SCENARIOS,
+        default=os.environ.get("FAKE_INSTALL_HUB_SCENARIO", "ok"),
+    )
+    scenario = parser.parse_args().scenario
+    print(f"fake install_hub: scenario {scenario}", file=sys.stderr)
+
+    if scenario == "ok":
+        detect()
+        wifi()
+        install()
+    elif scenario == "fail_root":
+        step("detect", "start", "Looking for a Hub")
+        step("detect", "done", "Harmony Hub found (USB)")
+        step("wifi", "skipped", "Wi-Fi already set")
+        step("root", "start", "Opening a root shell")
+        send("log", level="error", message="The Hub did not answer on USB")
+        step("root", "failed", "The Hub did not answer")
+        send(
+            "result",
+            status="failed",
+            error={
+                "step": "root",
+                "code": "usb_timeout",
+                "message": "The Hub did not answer on USB.",
+                "hint": "Unplug the Hub, wait 10 seconds, plug it in again and retry.",
+            },
+        )
+        sys.exit(1)
+    elif scenario == "cancel_wifi":
+        step("detect", "start", "Looking for a Hub")
+        step("detect", "done", "Harmony Hub found (USB)")
+        wifi()
+    elif scenario == "resume":
+        step("detect", "start", "Looking for a Hub")
+        step("detect", "done", "Harmony Hub found (LAN)")
+        step("wifi", "skipped", "Already done on this Hub")
+        install(start_at="deploy")
+    elif scenario == "invalid_line":
+        step("detect", "start", "Looking for a Hub")
+        print("Rooting the Hub...", flush=True)
+        time.sleep(30)
+    elif scenario == "unknown_version":
+        print(json.dumps({"v": 2, "type": "step", "id": "detect", "status": "start"}), flush=True)
+        time.sleep(30)
+    elif scenario == "no_result":
+        step("detect", "start", "Looking for a Hub")
+        sys.exit(3)
+    elif scenario == "hang":
+        step("detect", "start", "Looking for a Hub")
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
