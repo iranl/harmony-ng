@@ -17,6 +17,7 @@ export const NET_LIMITS = { port: [1, 65535], timeoutMs: [500, 15000], headers: 
  * `sanitize_net_command`): a longer one is stored empty, with no error.
  */
 export const NET_MAX_BYTES = {
+  user: 128,
   password: 256,
   token: 1024,
   path: 1024,
@@ -71,11 +72,27 @@ export function parseHeaders(text: string): { headers: HttpHeader[] } | { bad: s
   return { headers };
 }
 
-/** Why typed headers cannot be saved: a line that is not one, or more than the Hub keeps. */
+/** The headers the Hub's HTTP client sets itself (config_sanitize.c, `net_header_name_ok`). */
+const HUB_HEADERS = ['host', 'connection', 'content-length', 'transfer-encoding'];
+/** A header name the Hub keeps: an RFC 9110 token of at most 64 characters. */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const HEADER_VALUE_MAX_BYTES = 1024;
+
+/**
+ * Why typed headers cannot be saved: a line that is not one, more than the Hub keeps, or one it
+ * would leave out (`sanitize_net_headers`, which skips it with no error on a command).
+ */
 function headersProblem(text: string): MessageKey | null {
   const parsed = parseHeaders(text);
   if ('bad' in parsed) return 'command_add.net_bad_header';
-  return parsed.headers.length > NET_LIMITS.headers ? 'command_add.net_too_many_headers' : null;
+  const { headers } = parsed;
+  if (headers.length > NET_LIMITS.headers) return 'command_add.net_too_many_headers';
+  if (headers.some(({ name }) => HUB_HEADERS.includes(name.toLowerCase())))
+    return 'command_add.net_header_hub';
+  if (headers.some(({ name }) => !HEADER_NAME.test(name))) return 'command_add.net_header_name';
+  return headers.some(({ value }) => bytes(value) > HEADER_VALUE_MAX_BYTES)
+    ? 'command_add.net_header_value_long'
+    : null;
 }
 
 export interface ConnectionForm {
@@ -186,7 +203,9 @@ function credentialProblems(form: ConnectionForm): Partial<Record<ConnectionFiel
   if (form.auth === 'bearer') return tooLong('token', form.token, NET_MAX_BYTES.token);
   if (form.auth !== 'basic') return {};
   return {
-    ...(form.user.includes(':') && { user: 'command_add.net_user_colon' as const }),
+    ...(form.user.includes(':')
+      ? { user: 'command_add.net_user_colon' as const }
+      : tooLong('user', form.user.trim(), NET_MAX_BYTES.user)),
     ...tooLong('password', form.password, NET_MAX_BYTES.password),
   };
 }

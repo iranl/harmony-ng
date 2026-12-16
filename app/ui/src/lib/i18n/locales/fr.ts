@@ -574,6 +574,11 @@ const fr: Catalog = {
     net_timeout_range: 'De 500 à 15000 ms.',
     net_bad_header: 'Chaque ligne est « Nom: valeur ».',
     net_too_many_headers: '8 en-têtes au plus.',
+    net_header_hub:
+      'Le Hub définit lui-même Host, Connection, Content-Length et Transfer-Encoding.',
+    net_header_name:
+      "Un nom d’en-tête est fait de lettres, de chiffres et de ! # $ % & ' * + - . ^ _ ` | ~, 64 au plus.",
+    net_header_value_long: 'Une valeur d’en-tête fait 1 024 octets au plus.',
     net_command: 'Nouvelle commande',
     net_method: 'Méthode',
     net_path: 'Chemin',
