@@ -989,6 +989,9 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/device-state") == 0 || /* device state (docs/API.md 13.5) */
             /* a remote's key layers: hub_rf routes GET only, so no HEAD */
             (strcmp(clean_path, "/api/rf/layer") == 0 && strcmp(method, "GET") == 0) ||
+            /* the keys and favorites of the running activity (API.md 4.12, 4.13): routed for GET only */
+            (strcmp(clean_path, "/api/activity-keys") == 0 && strcmp(method, "GET") == 0) ||
+            (strcmp(clean_path, "/api/favorites") == 0 && strcmp(method, "GET") == 0) ||
             strcmp(clean_path, "/assets/icons.tar.gz") == 0 ||
             strncmp(clean_path, "/api/icons/", 11) == 0 ||
             strncmp(clean_path, "/assets/", 8) == 0) {
@@ -1024,6 +1027,8 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/ir-raw") == 0 ||
             strcmp(clean_path, "/ir/send") == 0 ||
             strcmp(clean_path, "/api/button-press") == 0 ||
+            strcmp(clean_path, "/api/activity-key") == 0 || /* a key of a remote slot (API.md 4.12) */
+            strcmp(clean_path, "/api/favorite") == 0 ||     /* a favorite of the running activity (4.13) */
             strcmp(clean_path, "/api/mqtt-publish") == 0 || /* older name of button-press */
             strcmp(clean_path, "/api/bt-key") == 0 ||
             strcmp(clean_path, "/api/bt-text") == 0 ||

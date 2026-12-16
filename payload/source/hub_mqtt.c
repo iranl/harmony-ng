@@ -565,7 +565,11 @@ void hub_mqtt_deliver_reply(const cJSON *req, const cJSON *reply) {
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddStringToObject(resp, "type", "cmd_response");
     cJSON_AddStringToObject(resp, "id", jid->valuestring);
-    cJSON_AddStringToObject(resp, "action", obj_str(req, "action"));
+    /* the device command of an activity key or favorite is a send_command named after the
+     * client's action (hub_cmd.c activity_key_run()); its Home Assistant result comes here later */
+    const char *ka = obj_str(req, "_ackAction");
+    int key_ack = strcmp(ka, "activity_key") == 0 || strcmp(ka, "favorite") == 0;
+    cJSON_AddStringToObject(resp, "action", key_ack ? ka : obj_str(req, "action"));
     if (strcmp(rtype, "ack") == 0) {
         const cJSON *ok = cJSON_GetObjectItemCaseSensitive(reply, "ok");
         int okv = ok && cJSON_IsTrue(ok);

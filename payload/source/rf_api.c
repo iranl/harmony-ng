@@ -142,6 +142,112 @@ char *rf_api_layer_json(int ok) {
     return body;
 }
 
+/* ---- Internal routes of hub_daemon's activity keys and favorites (docs/API.md 4.12, 4.13) ----
+ * POST /api/rf/key-run {"slot", "button", "action"} or {"slot", "label"}: the key or favorite
+ * looked up as the slot's remote's (rf_keymap_api_key(), rf_keymap_api_favorite()); what the
+ * binding asks for is answered, not run: hub_daemon runs it. POST /api/rf/key-list {"slot"} and
+ * POST /api/rf/favorite-list {"slot", "activity"}: the keys bound now, the favorites. Each
+ * answers 200 with {"ok": false, "reason"} when it ran nothing. hub_daemon's /api/rf/ proxy does
+ * not pass these on (http_api_remotes.c). */
+static cJSON *rf_api_req_body(const char *buf) {
+    const char *body = strstr(buf, "\r\n\r\n");
+    cJSON *root = (body && body[4]) ? cJSON_Parse(body + 4) : NULL;
+    if (root && !cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        root = NULL;
+    }
+    return root;
+}
+
+static int rf_api_req_slot(const cJSON *req) {
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(req, "slot");
+    return (cJSON_IsNumber(js) && js->valuedouble == (double)js->valueint) ? js->valueint : 0;
+}
+
+static const char *rf_api_req_str(const cJSON *req, const char *name) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(req, name);
+    return cJSON_IsString(j) ? j->valuestring : NULL;
+}
+
+static cJSON *rf_api_refusal(rf_api_reason_t r) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddBoolToObject(o, "ok", 0);
+    cJSON_AddStringToObject(o, "reason", rf_api_reason_str(r));
+    return o;
+}
+
+cJSON *rf_api_key_run(const char *buf) {
+    cJSON *req = rf_api_req_body(buf);
+    int slot = req ? rf_api_req_slot(req) : 0;
+    const char *label = req ? rf_api_req_str(req, "label") : NULL;
+    const char *button = req ? rf_api_req_str(req, "button") : NULL;
+    const char *action = req ? rf_api_req_str(req, "action") : NULL;
+    rf_key_result_t res;
+    rf_api_reason_t r;
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) {
+        r = RF_API_INVALID_SLOT;
+        memset(&res, 0, sizeof(res));
+    } else if (label) {
+        r = rf_keymap_api_favorite((uint8_t)slot, label, &res);
+    } else {
+        r = rf_keymap_api_key((uint8_t)slot, button, action ? action : "tap", &res);
+    }
+    cJSON_Delete(req);
+    if (r != RF_API_OK) return rf_api_refusal(r);
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "kind", rf_key_kind_str(res.kind));
+    if (res.kind == RF_KEY_COMMAND) {
+        cJSON_AddStringToObject(o, "deviceId", res.dev);
+        cJSON_AddStringToObject(o, "command", res.cmd);
+        if (res.cmd_id[0]) cJSON_AddStringToObject(o, "commandId", res.cmd_id);
+        if (res.tr[0]) cJSON_AddStringToObject(o, "transport", res.tr);
+        if (res.plug[0]) cJSON_AddStringToObject(o, "plugin", res.plug);
+        cJSON *v = res.value[0] ? cJSON_Parse(res.value) : NULL;
+        if (v) cJSON_AddItemToObject(o, "value", v);
+    } else if (res.kind == RF_KEY_ACTIVITY_START) {
+        cJSON_AddStringToObject(o, "activity", res.activity);
+    } else if (res.kind == RF_KEY_SLEEP_TIMER) {
+        cJSON_AddNumberToObject(o, "minutes", res.sleep_minutes);
+    }
+    return o;
+}
+
+cJSON *rf_api_key_list(const char *buf, int favorites) {
+    cJSON *req = rf_api_req_body(buf);
+    int slot = req ? rf_api_req_slot(req) : 0;
+    rf_api_reason_t r = RF_API_INVALID_SLOT;
+    cJSON *o = NULL;
+    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
+        o = favorites ? rf_keymap_api_favorites((uint8_t)slot, rf_api_req_str(req, "activity"), &r)
+                      : rf_keymap_api_keys((uint8_t)slot, &r);
+    }
+    cJSON_Delete(req);
+    if (!o) return rf_api_refusal(r);
+    cJSON_AddBoolToObject(o, "ok", 1);
+    return o;
+}
+
+static void rf_api_write_json(int cli, cJSON *o) {
+    char *body = o ? cJSON_PrintUnformatted(o) : NULL;
+    const char *b = body ? body : "{\"ok\":false,\"error\":\"out of memory\"}";
+    char hdr[160];
+    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %u\r\n"
+                      "Connection: close\r\n\r\n", body ? "200 OK" : "500 Internal Server Error", (unsigned)strlen(b));
+    if (hl > 0 && write(cli, hdr, (size_t)hl) == hl) {
+        size_t left = strlen(b);
+        while (left > 0) {
+            ssize_t w = write(cli, b, left);
+            if (w <= 0) break;
+            b += w;
+            left -= (size_t)w;
+        }
+    }
+    free(body);
+}
+
 /* Routes for which slot 0 (or none) means every remote */
 static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
@@ -527,6 +633,14 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
                     bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/key-run")) {
+                cJSON *o = rf_api_key_run(buf);
+                rf_api_write_json(cli, o);
+                cJSON_Delete(o);
+            } else if (route_is(buf, "POST /api/rf/key-list") || route_is(buf, "POST /api/rf/favorite-list")) {
+                cJSON *o = rf_api_key_list(buf, route_is(buf, "POST /api/rf/favorite-list"));
+                rf_api_write_json(cli, o);
+                cJSON_Delete(o);
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in
                  * the running activity (the activity's own, or the named one), without sending
