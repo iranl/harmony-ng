@@ -128,6 +128,16 @@
     }
   }
 
+  // The shell keeps this page when only the address's activity changes: the map follows it. Before
+  // the first read, load() checks it against the activities.
+  $effect(() => {
+    const asked = params['activity'] ?? OFF_ID;
+    untrack(() => {
+      const known = stored === null || activities.some(({ id }) => String(id) === asked);
+      activityId = known ? asked : OFF_ID;
+    });
+  });
+
   // The shell keeps this page when only the slot changes: the next slot starts afresh.
   $effect(() => {
     if (!validSlot) return;

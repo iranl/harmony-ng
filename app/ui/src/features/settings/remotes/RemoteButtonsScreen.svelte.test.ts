@@ -70,7 +70,7 @@ function setup({
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
   const router = createRouter();
-  render(RemoteButtonsScreen, {
+  const { rerender } = render(RemoteButtonsScreen, {
     props: {
       params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
@@ -81,7 +81,7 @@ function setup({
     },
     context: routerContext(router),
   });
-  return { http, posts, hub, snackbar, loadRenderer, hubMap, router };
+  return { http, posts, hub, snackbar, loadRenderer, hubMap, router, rerender };
 }
 
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -134,6 +134,19 @@ describe('RemoteButtonsScreen', () => {
     await pickActivity('Off / Idle (Default)');
     await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
     expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+  });
+
+  it('follows the address when only its activity changes', async () => {
+    const { rerender } = setup({ activity: '100' });
+    await ready();
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+
+    await rerender({ params: { slot: '1', activity: '-1' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+    await rerender({ params: { slot: '1', activity: '100' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    await rerender({ params: { slot: '1', activity: '999' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
   });
 
   it('opens on Off for an activity the Hub no longer has', async () => {
