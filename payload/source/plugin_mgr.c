@@ -1579,7 +1579,6 @@ static void apply_next_release(cJSON *e) {
     cJSON_DeleteItemFromObjectCaseSensitive(e, "next");
 }
 
-/* What the Hub needs from a manifest before it installs it */
 /* A sequence among the manifest's commands (docs/PLUGINS.md "Command sequences"). Its steps name
  * default_commands, which every new device has: a step with no command on the device would be left
  * out of the saved sequence without a word. */
@@ -1628,6 +1627,7 @@ static int check_manifest_macro(const cJSON *defaults, const cJSON *c, const cha
     return -1;
 }
 
+/* What the Hub needs from a manifest before it installs it */
 static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg, size_t err_msg_sz) {
     const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(m, "id");
     if (!cJSON_IsObject(m) || !cJSON_IsString(j_id) || !is_safe_plugin_id(j_id->valuestring)) {

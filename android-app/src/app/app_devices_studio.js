@@ -2124,7 +2124,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         ...(cmdObj.id ? { commandId: cmdObj.id } : {}),
         ...(cmdObj.transport ? { transport: cmdObj.transport } : {}),
         ...(plug ? { plugin: plug } : {}),
-        hold: Number(this._macroSteps[i].hold) || 0
+        hold: Number(this._macroSteps[i].hold) || 0,
+        ...(this._macroSteps[i].stopOnError ? { stopOnError: true } : {})
       };
     }));
     listEl.querySelectorAll('.btn-macro-up').forEach(b => b.addEventListener('click', () => {
