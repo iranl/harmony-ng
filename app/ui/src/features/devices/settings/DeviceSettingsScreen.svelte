@@ -42,6 +42,8 @@
   import PluginSettingsSection from './PluginSettingsSection.svelte';
   import PowerSection from './PowerSection.svelte';
   import StateSection from './StateSection.svelte';
+  import InputsSection from './InputsSection.svelte';
+  import { hubInputError } from './device-inputs';
 
   /**
    * A device's settings (docs/UI_DESIGN.md 7.5 and 10.2, docs/UI_INVENTORY.md 7.2), for
@@ -79,6 +81,8 @@
   let converting = $state(false);
   let changedElsewhere = $state(false);
   let plugins = $state.raw<InstalledPlugin[]>([]);
+  /** The Hub's refusal of the inputs saved, shown while the rows stay as they were sent. */
+  let inputsRefusal = $state.raw<{ row?: number; text: string; rows: string } | null>(null);
   let pluginReads = 0;
 
   const kinds = $derived(base && deviceKinds(base));
@@ -129,9 +133,13 @@
       await saveDevice(http, base.id, changes);
     } catch (error) {
       saving = false;
+      // A list the Hub refused (400, docs/API.md 3.2): on the row it names, nothing was saved.
+      const refusal = form && hubInputError(errorMessage(error), form.inputs);
+      if (refusal && form) inputsRefusal = { ...refusal, rows: JSON.stringify(form.inputs) };
       showFailure(snackbar, t('device_settings.save_failed', { error: errorMessage(error) }));
       return;
     }
+    inputsRefusal = null;
     snackbar.show(t('device_settings.saved'));
     // The Hub is the source of truth: the form shows what it stored. A failed read leaves the
     // list as it was before the save: the form keeps what was saved, now the device's own, so the
@@ -219,6 +227,12 @@
       </section>
 
       <StateSection device={base} {kinds} bind:form />
+      <InputsSection
+        device={base}
+        {kinds}
+        bind:form
+        refusal={inputsRefusal?.rows === JSON.stringify(form.inputs) ? inputsRefusal : null}
+      />
 
       <section aria-labelledby="ds-visibility">
         <SectionLabel label={t('device_settings.visibility')} id="ds-visibility" />

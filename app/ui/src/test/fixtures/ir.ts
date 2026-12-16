@@ -32,3 +32,15 @@ export const irCaptureErrorFixture = {
   ir_capture: true,
   ir_capture_error: 'IR receiver busy',
 } satisfies IrCaptureEvent;
+
+/** `POST /api/capture`, docs/API.md 5.2a: a learned press of one frame. */
+export const learnedCodeFixture = {
+  ok: true,
+  raw: 'F9470P1194S8B4P230S230P230S6A6',
+  keycode: 'F9470P1194S8B4P230S230P230S6A6',
+  mode: 'raw',
+  carrier_hz: 38000,
+  pulses: 6,
+  duration_us: 24000,
+  frames: 1,
+};

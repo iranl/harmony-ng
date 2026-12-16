@@ -10,6 +10,9 @@ import {
   hubAddresses,
   parseIpv4,
   signalLevel,
+  WIFI_COUNTRIES,
+  wifiCountryField,
+  wifiCountryOptions,
   wifiDirty,
   wifiErrors,
   wifiRequest,
@@ -148,6 +151,34 @@ describe('Wi-Fi form', () => {
     expect(wifiDirty(form, 'HomeNet')).toBe(false);
     expect(wifiDirty({ ...form, ssid: 'Other' }, 'HomeNet')).toBe(true);
     expect(wifiDirty({ ...form, password: 'secret12' }, 'HomeNet')).toBe(true);
+  });
+});
+
+describe('Wi-Fi country', () => {
+  // Sorted by name, not by code: the United States come first under this name.
+  const name = (code: string) => ({ US: 'America', IL: 'Israel' })[code] ?? `Z${code}`;
+
+  it('lists the countries by name, with a stored one the list lacks', () => {
+    const options = wifiCountryOptions('', name, ['en']);
+    expect(options).toHaveLength(WIFI_COUNTRIES.length);
+    expect(options.slice(0, 2)).toEqual([
+      { value: 'US', label: 'America (US)' },
+      { value: 'AT', label: 'ZAT (AT)' },
+    ]);
+    const withStored = wifiCountryOptions('IL', name, ['en']);
+    expect(withStored).toHaveLength(WIFI_COUNTRIES.length + 1);
+    expect(withStored[1]).toEqual({ value: 'IL', label: 'Israel (IL)' });
+    expect(wifiCountryOptions('DE', name, ['en'])).toHaveLength(WIFI_COUNTRIES.length);
+  });
+
+  it('sends a new country with a test or an applying save, never with a store-only save', () => {
+    expect(wifiCountryField('apply', 'DE', '')).toEqual({ country: 'DE' });
+    expect(wifiCountryField('reboot', '', 'DE')).toEqual({ country: '' });
+    expect(wifiCountryField('test', 'DE', 'US')).toEqual({ country: 'DE' });
+    expect(wifiCountryField('save', 'DE', '')).toEqual({});
+    // Unchanged, or a Hub without the setting: the Hub keeps what it has.
+    expect(wifiCountryField('apply', 'DE', 'DE')).toEqual({});
+    expect(wifiCountryField('apply', '', undefined)).toEqual({});
   });
 });
 

@@ -223,7 +223,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -260,7 +260,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack, activity_keys, favorites]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1214,7 +1214,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Get device inventory
-      description: Returns configured devices and command profiles. Also available under /api/devices. The example is an infrared device. A Bluetooth device (type BT) has bdaddr and the btAutoReconnect, btReconnectDurationSec and btReconnectDelaySec fields instead of controlPort; an MQTT device has mqttEnabled, mqttTopic and mqttPulseMs instead. Their commands have no port and repeats.
+      description: Returns configured devices and command profiles. Also available under /api/devices. The example is an infrared device. A Bluetooth device (type BT) has bdaddr and the btAutoReconnect, btReconnectDurationSec and btReconnectDelaySec fields instead of controlPort; an MQTT device has mqttEnabled, mqttTopic and mqttPulseMs instead. Their commands have no port and repeats. A device with inputs has inputs (a name and the command that selects it, docs/API.md 3.2); a HomeAssistant device gets them from the options of its input select (12.2), in the same shape, and stores none. A device without a list has no inputs field.
       responses:
         '200':
           description: Device list
@@ -1236,11 +1236,17 @@ paths:
                     isPowerAlwaysOn: false
                     powerOnSequence: []
                     powerOffSequence: []
+                    inputs:
+                      - {name: HDMI 1, command: InputHdmi1}
                     commands:
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
+                        repeats: 3
+                      - name: InputHdmi1
+                        keyCode: ""
+                        raw: "0000 006d 0022 0002 0155 00aa ..."
                         repeats: 3
 
   /api/devices:
@@ -1248,7 +1254,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Get device inventory (alias for /api/inventory)
-      description: Returns configured devices and command profiles.
+      description: Returns configured devices and command profiles, as /api/inventory does. A device with inputs has inputs (a name and the command that selects it, docs/API.md 3.2); a HomeAssistant device gets them from the options of its input select (12.2), in the same shape, and stores none. A device without a list has no inputs field.
       responses:
         '200':
           description: Device list
@@ -1270,11 +1276,17 @@ paths:
                     isPowerAlwaysOn: false
                     powerOnSequence: []
                     powerOffSequence: []
+                    inputs:
+                      - {name: HDMI 1, command: InputHdmi1}
                     commands:
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
+                        repeats: 3
+                      - name: InputHdmi1
+                        keyCode: ""
+                        raw: "0000 006d 0022 0002 0155 00aa ..."
                         repeats: 3
 
   /api/device-save:
@@ -1282,7 +1294,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Save or update device
-      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power. No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
+      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power (not the same as /api/device-power). No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
       requestBody:
         required: true
         content:
@@ -1328,6 +1340,7 @@ paths:
                 tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
                 stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
+                inputs: {oneOf: [{type: array, maxItems: 32, items: {type: object, properties: {name: {type: string, description: "1 to 63 bytes of UTF-8 text without control characters, not starting or ending with a space, unique without case"}, command: {type: string, description: "a command of the device (matched without case, stored as its saved name)"}}, required: [name, command]}}, {type: string, description: "the list as JSON text (a form post)"}, {type: "null"}], description: "The device's inputs (docs/API.md 3.2), checked against the device after the save: 400 naming the entry. null, an empty string or [] removes it; left out, the stored list is kept. A renamed command keeps its entries (they follow its id), a deleted one takes them. A HomeAssistant device's list is the options of its input select: a save may send it back unchanged, another one is 400"}
                 commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
@@ -1347,7 +1360,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error). An inputs list that breaks a rule: {"ok": false, "error": "inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a command of the device"} (naming the entry).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1476,7 +1489,7 @@ paths:
                 ok: true
                 commandId: c_1a2b3c4d
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before (ok false, with error)
+          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before; a name of only <, > and control characters (ok false, with error)
         '404':
           description: commandId was given but not found on the device (ok false, with error)
         '409':
@@ -2115,7 +2128,7 @@ paths:
                       device: {type: string, minLength: 1, maxLength: 63}
                       available: {type: boolean}
                       power: {type: string, enum: ["on", "off", unknown]}
-                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes. A device with an input list (inputs, or a HomeAssistant device's input select) takes only one of its names (case ignored, stored as the list spells it); another name is dropped: the entry is applied with input null and named in inputs_dropped"}
                       volume: {type: [number, "null"], minimum: 0, maximum: 1}
                       muted: {type: [boolean, "null"]}
                       playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
@@ -2130,10 +2143,10 @@ paths:
                 - {device: "12", available: true, power: "on", level: 0.5}
       responses:
         '200':
-          description: Accepted; the entries that could not be applied are listed with the reason
+          description: Accepted; the entries that could not be applied are listed with the reason in rejected. An entry whose input is not one of the names of a device with an input list is applied with input null and listed in inputs_dropped, which is left out when no input was dropped.
           content:
             application/json:
-              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}]}
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}], inputs_dropped: [{device: "3", error: "input is not one of the device's inputs"}]}
         '400':
           description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
           content:
@@ -2163,6 +2176,111 @@ paths:
           content:
             application/json:
               example: {ok: false, error: too many reports, retry_after: 1}
+
+  /api/device-power:
+    post:
+      tags:
+        - Activities
+      summary: Power one device on or off
+      description: |
+        Runs the steps an activity switch sends to power this one device (docs/API.md 4.4b): its power
+        sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
+        class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
+        off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
+        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
+        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
+        them. The activity does not change; no activity_progress frames.
+        Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
+        another device's commands go out. The running job's own device asked the same way answers 200
+        with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power
+        on) a request for a device takes the job over: its commands go out at once and the new job lasts
+        as long as the warm-up still runs. An activity start asked while the job's commands go out waits
+        behind them and starts when the warm-up begins; one asked during the warm-up starts at once; the
+        switch counts the devices still warming up as on. A dry run, and a request with nothing to send,
+        answer at any time. A Home Assistant command of the job (a HomeAssistant device, a Combined
+        device's ha command) goes out with the origin of the request (api; mqtt over MQTT), not activity,
+        and the request is refused (403) where a direct command from there would be: authentication off,
+        MQTT without a broker login. Not the same as /ir/device-power, an alias of /api/device-save.
+        Capability device_power. Open to the user role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device, power]
+              properties:
+                device:
+                  type: string
+                  description: The device id (a whole number is taken too), never its name
+                power:
+                  type: string
+                  enum: ["on", "off"]
+                dry_run:
+                  type: boolean
+                  default: false
+            example:
+              device: "1"
+              power: "on"
+              dry_run: true
+      responses:
+        '200':
+          description: |
+            The steps run now (state started), the device already goes that way in the running job or a
+            job it took over (state running: nothing sent, steps empty, durationMs the time the job still
+            runs), there is
+            nothing to send (state nothing_to_send, reason power_always_on, no_power_commands, already_on
+            or already_off), or the plan of a dry run (state dry_run). jobId names the job that runs the
+            request (null for nothing_to_send and dry_run). powerState is the device state when the request
+            came (null without a state source); durationMs the time the steps take.
+          content:
+            application/json:
+              example:
+                ok: true
+                device: "1"
+                name: "TV"
+                power: "on"
+                state: "started"
+                jobId: 7
+                reason: null
+                powerState: null
+                durationMs: 1500
+                steps:
+                  - description: "Power on TV"
+                    type: 2
+                    deviceId: "1"
+                    command: "PowerOn"
+                    delayMs: 300
+                  - description: "Warmup delay 1200ms"
+                    type: 0
+                    delayMs: 1200
+        '400':
+          description: The body is not a JSON object, device is missing or not a device id, or power is not "on" or "off"
+        '403':
+          description: A Home Assistant command of the job that the request's route may not send (authentication off; over MQTT without a broker login), with the error a direct command gets; nothing is sent (never for a dry run)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Home Assistant devices need authentication"
+        '404':
+          description: No device with that id
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Device not found"
+        '409':
+          description: An activity switch or Help runs or its commands are still being sent (busy activity_switch), or another device's commands go out (busy device_power); busyId names it
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Busy: device 3 is being powered"
+                busy: "device_power"
+                busyId: "3"
+        '500':
+          description: The device's power steps could not be built
 
   /api/sleep-timer:
     get:
@@ -2317,7 +2435,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -2356,7 +2474,7 @@ paths:
       tags:
         - Activities
       summary: Test sequence execution
-      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); at most 64 steps, and the steps left after 300 s are not sent.
+      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); before each command the Hub also waits the device's gap (its interDeviceDelay or key delay, at most 10 s), and a closed connection does not stop the steps; at most 64 steps, and the steps left after 300 s are not sent.
       requestBody:
         required: true
         content:
@@ -2534,7 +2652,7 @@ paths:
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3)
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3); an infrared command whose keyCode and raw are empty ("error":"The command has no code to send", API.md 5.1)
         '503':
           description: |
             The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full");
@@ -3236,6 +3354,8 @@ paths:
                   name: Homatics B25
                   bdaddr: "11:22:33:44:55:66"
                 activities: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it.'
 
   /api/remote-mapping-save:
     post:
@@ -4264,6 +4384,8 @@ paths:
                 layouts:
                   "123456":
                     grid: []
+        '500':
+          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty layouts, which a save would store over them.'
     post:
       tags:
         - UI Remote Layout
@@ -4318,6 +4440,8 @@ paths:
                     VolumeUp: {type: command, action: device_cmd, deviceId: "70321456", command: VolumeUp}
                     PowerOffActivity: {type: command, action: poweroff}
                 devices: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
 
   /api/rf-mapping-save:
     post:
@@ -4402,8 +4526,10 @@ paths:
                 sanitizedForScreenless: false
         '400':
           description: Nothing selected, or only the settings to a destination without a screen; nothing written
+        '413':
+          description: 'The copy would be 262144 bytes (256 KB) or more (Mapping too large); nothing written. The copy to a destination without a screen is printed again, compact: a number written short in the source (1e9) can come out longer.'
         '500':
-          description: The copy could not be written
+          description: The copy could not be written, or the source's map (slot 1 also its old elite_remote_map.json) is 262144 bytes or more, which the Hub does not read; nothing written
 
   /api/mqtt-status:
     get:
@@ -5307,7 +5433,7 @@ paths:
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
-          description: Body over 2 MB
+          description: 'Body over 2 MB, or a section the Hub would not read back; nothing was changed, no section of a bundle is applied: devices or activities of 1,000,000 bytes or more as the Hub writes them ("Import refused, nothing was changed: ''devices'' would take 1 MB or more, more than the Hub can read back"), or bt_remote_map, remote_slot1_map to remote_slot6_map or ui_remote_layout of 262144 bytes or more, written compact ("... would take 256 KB or more ..."). docs/API.md 9.2.'
         '500':
           description: 'The files could not be written (Import failed: could not write the files)'
 

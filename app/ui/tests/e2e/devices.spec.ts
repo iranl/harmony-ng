@@ -9,7 +9,17 @@ interface Device {
   icon?: string;
   hideInDevicesTab?: boolean;
   pressMinRepeats?: number;
-  commands: { name: string; keyCode: string; id?: string }[];
+  transports?: string[];
+  plugin?: string;
+  config?: Record<string, unknown>;
+  commands: {
+    name: string;
+    keyCode: string;
+    id?: string;
+    transport?: string;
+    irKeyCode?: string;
+    irWhen?: string;
+  }[];
 }
 
 const command = (name: string) => ({ name, keyCode: '0000 006d ...' });
@@ -83,6 +93,13 @@ interface FakeHub {
   readonly reads: () => number;
   /** Pushes a frame on the open socket. */
   push(frame: object): void;
+  /** The `bt_key` frames the app sent, each acknowledged. */
+  keys: unknown[];
+  /** The bodies of `POST /api/device-mqtt-test`. */
+  pulses: unknown[];
+  /** The bodies of `POST /api/device-save` and `POST /api/device-net-test`. */
+  deviceSaves: unknown[];
+  netTests: unknown[];
 }
 
 /**
@@ -94,10 +111,20 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
   const saved: unknown[] = [];
   const deleted: unknown[] = [];
   let reads = 0;
+  const keys: unknown[] = [];
+  const pulses: unknown[] = [];
+  const deviceSaves: unknown[] = [];
+  const netTests: unknown[] = [];
   let socket: { send(message: string): void } | null = null;
   await page.routeWebSocket('**/ws', (ws) => {
     socket = ws;
     ws.send(JSON.stringify(snapshot));
+    ws.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as { action?: string; msgId?: number };
+      if (frame.action !== 'bt_key') return;
+      keys.push(frame);
+      ws.send(JSON.stringify({ type: 'ack', action: 'bt_key', ok: true, msgId: frame.msgId }));
+    });
   });
   await page.route('**/health', (route) =>
     route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
@@ -120,6 +147,20 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     saved.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true, commandId: 'c_9' } });
   });
+  await page.route('**/api/device-mqtt-test', (route) => {
+    pulses.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { ok: true, pulseMs: 1000, topic: 'harmony/hub/button/Plug/PowerOn' },
+    });
+  });
+  await page.route('**/api/device-save', (route) => {
+    deviceSaves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/device-net-test', (route) => {
+    netTests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, status: 200, response: '{"done":true}' } });
+  });
   await page.route('**/api/command-delete', (route) => {
     deleted.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });
@@ -130,6 +171,10 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     deleted,
     reads: () => reads,
     push: (frame) => socket!.send(JSON.stringify(frame)),
+    keys,
+    pulses,
+    deviceSaves,
+    netTests,
   };
 }
 
@@ -216,6 +261,9 @@ for (const layout of layouts) {
       await editor.getByRole('radio', { name: /Fire once/ }).check();
       await editor.getByRole('button', { name: 'Save' }).click();
       await expect(editor).toBeHidden();
+      // The snackbar lies over the last rows of a phone's screen until it is closed.
+      await page.getByRole('status').filter({ hasText: 'Command saved.' }).waitFor();
+      await page.getByRole('button', { name: 'Close' }).click();
 
       await page.getByRole('button', { name: 'Edit Input HDMI 1' }).click();
       await page
@@ -319,6 +367,164 @@ test('filters a device of several hundred commands at once', async ({ page }) =>
   await expect(search).toHaveAccessibleDescription('11 of 600 commands');
   // A search answers while typing: well under a second, even on a slow runner.
   expect(Date.now() - started).toBeLessThan(1000);
+});
+
+test('edits a combined device’s command on the transport picked', async ({ page }) => {
+  const av: Device = {
+    id: '2020',
+    name: 'Receiver',
+    type: 'Combined',
+    transports: ['ir', 'bt'],
+    commands: [
+      { id: 'c_1', name: 'Home', transport: 'ir', keyCode: 'G:NEC1:(1)()():3' },
+      { id: 'c_2', name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' },
+      { id: 'c_3', name: 'PowerOn', transport: 'ir', keyCode: 'G:NEC1:(2)()():3' },
+    ],
+  };
+  const hub = await fakeHub(page, () => [av]);
+  await page.goto('/#/devices/2020/commands');
+
+  await page
+    .getByRole('group', { name: 'Transport' })
+    .getByRole('button', { name: 'Bluetooth' })
+    .click();
+  const rows = page.getByRole('list', { name: 'Commands' }).getByRole('button', { name: /^Home/ });
+  await expect(rows).toHaveText([/Home\s+Bluetooth/]);
+  await page.getByRole('button', { name: 'Edit Home' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit Home' });
+  await expect(editor.getByLabel('Bluetooth HID code')).toHaveValue('HID:0C:0223');
+  await editor.getByLabel('Bluetooth HID code').fill('HID:0C:0040');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+
+  expect(hub.saved).toEqual([
+    {
+      deviceId: '2020',
+      name: 'Home',
+      raw: 'HID:0C:0040',
+      commandClass: 'auto',
+      oldName: 'Home',
+      commandId: 'c_2',
+      transport: 'bt',
+    },
+  ]);
+});
+
+test('lights the IR badge of a plugin command whose alternative is on, and tests it', async ({
+  page,
+}) => {
+  const smartTv: Device = {
+    id: '2030',
+    name: 'Smart TV',
+    type: 'plugin:lgtv',
+    plugin: 'lgtv',
+    config: { useIr: true },
+    commands: [
+      {
+        name: 'HDMI 1',
+        keyCode: 'PLUGIN:lgtv:hdmi1',
+        irKeyCode: 'G:NEC1:(1)()():3',
+        irWhen: 'useIr',
+      },
+    ],
+  };
+  const hub = await fakeHub(page, () => [smartTv]);
+  await page.goto('/#/devices/2030/commands');
+
+  await expect(page.getByRole('button', { name: /^HDMI 1/ })).toHaveText(
+    /HDMI 1\s+Sent as infrared: useIr is on\s+IR/,
+  );
+  await page.getByRole('button', { name: 'Edit HDMI 1' }).click();
+  await page
+    .getByRole('dialog', { name: 'Edit HDMI 1' })
+    .getByRole('button', { name: 'Test infrared' })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Edit HDMI 1' }).getByRole('status')).toHaveText(
+    'Code sent.',
+  );
+  expect(hub.sent).toEqual([{ pronto: 'G:NEC1:(1)()():3', port: 7 }]);
+});
+
+test('adds a Bluetooth key and an MQTT command from the creators', async ({ page }) => {
+  const plug: Device = { id: '2050', name: 'Plug', type: 'MQTT', commands: [] };
+  const hub = await fakeHub(page, () => [...inventory, plug]);
+  await page.goto('/#/devices/2002/commands');
+
+  await page.getByRole('link', { name: 'Add command' }).click();
+  await expect(page).toHaveURL(/#\/devices\/2002\/commands\/add\/bt$/);
+  await page.getByRole('searchbox', { name: 'Filter keys' }).fill('volumeup');
+  await page.getByRole('button', { name: 'Test VolumeUp on the host' }).click();
+  // This Hub pushes no bt_status: the page cannot say whether the host is connected.
+  await expect(page.getByRole('status').filter({ hasText: 'Key handed to the Hub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add VolumeUp' }).click();
+  await expect(page.getByText('VolumeUp added.')).toBeVisible();
+  // No host address on the device: the Hub taps the key on the host connected.
+  expect(hub.keys).toEqual([
+    expect.objectContaining({ action: 'bt_key', key: 'HID:0C:00E9', keyAction: 'tap' }),
+  ]);
+  expect(hub.keys[0]).not.toHaveProperty('target');
+
+  await page.goto('/#/devices/2050/commands/add/mqtt');
+  await page.getByRole('button', { name: 'PowerOn' }).click();
+  await page.getByRole('button', { name: 'Test publish' }).click();
+  await expect(page.getByText('Published on harmony/hub/button/Plug/PowerOn.')).toBeVisible();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('PowerOn added.')).toBeVisible();
+
+  expect(hub.pulses).toEqual([
+    { deviceId: '2050', device: 'Plug', command: 'PowerOn', pulseMs: 1000 },
+  ]);
+  expect(hub.saved).toEqual([
+    { deviceId: '2002', name: 'VolumeUp', raw: 'HID:0C:00E9' },
+    { deviceId: '2050', name: 'PowerOn', raw: 'G:MQTT:PowerOn' },
+  ]);
+});
+
+test('saves an HTTP device’s connection and a command, and runs it', async ({ page }) => {
+  const lights: Device = { id: '2070', name: 'Lights', type: 'HTTP', commands: [] };
+  const hub = await fakeHub(page, () => [...inventory, lights]);
+  await page.goto('/#/devices/2070/commands');
+  await page.getByRole('link', { name: 'Add command' }).click();
+
+  const connection = page.getByRole('form', { name: 'Connection' });
+  await connection.getByLabel('Host or IP address').fill('hue.lan');
+  await connection.getByRole('button', { name: 'Test connection' }).click();
+  await expect(connection.getByRole('status')).toHaveText(
+    'Test passed. · HTTP 200 · {"done":true}',
+  );
+
+  const command = page.getByRole('form', { name: 'New command' });
+  await command.getByLabel('Command name').fill('Scene');
+  await command.getByLabel('Path').fill('/scene');
+  await command.getByRole('button', { name: 'Save and test' }).click();
+  await expect(command.getByRole('status')).toHaveText(/Test passed/);
+
+  expect(hub.deviceSaves).toEqual([
+    {
+      deviceId: '2070',
+      netHost: 'hue.lan',
+      netPort: 0,
+      netTls: false,
+      netTlsVerify: 'verify',
+      netTimeoutMs: 3000,
+      httpHeaders: [],
+      httpAuthType: 'none',
+      httpUser: '',
+    },
+  ]);
+  expect(hub.saved).toEqual([
+    {
+      deviceId: '2070',
+      name: 'Scene',
+      commandClass: 'auto',
+      httpMethod: 'GET',
+      httpPath: '/scene',
+      httpBody: '',
+      httpContentType: '',
+      httpHeaders: [],
+    },
+  ]);
+  expect(hub.netTests).toEqual([{ id: '2070' }, { id: '2070', command: 'Scene' }]);
 });
 
 test('reads the list again when the Hub changes its devices', async ({ page }) => {

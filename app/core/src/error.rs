@@ -98,7 +98,9 @@ pub enum Error {
         unmet: Message,
     },
 
-    /// A step ran but its check found that it did not work.
+    /// A step ran but its check found that it did not work; or a release did
+    /// not pass its check (`release`: signature, channel rules, files), and
+    /// nothing of it is used.
     #[error("verification failed: {mismatch}")]
     VerificationFailed {
         /// What the check found, as a message key.

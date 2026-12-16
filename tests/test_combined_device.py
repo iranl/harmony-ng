@@ -147,6 +147,18 @@ def step_plugin_checks(check, cfg, tmp):
         marks = [x.get("notSent") for x in (r.get("steps") or []) if x.get("deviceId") == "58" and x.get("command") == "Play"]
         check(st == 200 and st2 == 200 and st3 == 200 and marks == [None, "transport off"],
               "dry run: only the step of the removed plugin is marked not sent", (st, st2, st3, marks))
+
+        # A PLUGIN:<id> code sent in a command-save comes before the stored command's plugin
+        st, _ = hub.http_post("/api/device-save", {
+            "id": "57", "name": "Code wins", "type": "Combined", "transports": ["plugin"], "plugin": "samsung-tv",
+            "plugins": {"samsung-tv": {"host": "10.0.0.91"}, "kodi": {"host": "10.0.0.92"}},
+            "commands": [{"name": "Info", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_INFO"}]})
+        st2, _ = hub.http_post("/api/command-save", {"deviceId": "57", "oldName": "Info", "name": "Info",
+                                                     "raw": "PLUGIN:kodi:Input.Info", "transport": "plugin"})
+        st3, r = hub.http_get("/api/devices")
+        info = [c for x in r.get("devices", []) if x.get("id") == "57" for c in x.get("commands", [])]
+        check(st == 200 and st2 == 200 and [(c.get("plugin"), c.get("raw")) for c in info] == [("kodi", "PLUGIN:kodi:Input.Info")],
+              "a PLUGIN:kodi code saved over a samsung-tv command puts it on kodi", (st, st2, info))
         for name in ("devices.json", "activities.json"):
             shutil.copy(os.path.join(hub.data_dir, "config", name), os.path.join(saved, name))
     log2 = os.path.join(tmp, "hub_steps2.log")

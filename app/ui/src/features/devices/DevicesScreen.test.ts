@@ -180,6 +180,10 @@ describe('DevicesScreen', () => {
       'href',
       '#/devices/tools/ir-lab',
     );
+    expect(within(tools).getByRole('link', { name: /Bluetooth keyboard/ })).toHaveAttribute(
+      'href',
+      '#/devices/tools/bt-keyboard',
+    );
     expect(within(tools).getByRole('link', { name: /Capture monitor/ })).toHaveAttribute(
       'href',
       '#/devices/tools/capture',
@@ -189,7 +193,7 @@ describe('DevicesScreen', () => {
     expect(screen.queryByRole('list', { name: 'Tools' })).toBeNull();
   });
 
-  it('gives the user role the IR lab but not the capture monitor', async () => {
+  it('gives the user role the IR lab and the Bluetooth keyboard, not the capture monitor', async () => {
     renderScreen(devicesTab(), 'user');
 
     const tools = await screen.findByRole('list', { name: 'Tools' });
@@ -197,6 +201,6 @@ describe('DevicesScreen', () => {
       within(tools)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual([expect.stringMatching(/^IR lab/)]);
+    ).toEqual([expect.stringMatching(/^IR lab/), expect.stringMatching(/^Bluetooth keyboard/)]);
   });
 });

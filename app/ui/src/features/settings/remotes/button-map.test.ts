@@ -11,7 +11,9 @@ import {
   summarizeBinding,
   withLayer,
   withoutLayer,
+  withRenamedLayer,
   withScreenItem,
+  withMinutes,
   withStage,
   type ActionForm,
 } from './button-map';
@@ -48,6 +50,33 @@ describe('button-map', () => {
     );
     expect(withLayer(map, 'gaming').layers?.['gaming']).toEqual({ Select: { command: 'Ok' } });
     expect(Object.keys(withoutLayer(map, 'gaming').layers ?? {})).toEqual(['kodi']);
+  });
+
+  it('renames a layer in its place, and the keys that toggle it follow', () => {
+    const toggle = (layer: string) => ({ action: 'layer_toggle', layer });
+    const map = {
+      activities: {
+        '100': {
+          Red: toggle('kodi'),
+          Blue: { ...toggle('tv'), longPress: toggle('kodi') },
+          screen_buttons: [{ label: 'Kodi', ...toggle('kodi') }],
+        },
+      },
+      devices: { '7': { Green: toggle('kodi') } },
+      layers: { tv: {}, kodi: { Yellow: toggle('kodi') }, music: {} },
+    } as unknown as RemoteSlotMap;
+    const before = structuredClone(map);
+
+    const next = withRenamedLayer(map, 'kodi', 'media');
+    expect(Object.keys(next.layers ?? {})).toEqual(['tv', 'media', 'music']);
+    expect(next.activities['100']).toEqual({
+      Red: toggle('media'),
+      Blue: { ...toggle('tv'), longPress: toggle('media') },
+      screen_buttons: [{ label: 'Kodi', ...toggle('media') }],
+    });
+    expect(next.devices).toEqual({ '7': { Green: toggle('media') } });
+    expect(next.layers?.['media']).toEqual({ Yellow: toggle('media') });
+    expect(map).toEqual(before);
   });
 
   it('starts the form from the first device, its first command and the first startable activity', () => {
@@ -134,6 +163,23 @@ describe('button-map', () => {
     // A script binding comes from elsewhere: the editor keeps it as it is.
     const script = { type: 'script', script: 'lights.sh' };
     expect(buildAction(form({ action: 'script' }), { devices, existing: script })).toEqual(script);
+  });
+
+  it('reads the sleep minutes a number field gives, typed, emptied or out of range', () => {
+    const sleep = (sleepMinutes: string | number) =>
+      buildAction(form({ action: 'sleep_timer', sleepMinutes }), { devices, existing: null });
+
+    // A number field binds a number, and `null` once emptied.
+    expect(sleep(45)).toMatchObject({ minutes: 45 });
+    expect(sleep(null as unknown as number)).toEqual({
+      type: 'sleep_timer',
+      action: 'sleep_timer',
+    });
+    expect(sleep('')).not.toHaveProperty('minutes');
+    expect(sleep(0)).toMatchObject({ minutes: 0 });
+    expect(sleep(500)).toMatchObject({ minutes: 240 });
+    expect(sleep(-3)).toMatchObject({ minutes: 0 });
+    expect(withMinutes(12.6)).toEqual({ minutes: 13 });
   });
 
   it('stores None as nothing only where a default would apply otherwise', () => {

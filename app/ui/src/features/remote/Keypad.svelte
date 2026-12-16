@@ -15,6 +15,8 @@
   import rewindIcon from '@phosphor-icons/core/assets/regular/rewind.svg?raw';
   import muteIcon from '@phosphor-icons/core/assets/regular/speaker-slash.svg?raw';
   import exitIcon from '@phosphor-icons/core/assets/regular/x.svg?raw';
+  import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
+  import { segmentTabId } from '../../lib/components/segmented-tabs';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -29,6 +31,7 @@
    * when the remote's devices have no command for it.
    */
   interface Props {
+    split?: boolean;
     bindings: KeyBindings;
     sender: Pick<CommandSender, 'send'>;
     /** Opens More keys; left out where they show beside the keypad. */
@@ -36,9 +39,53 @@
     onpreview?: (text: string | null) => void;
   }
 
-  let { bindings, sender, onmore, onpreview }: Props = $props();
+  let { bindings, sender, onmore, onpreview, split = false }: Props = $props();
+  const TAP_SLOP = 12;
+  const SWIPE_DISTANCE = 65;
+  const SWIPE_AXIS_RATIO = 1.5;
+  const tabsId = $props.id();
+  const panelId = tabsId + '-panel';
+  let page = $state<'navigation' | 'playback'>('navigation');
+  let touchStart: Touch | null = null;
+  let swipeKey: Element | null = null;
+  function changePage(next: string): void {
+    if (next !== 'navigation' && next !== 'playback') return;
+    letGoAll();
+    // Removing the touched key can detach it before its touchend reaches the stage.
+    touchStart = null;
+    swipeKey = null;
+    page = next;
+  }
+  function swipeStart(event: TouchEvent): void {
+    if (touchStart) return;
+    touchStart = event.changedTouches[0];
+    swipeKey = event.target instanceof Element ? event.target.closest('button') : null;
+  }
 
-  const hintId = $props.id();
+  function swipe(event: TouchEvent): void {
+    if (!touchStart) return;
+    const point = Array.from(event.changedTouches).find(
+      (t) => t.identifier === touchStart?.identifier,
+    );
+    if (!point) return;
+    const dx = point.clientX - touchStart.clientX;
+    const dy = point.clientY - touchStart.clientY;
+    const horizontal = Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO;
+    if (event.type === 'touchmove') {
+      // A wide key can contain a whole swipe. Cancel before pointerup sends its tap.
+      if (swipeKey && horizontal && Math.abs(dx) > TAP_SLOP) {
+        swipeKey.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+        swipeKey = null;
+      }
+      return;
+    }
+    touchStart = null;
+    swipeKey = null;
+    if (event.type === 'touchend' && horizontal && Math.abs(dx) > SWIPE_DISTANCE)
+      changePage(dx < 0 ? 'playback' : 'navigation');
+  }
+
+  const hintId = tabsId + '-hint';
   const key = (role: KeyRole): RemoteKey => roleKey(role, bindings);
   // Home when the devices have one, else Menu; More keys has the other.
   const homeRole = $derived<KeyRole>(bindings.home || !bindings.menu ? 'home' : 'menu');
@@ -64,9 +111,11 @@
 
   /**
    * The keyboard keys that press remote keys while the keypad has the focus (docs/UI_DESIGN.md
-   * 10.1). Enter is OK only on the keypad itself: on one of its keys it presses that key.
+   * 10.1). Enter is OK on the keypad or its stage: on one of its keys it presses that key.
    */
   const KEYBOARD: Readonly<Record<string, KeyRole>> = {
+    PageUp: 'pageUp',
+    PageDown: 'pageDown',
     ArrowUp: 'up',
     ArrowDown: 'down',
     ArrowLeft: 'left',
@@ -100,14 +149,21 @@
   }
 
   function keydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
     const role = KEYBOARD[event.key];
     // A shortcut is the browser's: Alt+Left goes back, Ctrl+Backspace deletes a word.
     if (!role || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Enter' && event.target !== event.currentTarget) return;
+    if (
+      event.key === 'Enter' &&
+      event.target !== event.currentTarget &&
+      !(event.target instanceof HTMLElement && event.target.id === panelId)
+    )
+      return;
+    const { binding, label, repeats } = key(role);
+    if (!binding && (role === 'pageUp' || role === 'pageDown')) return;
     event.preventDefault();
     // The keyboard's own repeat: the key is still down, and the press repeats it already.
     if (event.repeat || held[event.key]) return;
-    const { binding, label, repeats } = key(role);
     if (!binding) return;
     const press = new KeyPress(
       (action) => sender.send(binding.device, binding.command, { action, label }),
@@ -153,19 +209,95 @@
 >
   <p id={hintId} class="hint">{t('remote.keypad_hint')}</p>
 
-  <div class="transport">
-    {@render iconKey('rewind', icons.rewind)}
-    {@render iconKey('play', icons.play)}
-    {@render iconKey('pause', icons.pause)}
-    {@render iconKey('fastForward', icons.forward)}
-    {#if onmore}
-      <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
-        <Icon paths={icons.more} />
-        <span>{t('remote.more_keys')}</span>
-      </button>
-    {/if}
-  </div>
+  {#if split}
+    <SegmentedTabs
+      id={tabsId}
+      label={t('remote.control_page')}
+      segments={[
+        { id: 'navigation', label: t('remote.navigation_page') },
+        { id: 'playback', label: t('remote.playback_page') },
+      ]}
+      selected={page}
+      onselect={changePage}
+      panelId={() => panelId}
+    />
+    <div
+      class="split-stage"
+      id={panelId}
+      role="tabpanel"
+      tabindex="-1"
+      aria-labelledby={segmentTabId(tabsId, page)}
+      ontouchstart={swipeStart}
+      ontouchmove={swipe}
+      ontouchend={swipe}
+      ontouchcancel={swipe}
+    >
+      {#if page === 'navigation'}
+        {@render dpad()}
+        {#if bindings.pageUp || bindings.pageDown}
+          <div class="page-keys">
+            <RemoteKeyButton key={key('pageUp')} {sender} {onpreview} /><RemoteKeyButton
+              key={key('pageDown')}
+              {sender}
+              {onpreview}
+            />
+          </div>
+        {/if}
+      {:else}
+        <div class="playback-grid">
+          {@render iconKey('rewind', icons.rewind)}
+          {@render iconKey('play', icons.play)}
+          {@render iconKey('fastForward', icons.forward)}
+          {@render iconKey('pause', icons.pause)}
+          <RemoteKeyButton key={key('replay')} {sender} {onpreview} />
+          <RemoteKeyButton key={key('skip')} {sender} {onpreview} />
+          {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
+        </div>
+      {/if}
+    </div>
+    <div class="fixed-volume" role="group" aria-label={t('remote.volume_overline')}>
+      {@render iconKey('volumeDown', icons.minus)}
+      {@render iconKey('mute', icons.mute)}
+      {@render iconKey('volumeUp', icons.plus)}
+    </div>
+    <div class="fixed-shortcuts">
+      {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
+      {@render iconKey('back', icons.back)}
+      {@render iconKey('exit', icons.exit)}
+      {@render more()}
+    </div>
+  {:else}
+    <div class="transport">
+      {@render iconKey('rewind', icons.rewind)}
+      {@render iconKey('play', icons.play)}
+      {@render iconKey('pause', icons.pause)}
+      {@render iconKey('fastForward', icons.forward)}
+      {@render more()}
+    </div>
+    {@render dpad()}
+    <div class="lower">
+      {@render rocker('volumeUp', 'volumeDown', t('remote.volume_overline'))}
+      <div class="middle">
+        {@render iconKey('back', icons.back)}
+        {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
+        {@render iconKey('exit', icons.exit)}
+        {@render iconKey('mute', icons.mute)}
+      </div>
+      {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
+    </div>
+  {/if}
+</div>
 
+{#snippet more()}
+  {#if onmore}
+    <button type="button" class="more" aria-haspopup="dialog" onclick={onmore}>
+      <Icon paths={icons.more} />
+      <span>{t('remote.more_keys')}</span>
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet dpad()}
   <div class="dpad">
     <div class="up">{@render iconKey('up', icons.up, 'segment')}</div>
     <div class="left">{@render iconKey('left', icons.left, 'segment')}</div>
@@ -175,18 +307,7 @@
     <div class="right">{@render iconKey('right', icons.right, 'segment')}</div>
     <div class="down">{@render iconKey('down', icons.down, 'segment')}</div>
   </div>
-
-  <div class="lower">
-    {@render rocker('volumeUp', 'volumeDown', t('remote.volume_overline'))}
-    <div class="middle">
-      {@render iconKey('back', icons.back)}
-      {@render iconKey(homeRole, homeRole === 'home' ? icons.home : icons.menu)}
-      {@render iconKey('exit', icons.exit)}
-      {@render iconKey('mute', icons.mute)}
-    </div>
-    {@render rocker('channelUp', 'channelDown', t('remote.channel_overline'))}
-  </div>
-</div>
+{/snippet}
 
 {#snippet iconKey(role: KeyRole, paths: readonly string[], shape: 'key' | 'segment' = 'key')}
   <RemoteKeyButton key={key(role)} {sender} {shape} {onpreview}>
@@ -204,6 +325,43 @@
 {/snippet}
 
 <style>
+  .page-keys,
+  .fixed-volume,
+  .fixed-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .split-stage {
+    min-height: 15rem;
+    display: grid;
+    place-items: center;
+    gap: var(--space-2);
+    touch-action: pan-y;
+  }
+  .page-keys,
+  .playback-grid {
+    width: 100%;
+  }
+  .playback-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .fixed-volume {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .playback-grid > .rocker {
+    grid-column: 1 / -1;
+    width: 4rem;
+    justify-self: center;
+  }
+  .fixed-shortcuts {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
   .keypad {
     display: flex;
     flex-direction: column;

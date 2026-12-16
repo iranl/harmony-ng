@@ -83,6 +83,26 @@ export function withoutLayer(map: RemoteSlotMap, name: string): RemoteSlotMap {
   return { ...map, layers };
 }
 
+/**
+ * The map with the layer `from` named `to`, in its place among the layers: every key that toggles
+ * it (a press, a long or double press, a screen button or a favourite) toggles it under its new
+ * name.
+ */
+export function withRenamedLayer(map: RemoteSlotMap, from: string, to: string): RemoteSlotMap {
+  const follow = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(follow);
+    if (value === null || typeof value !== 'object') return value;
+    const entry = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, follow(v)]));
+    const toggles = is(entry as RemoteBindingAction, 'layer_toggle') && entry['layer'] === from;
+    return toggles ? { ...entry, layer: to } : entry;
+  };
+  const layers = Object.entries(map.layers ?? {}).map(([name, keys]) => [
+    name === from ? to : name,
+    keys,
+  ]);
+  return follow({ ...map, layers: Object.fromEntries(layers) }) as RemoteSlotMap;
+}
+
 /** A binding that does nothing, also instead of the fallback entry's (docs/API.md 7.6). */
 export const NOTHING: RemoteKeyBinding = { type: 'none', action: 'none' };
 
@@ -164,7 +184,7 @@ const ALIAS_KINDS: Readonly<Record<string, ActionKind>> = {
   poweroff: 'activity_stop',
 };
 
-function actionKindOf(target: RemoteBindingAction | null): ActionKind {
+export function actionKindOf(target: RemoteBindingAction | null): ActionKind {
   if (!target || is(target, 'none')) return 'none';
   if (target.action === 'sleep_timer') return 'sleep_timer';
   const alias = Object.keys(ALIAS_KINDS).find((name) => is(target, name));
@@ -182,7 +202,8 @@ export interface ActionForm {
    */
   commandIndex: string;
   activityId: string;
-  sleepMinutes: string;
+  /** A number field's value; empty opens the remote's Sleep Timer screen. */
+  sleepMinutes: string | number;
   layer: string;
   layerOnDevice: string;
   layerOnCommand: string;
@@ -221,6 +242,21 @@ export function formFor(
     longMs: draft.longPressMs ? String(draft.longPressMs) : '',
     doubleMs: draft.doublePressMs ? String(draft.doublePressMs) : '',
   };
+}
+
+/** The longest sleep timer a binding starts, in minutes (docs/API.md 4.4a). */
+export const SLEEP_TIMER_MAX_MINUTES = 240;
+
+/**
+ * The `minutes` of a sleep timer binding from its number field, kept to 0 to 240; none for an
+ * empty field, which opens the remote's Sleep Timer screen instead.
+ */
+export function withMinutes(value: string | number): { minutes?: number } {
+  // An emptied number field binds `null`, which reads as no number here too.
+  const text = String(value ?? '').trim();
+  const minutes = text === '' ? NaN : Math.round(Number(text));
+  if (Number.isNaN(minutes)) return {};
+  return { minutes: Math.min(Math.max(minutes, 0), SLEEP_TIMER_MAX_MINUTES) };
 }
 
 /**
@@ -291,7 +327,7 @@ export function buildAction(
       return {
         type: 'sleep_timer',
         action: 'sleep_timer',
-        ...(form.sleepMinutes.trim() !== '' ? { minutes: Number(form.sleepMinutes) || 0 } : {}),
+        ...withMinutes(form.sleepMinutes),
       };
     case 'layer_toggle':
       return {

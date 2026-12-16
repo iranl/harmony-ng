@@ -1,5 +1,6 @@
+import type { IconChoice } from '../../lib/components/IconChoiceGrid.svelte';
 import { t, type MessageKey } from '../../lib/i18n/index.svelte';
-import { ICON_KEYWORDS, type IconKeyword } from '../../lib/icons/item-icons';
+import { activityIconPaths, ICON_KEYWORDS, type IconKeyword } from '../../lib/icons/item-icons';
 
 /**
  * The icons of the legacy activity editor (`#actEditIcon` in android-app/index.html), stored as
@@ -55,4 +56,25 @@ export function activityIconName(icon: string): string {
   if (!choice) return icon;
   const name = NAMES[choice.slice(0, -'.png'.length) as IconKeyword | 'generic'];
   return typeof name === 'string' ? t(name) : name.brand;
+}
+
+/** The activity's name and type, which the remotes fall back to (Custom, an unknown icon). */
+export interface IconActivity {
+  name: string;
+  type?: string;
+}
+
+/** How the remotes draw this activity with the stored icon `icon`. */
+export const drawActivityIcon =
+  (activity: IconActivity) =>
+  (icon: string): readonly string[] =>
+    activityIconPaths({ ...activity, icon });
+
+/** The choices `keys` (the legacy editor's by default), each drawn as the remotes draw this activity. */
+export function activityIconChoices(
+  activity: IconActivity,
+  keys: readonly string[] = ICON_CHOICES,
+): IconChoice[] {
+  const draw = drawActivityIcon(activity);
+  return keys.map((key) => ({ key, label: activityIconName(key), paths: draw(key) }));
 }

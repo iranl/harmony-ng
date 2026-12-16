@@ -1,3 +1,4 @@
+import type { SelectOption } from '../../../lib/components/SelectField.svelte';
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
 import type {
   EthernetConfig,
@@ -140,6 +141,39 @@ export function wifiRequest(form: WifiForm): WifiRequest {
     hidden: form.hidden,
     keep_password: !form.open && form.password === '',
   };
+}
+
+/** The countries the legacy page offers (android-app `#wifiCountrySelect`); `""` is the world. */
+export const WIFI_COUNTRIES: readonly string[] =
+  'AT AU BE BR CA CH CN CZ DE DK ES FI FR GB IE IT JP NL NO NZ PL PT SE US'.split(' ');
+
+/**
+ * The countries to pick from, by name in `locales`, with the stored one when the list lacks it
+ * (set by another client: any 2-letter code goes, docs/API.md 8.2).
+ */
+export function wifiCountryOptions(
+  stored: string,
+  name: (code: string) => string,
+  locales: string[],
+): SelectOption[] {
+  const codes =
+    stored && !WIFI_COUNTRIES.includes(stored) ? [...WIFI_COUNTRIES, stored] : WIFI_COUNTRIES;
+  return codes
+    .map((code) => ({ value: code, label: `${name(code)} (${code})` }))
+    .sort((a, b) => a.label.localeCompare(b.label, locales));
+}
+
+/**
+ * The country a Wi-Fi request carries: a new one goes with a test or a save that applies, which
+ * the Hub tries together with the network. Left out, the Hub keeps the stored one, also one set
+ * by another client since the page read it. A save that only stores refuses a new country.
+ */
+export function wifiCountryField(
+  mode: ApplyMode | 'test',
+  country: string,
+  stored: string | undefined,
+): Pick<WifiRequest, 'country'> {
+  return stored !== undefined && country !== stored && mode !== 'save' ? { country } : {};
 }
 
 // eslint-disable-next-line no-control-regex -- the Hub refuses control characters in both values

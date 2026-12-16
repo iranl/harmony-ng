@@ -310,6 +310,92 @@ describe('DeviceSettingsScreen', () => {
     expect(screen.queryByRole('spinbutton', { name: 'Between repeats (ms)' })).toBeNull();
   });
 
+  describe('inputs', () => {
+    const inputs = () => screen.getByRole('region', { name: 'Inputs' });
+    const row = (n: number) => within(inputs()).getByRole('group', { name: `Input ${n}` });
+
+    it('adds an input with the command that selects it, and saves the whole list', async () => {
+      const { http, devices } = setup('2001');
+      expect(await screen.findByText('No inputs yet.')).toBeVisible();
+
+      await userEvent.click(within(inputs()).getByRole('button', { name: 'Add input' }));
+      await userEvent.type(within(row(1)).getByRole('textbox', { name: 'Input name' }), ' HDMI 1 ');
+      await userEvent.selectOptions(
+        within(row(1)).getByRole('combobox', { name: 'Command' }),
+        'Input HDMI 1',
+      );
+      // An empty row is left out of the save.
+      await userEvent.click(within(inputs()).getByRole('button', { name: 'Add input' }));
+      await userEvent.click(save());
+
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '2001',
+        inputs: [{ name: 'HDMI 1', command: 'Input HDMI 1' }],
+      });
+      await waitFor(() =>
+        expect(devices[0].inputs).toEqual([{ name: 'HDMI 1', command: 'Input HDMI 1' }]),
+      );
+    });
+
+    it('says what is wrong with a row, and keeps the list from being saved', async () => {
+      setup('2001', undefined, (device) => ({
+        ...device,
+        inputs: [{ name: 'HDMI 1', command: 'Input HDMI 1' }],
+      }));
+      await screen.findByRole('group', { name: 'Input 1' });
+      await userEvent.click(within(inputs()).getByRole('button', { name: 'Add input' }));
+      await userEvent.type(within(row(2)).getByRole('textbox', { name: 'Input name' }), 'hdmi 1');
+
+      expect(
+        within(row(2)).getByRole('textbox', { name: 'Input name' }),
+      ).toHaveAccessibleDescription('Another input has this name.');
+      expect(within(row(2)).getByRole('combobox', { name: 'Command' })).toHaveAccessibleDescription(
+        'Choose the command that selects this input.',
+      );
+      expect(screen.getByText('Correct the inputs first.')).toBeVisible();
+      expect(save()).toBeDisabled();
+
+      // Removing the row leaves the stored list: nothing to save.
+      await userEvent.click(within(row(2)).getByRole('button', { name: 'Remove input 2' }));
+      expect(save()).toBeDisabled();
+      expect(screen.queryByText('Correct the inputs first.')).toBeNull();
+    });
+
+    it('shows the Hub’s refusal on the input it names, until the row changes', async () => {
+      const { http } = setup('2001');
+      await screen.findByRole('region', { name: 'Inputs' });
+      await userEvent.click(within(inputs()).getByRole('button', { name: 'Add input' }));
+      await userEvent.type(within(row(1)).getByRole('textbox', { name: 'Input name' }), 'TV');
+      await userEvent.selectOptions(
+        within(row(1)).getByRole('combobox', { name: 'Command' }),
+        'PowerOn',
+      );
+      const refusal = 'inputs[0] "TV": command "PowerOn" is not a command of the device';
+      http.post.mockRejectedValueOnce(new HubError('http', refusal, { status: 400 }));
+      await userEvent.click(save());
+
+      const name = within(row(1)).getByRole('textbox', { name: 'Input name' });
+      await waitFor(() => expect(name).toHaveAccessibleDescription(refusal));
+      await userEvent.type(name, ' 2');
+      expect(name).not.toHaveAccessibleDescription(refusal);
+    });
+
+    it('shows a Home Assistant device’s inputs as Home Assistant gives them', async () => {
+      setup('2005', undefined, (device) => ({
+        ...device,
+        inputs: [{ name: 'TV', command: 'Source' }],
+      }));
+      expect(
+        await screen.findByText(
+          'Home Assistant gives this device’s inputs: the options of its input select.',
+        ),
+      ).toBeVisible();
+      expect(within(inputs()).getByText('TV')).toBeVisible();
+      expect(within(inputs()).queryByRole('button', { name: 'Add input' })).toBeNull();
+      expect(within(inputs()).queryByRole('textbox')).toBeNull();
+    });
+  });
+
   it('deletes the device after asking, and goes back to the list', async () => {
     const { http, router, inventoryHttp } = setup('2001');
     const navigate = vi.spyOn(router, 'navigate');
@@ -391,16 +477,23 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     expect(http.post).toHaveBeenCalledWith('/api/bt-link-device', { deviceId: '2002', bdaddr: '' });
   });
 
-  it('pairs a new host for this device, with no device to choose', async () => {
+  it('pairs a new host for this device, with no device to choose, and the pages it gets', async () => {
     const { http } = setup('2002');
     await screen.findByRole('button', { name: 'Start pairing' });
     expect(screen.queryByRole('combobox', { name: 'Device' })).toBeNull();
 
+    // The HID pages the host gets (docs/UI_INVENTORY.md 8.08), as on Settings, Bluetooth.
+    await userEvent.click(screen.getByRole('button', { name: 'Mouse' }));
     await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
 
     expect(http.post).toHaveBeenCalledWith(
       '/api/bt-pairing',
-      expect.objectContaining({ enable: true, deviceId: '2002', profile: 'keyboard' }),
+      expect.objectContaining({
+        enable: true,
+        deviceId: '2002',
+        profile: 'keyboard',
+        pages: ['keyboard', 'media'],
+      }),
     );
   });
 
