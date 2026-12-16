@@ -100,9 +100,6 @@ const fr: Catalog = {
     power: 'Alimentation',
     turn_on: 'Allumer',
     toggle_power: 'Allumer ou éteindre',
-    remote_later:
-      'La télécommande de cet appareil n’est pas encore disponible. Envoyez ses commandes depuis Commandes.',
-    show_commands: 'Afficher les commandes',
     edit_command: 'Modifier {command}',
     commands_matching: {
       one: '{shown} sur {count} commande',

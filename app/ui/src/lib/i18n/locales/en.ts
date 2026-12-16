@@ -111,9 +111,6 @@ const en = {
     power: 'Power',
     turn_on: 'Turn on',
     toggle_power: 'Power on or off',
-    remote_later:
-      'The remote for this device is not available yet. Send its commands from Commands.',
-    show_commands: 'Show commands',
     edit_command: 'Edit {command}',
     commands_matching: {
       one: '{shown} of {count} command',

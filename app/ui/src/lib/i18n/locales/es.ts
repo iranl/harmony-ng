@@ -100,9 +100,6 @@ const es: Catalog = {
     power: 'Encendido',
     turn_on: 'Encender',
     toggle_power: 'Encender o apagar',
-    remote_later:
-      'El mando de este dispositivo aún no está disponible. Envíe sus comandos desde Comandos.',
-    show_commands: 'Mostrar comandos',
     edit_command: 'Editar {command}',
     commands_matching: {
       one: '{shown} de {count} comando',
