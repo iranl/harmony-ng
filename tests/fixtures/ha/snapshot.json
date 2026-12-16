@@ -23,7 +23,8 @@
       "plugin_reply",
       "plugin_state",
       "bt_ack",
-      "device_inputs"
+      "device_inputs",
+      "device_power"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,

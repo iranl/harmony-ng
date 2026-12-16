@@ -18,6 +18,8 @@ host build with the sample configuration, so they can be refreshed after a chang
   the 409 of the same seq again; one whose input is not one of the device's inputs, its answer
   with inputs_dropped and the entry then applied with input null), ws_device_state.ndjson (the
   event of the REST report)
+  power one device (3.13): device_power_response.json (POST /api/device-power, the device_power
+  action on the WebSocket and as a dry run on MQTT)
 
 Usage: python3 tests/record_fixtures.py [--out DIR] [--ha-commands-only]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
@@ -368,6 +370,27 @@ def main():
             frames.append(m)
             write_ndjson(args.out, "ws_update_state.ndjson", frames)
             update_status_ws = ({"action": "update_status", "msgId": 43}, ack)
+
+            # power one device (3.13): REST power on of the TV (stateSource "ha", unknown before the
+            # reports below), then the WebSocket power off; each waits for the last one's steps
+            def wait_sent(timeout=10):
+                end = time.time() + timeout
+                while time.time() < end:
+                    st, a = hub.http_get("/api/activity")
+                    if isinstance(a, dict) and not a.get("busy") and not a.get("sending"):
+                        return True
+                    time.sleep(0.05)
+                return False
+            assert wait_sent()
+            dp_rest_req = {"device": "1", "power": "on"}
+            st, dp_rest = hub.http_post("/api/device-power", dp_rest_req)
+            assert st == 200 and dp_rest.get("state") == "started", (st, dp_rest)
+            assert wait_sent()
+            dp_ws_req = {"action": "device_power", "device": "1", "power": "off", "msgId": 71}
+            ws.send_json(dp_ws_req)
+            dp_ws, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 71)
+            assert dp_ws is not None and dp_ws.get("ok") is True, dp_ws
+            assert wait_sent()
             ws.close()
 
             # device state reports (docs/API.md 13.4): one report on the REST route, the device_state
@@ -460,6 +483,17 @@ def main():
                 m2 = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "c7d2")
                 cmd.publish("harmony/hub/cmd", json.dumps({"id": "u1", "action": "update_status"}), qos=1)
                 m3 = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "u1")
+                dp_mqtt_req = {"id": "p1", "action": "device_power", "device": "2", "power": "on", "dry_run": True}
+                cmd.publish("harmony/hub/cmd", json.dumps(dp_mqtt_req), qos=1)
+                m4 = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "p1")
+                write_json(args.out, "device_power_response.json", {
+                    "rest_request": dp_rest_req,
+                    "rest_response": dp_rest,
+                    "ws_request": dp_ws_req,
+                    "ws_response": dp_ws,
+                    "mqtt_request": dp_mqtt_req,
+                    "mqtt_response": json.loads(m4[1]) if m4 else None,
+                })
                 write_json(args.out, "update_status_response.json", {
                     "ws_request": update_status_ws[0],
                     "ws_response": update_status_ws[1],

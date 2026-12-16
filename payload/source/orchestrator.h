@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hw_action.h"
+#include "cJSON.h"
 
 #define ORCH_MAX_STEPS 128
 #define ORCH_POWEROFF_ID "-1"
@@ -24,6 +25,17 @@ typedef enum {
     STEP_ACT_STOP_SWITCHED
 } step_action_type_t;
 
+/* Who asked for a device-power job (3.13), for its Home Assistant steps (12.1, 12.4): a job is a
+ * person's request, not an activity, so its steps go out with the request's origin, and the
+ * request's route and broker login decide the refusals, as for a direct command from there.
+ * set 0: an activity's step (origin activity, or repair for Help). */
+typedef struct {
+    uint8_t set;
+    uint8_t origin;     /* HA_ORIGIN_API (REST, WebSocket) or HA_ORIGIN_MQTT (ha_command.h) */
+    uint8_t route;      /* the request's route (ha_send_ctx_t.route) */
+    uint8_t mqtt_login; /* the broker login when asked; over MQTT it counts again when a step goes out */
+} orch_caller_t;
+
 typedef struct {
     step_action_type_t type;
     char device_id[32];
@@ -39,6 +51,10 @@ typedef struct {
     uint32_t hold_ms; /* STEP_ACT_DEVICE_CMD: the key is held this long (0 = a tap), then the delay */
     char description[128];
     uint8_t repair;   /* a Help step (4.11): a Home Assistant command goes out with origin repair */
+    /* a device-power job's step (3.13) that is a power command of the job's direction: by name,
+     * and for a HomeAssistant device by its class (cmd_is_power() in orchestrator_queue.c) */
+    uint8_t power_cmd;
+    orch_caller_t caller; /* a device-power job's step: who asked for the job */
 } orch_step_t;
 
 typedef struct {
@@ -54,6 +70,34 @@ typedef struct {
     char device_id[32];
     char command[64];
 } orch_toggle_t;
+
+/* A request to power one device (orch_power_device, POST /api/device-power, roadmap 3.13) */
+typedef struct {
+    char name[128];
+    /* "" or why steps are left out: power_always_on, no_power_commands, already_on, already_off */
+    char reason[32];
+    /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
+    char power_state[8];
+    uint32_t duration_ms; /* the steps' delays and holds together; for a running job, the time
+                           * it still runs */
+    size_t step_count;    /* 0: nothing to send */
+    uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
+    size_t power_steps;   /* the first steps that are the device's power commands and their waits
+                           * (before the warm-up and the close of the Bluetooth link) */
+    /* the job that runs the request: a new one ("started"), or, when the device already goes that
+     * way in the running job or a job it took over, the running job (running = 1, nothing new is
+     * sent). 0: no job. */
+    uint32_t job_id;
+    int running;
+    /* when refused as busy: "activity_switch" (an activity switch or Help, or the commands of one
+     * still going out) or "device_power" (another device's job), and that activity or device */
+    char busy[16];
+    char busy_id[32];
+    /* refused (-6): a Home Assistant step the request may not send, as a direct command from its
+     * route would be refused (12.1: authentication off, MQTT without a broker login): the
+     * sender's result (HW_ERR_HA_*, hw_send_result_http() gives the answer) */
+    int refused;
+} orch_device_power_info_t;
 
 /* Progress callback for WebSocket broadcasts. step_error: 0, or the negative result of the step
  * the frame reports (its command could not be sent). failed_steps: -1 when the frame does not
@@ -135,6 +179,30 @@ int orch_power_off_if_in(const char *act_id);
  */
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
                          size_t *toggle_count, char *preview_json, size_t preview_len);
+
+/*
+ * Power one device on (on = 1) or off with the steps an activity switch would send for it
+ * (orch_build_device_power: its power sequence or the fallback commands, the warm-up, the close
+ * of a Bluetooth link). The steps run through the main queue in the activity the Hub is in: the
+ * activity and the state do not change, and no activity_progress frames are sent for them. An
+ * activity switch requested meanwhile waits behind the job (queued as during a transition).
+ * With dry_run nothing is sent, at any time. steps_out (may be NULL) receives the steps as the
+ * dry runs list them (the caller deletes it).
+ * Returns 0 (queued, or nothing to send: info->step_count 0, info->reason), -5 unknown device,
+ * -2 refused: an activity switch or Help runs or its commands are still going out, or another
+ * device-power job runs (info->busy, info->busy_id), -6 refused: a Home Assistant step the caller
+ * may not send (info->refused; not for a dry run), -1 on error.
+ * The caller is the calling thread's Home Assistant context (g_ha_ctx: REST and WebSocket origin
+ * api, MQTT origin mqtt with its broker login; none: api): the job's Home Assistant steps go out
+ * with it (12.4 origin), not as an activity's.
+ */
+int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                      cJSON **steps_out);
+
+/* Whether the Hub logs in to the broker now (hub_mqtt_broker_has_login): read when each step of
+ * a device-power job asked over MQTT goes out, as for a queued MQTT job and a macro. NULL (the
+ * unit tests): the login when the job was asked. */
+void orch_set_mqtt_login(int (*fn)(void));
 
 /*
  * Directly enqueue a step sequence for execution.

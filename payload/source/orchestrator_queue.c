@@ -7,6 +7,7 @@ _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "ac
 _Static_assert(sizeof(((orch_step_t *)0)->value) == STEP_VALUE_MAX, "orch_step_t value size");
 #include "cJSON.h"
 #include "hw_action.h"
+#include "device_state.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +23,8 @@ static uint32_t step_hold_ms(const struct activity_step *st) {
 
 /* A step's texts reach clients (activity progress, the plan, a button event, an MQTT topic).
  * The steps are built with byte cuts (a description of 127 bytes, a command name of 63):
- * orch_build_steps() ends both on a whole UTF-8 character with this, never on a split one */
+ * orch_build_steps() and orch_build_device_power() end both on a whole UTF-8 character with this,
+ * never on a split one */
 static void step_texts_whole(orch_step_t *s) {
     s->description[utf8_cut_len(s->description, strlen(s->description))] = '\0';
     s->command_name[utf8_cut_len(s->command_name, strlen(s->command_name))] = '\0';
@@ -126,6 +128,67 @@ static const struct ir_command *power_cmd(const struct ir_device *dev, int on) {
     return NULL;
 }
 
+/* The commands that switch one device on (on = 1) or off: its power-on or power-off sequence,
+ * else its PowerOn or PowerOff command, else its PowerToggle or Power command (power_cmd(): for
+ * a HomeAssistant device by class). An activity
+ * switch (sections 2 and 3 of orch_build_steps) and a single device (orch_build_device_power,
+ * POST /api/device-power) build them here, so both send the same steps. */
+static void append_device_power(orch_step_t *main_steps, size_t *count, size_t max_main,
+                                const struct ir_device *dev, int on, uint32_t *t_sim) {
+    size_t main_count = *count;
+    const char *pfx = on ? "Power on" : "Power off";
+    int seq_count = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    if (seq_count > 0 && seq) {
+        for (int k = 0; k < seq_count && main_count < max_main; k++) {
+            const struct activity_step *st = &seq[k];
+            memset(&main_steps[main_count], 0, sizeof(orch_step_t));
+            if (strcasecmp(st->type, "Delay") == 0) {
+                main_steps[main_count].type = STEP_ACT_DELAY;
+                main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: Delay %dms", pfx, dev->name, st->delay_ms);
+            } else if (strcasecmp(st->type, "BTCommand") == 0) {
+                main_steps[main_count].type = STEP_ACT_BTHID;
+                strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: %s", pfx, dev->name, st->command);
+            } else {
+                main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
+                strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
+                strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
+                strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
+                strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
+                memcpy(main_steps[main_count].value, st->value, sizeof(main_steps[main_count].value));
+                main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
+                main_steps[main_count].hold_ms = step_hold_ms(st);
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: %s", pfx, dev->name, st->command);
+            }
+            *t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
+            main_count++;
+        }
+    } else {
+        const struct ir_command *pc = power_cmd(dev, on);
+        const char *cmd_name = pc ? pc->name : NULL;
+        const char *cmd_id = pc ? pc->id : NULL;
+        if (cmd_name && main_count < max_main) {
+            memset(&main_steps[main_count], 0, sizeof(orch_step_t));
+            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
+            strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
+            strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
+            if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
+            main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
+            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "%s %s", pfx, dev->name);
+            *t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
+            main_count++;
+        }
+    }
+    *count = main_count;
+}
+
 /* A power command in a copied stop (on = 0) or start (on = 1) sequence for a device that both
  * activities use. Sections 2 and 3 below leave such a device alone, but the copied sequences
  * still switched it off and on again on every switch between the two (or toggled it off). */
@@ -141,6 +204,49 @@ static int shared_device_power_step(const struct ir_inventory *inv, const struct
         return 1;
     }
     return 0;
+}
+
+static orch_warm_t s_warm[ORCH_WARM_MAX];
+static size_t s_warm_n;
+
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) {
+    if (n > ORCH_WARM_MAX) n = ORCH_WARM_MAX;
+    if (warm && n) memcpy(s_warm, warm, n * sizeof(*warm));
+    s_warm_n = warm ? n : 0;
+}
+
+/* The entry of a device the takeover hint counts as on (off = 0) or off (off = 1), or NULL */
+static const orch_warm_t *hint_entry(const char *dev_id, int off) {
+    for (size_t i = 0; dev_id && i < s_warm_n; i++) {
+        if (strcmp(s_warm[i].device_id, dev_id) == 0) return s_warm[i].off == off ? &s_warm[i] : NULL;
+    }
+    return NULL;
+}
+
+static const orch_warm_t *warm_entry(const char *dev_id) { return hint_entry(dev_id, 0); }
+
+/* A power-off step (PowerOff, PowerToggle, Power; for a HomeAssistant device by class:
+ * cmd_is_power()) of a stop sequence, or of a configured PowerOff activity's start sequence, for a
+ * device the hint counts as off: left out, it would send the power off again (a toggle would
+ * switch it on) */
+static int cold_power_off_step(const struct ir_inventory *inv, const struct activity_step *st) {
+    if (!st->device_id[0] || !hint_entry(st->device_id, 1)) return 0;
+    if (!cmd_is_power(inv, st->device_id, st->command, 0)) return 0;
+    printf("[*] Orch: %s of device %s left out: a device-power job has just powered it off\n", st->command,
+           st->device_id);
+    return 1;
+}
+
+/* A start-sequence power-on step (PowerOn, PowerToggle, Power; for a HomeAssistant device by
+ * class: cmd_is_power()) of a device the hint counts as on: left out, it would send the power on
+ * again (a toggle would switch it off). Only for an activity: in a configured PowerOff activity
+ * ("-1") such a step switches the device off. */
+static int warm_power_on_step(const struct ir_inventory *inv, const struct activity_step *st) {
+    if (!st->device_id[0] || !warm_entry(st->device_id)) return 0;
+    if (!cmd_is_power(inv, st->device_id, st->command, 1)) return 0;
+    printf("[*] Orch: %s of device %s left out: a device-power job has just powered it on\n", st->command,
+           st->device_id);
+    return 1;
 }
 
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -216,7 +322,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
         int stop_limit = (sw1_idx >= 0) ? sw1_idx : leaving_act->stop_count;
         for (int k = 0; k < stop_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k], leaving_devs, entering_devs, 0)) continue;
+            if (shared_device_power_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k], leaving_devs, entering_devs, 0) ||
+                cold_power_off_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k])) continue;
             append_orch_step(main_steps, &main_count, &leaving_act->stop_steps[k], "Stop");
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -237,7 +344,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 0)) {
+                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 0) ||
+                           cold_power_off_step(has_ir ? ir_inv : NULL, st)) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
@@ -291,58 +399,14 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         break;
                     }
                 }
-                if (in_stop_seq) {
+                /* powered off by the device-power job this switch takes over: not sent again (a
+                 * toggle would switch it on); the link is still closed, as after a stop sequence's */
+                if (in_stop_seq || hint_entry(dev_id, 1)) {
                     if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
                 }
 
-                if (dev->power_off_count > 0 && dev->power_off_steps) {
-                    for (int k = 0; k < dev->power_off_count && main_count < max_main; k++) {
-                        const struct activity_step *st = &dev->power_off_steps[k];
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        if (strcasecmp(st->type, "Delay") == 0) {
-                            main_steps[main_count].type = STEP_ACT_DELAY;
-                            main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: Delay %dms", dev->name, st->delay_ms);
-                        } else if (strcasecmp(st->type, "BTCommand") == 0) {
-                            main_steps[main_count].type = STEP_ACT_BTHID;
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: %s", dev->name, st->command);
-                        } else {
-                            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                            strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
-                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
-                            strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
-                            memcpy(main_steps[main_count].value, st->value, sizeof(main_steps[main_count].value));
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            main_steps[main_count].hold_ms = step_hold_ms(st);
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: %s", dev->name, st->command);
-                        }
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                } else {
-                    const struct ir_command *pc = power_cmd(dev, 0);
-                    const char *cmd_name = pc ? pc->name : NULL;
-                    const char *cmd_id = pc ? pc->id : NULL;
-                    if (cmd_name && main_count < max_main) {
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                        strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
-                        strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
-                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
-                        main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
-                        snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power off %s", dev->name);
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                }
+                append_device_power(main_steps, &main_count, max_main, dev, 0, &t_sim);
                 if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
             }
         }
@@ -368,6 +432,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     }
                 }
                 if (!dev || dev->is_power_always_on) continue;
+                /* powered on by the device-power job this switch takes over: its warm-up is
+                 * counted below, its power on is not sent again */
+                if (warm_entry(dev_id)) continue;
 
                 int in_start_seq = 0;
                 for (int s = 0; s < entering_act->start_count; s++) {
@@ -379,57 +446,17 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 }
                 if (in_start_seq) continue;
 
-                if (dev->power_on_count > 0 && dev->power_on_steps) {
-                    for (int k = 0; k < dev->power_on_count && main_count < max_main; k++) {
-                        const struct activity_step *st = &dev->power_on_steps[k];
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        if (strcasecmp(st->type, "Delay") == 0) {
-                            main_steps[main_count].type = STEP_ACT_DELAY;
-                            main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: Delay %dms", dev->name, st->delay_ms);
-                        } else if (strcasecmp(st->type, "BTCommand") == 0) {
-                            main_steps[main_count].type = STEP_ACT_BTHID;
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: %s", dev->name, st->command);
-                        } else {
-                            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                            strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
-                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
-                            strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
-                            memcpy(main_steps[main_count].value, st->value, sizeof(main_steps[main_count].value));
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            main_steps[main_count].hold_ms = step_hold_ms(st);
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: %s", dev->name, st->command);
-                        }
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                } else {
-                    const struct ir_command *pc = power_cmd(dev, 1);
-                    const char *cmd_name = pc ? pc->name : NULL;
-                    const char *cmd_id = pc ? pc->id : NULL;
-                    if (cmd_name && main_count < max_main) {
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                        strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
-                        strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
-                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
-                        main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
-                        snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power on %s", dev->name);
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                }
+                append_device_power(main_steps, &main_count, max_main, dev, 1, &t_sim);
                 if (dev->power_on_delay > max_warmup) {
                     max_warmup = dev->power_on_delay;
                 }
             }
+        }
+        /* the rest of the warm-up of a device a taken-over job powered on, when this activity
+         * uses it */
+        for (int i = 0; i < entering_devs->device_count; i++) {
+            const orch_warm_t *w = warm_entry(entering_devs->device_ids[i]);
+            if (w && (int)w->rest_ms > max_warmup) max_warmup = (int)w->rest_ms;
         }
         if (max_warmup > 0 && main_count < max_main) {
             memset(&main_steps[main_count], 0, sizeof(orch_step_t));
@@ -456,7 +483,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
         int start_limit = (sw4_idx >= 0) ? sw4_idx : entering_act->start_count;
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k], leaving_devs, entering_devs, 1)) continue;
+            if (shared_device_power_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k], leaving_devs, entering_devs, 1) ||
+                (entering_devs ? warm_power_on_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k])
+                               : cold_power_off_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k]))) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -478,7 +507,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 1)) {
+                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 1) ||
+                           (entering_devs ? warm_power_on_step(has_ir ? ir_inv : NULL, st)
+                                          : cold_power_off_step(has_ir ? ir_inv : NULL, st))) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
@@ -521,5 +552,128 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
     if (main_count_out) *main_count_out = main_count;
     if (bg_count_out) *bg_count_out = bg_count;
+    return 0;
+}
+
+/* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
+ * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
+ * state source (stateSource assumed) */
+static void device_power_state(const char *device_id, char *out, size_t len) {
+    out[0] = '\0';
+    cJSON *arr = device_state_entries(device_id);
+    const cJSON *e = cJSON_GetArrayItem(arr, 0);
+    if (e) {
+        const cJSON *p = cJSON_GetObjectItemCaseSensitive(e, "power");
+        int avail = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "available"));
+        const char *v = cJSON_IsString(p) ? p->valuestring : NULL;
+        snprintf(out, len, "%s", avail && v && (strcmp(v, "on") == 0 || strcmp(v, "off") == 0) ? v : "unknown");
+    }
+    cJSON_Delete(arr);
+}
+
+/* A step of a device's power sequence (or its power command) that is a power command of the
+ * device, on (1) or off (0), the toggle counting for both: cmd_is_power(), so a HomeAssistant
+ * device's by class (a scene named "Power" is not one, a toggle named "Flip" is) */
+static int step_is_power(const struct ir_inventory *inv, const orch_step_t *s, int on) {
+    return s->type == STEP_ACT_DEVICE_CMD && s->device_id[0] && cmd_is_power(inv, s->device_id, s->command_name, on);
+}
+
+/* A power toggle: a power command of both directions */
+static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_t *s) {
+    return step_is_power(inv, s, 1) && step_is_power(inv, s, 0);
+}
+
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    if (count_out) *count_out = 0;
+    if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
+    memset(info, 0, sizeof(*info));
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    if (!ir_inv) return -1;
+    if (load_ir_inventory(ir_inv) != 0) {
+        free(ir_inv);
+        return -1;
+    }
+    const struct ir_device *dev = NULL;
+    for (int j = 0; j < ir_inv->device_count && !dev; j++) {
+        if (strcmp(ir_inv->devices[j].id, device_id) == 0) dev = &ir_inv->devices[j];
+    }
+    if (!dev) {
+        free_ir_inventory(ir_inv);
+        free(ir_inv);
+        return -5;
+    }
+    snprintf(info->name, sizeof(info->name), "%s", dev->name);
+    device_power_state(dev->id, info->power_state, sizeof(info->power_state));
+
+    size_t count = 0;
+    uint32_t t_sim = 0;
+    /* the last two places are kept for the warm-up and the link close */
+    size_t max_cmds = max - 2;
+    char bt_host[32];
+    int bt_disconnect = hw_device_bt_host(dev->id, bt_host, sizeof(bt_host));
+    if (dev->is_power_always_on) {
+        /* nothing to switch; a power off still closes its Bluetooth link, as an activity does */
+        snprintf(info->reason, sizeof(info->reason), "power_always_on");
+    } else {
+        append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
+        /* The skip table of docs/ACTIVITY_FSM_DESIGN.md 5.3: when the device state already shows
+         * the result, and that state is measured (only a measured source gives "on" or "off";
+         * a device without a state source, or assumed, gives ""), a toggle is left out (it would
+         * switch the device the wrong way), and on a power on a PowerOn too (not needed). A
+         * PowerOff is always sent: "everything off" must work when the state lags the device.
+         * "unknown", or no state source, sends them, as an activity does. */
+        int known = use_state && (strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0);
+        int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
+        size_t w = 0, cmds = 0;
+        int after_skip = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (matches && (on ? step_is_power(ir_inv, &steps[i], 1) : step_is_power_toggle(ir_inv, &steps[i]))) {
+                snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
+                after_skip = 1;
+                continue;
+            }
+            /* the wait a sequence has after the toggle (for the device to come up, or to go
+             * down) goes with it (docs/ACTIVITY_FSM_DESIGN.md 5.3) */
+            if (after_skip && steps[i].type == STEP_ACT_DELAY) continue;
+            after_skip = 0;
+            if (steps[i].type != STEP_ACT_DELAY) cmds++;
+            /* which failed step uncounts the device (orch_tick): a power command of this direction */
+            steps[i].power_cmd = (uint8_t)step_is_power(ir_inv, &steps[i], on);
+            if (w != i) steps[w] = steps[i];
+            w++;
+        }
+        count = w;
+        info->power_steps = count;
+        /* a sequence left with delays only (or none at all) sends nothing */
+        if (cmds == 0) {
+            count = 0;
+            info->power_steps = 0;
+            if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
+        } else if (on && dev->power_on_delay > 0 && !matches) {
+            /* the device's warm-up, as an activity waits for it before its own steps; not when
+             * the state shows the device on already (its power commands are left out, and the
+             * steps left, an input for example, do not wait for it to come up) */
+            memset(&steps[count], 0, sizeof(orch_step_t));
+            steps[count].type = STEP_ACT_DELAY;
+            steps[count].delay_ms = (uint32_t)dev->power_on_delay;
+            snprintf(steps[count].description, sizeof(steps[count].description), "Warmup delay %dms",
+                     dev->power_on_delay);
+            info->warmup_ms = (uint32_t)dev->power_on_delay;
+            count++;
+        }
+    }
+    /* the link close after the power off, as an activity closes it (orch_build_steps section 2) */
+    if (!on && bt_disconnect) append_bt_disconnect(steps, &count, max, dev, &t_sim);
+    uint32_t total = 0;
+    for (size_t i = 0; i < count; i++) {
+        /* built here, not by orch_build_steps(): their texts reach the plan and the button events too */
+        step_texts_whole(&steps[i]);
+        total += steps[i].delay_ms + steps[i].hold_ms;
+    }
+    info->duration_ms = total;
+    free_ir_inventory(ir_inv);
+    free(ir_inv);
+    *count_out = count;
     return 0;
 }

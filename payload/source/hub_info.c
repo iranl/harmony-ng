@@ -36,6 +36,7 @@ static const char *const k_capabilities[] = {
     "plugin_state",
     "bt_ack",
     "device_inputs",
+    "device_power",
     /* "ha_bridge" (API.md 12): not yet, although the commands of 12.4 are in (discussion #461):
      * it goes here once the remote capability filter (12.3) and the bindings' values are in */
     NULL
