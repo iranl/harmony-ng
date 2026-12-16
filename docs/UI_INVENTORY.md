@@ -141,7 +141,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.02 | Hub unreachable: card with "Retry Connection" | `renderActivityRemote` | ❌ | 10.3 | ☑ #509 |
 | 3.03 | Nothing running: one Start button per activity, with its icon | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☑ #509 |
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☑ #538 |
-| 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☐ Buttons, Keyboard and Touchpad modes by capability, Commands and Keypad in More keys: #538; the keyboard and the touchpad themselves come with lot 06 |
+| 3.05 | Sub-tabs: Remote, Commands, Keypad, Keyboard, Mouse (the last two only with a Bluetooth device in the activity) | `engine_base.js` | ✅ Remote, Commands, Keypad, BT input | 7.3 | ☑ #538, #617 |
 | 3.06 | Remote grid: 40 slots, default layout made from the activity's devices (navigation, volume, channel, transport, numbers) | `engine_base.js` `generateDefaultLayout`, `engine_views.js` `renderRemoteGrid` | ✅ | 7.3 | ☑ #538 |
 | 3.07 | Edit mode (pencil): tap a slot to add or change a button | `toggleEditMode`, `openSlotEditorModal` | ✅ | 7.3, 7.4 buttons editor | ☐ |
 | 3.08 | Slot editor: device, command, label | `openSlotEditorModal` | ✅ | 7.4 | ☐ |
@@ -153,11 +153,11 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.14 | Hold to repeat: a held volume or channel key repeats; tap vs hold sent to the Hub | `attachHoldToRepeat`, `isRepeatableCommand` | ❌ tap only | 10.1 | ☑ #538 |
 | 3.15 | Commands: every command of the activity's devices, grouped by device, with search | `renderAllCommandsView` | ✅ | 7.3 More keys | ☑ #538 |
 | 3.16 | Keypad: 0 to 9, with a device picker when several devices have numbers | `renderKeypadView` | 🟡 0 to 9 plus Clear and Enter; no picker: the key goes to the first device that takes it; sends the bare digit, where the legacy keypad takes the device's command named `1`, `number1`, `num1` or `digit1` (the Hub has no alias for digits, so a key saved as `Number1` is not found) | 7.3 | ☑ #538 |
-| 3.17 | Keyboard: virtual keyboard, navigation (D-pad, OK, Back, Home, Menu), media keys, quick shortcuts (previous, next track), text box, Release all | `engine_bt_input.js` `renderKeyboardView` | 🟡 letters, numbers, Esc, Tab, Caps, Shift, Space, Enter, Backspace, navigation, text, Release all; no media keys, no shortcuts | 7.3 | ☐ |
-| 3.18 | Hold to repeat on keyboard keys | `engine_bt_input.js` (`attachHoldToRepeat`) | ❌ | 7.3 | ☐ |
-| 3.19 | When the Bluetooth request fails, a key falls back to the first saved command of the device from a list of names (Back, Return, Exit for Back) | `engine_bt_input.js` `sendKey` | ❌ | 7.3 | ☐ |
-| 3.20 | Mouse: touchpad with tap to click, scroll zone, left, middle, right click, wheel, speed (saved) | `engine_bt_input.js` `renderMouseView` | 🟡 drag, left and right click only | 7.3 | ☐ |
-| 3.21 | Bluetooth target shown: "Target: <name>" of the activity's Bluetooth device (no picker in the remote) | `engine_bt_input.js` | ✅ | 7.3 | ☐ |
+| 3.17 | Keyboard: virtual keyboard, navigation (D-pad, OK, Back, Home, Menu), media keys, quick shortcuts (previous, next track), text box, Release all | `engine_bt_input.js` `renderKeyboardView` | 🟡 letters, numbers, Esc, Tab, Caps, Shift, Space, Enter, Backspace, navigation, text, Release all; no media keys, no shortcuts | 7.3 | ☑ #617 |
+| 3.18 | Hold to repeat on keyboard keys | `engine_bt_input.js` (`attachHoldToRepeat`) | ❌ | 7.3 | ☑ #617 |
+| 3.19 | When the Bluetooth request fails, a key falls back to the first saved command of the device from a list of names (Back, Return, Exit for Back) | `engine_bt_input.js` `sendKey` | ❌ | 7.3 | ☑ #617 (also while the host is not connected; never after a timeout, when the key may have gone out) |
+| 3.20 | Mouse: touchpad with tap to click, scroll zone, left, middle, right click, wheel, speed (saved) | `engine_bt_input.js` `renderMouseView` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
+| 3.21 | Bluetooth target shown: "Target: <name>" of the activity's Bluetooth device (no picker in the remote) | `engine_bt_input.js` | ✅ | 7.3 | ☑ #617 |
 | 3.22 | Power Off from the banner | `#btnBannerPowerOff`, `stopActivity` | ✅ | 7.3 | ☑ #509 |
 
 ## 4. Devices tab (device remotes)
@@ -168,7 +168,7 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 |---|---|---|---|---|---|
 | 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☐ list and device page: #508; the device-scoped remote comes with the remote engine (lots 05, 06) |
 | 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
-| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☐ Commands with search: #508; Remote, Keypad, Keyboard and Mouse plug into the device page with the remote engine (lots 05, 06) |
+| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☐ Commands with search: #508; Remote, Keypad, Keyboard and Mouse plug into the device page with the remote engine (lots 05, 06); the Keyboard and Touchpad components: #617 |
 
 ## 5. Dashboard
 
@@ -221,7 +221,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ name, type, manufacturer, model, the 23 icons: #537; the full picker comes with lot 17 |
+| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ name, type, manufacturer, model, the 23 icons: #537; the full picker: #618 |
 | 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
 | 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☑ #537 |
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
@@ -295,12 +295,12 @@ Legacy: `#view-bt-keyboard`, `app/app_bluetooth.js`. `frontend/`: `views/setup/b
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 9.01 | Target host picker (automatic or a paired host), Release all | `#btTargetHostSelect`, `#btReleaseAll` | 🟡 Release all in the Remote tab; no picker | 7.3 | ☐ |
-| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☐ |
-| 9.03 | D-pad and OK, Back, Home, Menu | `index.html` | ✅ | 7.3 | ☐ |
-| 9.04 | Media: volume up and down, mute, play-pause, rewind, forward | `index.html` | ❌ | 7.3 | ☐ |
-| 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☐ |
-| 9.06 | Type text: send, clear | `sendBtDirectText` | 🟡 Send (empties the box), no Clear button | 7.3 | ☐ |
+| 9.01 | Target host picker (automatic or a paired host), Release all | `#btTargetHostSelect`, `#btReleaseAll` | 🟡 Release all in the Remote tab; no picker | 7.3 | ☐ Release all: #617; the host picker comes with the Bluetooth keyboard tool |
+| 9.02 | Full keyboard: Esc, F1 to F12, Ins, Del, numbers, QWERTY, Caps, Shift, Ctrl and other modifiers, Space, Home, End, Page Up, Page Down, Backspace, Enter | `#btKeyboardContainer` | 🟡 no F1 to F12, Ins, Del, Home, End, Page Up, Page Down or modifiers | 7.3 keyboard mode | ☐ all but Home: #617; `hub_btstack` has no name for the keyboard's Home key yet (its `home` is Android's Home, in the navigation block) |
+| 9.03 | D-pad and OK, Back, Home, Menu | `index.html` | ✅ | 7.3 | ☑ #617 |
+| 9.04 | Media: volume up and down, mute, play-pause, rewind, forward | `index.html` | ❌ | 7.3 | ☑ #617 |
+| 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☑ #617 |
+| 9.06 | Type text: send, clear | `sendBtDirectText` | 🟡 Send (empties the box), no Clear button | 7.3 | ☑ #617 |
 | 9.07 | Macro script studio: `TEXT`, `KEY`, `WAIT`, delay between keys, run, stop | `runBtMacroScript` | ❌ | ? 7.5 tools | ☐ |
 | 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☐ |
 | 9.09 | Saved BT devices and macros, delete a macro | `renderBtSavedCommands` (`/bt/delete-command`) | ❌ | ? 7.5 tools | ☐ |
@@ -373,7 +373,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.11 | Capacitive keys reserved for physical navigation | `selectRemoteButton` | ✅ | 7.4 | ☑ #540 |
 | 11.3.12 | Mapping modal actions: none, command, start activity, stop activity, help | `#remoteBtnModal` | ✅ | 7.4 | ☑ #540 |
 | 11.3.13 | ~~Mapping modal actions: sequence, script (`KEY ...`)~~ Dropped: the Hub runs neither from a remote key (`rf_keymap.c` has no script or sequence action). Sequence: removed in #473. Custom Script: offered by the legacy page, never run by the Hub. The new app shows a stored one, read-only with a note, keeps it on save and lets the key be cleared or rebound | `#remoteSequenceFields`, `#remoteScriptFields` | ❌ | 7.4 | ☑ #540 |
-| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☐ |
+| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☐ add, label, move, remove on the slot page: #619; the icon comes with the icon picker (lot 17) |
 | 11.3.15 | Preset: map navigation and volume from a device | `autoMapRemotePreset` | ❌ | 7.4 | ☑ #540 |
 | 11.3.16 | Preset: map the number keys from a device | `autoMapRemoteNumbers` | ✅ | 7.4 | ☑ #540 |
 | 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☐ slot page: #540 |
@@ -484,8 +484,8 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 |---|---|---|---|---|---|
 | 18.01 | Confirm and alert dialogs (Esc closes) | `app/app_icons_ui.js` `showConfirm`, `showAlert` | 🟡 `components/confirm.js`; Esc does not close | 8 | ☑ #376 |
 | 18.02 | Sign-in dialog (user, password, error) | `#loginModalOverlay` | ✅ `components/login-modal.js` | 7.7 | ☑ #485 |
-| 18.03 | Icon picker: search 600+ icons, categories (all, custom, activities, devices, home, commands, settings), loads in batches | `#iconPickerModal`, `renderIconPickerGrid` | 🟡 search, uploaded and stock | 8 | ☐ |
-| 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☐ |
+| 18.03 | Icon picker: search 600+ icons, categories (all, custom, activities, devices, home, commands, settings), loads in batches | `#iconPickerModal`, `renderIconPickerGrid` | 🟡 search, uploaded and stock | 8 | ☑ #618 |
+| 18.04 | Custom icon: from a URL or a file, name, resize preview, invert, upload and push to remote, delete | `#customIconUploadSection` | ❌ | ? 8 | ☑ #618 |
 | 18.05 | Account check after a switch (accounts or tokens of a removed user) | `decision_dialogs.js` `askToCheck` | ✅ `hub-decisions.js` | 7.6 Users and access | ☑ #514 |
 | 18.06 | Device in use | `decision_dialogs.js` | ✅ | 7.5 | ☑ #539 |
 | 18.07 | Bluetooth PIN dialog | `bt_pin_dialog.js` | ✅ | 7.6 Bluetooth | ☑ #513 |

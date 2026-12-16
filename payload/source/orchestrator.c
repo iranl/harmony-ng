@@ -66,6 +66,58 @@ static void queue_unlock(void) {
  * One slot, the latest request wins (the user's last word), the running target is never queued. */
 static char g_queued_act[32];
 
+/* A device-power job (POST /api/device-power, orch_power_device): the device whose power steps
+ * the main queue runs, "" when the queue runs an activity's (or nothing). It runs in the activity
+ * the Hub is in and changes neither the activity nor the state: an activity switch asked while
+ * it runs waits behind it (g_queued_act), Help and another device-power job are refused. No
+ * activity_progress frames for its steps (they would name an activity that is not switching).
+ * Written and read under the queue lock. */
+static char g_device_job[32];
+static int g_device_job_on;
+/* the running job's id (g_job_seq counts the jobs started since the daemon started) */
+static uint32_t g_job_id;
+static uint32_t g_job_seq;
+/* the queue index of the running job's own warm-up step (SIZE_MAX: none) and its length: when
+ * that step begins, the device's ready time is known exactly */
+static size_t g_job_warm_idx = SIZE_MAX;
+static uint32_t g_job_warm_ms;
+/* the queue index of the running job's first warm-up step (its own warm-up, or the wait added for
+ * the warm-up of a job it took over); the steps before it are the job's own commands and their
+ * waits (a power off's closing Delay), which are not a warm-up. g_queue_len: none. */
+static size_t g_job_warm_from;
+/* the queue index past the running job's power-sequence steps, and whether one of its power
+ * commands (power_cmd: a failed input does not count) could not be sent: then its
+ * device is not counted as powered (no "running" answer, not in g_warm) */
+static size_t g_job_cmd_end;
+static int g_job_failed;
+/* what g_warm had for the running job's device before this job (a job it took over powered it):
+ * put back when its power command could not be sent, so the device keeps what the chain counted
+ * (a power off that failed during the warm-up of its power on leaves it counted as on) */
+static int g_job_prev_had;
+static int g_job_prev_on;
+static uint64_t g_job_prev_ready;
+/* The devices the running job and the jobs it took over have powered, and which way: on (ready_ms:
+ * the end of its warm-up, 0 without one) or off. The job is in its warm-up while a device's
+ * warm-up is not over and only warm-up delays are left. A request for another device, or an
+ * activity switch, takes over a job in its warm-up; the switch that takes the job over (in its
+ * warm-up, or queued behind it, at its end) counts these devices as on or off, so their power
+ * steps are not sent again. Only a job that sends some of its device's power steps lists it (not
+ * one that only closes the Bluetooth link). Cleared when the job ends, is cancelled or is taken
+ * over by a switch.
+ * Room for every device (ORCH_WARM_MAX): a device is listed once and none is dropped. Queue lock. */
+static struct {
+    char id[32];
+    uint64_t ready_ms;
+    int on;
+} g_warm[ORCH_WARM_MAX];
+static size_t g_warm_n;
+static int job_in_warmup(uint32_t *left_ms);
+static int warm_find(const char *id);
+static void warm_set(const char *id, int on, uint64_t ready_ms);
+static void warm_remove(const char *id);
+static size_t warm_hint(orch_warm_t *hint);
+static size_t job_hand_over(const char *activity_id, orch_warm_t *hint);
+
 static orch_step_t g_queue[ORCH_MAX_STEPS];
 static size_t g_queue_len = 0;
 static size_t g_current_step = 0;
@@ -430,6 +482,8 @@ static void cancel_locked(void) {
     /* empty the queues first, so the state event below says nothing is being sent */
     g_queue_len = 0;
     g_current_step = 0;
+    g_device_job[0] = '\0';
+    g_warm_n = 0;
     pthread_mutex_lock(&g_bg_lock);
     g_bg_len = 0;
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -556,8 +610,29 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
  * goes out (hw_action.h). Main loop only (orch_tick, under the queue lock). */
 #define ORCH_MAX_HOLDS 8
 static hw_hold_t g_held[ORCH_MAX_HOLDS];
-/* the hold came from Help: its ticks go out with origin repair, as its press (12.4) */
+/* the hold came from Help: its ticks go out with origin repair, as its press (12.4); from a
+ * device-power job: with its caller */
 static uint8_t g_held_repair[ORCH_MAX_HOLDS];
+static orch_caller_t g_held_caller[ORCH_MAX_HOLDS];
+
+static int (*s_mqtt_login)(void);
+
+void orch_set_mqtt_login(int (*fn)(void)) {
+    s_mqtt_login = fn;
+}
+
+/* The context a step's Home Assistant command goes out with (12.4 origin, 12.1 refusals): a
+ * device-power job's step with its caller's origin and route (over MQTT the broker login counts
+ * now, as for a queued MQTT job), a Help step with origin repair, any other with origin activity */
+static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller) {
+    if (caller && caller->set) {
+        ha_ctx_init(c, caller->origin);
+        c->route = caller->route;
+        c->mqtt_login = caller->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : caller->mqtt_login);
+    } else {
+        ha_ctx_init(c, repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    }
+}
 
 static void hold_release(void) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
@@ -600,6 +675,7 @@ static int hold_press(const orch_step_t *step) {
     }
     uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
     g_held_repair[slot - g_held] = step->repair;
+    g_held_caller[slot - g_held] = step->caller;
     ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
     return hw_hold_press_ref(slot, step->device_id, 0,
                              step->command_id[0] ? step->command_id : NULL,
@@ -627,7 +703,7 @@ static int hold_service(uint64_t now) {
         snprintf(cmd, sizeof(cmd), "%s", g_held[i].command);
         snprintf(dev, sizeof(dev), "%s", g_held[i].target);
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, g_held_repair[i] ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+        step_ctx_init(&hctx, g_held_repair[i], &g_held_caller[i]);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int still = hw_hold_tick(&g_held[i], now);
         ha_ctx_pop(hprev);
@@ -655,7 +731,7 @@ static int hold_service(uint64_t now) {
 static int execute_step(const orch_step_t *step) {
     int rc = 0;
     ha_send_ctx_t hctx;
-    ha_ctx_init(&hctx, step->repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    step_ctx_init(&hctx, step->repair, &step->caller);
     /* the step's fixed value of a Home Assistant slider or select (12.4) */
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
@@ -893,6 +969,18 @@ static int orch_tick_locked(void) {
         }
         int step_rc = execute_step(step);
         if (step_rc != 0) g_failed_steps++;
+        /* a power command of a device-power job could not be sent: its device is not counted as
+         * powered (a retry is not answered "running", a switch sends its power on). Only a power
+         * command counts (power_cmd, set by orch_build_device_power(): by name, and for a
+         * HomeAssistant device by class): a failed input after the toggle leaves the device
+         * counted (the toggle went out, sending it again would switch the device back). */
+        if (step_rc != 0 && g_device_job[0] && g_current_step < g_job_cmd_end && !g_job_failed &&
+            step->power_cmd) {
+            g_job_failed = 1;
+            if (g_job_prev_had) warm_set(g_device_job, g_job_prev_on, g_job_prev_ready);
+            else warm_remove(g_device_job);
+            g_job_warm_idx = SIZE_MAX;
+        }
 
         /* The delay runs from the end of the step: a send blocks for the length of its signal,
          * and counting from before it shortened the gap to the next step (two equal commands
@@ -903,11 +991,21 @@ static int orch_tick_locked(void) {
             delay += hw_hold_clamp_ms((long)step->hold_ms);
         g_next_deadline_ms = get_now_ms() + delay;
 
-        if (g_progress_cb) {
+        if (g_progress_cb && !g_device_job[0]) {
             g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
                           (int)g_queue_len, step->description, step_rc, -1, g_cb_user_data);
         }
+        /* the job's own warm-up begins: its device is ready when the warm-up ends (the commands
+         * before it may have taken longer than their gaps) */
+        if (g_device_job[0] && g_current_step == g_job_warm_idx) warm_set(g_device_job, 1, get_now_ms() + g_job_warm_ms);
         g_current_step++;
+        /* a device-power job whose commands are out and whose warm-up has begun: an activity
+         * switch queued behind it starts now and takes over the warm-up (design 0.8: a new
+         * transition takes over at the next step boundary) */
+        if (g_device_job[0] && g_queued_act[0]) {
+            uint32_t left = 0;
+            if (job_in_warmup(&left)) orch_start_queued();
+        }
         return 1;
     }
 
@@ -915,6 +1013,28 @@ static int orch_tick_locked(void) {
      * background steps are still to be sent */
     g_queue_len = 0;
     g_current_step = 0;
+    if (g_device_job[0]) {
+        /* a device-power job: no activity changed, so no "Transition completed" frame; the state
+         * event below says nothing is being sent any more */
+        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent", g_device_job, g_device_job_on ? "on" : "off",
+                 g_failed_steps);
+        if (g_failed_steps > 0) {
+            HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
+        }
+        g_device_job[0] = '\0';
+        pthread_mutex_lock(&g_act_lock);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        if (g_recheck_current && g_bg_len == 0) {
+            g_recheck_current = 0;
+            orch_check_current_known();
+        }
+        /* a switch queued behind the job takes over the devices it powered (g_warm, kept until
+         * here: switch_activity_locked() counts them as on or off), then the list ends */
+        orch_start_queued();
+        g_warm_n = 0;
+        return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
+    }
     pthread_mutex_lock(&g_act_lock);
     if (g_state != ORCH_STATE_RUNNING && g_state != ORCH_STATE_IDLE) {
         strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
@@ -1006,6 +1126,29 @@ static int step_ha_unconnected(const orch_step_t *step) {
     return !ha_command_bridge_connected();
 }
 
+/* One step of a plan as the dry runs list it (4.3, 4.11, 4.4b); switched: name the Switched
+ * markers (main steps only) */
+static cJSON *step_json(const orch_step_t *step, int switched) {
+    cJSON *st = cJSON_CreateObject();
+    if (!st) return NULL;
+    cJSON_AddStringToObject(st, "description", step->description);
+    cJSON_AddNumberToObject(st, "type", (int)step->type);
+    if (switched && (step->type == STEP_ACT_SWITCHED || step->type == STEP_ACT_STOP_SWITCHED)) {
+        cJSON_AddStringToObject(st, "stepType", "Switched");
+    }
+    if (step->device_id[0]) cJSON_AddStringToObject(st, "deviceId", step->device_id);
+    if (step->command_name[0]) cJSON_AddStringToObject(st, "command", step->command_name);
+    /* a combined device's command whose transport is off its list: the run skips it */
+    if (step_transport_off(step))
+        cJSON_AddStringToObject(st, "notSent", "transport off");
+    else if (step_ha_unconnected(step))
+        cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
+    cJSON_AddNumberToObject(st, "delayMs", step->delay_ms);
+    /* the key held before the delay runs; trueEndMs counts it */
+    if (step->hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)step->hold_ms));
+    return st;
+}
+
 static void orch_format_preview_json(const char *target_id,
                                      const orch_step_t *steps, size_t count,
                                      const orch_bg_step_t *bg_steps, size_t bg_count,
@@ -1019,40 +1162,13 @@ static void orch_format_preview_json(const char *target_id,
 
     cJSON *arr = cJSON_CreateArray();
     for (size_t i = 0; i < count; i++) {
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddStringToObject(st, "description", steps[i].description);
-        cJSON_AddNumberToObject(st, "type", (int)steps[i].type);
-        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) {
-            cJSON_AddStringToObject(st, "stepType", "Switched");
-        }
-        if (steps[i].device_id[0]) cJSON_AddStringToObject(st, "deviceId", steps[i].device_id);
-        if (steps[i].command_name[0]) cJSON_AddStringToObject(st, "command", steps[i].command_name);
-        /* a combined device's command whose transport is off its list: the run skips it */
-        if (step_transport_off(&steps[i]))
-            cJSON_AddStringToObject(st, "notSent", "transport off");
-        else if (step_ha_unconnected(&steps[i]))
-            cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
-        cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
-        /* the key held before the delay runs; trueEndMs counts it */
-        if (steps[i].hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)steps[i].hold_ms));
-        cJSON_AddItemToArray(arr, st);
+        cJSON_AddItemToArray(arr, step_json(&steps[i], 1));
     }
     cJSON_AddItemToObject(pj, "steps", arr);
 
     cJSON *bg_arr = cJSON_CreateArray();
     for (size_t i = 0; i < bg_count; i++) {
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddStringToObject(st, "description", bg_steps[i].step.description);
-        cJSON_AddNumberToObject(st, "type", (int)bg_steps[i].step.type);
-        if (bg_steps[i].step.device_id[0]) cJSON_AddStringToObject(st, "deviceId", bg_steps[i].step.device_id);
-        if (bg_steps[i].step.command_name[0]) cJSON_AddStringToObject(st, "command", bg_steps[i].step.command_name);
-        if (step_transport_off(&bg_steps[i].step))
-            cJSON_AddStringToObject(st, "notSent", "transport off");
-        else if (step_ha_unconnected(&bg_steps[i].step))
-            cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
-        cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
-        if (bg_steps[i].step.hold_ms > 0)
-            cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)bg_steps[i].step.hold_ms));
+        cJSON *st = step_json(&bg_steps[i].step, 0);
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);
         cJSON_AddItemToArray(bg_arr, st);
@@ -1118,6 +1234,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * tail of the sequence that had just run (the input selection after a start, the devices the
      * stop tail switches off), and a power off while off sent stop_reconnect again. */
     if (!dry_run && strcmp(target_activity_id, g_current_act) == 0) {
+        /* the latest request wins: a switch queued behind a device-power job is dropped */
+        g_queued_act[0] = '\0';
         /* The events stay those of an empty transition (starting or stopping, then running or
          * idle): the Logitech shim answers a runactivity on them. */
         int off = (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0);
@@ -1134,6 +1252,41 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         }
         return 0;
     }
+    /* A device-power job in its warm-up: the switch takes it over now (design 0.8: a new
+     * transition takes over at the next step boundary), as a request for another device does;
+     * a switch queued behind a job that has just ended takes it over too. The devices the job
+     * powered count as on or off: their power commands are not sent again, and the switch waits
+     * the rest of a warm-up when the activity uses the device. A dry run lists what such a
+     * switch sends, and touches nothing. */
+    /* static: room for every device, under the queue lock (not on a request thread's stack) */
+    static orch_warm_t hint[ORCH_WARM_MAX];
+    size_t hint_n = 0;
+    uint32_t job_left = 0;
+    if (g_device_job[0] && job_in_warmup(&job_left)) {
+        hint_n = dry_run ? warm_hint(hint) : job_hand_over(target_activity_id, hint);
+    } else if (!dry_run && !g_device_job[0] && g_warm_n > 0) {
+        /* the switch queued behind a job that has just ended (orch_tick_locked) */
+        hint_n = job_hand_over(target_activity_id, hint);
+    }
+    /* A device-power job sends its commands: the switch waits behind it, as behind a transition
+     * (the latest request wins), so the two never send at the same time and the job's steps are
+     * not dropped; it starts when the job's warm-up begins (orch_tick_locked). A dry run does not
+     * touch the queue. */
+    if (!dry_run && g_device_job[0]) {
+        int changed = (strcmp(g_queued_act, target_activity_id) != 0);
+        if (changed) {
+            snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
+            set_state(g_state); /* the event carries the queued id */
+        }
+        char job[sizeof(g_device_job)];
+        snprintf(job, sizeof(job), "%s", g_device_job);
+        pthread_mutex_unlock(&g_act_lock);
+        if (changed) {
+            printf("[*] Orch: %s requested while device %s is being powered, queued\n", target_activity_id, job);
+            fflush(stdout);
+        }
+        return 1;
+    }
     pthread_mutex_unlock(&g_act_lock);
 
     if (dry_run) {
@@ -1145,8 +1298,10 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
                 uint32_t sw_ms = 0, end_ms = 0;
                 char cur[sizeof(g_current_act)];
                 current_act_copy(cur, sizeof(cur));
+                orch_build_set_warm(hint, hint_n);
                 orch_build_steps(cur, target_activity_id, main_steps, ORCH_MAX_STEPS, &main_count,
                                  bg_steps, ORCH_MAX_STEPS, &bg_count, &sw_ms, &end_ms);
+                orch_build_set_warm(NULL, 0);
                 orch_format_preview_json(target_activity_id, main_steps, main_count,
                                          bg_steps, bg_count, sw_ms, end_ms,
                                          preview_json, preview_len);
@@ -1178,7 +1333,9 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         hub_send_btstack_cmd("stop_reconnect\n");
     }
 
+    orch_build_set_warm(hint, hint_n);
     int rc = orch_compile_transition(target_activity_id);
+    orch_build_set_warm(NULL, 0);
     if (rc != 0) {
         clear_activity_target();
         pthread_mutex_lock(&g_act_lock);
@@ -1233,6 +1390,277 @@ int orch_power_off_if_in(const char *act_id) {
     return rc;
 }
 
+/* The latest end of a warm-up still running, of a device other than skip (NULL: any); 0: none.
+ * An entry stays until the list ends, also once its warm-up is over (a switch that takes the job
+ * over still counts the device as on), and the ready time of the running job's own device is set
+ * again when its warm-up begins (the commands can take longer than planned). Queue lock held. */
+static uint64_t warm_last_ready(uint64_t now, const char *skip) {
+    uint64_t last = 0;
+    for (size_t i = 0; i < g_warm_n; i++) {
+        if (g_warm[i].on && g_warm[i].ready_ms > now && g_warm[i].ready_ms > last &&
+            !(skip && strcmp(g_warm[i].id, skip) == 0))
+            last = g_warm[i].ready_ms;
+    }
+    return last;
+}
+
+static int warm_find(const char *id) {
+    for (size_t i = 0; i < g_warm_n; i++) {
+        if (strcmp(g_warm[i].id, id) == 0) return (int)i;
+    }
+    return -1;
+}
+
+static void warm_remove(const char *id) {
+    int i = warm_find(id);
+    if (i < 0) return;
+    g_warm[i] = g_warm[--g_warm_n];
+}
+
+static void warm_set(const char *id, int on, uint64_t ready_ms) {
+    int i = warm_find(id);
+    if (i < 0 && g_warm_n < ORCH_WARM_MAX) i = (int)g_warm_n++;
+    if (i < 0) return;
+    snprintf(g_warm[i].id, sizeof(g_warm[i].id), "%s", id);
+    g_warm[i].on = on;
+    g_warm[i].ready_ms = on ? ready_ms : 0;
+}
+
+/* The time the running job still runs: what is left of the step that runs, and every step after
+ * it. Queue lock held. */
+static uint32_t job_left_ms(void) {
+    uint64_t left = 0, now = get_now_ms();
+    if (g_next_deadline_ms > now) left += g_next_deadline_ms - now;
+    for (size_t i = g_current_step; i < g_queue_len; i++) {
+        left += (g_queue[i].delay_ms ? g_queue[i].delay_ms : 50) + g_queue[i].hold_ms;
+    }
+    return left > UINT32_MAX ? UINT32_MAX : (uint32_t)left;
+}
+
+/* The running device-power job has sent its commands and only waits the warm-up of a device it
+ * (or a job it took over) powered on: the step that runs is a warm-up step and every step after it
+ * is a delay, and a device's warm-up is not over. A job that waits out its own sequence's delay (a
+ * power off ending with a Delay) is not in a warm-up, also while another device warms up.
+ * *left_ms: the time the job still runs. Queue lock held. */
+static int job_in_warmup(uint32_t *left_ms) {
+    if (!g_device_job[0] || g_current_step == 0 || g_current_step > g_queue_len) return 0;
+    /* the step that runs is one of the job's own steps (a closing Delay included) */
+    if (g_current_step - 1 < g_job_warm_from) return 0;
+    for (size_t i = g_current_step - 1; i < g_queue_len; i++) {
+        if (g_queue[i].type != STEP_ACT_DELAY) return 0;
+    }
+    if (!warm_last_ready(get_now_ms(), NULL)) return 0;
+    *left_ms = job_left_ms();
+    return 1;
+}
+
+/* A switch takes over the running job in its warm-up (the job ends now: its remaining delays are
+ * dropped when the switch's steps are queued), or the job that has just ended: the switch counts
+ * the devices the job (and the jobs it took over) powered as on, with the rest of their warm-up,
+ * or as off. Fills hint (the builder's list). Queue lock held. */
+static size_t warm_hint(orch_warm_t *hint) {
+    uint64_t now = get_now_ms();
+    size_t n = 0;
+    for (size_t i = 0; i < g_warm_n && n < ORCH_WARM_MAX; i++, n++) {
+        snprintf(hint[n].device_id, sizeof(hint[n].device_id), "%.31s", g_warm[i].id);
+        hint[n].off = !g_warm[i].on;
+        hint[n].rest_ms = g_warm[i].on && g_warm[i].ready_ms > now ? (uint32_t)(g_warm[i].ready_ms - now) : 0;
+    }
+    return n;
+}
+
+/* The caller of a device-power request: the calling thread's context (none: the API) */
+static void caller_take(orch_caller_t *c) {
+    const ha_send_ctx_t *x = g_ha_ctx;
+    c->set = 1;
+    c->origin = (uint8_t)(x ? x->origin : HA_ORIGIN_API);
+    c->route = (uint8_t)(x ? x->route : HA_ORIGIN_API);
+    c->mqtt_login = (uint8_t)(x && x->mqtt_login);
+}
+
+/* The first Home Assistant step of a device-power job that the caller (the calling thread's
+ * context) may not send, as a direct command from its route would be refused (12.1: port 8088,
+ * authentication off, MQTT without a broker login): its result, else 0. The other refusals (no
+ * bridge, not exported, a value) are the run's, as for an activity's step: the job sends its other
+ * steps and counts that one as not sent. */
+static int caller_refusal(const orch_step_t *steps, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        const orch_step_t *s = &steps[i];
+        if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0] || (!s->command_id[0] && !s->command_name[0])) continue;
+        int rc = hw_device_command_ha_check_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                                s->command_name[0] ? s->command_name : NULL,
+                                                s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL);
+        if (rc == HW_ERR_HA_AUTH_OFF || rc == HW_ERR_HA_MQTT_LOGIN || rc == HW_ERR_HA_LEGACY) return rc;
+    }
+    return 0;
+}
+
+static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
+    size_t n = warm_hint(hint);
+    if (g_device_job[0]) {
+        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; activity %s takes over its warm-up",
+                 g_device_job, g_device_job_on ? "on" : "off", g_failed_steps, activity_id);
+    } else {
+        ORCH_LOG("Orch: activity %s takes over the devices the device-power job powered", activity_id);
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (hint[i].off) ORCH_LOG("Orch: device %s counted as off", hint[i].device_id);
+        else ORCH_LOG("Orch: device %s counted as on, %u ms of its warm-up left", hint[i].device_id, hint[i].rest_ms);
+    }
+    g_device_job[0] = '\0';
+    g_job_id = 0;
+    g_warm_n = 0;
+    return n;
+}
+
+int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                      cJSON **steps_out) {
+    if (steps_out) *steps_out = NULL;
+    if (!info) return -1;
+    memset(info, 0, sizeof(*info));
+    if (!device_id || !device_id[0]) return -1;
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    if (!steps) return -1;
+    queue_lock();
+    size_t n = 0;
+    /* The device of the running job, or one that job (or a job it took over) powered: the state
+     * can still show what was before the job's commands (a probe lags 10 to 20 s), so it leaves
+     * nothing out here; the rules below decide (running, 409, takeover). */
+    int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
+    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
+    if (rc == 0) info->step_count = n;
+    /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
+     * request is refused where a direct command from there would be (12.1); a dry run sends
+     * nothing and answers at any time */
+    orch_caller_t caller;
+    caller_take(&caller);
+    for (size_t i = 0; rc == 0 && i < n; i++) steps[i].caller = caller;
+    if (rc == 0 && !dry_run && n > 0) {
+        info->refused = caller_refusal(steps, n);
+        if (info->refused) {
+            ORCH_LOG("Orch: power %s device %s refused: a Home Assistant step its caller may not send (%d)",
+                     on ? "on" : "off", device_id, info->refused);
+            rc = -6;
+        }
+    }
+    /* the device's own steps and warm-up, before a wait for another device's warm-up is added */
+    uint32_t own_duration = info->duration_ms;
+    size_t own_steps = n;
+    uint32_t takeover_ms = 0;
+    char prev_job[sizeof(g_device_job)] = "";
+    int prev_on = 0;
+    /* A request that sends nothing answers at any time, as a dry run does */
+    if (rc == 0 && !dry_run && n > 0) {
+        pthread_mutex_lock(&g_act_lock);
+        uint64_t now = get_now_ms();
+        int wi = g_device_job[0] ? warm_find(device_id) : -1;
+        int full = wi < 0 && g_warm_n >= ORCH_WARM_MAX;
+        /* the running job's own device, which the job does not count (it sends none of the
+         * device's power steps: an always-on device's link close) */
+        int own_same = wi < 0 && g_device_job[0] && strcmp(g_device_job, device_id) == 0 && g_device_job_on == on &&
+                       !g_job_failed;
+        if ((wi >= 0 && g_warm[wi].on == on) || own_same) {
+            /* The device already goes that way in the running job, or a job it took over powered
+             * it that way (a power command that could not be sent does not count): nothing is
+             * sent again, a second toggle would switch it back. The answer names that job. */
+            info->running = 1;
+            info->job_id = g_job_id;
+            info->step_count = 0;
+            info->duration_ms = job_left_ms();
+            info->reason[0] = '\0';
+        } else if (g_device_job[0] && !g_queued_act[0] && !full && job_in_warmup(&takeover_ms)) {
+            /* Refused, not queued, while something else sends: the job would interleave with a
+             * switch's or Help's commands, and a second job would drop the first one's steps. A
+             * job in its warm-up gives way: the new job's commands go out at once and it lasts as
+             * long as the warm-up still has to run, as an activity sends every device's power
+             * commands and then waits for the longest warm-up. The job's own device asked the
+             * other way (off during its warm-up) takes it over too: its warm-up is no longer
+             * waited for. Not while an activity switch waits behind the job: that switch goes
+             * next (the main loop starts it as soon as the warm-up begins). */
+            snprintf(prev_job, sizeof(prev_job), "%s", g_device_job);
+            prev_on = g_device_job_on;
+            uint64_t ready = warm_last_ready(now, device_id);
+            takeover_ms = ready > now ? (uint32_t)(ready - now) : 0;
+        } else if (g_device_job[0]) {
+            snprintf(info->busy, sizeof(info->busy), "device_power");
+            snprintf(info->busy_id, sizeof(info->busy_id), "%s", g_device_job);
+            rc = -2;
+        } else if (orch_is_busy() || orch_is_sending()) {
+            snprintf(info->busy, sizeof(info->busy), "activity_switch");
+            snprintf(info->busy_id, sizeof(info->busy_id), "%s", orch_is_busy() ? g_target_act : g_current_act);
+            rc = -2;
+        }
+        pthread_mutex_unlock(&g_act_lock);
+        if (rc == 0 && prev_job[0]) {
+            ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; device %s takes over its warm-up (%u ms left)",
+                     prev_job, prev_on ? "on" : "off", g_failed_steps, device_id, takeover_ms);
+            /* the new job lasts no shorter than the warm-up still to run: its own warm-up is
+             * lengthened, or a wait for that warm-up is added after its steps */
+            uint32_t own_warm = info->warmup_ms;
+            uint32_t before = info->duration_ms - own_warm;
+            uint32_t need = takeover_ms > before ? takeover_ms - before : 0;
+            if (own_warm && need > own_warm) {
+                orch_step_t *last = &steps[n - 1];
+                info->duration_ms += need - own_warm;
+                last->delay_ms = need;
+                snprintf(last->description, sizeof(last->description), "Warmup delay %ums", need);
+            } else if (!own_warm && need > 0 && n < ORCH_MAX_STEPS) {
+                memset(&steps[n], 0, sizeof(steps[n]));
+                steps[n].type = STEP_ACT_DELAY;
+                steps[n].delay_ms = need;
+                snprintf(steps[n].description, sizeof(steps[n].description),
+                         "Wait for the warm-up of the devices powered on before: %ums", need);
+                info->duration_ms += need;
+                n++;
+                info->step_count = n;
+            }
+        }
+        if (rc == 0 && !info->running) {
+            g_failed_steps = 0;
+            orch_enqueue_steps(steps, n);
+            snprintf(g_device_job, sizeof(g_device_job), "%s", device_id);
+            g_device_job_on = on;
+            g_job_id = ++g_job_seq;
+            if (g_job_id == 0) g_job_id = ++g_job_seq;
+            info->job_id = g_job_id;
+            /* its own warm-up ends with its own steps (before any wait added for another's); the
+             * main loop sets the exact time when the warm-up step begins */
+            g_job_warm_idx = SIZE_MAX;
+            g_job_warm_ms = 0;
+            g_job_warm_from = (on && info->warmup_ms) ? own_steps - 1 : own_steps;
+            g_job_cmd_end = info->power_steps;
+            g_job_failed = 0;
+            int pi = warm_find(device_id);
+            g_job_prev_had = pi >= 0;
+            g_job_prev_on = pi >= 0 ? g_warm[pi].on : 0;
+            g_job_prev_ready = pi >= 0 ? g_warm[pi].ready_ms : 0;
+            /* the device goes this way in the job; a power on's ready time is planned from the gaps
+             * and set again when its warm-up begins. Only when the job sends some of the device's
+             * power steps: a job that only closes the Bluetooth link (an always-on device) does
+             * not count it as off, and a switch still sends its power off. */
+            if (info->power_steps > 0)
+                warm_set(device_id, on, on && info->warmup_ms ? get_now_ms() + own_duration : 0);
+            if (on && info->warmup_ms) {
+                g_job_warm_idx = own_steps - 1;
+                g_job_warm_ms = info->warmup_ms;
+            }
+            ORCH_LOG("Orch: power %s device %s, %zu step(s), %u ms (job %u)", on ? "on" : "off", device_id, n,
+                     info->duration_ms, g_job_id);
+            pthread_mutex_lock(&g_act_lock);
+            set_state(g_state); /* same activity and state: the event carries sending true */
+            pthread_mutex_unlock(&g_act_lock);
+        }
+    }
+    queue_unlock();
+    if (rc == 0 && steps_out) {
+        cJSON *arr = cJSON_CreateArray();
+        for (size_t i = 0; arr && !info->running && i < n; i++) cJSON_AddItemToArray(arr, step_json(&steps[i], 1));
+        *steps_out = arr;
+    }
+    free(steps);
+    return rc;
+}
+
 static int is_power_toggle(const orch_step_t *s) {
     if (s->type != STEP_ACT_DEVICE_CMD) return 0;
     /* a Home Assistant command by its class, never by its name alone (12.2) */
@@ -1271,7 +1699,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     *toggle_count = 0;
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
-        if (orch_is_busy()) return -2;
+        if (orch_is_busy() || g_device_job[0]) return -2;
         pthread_mutex_lock(&g_act_lock);
         int running = (strcmp(g_current_act, act_id) == 0);
         pthread_mutex_unlock(&g_act_lock);

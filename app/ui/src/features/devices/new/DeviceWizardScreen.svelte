@@ -3,7 +3,7 @@
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
-  import IconChoiceGrid from '../../../lib/components/IconChoiceGrid.svelte';
+  import IconPicker from '../../../lib/components/IconPicker.svelte';
   import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
   import WizardFrame from '../../../lib/components/WizardFrame.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
@@ -40,7 +40,7 @@
     type DeviceDraft,
     type DeviceKind,
   } from './draft';
-  import { deviceIconChoices } from '../device-icons';
+  import { deviceIconChoices, drawDeviceIcon } from '../device-icons';
   import { PluginTypes } from './plugin-types.svelte';
   import { STEP_TITLES, wizardSteps, type StepId } from './steps';
   import {
@@ -436,10 +436,14 @@
         void install(offer).then((plugin) => plugin && togglePlugin(draft, plugin, true))}
     />
   {:else if step === 'icon'}
-    <IconChoiceGrid
+    <IconPicker
       label={t('device_new.step_icon')}
       choices={deviceIconChoices()}
+      choicesCategory="devices"
       value={draft.icon}
+      draw={drawDeviceIcon}
+      {http}
+      {snackbar}
       onchange={(key) => (draft.icon = key)}
     />
   {:else if step === 'template'}

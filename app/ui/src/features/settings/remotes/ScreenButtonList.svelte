@@ -1,0 +1,237 @@
+<script lang="ts">
+  import moreIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
+  import Badge from '../../../lib/components/Badge.svelte';
+  import Button from '../../../lib/components/Button.svelte';
+  import Icon from '../../../lib/components/Icon.svelte';
+  import ListGroup from '../../../lib/components/ListGroup.svelte';
+  import ListRow from '../../../lib/components/ListRow.svelte';
+  import Menu, { type MenuItem } from '../../../lib/components/Menu.svelte';
+  import SectionLabel from '../../../lib/components/SectionLabel.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import { phosphorPaths } from '../../../lib/icons/phosphor';
+  import type { Device, RemoteSlotMap } from '../../../lib/services/types';
+  import { moveItem } from '../../../lib/util/list';
+  import { commandsOf, deviceById, summarizeBinding, type Names } from './button-map';
+  import {
+    changeScreenButtons,
+    deviceScreenButtons,
+    MAX_SCREEN_BUTTONS,
+    SLOT_SCREEN_ROOM,
+    slotScreenEntries,
+    storedScreenButtons,
+    widthOf,
+    withScreenButtons,
+    type ScreenButton,
+    type ScreenButtonsAt,
+  } from './screen-buttons';
+  import ScreenButtonSheet from './ScreenButtonSheet.svelte';
+
+  /**
+   * The on-screen buttons of an activity or a device page (docs/UI_INVENTORY.md 11.3.14): add,
+   * edit, move and remove them. A device page without buttons of its own shows every command of
+   * the device; choosing its buttons starts from those. Edits change `map` only; the page saves it.
+   */
+  interface Props {
+    map: RemoteSlotMap;
+    at: ScreenButtonsAt;
+    devices: readonly Device[];
+    names: Names;
+    /** The device a new button of the activity starts on. */
+    deviceId: string;
+    /** Opens the long and double press of a button; null where the page offers none. */
+    onmultipress: ((index: number) => void) | null;
+  }
+
+  let { map = $bindable(), at, devices, names, deviceId, onmultipress }: Props = $props();
+
+  /** The button in the sheet: its place and the button as it was opened; `index` null adds one. */
+  let editing = $state<{ index: number | null; opened: ScreenButton } | null>(null);
+  let changed = $state(false);
+
+  const stored = $derived(storedScreenButtons(map, at));
+  const device = $derived(at.scope === 'device' ? deviceById(devices, at.deviceId) : null);
+  const buttons = $derived(stored ?? []);
+  const limit = $derived(MAX_SCREEN_BUTTONS[at.scope]);
+  const commandCount = $derived(commandsOf(device).length);
+  // Every activity's buttons and favourites share one push: past its room, the last are left out.
+  const slotEntries = $derived(at.scope === 'activity' ? slotScreenEntries(map) : 0);
+  const morePaths = phosphorPaths(moreIcon);
+  const widthLabels = {
+    '50': 'screen_buttons.width_half',
+    '33': 'screen_buttons.width_third',
+  } as const;
+
+  const title = (button: ScreenButton, index: number) =>
+    button.label || button.command || `#${index + 1}`;
+
+  function subtitle(button: ScreenButton): string {
+    const width = widthOf(button);
+    const summary = summarizeBinding(button, names);
+    return width === '100' || at.scope === 'device'
+      ? summary
+      : `${summary} · ${t(widthLabels[width])}`;
+  }
+
+  function menuItems(index: number): MenuItem[] {
+    return [
+      { id: 'edit', label: t('screen_buttons.edit') },
+      { id: 'up', label: t('screen_buttons.move_up'), disabled: index === 0 },
+      { id: 'down', label: t('screen_buttons.move_down'), disabled: index === buttons.length - 1 },
+      ...(onmultipress ? [{ id: 'multi', label: t('screen_buttons.multi_press') }] : []),
+      { id: 'remove', label: t('screen_buttons.remove') },
+    ];
+  }
+
+  const change = (edit: (list: ScreenButton[]) => ScreenButton[]) =>
+    (map = changeScreenButtons(map, at, devices, edit));
+
+  function open(index: number | null): void {
+    changed = false;
+    editing = { index, opened: index === null ? {} : $state.snapshot(buttons[index]!) };
+  }
+
+  function onaction(index: number, action: string): void {
+    if (action === 'edit') open(index);
+    else if (action === 'up' || action === 'down')
+      change((list) => moveItem(list, index, index + (action === 'up' ? -1 : 1)));
+    else if (action === 'multi') onmultipress?.(index);
+    else change((list) => list.filter((_, i) => i !== index));
+  }
+
+  /**
+   * Puts the edited button back in its place. The Hub's map may have been read again meanwhile:
+   * when that place holds another button now, the sheet says so rather than overwrite it.
+   */
+  function save(button: ScreenButton): void {
+    const { index, opened } = editing!;
+    if (index === null) {
+      change((list) => [...list, button]);
+    } else if (JSON.stringify(buttons[index]) === JSON.stringify(opened)) {
+      change((list) => list.map((current, i) => (i === index ? button : current)));
+    } else {
+      changed = true;
+      return;
+    }
+    editing = null;
+  }
+</script>
+
+<section class="screen-buttons">
+  <SectionLabel label={t('remotes.screen_buttons_section')} />
+  <p class="note">
+    {t(at.scope === 'activity' ? 'screen_buttons.help_activity' : 'screen_buttons.help_device')}
+  </p>
+
+  {#if stored === null}
+    <p class="note">
+      {commandCount > MAX_SCREEN_BUTTONS.device
+        ? t('screen_buttons.device_default_capped', {
+            max: MAX_SCREEN_BUTTONS.device,
+            count: commandCount,
+            device: device?.name ?? '',
+          })
+        : t('screen_buttons.device_default', {
+            count: commandCount,
+            device: device?.name ?? '',
+          })}
+    </p>
+    <div class="actions">
+      <Button
+        size="small"
+        variant="outlined"
+        onclick={() => (map = withScreenButtons(map, at, deviceScreenButtons(device)))}
+      >
+        {t('screen_buttons.customize')}
+      </Button>
+    </div>
+  {:else}
+    {#if buttons.length === 0}
+      <p class="note">
+        {t(at.scope === 'activity' ? 'screen_buttons.none_activity' : 'screen_buttons.none_device')}
+      </p>
+    {:else}
+      <ListGroup label={t('remotes.screen_buttons_section')}>
+        {#each buttons as button, index (index)}
+          <ListRow
+            title={title(button, index)}
+            subtitle={subtitle(button)}
+            onclick={() => open(index)}
+          >
+            {#snippet trailing()}
+              {#if button.longPress || button.doublePress}
+                <Badge label={t('remotes.multi_badge')} />
+              {/if}
+              <Menu
+                label={t('screen_buttons.more', { name: title(button, index) })}
+                items={menuItems(index)}
+                onselect={(action) => onaction(index, action)}
+              >
+                {#snippet trigger()}<Icon paths={morePaths} size={20} />{/snippet}
+              </Menu>
+            {/snippet}
+          </ListRow>
+        {/each}
+      </ListGroup>
+    {/if}
+    <div class="actions">
+      <Button
+        size="small"
+        variant="tonal"
+        disabled={buttons.length >= limit}
+        onclick={() => open(null)}
+      >
+        {t('screen_buttons.add')}
+      </Button>
+      {#if at.scope === 'device'}
+        <Button
+          size="small"
+          variant="text"
+          onclick={() => (map = withScreenButtons(map, at, null))}
+        >
+          {t('screen_buttons.use_all')}
+        </Button>
+      {/if}
+    </div>
+    {#if buttons.length >= limit}
+      <p class="note">{t('screen_buttons.limit', { count: limit })}</p>
+    {/if}
+    {#if slotEntries > SLOT_SCREEN_ROOM}
+      <p class="note">
+        {t('screen_buttons.slot_full', { room: SLOT_SCREEN_ROOM, count: slotEntries })}
+      </p>
+    {/if}
+  {/if}
+</section>
+
+{#if editing}
+  <ScreenButtonSheet
+    button={editing.opened}
+    isNew={editing.index === null}
+    {at}
+    {names}
+    {deviceId}
+    error={changed ? t('screen_buttons.changed') : null}
+    onsave={save}
+    onclose={() => (editing = null)}
+  />
+{/if}
+
+<style>
+  .screen-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-caption);
+  }
+</style>
