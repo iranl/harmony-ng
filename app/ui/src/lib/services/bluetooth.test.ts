@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
+import { btAckFixture, btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
 import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
@@ -204,6 +204,28 @@ describe('btTypedAt', () => {
     expect(btTypedAt(ws)).toBe(1000 + 7 * 30);
     // Another socket is another Hub.
     expect(btTypedAt(btSocket())).toBe(0);
+  });
+
+  it('counts a text from the moment it goes, before the Hub answers', async () => {
+    vi.useFakeTimers({ now: 1000 });
+    let answer: () => void = () => undefined;
+    const ws = btSocket(
+      (action) => new Promise((resolve) => (answer = () => resolve(btAckFixture(action)))),
+    );
+
+    const sent = sendBtText(ws, 'hello');
+    expect(btTypedAt(ws)).toBe(1000 + 5 * 30);
+    answer();
+    await sent;
+    expect(btTypedAt(ws)).toBe(1000 + 5 * 30);
+  });
+
+  it('keeps the time of a text that may have gone out', async () => {
+    vi.useFakeTimers({ now: 1000 });
+    const ws = btSocket(() => Promise.reject(new HubWsError('timeout', 'timeout')));
+
+    await expect(sendBtText(ws, 'hello')).rejects.toBeInstanceOf(HubWsError);
+    expect(btTypedAt(ws)).toBe(1000 + 5 * 30);
   });
 
   it('counts no text the Hub refused', async () => {

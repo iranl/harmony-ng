@@ -248,12 +248,21 @@ export function btTypedAt(ws: BtSocket): number {
 }
 
 /**
- * Types a text on the host; line breaks become spaces (docs/API.md 10.7a). Once the Hub took it,
- * {@link btTypedAt} moves on by {@link BT_TEXT_WAIT_MS} a character: the Hub queues the texts.
+ * Types a text on the host; line breaks become spaces (docs/API.md 10.7a). As it goes,
+ * {@link btTypedAt} moves on by {@link BT_TEXT_WAIT_MS} a character, the Hub queueing the texts:
+ * a key sent before the Hub's answer waits for it too. A text that surely never left gives its
+ * time back, unless another went after it.
  */
 export async function sendBtText(ws: BtSocket, text: string, target?: string): Promise<void> {
-  await sendBtAction(ws, 'bt_text', { text }, target);
-  typedAt.set(ws, Math.max(btTypedAt(ws), Date.now()) + [...text].length * BT_TEXT_WAIT_MS);
+  const before = btTypedAt(ws);
+  const after = Math.max(before, Date.now()) + [...text].length * BT_TEXT_WAIT_MS;
+  typedAt.set(ws, after);
+  try {
+    await sendBtAction(ws, 'bt_text', { text }, target);
+  } catch (error) {
+    if (btReportUnsent(error) && btTypedAt(ws) === after) typedAt.set(ws, before);
+    throw error;
+  }
 }
 
 export type BtMouseButton = 'left' | 'middle' | 'right';

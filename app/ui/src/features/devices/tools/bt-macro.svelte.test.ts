@@ -276,6 +276,45 @@ describe('BtMacroRun', () => {
     expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
   });
 
+  it('waits again for a text sent while it waits', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+
+    await sendBtText(ws, 'hello');
+    const done = run.start([{ op: 'key', key: 'enter' }], 0);
+    await vi.advanceTimersByTimeAsync(50);
+    await sendBtText(ws, 'abc');
+    // "abc" is typed after "hello": until 150 + 3 × 30 ms.
+    await vi.advanceTimersByTimeAsync(240 - 50 - 1);
+    expect(ws.sendAction).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual([
+      'bt_text',
+      'bt_text',
+      'bt_key',
+    ]);
+  });
+
+  it('waits for a text the Hub has not answered yet', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket(
+      (action) => new Promise((resolve) => setTimeout(() => resolve(btAckFixture(action)), 40)),
+    );
+    const run = new BtMacroRun(ws);
+
+    void sendBtText(ws, 'hello');
+    const done = run.start([{ op: 'key', key: 'enter' }], 0);
+    await vi.advanceTimersByTimeAsync(5 * 30 - 1);
+    expect(ws.sendAction).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1 + 40);
+    await done;
+
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
+  });
+
   it('does not let a stopped run’s wait end the next run’s wait early', async () => {
     vi.useFakeTimers();
     const ws = btSocket();
