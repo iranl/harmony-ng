@@ -85,3 +85,32 @@ test('moves, taps and scrolls on the touchpad, and keeps its speed', async ({ pa
   await page.getByRole('tab', { name: 'Touchpad' }).click();
   await expect(page.getByRole('combobox', { name: 'Pointer speed' })).toHaveValue('3');
 });
+
+test('the Bluetooth keyboard tool sends to the host picked and runs a macro there', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('-1', 0), { bluetooth: true });
+  const hosts = [
+    { addr: 'AA:BB:CC:DD:EE:02', name: 'Laptop', connected: false, paired: true },
+    { addr: host, name: 'Living room', connected: true, paired: true },
+  ];
+  await page.route('**/api/bt-status', (route) =>
+    route.fulfill({
+      json: { ok: true, running: true, connected: true, pairing: false, hosts },
+    }),
+  );
+  await page.goto('/#/devices');
+  await page.getByRole('link', { name: /Bluetooth keyboard/ }).click();
+
+  await page.getByRole('combobox', { name: 'Send to' }).selectOption('Laptop');
+  await page.getByRole('group', { name: 'Keyboard' }).getByRole('button', { name: 'Esc' }).click();
+  await page.getByRole('textbox', { name: 'Script' }).fill('KEY home\nWAIT 10\nTEXT hi');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByText('Macro finished')).toBeVisible();
+
+  expect(sent(hub.frames)).toEqual([
+    { action: 'bt_key', key: 'escape', keyAction: 'tap', text: undefined, target: hosts[0].addr },
+    { action: 'bt_key', key: 'home', keyAction: 'tap', text: undefined, target: hosts[0].addr },
+    { action: 'bt_text', key: undefined, keyAction: undefined, text: 'hi', target: hosts[0].addr },
+  ]);
+});

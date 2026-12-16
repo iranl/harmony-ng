@@ -20,6 +20,7 @@ import {
   linkBtDevice,
   reconnectBtHost,
   releaseAllBtKeys,
+  saveBtMacro,
   sendBtKey,
   sendBtMouse,
   sendBtPin,
@@ -180,6 +181,28 @@ describe('Bluetooth keys, text and mouse', () => {
     const ws = btSocket(async () => Promise.reject(closed));
 
     await expect(sendBtText(ws, 'hello')).rejects.toBe(closed);
+  });
+});
+
+describe('saveBtMacro', () => {
+  it('stores the script as a command of the device', async () => {
+    const http = hub();
+    await saveBtMacro(http, '2002', 'Search', 'KEY ctrl+f\nTEXT news');
+    expect(http.post).toHaveBeenCalledWith('/bt/command', {
+      deviceId: '2002',
+      name: 'Search',
+      script: 'KEY ctrl+f\nTEXT news',
+    });
+  });
+
+  it('rejects when the Hub stored nothing (no such device)', async () => {
+    const http = mockHubHttp(
+      async () => ({}),
+      async () => ({ ok: false }),
+    );
+    await expect(saveBtMacro(http, '404', 'Search', 'KEY enter')).rejects.toThrow(
+      'The Hub did not store the macro',
+    );
   });
 });
 
