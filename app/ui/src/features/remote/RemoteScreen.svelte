@@ -6,6 +6,7 @@
   import IconTile from '../../lib/components/IconTile.svelte';
   import ListGroup from '../../lib/components/ListGroup.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { fillPattern } from '../../lib/router/match';
@@ -21,6 +22,7 @@
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
+  import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
@@ -50,6 +52,7 @@
   }: Props = $props();
 
   const isAdmin = $derived(session.role === 'admin');
+  const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
@@ -116,7 +119,7 @@
     </div>
   {/if}
 {:else}
-  {@const visible = (inventory.devices ?? []).filter((d) => !d.hideInDevicesTab)}
+  {@const visible = shownDevices(inventory.devices ?? [])}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
     <ScreenTitle
@@ -136,17 +139,21 @@
         action={isAdmin ? createActivity : undefined}
       />
     {:else}
-      <ul class="tiles" aria-label={t('nav.activities')}>
+      <!-- role: Safari drops the list, and its name, from a list without markers. -->
+      <ul class="tiles" role="list" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
+          {@const devices = devicesLine(activity)}
           <li>
             <button
               type="button"
               disabled={unknown}
               onclick={() => void control.startActivity(activity.id)}
             >
-              <Icon paths={activityIconPaths(activity)} />
+              <IconTile>
+                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+              </IconTile>
               <strong>{activity.name}</strong>
-              {#if devicesLine(activity)}<small>{devicesLine(activity)}</small>{/if}
+              {#if devices}<small>{devices}</small>{/if}
             </button>
           </li>
         {/each}
@@ -154,19 +161,22 @@
     {/if}
 
     {#if visible.length}
-      <ListGroup label={t('nav.devices')}>
-        {#each visible as device (device.id)}
-          <ListRow
-            title={device.name}
-            href={'#' + fillPattern('/devices/:id', { id: device.id })}
-            chevron
-          >
-            {#snippet leading()}<IconTile>
-                {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
-              </IconTile>{/snippet}
-          </ListRow>
-        {/each}
-      </ListGroup>
+      <section>
+        <SectionLabel label={t('nav.devices')} id={`${uid}-devices`} />
+        <ListGroup labelledby={`${uid}-devices`}>
+          {#each visible as device (device.id)}
+            <ListRow
+              title={device.name}
+              href={'#' + fillPattern('/devices/:id', { id: device.id })}
+              chevron
+            >
+              {#snippet leading()}<IconTile>
+                  {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+                </IconTile>{/snippet}
+            </ListRow>
+          {/each}
+        </ListGroup>
+      </section>
     {/if}
   </div>
 {/if}
@@ -203,14 +213,14 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    justify-content: flex-end;
     gap: var(--space-2);
     width: 100%;
     height: 100%;
     padding: var(--space-4);
-    border: 0;
+    /* Forced colours drop the fill: the border then draws the tile. */
+    border: 1px solid transparent;
     border-radius: var(--radius-card);
-    background: linear-gradient(145deg, var(--primary-container), var(--card));
+    background: var(--card);
     color: var(--text);
     font: inherit;
     text-align: start;
@@ -224,15 +234,10 @@
   .tiles button:focus-visible {
     box-shadow: var(--focus-ring);
   }
-  .tiles button:enabled:hover {
-    background: var(--primary-container);
-    color: var(--on-primary-container);
-  }
-  .tiles button :global(svg) {
-    width: 3rem;
-    height: 3rem;
-    color: var(--primary);
-    margin-bottom: var(--space-2);
+  @media (hover: hover) {
+    .tiles button:enabled:hover {
+      background: var(--key);
+    }
   }
   .tiles small {
     color: var(--text-variant);

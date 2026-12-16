@@ -182,9 +182,13 @@ layout with the remote scaled to the height.
 
 ### 7.1 Remote, nothing running
 
-Title "Everything's off", subtitle "What do you want to do?". One card per activity (icon tile,
-name, its devices in one line, a start glyph). Tapping a card starts it. With no activities, an
-empty state with one button, "Create an activity".
+Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
+its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+an empty state with one button, "Create an activity" (admins only).
+
+Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
+set to "Hide in Devices". A row opens the device's page, also while the Hub's state is unknown.
+The list shows under the empty state too.
 
 ### 7.2 Remote, starting or stopping
 

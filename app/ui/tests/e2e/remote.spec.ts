@@ -306,3 +306,14 @@ test('edits the on-screen buttons of the running activity and saves them to the 
   await editor.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
 });
+
+test('the activity tiles keep an outline in forced colours, where fills are dropped', async ({
+  page,
+}) => {
+  await fakeHub(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/#/remote');
+  const tile = cards(page).getByRole('button', { name: /Watch TV/ });
+  await expect(tile).toHaveCSS('border-top-style', 'solid');
+  await expect(tile).toHaveCSS('border-top-width', '1px');
+});

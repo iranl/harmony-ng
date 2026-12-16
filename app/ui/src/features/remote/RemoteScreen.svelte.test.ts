@@ -130,6 +130,12 @@ describe('RemoteScreen', () => {
 
     expect(screen.getByRole('heading', { name: 'State unknown' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Watch TV/ })).toBeDisabled();
+    // A device's page still opens: the list has its own name, and an icon in each row.
+    const devices = within(screen.getByRole('list', { name: 'Devices' }));
+    const link = devices.getByRole('link', { name: 'TV' });
+    expect(link).toHaveAttribute('href', '#/devices/2001');
+    expect(link.querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Devices' })).toBeVisible();
   });
 
   it('offers admins to create the first activity', async () => {
