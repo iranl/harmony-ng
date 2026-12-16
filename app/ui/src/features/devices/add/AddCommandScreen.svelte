@@ -1,16 +1,30 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
   import SelectField from '../../../lib/components/SelectField.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { fillPattern } from '../../../lib/router/match';
   import { getRouter } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import { btHostState, sendBtKey, type BtHub } from '../../../lib/services/bluetooth';
-  import { saveCommand, type CommandFields } from '../../../lib/services/commands';
-  import type { HubHttpClient } from '../../../lib/services/http';
+  import {
+    CommandsPartlySaved,
+    isMacro,
+    saveCommand,
+    saveCommands,
+    type CommandFields,
+  } from '../../../lib/services/commands';
+  import { sendDeviceCommand, sendIrCode } from '../../../lib/services/devices';
+  import { commandForm, testPress } from '../command-form';
+  import { HubError, type HubHttpClient } from '../../../lib/services/http';
+  import { learnIrCode, testLearnedCode, type LearnedCode } from '../../../lib/services/ir';
+  import {
+    appHarmonyArchive,
+    type HarmonyArchive as Archive,
+  } from '../../../lib/services/harmony-archive';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { testMqttPulse } from '../../../lib/services/mqtt';
@@ -21,12 +35,16 @@
     type NetTestResult,
     type NetTransport,
   } from '../../../lib/services/net-devices';
-  import type { Device, NetConnectionSave } from '../../../lib/services/types';
+  import { getPlugins, pluginCatalogue } from '../../../lib/services/plugins';
+  import type { Device, DeviceCommand, NetConnectionSave } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
   import { deviceHost } from '../../remote/bt-keys';
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
-  import { creatableChoices, newCommandFields } from './add-command';
+  import IrLearn from './IrLearn.svelte';
+  import HarmonyArchive from './HarmonyArchive.svelte';
+  import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
   import MqttCommand from './MqttCommand.svelte';
@@ -34,6 +52,8 @@
   import { testSummary } from './net';
   import NetCommandEditor from './NetCommandEditor.svelte';
   import NetConnectionForm from './NetConnectionForm.svelte';
+  import PluginCatalog from './PluginCatalog.svelte';
+  import PluginCustomCommand from './PluginCustomCommand.svelte';
 
   /**
    * Adds commands to a device (docs/UI_DESIGN.md 7.5), at `/devices/<id>/commands/add/<transport>`
@@ -43,13 +63,23 @@
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: BtHub & Pick<HubStore, 'mqttStatus'>;
-    http?: Pick<HubHttpClient, 'post'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
+    /** The Harmony IR archive, read on the Internet when asked. */
+    archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
   }
 
-  let { params, inventory = appInventory(), hub = getHub(), http = appHubHttp }: Props = $props();
+  let {
+    params,
+    inventory = appInventory(),
+    hub = getHub(),
+    http = appHubHttp,
+    archive = appHarmonyArchive(),
+  }: Props = $props();
 
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
+  type PluginView = 'catalogue' | 'custom';
+  type IrView = 'learn' | 'archive';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -64,6 +94,42 @@
   let shownChoice = $derived(choice ? choiceKey(choice) : '');
   $effect(() => {
     if (!router.leavePending) shownChoice = choice ? choiceKey(choice) : '';
+  });
+
+  let pluginView = $state<PluginView>('catalogue');
+  let irView = $state<IrView>('learn');
+
+  /** The plugin's catalogue, read when its transport is shown: null while it is read. */
+  interface Catalogue {
+    readonly plugin: string;
+    readonly commands: DeviceCommand[] | null;
+    readonly error: string;
+  }
+  const plugin = $derived(
+    device && choice?.transport === 'plugin' ? choicePlugin(device, choice) : '',
+  );
+  let catalogue = $state.raw<Catalogue | null>(null);
+  let catalogueReads = 0;
+  $effect(() => {
+    const id = plugin;
+    if (!id) return;
+    const read = ++catalogueReads;
+    untrack(() => {
+      catalogue = { plugin: id, commands: null, error: '' };
+      getPlugins(http).then(
+        ({ plugins }) => {
+          if (read !== catalogueReads) return;
+          const definition = plugins.find((each) => each.id === id)?.device_definition;
+          // A sequence is saved with its steps, which no creator here makes.
+          const commands = pluginCatalogue(id, definition).filter((each) => !isMacro(each));
+          catalogue = { plugin: id, commands, error: '' };
+        },
+        (failure: unknown) => {
+          if (read === catalogueReads)
+            catalogue = { plugin: id, commands: [], error: errorMessage(failure) };
+        },
+      );
+    });
   });
 
   useTopBar(() => ({
@@ -131,6 +197,65 @@
     return summary(await testNet(http, on.id, { command: name }));
   }
 
+  /** Adds the commands (in pieces the Hub takes), then reads the list again. */
+  async function addAll(
+    on: Device,
+    to: TransportChoice,
+    all: readonly CommandFields[],
+  ): Promise<string> {
+    const fields = all.map((each) => newCommandFields(on, to, each));
+    const count = await saveCommands(http, on.id, fields).catch(async (failure: unknown) => {
+      if (!(failure instanceof CommandsPartlySaved)) throw failure;
+      // The pieces stored are on the Hub: the list shows them, the status line says what is not.
+      await inventory.load();
+      throw new CommandsPartlySaved(
+        failure.stored,
+        failure.cause,
+        t('command_add.partly_added', {
+          count: failure.stored,
+          error: errorMessage(failure.cause),
+        }),
+      );
+    });
+    await inventory.load();
+    return t('command_add.added_all', { count });
+  }
+
+  /** Sends a saved plugin command, in its slot on a combined device. */
+  async function sendPlugin(on: Device, to: TransportChoice, name: string): Promise<string> {
+    const { transport, plugin: own } = to;
+    const slot = on.type === 'Combined' ? { transport, ...(own && { plugin: own }) } : {};
+    await sendDeviceCommand(http, on.id, { name, ...slot });
+    return t('devices.sent', { command: name, device: on.name });
+  }
+
+  /** What a learn the Hub refused says (docs/API.md 5.2a). */
+  const LEARN_FAILURES: Readonly<Partial<Record<number, MessageKey>>> = {
+    408: 'command_add.learn_none',
+    409: 'command_add.learn_busy',
+    503: 'command_add.learn_no_receiver',
+  };
+
+  async function learnCode(): Promise<LearnedCode> {
+    try {
+      return await learnIrCode(http);
+    } catch (failure) {
+      const reason = failure instanceof HubError && LEARN_FAILURES[failure.status ?? 0];
+      throw reason ? new Error(t(reason)) : failure;
+    }
+  }
+
+  async function testLearned(on: Device, code: string): Promise<string> {
+    await testLearnedCode(http, on.id, code);
+    return t('commands.code_sent');
+  }
+
+  /** Sends a code once as the device's infrared commands go out: its port and repeats. */
+  async function blast(on: Device, code: string): Promise<string> {
+    await sendIrCode(http, code, testPress(on, commandForm({ name: '' })));
+    return t('commands.code_sent');
+  }
+
   /** Saves the command, then reads the list again, so the creators see it among the device's. */
   async function add(on: Device, to: TransportChoice, fields: CommandFields): Promise<string> {
     const saved = newCommandFields(on, to, fields);
@@ -162,7 +287,51 @@
     {/if}
     <!-- A creator belongs to one device and transport: another starts it afresh. -->
     {#key `${device.id}/${choiceKey(choice)}`}
-      {#if choice.transport === 'bt'}
+      {#if choice.transport === 'ir'}
+        <SegmentedTabs
+          id="ir-add"
+          label={t('command_add.ir_views')}
+          segments={[
+            { id: 'learn', label: t('command_add.learn_tab') },
+            { id: 'archive', label: t('command_add.archive_tab') },
+          ]}
+          selected={irView}
+          onselect={(segment) => (irView = segment as IrView)}
+          panelId={(id) => `ir-add-${id}`}
+        />
+        <!-- Both stay drawn, hidden in turn: a learned code or a pick survives a switch of tab,
+             which no leave guard sees since the address stays. -->
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-learn"
+          aria-labelledby={segmentTabId('ir-add', 'learn')}
+          hidden={irView !== 'learn'}
+        >
+          <IrLearn
+            {device}
+            {choice}
+            learn={learnCode}
+            test={(code) => testLearned(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-archive"
+          aria-labelledby={segmentTabId('ir-add', 'archive')}
+          hidden={irView !== 'archive'}
+        >
+          <HarmonyArchive
+            {device}
+            {choice}
+            {archive}
+            test={(code) => blast(device, code)}
+            addAll={(all) => addAll(device, choice, all)}
+          />
+        </div>
+      {:else if choice.transport === 'bt'}
         <SegmentedTabs
           id="bt-add"
           label={t('command_add.bt_views')}
@@ -220,6 +389,56 @@
           add={(fields) => add(device, choice, fields)}
           test={(name) => runCommand(device, name)}
         />
+      {:else if choice.transport === 'plugin'}
+        <SegmentedTabs
+          id="plugin-add"
+          label={t('command_add.plugin_views')}
+          segments={[
+            { id: 'catalogue', label: t('command_add.plugin_catalogue') },
+            { id: 'custom', label: t('command_add.bt_custom') },
+          ]}
+          selected={pluginView}
+          onselect={(segment) => (pluginView = segment as PluginView)}
+          panelId={(id) => `plugin-add-${id}`}
+        />
+        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-custom"
+          aria-labelledby={segmentTabId('plugin-add', 'custom')}
+          hidden={pluginView !== 'custom'}
+        >
+          <PluginCustomCommand
+            {device}
+            {choice}
+            {plugin}
+            add={(fields) => add(device, choice, fields)}
+            test={(name) => sendPlugin(device, choice, name)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-catalogue"
+          aria-labelledby={segmentTabId('plugin-add', 'catalogue')}
+          hidden={pluginView !== 'catalogue'}
+        >
+          {#if catalogue?.plugin !== plugin || catalogue.commands === null}
+            <p class="loading" role="status">{t('app.loading')}</p>
+          {:else if catalogue.error}
+            <EmptyState message={t('command_add.plugin_load_failed', { error: catalogue.error })} />
+          {:else}
+            <PluginCatalog
+              {device}
+              {choice}
+              {plugin}
+              commands={catalogue.commands}
+              add={(fields) => add(device, choice, fields)}
+              addAll={(all) => addAll(device, choice, all)}
+            />
+          {/if}
+        </div>
       {:else}
         <MqttCommand
           {device}
@@ -234,6 +453,11 @@
 {/snippet}
 
 <style>
+  .loading {
+    margin: 0;
+    color: var(--text-variant);
+  }
+
   .page,
   .panel {
     display: flex;

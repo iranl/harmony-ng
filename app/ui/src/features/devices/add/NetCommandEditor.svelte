@@ -154,7 +154,7 @@
   <CreatorStatus {request} />
   <div class="actions">
     <Button variant="outlined" disabled={request.busy} onclick={() => void save(true)}>
-      {t('command_add.net_save_test')}
+      {t('command_add.save_test')}
     </Button>
     <Button type="submit" loading={request.busy}>{t('actions.save')}</Button>
   </div>

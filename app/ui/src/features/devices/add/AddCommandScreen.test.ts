@@ -2,11 +2,21 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
+import { CommandsPartlySaved } from '../../../lib/services/commands';
 import { HubError } from '../../../lib/services/http';
 import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
+import { learnedCodeFixture } from '../../../test/fixtures/ir';
+import { HarmonyArchive } from '../../../lib/services/harmony-archive';
+import {
+  archiveCodesetFixture,
+  archiveDeviceFixture,
+  archiveIndexFixture,
+  archiveModelsFixture,
+} from '../../../test/fixtures/harmonyArchive';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
 import AddCommandHost from '../../../test/harness/AddCommandHost.svelte';
@@ -38,6 +48,14 @@ const avr: Device = {
   tcp: { netHost: 'avr.lan', netPort: 23 },
   commands: [],
 };
+const samsung: Device = {
+  id: '3050',
+  name: 'Samsung',
+  type: 'plugin:samsung-tv',
+  plugin: 'samsung-tv',
+  config: { hdmi_via_ir: true },
+  commands: [{ name: 'Home', keyCode: 'PLUGIN:samsung-tv:KEY_HOME' }],
+};
 const den: Device = {
   id: '3020',
   name: 'Den',
@@ -46,6 +64,20 @@ const den: Device = {
   bdaddr: '11:22:33:44:55:66',
   commands: [{ name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' }],
 };
+
+/** The Harmony archive's files, served by path; a request for any other fails. */
+const archiveFiles: Record<string, unknown> = {
+  'index.json': archiveIndexFixture,
+  'devices/Sony/index.json': archiveModelsFixture,
+  'devices/Sony/kdl-32bx328.json': archiveDeviceFixture,
+  'codesets/a0/a02716b93841c0d3.json': archiveCodesetFixture,
+};
+const download = vi.fn(async (url: string | URL | Request) => {
+  const path = String(url).replace(/^.*logitech-harmony-ir-archive@main\//, '');
+  return path in archiveFiles
+    ? Response.json(archiveFiles[path])
+    : new Response('', { status: 404 });
+});
 
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
@@ -56,19 +88,29 @@ function renderScreen(
   id: string,
   transport: string,
   post: (path: string, body: unknown) => Promise<unknown> = async () => mqttTestPulseFixture,
+  get: () => Promise<unknown> = async () => ({
+    ...pluginsFixture,
+    plugins: [...pluginsFixture.plugins, cataloguePlugin],
+  }),
   { btStatus = btStatusFixture as BtStatusEvent | null, extra = [] as Device[] } = {},
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den, ...extra].map(
-    (device) => ({
-      ...device,
-    }),
-  );
+  const devices: Device[] = [
+    ...inventoryFixture.devices,
+    plug,
+    lights,
+    avr,
+    samsung,
+    den,
+    ...extra,
+  ].map((device) => ({
+    ...device,
+  }));
   const tab = devicesTab(devices);
   tab.inventoryHttp.get.mockImplementation(async () => ({
     devices: devices.map((device) => ({ ...device })),
   }));
   const http = mockHubHttp(
-    async () => ({}),
+    get,
     async (path: string, body: Record<string, string>): Promise<unknown> => {
       if (path === '/api/device-save') keepToken(devices, body);
       if (path !== '/api/command-save') return post(path, body);
@@ -81,7 +123,14 @@ function renderScreen(
   const hub = { ...btSocket(undefined, btStatus), mqttStatus: mqttStatusFixture };
   window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
   const router = createRouter();
-  const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
+  const props = {
+    params: { id, transport },
+    inventory: tab.inventory,
+    hub,
+    http,
+    router,
+    archive: new HarmonyArchive(download as typeof fetch),
+  };
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
   const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
@@ -111,6 +160,186 @@ afterEach(() => {
 });
 
 describe('AddCommandScreen', () => {
+  describe('learning', () => {
+    it('learns a press, shows its code and what it is, tests and saves it', async () => {
+      const { http } = renderScreen('2001', 'ir', async (path) =>
+        path === '/api/capture' ? learnedCodeFixture : { ok: true, port: 7 },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      expect(http.post).toHaveBeenCalledWith('/api/capture', { timeout: 10 }, { timeoutMs: 20000 });
+      expect(status()).toHaveTextContent('Learned: 1 frame, 24 ms at 38.0 kHz.');
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', {
+        deviceId: '2001',
+        keycode: learnedCodeFixture.raw,
+      });
+      expect(status()).toHaveTextContent('Code sent.');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Enter a command name.',
+      );
+      await userEvent.type(screen.getByLabelText('Command name'), 'Input HDMI 2');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '2001',
+        name: 'Input HDMI 2',
+        raw: learnedCodeFixture.raw,
+      });
+      await waitFor(() => expect(screen.queryByLabelText('Learned code')).toBeNull());
+      expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
+    });
+
+    it('says what to do when no press came, and when another learn runs', async () => {
+      let answer = 408;
+      renderScreen('2001', 'ir', async () => {
+        throw new HubError('http', 'Timeout', { status: answer });
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent(
+        'No press came in 10 s: hold the remote closer and tap the key once.',
+      );
+      answer = 409;
+      await userEvent.click(screen.getByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent('Another learn is running on the Hub.');
+      answer = 500;
+      await userEvent.click(screen.getByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent('Timeout');
+    });
+
+    it('saves a learned code over a combined device’s infrared', async () => {
+      const { http } = renderScreen('3020', 'ir', async () => learnedCodeFixture);
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Mute');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '3020',
+        name: 'Mute',
+        raw: learnedCodeFixture.raw,
+        transport: 'ir',
+      });
+    });
+  });
+
+  describe('Harmony archive', () => {
+    async function openSony(): Promise<void> {
+      await userEvent.click(await screen.findByRole('tab', { name: 'Harmony archive' }));
+      expect(download).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Search the archive' }));
+      await userEvent.type(await screen.findByLabelText('Manufacturer'), 'Sony');
+      await userEvent.type(await screen.findByLabelText('Model'), 'kdl-32bx328');
+      await screen.findByRole('list', { name: 'Commands of kdl-32bx328' });
+    }
+
+    it('reads the archive only once asked, then shows the model’s specs and commands', async () => {
+      download.mockClear();
+      renderScreen('2001', 'ir');
+      await openSony();
+      expect(screen.getByRole('list', { name: 'Specifications' })).toHaveTextContent(
+        /Power: separate On and Off\s*Inputs: HDMI 1, HDMI 2\s*Warm-up: 5 s/,
+      );
+      const rows = within(screen.getByRole('list', { name: 'Commands of kdl-32bx328' }));
+      expect(
+        rows.getAllByRole('checkbox').map((box) => (box as HTMLInputElement).checked),
+        // The fixture's TV has PowerOn and PowerOff: only VolumeUp is picked.
+      ).toEqual([false, false, true]);
+      expect(rows.getAllByText('Power')).toHaveLength(2);
+    });
+
+    it('sends a command once, and imports those picked, saying which replace one', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 2 }));
+      await openSony();
+      await userEvent.click(screen.getByRole('button', { name: 'Send VolumeUp' }));
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        pronto: archiveCodesetFixture.commands[2].pronto,
+        port: 7,
+      });
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'VolumeUp' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'power');
+      expect(screen.queryByRole('checkbox', { name: 'VolumeUp' })).toBeNull();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOn' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOff' }));
+      // The TV has both: picked by hand, each says it replaces the stored code.
+      const rows = within(screen.getByRole('list', { name: 'Commands of kdl-32bx328' }));
+      expect(rows.getAllByText('Replaces')).toHaveLength(2);
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (2)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: [
+          { name: 'PowerOn', raw: archiveCodesetFixture.commands[0].pronto },
+          { name: 'PowerOff', raw: 'G:Sony 12 Bit:()(0xF50)():3' },
+        ],
+      });
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '2 commands added. 2 of them replaced the code of a command of the same name.',
+        ),
+      );
+      expect(screen.getByRole('button', { name: 'Import selected (0)' })).toBeDisabled();
+    });
+
+    it('unpicks the commands stored before the Hub refused the rest', async () => {
+      renderScreen('2001', 'ir', async (path) => {
+        if (path !== '/api/commands-batch') return { ok: true };
+        throw new CommandsPartlySaved(1, new HubError('http', 'Request body too large'));
+      });
+      await openSony();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOn' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOff' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (3)' }));
+
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '1 command added, then the Hub refused the rest: Request body too large',
+        ),
+      );
+      // PowerOn went in first: a second try sends only the others.
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'PowerOff' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Import selected (2)' })).toBeEnabled();
+    });
+
+    it('selects all only the commands shown that the device lacks', async () => {
+      renderScreen('2001', 'ir');
+      await openSony();
+      await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'power');
+      // The TV has both power commands: there is nothing to select.
+      expect(screen.getByRole('button', { name: 'Select all' })).toBeDisabled();
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter commands' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Select all' }));
+      expect(screen.getByRole('checkbox', { name: 'VolumeUp' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      expect(screen.getByRole('button', { name: 'Import selected (1)' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Select all' })).toBeDisabled();
+    });
+
+    it('keeps a learned code across a visit to the archive tab', async () => {
+      renderScreen('2001', 'ir', async () => learnedCodeFixture);
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.click(screen.getByRole('tab', { name: 'Harmony archive' }));
+      expect(screen.getByLabelText('Learned code')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Learn' }));
+      expect(screen.getByLabelText('Learned code')).toBeVisible();
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
+    });
+
+    it('leaves out the commands the device has, and says why a read failed', async () => {
+      renderScreen('2001', 'ir');
+      await openSony();
+      // The TV of the fixture has PowerOn and PowerOff already.
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      download.mockRejectedValueOnce(new TypeError('offline'));
+      await userEvent.clear(screen.getByLabelText('Model'));
+      await userEvent.type(screen.getByLabelText('Model'), 'BDP-S590');
+      await waitFor(() => expect(status()).toHaveTextContent(/HTTP 404|offline/));
+    });
+  });
+
   describe('Bluetooth standard keys', () => {
     it('marks the keys the device has, and filters by name or code', async () => {
       renderScreen('2002', 'bt');
@@ -153,7 +382,7 @@ describe('AddCommandScreen', () => {
     });
 
     it('says the Hub has not told whether the host is connected before its first status', async () => {
-      renderScreen('2002', 'bt', undefined, { btStatus: null });
+      renderScreen('2002', 'bt', undefined, undefined, { btStatus: null });
       await userEvent.click(
         await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
       );
@@ -170,7 +399,7 @@ describe('AddCommandScreen', () => {
         bdaddr: '00:00:00:00:00:00',
         commands: [],
       };
-      const { hub } = renderScreen('3090', 'bt', undefined, { extra: [zero] });
+      const { hub } = renderScreen('3090', 'bt', undefined, undefined, { extra: [zero] });
       await userEvent.click(
         await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
       );
@@ -558,6 +787,146 @@ describe('AddCommandScreen', () => {
     });
   });
 
+  describe('plugins', () => {
+    it('lists the plugin’s catalogue with its IR pill, and marks what the device has', async () => {
+      const { http } = renderScreen('3050', 'plugin');
+      const list = await screen.findByRole('list', { name: 'Catalogue' });
+      expect(http.get).toHaveBeenCalledWith('/api/plugins');
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual([
+        'Home PLUGIN:samsung-tv:KEY_HOME Added',
+        'HDMI 2 PLUGIN:samsung-tv:KEY_HDMI2 IR',
+        'Volume PLUGIN:samsung-tv:SET_VOLUME',
+      ]);
+      expect(within(list).getByText('IR')).toHaveClass('active');
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'zz');
+      expect(screen.getByText('No command matches “zz”.')).toBeVisible();
+    });
+
+    it('adds one command with its range, and all those missing in one write', async () => {
+      const { http } = renderScreen('3050', 'plugin', async () => ({ ok: true, count: 1 }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add Volume' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Volume',
+        raw: 'PLUGIN:samsung-tv:SET_VOLUME',
+        range: [0, 100],
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('Volume added.'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '3050',
+        commands: [
+          {
+            name: 'HDMI 2',
+            raw: 'PLUGIN:samsung-tv:KEY_HDMI2',
+            irKeyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3',
+            irWhen: 'hdmi_via_ir',
+          },
+        ],
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('1 command added.'));
+    });
+
+    it('adds all only the missing commands the filter shows', async () => {
+      const { http } = renderScreen('3050', 'plugin', async () => ({ ok: true, count: 1 }));
+      expect(await screen.findByRole('button', { name: 'Add all (2)' })).toBeEnabled();
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'vol');
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '3050',
+        commands: [{ name: 'Volume', raw: 'PLUGIN:samsung-tv:SET_VOLUME', range: [0, 100] }],
+      });
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter commands' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'home');
+      expect(screen.getByRole('button', { name: 'Add all (0)' })).toBeDisabled();
+    });
+
+    it('says how many were added when the Hub refuses a later piece, and shows them', async () => {
+      const { inventoryHttp } = renderScreen('3050', 'plugin', async () => {
+        throw new CommandsPartlySaved(1, new HubError('http', 'Request body too large'));
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Add all (2)' }));
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '1 command added, then the Hub refused the rest: Request body too large',
+        ),
+      );
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('says so when the plugins cannot be read', async () => {
+      renderScreen('3050', 'plugin', undefined, async () => {
+        throw new HubError('network', 'Hub unreachable');
+      });
+      expect(
+        await screen.findByText('The plugin’s commands could not be read: Hub unreachable'),
+      ).toBeVisible();
+    });
+
+    it('keeps a custom command being typed, and the filter, across a switch of tab', async () => {
+      renderScreen('3050', 'plugin');
+      await userEvent.type(
+        await screen.findByRole('searchbox', { name: 'Filter commands' }),
+        'vol',
+      );
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'NETFLIX');
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Catalogue' }));
+      expect(screen.getByRole('searchbox', { name: 'Filter commands' })).toHaveValue('vol');
+      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      expect(screen.getByLabelText('Command name')).toHaveValue('Netflix');
+      expect(screen.getByLabelText('Plugin keycode')).toHaveValue('NETFLIX');
+    });
+
+    it('saves a custom action for the device’s plugin, then sends it', async () => {
+      const { http } = renderScreen('3050', 'plugin');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      // Another plugin's code would be sent to this one: it goes to that plugin's transport.
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:other:x');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Plugin keycode')).toHaveAccessibleDescription(
+        'This code is for other: pick that plugin’s transport to add it.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.clear(screen.getByLabelText('Plugin keycode'));
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:samsung-tv:NETFLIX');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Netflix',
+        raw: 'PLUGIN:samsung-tv:NETFLIX',
+      });
+
+      await userEvent.type(screen.getByLabelText('Command name'), 'Hdmi1');
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'KEY_HDMI1');
+      await userEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Hdmi1',
+        raw: 'PLUGIN:samsung-tv:KEY_HDMI1',
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
+          deviceId: '3050',
+          command: 'Hdmi1',
+          live: true,
+        }),
+      );
+      expect(status()).toHaveTextContent('Sent Hdmi1 to Samsung');
+    });
+  });
+
   describe('a combined device', () => {
     it('picks among the transports it can add to, and saves over the one picked', async () => {
       const { http, showTransport } = renderScreen('3020', 'bt');
@@ -566,7 +935,7 @@ describe('AddCommandScreen', () => {
         within(transport)
           .getAllByRole('option')
           .map((o) => o.textContent),
-      ).toEqual(['Bluetooth', 'MQTT']);
+      ).toEqual(['IR', 'Bluetooth', 'MQTT']);
       expect(screen.queryByRole('button', { name: 'Add Home' })).toBeNull();
 
       await userEvent.click(screen.getByRole('button', { name: 'Add Back' }));
@@ -616,7 +985,7 @@ describe('AddCommandScreen', () => {
     });
 
     it('says so for a transport it has no creator for', async () => {
-      renderScreen('3020', 'ir');
+      renderScreen('3020', 'http');
       expect(
         await screen.findByText('Commands of this kind cannot be added here yet.'),
       ).toBeVisible();
