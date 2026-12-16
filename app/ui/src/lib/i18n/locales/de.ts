@@ -692,6 +692,47 @@ const de: Catalog = {
       other: '{count} Tasten belegen',
     },
   },
+  screen_buttons: {
+    help_activity:
+      'Die Tasten auf dem Bildschirm der Fernbedienung während dieser Aktivität, in dieser Reihenfolge.',
+    help_device: 'Die Tasten der Seite dieses Geräts auf dem Bildschirm der Fernbedienung.',
+    device_default: {
+      one: 'Die Fernbedienung zeigt den {count} Befehl von {device}.',
+      other: 'Die Fernbedienung zeigt alle {count} Befehle von {device}.',
+    },
+    customize: 'Tasten auswählen',
+    use_all: 'Alle Befehle des Geräts zeigen',
+    none_activity: 'Keine Bildschirmtasten in dieser Aktivität.',
+    none_device: 'Die Seite des Geräts ist auf der Fernbedienung leer.',
+    add: 'Taste hinzufügen',
+    device_default_capped:
+      'Die Fernbedienung zeigt die ersten {max} der {count} Befehle von {device}.',
+    limit: 'Diese Liste nimmt höchstens {count} Tasten auf.',
+    slot_full:
+      'Die Fernbedienung erhält höchstens {room} Bildschirmtasten und Favoriten für alle Aktivitäten zusammen, diese hat {count}. Einige kommen vielleicht nicht an: zuerst die Favoriten, dann die Bildschirmtasten der zuletzt gespeicherten Aktivitäten.',
+    new_title: 'Neue Bildschirmtaste',
+    edit_title: 'Bildschirmtaste',
+    label: 'Beschriftung',
+    label_hint: 'Leer gelassen, trägt die Taste den Namen ihres Befehls.',
+    action_kept: 'Beibehalten: {action}',
+    label_hint_device:
+      'Leer gelassen, trägt die Taste den Namen ihres Befehls. Eine Geräteseite zeigt höchstens 22 Zeichen, nur einfaches ASCII: Akzente oder andere Schriften erscheinen als Leerzeichen.',
+    width: 'Breite',
+    width_full: 'Volle Breite',
+    width_half: 'Halbe Breite',
+    width_third: 'Ein Drittel der Breite',
+    icon_only: 'Nur Symbol',
+    icon_name: 'Symbol: {icon}',
+    more: 'Mehr für {name}',
+    edit: 'Bearbeiten',
+    move_up: 'Nach oben',
+    move_down: 'Nach unten',
+    multi_press: 'Langer und doppelter Druck',
+    remove: 'Entfernen',
+    no_command: 'Wähle ein Gerät mit Befehlen.',
+    changed:
+      'Diese Taste wurde inzwischen auf dem Hub geändert. Schließe sie und öffne sie erneut.',
+  },
   remote_keys: {
     off: 'Aus',
     music: 'Aktivität Musik',

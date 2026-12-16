@@ -685,6 +685,47 @@ const nl: Catalog = {
       other: '{count} toetsen toewijzen',
     },
   },
+  screen_buttons: {
+    help_activity:
+      'De knoppen op het scherm van de afstandsbediening tijdens deze activiteit, in deze volgorde.',
+    help_device:
+      'De knoppen van de pagina van dit apparaat op het scherm van de afstandsbediening.',
+    device_default: {
+      one: 'De afstandsbediening toont de {count} opdracht van {device}.',
+      other: 'De afstandsbediening toont alle {count} opdrachten van {device}.',
+    },
+    customize: 'Knoppen kiezen',
+    use_all: 'Alle opdrachten van het apparaat tonen',
+    none_activity: 'Geen schermknoppen in deze activiteit.',
+    none_device: 'De pagina van het apparaat is leeg op de afstandsbediening.',
+    add: 'Knop toevoegen',
+    device_default_capped:
+      'De afstandsbediening toont de eerste {max} van de {count} commando’s van {device}.',
+    limit: 'Deze lijst neemt hoogstens {count} knoppen.',
+    slot_full:
+      'De afstandsbediening krijgt hoogstens {room} schermknoppen en favorieten voor alle activiteiten samen, en deze heeft er {count}. Sommige komen er misschien niet aan: eerst de favorieten, dan de schermknoppen van de laatst opgeslagen activiteiten.',
+    new_title: 'Nieuwe schermknop',
+    edit_title: 'Schermknop',
+    label: 'Label',
+    label_hint: 'Leeg gelaten krijgt de knop de naam van zijn opdracht.',
+    action_kept: 'Behouden: {action}',
+    label_hint_device:
+      'Leeg gelaten krijgt de knop de naam van zijn commando. Een apparaatpagina toont hoogstens 22 tekens, alleen gewone ASCII: een accent of een ander schrift verschijnt als spaties.',
+    width: 'Breedte',
+    width_full: 'Volle breedte',
+    width_half: 'Halve breedte',
+    width_third: 'Een derde van de breedte',
+    icon_only: 'Alleen pictogram',
+    icon_name: 'Pictogram: {icon}',
+    more: 'Meer voor {name}',
+    edit: 'Bewerken',
+    move_up: 'Omhoog',
+    move_down: 'Omlaag',
+    multi_press: 'Lang en dubbel drukken',
+    remove: 'Verwijderen',
+    no_command: 'Kies een apparaat met opdrachten.',
+    changed: 'Deze knop is intussen op de Hub gewijzigd. Sluit hem en open hem opnieuw.',
+  },
   remote_keys: {
     off: 'Uit',
     music: 'Activiteit Muziek',
