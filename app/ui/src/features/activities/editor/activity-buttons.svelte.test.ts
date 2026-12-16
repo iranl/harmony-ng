@@ -63,10 +63,13 @@ describe('ActivityButtons', () => {
     buttons.proposeOnce(newDraft(), devices);
     buttons.choice.channels = receiver.id;
     buttons.choice.navigation = tv.id;
+    buttons.choice.volume = '';
 
     buttons.proposeOnce({ ...newDraft(), deviceIds: [receiver.id, streamer.id] }, devices);
-    // Channels stays on the receiver; navigation was on the TV, which the activity left.
+    // Channels stays on the receiver, and Volume at "Not set"; navigation was on the TV, which
+    // the activity left.
     expect(buttons.choice.channels).toBe(receiver.id);
+    expect(buttons.choice.volume).toBe('');
     expect(buttons.choice.navigation).toBe(streamer.id);
   });
 
@@ -138,6 +141,20 @@ describe('ActivityButtons', () => {
     expect(written).toHaveProperty('VolumeUp');
     expect(written).not.toHaveProperty('ChannelUp');
     expect(buttons.choice).toEqual({ ...keepRoles(), channels: tv.id });
+  });
+
+  it('reads and writes an older map with its activities moved into "activities"', async () => {
+    const fallback = { Guide: { deviceId: tv.id, command: 'Guide' } };
+    const { saved, buttons } = setup({ 1: { '-1': fallback } as unknown as RemoteSlotMap });
+    await buttons.load([elite]);
+    expect(buttons.maps?.[0]?.map?.activities).toEqual({ '-1': fallback });
+
+    buttons.choice.volume = receiver.id;
+    await buttons.plan(newDraft(), devices).apply('7');
+    const written = saved[0]!.body as RemoteSlotMap;
+    expect(written).not.toHaveProperty('-1');
+    expect(written.activities['-1']).toEqual(fallback);
+    expect(written.activities['7']).toHaveProperty('VolumeUp');
   });
 
   it('writes no device the draft no longer has', async () => {

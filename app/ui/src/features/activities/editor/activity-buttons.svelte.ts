@@ -10,7 +10,6 @@ import {
   CONTROL_ROLES,
   keepRoles,
   proposeRoles,
-  withActivitiesSection,
   withRoles,
   type ControlRole,
   type RoleChoice,
@@ -52,6 +51,8 @@ export class ButtonsWrite {
     private readonly choice: RoleChoice | null,
     /** The draft's devices. */
     private readonly devices: readonly Device[],
+    /** Every device of the Hub, to tell what a key sends now. */
+    private readonly knows: readonly Device[],
     /** The paired remotes: a role can be picked only once they are known. */
     private readonly slots: readonly RfSlot[],
     /** Called once the activity is saved and its keys written or told. */
@@ -61,7 +62,7 @@ export class ButtonsWrite {
   /**
    * Writes the roles into each paired remote's map, read again first. The activity is saved by
    * then, so a failure stops nothing else: it is told by {@link message}. A map of the older
-   * layout gets its activities moved into `activities` first (withActivitiesSection()).
+   * layout is read with its activities moved into `activities` (getButtonMap()).
    */
   async apply(activityId: string): Promise<void> {
     if (this.choice === null) return;
@@ -75,8 +76,8 @@ export class ButtonsWrite {
   private async write(activityId: string, choice: RoleChoice): Promise<void> {
     for (const slot of this.slots) {
       try {
-        const map = withActivitiesSection(await getButtonMap(this.http, slot.slot));
-        const next = withRoles(map, activityId, choice, this.devices);
+        const map = await getButtonMap(this.http, slot.slot);
+        const next = withRoles(map, activityId, choice, this.devices, this.knows);
         if (next !== map) await saveButtonMap(this.http, slot.slot, next);
       } catch (error) {
         this.failures.push({ slot, reason: errorMessage(error) });
@@ -130,8 +131,7 @@ export class ActivityButtons {
     const maps = await Promise.all(
       slots.map(async (slot): Promise<SlotMap> => {
         try {
-          const map = withActivitiesSection(await getButtonMap(this.http, slot.slot));
-          return { slot, map, error: null };
+          return { slot, map: await getButtonMap(this.http, slot.slot), error: null };
         } catch (error) {
           return { slot, map: null, error: errorMessage(error) };
         }
@@ -154,7 +154,7 @@ export class ActivityButtons {
   /**
    * Proposes the roles once per set of devices, for an activity the Hub does not have yet and
    * once a remote is known to be paired: an existing one keeps its keys until a role is picked. A
-   * role picked by hand, on a device the activity still has, stays.
+   * role changed by hand, to "Not set" or to a device the activity still has, stays.
    */
   proposeOnce(draft: ActivityDraft, all: readonly Device[]): void {
     if (draft.id !== undefined || !this.slots?.length) return;
@@ -165,14 +165,17 @@ export class ActivityButtons {
     const proposal = proposeRoles(devices);
     if (!CONTROL_ROLES.some((role) => proposal[role] !== '')) return;
     const has = (id: string) => devices.some((device) => String(device.id) === id);
+    // Changed since the last proposal, to "Not set" too; a device the activity left is proposed anew.
     const byHand = (role: ControlRole) =>
-      this.proposal !== null && this.choice[role] !== this.proposal[role] && has(this.choice[role]);
+      this.proposal !== null &&
+      this.choice[role] !== this.proposal[role] &&
+      (this.choice[role] === '' || has(this.choice[role]));
     // Undo goes back to the choice from before the first proposal, not the one before.
     this.beforeProposal ??= $state.snapshot(this.choice);
-    this.proposal = proposal;
     this.choice = Object.fromEntries(
       CONTROL_ROLES.map((role) => [role, byHand(role) ? this.choice[role] : proposal[role]]),
     ) as RoleChoice;
+    this.proposal = proposal;
   }
 
   undo(): void {
@@ -196,11 +199,18 @@ export class ActivityButtons {
   plan(draft: ActivityDraft, all: readonly Device[]): ButtonsWrite {
     const choice = this.changed ? ($state.snapshot(this.choice) as RoleChoice) : null;
     const opened = this.opened;
-    return new ButtonsWrite(this.http, choice, draftDevices(draft, all), this.slots ?? [], () => {
-      if (opened !== this.opened) return;
-      this.choice = keepRoles();
-      this.beforeProposal = null;
-    });
+    return new ButtonsWrite(
+      this.http,
+      choice,
+      draftDevices(draft, all),
+      all,
+      this.slots ?? [],
+      () => {
+        if (opened !== this.opened) return;
+        this.choice = keepRoles();
+        this.beforeProposal = null;
+      },
+    );
   }
 
   /** "Volume: AV Receiver · Playback: Streaming Box", for Review, from the draft's devices. */
