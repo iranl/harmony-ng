@@ -1,4 +1,4 @@
-// The saved theme on <html> before the first paint, so Dark on a light system (or Light on a
+// The saved theme on <html> before the first paint, so Dark or Signature on a light system (or Light on a
 // dark one) does not flash the other theme while the app loads. A classic script in <head>: the
 // CSP rules out an inline one. initTheme() (src/lib/design/theme.svelte.ts) takes over once the
 // app runs; "system" is left to the media query in tokens.css.
