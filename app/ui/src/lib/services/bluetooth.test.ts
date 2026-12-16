@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { btRefusedFixture, btSocket } from '../../test/fixtures/btAck';
 import { btStatusFixture } from '../../test/fixtures/btStatus';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import {
+  btHostState,
+  btHostTakesMouse,
   BtRefusedError,
+  btReportUnsent,
   type BtSocket,
   cancelBtPin,
   connectBtHost,
@@ -20,7 +25,9 @@ import {
   sendBtText,
   startBtPairing,
   stopBtPairing,
+  untypeableChars,
 } from './bluetooth';
+import { HubWsError } from './wsRequests';
 
 const hub = () =>
   mockHubHttp(
@@ -194,5 +201,77 @@ describe('saveBtMacro', () => {
     await expect(saveBtMacro(http, '404', 'Search', 'KEY enter')).rejects.toThrow(
       'The Hub did not store the macro',
     );
+  });
+});
+
+describe('the target host', () => {
+  const tv = 'AA:BB:CC:DD:EE:01';
+  const player = 'aa:bb:cc:dd:ee:ff';
+
+  it('says whether the host is connected, its address in any case', () => {
+    expect(btHostState(null, tv)).toBe('unknown');
+    expect(btHostState({ ...btStatusFixture, running: false }, tv)).toBe('stopped');
+    expect(btHostState(btStatusFixture, tv)).toBe('disconnected');
+    expect(btHostState(btStatusFixture, player)).toBe('connected');
+    expect(btHostState(btStatusFixture, '11:11:11:11:11:11')).toBe('disconnected');
+  });
+
+  it('reads the default host when the device has no link', () => {
+    expect(btHostState(btStatusFixture, undefined)).toBe('disconnected');
+    expect(btHostState({ ...btStatusFixture, target: player }, undefined)).toBe('connected');
+  });
+
+  it('says whether the host takes mouse reports, yes when the Hub does not say', () => {
+    expect(btHostTakesMouse(btStatusFixture, player)).toBe(false);
+    expect(btHostTakesMouse(null, player)).toBe(true);
+    const withMouse = btStatusFixture.hosts.map((each) => ({ ...each, pages: ['mouse'] }));
+    expect(btHostTakesMouse({ ...btStatusFixture, hosts: withMouse }, player)).toBe(true);
+  });
+});
+
+describe('btReportUnsent', () => {
+  it('is sure for a refusal or a frame that never left, not for a timeout or a closed socket', () => {
+    expect(btReportUnsent(new BtRefusedError(503, 'stopped'))).toBe(true);
+    expect(btReportUnsent(new HubWsError('not-open', ''))).toBe(true);
+    expect(btReportUnsent(new HubWsError('send', ''))).toBe(true);
+    expect(btReportUnsent(new HubWsError('timeout', ''))).toBe(false);
+    expect(btReportUnsent(new HubWsError('closed', ''))).toBe(false);
+    expect(btReportUnsent(new Error('?'))).toBe(false);
+  });
+});
+
+/** The bytes `text_char_key` has a key for (payload/source/hub_btstack/bt_hid.c). */
+function hubTextChars(): Set<string> {
+  const source = readFileSync(
+    resolve(process.cwd(), '../../payload/source/hub_btstack/bt_hid.c'),
+    'utf8',
+  );
+  const start = source.indexOf('static bool text_char_key(');
+  const body = source.slice(start, source.indexOf('\n}', start));
+  const escapes: Record<string, string> = { n: '\n', r: '\r', t: '\t', '\\': '\\', "'": "'" };
+  const char = (literal: string) => (literal.startsWith('\\') ? escapes[literal[1]] : literal);
+  const chars = new Set<string>();
+  for (const [, from, to] of body.matchAll(/c >= '(.)' && c <= '(.)'/g)) {
+    for (let code = from.charCodeAt(0); code <= to.charCodeAt(0); code++) {
+      chars.add(String.fromCharCode(code));
+    }
+  }
+  for (const [, literal] of body.matchAll(/c == '(\\?.)'/g)) chars.add(char(literal));
+  return chars;
+}
+
+describe('untypeableChars', () => {
+  it('lets through exactly the characters hub_btstack types', () => {
+    const typed = hubTextChars();
+    expect(typed.size).toBeGreaterThan(80);
+    for (let code = 0; code < 256; code++) {
+      const char = String.fromCharCode(code);
+      expect(untypeableChars(char).length === 0, JSON.stringify(char)).toBe(typed.has(char));
+    }
+  });
+
+  it('names each skipped character once, in order', () => {
+    expect(untypeableChars('café (à emporter)')).toEqual(['é', '(', 'à', ')']);
+    expect(untypeableChars('hello, world!')).toEqual([]);
   });
 });

@@ -1589,7 +1589,6 @@
     "bt_input.key_caps_lock",
     "bt_input.key_enter",
     "bt_input.key_space",
-    "bt_input.key_home",
     "bt_input.key_end",
     "bt_input.key_page_up",
     "bt_input.key_page_down",
@@ -2005,7 +2004,15 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "bt_input.key_kept",
+    "bt_input.key_unsure",
+    "bt_input.text_untypeable",
+    "bt_input.text_not_connected",
+    "bt_input.no_mouse_page",
+    "bt_input.host_connected",
+    "bt_input.host_disconnected",
+    "bt_input.host_stopped"
   ],
   "es": [
     "terms.activity",
@@ -3598,7 +3605,6 @@
     "bt_input.key_caps_lock",
     "bt_input.key_enter",
     "bt_input.key_space",
-    "bt_input.key_home",
     "bt_input.key_end",
     "bt_input.key_page_up",
     "bt_input.key_page_down",
@@ -4014,7 +4020,15 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "bt_input.key_kept",
+    "bt_input.key_unsure",
+    "bt_input.text_untypeable",
+    "bt_input.text_not_connected",
+    "bt_input.no_mouse_page",
+    "bt_input.host_connected",
+    "bt_input.host_disconnected",
+    "bt_input.host_stopped"
   ],
   "fr": [
     "terms.activity",
@@ -5608,7 +5622,6 @@
     "bt_input.key_caps_lock",
     "bt_input.key_enter",
     "bt_input.key_space",
-    "bt_input.key_home",
     "bt_input.key_end",
     "bt_input.key_page_up",
     "bt_input.key_page_down",
@@ -6024,7 +6037,15 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "bt_input.key_kept",
+    "bt_input.key_unsure",
+    "bt_input.text_untypeable",
+    "bt_input.text_not_connected",
+    "bt_input.no_mouse_page",
+    "bt_input.host_connected",
+    "bt_input.host_disconnected",
+    "bt_input.host_stopped"
   ],
   "it": [
     "terms.activity",
@@ -7617,7 +7638,6 @@
     "bt_input.key_caps_lock",
     "bt_input.key_enter",
     "bt_input.key_space",
-    "bt_input.key_home",
     "bt_input.key_end",
     "bt_input.key_page_up",
     "bt_input.key_page_down",
@@ -8033,7 +8053,15 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "bt_input.key_kept",
+    "bt_input.key_unsure",
+    "bt_input.text_untypeable",
+    "bt_input.text_not_connected",
+    "bt_input.no_mouse_page",
+    "bt_input.host_connected",
+    "bt_input.host_disconnected",
+    "bt_input.host_stopped"
   ],
   "nl": [
     "terms.activity",
@@ -9627,7 +9655,6 @@
     "bt_input.key_caps_lock",
     "bt_input.key_enter",
     "bt_input.key_space",
-    "bt_input.key_home",
     "bt_input.key_end",
     "bt_input.key_page_up",
     "bt_input.key_page_down",
@@ -10043,6 +10070,14 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "bt_input.key_kept",
+    "bt_input.key_unsure",
+    "bt_input.text_untypeable",
+    "bt_input.text_not_connected",
+    "bt_input.no_mouse_page",
+    "bt_input.host_connected",
+    "bt_input.host_disconnected",
+    "bt_input.host_stopped"
   ]
 }

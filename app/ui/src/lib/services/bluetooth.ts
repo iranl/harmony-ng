@@ -1,6 +1,7 @@
 import type { HubStore } from './hub.svelte';
 import { HubError, type HubHttpClient } from './http';
-import type { BtPage, BtPairingRequest, BtStatus } from './types';
+import type { BtHost, BtPage, BtPairingRequest, BtStatus } from './types';
+import { HubWsError } from './wsRequests';
 
 /**
  * The Hub as a Bluetooth keyboard (docs/API.md 6.1 to 6.5a): `hub_btstack`'s status, pairing mode
@@ -74,6 +75,38 @@ export function reconnectBtHost(
 /** The socket the keys, the text and the mouse go out on: they have no REST route of their own. */
 export type BtSocket = Pick<HubStore, 'sendAction'>;
 
+/** The socket, and the pushed `bt_status` that says whether the target host is connected. */
+export type BtHub = BtSocket & Pick<HubStore, 'btStatus'>;
+
+/**
+ * Where a host stands for the keys sent to it: `stopped` when `hub_btstack` is not running (the
+ * Hub refuses every report), `unknown` before the first status. The Hub's ack only says that it
+ * passed the report on, so a host that is not connected never shows as a failure (docs/API.md
+ * 10.7): only this tells.
+ */
+export type BtHostState = 'unknown' | 'stopped' | 'connected' | 'disconnected';
+
+/** The host a device's reports go to: its own address, or else the Hub's default host. */
+export function btTargetHost(
+  status: BtStatus | null,
+  addr: string | undefined,
+): BtHost | undefined {
+  const wanted = (addr ?? status?.target)?.toUpperCase();
+  return wanted ? status?.hosts.find((host) => host.addr.toUpperCase() === wanted) : undefined;
+}
+
+export function btHostState(status: BtStatus | null, addr: string | undefined): BtHostState {
+  if (!status) return 'unknown';
+  if (!status.running) return 'stopped';
+  return btTargetHost(status, addr)?.connected ? 'connected' : 'disconnected';
+}
+
+/** Whether the host takes mouse reports; a host without the mouse page drops them all. */
+export function btHostTakesMouse(status: BtStatus | null, addr: string | undefined): boolean {
+  const pages = btTargetHost(status, addr)?.pages;
+  return !pages || pages.includes('mouse');
+}
+
 /** A Bluetooth report the Hub refused: `503` when `hub_btstack` is not running, `400` when bad. */
 export class BtRefusedError extends Error {
   constructor(
@@ -83,6 +116,15 @@ export class BtRefusedError extends Error {
     super(message);
     this.name = 'BtRefusedError';
   }
+}
+
+/**
+ * Whether a failed report surely never left the Hub: refused by it, or never sent on the socket.
+ * After a timeout or a socket closed under it, the Hub may have sent it to the host already.
+ */
+export function btReportUnsent(error: unknown): boolean {
+  if (error instanceof BtRefusedError) return true;
+  return error instanceof HubWsError && error.kind !== 'timeout' && error.kind !== 'closed';
 }
 
 async function sendBtAction(
@@ -95,7 +137,11 @@ async function sendBtAction(
   if (!ack.ok) throw new BtRefusedError(ack.code, ack.error ?? `${action} refused (${ack.code})`);
 }
 
-/** `tap` presses and lets go; `down` holds the key until its `up` (or 10 s on the Hub). */
+/**
+ * `tap` presses and lets go; `down` holds the key until its `up`, or until `hub_btstack` lets it
+ * go by itself after 10 s (`HOST_KEY_HOLD_MAX_MS`). A second `down` would not stretch that: it
+ * first lets the key go, so the host's repeat starts over.
+ */
 export type BtKeyAction = 'tap' | 'down' | 'up';
 
 /**
@@ -118,6 +164,17 @@ export function releaseAllBtKeys(ws: BtSocket, target?: string): Promise<void> {
 
 /** The most a text may hold, in bytes (docs/API.md 10.7): `hub_daemon` refuses longer ones. */
 export const BT_TEXT_MAX_BYTES = 240;
+
+/**
+ * The characters `hub_btstack` can type (`text_char_key` in bt_hid.c), as on a US keyboard; it
+ * skips every other one without a word, so a host should be set to the US English layout.
+ */
+const BT_TEXT_PATTERN = /[a-zA-Z0-9 \n\r\t\-_=+./:;,<>?!@#$%]/;
+
+/** The characters of a text that `hub_btstack` would skip, each once, in their order. */
+export function untypeableChars(text: string): string[] {
+  return [...new Set([...text].filter((char) => !BT_TEXT_PATTERN.test(char)))];
+}
 
 /** Types a text on the host; line breaks become spaces (docs/API.md 10.7a). */
 export function sendBtText(ws: BtSocket, text: string, target?: string): Promise<void> {
