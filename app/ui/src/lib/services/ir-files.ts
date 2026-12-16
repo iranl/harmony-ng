@@ -1,0 +1,395 @@
+import { isRecord } from '../util/guards';
+import {
+  joinRaw,
+  necKeycode,
+  rawFromBroadlink,
+  rawFromPronto,
+  rawFromSignedTimings,
+  rawFromTimings,
+} from './ir-codes';
+
+/**
+ * The commands of a community infrared file (Flipper-IRDB `.ir`, probonopd/irdb CSV, LIRC
+ * `lircd.conf`, SmartIR JSON), as the legacy client reads them (android-app/src/irdb.js), each
+ * with the code the Hub sends (docs/API.md 5.1). Untrusted text: what cannot be read is left out,
+ * what the Hub cannot send has no code.
+ */
+export type IrFileFormat = 'flipper' | 'irdb' | 'lirc' | 'smartir';
+
+/** What a command's code was made from; `unsupported` has none. */
+export type IrCodeKind = 'keycode' | 'raw' | 'pronto' | 'broadlink' | 'unsupported';
+
+export interface IrFileCommand {
+  readonly name: string;
+  /** A Harmony raw code, a `G:` keycode or Pronto hex; '' when the Hub cannot send it. */
+  readonly code: string;
+  readonly kind: IrCodeKind;
+  /** The file's own name of its protocol or encoding, when it gives one. */
+  readonly protocol?: string;
+}
+
+/** The longest command name kept (legacy `safeImportName`). */
+const NAME_MAX = 96;
+
+/** A name the Hub stores as it is: no `|`, quote, backslash or line break, one space at most. */
+function cleanName(name: string): string {
+  return name
+    .replace(/[|"\\\r\n]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_MAX);
+}
+
+/** A code and what it was made from; none at all is `unsupported`. */
+type Coded = Omit<IrFileCommand, 'name' | 'protocol'>;
+
+const coded = (code: string, kind: Exclude<IrCodeKind, 'unsupported'>): Coded =>
+  code ? { code, kind } : { code: '', kind: 'unsupported' };
+
+function command(
+  name: string,
+  code: string,
+  kind: Exclude<IrCodeKind, 'unsupported'>,
+  protocol?: string,
+): IrFileCommand {
+  return { name, ...coded(code, kind), ...(protocol && { protocol }) };
+}
+
+const unsupported = (name: string, protocol?: string) => command(name, '', 'raw', protocol);
+
+const lines = (text: string) => text.replace(/\r/g, '').split('\n');
+const numbers = (text: string) =>
+  text
+    .trim()
+    .split(/[\s,]+/)
+    .filter((each) => each !== '')
+    .map(Number);
+const hexBytes = (text: string) =>
+  text
+    .trim()
+    .split(/\s+/)
+    .map((each) => parseInt(each, 16));
+
+/** A Flipper `parsed` signal of the NEC family as a keycode; '' for another protocol. */
+function flipperKeycode(protocol: string, address: number[], code: number[]): string {
+  const [device, second] = address;
+  switch (protocol) {
+    case 'NEC':
+    case 'Pioneer':
+      return necKeycode(device, ~device & 0xff, code[0]);
+    case 'NECext':
+      return necKeycode(device, second, code[0]);
+    case 'Samsung32':
+      return necKeycode(device, device, code[0]);
+    default:
+      return '';
+  }
+}
+
+/** A Flipper Zero `.ir` file: `name:`, `type:` and the fields of each signal, `#` between them. */
+export function parseFlipper(text: string): IrFileCommand[] {
+  const out: IrFileCommand[] = [];
+  let fields: Record<string, string> = {};
+  const push = () => {
+    const name = cleanName(fields['name'] ?? '');
+    const type = (fields['type'] ?? '').toLowerCase();
+    if (name && type === 'parsed') {
+      const protocol = fields['protocol'] ?? '';
+      const code = flipperKeycode(
+        protocol,
+        hexBytes(fields['address'] ?? ''),
+        hexBytes(fields['command'] ?? ''),
+      );
+      out.push(command(name, code, 'keycode', protocol));
+    } else if (name && type === 'raw') {
+      const carrier = Number(fields['frequency']) || 38_000;
+      out.push(command(name, rawFromTimings(carrier, numbers(fields['data'] ?? '')), 'raw'));
+    }
+    fields = {};
+  };
+  for (const raw of lines(text)) {
+    const line = raw.trim();
+    if (line.startsWith('#')) {
+      push();
+      continue;
+    }
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === 'name' && fields['name'] !== undefined) push();
+    fields[key] = key === 'data' && fields[key] ? `${fields[key]} ${value}` : value;
+  }
+  push();
+  return out;
+}
+
+/** The cells of a CSV line, quotes and doubled quotes read. */
+function csvCells(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let at = 0; at < line.length; at++) {
+    const char = line[at];
+    if (char === '"' && quoted && line[at + 1] === '"') {
+      cell += '"';
+      at++;
+    } else if (char === '"') quoted = !quoted;
+    else if (char === ',' && !quoted) {
+      cells.push(cell);
+      cell = '';
+    } else cell += char;
+  }
+  return [...cells, cell].map((each) => each.trim());
+}
+
+/**
+ * A probonopd/irdb CSV file: `functionname,protocol,device,subdevice,function`. An NEC-family
+ * protocol becomes a keycode, its subdevice the device's complement when empty or -1.
+ */
+export function parseIrdbCsv(text: string): IrFileCommand[] {
+  return lines(text)
+    .map((line) => csvCells(line.trim()))
+    .filter(([name = '']) => name !== '' && name !== 'functionname')
+    .map(([name, protocol = '', device = '', subdevice = '', fn = '']) => {
+      const label = cleanName(name);
+      if (!/^(NEC|Samsung32|Pioneer)/i.test(protocol)) return unsupported(label, protocol);
+      const d = Number(device);
+      const s = subdevice === '' || subdevice === '-1' ? ~d & 0xff : Number(subdevice);
+      const code = necKeycode(d, /^Samsung32/i.test(protocol) ? d : s, Number(fn));
+      return command(label, code, 'keycode', protocol);
+    })
+    .filter(({ name }) => name !== '');
+}
+
+/** The settings of a LIRC remote that make its codes into timings. */
+interface LircRemote {
+  readonly flags: string[];
+  readonly params: Record<string, number[]>;
+}
+
+/** Marks and spaces built one after the other: two of a kind in a row are one. */
+class Timings {
+  readonly values: number[] = [];
+
+  mark(us: number): void {
+    this.add(us, 0);
+  }
+
+  space(us: number): void {
+    this.add(us, 1);
+  }
+
+  get total(): number {
+    return this.values.reduce((sum, each) => sum + each, 0);
+  }
+
+  private add(us: number, parity: number): void {
+    if (!(us > 0)) return;
+    if (this.values.length % 2 === parity) this.values.push(us);
+    else if (this.values.length > 0) this.values[this.values.length - 1] += us;
+  }
+}
+
+/** A space-encoded LIRC code (most remotes) as timings: header, bits, trailing mark and gap. */
+function lircSpaceTimings({ flags, params }: LircRemote, value: bigint): number[] {
+  const [one, zero] = [params['one'], params['zero']];
+  if (!one || !zero) return [];
+  const timings = new Timings();
+  const [headerMark = 0, headerSpace = 0] = params['header'] ?? [];
+  timings.mark(headerMark);
+  timings.space(headerSpace);
+  const reverse = flags.includes('REVERSE');
+  const field = (bits: number, data: bigint) => {
+    for (let n = 0; n < bits; n++) {
+      const bit = reverse ? n : bits - 1 - n;
+      const [mark, space] = (data >> BigInt(bit)) & 1n ? one : zero;
+      timings.mark(mark);
+      timings.space(space);
+    }
+  };
+  const bits = (name: string) => params[name]?.[0] ?? 0;
+  const data = (name: string) => BigInt(params[name]?.[0] ?? 0);
+  field(bits('pre_data_bits'), data('pre_data'));
+  field(bits('bits'), value);
+  field(bits('post_data_bits'), data('post_data'));
+  timings.mark(params['ptrail']?.[0] ?? 0);
+  const gap = params['gap']?.[0] ?? 0;
+  timings.space(flags.includes('CONST_LENGTH') ? Math.max(gap - timings.total, 1) : gap);
+  return timings.values;
+}
+
+/** A LIRC setting's values: decimal, or hexadecimal with `0x`. */
+function lircNumbers(values: readonly string[]): number[] {
+  return values.map((each) => Number(each)).filter((each) => Number.isFinite(each));
+}
+
+/**
+ * A LIRC configuration (`lircd.conf`): each remote's codes. A space-encoded remote's codes and
+ * raw codes become raw codes; another encoding (RC5, RC6, shift) cannot be sent.
+ */
+export function parseLirc(text: string): IrFileCommand[] {
+  const out: IrFileCommand[] = [];
+  let remote: { flags: string[]; params: Record<string, number[]> } | null = null;
+  let section: 'codes' | 'raw' | null = null;
+  let rawName = '';
+  let rawValues: number[] = [];
+  const pushRaw = () => {
+    if (remote && rawName) {
+      const carrier = remote.params['frequency']?.[0] || 38_000;
+      out.push(command(rawName, rawFromTimings(carrier, rawValues), 'raw', 'LIRC raw'));
+    }
+    rawName = '';
+    rawValues = [];
+  };
+  for (const raw of lines(text)) {
+    const line = raw.replace(/#.*$/, '').trim();
+    if (line === '') continue;
+    const [word = '', ...rest] = line.split(/\s+/);
+    const lower = line.toLowerCase();
+    if (lower === 'begin remote') remote = { flags: [], params: {} };
+    else if (lower === 'end remote') remote = null;
+    else if (!remote) continue;
+    else if (lower === 'begin codes') section = 'codes';
+    else if (lower === 'begin raw_codes') section = 'raw';
+    else if (lower === 'end codes') section = null;
+    else if (lower === 'end raw_codes') {
+      pushRaw();
+      section = null;
+    } else if (section === 'raw' && word.toLowerCase() === 'name') {
+      pushRaw();
+      rawName = cleanName(rest.join(' '));
+    } else if (section === 'raw') rawValues.push(...lircNumbers([word, ...rest]));
+    else if (section === 'codes') out.push(lircCode(remote, word, rest[0] ?? ''));
+    else if (word.toLowerCase() === 'flags')
+      remote.flags = rest.join('').toUpperCase().split('|').filter(Boolean);
+    else remote.params[word.toLowerCase()] = lircNumbers(rest);
+  }
+  return out.filter(({ name }) => name !== '');
+}
+
+/** One line of a remote's `codes`: its name and its value, as the remote's encoding sends it. */
+function lircCode(remote: LircRemote, name: string, value: string): IrFileCommand {
+  const label = cleanName(name);
+  const encoding = remote.flags.filter((flag) => !['CONST_LENGTH', 'REVERSE'].includes(flag));
+  const spaceEncoded =
+    encoding.length === 0 ? remote.params['one'] !== undefined : encoding.includes('SPACE_ENC');
+  if (!spaceEncoded || !/^(0x)?[0-9a-f]+$/i.test(value)) {
+    return unsupported(label, encoding.join('|') || 'LIRC');
+  }
+  const bits = BigInt(value.toLowerCase().startsWith('0x') ? value : `0x${value}`);
+  const carrier = remote.params['frequency']?.[0] || 38_000;
+  return command(label, rawFromTimings(carrier, lircSpaceTimings(remote, bits)), 'raw', 'LIRC');
+}
+
+/** A Harmony code a SmartIR file may hold as it is: a keycode or a raw code. */
+const HARMONY_CODE = /^(G:|F[0-9A-F]+[PS])/i;
+
+/** A SmartIR state key as a word of a name: `fan_only` gives `Fan only`. */
+const word = (key: string) => {
+  const spaced = key.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+/**
+ * A SmartIR JSON file: its `commands`, nested by state (`cool` › `auto` › `16` gives the name
+ * `Cool Auto 16`), in the file's `commandsEncoding`: Base64 (Broadlink), Pronto or Raw (signed
+ * microseconds). A list of codes is sent as one. Another controller's codes cannot be sent.
+ */
+export function parseSmartIr(text: string): IrFileCommand[] {
+  let file: unknown;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const commands = isRecord(file) ? file['commands'] : null;
+  if (!isRecord(commands) || Array.isArray(commands) || !isRecord(file)) return [];
+  const encoding = typeof file['commandsEncoding'] === 'string' ? file['commandsEncoding'] : '';
+  const controller =
+    typeof file['supportedController'] === 'string' ? file['supportedController'] : '';
+  const known = ['base64', 'pronto', 'raw'].includes(encoding.toLowerCase());
+  const other = encoding && !known ? `${controller} ${encoding}`.trim() : '';
+
+  /** One code as raw timings, Pronto or a Harmony code; '' when it cannot be sent. */
+  const decode = (value: unknown): Coded => {
+    const timings = Array.isArray(value)
+      ? value
+      : encoding.toLowerCase() === 'raw' && typeof value === 'string'
+        ? numbers(value.replace(/[[\]]/g, ' '))
+        : null;
+    if (timings?.every((each) => typeof each === 'number' && Number.isFinite(each))) {
+      return coded(rawFromSignedTimings(timings), 'raw');
+    }
+    if (typeof value !== 'string' || other) return coded('', 'raw');
+    const code = value.trim();
+    if (HARMONY_CODE.test(code)) return coded(code, 'keycode');
+    if (rawFromPronto(code)) return coded(code.replace(/\s+/g, ' '), 'pronto');
+    return coded(rawFromBroadlink(code), 'broadlink');
+  };
+
+  const out: IrFileCommand[] = [];
+  const walk = (node: Record<string, unknown>, prefix: string) => {
+    for (const [key, value] of Object.entries(node)) {
+      if (/^[_$]/.test(key)) continue;
+      const name = prefix ? `${prefix} ${word(key)}` : word(key);
+      if (isRecord(value) && !Array.isArray(value)) {
+        walk(value, name);
+        continue;
+      }
+      const codes = Array.isArray(value) && value.every((each) => typeof each === 'string');
+      const decoded = codes
+        ? joined(value.map(decode))
+        : typeof value === 'string' || Array.isArray(value)
+          ? decode(value)
+          : null;
+      if (!decoded) continue;
+      const protocol = other || (decoded.kind === 'unsupported' ? controller : undefined);
+      out.push({ name: cleanName(name), ...decoded, ...(protocol && { protocol }) });
+    }
+  };
+  walk(commands, '');
+  return out.filter(({ name }) => name !== '');
+}
+
+/** Codes sent one after the other, as one raw code; none when one of them cannot be sent. */
+function joined(parts: readonly Coded[]): Coded {
+  const raws = parts.map(({ code, kind }) => (kind === 'pronto' ? rawFromPronto(code) : code));
+  const [first] = parts;
+  if (!first || first.kind === 'unsupported' || !raws.every((raw) => /^F/i.test(raw))) {
+    return coded('', 'raw');
+  }
+  return coded(joinRaw(raws), first.kind);
+}
+
+/**
+ * One command per code (one without a code: per name), the names made unique with a number, as
+ * the Hub keeps one command of a name.
+ */
+export function uniqueCommands(commands: readonly IrFileCommand[]): IrFileCommand[] {
+  const codes = new Set<string>();
+  const names = new Set<string>();
+  const out: IrFileCommand[] = [];
+  for (const entry of commands) {
+    const key = (entry.code ? `code:${entry.code}` : `name:${entry.name}`).toLowerCase();
+    if (codes.has(key)) continue;
+    codes.add(key);
+    let name = entry.name;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${entry.name} ${n}`;
+    names.add(name.toLowerCase());
+    out.push({ ...entry, name });
+  }
+  return out;
+}
+
+const PARSERS: Readonly<Record<IrFileFormat, (text: string) => IrFileCommand[]>> = {
+  flipper: parseFlipper,
+  irdb: parseIrdbCsv,
+  lirc: parseLirc,
+  smartir: parseSmartIr,
+};
+
+/** The commands of a file of that format, one per code and name. */
+export function parseIrFile(format: IrFileFormat, text: string): IrFileCommand[] {
+  return uniqueCommands(PARSERS[format](text));
+}

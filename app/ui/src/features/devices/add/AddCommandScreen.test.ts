@@ -8,6 +8,14 @@ import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types'
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
 import { learnedCodeFixture } from '../../../test/fixtures/ir';
 import { HarmonyArchive } from '../../../lib/services/harmony-archive';
+import { CommunityIr } from '../../../lib/services/community-ir';
+import { parseIrFile } from '../../../lib/services/ir-files';
+import {
+  flipperFixture,
+  flipperTreeFixture,
+  irdbCsvFixture,
+  irdbIndexFixture,
+} from '../../../test/fixtures/communityIr';
 import {
   archiveCodesetFixture,
   archiveDeviceFixture,
@@ -79,6 +87,18 @@ const download = vi.fn(async (url: string | URL | Request) => {
     : new Response('', { status: 404 });
 });
 
+/** The community databases' files, served by the end of their address. */
+const communityFiles: [string, () => Response][] = [
+  ['/git/trees/main?recursive=1', () => Response.json(flipperTreeFixture)],
+  ['/Samsung_BN59-01315J.ir', () => new Response(flipperFixture)],
+  ['/irdb@master/codes/index', () => new Response(irdbIndexFixture)],
+  ['/irdb@master/codes/LG/TV/4,-1.csv', () => new Response(irdbCsvFixture)],
+];
+const communityDownload = vi.fn(async (url: string | URL | Request) => {
+  const served = communityFiles.find(([end]) => decodeURI(String(url)).endsWith(end));
+  return served ? served[1]() : new Response('', { status: 404 });
+});
+
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
  * next read, and keeps a device's token while its address stays (3.9); `post` answers every call
@@ -130,6 +150,7 @@ function renderScreen(
     http,
     router,
     archive: new HarmonyArchive(download as typeof fetch),
+    community: new CommunityIr(communityDownload as typeof fetch),
   };
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
@@ -220,6 +241,98 @@ describe('AddCommandScreen', () => {
         raw: learnedCodeFixture.raw,
         transport: 'ir',
       });
+    });
+  });
+
+  describe('Community databases', () => {
+    async function openTab(): Promise<void> {
+      await userEvent.click(await screen.findByRole('tab', { name: 'Community databases' }));
+    }
+
+    it('reads a database only on a search, and lists the files that match', async () => {
+      communityDownload.mockClear();
+      renderScreen('2001', 'ir');
+      await openTab();
+      expect(screen.getByRole('combobox', { name: 'Database' })).toHaveValue('flipper');
+      expect(communityDownload).not.toHaveBeenCalled();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'lg');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const files = await screen.findByRole('list', { name: 'Files' });
+      expect(
+        within(files)
+          .getAllByRole('button')
+          .map((row) => row.textContent),
+      ).toEqual([expect.stringContaining('TVs › LG › LG_AKB75095307')]);
+      expect(screen.getByText('1 file matches.')).toBeVisible();
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Brand, model or file' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), 'zzz');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(await screen.findByText('No file of Flipper-IRDB matches.')).toBeVisible();
+      // The list of files was read once.
+      expect(communityDownload).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens a file, tests a command, and imports those the Hub can send', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 4 }));
+      await openTab();
+      await userEvent.type(
+        screen.getByRole('searchbox', { name: 'Brand, model or file' }),
+        'samsung',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Samsung_BN59-01315J/ }));
+
+      const list = await screen.findByRole('list', { name: /^Commands of / });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual([
+        'Power Samsung32 · Harmony keycode',
+        'Input NECext · Harmony keycode',
+        'Mute NEC · Harmony keycode',
+        'Netflix Raw timings',
+        'Teletext RC5 Not supported',
+      ]);
+      expect(screen.getByRole('checkbox', { name: 'Teletext' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'Teletext' })).not.toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Send Teletext' })).toBeNull();
+      expect(screen.getByText('The Hub can send 4 of these 5 commands.')).toBeVisible();
+
+      const commands = parseIrFile('flipper', flipperFixture);
+      await userEvent.click(screen.getByRole('button', { name: 'Send Power' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
+        pronto: commands[0].code,
+        port: 7,
+      });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (4)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: commands.slice(0, 4).map(({ name, code }) => ({ name, raw: code })),
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('4 commands added.'));
+    });
+
+    it('searches another database, and says why a file could not be read', async () => {
+      renderScreen('2001', 'ir');
+      await openTab();
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Database' }), 'irdb');
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await userEvent.click(await screen.findByRole('button', { name: /LG › TV/ }));
+      expect(await screen.findByRole('checkbox', { name: 'SLEEP' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'POWER' })).toBeChecked();
+
+      // The list folds away once a file is open, and comes back for another one.
+      expect(screen.queryByRole('list', { name: 'Files' })).toBeNull();
+      expect(screen.getByRole('list', { name: 'File' })).toHaveTextContent('LG › TV › 4,-1');
+      await userEvent.click(screen.getByRole('button', { name: 'Other files' }));
+      expect(screen.queryByRole('list', { name: /^Commands of / })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /Sony › TV/ }));
+      await waitFor(() => expect(status()).toHaveTextContent('HTTP 404'));
+      expect(screen.queryByRole('list', { name: /^Commands of / })).toBeNull();
     });
   });
 

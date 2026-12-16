@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import {
+  flipperFixture,
+  irdbCsvFixture,
+  lircFixture,
+  smartIrClimateFixture,
+  smartIrMediaFixture,
+  smartIrXiaomiFixture,
+} from '../../test/fixtures/communityIr';
+import {
+  necKeycode,
+  rawFromBroadlink,
+  rawFromPronto,
+  rawFromSignedTimings,
+  rawFromTimings,
+  joinRaw,
+} from './ir-codes';
+import {
+  parseFlipper,
+  parseIrdbCsv,
+  parseIrFile,
+  parseLirc,
+  parseSmartIr,
+  uniqueCommands,
+  type IrFileCommand,
+} from './ir-files';
+
+const names = (commands: readonly IrFileCommand[]) => commands.map(({ name }) => name);
+
+describe('community infrared files', () => {
+  it('reads a Flipper file: NEC-family signals as keycodes, raw ones as raw codes', () => {
+    expect(parseFlipper(flipperFixture)).toEqual([
+      {
+        name: 'Power',
+        code: necKeycode(7, 7, 0xe6),
+        kind: 'keycode',
+        protocol: 'Samsung32',
+      },
+      // NECext gives its subdevice; plain NEC the device's complement.
+      { name: 'Input', code: necKeycode(0x86, 0xff, 0x2a), kind: 'keycode', protocol: 'NECext' },
+      { name: 'Mute', code: necKeycode(4, 251, 9), kind: 'keycode', protocol: 'NEC' },
+      {
+        name: 'Netflix',
+        code: rawFromTimings(38_000, [9024, 4512, 579, 552, 579, 1694, 579, 40000, 9024]),
+        kind: 'raw',
+      },
+      { name: 'Teletext', code: '', kind: 'unsupported', protocol: 'RC5' },
+    ]);
+    // A signal without a name, or of no known type, is left out.
+    expect(parseFlipper('name:\ntype: raw\ndata: 1 2 3 4\n#\nname: X\ntype: other\n')).toEqual([]);
+  });
+
+  it('reads an irdb CSV file: NEC-family rows as keycodes, quoted names kept', () => {
+    expect(parseIrdbCsv(irdbCsvFixture)).toEqual([
+      { name: 'POWER', code: necKeycode(4, 251, 8), kind: 'keycode', protocol: 'NEC1' },
+      // An empty subdevice is the device's complement too.
+      { name: 'VOL+, louder', code: necKeycode(4, 251, 2), kind: 'keycode', protocol: 'NEC1' },
+      { name: 'SAT', code: necKeycode(7, 7, 1), kind: 'keycode', protocol: 'NECx1' },
+      { name: 'SLEEP', code: '', kind: 'unsupported', protocol: 'Sony12' },
+    ]);
+    expect(parseIrdbCsv('"say ""hi""",NEC1,300,-1,1\n')).toEqual([
+      { name: 'say hi', code: '', kind: 'unsupported', protocol: 'NEC1' },
+    ]);
+  });
+
+  it('reads a LIRC file: space-encoded codes and raw codes as raw codes', () => {
+    const commands = parseLirc(lircFixture);
+    expect(names(commands)).toEqual(['KEY_POWER', 'KEY_MUTE', 'KEY_STANDBY', 'KEY_OK', 'KEY_BACK']);
+    // 0xA90 on 12 bits after the header; the gap fills the code to 44,664 µs (CONST_LENGTH).
+    expect(commands[0]).toEqual({
+      name: 'KEY_POWER',
+      code: rawFromTimings(
+        38_000,
+        [
+          2478, 476, 1276, 513, 660, 513, 1276, 513, 660, 513, 1276, 513, 660, 513, 660, 513, 1276,
+          513, 660, 513, 660, 513, 660, 513, 660, 25683,
+        ],
+      ),
+      kind: 'raw',
+      protocol: 'LIRC',
+    });
+    expect(commands[2]).toEqual({
+      name: 'KEY_STANDBY',
+      code: '',
+      kind: 'unsupported',
+      protocol: 'RC5',
+    });
+    expect(commands[3]).toEqual({
+      name: 'KEY_OK',
+      code: rawFromTimings(36_000, [9000, 4500, 560, 560, 560]),
+      kind: 'raw',
+      protocol: 'LIRC raw',
+    });
+    // A raw code too short for the Hub has no code.
+    expect(commands[4]).toMatchObject({ name: 'KEY_BACK', code: '', kind: 'unsupported' });
+  });
+
+  it('reads the options of a LIRC remote: pre and post data, a trailing mark, reversed bits', () => {
+    const remote = (settings: string) =>
+      parseLirc(`begin remote\n${settings}\nbegin codes\nK 0x1\nend codes\nend remote`)[0];
+    const pulse = (bit: number) => (bit ? [1000, 2000] : [500, 2000]);
+    const base = 'bits 2\none 1000 2000\nzero 500 2000\ngap 30000';
+    expect(remote(`${base}\npre_data_bits 1\npre_data 0x1\nptrail 400`).code).toBe(
+      rawFromTimings(38_000, [...pulse(1), ...pulse(0), ...pulse(1), 400, 30000]),
+    );
+    expect(remote(`${base}\nflags SPACE_ENC|REVERSE\npost_data_bits 1\npost_data 0x0`).code).toBe(
+      rawFromTimings(38_000, [...pulse(1), ...pulse(0), 500, 32000]),
+    );
+    // Without one and zero there is nothing to build the code from.
+    expect(remote('bits 2\nflags SPACE_ENC').code).toBe('');
+    // A value that is no number cannot be sent either.
+    expect(
+      parseLirc(`begin remote\n${base}\nbegin codes\nK oops\nend codes\nend remote`)[0].code,
+    ).toBe('');
+  });
+
+  it('reads a SmartIR file: Broadlink, Pronto and lists of codes, states as names', () => {
+    const off = 'JgAaAB0dOx4cHhweHR4cHhw8HR0dHhweOzsdAA0FAAAAAAAAAAAAAAAAAAA=';
+    const pronto = '0000 006D 0002 0000 0157 00AC 0015 0689';
+    expect(parseSmartIr(smartIrMediaFixture)).toEqual([
+      { name: 'Off', code: rawFromBroadlink(off), kind: 'broadlink' },
+      {
+        name: 'On',
+        code: rawFromBroadlink('JgAcABweHR07HhweHR0dHhw8HR0dHhweHB4dHhwADQUAAAAAAAAAAAAAAAA='),
+        kind: 'broadlink',
+      },
+      { name: 'Sources Hdmi 1', code: pronto, kind: 'pronto' },
+      {
+        name: 'Twice',
+        code: joinRaw([rawFromBroadlink(off), rawFromPronto(pronto)]),
+        kind: 'broadlink',
+      },
+      { name: 'Broken', code: '', kind: 'unsupported', protocol: 'Broadlink' },
+    ]);
+  });
+
+  it('reads signed raw timings, and leaves another controller’s codes unsent', () => {
+    const raw = rawFromSignedTimings([9000, -4500, 560, -560, 560]);
+    expect(parseSmartIr(smartIrClimateFixture)).toEqual([
+      { name: 'Off', code: raw, kind: 'raw' },
+      { name: 'Cool Auto 16', code: raw, kind: 'raw' },
+      { name: 'Fan only Low', code: raw, kind: 'raw' },
+    ]);
+    expect(parseSmartIr(smartIrXiaomiFixture)).toEqual([
+      // Raw text that holds no timings: the controller it is for, which is no Broadlink.
+      { name: 'Off', code: '', kind: 'unsupported', protocol: 'Xiaomi' },
+    ]);
+    expect(parseSmartIr('{"commands":{"a":"G:NEC1:(1)()():3"}}')).toEqual([
+      { name: 'A', code: 'G:NEC1:(1)()():3', kind: 'keycode' },
+    ]);
+    expect(parseSmartIr('not json')).toEqual([]);
+    expect(parseSmartIr('{"commands": 3}')).toEqual([]);
+  });
+
+  it('keeps one command per code, and makes names unique as the Hub needs', () => {
+    const code = (name: string, value: string): IrFileCommand => ({
+      name,
+      code: value,
+      kind: value ? 'raw' : 'unsupported',
+    });
+    expect(
+      uniqueCommands([
+        code('Power', 'F1'),
+        code('Power again', 'f1'),
+        code('Power', 'F2'),
+        code('POWER', 'F3'),
+        code('Odd', ''),
+        code('Odd', ''),
+      ]),
+    ).toEqual([code('Power', 'F1'), code('Power 2', 'F2'), code('POWER 3', 'F3'), code('Odd', '')]);
+    // Names are cleaned as the Hub stores them, and a file is read by its own format.
+    expect(names(parseIrFile('irdb', 'a|b "c"\\d\t e,NEC1,4,-1,8\n'))).toEqual(['a b c d e']);
+    // Three states with one code are one command.
+    expect(names(parseIrFile('smartir', smartIrClimateFixture))).toEqual(['Off']);
+  });
+});
