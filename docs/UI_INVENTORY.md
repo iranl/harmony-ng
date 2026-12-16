@@ -221,7 +221,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☐ name, type, manufacturer, model, the 23 icons: #537; the full picker comes with lot 17 |
+| 7.1.01 | New device: name, type (IR, BT, MQTT, HTTP, TCP, Combined, plugin types), manufacturer, model, icon (23 types and full picker) | `#studioNewDeviceBox`, `submitNewDeviceProfile` | 🟡 IR and plugin types only, no icon | 7.5 add device | ☑ #537 (name, type, manufacturer, model, the 23 icons), #618 (the full picker) |
 | 7.1.02 | Combined device: tick the transports (IR, BT, HTTP, TCP, MQTT, plugin) and pick the plugin | `#newDeviceTransportsWrap`, `submitNewCombinedDevice` | ❌ | 7.5 | ☑ #537 |
 | 7.1.03 | Plugin type not installed: offer to install it first | `ensurePluginInstalled` | ❌ | 7.5 | ☑ #537 |
 | 7.1.04 | Plugin device that needs pairing (TV PIN, listen mode) | `handleDeviceTypeChanged`, `openPluginPairingModal`, `runListenPairing` | ✅ `plugin-pairing.js` | 7.5 | ☑ #537 |
