@@ -13,6 +13,7 @@
   import { activityIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
+  import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
   import type { HubHttpClient } from '../../lib/services/http';
   import {
@@ -84,7 +85,9 @@
 
   let layout = $state<RemoteLayout | undefined>();
   let layoutError = $state<string | null>(null);
-  const onScreen = $derived(onScreenKeys(layout, inventory, bindings));
+  const controlLayout = initRemoteLayout();
+  const split = $derived(controlLayout.preference === 'split');
+  const onScreen = $derived(onScreenKeys(layout, inventory, bindings, split));
 
   /**
    * The activity's saved buttons. The shell mounts this remote again for another activity, so
@@ -159,6 +162,7 @@
     {#if mode === 'buttons'}
       <div class="keypad-column">
         <Keypad
+          {split}
           {bindings}
           {sender}
           onmore={wide.current ? undefined : () => (moreOpen = true)}

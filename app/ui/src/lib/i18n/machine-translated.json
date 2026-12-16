@@ -2279,7 +2279,15 @@
     "command_add.archive_test",
     "command_add.archive_import",
     "command_add.archive_replaces",
-    "command_add.archive_replaced"
+    "command_add.archive_replaced",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "es": [
     "terms.activity",
@@ -4562,7 +4570,15 @@
     "command_add.archive_test",
     "command_add.archive_import",
     "command_add.archive_replaces",
-    "command_add.archive_replaced"
+    "command_add.archive_replaced",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "fr": [
     "terms.activity",
@@ -6846,7 +6862,15 @@
     "command_add.archive_test",
     "command_add.archive_import",
     "command_add.archive_replaces",
-    "command_add.archive_replaced"
+    "command_add.archive_replaced",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "it": [
     "terms.activity",
@@ -9129,7 +9153,15 @@
     "command_add.archive_test",
     "command_add.archive_import",
     "command_add.archive_replaces",
-    "command_add.archive_replaced"
+    "command_add.archive_replaced",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ],
   "nl": [
     "terms.activity",
@@ -11413,6 +11445,14 @@
     "command_add.archive_test",
     "command_add.archive_import",
     "command_add.archive_replaces",
-    "command_add.archive_replaced"
+    "command_add.archive_replaced",
+    "remote.control_layout",
+    "remote.layout_standard",
+    "remote.layout_split",
+    "remote.control_page",
+    "remote.navigation_page",
+    "remote.playback_page",
+    "remote.key_page_up",
+    "remote.key_page_down"
   ]
 }

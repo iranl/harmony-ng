@@ -1342,6 +1342,15 @@ const de: Catalog = {
     save_failed: 'Die Einstellungen wurden nicht gespeichert: {error}',
   },
   remote: {
+    key_page_up: 'Seite hoch',
+    key_page_down: 'Seite runter',
+    control_layout: 'Tastenanordnung',
+    layout_standard: 'Standard',
+    layout_split: 'Navigation + Wiedergabe',
+    control_page: 'Steuerseite',
+    navigation_page: 'Navigation',
+    playback_page: 'Wiedergabe',
+
     off_title: 'Alles ist aus',
     off_subtitle: 'Was möchtest du tun?',
     unknown_title: 'Zustand unbekannt',
