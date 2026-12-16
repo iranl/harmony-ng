@@ -30,7 +30,11 @@ export interface TypeProblem {
 /** TS2353 and TS2561: an object literal names a member its type does not have. */
 const EXCESS_PROPERTY_CODES = new Set([2353, 2561]);
 const MAX_MESSAGE = 240;
-const DIRECTORY = decodeURIComponent(new URL('.', import.meta.url).pathname);
+// On Windows the URL's path is /C:/..., which the compiler does not find: without the first slash.
+const DIRECTORY = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(
+  /^\/(?=[A-Za-z]:\/)/,
+  '',
+);
 const FILE_NAME = `${DIRECTORY}__hub_answers__.ts`;
 
 const COMPILER_OPTIONS: ts.CompilerOptions = {
