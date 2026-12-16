@@ -19,6 +19,7 @@ import {
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
 import { deviceInputs, inputsReadOnly, renderInputRows, readInputRows, followCommandRenames } from './device_inputs.js';
+import { mqttCommandTopic } from './mqtt_topic.js';
 import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginCombinedCommand, pluginPresetRequest, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
@@ -1066,6 +1067,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (pMqtt) pMqtt.style.display = 'block';
 
       this.updateMqttTopicPreview(dev);
+      this.refreshMqttTopicPreview();
     } else if (isIr) {
       if (pBtPresets) pBtPresets.style.display = 'none';
       if (pBtCustom) pBtCustom.style.display = 'none';
@@ -1241,18 +1243,21 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     });
   }
 
+  // The base topic is a setting of the Hub: read each time the MQTT panel opens
+  async refreshMqttTopicPreview() {
+    const st = await this.client.getMqttStatus().catch(() => null);
+    this.mqttBaseTopic = st?.reportedBaseTopic || null;
+    const devId = document.getElementById('manageDeviceSelect')?.value;
+    const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+    if (dev) this.updateMqttTopicPreview(dev);
+  }
+
   updateMqttTopicPreview(dev) {
     const previewEl = document.getElementById('mqttCmdTopicPreview');
     if (!previewEl) return;
     const cmdName = document.getElementById('mqttNewCmdName')?.value.trim() || '<command>';
-    const template = dev.mqttTopic || '{base_topic}/button/{device}/{command}';
-    const devSlug = (dev.name || 'device').toLowerCase().replace(/\s+/g, '_');
-    const preview = template
-      .replace('{base_topic}', 'harmony')
-      .replace('{device}', devSlug)
-      .replace('{device_id}', dev.id)
-      .replace('{command}', cmdName);
-    previewEl.textContent = preview;
+    // without the Hub's base topic the placeholder stays, not a topic that may be wrong
+    previewEl.textContent = mqttCommandTopic(dev, this.mqttBaseTopic || '{base_topic}', cmdName);
   }
 
   /* ---- HTTP(S) and TCP devices (payload/source/net_device.h) ---- */
