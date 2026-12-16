@@ -1343,7 +1343,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: powerOnSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1472,7 +1472,7 @@ paths:
                 ok: true
                 commandId: c_1a2b3c4d
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before (ok false, with error)
+          description: A combined device's command with a transport the device does not list or does not know, or a save into a (transport, plugin) slot where another command has the same name, by a rename or because the device holds such a pair from before; a name of only <, > and control characters (ok false, with error)
         '404':
           description: commandId was given but not found on the device (ok false, with error)
         '409':
@@ -2088,7 +2088,7 @@ paths:
                 ok: true
                 message: Activity saved successfully
         '400':
-          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved.'
+          description: 'No usable body: {"ok": false, "message": "Failed to save activity"}. A step with a fixed value its Home Assistant slider or select does not take: {"ok": false, "error": "value out of range: startSequence[2] (device 23, command Input)"} (docs/API.md 12.4); a step without a value runs or is saved. A name of only <, > and control characters (ok false, with error).'
         '500':
           description: activities.json could not be written (ok false, with error)
 
@@ -2305,7 +2305,7 @@ paths:
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3)
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command that Home Assistant no longer exports ("error":"not exported by Home Assistant", API.md 12.3); an infrared command whose keyCode and raw are empty ("error":"The command has no code to send", API.md 5.1)
         '503':
           description: |
             The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full");
@@ -3007,6 +3007,8 @@ paths:
                   name: Homatics B25
                   bdaddr: "11:22:33:44:55:66"
                 activities: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_btstack does not load either: {"ok": false, "error": "The stored Bluetooth remote map is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it.'
 
   /api/remote-mapping-save:
     post:
@@ -4035,6 +4037,8 @@ paths:
                 layouts:
                   "123456":
                     grid: []
+        '500':
+          description: 'The stored file is 262144 bytes (256 KB) or more, the size a save and a restore refuse: {"ok": false, "error": "The stored remote layouts are <n> bytes: the Hub reads them below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty layouts, which a save would store over them.'
     post:
       tags:
         - UI Remote Layout
@@ -4089,6 +4093,8 @@ paths:
                     VolumeUp: {type: command, action: device_cmd, deviceId: "70321456", command: VolumeUp}
                     PowerOffActivity: {type: command, action: poweroff}
                 devices: {}
+        '500':
+          description: 'The stored map is 262144 bytes (256 KB) or more, which hub_rf does not load either (the remote has no bindings from it): {"ok": false, "error": "The stored map of slot <n> is <n> bytes: the Hub reads maps below 262144 bytes (export a backup, make that part smaller and restore it)"}. Not the empty map, so an editor does not save one over it. At its start hub_daemon rewrites such a map compact when it then fits (docs/API.md 7.6).'
 
   /api/rf-mapping-save:
     post:
@@ -4173,8 +4179,10 @@ paths:
                 sanitizedForScreenless: false
         '400':
           description: Nothing selected, or only the settings to a destination without a screen; nothing written
+        '413':
+          description: 'The copy would be 262144 bytes (256 KB) or more (Mapping too large); nothing written. The copy to a destination without a screen is printed again, compact: a number written short in the source (1e9) can come out longer.'
         '500':
-          description: The copy could not be written
+          description: The copy could not be written, or the source's map (slot 1 also its old elite_remote_map.json) is 262144 bytes or more, which the Hub does not read; nothing written
 
   /api/mqtt-status:
     get:
@@ -5078,7 +5086,7 @@ paths:
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
-          description: Body over 2 MB
+          description: 'Body over 2 MB, or a section the Hub would not read back; nothing was changed, no section of a bundle is applied: devices or activities of 1,000,000 bytes or more as the Hub writes them ("Import refused, nothing was changed: ''devices'' would take 1 MB or more, more than the Hub can read back"), or bt_remote_map, remote_slot1_map to remote_slot6_map or ui_remote_layout of 262144 bytes or more, written compact ("... would take 256 KB or more ..."). docs/API.md 9.2.'
         '500':
           description: 'The files could not be written (Import failed: could not write the files)'
 

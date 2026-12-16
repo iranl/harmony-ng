@@ -5,6 +5,7 @@
 #include "../net_device.h"
 #include "../cmd_class.h"
 #include "../key_disambig.h"
+#include "../remote_slots.h"
 #include <sys/stat.h>
 
 #ifndef DEVICES_FILE
@@ -157,7 +158,9 @@ char *read_entire_file(const char *path) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 500000) { fclose(f); return NULL; }
+    /* below the size the map's save and GET /api/remote-mapping take (remote_slots.h): a map the
+     * editor cannot load is not used here either */
+    if (sz <= 0 || sz >= REMOTE_MAP_FILE_MAX) { fclose(f); return NULL; }
     char *buf = (char *)malloc(sz + 1);
     if (!buf) { fclose(f); return NULL; }
     size_t rd = fread(buf, 1, sz, f);

@@ -581,6 +581,14 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
 
             cJSON *p_name = cJSON_GetObjectItemCaseSensitive(params, "name");
             const char *name_str = (p_name && cJSON_IsString(p_name)) ? p_name->valuestring : "";
+            /* a name the sanitizer cleans to nothing (only '<', '>' and control characters) was
+             * stored as "Activity"; command_names_same() is 0 for such a name */
+            if (name_str[0] && !command_names_same(name_str, name_str)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "name must have a character other than <, > and control characters");
+                close(client_fd);
+                return 1;
+            }
 
             cJSON *p_type = cJSON_GetObjectItemCaseSensitive(params, "type");
             const char *type_str = (p_type && cJSON_IsString(p_type)) ? p_type->valuestring : "Custom";

@@ -676,11 +676,13 @@ static int execute_step(const orch_step_t *step) {
                                             step->transport[0] ? step->transport : NULL,
                                             step->plugin[0] ? step->plugin : NULL,
                                             HW_BTN_ACTION_TAP, HW_VALUE_NONE);
-            /* a command name that is itself a code goes out as infrared; never a refused Home
+            /* a command name that is itself a code goes out as infrared (also a stored command
+             * of that name without a code: its name is the code); never a refused Home
              * Assistant command, nor any command of a HomeAssistant device (an unknown one too)
              * or a Combined device's "ha" command whose target is gone (12.4: those never go
              * out as infrared) */
-            if (rc != 0 && hw_send_result_http(rc, NULL) == 0 &&
+            int sent_rc = rc;
+            if (rc != 0 && (hw_send_result_http(rc, NULL) == 0 || rc == HW_ERR_NO_CODE) &&
                 (strncmp(step->command_name, "0000 ", 5) == 0 ||
                  step->command_name[0] == 'F' || step->command_name[0] == 'f') &&
                 !hw_device_command_never_ir(step->device_id, 0,
@@ -689,6 +691,8 @@ static int execute_step(const orch_step_t *step) {
                                             step->transport[0] ? step->transport : NULL,
                                             step->plugin[0] ? step->plugin : NULL)) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);
+                /* a name that is no code after all: the step keeps "no code" (409), not -2 */
+                if (rc != 0 && sent_rc == HW_ERR_NO_CODE) rc = sent_rc;
             }
         }
         break;
