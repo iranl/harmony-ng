@@ -72,6 +72,7 @@
   .segment-item {
     flex: 1;
     min-width: 0;
+    container-type: inline-size;
   }
 
   /* The touch target is the whole height; the bar is drawn at its bottom. */
@@ -108,11 +109,24 @@
 
   .name {
     display: block;
-    overflow: hidden;
     padding-bottom: var(--space-4);
     font-size: var(--size-caption);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.2;
+  }
+
+  /*
+   * A segment too narrow for a word (a phone, a large text size) shows the bar alone: the counter
+   * and the step's question say where the user is, and the name stays the button's name.
+   */
+  @container (max-width: 6rem) {
+    .name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   .segment.current .name {

@@ -78,14 +78,12 @@
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
-    overflow: hidden;
     color: var(--text);
     font-family: var(--font-sans);
     font-size: var(--size-sheet-title);
     font-weight: 500;
     line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* A long title or a large text size wraps: the screen's name is never cut. */
   }
 
   .top-bar__title:focus {
