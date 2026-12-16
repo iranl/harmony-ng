@@ -504,6 +504,21 @@ describe('Home Assistant commands', () => {
     expect(unsentReason(combined, powerOn, devices)).toBeNull();
   });
 
+  it('finds a command by the label it is shown with, as well as by its name', () => {
+    const found = (query: string) =>
+      searchDevices([lights, combined], query).commands.map(({ device, command }) =>
+        commandTitle(device, command, devices),
+      );
+    // "Dim +" by its label, and the Combined device's "Dimmer", shown as its target's label.
+    expect(found('dim')).toEqual(['Dim +', 'Brightness']);
+    expect(found('brightnessup')).toEqual(['Dim +']);
+    // A Combined device's ha command, by its target's label; the list it searches may leave
+    // that device out, as the Devices tab leaves out hidden ones.
+    expect(
+      searchDevices([combined], 'toggle', devices).commands.map(({ command }) => command.name),
+    ).toEqual(['Lights']);
+  });
+
   it('shows the label and the control, and why a tap does not send', () => {
     expect(commandTitle(lights, dim, [])).toBe('Dim +');
     expect(commandTitle(combined, ha, devices)).toBe('Toggle');

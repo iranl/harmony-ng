@@ -562,12 +562,28 @@ export interface CommandMatch {
 }
 
 /**
+ * Whether a command matches a search: by its name, or by the title it is shown with (a Home
+ * Assistant command's label, `commandTitle`, found through `all` for a Combined device's `ha`
+ * command).
+ */
+export function commandMatches(
+  matches: (text: string | undefined) => boolean,
+  device: Device,
+  command: DeviceCommand,
+  all: readonly Device[],
+): boolean {
+  return matches(command.name) || matches(commandTitle(device, command, all));
+}
+
+/**
  * The devices whose name, maker or model match, and every matching command of the devices. An
- * empty search lists every device and no command.
+ * empty search lists every device and no command. `all` is every device of the Hub, for the label
+ * of a Combined device's `ha` command.
  */
 export function searchDevices(
   devices: readonly Device[],
   query: string,
+  all: readonly Device[] = devices,
 ): { devices: Device[]; commands: CommandMatch[] } {
   const matches = matcher(query);
   return {
@@ -578,7 +594,9 @@ export function searchDevices(
       query.trim() === ''
         ? []
         : devices.flatMap((device) =>
-            deviceCommands(device).filter(({ command }) => matches(command.name)),
+            deviceCommands(device).filter(({ command }) =>
+              commandMatches(matches, device, command, all),
+            ),
           ),
   };
 }

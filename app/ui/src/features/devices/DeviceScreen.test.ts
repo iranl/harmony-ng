@@ -91,6 +91,16 @@ describe('DeviceScreen', () => {
       transport: 'ha',
       live: true,
     });
+    // The line says the command as it is shown.
+    expect(await screen.findByText('Sent Toggle to Living lights')).toBeVisible();
+
+    // The search finds it by its label too.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search commands' }), 'dim');
+    expect(
+      within(await commandList())
+        .getAllByRole('button')
+        .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual(['Dim + Button']);
   });
 
   it('shows a Combined device’s ha command as the command it points at', async () => {

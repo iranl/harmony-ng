@@ -81,7 +81,8 @@
       badge={commandBadge(device, command)}
       badges={extraBadges(device, command)}
       disabled={disabled || unsentReason(device, command, devices) !== null}
-      onclick={() => void sender.send(device, command)}
+      onclick={() =>
+        void sender.send(device, command, { title: commandTitle(device, command, devices) })}
       trailing={onedit ? editButton : undefined}
     >
       {#snippet leading()}<span class="send"><Icon paths={sendPaths} size={20} /></span>{/snippet}

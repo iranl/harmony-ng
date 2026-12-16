@@ -36,6 +36,7 @@
   import DeviceRemote from './DeviceRemote.svelte';
   import {
     choiceKey,
+    commandMatches,
     commandsEditable,
     deviceCommands,
     deviceProperties,
@@ -161,7 +162,8 @@
     const matches = matcher(query);
     return commands.filter(
       ({ device, command }) =>
-        matches(command.name) && (pick === null || onTransport(device, command, pick)),
+        commandMatches(matches, device, command, inventory.devices ?? []) &&
+        (pick === null || onTransport(device, command, pick)),
     );
   });
   // How many commands the search keeps: the list itself may run to several hundred.
