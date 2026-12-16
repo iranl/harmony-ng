@@ -36,7 +36,8 @@ async function prefRemove(key) {
 // editor's parser without rewriting storage or changing a bare IPv6 endpoint.
 function normalizeSavedAddress(hub) {
   const host = hub?.host;
-  if (typeof host !== 'string' || !/\/|:\d+\s*$/.test(host)) return hub;
+  if (typeof host !== 'string' || !/\/|:\d+$/.test(host)) return hub;
+  // A pasted endpoint uses one port for HTTP and WebSocket, overriding a stale template wsPort.
   const address = parseHubAddress(host, hub.port);
   return address ? { ...hub, ...address, wsPort: address.port } : hub;
 }
@@ -55,7 +56,8 @@ export async function saveHub(hub) {
     return await getSavedHubs();
   }
   const hubs = await getSavedHubs();
-  const index = hubs.findIndex(h => h.id === hub.id || h.host === hub.host);
+  let index = hub.id ? hubs.findIndex(h => h.id === hub.id) : -1;
+  if (index < 0) index = hubs.findIndex(h => h.host === hub.host);
   const merged = index >= 0 ? { ...hubs[index], ...hub } : { ...hub };
   delete merged.password;
   if (index >= 0) {
