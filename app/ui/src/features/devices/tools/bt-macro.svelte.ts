@@ -7,7 +7,7 @@ import {
   sendBtKey,
   sendBtText,
   untypeableChars,
-  type BtSocket,
+  type BtHub,
 } from '../../../lib/services/bluetooth';
 import type { BtStatus, Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
@@ -91,6 +91,8 @@ export function savedMacros(
   });
 }
 
+export type BtMacroBlock = 'not_connected' | 'no_keyboard' | 'ps3';
+
 /**
  * Why a macro cannot reach the host, though every step would be acked: `hub_btstack` drops a
  * text for a host that is not connected or has no keyboard page, and keeps only the first key
@@ -100,7 +102,7 @@ export function macroBlocked(
   steps: readonly BtMacroStep[],
   status: BtStatus | null,
   host: string | undefined,
-): 'not_connected' | 'no_keyboard' | 'ps3' | null {
+): BtMacroBlock | null {
   const sends = steps.some(({ op }) => op !== 'wait');
   if (sends && btHostState(status, host) === 'disconnected') return 'not_connected';
   for (const step of steps) {
@@ -112,12 +114,14 @@ export function macroBlocked(
 
 /**
  * How a run ended. `failed`: the step surely never left the Hub; `unsure`: no answer in time, or
- * the socket closed under it, so the host may have got it.
+ * the socket closed under it, so the host may have got it; `blocked`: the host could no longer
+ * take the step (it went away during the run), which was not sent.
  */
 export type BtMacroOutcome =
   | { readonly kind: 'done' }
   | { readonly kind: 'stopped' }
-  | { readonly kind: 'failed' | 'unsure'; readonly step: number; readonly error: string };
+  | { readonly kind: 'failed' | 'unsure'; readonly step: number; readonly error: string }
+  | { readonly kind: 'blocked'; readonly step: number; readonly reason: BtMacroBlock };
 
 /**
  * Runs a macro from the app, step after step with a gap between them: the Hub has no route that
@@ -125,7 +129,8 @@ export type BtMacroOutcome =
  * character went out ({@link BT_TEXT_WAIT_MS} each). Stop ends a run at once, in a wait, a gap or
  * a text being typed; a step already sent still goes out, so a text the Hub is typing ends its
  * typing, and the next run waits for it before its first step. The Hub's text queue thus holds one
- * text at a time. A step that fails ends the run.
+ * text at a time. A step that fails ends the run, and so does a step the host can no longer take:
+ * the Hub would ack it for a host that went away.
  */
 export class BtMacroRun {
   running = $state(false);
@@ -141,12 +146,13 @@ export class BtMacroRun {
   /** When the Hub ends typing the texts sent so far (`Date.now()`); a stop leaves it. */
   private typedAt = 0;
 
-  constructor(private readonly ws: BtSocket) {}
+  constructor(private readonly ws: BtHub) {}
 
   async start(steps: readonly BtMacroStep[], gapMs: number, host?: string): Promise<void> {
     this.stop();
     const run = ++this.run;
     this.running = true;
+    this.step = 0;
     this.total = steps.length;
     this.outcome = null;
     const live = () => run === this.run;
@@ -157,6 +163,11 @@ export class BtMacroRun {
     }
     for (const [index, step] of steps.entries()) {
       this.step = index + 1;
+      const reason = step.op === 'wait' ? null : macroBlocked([step], this.ws.btStatus, host);
+      if (reason) {
+        this.finish({ kind: 'blocked', step: index + 1, reason });
+        return;
+      }
       try {
         if (step.op === 'wait') await this.pause(step.ms);
         else if (step.op === 'key') await sendBtKey(this.ws, step.key, 'tap', host);

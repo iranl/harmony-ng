@@ -88,11 +88,18 @@
   }
 
   const progress = $derived.by(() => {
-    if (run.running) return t('bt_tool.run_step', { step: run.step, total: run.total });
+    // Step 0: the run waits for a stopped run's text to be typed.
+    if (run.running) {
+      return run.step ? t('bt_tool.run_step', { step: run.step, total: run.total }) : '';
+    }
     const outcome = run.outcome;
     if (!outcome) return '';
     if (outcome.kind === 'done') return t('bt_tool.run_done');
     if (outcome.kind === 'stopped') return t('bt_tool.run_stopped');
+    if (outcome.kind === 'blocked') {
+      const reason = t(BLOCKED[outcome.reason], { host: target?.name ?? '' });
+      return t('bt_tool.run_failed', { step: outcome.step, error: reason });
+    }
     const message = outcome.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure';
     return t(message, { step: outcome.step, error: outcome.error });
   });
@@ -127,9 +134,11 @@
     replacing = false;
     if (!saveDevice || !steps) return;
     saving = true;
+    // A replaced macro keeps its name as stored: a device that is not Combined matches it exactly.
+    const saveName = existing?.name ?? name.trim();
     try {
-      await saveBtMacro(http, saveDevice.id, name.trim(), script.trim());
-      appSnackbar().show(t('bt_tool.saved', { name: name.trim(), device: saveDevice.name }));
+      await saveBtMacro(http, saveDevice.id, saveName, script.trim());
+      appSnackbar().show(t('bt_tool.saved', { name: saveName, device: saveDevice.name }));
       name = '';
       onsaved();
     } catch (error) {
@@ -213,7 +222,7 @@
 
 <Dialog
   open={replacing}
-  title={t('bt_tool.replace_title', { name: name.trim() })}
+  title={t('bt_tool.replace_title', { name: existing?.name ?? '' })}
   message={t('bt_tool.replace_message', { device: saveDevice?.name ?? '' })}
   confirmLabel={t('bt_tool.replace')}
   cancelLabel={t('actions.cancel')}

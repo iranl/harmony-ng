@@ -291,8 +291,9 @@ describe('BtKeyboardScreen', () => {
     ).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'Shield');
 
+    // Shield is not Combined: the Hub matches the exact name, so the macro keeps its own.
     await user.clear(name);
-    await user.type(name, 'Search');
+    await user.type(name, 'search');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const dialog = screen.getByRole('dialog', { name: 'Replace Search?' });
     expect(http.post).not.toHaveBeenCalled();

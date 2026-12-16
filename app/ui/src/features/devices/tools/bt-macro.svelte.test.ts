@@ -214,6 +214,52 @@ describe('BtMacroRun', () => {
     expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
   });
 
+  it('shows no step while it waits for a stopped run’s text, and none of the old run', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+
+    void run.start(
+      [
+        { op: 'key', key: 'a' },
+        { op: 'text', text: 'abcdefghij' },
+      ],
+      0,
+    );
+    await vi.advanceTimersByTimeAsync(90);
+    run.stop();
+    const second = run.start([{ op: 'key', key: 'enter' }], 0);
+
+    expect(run).toMatchObject({ running: true, step: 0, total: 1 });
+    await vi.advanceTimersByTimeAsync(300);
+    await second;
+    expect(run).toMatchObject({ step: 1, outcome: { kind: 'done' } });
+  });
+
+  it('ends on the step a host that went away during the run can no longer take', async () => {
+    vi.useFakeTimers();
+    const host = 'AA:BB:CC:DD:EE:FF';
+    const connected = (on: boolean) => ({
+      ...btStatusFixture,
+      hosts: btStatusFixture.hosts.map((each) => ({ ...each, connected: on })),
+    });
+    const ws = btSocket(undefined, connected(true));
+    const run = new BtMacroRun(ws);
+
+    const done = run.start(steps, 0, host);
+    await vi.advanceTimersByTimeAsync(0);
+    ws.btStatus = connected(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+
+    // The Hub would ack the text for a host that is gone: the run says so, and sends nothing.
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_key']);
+    expect(run).toMatchObject({
+      running: false,
+      outcome: { kind: 'blocked', step: 3, reason: 'not_connected' },
+    });
+  });
+
   it('does not let a stopped run’s wait end the next run’s wait early', async () => {
     vi.useFakeTimers();
     const ws = btSocket();
