@@ -219,7 +219,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +256,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1290,7 +1290,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Save or update device
-      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power. No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
+      description: Creates or updates a device definition. Also available under /api/new-device, /ir/device, /ir/new-device, /ir/device-mqtt, /ir/device-power (not the same as /api/device-power). No field is required. Without deviceId (also accepted as id) a new device gets the lowest free number as its id; a new device without name is named after its id. A device is a Bluetooth device by its type (BT, Bluetooth or BTHID) and an MQTT device by mqttEnabled or type MQTT.
       requestBody:
         required: true
         content:
@@ -1947,6 +1947,111 @@ paths:
           content:
             application/json:
               example: {ok: false, error: too many reports, retry_after: 1}
+
+  /api/device-power:
+    post:
+      tags:
+        - Activities
+      summary: Power one device on or off
+      description: |
+        Runs the steps an activity switch sends to power this one device (docs/API.md 4.4b): its power
+        sequence, else PowerOn / PowerOff, else PowerToggle / Power (for a HomeAssistant device by
+        class: power_on / power_off, else power_toggle); on: its warm-up (powerOnDelay);
+        off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
+        already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
+        steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
+        them. The activity does not change; no activity_progress frames.
+        Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
+        another device's commands go out. The running job's own device asked the same way answers 200
+        with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power
+        on) a request for a device takes the job over: its commands go out at once and the new job lasts
+        as long as the warm-up still runs. An activity start asked while the job's commands go out waits
+        behind them and starts when the warm-up begins; one asked during the warm-up starts at once; the
+        switch counts the devices still warming up as on. A dry run, and a request with nothing to send,
+        answer at any time. A Home Assistant command of the job (a HomeAssistant device, a Combined
+        device's ha command) goes out with the origin of the request (api; mqtt over MQTT), not activity,
+        and the request is refused (403) where a direct command from there would be: authentication off,
+        MQTT without a broker login. Not the same as /ir/device-power, an alias of /api/device-save.
+        Capability device_power. Open to the user role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device, power]
+              properties:
+                device:
+                  type: string
+                  description: The device id (a whole number is taken too), never its name
+                power:
+                  type: string
+                  enum: ["on", "off"]
+                dry_run:
+                  type: boolean
+                  default: false
+            example:
+              device: "1"
+              power: "on"
+              dry_run: true
+      responses:
+        '200':
+          description: |
+            The steps run now (state started), the device already goes that way in the running job or a
+            job it took over (state running: nothing sent, steps empty, durationMs the time the job still
+            runs), there is
+            nothing to send (state nothing_to_send, reason power_always_on, no_power_commands, already_on
+            or already_off), or the plan of a dry run (state dry_run). jobId names the job that runs the
+            request (null for nothing_to_send and dry_run). powerState is the device state when the request
+            came (null without a state source); durationMs the time the steps take.
+          content:
+            application/json:
+              example:
+                ok: true
+                device: "1"
+                name: "TV"
+                power: "on"
+                state: "started"
+                jobId: 7
+                reason: null
+                powerState: null
+                durationMs: 1500
+                steps:
+                  - description: "Power on TV"
+                    type: 2
+                    deviceId: "1"
+                    command: "PowerOn"
+                    delayMs: 300
+                  - description: "Warmup delay 1200ms"
+                    type: 0
+                    delayMs: 1200
+        '400':
+          description: The body is not a JSON object, device is missing or not a device id, or power is not "on" or "off"
+        '403':
+          description: A Home Assistant command of the job that the request's route may not send (authentication off; over MQTT without a broker login), with the error a direct command gets; nothing is sent (never for a dry run)
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Home Assistant devices need authentication"
+        '404':
+          description: No device with that id
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Device not found"
+        '409':
+          description: An activity switch or Help runs or its commands are still being sent (busy activity_switch), or another device's commands go out (busy device_power); busyId names it
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "Busy: device 3 is being powered"
+                busy: "device_power"
+                busyId: "3"
+        '500':
+          description: The device's power steps could not be built
 
   /api/sleep-timer:
     get:

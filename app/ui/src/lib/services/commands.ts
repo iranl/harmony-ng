@@ -1,6 +1,6 @@
 import { commandSlot } from './devices';
 import { HubError, type HubHttpClient } from './http';
-import type { CommandClass, DeviceCommand, MacroStep } from './types';
+import type { CommandClass, DeviceCommand, HttpHeader, MacroStep } from './types';
 
 type CommandsHttp = Pick<HubHttpClient, 'post'>;
 
@@ -54,6 +54,14 @@ export interface CommandFields {
    */
   readonly transport?: string;
   readonly plugin?: string;
+  /** An HTTP command's request, or a TCP command's payload (3.9); such a command has no code. */
+  readonly httpMethod?: string;
+  readonly httpPath?: string;
+  readonly httpBody?: string;
+  readonly httpContentType?: string;
+  readonly httpHeaders?: readonly HttpHeader[];
+  readonly tcpPayload?: string;
+  readonly tcpFormat?: 'text' | 'hex';
 }
 
 /**

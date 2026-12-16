@@ -1,0 +1,630 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRouter } from '../../../lib/router/router.svelte';
+import { HubError } from '../../../lib/services/http';
+import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
+import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
+import { btStatusFixture } from '../../../test/fixtures/btStatus';
+import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
+import { devicesTab } from '../../../test/harness/devices-tab.svelte';
+import AddCommandHost from '../../../test/harness/AddCommandHost.svelte';
+import { mockHubHttp } from '../../../test/mock-hub-http';
+
+const plug: Device = {
+  id: '3010',
+  name: 'Plug',
+  type: 'MQTT',
+  mqttEnabled: true,
+  commands: [{ name: 'PowerToggle', keyCode: 'G:MQTT:PowerToggle' }],
+};
+const lights: Device = {
+  id: '3030',
+  name: 'Lights',
+  type: 'HTTP',
+  netHost: 'hue.lan',
+  netTls: true,
+  netTlsVerify: 'pin',
+  httpAuthType: 'bearer',
+  hasHttpToken: true,
+  commands: [{ name: 'Off', keyCode: 'HTTP:Off', httpMethod: 'PUT', httpPath: '/off' }],
+};
+const avr: Device = {
+  id: '3040',
+  name: 'Receiver',
+  type: 'Combined',
+  transports: ['tcp', 'ir'],
+  tcp: { netHost: 'avr.lan', netPort: 23 },
+  commands: [],
+};
+const den: Device = {
+  id: '3020',
+  name: 'Den',
+  type: 'Combined',
+  transports: ['ir', 'bt', 'mqtt'],
+  bdaddr: '11:22:33:44:55:66',
+  commands: [{ name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' }],
+};
+
+/**
+ * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
+ * next read, and keeps a device's token while its address stays (3.9); `post` answers every call
+ * but the command save.
+ */
+function renderScreen(
+  id: string,
+  transport: string,
+  post: (path: string, body: unknown) => Promise<unknown> = async () => mqttTestPulseFixture,
+  { btStatus = btStatusFixture as BtStatusEvent | null, extra = [] as Device[] } = {},
+) {
+  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den, ...extra].map(
+    (device) => ({
+      ...device,
+    }),
+  );
+  const tab = devicesTab(devices);
+  tab.inventoryHttp.get.mockImplementation(async () => ({
+    devices: devices.map((device) => ({ ...device })),
+  }));
+  const http = mockHubHttp(
+    async () => ({}),
+    async (path: string, body: Record<string, string>): Promise<unknown> => {
+      if (path === '/api/device-save') keepToken(devices, body);
+      if (path !== '/api/command-save') return post(path, body);
+      const { deviceId, name, raw, transport: own } = body;
+      const device = devices.find((each) => each.id === deviceId)!;
+      device.commands = [...device.commands, { name, keyCode: raw, raw, transport: own }];
+      return { ok: true, commandId: 'c_9' };
+    },
+  );
+  const hub = { ...btSocket(undefined, btStatus), mqttStatus: mqttStatusFixture };
+  window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
+  const router = createRouter();
+  const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
+  const view = render(AddCommandHost, props);
+  /** What the shell does when the address names another transport. */
+  const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
+  return { ...tab, http, hub, router, showTransport };
+}
+
+/** A device saved as the Hub does it: its token dropped on another address, kept when not typed. */
+function keepToken(devices: Device[], body: Record<string, unknown>): void {
+  const device = devices.find((each) => each.id === body['deviceId']);
+  if (!device) return;
+  const moved = (['netHost', 'netPort', 'netTls'] as const).some(
+    (key) => key in body && body[key] !== (device[key] ?? (key === 'netPort' ? 0 : undefined)),
+  );
+  const { httpToken, ...fields } = body;
+  delete fields['deviceId'];
+  Object.assign(device, fields, {
+    hasHttpToken: Boolean(httpToken) || (!moved && device.hasHttpToken),
+  });
+}
+
+const status = () => screen.getByRole('status');
+const NOT_FOUND = 'This device is not on the Hub.';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '#/');
+});
+
+describe('AddCommandScreen', () => {
+  describe('Bluetooth standard keys', () => {
+    it('marks the keys the device has, and filters by name or code', async () => {
+      renderScreen('2002', 'bt');
+      expect(await screen.findByRole('heading', { name: 'Add to Media Player' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Test PowerToggle on the host' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Add PowerToggle' })).toBeNull();
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter keys' }), '00e9');
+      expect(screen.getAllByRole('list')).toHaveLength(1);
+      expect(screen.getByRole('list', { name: 'Volume' })).toHaveTextContent(/VolumeUp/);
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter keys' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter keys' }), 'zzz');
+      expect(screen.getByText('No key matches “zzz”.')).toBeVisible();
+    });
+
+    it('taps a key on the device’s host, and says why the Hub refused one', async () => {
+      const { hub } = renderScreen('2002', 'bt');
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:00E9',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
+      expect(status()).toHaveTextContent('Key sent to the host.');
+
+      hub.sendAction.mockResolvedValueOnce(btRefusedFixture('bt_key'));
+      await userEvent.click(screen.getByRole('button', { name: 'Test Mute on the host' }));
+      expect(status()).toHaveTextContent('Bluetooth stack not running');
+    });
+
+    it('says when the host is not connected, or when the Hub has not said', async () => {
+      renderScreen('3020', 'bt');
+      await userEvent.click(await screen.findByRole('button', { name: 'Test Back on the host' }));
+      expect(status()).toHaveTextContent(
+        'Key sent, but the host is not connected: the Hub connects it again and keeps only the first key.',
+      );
+    });
+
+    it('says the Hub has not told whether the host is connected before its first status', async () => {
+      renderScreen('2002', 'bt', undefined, { btStatus: null });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(status()).toHaveTextContent(
+        'Key handed to the Hub, which has not said whether the host is connected.',
+      );
+    });
+
+    it('sends to the connected host for a device whose address is all zeros', async () => {
+      const zero: Device = {
+        id: '3090',
+        name: 'Box',
+        type: 'BT',
+        bdaddr: '00:00:00:00:00:00',
+        commands: [],
+      };
+      const { hub } = renderScreen('3090', 'bt', undefined, { extra: [zero] });
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
+      );
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:00E9',
+        keyAction: 'tap',
+      });
+      expect(status()).toHaveTextContent('Key sent to the host.');
+    });
+
+    it('adds a key, then marks it added once the list is read again', async () => {
+      const { http, inventoryHttp } = renderScreen('2002', 'bt');
+      await userEvent.click(await screen.findByRole('button', { name: 'Add VolumeUp' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '2002',
+        name: 'VolumeUp',
+        raw: 'HID:0C:00E9',
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('VolumeUp added.'));
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('button', { name: 'Add VolumeUp' })).toBeNull();
+    });
+
+    it('keeps a key addable when the save fails', async () => {
+      const { http } = renderScreen('2002', 'bt');
+      http.post.mockRejectedValueOnce(new HubError('http', 'Disk full', { status: 500 }));
+      const add = await screen.findByRole('button', { name: 'Add Mute' });
+      await userEvent.click(add);
+      expect(status()).toHaveTextContent('Disk full');
+      expect(add).toBeEnabled();
+    });
+  });
+
+  describe('Bluetooth custom code', () => {
+    async function openCustom(id = '2002') {
+      const shown = renderScreen(id, 'bt');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+      return shown;
+    }
+
+    it('keeps a custom command being typed across a visit to the standard keys', async () => {
+      await openCustom();
+      await userEvent.type(screen.getByLabelText('Command name'), 'Subtitles');
+      await userEvent.click(screen.getByRole('tab', { name: 'Standard keys' }));
+      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      expect(screen.getByLabelText('Command name')).toBeVisible();
+      expect(screen.getByLabelText('Command name')).toHaveValue('Subtitles');
+    });
+
+    it('shows what is wrong once a save is asked for, and saves a code typed', async () => {
+      const { http } = await openCustom();
+      const save = screen.getByRole('button', { name: 'Save' });
+      await userEvent.click(save);
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Enter a command name.',
+      );
+      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
+        'Enter the command’s code.',
+      );
+
+      await userEvent.type(screen.getByLabelText('Command name'), 'powertoggle');
+      await userEvent.type(
+        screen.getByLabelText('HID code or script'),
+        '0000 006D 0022 0002 0157 00AC',
+      );
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
+        'This is not a Bluetooth code: use HID:, G:HID or PS3:.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      await userEvent.clear(screen.getByLabelText('Command name'));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Subtitles');
+      await userEvent.clear(screen.getByLabelText('HID code or script'));
+      await userEvent.type(screen.getByLabelText('HID code or script'), ' HID:0C:0061 ');
+      await userEvent.click(save);
+
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '2002',
+        name: 'Subtitles',
+        raw: 'HID:0C:0061',
+      });
+      await waitFor(() => expect(screen.getByLabelText('Command name')).toHaveValue(''));
+      expect(status()).toHaveTextContent('Subtitles added.');
+    });
+
+    it('starts from a suggestion and tests it, but not a script', async () => {
+      const { hub } = await openCustom();
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(screen.getByLabelText('Command name')).toHaveValue('Search');
+      expect(screen.getByLabelText('HID code or script')).toHaveValue('HID:0C:0221');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:0221',
+        keyAction: 'tap',
+        target: 'AA:BB:CC:DD:EE:FF',
+      });
+
+      await userEvent.clear(screen.getByLabelText('HID code or script'));
+      await userEvent.type(screen.getByLabelText('HID code or script'), 'BT:SCRIPT:TEXT hello');
+      expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
+      expect(screen.getByLabelText('HID code or script')).toHaveAccessibleDescription(
+        'A script is saved as it is: Test sends single keys only.',
+      );
+    });
+
+    it('lets the user leave once a save asked to leave during is done', async () => {
+      const { http, router } = await openCustom();
+      let answer: (reply: unknown) => void = () => {};
+      http.post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await router.navigate('/devices');
+      expect(router.leavePending).toBe(true);
+      answer({ ok: true });
+      await waitFor(() => expect(router.leavePending).toBe(false));
+      expect(window.location.hash).toBe('#/devices');
+    });
+
+    it('links the HID code reference in a new tab', async () => {
+      await openCustom();
+      const link = screen.getByRole('link', { name: 'Bluetooth HID code reference' });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+  });
+
+  describe('MQTT', () => {
+    it('previews the topic and pulse, test-publishes and saves the command', async () => {
+      const { http } = renderScreen('3010', 'mqtt');
+      expect(await screen.findByText('harmony/hub/button/Plug/{command}')).toBeVisible();
+      expect(screen.getByText('Payload 1, then 0 after 1,000 ms')).toBeVisible();
+
+      await userEvent.click(screen.getByRole('button', { name: 'PowerOn' }));
+      expect(screen.getByText('harmony/hub/button/Plug/PowerOn')).toBeVisible();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Test publish' }));
+      expect(http.post).toHaveBeenCalledWith('/api/device-mqtt-test', {
+        deviceId: '3010',
+        device: 'Plug',
+        command: 'PowerOn',
+        pulseMs: 1000,
+      });
+      expect(status()).toHaveTextContent(`Published on ${mqttTestPulseFixture.topic}.`);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '3010',
+        name: 'PowerOn',
+        raw: 'G:MQTT:PowerOn',
+      });
+      await waitFor(() => expect(screen.getByLabelText('Command name')).toHaveValue(''));
+    });
+
+    it('asks for a name before a test, refuses one the device has, and says a broker is down', async () => {
+      const { http } = renderScreen('3010', 'mqtt', async () => {
+        throw new HubError('http', 'MQTT broker not connected', { status: 503 });
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Test publish' }));
+      expect(http.post).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Enter a command name.',
+      );
+
+      await userEvent.type(screen.getByLabelText('Command name'), 'PowerToggle');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Test publish' }));
+      expect(status()).toHaveTextContent('MQTT broker not connected');
+    });
+  });
+
+  describe('HTTP and TCP', () => {
+    const command = () => screen.getByRole('form', { name: 'New command' });
+
+    it('saves the connection, keeps a secret left empty and forgets it once sent', async () => {
+      const { http, inventoryHttp } = renderScreen('3030', 'http', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
+      expect(form.getByLabelText('Host or IP address')).toHaveValue('hue.lan');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      // 443 is the port a TLS device uses without one: the address stays, and so does the token.
+      await userEvent.type(form.getByLabelText('Port'), '443');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      await userEvent.clear(form.getByLabelText('Port'));
+      await userEvent.clear(form.getByLabelText('Timeout (ms)'));
+      await userEvent.type(form.getByLabelText('Timeout (ms)'), '5000');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '3030',
+        netHost: 'hue.lan',
+        netPort: 0,
+        netTls: true,
+        netTlsVerify: 'pin',
+        netTimeoutMs: 5000,
+        httpHeaders: [],
+        httpAuthType: 'bearer',
+        httpUser: '',
+      });
+      await waitFor(() => expect(form.getByRole('status')).toHaveTextContent('Connection saved.'));
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+
+      await userEvent.type(token, 's3cret');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(http.post).toHaveBeenLastCalledWith(
+        '/api/device-save',
+        expect.objectContaining({ httpToken: 's3cret' }),
+      );
+      await waitFor(() => expect(token).toHaveValue(''));
+    });
+
+    it('asks for the token again once the address changes, and keeps it after the save', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
+      await userEvent.type(form.getByLabelText('Port'), '8443');
+      expect(token).toHaveAccessibleDescription(
+        'The Hub drops the stored one when the host, port or TLS changes: type it again.',
+      );
+
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(token).toHaveAccessibleDescription(
+        'Type it again: the new address drops the stored one.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      await userEvent.type(token, 's3cret');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/device-save',
+        expect.objectContaining({ netPort: 8443, httpToken: 's3cret' }),
+      );
+      // The Hub holds the new token at the new address: left empty, it is kept again.
+      await waitFor(() =>
+        expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.'),
+      );
+      expect(token).toHaveValue('');
+    });
+
+    it('tests the connection after saving it, and shows a refused key as a failure', async () => {
+      const { http } = renderScreen('3030', 'http', async (path) =>
+        path === '/api/device-net-test' ? { ok: false, error: 'pinned key changed' } : { ok: true },
+      );
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+
+      expect(http.post.mock.calls.map(([path]) => path)).toEqual([
+        '/api/device-save',
+        '/api/device-net-test',
+      ]);
+      expect(http.post).toHaveBeenLastCalledWith(
+        '/api/device-net-test',
+        { id: '3030' },
+        { timeoutMs: 65000 },
+      );
+      await waitFor(() =>
+        expect(form.getByRole('status')).toHaveTextContent('Test failed. · pinned key changed'),
+      );
+    });
+
+    it('forgets a pinned key, offered only while the check is a pin', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true, removed: false }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.click(form.getByRole('button', { name: 'Forget pinned key' }));
+      expect(http.post).toHaveBeenCalledWith('/api/device-net-pin-forget', { id: '3030' });
+      expect(form.getByRole('status')).toHaveTextContent('No key was pinned.');
+
+      await userEvent.selectOptions(form.getByLabelText('Certificate check'), 'verify');
+      expect(form.queryByRole('button', { name: 'Forget pinned key' })).toBeNull();
+      await userEvent.click(form.getByRole('switch', { name: 'Use TLS' }));
+      expect(form.queryByLabelText('Certificate check')).toBeNull();
+    });
+
+    it('refuses a connection without a host, and saves nothing', async () => {
+      const { http } = renderScreen('3030', 'http');
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      await userEvent.clear(form.getByLabelText('Host or IP address'));
+      await userEvent.type(form.getByLabelText('Headers'), 'no colon');
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+      expect(form.getByLabelText('Host or IP address')).toHaveAccessibleDescription(
+        'Enter a host.',
+      );
+      expect(form.getByLabelText('Headers')).toHaveAccessibleDescription(
+        'Each line is “Name: value”.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+    });
+
+    it('saves an HTTP command, then runs it by name', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true, status: 204 }));
+      const form = within(await screen.findByRole('form', { name: 'New command' }));
+      await userEvent.type(form.getByLabelText('Command name'), 'off');
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+      expect(form.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Another command of this device has this name.',
+      );
+
+      await userEvent.clear(form.getByLabelText('Command name'));
+      await userEvent.type(form.getByLabelText('Command name'), 'Scene');
+      await userEvent.selectOptions(form.getByLabelText('Method'), 'PUT');
+      await userEvent.type(form.getByLabelText('Path'), 'scene/{{command} 2');
+      await userEvent.type(form.getByLabelText('Body'), 'on');
+      await userEvent.click(form.getByRole('radio', { name: /Fire once/ }));
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+      // The Hub would store a path with a space as `/`; the missing `/` it gets in front.
+      expect(form.getByLabelText('Path')).toHaveAccessibleDescription(
+        'No spaces in a path: write %20.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.type(form.getByLabelText('Path'), '{Backspace}{Backspace}');
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3030',
+        name: 'Scene',
+        commandClass: 'fire_once',
+        httpMethod: 'PUT',
+        httpPath: '/scene/{command}',
+        httpBody: 'on',
+        httpContentType: '',
+        httpHeaders: [],
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith(
+          '/api/device-net-test',
+          { id: '3030', command: 'Scene' },
+          { timeoutMs: 65000 },
+        ),
+      );
+      expect(form.getByRole('status')).toHaveTextContent('Test passed. · HTTP 204');
+      expect(form.getByLabelText('Command name')).toHaveValue('');
+    });
+
+    it('saves a combined device’s TCP connection and command over its transport', async () => {
+      const { http } = renderScreen('3040', 'tcp', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      expect(form.queryByLabelText('Headers')).toBeNull();
+      await userEvent.click(form.getByRole('button', { name: 'Test connection' }));
+      expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+        deviceId: '3040',
+        tcp: {
+          netHost: 'avr.lan',
+          netPort: 23,
+          netTls: false,
+          netTlsVerify: 'verify',
+          netTimeoutMs: 3000,
+        },
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith(
+          '/api/device-net-test',
+          { id: '3040', transport: 'tcp' },
+          { timeoutMs: 65000 },
+        ),
+      );
+
+      const editor = within(command());
+      await userEvent.type(editor.getByLabelText('Command name'), 'PowerOn');
+      await userEvent.selectOptions(editor.getByLabelText('Format'), 'hex');
+      await userEvent.type(editor.getByLabelText('Data to send'), '50 57 4');
+      await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+      expect(editor.getByLabelText('Data to send')).toHaveAccessibleDescription(
+        'Hex digits in pairs only.',
+      );
+      await userEvent.type(editor.getByLabelText('Data to send'), 'F');
+      await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '3040',
+        name: 'PowerOn',
+        commandClass: 'auto',
+        tcpPayload: '50 57 4F',
+        tcpFormat: 'hex',
+        transport: 'tcp',
+      });
+    });
+  });
+
+  describe('a combined device', () => {
+    it('picks among the transports it can add to, and saves over the one picked', async () => {
+      const { http, showTransport } = renderScreen('3020', 'bt');
+      const transport = await screen.findByRole('combobox', { name: 'Transport' });
+      expect(
+        within(transport)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Bluetooth', 'MQTT']);
+      expect(screen.queryByRole('button', { name: 'Add Home' })).toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add Back' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3020',
+        name: 'Back',
+        raw: 'HID:0C:0224',
+        transport: 'bt',
+      });
+
+      await userEvent.selectOptions(transport, 'mqtt');
+      await waitFor(() => expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt'));
+      await showTransport('mqtt');
+      expect(await screen.findByRole('button', { name: 'Test publish' })).toBeVisible();
+    });
+
+    it('shows the transport it stays on when the user keeps editing', async () => {
+      const { router } = renderScreen('3020', 'mqtt');
+      await userEvent.type(await screen.findByLabelText('Command name'), 'Scene');
+      const transport = screen.getByRole('combobox', { name: 'Transport' });
+
+      await userEvent.selectOptions(transport, 'bt');
+      expect(router.leavePending).toBe(true);
+      router.cancelLeave();
+
+      await waitFor(() => expect(transport).toHaveValue('mqtt'));
+      // The same select all along, so the dialog can give it the focus back.
+      expect(screen.getByRole('combobox', { name: 'Transport' })).toBe(transport);
+      expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt');
+    });
+
+    it('drops the answer of a test made before another transport was picked', async () => {
+      const { hub, showTransport } = renderScreen('3020', 'bt');
+      let answer: (ack: HubAck) => void = () => {};
+      hub.sendAction.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await userEvent.click(await screen.findByRole('button', { name: 'Test Back on the host' }));
+      expect(hub.sendAction).toHaveBeenCalledWith('bt_key', {
+        key: 'HID:0C:0224',
+        keyAction: 'tap',
+        target: '11:22:33:44:55:66',
+      });
+
+      await showTransport('mqtt');
+      answer(btRefusedFixture('bt_key'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(status()).toHaveTextContent('');
+    });
+
+    it('says so for a transport it has no creator for', async () => {
+      renderScreen('3020', 'ir');
+      expect(
+        await screen.findByText('Commands of this kind cannot be added here yet.'),
+      ).toBeVisible();
+    });
+
+    it('says so for a device the Hub does not have', async () => {
+      renderScreen('9999', 'bt');
+      expect(await screen.findByText(NOT_FOUND)).toBeVisible();
+    });
+  });
+});

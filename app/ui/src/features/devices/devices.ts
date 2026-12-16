@@ -116,6 +116,26 @@ export function transportChoices(device: Device): TransportChoice[] {
   );
 }
 
+/** The transport a new command goes over on a device of one kind. */
+const OWN_CHOICES: Readonly<Partial<Record<DeviceTransport, CombinedTransport>>> = {
+  ir: 'ir',
+  bluetooth: 'bt',
+  mqtt: 'mqtt',
+  plugin: 'plugin',
+};
+
+/**
+ * The transports a new command of the device can go over: a combined device's, else the one of
+ * its kind; none for a Home Assistant device, whose commands the integration exports (12.3).
+ */
+export function addChoices(device: Device): TransportChoice[] {
+  if (device.type === 'Combined') return transportChoices(device);
+  const kind = deviceTransports(device)[0];
+  const transport =
+    kind === 'network' ? (device.type === 'TCP' ? 'tcp' : 'http') : OWN_CHOICES[kind];
+  return transport ? [{ transport, label: combinedTransportLabel(transport) }] : [];
+}
+
 export function choiceKey({ transport, plugin }: TransportChoice): string {
   return plugin ? `${transport}:${plugin}` : transport;
 }

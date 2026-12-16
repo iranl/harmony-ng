@@ -48,6 +48,15 @@ const devices = [
   },
 ];
 
+/** A streaming box linked to a Bluetooth host: Watch TV gets the keyboard and the touchpad. */
+const streamer = {
+  id: '2003',
+  name: 'Streaming Box',
+  type: 'BT',
+  bdaddr: 'AA:BB:CC:DD:EE:01',
+  commands: named('Back', 'Home', 'Select'),
+};
+
 type StateCode = 0 | 1 | 2 | 3;
 
 export function activityState(activity: string, state: StateCode, queued: string | null = null) {
@@ -79,9 +88,17 @@ export function completed(activity: string, failedSteps = 0) {
 
 /**
  * A Hub with sign-in off: its REST routes, and a socket that opens with a snapshot of `state`.
- * `cut()` takes it out of reach (socket closed, health failing) until `restore()`.
+ * `cut()` takes it out of reach (socket closed, health failing) until `restore()`. With
+ * `bluetooth`, Watch TV has a Bluetooth device too, and the socket acks the Bluetooth actions
+ * (keeping them in `frames`) as `btAnswer` says.
  */
-export async function fakeHub(page: Page, state = activityState('-1', 0)) {
+export async function fakeHub(
+  page: Page,
+  state = activityState('-1', 0),
+  { bluetooth = false }: { bluetooth?: boolean } = {},
+) {
+  const frames: Record<string, unknown>[] = [];
+  let btAnswer: { ok: boolean; code?: number; error?: string } = { ok: true };
   const posts: { path: string; body: unknown }[] = [];
   const answers: Record<string, unknown> = {};
   let socket: WebSocketRoute | null = null;
@@ -92,6 +109,14 @@ export async function fakeHub(page: Page, state = activityState('-1', 0)) {
   await page.routeWebSocket('**/ws', (ws) => {
     if (!reachable) return void ws.close();
     socket = ws;
+    ws.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as Record<string, unknown>;
+      if (typeof frame.action !== 'string' || !frame.action.startsWith('bt_')) return;
+      frames.push(frame);
+      ws.send(
+        JSON.stringify({ type: 'ack', action: frame.action, msgId: frame.msgId, ...btAnswer }),
+      );
+    });
     ws.send(
       JSON.stringify({
         type: 'snapshot',
@@ -130,9 +155,20 @@ export async function fakeHub(page: Page, state = activityState('-1', 0)) {
   );
   await page.route('**/api/activities', (route) => {
     activityReads += 1;
-    return route.fulfill({ json: { activities, currentId: state.activity, state: state.state } });
+    const listed = bluetooth
+      ? activities.map((activity) =>
+          activity.id === '1001'
+            ? { ...activity, deviceIds: [...activity.deviceIds, streamer.id] }
+            : activity,
+        )
+      : activities;
+    return route.fulfill({
+      json: { activities: listed, currentId: state.activity, state: state.state },
+    });
   });
-  await page.route('**/api/inventory', (route) => route.fulfill({ json: { devices } }));
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({ json: { devices: bluetooth ? [...devices, streamer] : devices } }),
+  );
   // The on-screen buttons saved for Watch TV, as the legacy remote stores them; one of them
   // names a device that is gone.
   const layout = {
@@ -156,6 +192,11 @@ export async function fakeHub(page: Page, state = activityState('-1', 0)) {
   return {
     posts,
     answers,
+    frames,
+    /** How the socket answers the Bluetooth actions from now on. */
+    answerBt(answer: typeof btAnswer) {
+      btAnswer = answer;
+    },
     reads: () => activityReads,
     /** Pushes events in order, each with the next sequence number. */
     send(...events: object[]) {

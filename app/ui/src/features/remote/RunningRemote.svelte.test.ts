@@ -333,9 +333,15 @@ describe('RunningRemote', () => {
     const { user } = setup();
 
     await user.click(await screen.findByRole('tab', { name: 'Keyboard' }));
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('This screen is not available yet.');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveTextContent('Target: Streaming Box');
+    expect(within(panel).getByRole('group', { name: 'Keyboard' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Keypad' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Touchpad' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Touchpad' }));
+    expect(within(screen.getByRole('tabpanel')).getByRole('application')).toHaveAccessibleName(
+      'Touchpad',
+    );
   });
 
   it('has no modes without a Bluetooth device', async () => {

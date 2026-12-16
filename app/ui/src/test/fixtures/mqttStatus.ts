@@ -48,3 +48,11 @@ export const mqttStatusResponseFixture = {
     has_password: true,
   },
 } satisfies MqttStatusResponse;
+
+/** `POST /api/device-mqtt-test`, docs/API.md 3.8. */
+export const mqttTestPulseFixture = {
+  ok: true,
+  pulseMs: 1000,
+  topic: 'harmony/hub/button/Plug/PowerToggle',
+  message: 'MQTT test publish sent',
+};

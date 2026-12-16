@@ -17,6 +17,7 @@
     NOTHING,
     sameAction,
     sameForm,
+    SLEEP_TIMER_MAX_MINUTES,
     STOP_ACTIVITY,
     stageTarget,
     storedAction,
@@ -27,6 +28,7 @@
     type StageKey,
   } from './button-map';
   import { hasOwnPress, type NoneAction } from './binding-source';
+  import { commandChoices, deviceOptions } from './command-options';
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
@@ -91,9 +93,7 @@
     { id: 'doublePress', label: t('remotes.stage_double') },
   ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId) ?? devices[0]));
-  const deviceOptions = $derived<SelectOption[]>(
-    devices.map((device) => ({ value: String(device.id), label: device.name })),
-  );
+  const devicesShown = $derived(deviceOptions(devices));
   const overrides = $derived(stage === 'short' && none !== null);
   /** Whether a stage's form was changed: an untouched key is not saved. */
   let changed = false;
@@ -163,20 +163,14 @@
     commandsOf(deviceById(devices, deviceId))[0]?.name ?? '';
   const commandOptions = (deviceId: string): SelectOption[] =>
     commandsOf(deviceById(devices, deviceId)).map((c) => ({ value: c.name, label: c.name }));
-  /** A device's commands, each picked by its place: one name can be on two transports. */
-  const commandChoices = $derived<SelectOption[]>(
-    commands.map((c, index) => ({
-      value: String(index),
-      label: c.transport ? `${c.name} [${c.transport.toUpperCase()}]` : c.name,
-    })),
-  );
+  const commandsShown = $derived(commandChoices(commands));
 </script>
 
 {#snippet commandOf(label: string, which: 'On' | 'Off')}
   <SelectField
     {label}
     bind:value={form[`layer${which}Device`]}
-    options={[{ value: '', label: t('remotes.action_none') }, ...deviceOptions]}
+    options={[{ value: '', label: t('remotes.action_none') }, ...devicesShown]}
     onchange={(device) => (form[`layer${which}Command`] = firstCommand(device))}
   />
   {#if form[`layer${which}Device`]}
@@ -207,7 +201,7 @@
       <SelectField
         label={t('remotes.target_device')}
         bind:value={form.deviceId}
-        options={deviceOptions}
+        options={devicesShown}
         onchange={(device) => (form.commandIndex = firstCommand(device) ? '0' : '')}
       />
     {/if}
@@ -215,7 +209,7 @@
       <SelectField
         label={t('remotes.target_command')}
         bind:value={form.commandIndex}
-        options={commandChoices}
+        options={commandsShown}
       />
     {:else if form.action === 'activity_start'}
       <SelectField
@@ -236,7 +230,7 @@
         type="number"
         label={t('remotes.sleep_minutes')}
         min={0}
-        max={240}
+        max={SLEEP_TIMER_MAX_MINUTES}
         bind:value={form.sleepMinutes}
       />
     {:else if form.action === 'layer_toggle'}

@@ -46,6 +46,7 @@
     transportChoices,
     type TransportChoice,
   } from './devices';
+  import { creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
@@ -84,6 +85,7 @@
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
+  const ADD_PATH = '/devices/:id/commands/add/:transport';
   const POWER_LABELS: Record<PowerAction, MessageKey> = {
     on: 'devices.turn_on',
     off: 'terms.turn_off',
@@ -142,6 +144,13 @@
   // A pick the device no longer offers after a reload lets go, or the list would stay filtered
   // with no chip left to clear it; for good, so a later reload that brings it back does not.
   const pick = $derived(keptChoice(choices, picked));
+  // Where Add command opens: the transport picked, else the device's first one it can add to.
+  const addTo = $derived.by(() => {
+    const creatable = admin && device ? creatableChoices(device) : [];
+    const target =
+      (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
+    return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+  });
   $effect(() => {
     if (pick === null) picked = null;
   });
@@ -217,6 +226,10 @@
   {/if}
 </InventoryGate>
 
+{#snippet addButton()}
+  <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
+{/snippet}
+
 {#snippet page(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
@@ -250,7 +263,7 @@
     {#if view === 'remote'}
       <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
     {:else if commands.length === 0}
-      <EmptyState message={t('devices.no_commands')} />
+      <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
     {:else}
       <div class="tools">
         <TextField
@@ -262,6 +275,7 @@
         <Button variant="tonal" disabled={unreachable} onclick={() => (sendAllOpen = true)}>
           {t('ir_tools.send_all')}
         </Button>
+        {#if addTo}{@render addButton()}{/if}
         {#if admin && commandsEditable(device)}
           <Button
             variant="tonal"
