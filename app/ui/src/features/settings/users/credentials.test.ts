@@ -10,6 +10,7 @@ describe('the limits the Hub puts on names and passwords (docs/API.md 11.1, 11.3
     expect(accountNameProblem('x'.repeat(64))).toBe('users.name_too_long');
     expect(accountNameProblem('a:b')).toBe('users.name_invalid');
     expect(accountNameProblem('a b')).toBe('users.name_invalid');
+    expect(accountNameProblem('bob ')).toBeNull();
     expect(accountNameProblem('é')).toBe('users.name_invalid');
     expect(accountNameProblem('a\nb')).toBe('users.name_invalid');
   });

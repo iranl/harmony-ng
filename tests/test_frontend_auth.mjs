@@ -118,6 +118,25 @@ await t.check('the token dialog offers the operator role', async () => {
   view.remove();
 });
 
+await t.check('a user stored under an older name can get a new password', async () => {
+  login();
+  closeDialogs();
+  stubFetch({ '/api/users': { body: [{ username: 'old user', role: 'user' }] }, '/api/auth/tokens': { body: [] } });
+  const view = createUsersView();
+  body.appendChild(view);
+  await tick(10);
+  await buttonByText(view, '+ Add User').fire('click');
+  const dlg = dialogs().find(d => texts(d, 'modal-title').includes('Create User Account'));
+  const [user, pass] = dlg.querySelectorAll('input');
+  user.value = 'old user';
+  pass.value = 'secret';
+  await buttonByText(dlg, 'Create').fire('click');
+  const post = calls.find(c => c.method === 'POST' && c.path.startsWith('/api/users'));
+  assert.equal(JSON.parse(post.body).username, 'old user');
+  closeDialogs();
+  view.remove();
+});
+
 await t.check('a user name the Hub cannot keep is refused before saving', async () => {
   login();
   closeDialogs();

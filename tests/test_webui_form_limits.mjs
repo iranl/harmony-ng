@@ -51,6 +51,25 @@ await t.check('a user name of 64 bytes or more or invalid characters is not sent
   assert.equal(posts().length, 0, `sent: ${posts().map(c => c.path).join(', ')}`);
 });
 
+await t.check('accounts stored under an older name can still get a new password', async () => {
+  const a = app();
+  a._storedAdminUsername = 'my admin';
+  a._storedUsernames = ['my admin', 'old user'];
+  input('newUserName', 'old user');
+  input('newUserPassword', 'secret');
+  input('newUserStatus', '');
+  calls = [];
+  await a.addNonAdminUser();
+  assert.equal(posts().length, 1, 'the stored user was refused');
+  input('authEnabledCheck', '', { checked: true });
+  input('authUsername', 'my admin');
+  input('authPassword', 'secret');
+  input('authSaveStatus', '');
+  calls = [];
+  await a.saveWebUiAuth();
+  assert.ok(posts().length >= 1, 'the stored admin was refused');
+});
+
 await t.check('the admin account card refuses such a name before turning auth on', async () => {
   input('authEnabledCheck', '', { checked: true });
   input('authUsername', 'living-room-harmony-hub-owner-account-exceeds-63-bytes-limit-2026');

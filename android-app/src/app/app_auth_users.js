@@ -73,6 +73,7 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
 
       const admin = users.find(u => u.role === 'admin');
       this._storedAdminUsername = admin ? admin.username : null;
+      this._storedUsernames = users.map(u => u.username);
       if (admin && adminUser) adminUser.value = admin.username;
 
       const nonAdmins = users.filter(u => u.role === 'user');
@@ -174,7 +175,10 @@ export class HarmonyAppAuthUsers extends HarmonyAppSettingsSystem {
       if (stat) stat.innerHTML = `<span style="color:var(--danger)">${t('user_pwd_required')}</span>`;
       return;
     }
-    const problem = credentialsError(username, password);
+    // An account already on the Hub keeps its name, also one from before the name rule: this form
+    // is the way to give it a new password.
+    const stored = this._storedUsernames?.includes(username);
+    const problem = credentialsError(stored ? 'user' : username, password);
     if (problem) {
       if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(problem)}</span>`;
       return;
