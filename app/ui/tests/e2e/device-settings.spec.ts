@@ -55,7 +55,14 @@ const btStatus = {
 /** The first frame of the socket (docs/API.md 10.14). */
 const snapshot = {
   type: 'snapshot',
-  hub: { hub_name: 'Test Hub', hub_id: 'test', version: '4.0.0', api_version: 2, capabilities: [] },
+  hub: {
+    hub_name: 'Test Hub',
+    hub_id: 'test',
+    version: '4.0.0',
+    api_version: 2,
+    // A Hub that keeps a device's inputs (docs/API.md 1.2, 3.2).
+    capabilities: ['device_inputs'],
+  },
   activity_state: null,
   bt_status: null,
   rf_status: null,
