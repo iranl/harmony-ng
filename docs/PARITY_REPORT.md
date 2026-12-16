@@ -503,9 +503,9 @@ still running opens "Discard changes? The on-screen buttons are not saved yet", 
 save goes through (`features/remote/LayoutEditor.svelte`, `close()` reads `dirty`, which stays
 true until the Hub answers). The same window exists on every page guarded by
 `guardUnsavedChanges`: leaving while a save runs asks to discard changes that are being saved.
-#702 fixes it in the shared guard: a page tells it when a save runs, leaving then does not ask,
-the top bar's Back is off, and a failed save guards the changes again;
-`tests/e2e/parity-save-latency.spec.ts` holds the save answer on three kinds of page.
+#702 fixes it in the shared guard: a page tells it when a save runs, and a way out taken
+meanwhile waits for the Hub without asking, then goes on, or asks if the changes are still
+unsaved; `tests/e2e/parity-save-latency.spec.ts` holds the save answer on three kinds of page.
 
 ## Gaps
 
@@ -515,8 +515,8 @@ P1 blocks the switch (task 5.10), P2 should be fixed before it, P3 can wait.
 |---|---|---|---|---|
 | 1 | Open rows covered by open PRs | 7.4.01 (#695), 9.02 (#696), 19.04 (#698) | P1 | avias8 |
 | 2 | Test of a Bluetooth script | 7.4.06 | P1 | iranl (#689), then the app |
-| 3 | Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved | 3.07 to 3.12, design 10.2 | P2 | #702 (shared guard; settings pages, device settings, network, Integrations, B25, Hub, the buttons editor) |
-| 4 | The same for the pages #702 leaves: the remote settings and button map, and the add-command forms (files of avias8's open PRs), one line each; the activity editor, the device wizard and the command editor, which leave after their save and ask meanwhile | 11.2, 11.3, 7.4, 6.07, 7.1, 7.3 | P2 | Triskae, after avias8's PRs |
+| 3 | Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved | 3.07 to 3.12, design 10.2 | P2 | #702 (shared guard; Hub, device settings, remote settings, network, Integrations, B25, the buttons editor) |
+| 4 | The same for the pages #702 leaves, which end a leave asked during their save by themselves: the activity editor, the device wizard, the command editor and the add-command forms; the button map page (in #693). The device wizard also leaves "Discard changes?" open over the new device's page when it was asked during the save (on `main`) | 6.07, 7.1, 7.3, 7.4, 11.3 | P2 | Triskae |
 | 5 | Device settings controls never driven by a test: maker and model, plugin switches, inter-device delay, repeats, keep powered on and its delay, Hide in Devices tab, reconnect duration, the auto-detect sheet, blaster, Connect and Disconnect, HID codes link, the delay cap | 7.2.03, 7.2.04, 7.2.06, 7.2.07, 7.2.09 to 7.2.13, 7.2.16, 18.09 | P2 | Triskae |
 | 6 | Remote settings controls tested in the model only: confirm activity, number pad, night end, font size, capacitive buttons, sensitivity, wake on motion, debug, Hebrew; slot card: RF address, confirmed per-slot Unpair, Refresh, Unpair locked during an update, the page's Push | 11.1.03, 11.1.04, 11.1.06, 11.1.08, 11.2.01, 11.2.02, 11.2.07, 11.2.09, 11.2.11 to 11.2.14 | P2 | after avias8's remotes PRs |
 | 7 | Button map: copy settings, number-pad switch, layer delete and Toggle Key Layer, the full key lists of the touch remote and the Companion | 11.3.04, 11.3.06, 11.3.08, 11.3.20, 11.3.24 | P2 | after avias8's remotes PRs |
