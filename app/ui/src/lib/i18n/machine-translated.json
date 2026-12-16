@@ -1964,7 +1964,17 @@
     "icon_picker.not_image",
     "icon_picker.fetch_failed",
     "icon_picker.too_large",
-    "icon_picker.upload_failed"
+    "icon_picker.upload_failed",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "es": [
     "terms.activity",
@@ -3932,7 +3942,17 @@
     "icon_picker.not_image",
     "icon_picker.fetch_failed",
     "icon_picker.too_large",
-    "icon_picker.upload_failed"
+    "icon_picker.upload_failed",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "fr": [
     "terms.activity",
@@ -5901,7 +5921,17 @@
     "icon_picker.not_image",
     "icon_picker.fetch_failed",
     "icon_picker.too_large",
-    "icon_picker.upload_failed"
+    "icon_picker.upload_failed",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "it": [
     "terms.activity",
@@ -7869,7 +7899,17 @@
     "icon_picker.not_image",
     "icon_picker.fetch_failed",
     "icon_picker.too_large",
-    "icon_picker.upload_failed"
+    "icon_picker.upload_failed",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "nl": [
     "terms.activity",
@@ -9838,6 +9878,16 @@
     "icon_picker.not_image",
     "icon_picker.fetch_failed",
     "icon_picker.too_large",
-    "icon_picker.upload_failed"
+    "icon_picker.upload_failed",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ]
 }

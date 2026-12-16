@@ -77,6 +77,25 @@ describe('Dialog', () => {
     expect(onconfirm).not.toHaveBeenCalled();
   });
 
+  it('takes Escape on an alert as its acknowledgement, through cancel', async () => {
+    const onconfirm = vi.fn();
+    const oncancel = vi.fn();
+    render(Dialog, {
+      open: true,
+      variant: 'alert',
+      title: 'Hub updated',
+      confirmLabel: 'OK',
+      onconfirm,
+      oncancel,
+    });
+    await tick();
+
+    await userEvent.setup().keyboard('{Escape}');
+
+    expect(oncancel).toHaveBeenCalledTimes(1);
+    expect(onconfirm).not.toHaveBeenCalled();
+  });
+
   it('picks the confirm or cancel action when clicked', async () => {
     const onconfirm = vi.fn();
     const oncancel = vi.fn();
