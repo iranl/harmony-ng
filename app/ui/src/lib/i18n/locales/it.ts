@@ -2385,6 +2385,17 @@ const it: Catalog = {
     wifi_saved: 'Salvato: l’Hub si collega a {ssid} al prossimo avvio.',
     wifi_joined: 'L’Hub si è collegato a {ssid}.',
     wifi_failed: 'L’Hub è rimasto sulla sua rete: {error}',
+    country: 'Paese o regione',
+    country_world: 'Predefinito (mondo)',
+    country_hint:
+      'Imposta il tuo paese per abilitarne i canali Wi-Fi, come il 12 e il 13 fuori dagli Stati Uniti.',
+    country_with_network:
+      'Il nuovo paese va con la rete: Prova, Salva e applica e Salva e riavvia provano entrambi insieme. Applica paese lo imposta da solo.',
+    country_apply: 'Applica paese',
+    country_applied: 'Paese Wi-Fi aggiornato.',
+    country_failed: 'L’Hub ha mantenuto il suo paese: {error}',
+    country_no_answer:
+      'Nessuna risposta dall’Hub. Riapri questa pagina per vedere quale paese ha mantenuto.',
     error_ssid_empty: 'Inserisci il nome della rete.',
     error_ssid: 'Il nome deve essere da 1 a 32 byte, senza a capo.',
     error_password:

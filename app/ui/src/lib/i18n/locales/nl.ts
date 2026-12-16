@@ -2403,6 +2403,17 @@ const nl: Catalog = {
     wifi_saved: 'Opgeslagen: de Hub maakt bij de volgende start verbinding met {ssid}.',
     wifi_joined: 'De Hub heeft verbinding gemaakt met {ssid}.',
     wifi_failed: 'De Hub is op zijn netwerk gebleven: {error}',
+    country: 'Land of regio',
+    country_world: 'Standaard (wereld)',
+    country_hint:
+      'Stel je land in om zijn wifikanalen in te schakelen, zoals 12 en 13 buiten de VS.',
+    country_with_network:
+      'Het nieuwe land gaat mee met het netwerk: Testen, Opslaan en toepassen en Opslaan en herstarten proberen beide samen. Land toepassen stelt het alleen in.',
+    country_apply: 'Land toepassen',
+    country_applied: 'Wifiland bijgewerkt.',
+    country_failed: 'De Hub heeft zijn land behouden: {error}',
+    country_no_answer:
+      'Geen antwoord van de Hub. Open deze pagina opnieuw om te zien welk land hij heeft behouden.',
     error_ssid_empty: 'Geef de netwerknaam op.',
     error_ssid: 'De naam moet 1 tot 32 bytes zijn, zonder regeleinden.',
     error_password:

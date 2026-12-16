@@ -101,6 +101,7 @@
       {http}
       ssid={status.wifi_ssid ?? ''}
       fallbacks={status.wifi_fallbacks}
+      country={status.wifi_country}
       hubId={hubInfo?.hub_id}
       mdns={hubInfo?.mdns_enabled ?? false}
       onsaved={(next) => void saved(next)}
