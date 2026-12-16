@@ -2091,7 +2091,16 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.theme",
+    "app_settings.theme_system",
+    "app_settings.theme_system_hint",
+    "app_settings.about",
+    "app_settings.version",
+    "app_settings.licences",
+    "app_settings.licences_hint",
+    "app_settings.support",
+    "app_settings.support_hint"
   ],
   "es": [
     "terms.activity",
@@ -4186,7 +4195,16 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.theme",
+    "app_settings.theme_system",
+    "app_settings.theme_system_hint",
+    "app_settings.about",
+    "app_settings.version",
+    "app_settings.licences",
+    "app_settings.licences_hint",
+    "app_settings.support",
+    "app_settings.support_hint"
   ],
   "fr": [
     "terms.activity",
@@ -6282,7 +6300,16 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.theme",
+    "app_settings.theme_system",
+    "app_settings.theme_system_hint",
+    "app_settings.about",
+    "app_settings.version",
+    "app_settings.licences",
+    "app_settings.licences_hint",
+    "app_settings.support",
+    "app_settings.support_hint"
   ],
   "it": [
     "terms.activity",
@@ -8377,7 +8404,16 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.theme",
+    "app_settings.theme_system",
+    "app_settings.theme_system_hint",
+    "app_settings.about",
+    "app_settings.version",
+    "app_settings.licences",
+    "app_settings.licences_hint",
+    "app_settings.support",
+    "app_settings.support_hint"
   ],
   "nl": [
     "terms.activity",
@@ -10473,6 +10509,15 @@
     "app_version.continue",
     "app_settings.language",
     "app_settings.language_hint",
-    "app_settings.language_failed"
+    "app_settings.language_failed",
+    "app_settings.theme",
+    "app_settings.theme_system",
+    "app_settings.theme_system_hint",
+    "app_settings.about",
+    "app_settings.version",
+    "app_settings.licences",
+    "app_settings.licences_hint",
+    "app_settings.support",
+    "app_settings.support_hint"
   ]
 }
