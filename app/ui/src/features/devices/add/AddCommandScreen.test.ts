@@ -1193,6 +1193,58 @@ describe('AddCommandScreen', () => {
       expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
     });
 
+    it('adds a sequence of the plugin with its steps, after the commands they name', async () => {
+      const sequencePlugin = {
+        ...cataloguePlugin,
+        device_definition: {
+          device_type: 'samsungtv',
+          default_commands: [
+            {
+              name: 'Wake',
+              transport: 'macro',
+              macroSteps: [
+                { type: 'command', command: 'Check', stopOnError: true },
+                { type: 'delay', delay: 500 },
+              ],
+            },
+            { name: 'Check', keyCode: 'PLUGIN:samsung-tv:CHECK' },
+          ],
+        },
+      };
+      const { http } = renderScreen(
+        '3050',
+        'plugin',
+        async () => ({ ok: true, count: 1 }),
+        async () => ({ ...pluginsFixture, plugins: [sequencePlugin] }),
+      );
+      const list = await screen.findByRole('list', { name: 'Catalogue' });
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('2 steps');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (2)' }));
+      await waitFor(() => expect(status()).toHaveTextContent('2 commands added.'));
+      expect(http.post.mock.calls).toEqual([
+        [
+          '/api/commands-batch',
+          { deviceId: '3050', commands: [{ name: 'Check', raw: 'PLUGIN:samsung-tv:CHECK' }] },
+        ],
+        [
+          '/api/command-save',
+          {
+            deviceId: '3050',
+            name: 'Wake',
+            transport: 'macro',
+            commandClass: 'auto',
+            macroSteps: [
+              { type: 'command', command: 'Check', stopOnError: true },
+              { type: 'delay', delay: 500 },
+            ],
+          },
+        ],
+      ]);
+      // The sequence is on the device now; the mocked batch stored nothing.
+      expect(screen.queryByRole('button', { name: 'Add Wake' })).toBeNull();
+    });
+
     it('says so when the plugins cannot be read', async () => {
       renderScreen('3050', 'plugin', undefined, async () => {
         throw new HubError('network', 'Hub unreachable');

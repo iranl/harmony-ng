@@ -6,6 +6,8 @@
 #include "config_store.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
+#include "config_sanitize.h"
+#include "net_device.h"
 #include "cJSON.h"
 #include "sha256.h"
 #include "harmony_version.h"
@@ -1577,6 +1579,55 @@ static void apply_next_release(cJSON *e) {
     cJSON_DeleteItemFromObjectCaseSensitive(e, "next");
 }
 
+/* A sequence among the manifest's commands (docs/PLUGINS.md "Command sequences"). Its steps name
+ * default_commands, which every new device has: a step with no command on the device would be left
+ * out of the saved sequence without a word. */
+static int check_manifest_macro(const cJSON *defaults, const cJSON *c, const char *list, char *err_msg, size_t err_msg_sz) {
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+    const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
+    const cJSON *ms = cJSON_GetObjectItemCaseSensitive(c, "macroSteps");
+    int nsteps = cJSON_IsArray(ms) ? cJSON_GetArraySize(ms) : 0;
+    char why[160] = "";
+    if (!name) name = "";
+    if (!tr || strcmp(tr, "macro") != 0) snprintf(why, sizeof(why), "macroSteps needs \"transport\": \"macro\"");
+    else if (nsteps <= 0 || nsteps > MACRO_STEPS_MAX) snprintf(why, sizeof(why), "needs 1 to %d macroSteps", MACRO_STEPS_MAX);
+
+    const cJSON *st = NULL;
+    cJSON_ArrayForEach(st, (why[0] ? NULL : ms)) {
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command"));
+        const cJSON *delay = cJSON_GetObjectItemCaseSensitive(st, "delay");
+        const cJSON *stop = cJSON_GetObjectItemCaseSensitive(st, "stopOnError");
+        if (!cJSON_IsObject(st)) {
+            snprintf(why, sizeof(why), "every step must be an object");
+            break;
+        }
+        if (type && strcmp(type, "delay") == 0) {
+            if (!cJSON_IsNumber(delay) || delay->valuedouble <= 0 || delay->valuedouble > STEP_DELAY_MAX_MS)
+                snprintf(why, sizeof(why), "a delay step needs a delay of 1 to %d ms", STEP_DELAY_MAX_MS);
+        } else if (!cmd || !cmd[0]) {
+            snprintf(why, sizeof(why), "a step names no command");
+        } else if (stop && !cJSON_IsBool(stop)) {
+            snprintf(why, sizeof(why), "stopOnError must be true or false");
+        } else {
+            const cJSON *d = NULL, *target = NULL;
+            cJSON_ArrayForEach(d, (cJSON_IsArray(defaults) ? defaults : NULL)) {
+                const char *dn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "name"));
+                if (dn && strcasecmp(dn, cmd) == 0) {
+                    target = d;
+                    break;
+                }
+            }
+            if (!target) snprintf(why, sizeof(why), "its step '%.40s' is not in default_commands", cmd);
+            else if (device_command_is_macro(target)) snprintf(why, sizeof(why), "its step '%.40s' is a macro too", cmd);
+        }
+        if (why[0]) break;
+    }
+    if (!why[0]) return 0;
+    if (err_msg) snprintf(err_msg, err_msg_sz, "Macro '%.40s' in %s: %s", name, list, why);
+    return -1;
+}
+
 /* What the Hub needs from a manifest before it installs it */
 static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg, size_t err_msg_sz) {
     const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(m, "id");
@@ -1697,6 +1748,10 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
                 if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has an irWhen that must be a config key (letters, digits, _ or -, at most 63)", cmd_keys[i]);
                 return -1;
             }
+            if (device_command_is_macro(c) &&
+                check_manifest_macro(cJSON_GetObjectItemCaseSensitive(dd, "default_commands"), c, cmd_keys[i],
+                                     err_msg, err_msg_sz) != 0)
+                return -1;
         }
     }
     return 0;

@@ -9,25 +9,26 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
-  import type { CommandFields } from '../../../lib/services/commands';
+  import { isMacro } from '../../../lib/services/commands';
   import type { Device, DeviceCommand } from '../../../lib/services/types';
   import { irAlternative, matcher, type TransportChoice } from '../devices';
-  import { catalogueFields, hasCommand } from './add-command';
+  import { hasCatalogued } from './add-command';
   import CreatorStatus from './CreatorStatus.svelte';
   import { CreatorRequest } from './request.svelte';
 
   /**
    * The plugin's catalogue of commands (UI_INVENTORY 7.4.10, legacy `#addModePluginPresets`):
    * filtered by name or code, each added with its range and infrared alternative, or all those
-   * shown that the device does not have at once; one it has in that slot is marked.
+   * shown that the device does not have at once; one it has in that slot is marked. A sequence of
+   * the plugin is added with its steps.
    */
   interface Props {
     device: Device;
     choice: TransportChoice;
     plugin: string;
     commands: readonly DeviceCommand[];
-    add: (fields: CommandFields) => Promise<string>;
-    addAll: (fields: readonly CommandFields[]) => Promise<string>;
+    add: (command: DeviceCommand) => Promise<string>;
+    addAll: (commands: readonly DeviceCommand[]) => Promise<string>;
   }
 
   let { device, choice, plugin, commands, add, addAll }: Props = $props();
@@ -35,11 +36,7 @@
   let query = $state('');
   const request = new CreatorRequest();
   const plusPaths = phosphorPaths(plusIcon);
-  const missing = $derived(
-    commands.filter(
-      (command) => !hasCommand(device, choice, { name: command.name, code: command.keyCode ?? '' }),
-    ),
-  );
+  const missing = $derived(commands.filter((command) => !hasCatalogued(device, choice, command)));
   const shown = $derived.by(() => {
     const matches = matcher(query);
     return commands.filter(({ name, keyCode }) => matches(name) || matches(keyCode));
@@ -62,7 +59,7 @@
     <Button
       variant="tonal"
       disabled={request.busy || addable.length === 0}
-      onclick={() => void request.run(() => addAll(addable.map(catalogueFields)))}
+      onclick={() => void request.run(() => addAll(addable))}
     >
       {t('command_add.add_all', { count: addable.length })}
     </Button>
@@ -74,7 +71,9 @@
         {@const added = !missing.includes(command)}
         <ListRow
           title={command.name}
-          subtitle={command.keyCode}
+          subtitle={isMacro(command)
+            ? t('commands.macro_steps_count', { count: command.macroSteps?.length ?? 0 })
+            : command.keyCode}
           badges={[...irBadge(command), ...(added ? [{ label: t('command_add.added') }] : [])]}
         >
           {#snippet trailing()}
@@ -84,7 +83,7 @@
                 aria-label={t('command_add.add_key', { key: command.name })}
                 disabled={request.busy}
                 icon={plusGlyph}
-                onclick={() => void request.run(() => add(catalogueFields(command)))}
+                onclick={() => void request.run(() => add(command))}
               />
             {/if}
           {/snippet}
