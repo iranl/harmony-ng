@@ -487,6 +487,8 @@ def restore_stock_configuration(
         # succeeded (the data is written and flushed), so this is no failure
         pass
     print("[+] The Hub is restarting on the stock Logitech firmware (back in about a minute).")
+    # a connection lost just before the command looks the same as one the reboot cut
+    print("    If it is not back within two minutes, unplug it and plug it in again.")
 
 
 def confirm_prompt(backup_file: pathlib.Path, pure_stock: bool) -> bool:
