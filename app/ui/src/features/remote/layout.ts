@@ -44,9 +44,16 @@ export function savedKey(button: LayoutButton, devices: readonly Device[]): Remo
     named[0];
   if (!command) return null;
   const label = button.label || command.name;
+  // The fixed value of a Home Assistant slider or select (docs/API.md 12.4) goes with a Home
+  // Assistant command only, as the legacy remote sends it (engine_views.js
+  // `isHomeAssistantCommand`): another command would refuse a text or pass a number to a plugin.
+  const homeAssistant =
+    String(device.type).toLowerCase() === 'homeassistant' || command.transport === 'ha';
+  const { value } = button;
+  const fixed = typeof value === 'number' || typeof value === 'string' ? value : undefined;
   return {
     label,
-    binding: { device, command },
+    binding: { device, command, ...(homeAssistant && fixed !== undefined && { value: fixed }) },
     repeats: button.holdRepeat ?? holdRepeats(command, label),
   };
 }
