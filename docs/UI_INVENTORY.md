@@ -255,8 +255,8 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.3.01 | List with count and filter | `#curDevCmdsWrap`, `renderStudioCommandsList` | 🟡 no filter | 7.5 | ☑ #545 |
 | 7.3.02 | Send, edit, delete a command; locked commands marked | `renderStudioCommandsList` | 🟡 send and delete only | 7.5 | ☑ #545 |
 | 7.3.03 | Edit modal: name, protocol (raw, keycode), payload, repeats (1 to 10; the app takes 1 to 20, as the Hub stores them), emitter port, test | `#cmdEditModal`, `openCommandEditModal` | ❌ | 7.5 | ☑ #545 |
-| 7.3.04 | Combined device: pick the transport the add and edit panels work on | `#combinedTransportRow` | ❌ | 7.5 | ☐ |
-| 7.3.05 | "IR" badge on a plugin command with an infrared alternative, lit while the alternative is on | `plugin_fields.js` `irAltBadgeHtml` | ✅ `plugin-fields.js` `irAltBadge` | 7.5 | ☐ |
+| 7.3.04 | Combined device: pick the transport the add and edit panels work on | `#combinedTransportRow` | ❌ | 7.5 | ☑ #615 |
+| 7.3.05 | "IR" badge on a plugin command with an infrared alternative, lit while the alternative is on | `plugin_fields.js` `irAltBadgeHtml` | ✅ `plugin-fields.js` `irAltBadge` | 7.5 | ☑ #615 |
 
 ### 7.4 Adding commands
 
@@ -496,15 +496,15 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 19.01 | Health poll; offline after 3 failures; auto-reconnect timer | `pollHubHealth`, `ensureAutoReconnect` | ✅ `utils/connection.js` | 9 | ☐ |
-| 19.02 | Re-check when the app comes back to the foreground | `visibilitychange` | ❌ the health poll only | 9 | ☐ |
-| 19.03 | WebSocket events: `activity_state`, `activity_progress`, `config_changed`, `rf_status`, `bt_status`, `mqtt_status` | `setupWebSocket`, `onLiveState` | ✅ plus `snapshot` | 9 | ☐ |
+| 19.01 | Health poll; offline after 3 failures; auto-reconnect timer | `pollHubHealth`, `ensureAutoReconnect` | ✅ `utils/connection.js` | 9 | ☑ #374 |
+| 19.02 | Re-check when the app comes back to the foreground | `visibilitychange` | ❌ the health poll only | 9 | ☑ #374 |
+| 19.03 | WebSocket events: `activity_state`, `activity_progress`, `config_changed`, `rf_status`, `bt_status`, `mqtt_status` | `setupWebSocket`, `onLiveState` | ✅ plus `snapshot` | 9 | ☑ #374 |
 | 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
-| 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☐ |
-| 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☐ |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup and "Save to Hub" come with their screens |
-| 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☐ |
-| 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☐ |
+| 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☑ #374, #630 (the poll stops at the first settled state, as the legacy one did; `GET /api/activity` carries no `failedSteps`, so failed steps arrive over the socket only; the Activities tab shows the polled state, the remote shows "unknown" while the socket is down) |
+| 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☑ #630 |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ routes, Settings rows and Users and access: #492, #514; activity editing: #510; Devices setup: #537; "Save to Hub" comes with the on-screen buttons editor (lot 07) |
+| 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☑ #507 (the Hub checks its update source; the app asks it) |
+| 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☑ #485 |
 
 ## 20. API calls only the legacy UI makes
 

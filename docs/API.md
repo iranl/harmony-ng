@@ -1230,6 +1230,11 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them (the device
+  was stored as "Device"). Nothing is changed. An entry of a `commands` list with such a name is
+  dropped, as one without a name or one that is not an object (no `400`). On a stored device the
+  list replaces its commands, so such an entry deletes that command.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1258,7 +1263,7 @@ when `hub_rf` does not answer, when that file exists. Any other slot does not co
 activities deleted earlier, so a new activity given the id starts without them; named layers stay) from the maps; a device
 delete removes its page and pages of devices deleted earlier. Both only once the configuration in
 memory no longer has the activity or device. The maps are written compact (as the editors save
-them, so a large map stays under the 200000 bytes `GET /api/rf-mapping` reads), to a temporary
+them, so a large map stays under the 262144 bytes `GET /api/rf-mapping` and `hub_rf` read), to a temporary
 file compared with the map once more right before the rename: an editor save in the meantime is
 read again instead of being overwritten (one in the last instant before the rename can still be
 lost: the editors take no lock). The web remote layouts (`web_remote_layouts.json`) are not
@@ -1371,6 +1376,9 @@ Adds or updates a single command for a device.
   of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them, and such a
+  command was dropped. Nothing is changed.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
   commands on a Combined device without `commandId` or `transport`, and `"catalog being
   applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
@@ -1393,7 +1401,8 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  without `name`, with a `name` of only `<`, `>` and control characters, or without `raw` (or
+  `code`) is skipped; on a Combined device an entry with
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
@@ -1581,6 +1590,12 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   keeps its transport unless its new code plainly belongs to another listed one (a learned IR
   code saved over a plugin command goes on IR); a new command takes its code's transport when
   listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+  A plugin command's plugin is the request's `plugin`, else the one of the `PLUGIN:<id>` code
+  sent, else the stored command's `plugin`, else the one of its stored code (a rename without
+  `raw` keeps it, as the sender reads it), else the device's. A save by name (no `commandId`, no
+  `oldName`; a batch entry without `commandId`) takes as the stored command the one plugin
+  command of that name, also when a command of another transport has the name too; when plugins
+  have one each, the device's plugin decides.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
@@ -1840,6 +1855,9 @@ Saves activity configuration with start and stop sequence steps.
     `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and
+  control characters"}` when `name` has only those characters: names are stored without them (the
+  activity was stored as "Activity"). Nothing is changed.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
@@ -1932,7 +1950,8 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   (`403` authentication off or MQTT without a broker login, `409` not exported, `400`, `503` no
   bridge), and the question stays open for another answer. So does a plugin toggle with a
   `range` (5.1): it needs a value the answer does not give, so it answers `400` "value required
-  (the command has a range)" and nothing goes out.
+  (the command has a range)" and nothing goes out. So does an infrared toggle without a code:
+  `409` "The command has no code to send" (5.1).
 
 ---
 
@@ -2099,11 +2118,20 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
-  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`.
+  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
+  without a code (`409` below) does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
   request has neither a device command nor a code.
+- **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
+  command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
+  and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
+  answers `200`, 3.5). The WebSocket and MQTT `send_command` answer it with code `409` too when
+  they send the command at once (a single command with no repeat or hold while no job runs,
+  10.3); one they queue (in a list, with repeats or a hold, or behind a running job) is acked
+  `"ok": true` when it is queued, and is then not sent. The Hub logs one line for a `tap` or
+  `press` of such a command, none for its `hold` or `release`.
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
   when the send failed: an unknown device or command, a code the encoder does not understand, or
   a transmit error (the text is the same for a Bluetooth or MQTT device).
@@ -2497,7 +2525,9 @@ Stops a running BLE remote scan. Reply `{"ok": true, "state": "idle", "message":
 Pairs with target BLE remote MAC address.
 - **Request Body**: `{"bdaddr": "11:22:33:44:55:66"}`
 - **Response `200 OK`**: `{"ok": true, "message": "Pair command issued to BTstack"}`. The answer is
-  the same without `bdaddr`; nothing is done then.
+  the same without `bdaddr`; nothing is done then. The address is also written into
+  `bt_remote_map.json` (compact), unless the map would then reach 262144 bytes, the size the Hub
+  reads (6.7): the map is kept as it was then, and `hub_btstack` keeps the address in its own file.
 
 The Hub connects only to the remote paired this way (the scan lists the remotes in range, the pair
 request pins one). With no remote pinned it does not scan and does not connect to any BLE device on
@@ -2513,12 +2543,14 @@ pair the remote again with this request. Remote buttons count only on an encrypt
 Forgets the pinned BLE remote: removes its address from `bt_remote_map.json`, and `hub_btstack`
 disconnects it, deletes its target file, its LE bond and its stored HOGD record, then stays idle.
 The Classic Bluetooth hosts (link keys, `devices.json`) are not touched.
-- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote)
+- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote, or could not be written: also when, printed
+  compact, it would reach 262144 bytes)
 
 ### 6.7 Remote Key Mappings
 #### `GET /api/remote-mapping`
 Returns physical key bindings for BLE remote: the stored `bt_remote_map.json`. Without a map file
 the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}`.
+A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
@@ -3122,6 +3154,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
   keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
+- **Response `413`**: the copy would be 262144 bytes or more. The copy for a destination without a screen is printed again, compact (a number written short in the source, such as `1e9`, can come out longer). Nothing is written.
 - **Response `200 OK`**:
   ```json
   {
@@ -3137,13 +3170,19 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
   settings to a destination without a screen or from a source without stored settings. Nothing is
   written.
-- **Response `500`**: the destination file could not be written.
+- **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
-Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none.
+Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more.
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
-is, or `{"ok": true, "mappings": []}` when the slot has none. `POST /api/rf-mapping-save` and
+is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
+`{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save (`413`) and an
+import (9.2) refuse such a map, and `hub_rf` does not load it: the remote has no bindings from it.
+An editor must not offer to save over it as an empty map. At its start `hub_daemon` rewrites a
+stored slot map, `bt_remote_map.json` or `web_remote_layouts.json` of 262144 bytes or more (up to
+500000, what `hub_rf` and `hub_btstack` took before) compact when it then fits, and logs it: older versions wrote
+some maps indented, about 1.7 times their compact size. A map that does not fit is left and logged. `POST /api/rf-mapping-save` and
 `POST /api/ui-remote-layout` answer `{"ok": true}`, `500` when the file could not be written. In
 the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the query; the save marks the slot
 as waiting for a push (`sync_pending`, 7.1).
@@ -3596,10 +3635,14 @@ file, give the device another id in the file (and in the sections that name it),
   `{"ok": false, "message": "Import failed"}`.
 - **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
   Hub writes it (3.6, measured after the Hub's own clean-up, which for example stores every code
-  as both `keyCode` and `raw`); nothing was written, and no other section of a bundle is applied.
-  These two sections are written in the Hub's own layout (indented, as every later save writes
-  them). A bundle from a Hub that was already over the limit restores once its `devices` section
-  is taken out.
+  as both `keyCode` and `raw`), or a `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map` or
+  `ui_remote_layout` section 262144 bytes or more as written (the limit of their saves, 7.6, and
+  of their readers); nothing was written, and no other section of a bundle is applied.
+  `devices` and `activities` are written in the Hub's own layout (indented, as every later save
+  writes them), the map and layout sections compact, also one sent as (indented) text: a map
+  exported on its own (9.1) that is over the limit only because it was stored indented restores.
+  A bundle from a Hub that was already over a limit restores once the section over it (`devices`,
+  `activities`, or a map or layout section) is taken out.
 - **Response `500`**: a file could not be written.
 
 ---
@@ -3719,7 +3762,8 @@ A list, repeats or a hold run as a job of the command sequencer, one job after t
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
-command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
+command, 409 queue full (and `not exported by Home Assistant`, and `The command has no code to
+send` for an infrared command without a code sent at once, 5.1), 500 `IR transmit failed` for a
 single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
 once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
@@ -4003,7 +4047,9 @@ A step whose command could not be sent (unknown device -5, unknown command -6, I
 send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
 required or out of range, as for an option a later catalog dropped; `400` for a plugin command
-with a `range`, which needs a value no step gives, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
+code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
+as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
@@ -5637,7 +5683,8 @@ range", "value required (the command has a range)", "send queue full", "the comm
 is not on the device's list", "Multiple commands match that name; specify commandId or
 transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
 devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
-integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+integration's error, "The command has no code to send", "IR transmit failed", "Bluetooth key
+not handed to hub_btstack", the
 texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
 `refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
 "HTTP <status>", "timed out".
