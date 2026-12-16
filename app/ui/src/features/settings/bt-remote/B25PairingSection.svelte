@@ -24,9 +24,10 @@
     onscan: () => void;
     onstop: () => void;
     onpair: (addr: string) => void;
+    onunpair: () => void;
   }
 
-  let { status, name, pinned, note, onscan, onstop, onpair }: Props = $props();
+  let { status, name, pinned, note, onscan, onstop, onpair, onunpair }: Props = $props();
 
   let chosen = $state('');
 
@@ -82,6 +83,9 @@
       <Button variant="outlined" onclick={onstop}>{t('b25.stop_scan')}</Button>
     {:else}
       <Button variant="tonal" disabled={!running} onclick={onscan}>{t('b25.scan')}</Button>
+    {/if}
+    {#if pinned}
+      <Button variant="outlined" onclick={onunpair}>{t('b25.unpair')}</Button>
     {/if}
   </div>
   {#if scanning}

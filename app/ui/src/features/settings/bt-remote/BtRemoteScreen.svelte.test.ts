@@ -104,6 +104,29 @@ describe('BtRemoteScreen', () => {
     expect(screen.getByText(/Pairing with 11:22:33:44:55:02/)).toBeInTheDocument();
   });
 
+  it('unpairs the remote once confirmed, and keeps the key map', async () => {
+    const { hub, http } = setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Unpair' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Unpair Homatics B25?' }));
+    expect(http.post).not.toHaveBeenCalled();
+
+    hub.status = { state: 'standby', running: true };
+    await userEvent.click(dialog.getByRole('button', { name: 'Unpair' }));
+    expect(http.post.mock.calls).toEqual([['/api/remote-unpair']]);
+    const status = screen.getByRole('list', { name: 'Remote' });
+    await waitFor(() => expect(status).toHaveTextContent('Not paired'));
+    expect(screen.getByText(/^Remote unpaired/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
+    expect(key('Power: Turn off')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save mappings' })).toBeDisabled();
+  });
+
+  it('offers no unpair when no remote is paired', async () => {
+    setup({ status: { state: 'idle', running: true }, map: { activities: {} } });
+    await screen.findByText('Idle');
+    expect(screen.queryByRole('button', { name: 'Unpair' })).not.toBeInTheDocument();
+  });
+
   it('draws the 38 keys, each saying what it does in the activity chosen', async () => {
     setup();
     const keys = within(await screen.findByRole('group', { name: 'Keys of the Homatics B25' }));

@@ -16,7 +16,7 @@
 // - the Bluetooth remote's editor does the same, and keeps Save off after a failed read of its map
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
-import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
+import { installFakeDom, allowJsonImports, makeChecker, tick } from './webui_fake_dom.mjs';
 
 const { body } = installFakeDom();
 await allowJsonImports();
@@ -230,6 +230,32 @@ function b25() {
   a.b25SelectedBtn = 'power';
   return a;
 }
+
+await t.check('unpairing the Bluetooth remote drops its address from the map Save All posts', async () => {
+  const a = b25();
+  const unpairBtn = el('button', 'b25UnpairBtn');
+  const modal = [el('div', 'confirmModal'), el('button', 'btnConfirmOk'), el('button', 'btnConfirmCancel')];
+  const addr = '11:22:33:44:55:66';
+  a.b25MapData = { remote: { name: 'Homatics B25', bdaddr: addr }, activities: { '-1': { power: { action: 'activity_stop' } } } };
+  let unpaired = 0;
+  a.client = { unpairBtRemote: async () => { unpaired++; }, getBtRemotePairStatus: async () => ({ state: 'standby' }) };
+  a.updateB25StatusUI({ bdaddr: addr });
+  assert.equal(unpairBtn.style.display, '');
+  const refused = a.unpairB25Remote();
+  await tick();
+  modal[2].click();
+  await refused;
+  assert.equal(unpaired, 0, 'unpaired without a confirmation');
+  assert.equal(a.b25MapData.remote.bdaddr, addr);
+  const asked = a.unpairB25Remote();
+  await tick();
+  modal[1].click();
+  await asked;
+  assert.equal(unpaired, 1);
+  assert.deepEqual(a.b25MapData, { remote: { name: 'Homatics B25' }, activities: { '-1': { power: { action: 'activity_stop' } } } });
+  assert.equal(unpairBtn.style.display, 'none');
+  [unpairBtn, ...modal].forEach(e => e.remove());
+});
 
 // Opens binding in the B25 key editor's form and builds it back from the form unchanged
 function reopenB25(binding) {

@@ -129,6 +129,8 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
 
     if (pairedName) pairedName.textContent = name;
     if (pairedAddr) pairedAddr.textContent = bdaddr || t('val_none');
+    const unpairBtn = document.getElementById('b25UnpairBtn');
+    if (unpairBtn) unpairBtn.style.display = bdaddr ? '' : 'none';
 
     if (isScanning) {
       if (stateText) stateText.textContent = t('b25_scanning_ble');
@@ -554,6 +556,27 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       }, 1500);
     } catch (err) {
       if (log) log.textContent = tf('pairing_failed_error', { error: err.message });
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async unpairB25Remote() {
+    const log = document.getElementById('b25PairLog');
+    const btn = document.getElementById('b25UnpairBtn');
+    const name = document.getElementById('b25PairedName')?.textContent || 'Homatics B25';
+    if (!await showConfirm(t('b25_unpair_confirm'), { title: tf('b25_unpair_title', { name }), okText: t('unpair', 'Unpair') })) return;
+    try {
+      if (btn) btn.disabled = true;
+      await this.client.unpairBtRemote();
+      // the editor's copy too: Save All would write the old address back
+      if (this.b25MapData?.remote) delete this.b25MapData.remote.bdaddr;
+      if (this.b25MapData) delete this.b25MapData.bdaddr;
+      if (log) log.textContent = t('b25_unpaired');
+      const st = await this.client.getBtRemotePairStatus().catch(() => null);
+      if (st) this.updateB25StatusUI(st);
+    } catch (err) {
+      if (log) log.textContent = t('unpair_failed') + err.message;
     } finally {
       if (btn) btn.disabled = false;
     }
