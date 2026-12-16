@@ -35,6 +35,7 @@ LIGHT = {"key": "light.keys", "name": "Keys light", "group": "light", "state": T
     T.cmd("on", "PowerOn", cls="power_on"),
     T.cmd("fail", "Broken")]}
 ha_dev = {"id": ""}   # the device id the catalog gave the light
+rf_keyruns = [0]      # the key-run requests hub_rf got
 failed = 0
 call = T.call
 
@@ -70,6 +71,8 @@ class FakeRf(http.server.BaseHTTPRequestHandler):
             body = json.loads(raw) if raw else {}
         except ValueError:
             body = {}
+        if self.path == "/api/rf/key-run":
+            rf_keyruns[0] += 1
         out = key_answer(body) if self.path == "/api/rf/key-run" else {"ok": True}
         data = json.dumps(out).encode()
         self.send_response(200)
@@ -191,6 +194,15 @@ def main():
         check(resp.get("action") == "favorite" and resp.get("ok") is False and resp.get("reason") == "unknown_favorite"
               and resp.get("code") == 404,
               "MQTT: an unknown favorite is refused with its reason", str(resp))
+        # a cmdAction that is not text: refused (400 bad_request) as on REST and the WebSocket, not a tap
+        n = rf_keyruns[0]
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "activity_key", "button": "Red", "cmdAction": 5, "id": "k4"}),
+                     qos=1)
+        mm = cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"k4"' in p)
+        resp = json.loads(mm[1]) if mm else {}
+        check(resp.get("action") == "activity_key" and resp.get("ok") is False and resp.get("code") == 400
+              and resp.get("reason") == "bad_request" and rf_keyruns[0] == n,
+              "MQTT: cmdAction 5 is refused with 400 bad_request, hub_rf not asked", str(resp))
         cmdc.close()
         br.close()
 

@@ -1837,7 +1837,7 @@ paths:
                 deviceId: "6"
                 command: ChannelUp
         '400':
-          description: invalid_slot, or bad_request (no button, a name with other characters, another action)
+          description: invalid_slot, or bad_request (no button, a name with other characters, another action or one that is not text)
           content:
             application/json:
               schema:

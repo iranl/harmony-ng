@@ -563,7 +563,12 @@ static cJSON *activity_key_run(const cJSON *req, const char *action, int role, i
         slot = js->valueint;
     }
     const char *name = json_str(req, is_fav ? "label" : "button", NULL, NULL);
-    const char *ka = is_fav ? "tap" : key_action_norm(json_str(req, "cmdAction", NULL, NULL));
+    const char *ka = "tap";
+    if (!is_fav) {
+        /* a cmdAction that is not text (a number, null) is refused on every transport, not a tap */
+        const cJSON *jka = cJSON_GetObjectItemCaseSensitive(req, "cmdAction");
+        ka = (jka && !cJSON_IsString(jka)) ? NULL : key_action_norm(json_str(req, "cmdAction", NULL, NULL));
+    }
     if (!name || !name[0] || !ka)
         return key_refusal(req, action, 400, "bad_request",
                            is_fav ? "label required" : "button required; cmdAction tap, press, hold or release");
@@ -697,8 +702,6 @@ int hub_cmd_activity_key_rest(const cJSON *body, int favorite, int role, cJSON *
             if (a) cJSON_AddItemToObject(req, "cmdAction", cJSON_Duplicate(a, 1));
         }
     }
-    const cJSON *a = cJSON_GetObjectItemCaseSensitive(req, "cmdAction");
-    if (a && !cJSON_IsString(a)) cJSON_ReplaceItemInObject(req, "cmdAction", cJSON_CreateString("?"));
     cJSON *r = activity_key_run(req, favorite ? "favorite" : "activity_key", role, HUB_CMD_ORIGIN_NONE);
     cJSON_Delete(req);
     if (!r) return 500;

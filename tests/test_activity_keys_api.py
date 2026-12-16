@@ -261,7 +261,8 @@ def main():
             st, r = call("POST", "/api/activity-key", body, adm)
             check(st == 400 and r.get("reason") == "invalid_slot", "%s: 400 invalid_slot" % why, str((st, r)))
         for body, why in [({}, "no button"), ({"button": ""}, "empty button"), ({"button": "VolumeUp", "action": "long"},
-                          "action long"), ({"button": "VolumeUp", "action": 3}, "action not text")]:
+                          "action long"), ({"button": "VolumeUp", "action": 3}, "action not text"),
+                          ({"button": "VolumeUp", "action": None}, "action null")]:
             st, r = call("POST", "/api/activity-key", body, adm)
             check(st == 400 and r.get("reason") == "bad_request", "%s: 400 bad_request" % why, str((st, r)))
         st, r = _http(HOST, PORT, "POST", "/api/activity-key", b"[1]", {"Authorization": "Bearer %s" % adm,
@@ -322,6 +323,14 @@ def main():
             a = ws_ack(ws, 20 + i)
             check(a and a.get("action") == "send_command" and a.get("ok") is False and a.get("code") == 400
                   and "kind" not in a, "a client's send_command with %s: refused, not renamed" % field, str(a))
+        # a cmdAction that is not text: refused as over REST, not a tap; hub_rf is not asked
+        n = rf_count("/api/rf/key-run")
+        for i, bad in enumerate([5, None, True]):
+            ws.send_json({"action": "activity_key", "msgId": 30 + i, "button": "VolumeUp", "cmdAction": bad})
+            a = ws_ack(ws, 30 + i)
+            check(a and a.get("action") == "activity_key" and a.get("ok") is False and a.get("code") == 400
+                  and a.get("reason") == "bad_request", "cmdAction %r: ack 400 bad_request" % (bad,), str(a))
+        check(rf_count("/api/rf/key-run") == n, "none of them reached hub_rf")
         ws.send_json({"action": "activity_key", "msgId": 15, "slot": 9, "button": "VolumeUp"})
         a = ws_ack(ws, 15)
         check(a and a.get("ok") is False and a.get("code") == 400 and a.get("reason") == "invalid_slot",

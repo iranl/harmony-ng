@@ -2276,7 +2276,7 @@ a script) sends what the remote sends without copying the key map's rules. Capab
   | Status | `reason` | When |
   | --- | --- | --- |
   | `400` | `invalid_slot` | `slot` not an integer from 1 to 6 |
-  | `400` | `bad_request` | no `button`, a name with other characters, another `action`, a body that is not a JSON object |
+  | `400` | `bad_request` | no `button`, a name with other characters, another `action` or one that is not text, a body that is not a JSON object |
   | `404` | `no_map` | the slot has no map (or one that does not parse) |
   | `409` | `no_activity` | no activity runs and no fallback entry binds the key |
   | `409` | `unbound` | the key runs nothing in the running activity: nothing was sent |
@@ -4420,7 +4420,8 @@ only: `POST /api/device-state` answers `403` then. 13.4 has the size and sender 
 ```
 A key of a remote slot in the running activity, as `POST /api/activity-key` (4.12): `slot`
 (default 1), `button`, and `cmdAction` for its action (`tap` default, `press`, `hold`,
-`release`, with the aliases of 10.3). The ack carries what the key resolved to, and on a
+`release`, with the aliases of 10.3; one that is not text, a number say, is `400` `bad_request`
+here and on MQTT as over REST, never a tap). The ack carries what the key resolved to, and on a
 refusal `reason` next to `code` and `error`:
 ```json
 {"type": "ack", "action": "activity_key", "msgId": 88, "ok": true, "slot": 1, "button": "ChannelUp", "kind": "command", "deviceId": "6", "command": "ChannelUp"}
