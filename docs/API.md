@@ -33,11 +33,18 @@ served at `/app/` (`/app` is redirected there).
 ### 1.2 Full Hub Status
 #### `GET /api/status`
 Returns high-level hub status, firmware, identity, active activity, flash space, uptime, and MQTT connection status.
+
+Optional integer `mem_total_kb` is Linux MemTotal in KiB, excluding reserved memory and swap, the
+same value as in `GET /api/system-info`. The daemon reads it once at startup and leaves the field out
+when the total is unknown. Older Hubs do not send it. It tells a 32 MB Hub from a 64 MB one
+(24,576 to 32,768 KiB and 57,344 to 65,536 KiB); it says nothing about free RAM or flash, so do not
+use it to decide whether an install or update fits.
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
     "hub_name": "Living Room Hub",
+    "mem_total_kb": 61440,
     "firmware": "4.15.600",
     "hub_id": "20140101120000-000001",
     "version": "2.2.0",
@@ -609,6 +616,7 @@ and sends a goodbye (TTL 0) on a clean stop.
   | `topic` | MQTT base topic, only when `mqtt=1` |
   | `legacy` | `1` when the Logitech protocol shim (1.12) is enabled, else `0` |
   | `name` | raw `hub_name`, for display |
+  | `ram_mb` | optional, last: exactly `32` or `64`, the class of `mem_total_kb` (1.2); left out when the total is unknown or outside both bands. Like every field here it goes to everyone on the network, without a login |
 
 ### 1.12 Logitech protocol compatibility (port 8088, SSDP)
 With `legacy_enabled` on (capability flag `legacy`), `hub_daemon` speaks the stock Logitech Hub
