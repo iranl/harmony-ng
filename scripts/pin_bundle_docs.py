@@ -26,7 +26,7 @@ REPO = "iranl/harmony-ng"
 # ](target), ](target "title"), src="target", href="target"
 LINK = re.compile(r"""(?P<pre>\]\(\s*|\b(?:src|href)=["'])(?P<target>[^)\s"']+)""")
 # [name]: target (a footnote "[^1]: text" is none)
-REFERENCE = re.compile(r"^ {0,3}\[[^\]^][^\]]*\]:[ \t]*(?P<target>\S+)", re.M)
+REFERENCE = re.compile(r"^[ \t>]*\[[^\]^][^\]]*\]:[ \t]*(?P<target>\S+)", re.M)
 # Code is left alone: fenced blocks, then `inline code` on one line
 CODE = re.compile(r"^[ \t>]*(?P<fence>`{3,}|~{3,}).*?^[ \t>]*(?P=fence)[ \t]*$|(?P<tick>`+)[^\n]*?(?P=tick)", re.M | re.S)
 EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//|#)", re.I)
@@ -69,8 +69,15 @@ def main() -> int:
     ap.add_argument("--ref", help="commit the links go to (default: the one checked out)")
     ap.add_argument("staging", type=pathlib.Path, help="the bundle's folder before it is packed")
     a = ap.parse_args()
-    ref = a.ref or subprocess.run(["git", "-C", str(REPO_DIR), "rev-parse", "HEAD"],
-                                  check=True, capture_output=True, text=True).stdout.strip()
+    if a.ref:
+        ref = a.ref
+    else:
+        try:
+            ref = subprocess.run(["git", "-C", str(REPO_DIR), "rev-parse", "HEAD"],
+                                 check=True, capture_output=True, text=True).stdout.strip()
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            print(f"Error: could not determine git commit ({exc}); pass --ref <commit>", file=sys.stderr)
+            return 1
     failed = False
     for doc in [a.staging / "README.md", *sorted((a.staging / "docs").glob("*.md"))]:
         folder = "" if doc.parent == a.staging else "docs"

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import pathlib
 import sys
@@ -115,14 +116,14 @@ class RootHubLanTest(unittest.TestCase):
         self.assertEqual(t.port, 8088)
 
     def test_persistence_summary(self):
+        self.assertIn("persistence_summary(", inspect.getsource(root_hub_lan.main))
         for rc, out, want in ((0, "CHECKED\n", None), (0, "MISSING:/etc/tdeenable\nCHECKED\n", "SESSION-ONLY"),
                               (255, "", "NOT VERIFIED"), (0, "", "NOT VERIFIED")):
             with self.subTest(rc=rc, out=out), \
                  mock.patch.object(root_hub_lan.subprocess, "run", return_value=mock.Mock(returncode=rc, stdout=out)):
-                persists = root_hub_lan.check_persistence("10.0.0.10", [])
-                lines = "\n".join(root_hub_lan.persistence_lines(False, persists))
+                lines = "\n".join(root_hub_lan.persistence_summary("10.0.0.10", [], False))
                 self.assertIn(want, lines) if want else self.assertEqual(lines, "")
-                self.assertIn("SESSION-ONLY", "\n".join(root_hub_lan.persistence_lines(True, persists)))
+                self.assertIn("SESSION-ONLY", "\n".join(root_hub_lan.persistence_summary("10.0.0.10", [], True)))
 
 
 if __name__ == "__main__":

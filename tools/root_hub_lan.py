@@ -1192,6 +1192,11 @@ def persistence_lines(session_only: bool, ssh_persists: bool | None) -> list[str
     return []
 
 
+def persistence_summary(host: str, ssh_opts: list[str], session_only: bool) -> list[str]:
+    """Run the SSH persistence check and return the summary's Persistence lines."""
+    return persistence_lines(session_only, check_persistence(host, ssh_opts))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Logitech Harmony Hub LAN Root & Persistence Tool")
     parser.add_argument("host", nargs="?", help="Harmony Hub LAN IP address")
@@ -1527,9 +1532,6 @@ def main() -> None:
     )
     subprocess.run(["ssh"] + clean_opts + [f"root@{host}", clean_cmd], capture_output=True)
 
-    # Verify persistence files over SSH for an accurate session-only warning (L2)
-    ssh_persists = check_persistence(host, clean_opts)
-
     # 10. Stock Partition Backup
     stock_backup, backup_warning = stock_backup_step(host, priv_key, args.no_backup, args.pubkey)
 
@@ -1543,7 +1545,7 @@ def main() -> None:
     priv_q = ssh_hostkeys.format_ssh_path(priv_key) if ssh_hostkeys else (f'"{priv_key}"' if any(c.isspace() for c in str(priv_key)) else str(priv_key))
     print(f"  Connect:      ssh -i {priv_q} root@{host}")
     print(f"  Stock backup: {stock_backup}")
-    for line in persistence_lines(session_only, ssh_persists):
+    for line in persistence_summary(host, clean_opts, session_only):
         print(line)
     print("=" * 70)
     if backup_warning:

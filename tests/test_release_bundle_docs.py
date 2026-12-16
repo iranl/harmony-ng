@@ -136,6 +136,22 @@ class ReleaseBundles(unittest.TestCase):
                 with mock.patch.object(sys, "argv", ["pin_bundle_docs.py", tmp]), \
                      contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(pin_bundle_docs.main(), want)
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = pathlib.Path(tmp) / "README.md"
+            readme.write_text("[a](docs/API.md)", encoding="utf-8")
+            with mock.patch.object(sys, "argv", ["pin_bundle_docs.py", "--ref", "c0ffee", tmp]):
+                self.assertEqual(pin_bundle_docs.main(), 0)
+            self.assertEqual(readme.read_text(encoding="utf-8"),
+                             "[a](https://github.com/iranl/harmony-ng/blob/c0ffee/docs/API.md)")
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "README.md").write_text("[a](docs/API.md)", encoding="utf-8")
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", ["pin_bundle_docs.py", tmp]), \
+                 mock.patch.object(pin_bundle_docs.subprocess, "run",
+                                   side_effect=subprocess.CalledProcessError(128, ["git"])), \
+                 contextlib.redirect_stderr(err):
+                self.assertEqual(pin_bundle_docs.main(), 1)
+            self.assertIn("--ref", err.getvalue())
 
     def test_hub_tools_start_from_the_bundle(self):
         for tool in ("root_hub_usb.py", "root_hub_lan.py", "set_wifi_usb.py"):
@@ -171,7 +187,10 @@ class PinLinks(unittest.TestCase):
         self.assertEqual(self.pin("[a](NO_SUCH.md) [b](../../outside.md)")[1], ["NO_SUCH.md", "../../outside.md"])
 
     def test_relative_reference_definition_is_reported(self):
-        for text, want in (("[a][api]\n\n[api]: API.md\n", ["API.md"]), ("[api]: https://example.com\n", []),
+        for text, want in (("[a][api]\n\n[api]: API.md\n", ["API.md"]),
+                           ("> [api]: API.md\n", ["API.md"]),
+                           ("    [api]: API.md\n", ["API.md"]),
+                           ("[api]: https://example.com\n", []),
                            ("[^1]: a note\n", []), ("```\n[api]: API.md\n```\n", [])):
             with self.subTest(text=text):
                 self.assertEqual(self.pin(text)[1], want)
