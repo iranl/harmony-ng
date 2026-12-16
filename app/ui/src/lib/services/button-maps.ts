@@ -7,21 +7,38 @@ import type { RemoteSlotMap } from './types';
  */
 type MapHttp = Pick<HubHttpClient, 'get' | 'post'>;
 
+/** Top-level sections of a map that are no activity (rf_button_list.c, is_map_section()). */
+const MAP_SECTIONS = new Set(['devices', 'layers', 'remote']);
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
 /**
  * The stored map, with the sections a map may leave out. A slot without a map answers
  * `{"ok": true, "mappings": []}`: those two fields are the reply's, not the map's, and would be
- * stored with it on the next save.
+ * stored with it on the next save. A map of the older layout, with no `activities` object, keeps
+ * its activities at the top level, where the Hub reads them only while there is none
+ * (rf_keymap.c): they are moved into `activities`, unchanged, so a save does not hide them. A map
+ * with an `activities` object, even an empty one, is the Hub's as it is.
  */
 export async function getButtonMap(http: MapHttp, slot: number): Promise<RemoteSlotMap> {
   const reply = await http.get<Partial<RemoteSlotMap> | null>(`/api/rf-mapping?slot=${slot}`);
-  const map = { ...reply };
+  const map: Record<string, unknown> = { ...reply };
   delete map['ok'];
   delete map['mappings'];
+  let activities = map['activities'] as RemoteSlotMap['activities'] | undefined;
+  if (activities === undefined) {
+    const older = Object.entries(map).filter(
+      ([key, value]) => !MAP_SECTIONS.has(key) && isObject(value),
+    );
+    for (const [key] of older) delete map[key];
+    activities = Object.fromEntries(older) as RemoteSlotMap['activities'];
+  }
   return {
     ...map,
-    activities: map.activities ?? {},
-    devices: map.devices ?? {},
-    layers: map.layers ?? {},
+    activities,
+    devices: (map['devices'] as RemoteSlotMap['devices']) ?? {},
+    layers: (map['layers'] as RemoteSlotMap['layers']) ?? {},
   };
 }
 
