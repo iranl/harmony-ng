@@ -202,6 +202,21 @@ describe('ActivityControl', () => {
       expect(hub.expectTransition).toHaveBeenCalledTimes(2);
     });
 
+    it('follows a start the Hub took even when a newer click replaced its target', async () => {
+      const { http, hub, control } = setup();
+      let answer!: (value: { success: boolean; state: string }) => void;
+      http.post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+
+      const first = control.startActivity('1001');
+      const second = control.startActivity('1002');
+      await second;
+      answer({ success: true, state: 'starting' });
+      await first;
+
+      expect(control.target).toBe('1002');
+      expect(hub.expectTransition).toHaveBeenCalledTimes(2);
+    });
+
     it('drops its target when the Hub queued it behind a transition started elsewhere', async () => {
       const { http, control, push } = setup();
       http.post.mockResolvedValueOnce({ success: true, state: 'queued' });

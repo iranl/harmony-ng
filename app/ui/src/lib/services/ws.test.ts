@@ -359,7 +359,7 @@ describe('HubWsClient', () => {
     expect(fetchState).toHaveBeenCalledTimes(3);
   });
 
-  it('leaves a transition to the open socket, which brings its events', async () => {
+  it('polls nothing while the socket is open, and follows the transition once it drops', async () => {
     vi.useFakeTimers();
     const fetchState = vi.fn(async () => ({
       activity: '1001',
@@ -368,14 +368,21 @@ describe('HubWsClient', () => {
       sending: true,
       queued: null,
     }));
-    const client = createClient({ transitionPoll: { fetch: fetchState, intervalMs: 1000 } });
+    const client = createClient({
+      transitionPoll: { fetch: fetchState, intervalMs: 1000 },
+      reconnect: { initialDelayMs: 60000 },
+    });
     client.connect();
     FakeWebSocket.instances[0].open();
 
     client.expectTransition();
     await vi.advanceTimersByTimeAsync(5000);
-
     expect(fetchState).not.toHaveBeenCalled();
+
+    // The socket drops before the transition's first event: the fallback follows it.
+    FakeWebSocket.instances[0].close();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetchState).toHaveBeenCalled();
   });
 
   it('sends a frame only while the socket is open', () => {
