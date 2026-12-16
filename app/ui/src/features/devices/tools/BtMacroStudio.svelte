@@ -18,13 +18,15 @@
   import { errorMessage } from '../../../lib/util/errors';
   import { deviceHost } from '../../remote/bt-keys';
   import {
+    btScriptErrorMessage,
     btScriptOf,
     BtMacroRun,
     DEFAULT_GAP_MS,
     macroBlocked,
+    macroBlockedMessage,
+    macroOutcomeMessage,
     parseBtScript,
     WAIT_MAX_MS,
-    type BtScriptError,
   } from './bt-macro.svelte';
 
   /**
@@ -59,50 +61,21 @@
   const parsed = $derived(parseBtScript(script));
   const steps = $derived(Array.isArray(parsed) ? parsed : null);
   const scriptError = $derived(
-    script.trim() && !Array.isArray(parsed) ? describe(parsed) : undefined,
+    script.trim() && !Array.isArray(parsed) ? btScriptErrorMessage(parsed) : undefined,
   );
   const tooLong = $derived(new TextEncoder().encode(script.trim()).length > BT_SCRIPT_MAX_BYTES);
   const host = $derived(target ? deviceHost(target) : undefined);
   const blocked = $derived(
     steps && (target ? macroBlocked(steps, ws.btStatus, host) : ('no_host' as const)),
   );
-  const BLOCKED = {
-    not_connected: 'bt_tool.run_not_connected',
-    no_keyboard: 'bt_tool.run_no_keyboard',
-    ps3: 'bt_tool.run_ps3',
-    no_host: 'bt_tool.no_host',
-  } as const;
-  const blockedMessage = $derived(blocked ? t(BLOCKED[blocked], { host: target?.name ?? '' }) : '');
-
-  function describe(error: BtScriptError): string {
-    if (error.reason === 'empty') return t('bt_tool.script_empty');
-    if (error.reason === 'chars') {
-      return t('bt_tool.script_chars', { line: error.line, chars: error.chars.join(' ') });
-    }
-    const messages = {
-      syntax: 'bt_tool.script_syntax',
-      wait: 'bt_tool.script_wait',
-      key: 'bt_tool.script_key',
-      text: 'bt_tool.script_text',
-    } as const;
-    return t(messages[error.reason], { line: error.line });
-  }
+  const blockedMessage = $derived(blocked ? macroBlockedMessage(blocked, target?.name ?? '') : '');
 
   const progress = $derived.by(() => {
     // Step 0: the run waits for a stopped run's text to be typed.
     if (run.running) {
       return run.step ? t('bt_tool.run_step', { step: run.step, total: run.total }) : '';
     }
-    const outcome = run.outcome;
-    if (!outcome) return '';
-    if (outcome.kind === 'done') return t('bt_tool.run_done');
-    if (outcome.kind === 'stopped') return t('bt_tool.run_stopped');
-    if (outcome.kind === 'blocked') {
-      const reason = t(BLOCKED[outcome.reason], { host: runHost });
-      return t('bt_tool.run_failed', { step: outcome.step, error: reason });
-    }
-    const message = outcome.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure';
-    return t(message, { step: outcome.step, error: outcome.error });
+    return run.outcome ? macroOutcomeMessage(run.outcome, runHost) : '';
   });
 
   /**

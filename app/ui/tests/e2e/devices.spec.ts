@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { btScriptCodeFixture, btScriptFramesFixture } from '../../src/test/fixtures/btScript.ts';
 
 interface Device {
   id: string;
@@ -93,8 +94,8 @@ interface FakeHub {
   readonly reads: () => number;
   /** Pushes a frame on the open socket. */
   push(frame: object): void;
-  /** The `bt_key` frames the app sent, each acknowledged. */
-  keys: unknown[];
+  /** The `bt_key` and `bt_text` frames the app sent, each acknowledged. */
+  keys: Record<string, unknown>[];
   /** The bodies of `POST /api/device-mqtt-test`. */
   pulses: unknown[];
   /** The bodies of `POST /api/device-save` and `POST /api/device-net-test`. */
@@ -111,7 +112,7 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
   const saved: unknown[] = [];
   const deleted: unknown[] = [];
   let reads = 0;
-  const keys: unknown[] = [];
+  const keys: Record<string, unknown>[] = [];
   const pulses: unknown[] = [];
   const deviceSaves: unknown[] = [];
   const netTests: unknown[] = [];
@@ -120,10 +121,13 @@ async function fakeHub(page: Page, devices: () => readonly Device[]): Promise<Fa
     socket = ws;
     ws.send(JSON.stringify(snapshot));
     ws.onMessage((message) => {
-      const frame = JSON.parse(String(message)) as { action?: string; msgId?: number };
-      if (frame.action !== 'bt_key') return;
+      const frame = JSON.parse(String(message)) as Record<string, unknown> & {
+        action?: string;
+        msgId?: number;
+      };
+      if (frame.action !== 'bt_key' && frame.action !== 'bt_text') return;
       keys.push(frame);
-      ws.send(JSON.stringify({ type: 'ack', action: 'bt_key', ok: true, msgId: frame.msgId }));
+      ws.send(JSON.stringify({ type: 'ack', action: frame.action, ok: true, msgId: frame.msgId }));
     });
   });
   await page.route('**/health', (route) =>
@@ -478,6 +482,23 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
     { deviceId: '2002', name: 'VolumeUp', raw: 'HID:0C:00E9' },
     { deviceId: '2050', name: 'PowerOn', raw: 'G:MQTT:PowerOn' },
   ]);
+});
+
+test('tests a Bluetooth script from the custom code, then saves it', async ({ page }) => {
+  const hub = await fakeHub(page, () => inventory);
+  await page.goto('/#/devices/2002/commands/add/bt');
+  await page.getByRole('tab', { name: 'Custom code' }).click();
+  await page.getByRole('textbox', { name: 'Command name' }).fill('News');
+  await page.getByLabel('HID code or script').fill(btScriptCodeFixture);
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Macro finished' })).toBeVisible();
+  // No host address on the device: the Hub types on the host connected.
+  expect(hub.keys.map(({ action, text }) => ({ action, text }))).toEqual(btScriptFramesFixture);
+  expect(hub.keys[0]).not.toHaveProperty('target');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('News added.')).toBeVisible();
+  expect(hub.saved).toEqual([{ deviceId: '2002', name: 'News', raw: btScriptCodeFixture }]);
 });
 
 test('saves an HTTP device’s connection and a command, and runs it', async ({ page }) => {

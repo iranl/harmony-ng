@@ -570,7 +570,7 @@ const nl: Catalog = {
     suggestions: 'Suggesties',
     bt_code: 'HID-code of script',
     bt_code_hint: 'HID:<pagina>:<usage>, PS3:<code>, een toetsnaam, of BT:SCRIPT: en een script.',
-    bt_script_hint: 'Een script wordt bewaard zoals het is: Testen stuurt alleen losse toetsen.',
+    bt_script_hint: 'Testen voert het script van hieruit stap voor stap uit, zoals de macrostudio.',
     bt_reference: 'Overzicht van Bluetooth-HID-codes',
     mqtt_actions: 'Gangbare opdrachten',
     mqtt_topic: 'Topic',
