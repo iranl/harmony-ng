@@ -1425,6 +1425,8 @@ int main(void) {
         assert(g_confirm_pending_idx == -1 && g_confirm_pending_deadline_ms == 0);
         int page;
         assert(ui_top_nav_pages(NULL, 0, &page) > 1 && page == -1);
+        assert(ui_go_back() && g_current_view == VIEW_ACTIVITIES);
+        assert(stock_footer_tap(20,306) && g_current_view == VIEW_DEVICE_BROWSER);
         assert(stock_footer_tap(20,306) && g_current_view==VIEW_ACTIVITIES);
         assert(ui_menu_item_count() == 5);
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
