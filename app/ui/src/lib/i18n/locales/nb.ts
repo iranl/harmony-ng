@@ -797,6 +797,9 @@ const nb: Catalog = {
     slot: 'Plass for fjernkontroll',
     no_remote_paired:
       'Ingen fjernkontroll er paret med huben. Du kan likevel sette opp tastene på hvilken som helst plass: en fjernkontroll som pares der senere, bruker dem.',
+    no_buttons: 'Ingen taster er tilordnet.',
+    setup_here: 'Ingen taster er tilordnet. Tilordne taster nedenfor.',
+    setup_empty: 'Ingen taster er tilordnet. Kopier fra en annen plass eller sett opp taster her.',
     slot_empty:
       'Ingen fjernkontroll på plass {slot} ennå: disse tastene gjelder fjernkontrollen som pares der.',
     load_failed: 'Tastetilordningen for plassen kunne ikke leses: {error}',
@@ -889,6 +892,13 @@ const nb: Catalog = {
     },
   },
   screen_buttons: {
+    add_favorite: 'Legg til en favoritt',
+    help_favorites:
+      'Favorittrutenettet til aktiviteten på skjermen til fjernkontrollen: tre per rad, fire rader per skjerm, rulling etter 12.',
+    none_favorites: 'Ingen favoritter ennå.',
+    favorites_on: 'Vis favorittrutenettet',
+    favorites_icon_only: 'Bare ikoner',
+    favorites_icon_only_hint: 'Ingen etiketter under favorittene som har et ikon.',
     help_activity:
       'Knappene på skjermen til fjernkontrollen under denne aktiviteten, i denne rekkefølgen.',
     help_device: 'Knappene på siden til denne enheten på skjermen til fjernkontrollen.',
