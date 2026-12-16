@@ -1,11 +1,13 @@
 import { commandIndex, commandSlot } from '../../../lib/services/devices';
 import type { Device, RemoteKeyBinding, RemoteSlotMap } from '../../../lib/services/types';
 import {
+  explicitFallback,
+  fallbackId,
   hasOwnPress,
   resolveBinding,
   withActivityKey,
 } from '../../settings/remotes/binding-source';
-import { commandsOf, type MapContext } from '../../settings/remotes/button-map';
+import { commandsOf, copyOf, type MapContext } from '../../settings/remotes/button-map';
 import { presetChanges } from '../../settings/remotes/presets';
 import { isDisplay } from '../draft';
 
@@ -150,10 +152,11 @@ function rebindable(old: unknown, current: RemoteKeyBinding | null): boolean {
  * two transports, docs/API.md 3.10); null when what the key sends now (`current`, its own
  * binding or the one the Hub falls back to) is already a command of that name to the device,
  * whatever its transport, and the key is left as it is, its fixed value (docs/API.md 12.4)
- * with it. A rebound key sends another command: no value goes with it.
+ * with it. A rebound key sends another command: no value goes with it. It keeps the multi-press
+ * and confirm of `prev`, the binding it had.
  */
 function roleBinding(
-  old: unknown,
+  prev: RemoteKeyBinding | null,
   current: RemoteKeyBinding | null,
   device: Device,
   command: string,
@@ -167,9 +170,8 @@ function roleBinding(
     const sent = String(current.deviceId ?? current.targetDevice ?? '') === deviceId;
     if (sent && commands[commandIndex(commands, current)]?.name === target.name) return null;
   }
-  const prev = isEntry(old) ? old : null;
   const kept = Object.fromEntries(
-    KEPT.flatMap((field) => (prev?.[field] !== undefined ? [[field, prev[field]]] : [])),
+    KEPT.flatMap((field) => (prev?.[field] !== undefined ? [[field, copyOf(prev[field])]] : [])),
   );
   return {
     type: 'command',
@@ -185,7 +187,8 @@ function roleBinding(
  * The map with the activity's keys of each chosen role bound to that device, picked among the
  * activity's `devices`. A key the device has no command for, one that already sends that
  * command, and one bound by hand to something else than a device command keep their binding; a
- * rebound key keeps its multi-press and confirm. What a key sends now is resolved with every
+ * rebound key keeps its multi-press and confirm, also those it got from the `-1` or `default`
+ * entry. What a key sends now is resolved with every
  * device the Hub `knows`, as hub_rf does (a number pad device outside the activity). The
  * fallback entry stays the one the Hub reads (withActivityKey()). The map it was given is left as
  * it was, and returned when no key changes.
@@ -199,14 +202,21 @@ export function withRoles(
 ): RemoteSlotMap {
   let next = map;
   const at = activityAt(activityId);
+  // Judged on the map as given: a first write may copy the only other activity into `-1`.
+  const shared = explicitFallback(fallbackId(map.activities));
   for (const role of CONTROL_ROLES) {
     const device = deviceOf(devices, choice[role]);
     if (!device) continue;
     for (const { key, command } of roleKeys(role, device)) {
       const old = next.activities[activityId]?.[key];
-      const current = resolveBinding(next, at, key, knows).binding;
+      const resolved = resolveBinding(next, at, key, knows);
+      const current = resolved.binding;
       if (!rebindable(old, current)) continue;
-      const binding = roleBinding(old, current, device, command);
+      // hub_rf reads one entry per key: an own binding hides the fallback's multi-press and
+      // confirm, so it takes them along. Another activity's (the map's only one) stay its own.
+      const inherited = shared && old === undefined && resolved.source === 'default';
+      const prev = isEntry(old) ? old : inherited ? current : null;
+      const binding = roleBinding(prev, current, device, command);
       if (binding) next = withActivityKey(next, activityId, key, binding);
     }
   }

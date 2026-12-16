@@ -263,6 +263,44 @@ describe('control roles', () => {
     expect(next.activities['7']!['Info']).toEqual(bind(tv.id, 'Info'));
   });
 
+  it('takes along the multi-press and confirm a key gets from the "-1" or "default" entry', () => {
+    const start = { action: 'activity_start', activityId: '9' };
+    for (const fallback of ['-1', 'default']) {
+      const map: RemoteSlotMap = {
+        activities: {
+          [fallback]: {
+            Guide: { ...bind(receiver.id, 'Guide'), longPress: start, longPressMs: 800 },
+            Info: { longPress: { action: 'activity_stop' } },
+            Exit: { ...bind(receiver.id, 'Exit'), confirm: true },
+          },
+          '7': {},
+        },
+      };
+      const next = withRoles(map, '7', { ...keepRoles(), navigation: tv.id }, devices);
+      const own = next.activities['7']!;
+
+      expect(own['Guide']).toEqual({ ...bind(tv.id, 'Guide'), longPress: start, longPressMs: 800 });
+      expect(own['Info']).toEqual({
+        ...bind(tv.id, 'Info'),
+        longPress: { action: 'activity_stop' },
+      });
+      expect(own['Exit']).toEqual({ ...bind(tv.id, 'Exit'), confirm: true });
+      // Copied: the fallback entry's own stays apart.
+      expect((own['Guide'] as { longPress: unknown }).longPress).not.toBe(start);
+    }
+  });
+
+  it('leaves out the multi-press of the map’s only other activity, which the Hub falls back to', () => {
+    const map: RemoteSlotMap = {
+      activities: {
+        '5': { Exit: { ...bind(receiver.id, 'Exit'), longPress: { action: 'activity_stop' } } },
+      },
+    };
+    const next = withRoles(map, '7', { ...keepRoles(), navigation: tv.id }, devices);
+
+    expect(next.activities['7']!['Exit']).toEqual(bind(tv.id, 'Exit'));
+  });
+
   it('takes a key stored with "type" only, or with targetDevice, as the command it sends', () => {
     const map: RemoteSlotMap = {
       activities: {
