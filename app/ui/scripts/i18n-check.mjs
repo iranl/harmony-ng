@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Check the six translation catalogues against English (the reference).
+ * Check the translation catalogues against English (the reference).
  *
  * Fails when a catalogue misses a key, has a key English does not have, uses different
  * `{placeholders}` than English, or when `machine-translated.json` names a key that does not exist.
@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl'];
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn'];
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 

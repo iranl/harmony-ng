@@ -13,7 +13,7 @@ import en, { type Catalog, type Message, type MessageKey, type PluralMessage } f
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -32,6 +32,8 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'fr', name: 'Français' },
   { code: 'it', name: 'Italiano' },
   { code: 'nl', name: 'Nederlands' },
+  { code: 'nb', name: 'Norsk bokmål' },
+  { code: 'nn', name: 'Norsk nynorsk' },
 ];
 
 /** Key within the app storage prefix. */
@@ -52,6 +54,8 @@ const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
   fr: () => import('./locales/fr'),
   it: () => import('./locales/it'),
   nl: () => import('./locales/nl'),
+  nb: () => import('./locales/nb'),
+  nn: () => import('./locales/nn'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
@@ -241,6 +245,12 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
+/** A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål. */
+function baseLanguage(tag: string): string {
+  const base = tag.toLowerCase().split('-')[0];
+  return base === 'no' ? 'nb' : base;
+}
+
 /**
  * The first browser language the app has, else English (`fr-CA` → `fr`). Reactive when read
  * from a component, once `initLocale()` listens to the browser's changes.
@@ -250,7 +260,7 @@ export function detectBrowserLocale(): Locale {
   if (typeof navigator === 'undefined') return DEFAULT_LOCALE;
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const tag of tags) {
-    const base = tag.toLowerCase().split('-')[0];
+    const base = baseLanguage(tag);
     if (isLocale(base)) return base;
   }
   return DEFAULT_LOCALE;
@@ -264,7 +274,7 @@ export function detectBrowserLocale(): Locale {
  * the stored choice untouched, and the error is rethrown. The language `initLocale()` is still
  * loading is the one exception: it is applied (not stored) when no later request was applied.
  *
- * @throws when `next` is not one of the six supported language codes, or when its catalogue
+ * @throws when `next` is not one of the supported language codes, or when its catalogue
  * cannot be loaded.
  */
 export async function setLocale(next: Locale): Promise<void> {

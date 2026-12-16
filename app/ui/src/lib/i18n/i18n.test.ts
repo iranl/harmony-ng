@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  detectBrowserLocale,
   formatDate,
   formatNumber,
   followBrowserLocale,
@@ -171,8 +172,10 @@ describe('locale', () => {
     await expect(setLocale('ja' as Locale)).rejects.toThrow('Unsupported locale "ja"');
   });
 
-  it('accepts the six languages only', () => {
+  it('accepts the eight languages only', () => {
     expect(isLocale('de')).toBe(true);
+    expect(isLocale('nn')).toBe(true);
+    expect(isLocale('no')).toBe(false);
     expect(isLocale('pseudo')).toBe(false);
     expect(isLocale(null)).toBe(false);
   });
@@ -195,6 +198,19 @@ describe('locale', () => {
     language.mockReturnValue('ja-JP');
     languages.mockReturnValue(['ja-JP']);
     await expect(initLocale()).resolves.toBe('en');
+  });
+
+  it('reads Norwegian: Bokmål and Nynorsk by their codes, `no` as Bokmål', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['nn-NO', 'en']);
+    expect(detectBrowserLocale()).toBe('nn');
+    languages.mockReturnValue(['no', 'en']);
+    expect(detectBrowserLocale()).toBe('nb');
+    languages.mockReturnValue(['nb-NO']);
+    await expect(initLocale()).resolves.toBe('nb');
+    expect(document.documentElement.lang).toBe('nb');
+    expect(t('nav.devices')).toBe('Enheter');
+    await setLocale('nn');
+    expect(t('nav.devices')).toBe('Einingar');
   });
 
   it('forgets the saved language and follows the browser language', async () => {
