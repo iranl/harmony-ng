@@ -311,6 +311,7 @@ int main(int argc, char **argv) {
     orch_init();
     hw_set_macro_handler(hw_macro_start);
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
+    orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);

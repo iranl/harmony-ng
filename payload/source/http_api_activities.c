@@ -284,6 +284,102 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
     return 200;
 }
 
+/* An error reply of POST /api/device-power, in the ok / error form of the newer routes */
+static cJSON *dp_error(const char *msg) {
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddBoolToObject(e, "ok", 0);
+    cJSON_AddStringToObject(e, "error", msg);
+    return e;
+}
+
+int device_power_request(const cJSON *req, cJSON **out) {
+    *out = NULL;
+    if (!req || !cJSON_IsObject(req)) {
+        *out = dp_error("JSON object required");
+        return 400;
+    }
+    char dev_id[32] = {0};
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(req, "device");
+    if (cJSON_IsString(jdev) && jdev->valuestring && strlen(jdev->valuestring) < sizeof(dev_id)) {
+        snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
+    } else if (cJSON_IsNumber(jdev) && jdev->valuedouble >= 0 && jdev->valuedouble <= 2147483647.0 &&
+               jdev->valuedouble == (double)(long)jdev->valuedouble) {
+        snprintf(dev_id, sizeof(dev_id), "%ld", (long)jdev->valuedouble);
+    }
+    if (!dev_id[0]) {
+        *out = dp_error(jdev ? "device is not a device id" : "device required (a device id)");
+        return 400;
+    }
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "power");
+    int on = -1;
+    if (cJSON_IsString(jp) && strcmp(jp->valuestring, "on") == 0) on = 1;
+    else if (cJSON_IsString(jp) && strcmp(jp->valuestring, "off") == 0) on = 0;
+    if (on < 0) {
+        *out = dp_error("power must be \"on\" or \"off\"");
+        return 400;
+    }
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(req, "dry_run");
+    int dry_run = cJSON_IsTrue(jd) || (cJSON_IsNumber(jd) && jd->valuedouble > 0) ||
+                  (cJSON_IsString(jd) && (strcmp(jd->valuestring, "true") == 0 || strcmp(jd->valuestring, "1") == 0));
+
+    orch_device_power_info_t info;
+    cJSON *steps = NULL;
+    int rc = orch_power_device(dev_id, on, dry_run, &info, &steps);
+    if (rc == -5) {
+        *out = dp_error("Device not found");
+        return 404;
+    }
+    if (rc == -6) {
+        /* a Home Assistant step this route may not send: answered as a direct command (12.1) */
+        const char *text = NULL;
+        int code = hw_send_result_http(info.refused, &text);
+        *out = dp_error(text ? text : "Forbidden");
+        return code ? code : 403;
+    }
+    if (rc == -2) {
+        char msg[128];
+        if (strcmp(info.busy, "device_power") == 0)
+            snprintf(msg, sizeof(msg), "Busy: device %s is being powered", info.busy_id);
+        else
+            snprintf(msg, sizeof(msg), "Busy: activity %s is being switched or its commands are being sent", info.busy_id);
+        cJSON *e = dp_error(msg);
+        cJSON_AddStringToObject(e, "busy", info.busy);
+        cJSON_AddStringToObject(e, "busyId", info.busy_id);
+        *out = e;
+        return 409;
+    }
+    if (rc != 0) {
+        cJSON_Delete(steps);
+        *out = dp_error("Could not build the device's power steps");
+        return 500;
+    }
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp) {
+        cJSON_Delete(steps);
+        return 500; /* out of memory: the caller answers 500 when *out is NULL */
+    }
+    cJSON_AddBoolToObject(resp, "ok", 1);
+    cJSON_AddStringToObject(resp, "device", dev_id);
+    cJSON_AddStringToObject(resp, "name", info.name);
+    cJSON_AddStringToObject(resp, "power", on ? "on" : "off");
+    cJSON_AddStringToObject(resp, "state", dry_run           ? "dry_run"
+                                           : info.running      ? "running"
+                                           : info.step_count > 0 ? "started"
+                                                                 : "nothing_to_send");
+    /* the job that runs the request: the new one, or the running one that already powers the
+     * device that way; null when nothing runs for it */
+    if (info.job_id) cJSON_AddNumberToObject(resp, "jobId", info.job_id);
+    else cJSON_AddNullToObject(resp, "jobId");
+    if (info.reason[0]) cJSON_AddStringToObject(resp, "reason", info.reason);
+    else cJSON_AddNullToObject(resp, "reason");
+    if (info.power_state[0]) cJSON_AddStringToObject(resp, "powerState", info.power_state);
+    else cJSON_AddNullToObject(resp, "powerState");
+    cJSON_AddNumberToObject(resp, "durationMs", info.duration_ms);
+    cJSON_AddItemToObject(resp, "steps", steps ? steps : cJSON_CreateArray());
+    *out = resp;
+    return 200;
+}
+
 static void device_name(const char *id, char *out, size_t len) {
     snprintf(out, len, "%s", id);
     cfg_snap_t *snap = NULL;
@@ -463,6 +559,25 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON_Delete(req_j);
         if (code == 200) send_cjson_resp(client_fd, 200, resp);
         else send_json_error(client_fd, code, help_error_text(resp));
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/device-power: {"device": id, "power": "on"|"off", "dry_run"} runs the
+       steps an activity switch would send to power that one device (docs/API.md 4.4b) */
+    if (strcmp(clean_path, "/api/device-power") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        /* the job's Home Assistant steps go out with origin api (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_API);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = device_power_request(req_j, &resp);
+        ha_ctx_pop(hprev);
+        cJSON_Delete(req_j);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

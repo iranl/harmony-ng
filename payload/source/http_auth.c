@@ -1019,6 +1019,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/poweroff") == 0 ||
             strcmp(clean_path, "/api/sleep-timer") == 0 || /* start or cancel the sleep timer */
             strcmp(clean_path, "/api/activity-cancel") == 0 ||
+            strcmp(clean_path, "/api/device-power") == 0 || /* power one device (4.4b) */
             strcmp(clean_path, "/api/ir-send") == 0 ||
             strcmp(clean_path, "/api/ir-raw") == 0 ||
             strcmp(clean_path, "/ir/send") == 0 ||

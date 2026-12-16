@@ -300,6 +300,15 @@ static void handle_state_datagram(const cJSON *obj) {
             printf("[!] Plugin '%s' state report: %d entry(s) rejected (first %s: %s)\n",
                    reporter, cJSON_GetArraySize(rej), dev ? dev : "?", err ? err : "?");
         }
+        /* entries applied with input null: the plugin has no answer to read, so the log says it */
+        const cJSON *drop = cJSON_GetObjectItemCaseSensitive(ans, "inputs_dropped");
+        if (cJSON_IsArray(drop) && cJSON_GetArraySize(drop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(drop, 0);
+            const char *dev = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device")) : NULL;
+            const char *err = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error")) : NULL;
+            printf("[!] Plugin '%s' state report: input of %d device(s) dropped, input null (first %s: %s)\n",
+                   reporter, cJSON_GetArraySize(drop), dev ? dev : "?", err ? err : "?");
+        }
     }
     cJSON_Delete(ans);
 }
