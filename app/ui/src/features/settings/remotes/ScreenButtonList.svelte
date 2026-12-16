@@ -11,11 +11,13 @@
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { Device, RemoteSlotMap } from '../../../lib/services/types';
   import { moveItem } from '../../../lib/util/list';
-  import { deviceById, summarizeBinding, type Names } from './button-map';
+  import { commandsOf, deviceById, summarizeBinding, type Names } from './button-map';
   import {
     changeScreenButtons,
     deviceScreenButtons,
     MAX_SCREEN_BUTTONS,
+    SLOT_SCREEN_ROOM,
+    slotScreenEntries,
     storedScreenButtons,
     widthOf,
     withScreenButtons,
@@ -50,6 +52,9 @@
   const device = $derived(at.scope === 'device' ? deviceById(devices, at.deviceId) : null);
   const buttons = $derived(stored ?? []);
   const limit = $derived(MAX_SCREEN_BUTTONS[at.scope]);
+  const commandCount = $derived(commandsOf(device).length);
+  // Every activity's buttons and favourites share one push: past its room, the last are left out.
+  const slotEntries = $derived(at.scope === 'activity' ? slotScreenEntries(map) : 0);
   const morePaths = phosphorPaths(moreIcon);
   const widthLabels = {
     '50': 'screen_buttons.width_half',
@@ -119,10 +124,16 @@
 
   {#if stored === null}
     <p class="note">
-      {t('screen_buttons.device_default', {
-        count: deviceScreenButtons(device).length,
-        device: device?.name ?? '',
-      })}
+      {commandCount > MAX_SCREEN_BUTTONS.device
+        ? t('screen_buttons.device_default_capped', {
+            max: MAX_SCREEN_BUTTONS.device,
+            count: commandCount,
+            device: device?.name ?? '',
+          })
+        : t('screen_buttons.device_default', {
+            count: commandCount,
+            device: device?.name ?? '',
+          })}
     </p>
     <div class="actions">
       <Button
@@ -183,6 +194,11 @@
     </div>
     {#if buttons.length >= limit}
       <p class="note">{t('screen_buttons.limit', { count: limit })}</p>
+    {/if}
+    {#if slotEntries > SLOT_SCREEN_ROOM}
+      <p class="note">
+        {t('screen_buttons.slot_full', { room: SLOT_SCREEN_ROOM, count: slotEntries })}
+      </p>
     {/if}
   {/if}
 </section>

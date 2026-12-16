@@ -17,7 +17,7 @@ import { commandsOf, deviceById, keptValue, withMinutes } from './button-map';
 /** One button: a device command or the sleep timer, with how the remote draws it. */
 export interface ScreenButton extends RemoteKeyBinding {
   icon?: string;
-  /** `half`, `third`, `50` or `33`; anything else is the full width. */
+  /** Read as the Hub reads it: see {@link widthOf}. */
   width?: string | number;
   /** No label when the button has an icon. */
   iconOnly?: boolean;
@@ -26,18 +26,31 @@ export interface ScreenButton extends RemoteKeyBinding {
 export type ScreenButtonsAt =
   { scope: 'activity'; activityId: string } | { scope: 'device'; deviceId: string };
 
+/** Entries of a configuration push (RF_BUTTON_LIST_MAX). */
+const PUSH_ENTRIES = 255;
+/** The start, stop and Help keys the push puts first (RF_BUTTON_TRIGGERS_MAX). */
+const TRIGGER_KEYS = 15;
 /**
- * The legacy editor's limits: a configuration push carries 255 entries per remote, and an
- * activity keeps room for its start and stop keys.
+ * The room the push leaves for on-screen buttons and favourites, of every activity of the slot
+ * together: the Hub leaves out what comes after (rf_button_list.c).
  */
-export const MAX_SCREEN_BUTTONS = { activity: 240, device: 255 } as const;
-/** The longest label the legacy editor takes. */
+export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
+/**
+ * The legacy editor's limits for one list: an activity's buttons share the slot's room
+ * ({@link SLOT_SCREEN_ROOM}), a device page sends at most 255 commands (rf_config_push.c).
+ */
+export const MAX_SCREEN_BUTTONS = { activity: SLOT_SCREEN_ROOM, device: PUSH_ENTRIES } as const;
+/** The longest label the legacy editor takes, in characters. */
 export const MAX_LABEL_LENGTH = 32;
+
+/** `text` cut to `MAX_LABEL_LENGTH` characters, never inside one (a lone surrogate is no JSON the Hub takes). */
+const cutLabel = (text: string): string => Array.from(text).slice(0, MAX_LABEL_LENGTH).join('');
 
 /**
  * The buttons stored for `at`: an activity without a list has none, a device page without one
- * has `null` (it shows the device's commands). An entry that is no object, which the Hub skips
- * without moving the others, is kept in its place as an empty button.
+ * has `null` (it shows the device's commands). An entry that is no object (a hand-edited map) is
+ * kept in its place as an empty button, so the others keep their places on an activity, where a
+ * press names the button by its place; the remote shows it as "Button", which sends nothing.
  */
 export function storedScreenButtons(
   map: RemoteSlotMap,
@@ -50,15 +63,35 @@ export function storedScreenButtons(
   return list.map((item: unknown) => (isRecord(item) ? (item as ScreenButton) : {}));
 }
 
-/** What the Hub shows on a device page without a list of its own: each command of the device. */
+/**
+ * The on-screen buttons and favourites the push sends for the slot, of every activity together,
+ * in the order the Hub sends them: past {@link SLOT_SCREEN_ROOM}, the last ones do not reach the
+ * remote. Favourites count only where they are on.
+ */
+export function slotScreenEntries(map: RemoteSlotMap): number {
+  const objects = (list: unknown) => (Array.isArray(list) ? list.filter(isRecord).length : 0);
+  return Object.values(map.activities ?? {}).reduce((sum, entry) => {
+    if (!isRecord(entry)) return sum;
+    const on = (entry['favoritesEnabled'] ?? entry['favorites_enabled']) === true;
+    const favorites = on ? objects(entry['favorites']) : 0;
+    return sum + objects(entry['screen_buttons']) + favorites;
+  }, 0);
+}
+
+/**
+ * What the Hub shows on a device page without a list of its own: each command of the device, the
+ * first 255 (rf_config_push.c).
+ */
 export function deviceScreenButtons(device: Device | null): ScreenButton[] {
   if (!device) return [];
-  return commandsOf(device).map((command) => ({
-    label: command.name,
-    deviceId: String(device.id),
-    command: command.name,
-    ...commandSlot(command),
-  }));
+  return commandsOf(device)
+    .slice(0, MAX_SCREEN_BUTTONS.device)
+    .map((command) => ({
+      label: command.name,
+      deviceId: String(device.id),
+      command: command.name,
+      ...commandSlot(command),
+    }));
 }
 
 /** The map with `at`'s list set; `null` gives a device page back the device's commands. */
@@ -111,10 +144,17 @@ export function newButtonDevice(
 
 export type ScreenButtonWidth = '100' | '50' | '33';
 
+/** A button's width as the Hub draws it (rf_button_list.c, parse_btn_width()). */
 export function widthOf(button: ScreenButton): ScreenButtonWidth {
-  const width = String(button.width ?? '').toLowerCase();
-  if (width === 'half' || width === '50') return '50';
-  if (width === 'third' || width === '33') return '33';
+  const { width } = button;
+  if (typeof width === 'string') {
+    if (width.startsWith('50') || width.toLowerCase() === 'half') return '50';
+    if (width.startsWith('33') || width.toLowerCase() === 'third') return '33';
+  } else if (typeof width === 'number' && Number.isFinite(width)) {
+    const value = Math.trunc(width);
+    if ((value >= 40 && value < 80) || value === 1) return '50';
+    if ((value >= 20 && value < 40) || value === 2) return '33';
+  }
   return '100';
 }
 
@@ -181,6 +221,8 @@ export function screenButtonFromForm(
   button: ScreenButton,
   devices: readonly Device[],
   sleepLabel: string,
+  /** A device page's device, which a button of the page that names none is on. */
+  pageDeviceId?: string,
 ): ScreenButton | null {
   const next: ScreenButton = { ...button };
   for (const field of TARGET_FIELDS) delete next[field];
@@ -189,18 +231,25 @@ export function screenButtonFromForm(
     next.action = 'sleep_timer';
     Object.assign(next, withMinutes(form.sleepMinutes));
   } else {
-    const command = commandsOf(deviceById(devices, form.deviceId))[Number(form.commandIndex)];
+    const commands = commandsOf(deviceById(devices, form.deviceId));
+    const index = Number(form.commandIndex);
+    const command = commands[index];
     if (!form.deviceId || form.commandIndex === '' || !command) return null;
+    // A fixed value (docs/API.md 12.4) stays with its command only, the same one of a name on
+    // two transports. A device page's button that names no device is the page's, as the Hub
+    // reads it.
+    const stored = { ...button, deviceId: button.deviceId ?? button.targetDevice ?? pageDeviceId };
     Object.assign(
       next,
       { deviceId: form.deviceId, command: command.name },
       commandSlot(command),
-      // A fixed value (docs/API.md 12.4) stays with its command only.
-      keptValue(button, form.deviceId, command.name),
+      stored.deviceId === form.deviceId && commandIndex(commands, button) === index
+        ? keptValue(stored, form.deviceId, command.name)
+        : {},
     );
     name = command.name;
   }
-  next.label = (form.label.trim() || name).slice(0, MAX_LABEL_LENGTH);
+  next.label = cutLabel(form.label.trim() || name);
   if (form.width === '100') delete next.width;
   else if (widthOf(button) !== form.width) next.width = form.width;
   if (form.iconOnly) next.iconOnly = true;

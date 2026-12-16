@@ -656,11 +656,17 @@ const de: Catalog = {
     none_activity: 'Keine Bildschirmtasten in dieser Aktivität.',
     none_device: 'Die Seite des Geräts ist auf der Fernbedienung leer.',
     add: 'Taste hinzufügen',
-    limit: 'Die Fernbedienung nimmt höchstens {count} Tasten an.',
+    device_default_capped:
+      'Die Fernbedienung zeigt die ersten {max} der {count} Befehle von {device}.',
+    limit: 'Diese Liste nimmt höchstens {count} Tasten auf.',
+    slot_full:
+      'Die Fernbedienung erhält {room} Bildschirmtasten und Favoriten für alle Aktivitäten zusammen, diese hat {count}: Die letzten, der zuletzt aufgeführten Aktivitäten, kommen nicht an.',
     new_title: 'Neue Bildschirmtaste',
     edit_title: 'Bildschirmtaste',
     label: 'Beschriftung',
     label_hint: 'Leer gelassen, trägt die Taste den Namen ihres Befehls.',
+    label_hint_device:
+      'Leer gelassen, trägt die Taste den Namen ihres Befehls. Eine Geräteseite zeigt höchstens 22 Zeichen, ohne Akzente.',
     width: 'Breite',
     width_full: 'Volle Breite',
     width_half: 'Halbe Breite',

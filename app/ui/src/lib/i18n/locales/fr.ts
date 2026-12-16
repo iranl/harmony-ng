@@ -654,11 +654,17 @@ const fr: Catalog = {
     none_activity: 'Aucun bouton à l’écran dans cette activité.',
     none_device: 'La page de l’appareil est vide sur la télécommande.',
     add: 'Ajouter un bouton',
-    limit: 'La télécommande accepte au plus {count} boutons.',
+    device_default_capped:
+      'La télécommande affiche les {max} premières des {count} commandes de {device}.',
+    limit: 'Cette liste prend {count} boutons au plus.',
+    slot_full:
+      'La télécommande reçoit {room} boutons à l’écran et favoris pour toutes les activités ensemble, et celle-ci en a {count} : les derniers, ceux des dernières activités de la liste, ne lui parviendront pas.',
     new_title: 'Nouveau bouton à l’écran',
     edit_title: 'Bouton à l’écran',
     label: 'Libellé',
     label_hint: 'Laissé vide, le bouton prend le nom de sa commande.',
+    label_hint_device:
+      'Laissé vide, le bouton prend le nom de sa commande. Une page d’appareil affiche 22 caractères au plus, sans accents.',
     width: 'Largeur',
     width_full: 'Pleine largeur',
     width_half: 'Demi-largeur',

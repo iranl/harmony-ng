@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { RemoteSlotMap } from '../../../lib/services/types';
 import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
-import type { ScreenButton, ScreenButtonsAt } from './screen-buttons';
+import { withScreenButtons, type ScreenButton, type ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonList from './ScreenButtonList.svelte';
 
 const devices = [receiver, lamp];
@@ -140,7 +140,23 @@ describe('ScreenButtonList', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Add a button' })).toBeDisabled();
-    expect(screen.getByText('The remote takes 240 buttons at most.')).toBeInTheDocument();
+    expect(screen.getByText('This list takes 240 buttons at most.')).toBeInTheDocument();
+  });
+
+  it('says when the slot’s activities have more buttons than one push sends', async () => {
+    const { state } = setup(movie, [mute]);
+    expect(screen.queryByText(/The remote gets 240/)).toBeNull();
+
+    const many = Array.from({ length: 150 }, (_, i) => ({ ...mute, label: `B${i}` }));
+    state.map = {
+      activities: { [movieActivity.id]: { screen_buttons: many }, '9': { screen_buttons: many } },
+      devices: {},
+    };
+    expect(
+      await screen.findByText(
+        'The remote gets 240 on-screen buttons and favourites for all activities together, and this remote has 300: the last ones, of the activities listed last, will not reach it.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('does not overwrite a button the Hub changed while it was being edited', async () => {
@@ -175,6 +191,46 @@ describe('ScreenButtonList', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Show every command of the device' }));
     expect(state.map.devices).toEqual({});
+  });
+
+  it('offers no confirmation or icon-only on a device page, keeping what is stored', async () => {
+    const { state, stored } = setup(lampPage);
+    const toggle: ScreenButton = {
+      label: 'Toggle',
+      command: 'Toggle',
+      icon: 'bulb.png',
+      iconOnly: true,
+      confirm: true,
+    };
+    state.map = withScreenButtons({ activities: {}, devices: {} }, lampPage, [toggle]);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Toggle/ }));
+    // The remote sends a device page's command on the first tap and finds its icon by name.
+    expect(within(sheet()).queryByRole('switch')).toBeNull();
+    expect(within(sheet()).getByText(/A device page shows 22 characters at most/)).toBeVisible();
+    await userEvent.clear(within(sheet()).getByLabelText('Label'));
+    await userEvent.type(within(sheet()).getByLabelText('Label'), 'Lamp');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ ...toggle, label: 'Lamp', deviceId: lamp.id }]);
+  });
+
+  it('caps a device page’s note at the 255 commands the Hub sends', () => {
+    const big = { ...lamp, commands: Array.from({ length: 300 }, (_, i) => `Cmd${i}`) };
+    render(ScreenButtonList, {
+      props: {
+        map: { activities: {}, devices: {} },
+        at: lampPage,
+        devices: [big],
+        names: { activities: [], devices: [big] },
+        deviceId: big.id,
+        onmultipress: null,
+      },
+    });
+
+    expect(
+      screen.getByText('The remote shows the first 255 of the 300 commands of Lamp.'),
+    ).toBeInTheDocument();
   });
 
   it('keeps a stored icon and offers its icon-only switch', async () => {

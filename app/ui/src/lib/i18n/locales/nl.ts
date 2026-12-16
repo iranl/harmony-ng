@@ -649,11 +649,17 @@ const nl: Catalog = {
     none_activity: 'Geen schermknoppen in deze activiteit.',
     none_device: 'De pagina van het apparaat is leeg op de afstandsbediening.',
     add: 'Knop toevoegen',
-    limit: 'De afstandsbediening neemt hooguit {count} knoppen aan.',
+    device_default_capped:
+      'De afstandsbediening toont de eerste {max} van de {count} commando’s van {device}.',
+    limit: 'Deze lijst neemt hoogstens {count} knoppen.',
+    slot_full:
+      'De afstandsbediening krijgt {room} schermknoppen en favorieten voor alle activiteiten samen, en deze heeft er {count}: de laatste, van de laatst vermelde activiteiten, komen er niet aan.',
     new_title: 'Nieuwe schermknop',
     edit_title: 'Schermknop',
     label: 'Label',
     label_hint: 'Leeg gelaten krijgt de knop de naam van zijn opdracht.',
+    label_hint_device:
+      'Leeg gelaten krijgt de knop de naam van zijn commando. Een apparaatpagina toont hoogstens 22 tekens, zonder accenten.',
     width: 'Breedte',
     width_full: 'Volle breedte',
     width_half: 'Halve breedte',

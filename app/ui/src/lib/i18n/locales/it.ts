@@ -647,11 +647,16 @@ const it: Catalog = {
     none_activity: 'Nessun pulsante sullo schermo in questa attività.',
     none_device: 'La pagina del dispositivo è vuota sul telecomando.',
     add: 'Aggiungi un pulsante',
-    limit: 'Il telecomando accetta al massimo {count} pulsanti.',
+    device_default_capped: 'Il telecomando mostra i primi {max} dei {count} comandi di {device}.',
+    limit: 'Questo elenco accetta al massimo {count} pulsanti.',
+    slot_full:
+      'Il telecomando riceve {room} pulsanti sullo schermo e preferiti per tutte le attività insieme, e questo ne ha {count}: gli ultimi, delle ultime attività dell’elenco, non gli arriveranno.',
     new_title: 'Nuovo pulsante sullo schermo',
     edit_title: 'Pulsante sullo schermo',
     label: 'Etichetta',
     label_hint: 'Se lasciata vuota, il pulsante prende il nome del suo comando.',
+    label_hint_device:
+      'Se lasciato vuoto, il pulsante prende il nome del suo comando. Una pagina dispositivo mostra al massimo 22 caratteri, senza accenti.',
     width: 'Larghezza',
     width_full: 'Larghezza intera',
     width_half: 'Metà larghezza',

@@ -53,7 +53,13 @@
   );
 
   function submit(): void {
-    const built = screenButtonFromForm(form, button, devices, t('remotes.action_sleep_timer'));
+    const built = screenButtonFromForm(
+      form,
+      button,
+      devices,
+      t('remotes.action_sleep_timer'),
+      at.scope === 'device' ? at.deviceId : undefined,
+    );
     missing = built === null;
     if (built) onsave(built);
   }
@@ -70,7 +76,7 @@
 >
   <TextField
     label={t('screen_buttons.label')}
-    hint={t('screen_buttons.label_hint')}
+    hint={t(onActivity ? 'screen_buttons.label_hint' : 'screen_buttons.label_hint_device')}
     maxlength={MAX_LABEL_LENGTH}
     {placeholder}
     bind:value={form.label}
@@ -119,14 +125,14 @@
         { value: '33', label: t('screen_buttons.width_third') },
       ]}
     />
+    <!-- The remote leaves the label out only for a button that has an icon to show. -->
+    {#if button.icon}
+      <SwitchRow
+        label={t('screen_buttons.icon_only')}
+        description={t('screen_buttons.icon_name', { icon: button.icon })}
+        bind:checked={form.iconOnly}
+      />
+    {/if}
+    <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {/if}
-  <!-- The remote leaves the label out only for a button that has an icon to show. -->
-  {#if button.icon}
-    <SwitchRow
-      label={t('screen_buttons.icon_only')}
-      description={t('screen_buttons.icon_name', { icon: button.icon })}
-      bind:checked={form.iconOnly}
-    />
-  {/if}
-  <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
 </FormSheet>

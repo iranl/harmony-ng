@@ -645,11 +645,16 @@ const en = {
     none_activity: 'No on-screen buttons in this activity.',
     none_device: 'The device’s page is empty on the remote.',
     add: 'Add a button',
-    limit: 'The remote takes {count} buttons at most.',
+    device_default_capped: 'The remote shows the first {max} of the {count} commands of {device}.',
+    limit: 'This list takes {count} buttons at most.',
+    slot_full:
+      'The remote gets {room} on-screen buttons and favourites for all activities together, and this remote has {count}: the last ones, of the activities listed last, will not reach it.',
     new_title: 'New on-screen button',
     edit_title: 'On-screen button',
     label: 'Label',
     label_hint: 'Left empty, the button is named after its command.',
+    label_hint_device:
+      'Left empty, the button is named after its command. A device page shows 22 characters at most, without accents.',
     width: 'Width',
     width_full: 'Full width',
     width_half: 'Half width',

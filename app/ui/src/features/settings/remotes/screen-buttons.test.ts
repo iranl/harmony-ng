@@ -7,6 +7,7 @@ import {
   newButtonDevice,
   screenButtonForm,
   screenButtonFromForm,
+  slotScreenEntries,
   storedScreenButtons,
   widthOf,
   withScreenButtons,
@@ -112,14 +113,38 @@ describe('screen buttons', () => {
     expect(before).toEqual(map());
   });
 
-  it('reads every width the Hub takes', () => {
-    expect(['half', '50', 50, 'HALF'].map((width) => widthOf({ width }))).toEqual(
-      Array(4).fill('50'),
-    );
-    expect(['third', '33', 33].map((width) => widthOf({ width }))).toEqual(Array(3).fill('33'));
-    expect([undefined, '100', 'wide', 25].map((width) => widthOf({ width }))).toEqual(
-      Array(4).fill('100'),
-    );
+  it('reads each width as the Hub draws it (parse_btn_width())', () => {
+    const half = ['half', 'HALF', '50', '50%', 50, 40, 79.9, 1];
+    expect(half.map((width) => widthOf({ width }))).toEqual(Array(half.length).fill('50'));
+    const third = ['third', '33', '33%', 33, 20, 25, 39, 2];
+    expect(third.map((width) => widthOf({ width }))).toEqual(Array(third.length).fill('33'));
+    const full = [undefined, '100', 'wide', 'Half-ish', 19, 80, 0, 3, Number.NaN];
+    expect(full.map((width) => widthOf({ width }))).toEqual(Array(full.length).fill('100'));
+  });
+
+  it('counts every activity’s buttons and the favourites that are on, as one push sends them', () => {
+    const slot: RemoteSlotMap = {
+      activities: {
+        '1': { screen_buttons: [{ label: 'A' }, null, { label: 'B' }] as ScreenButton[] },
+        '2': { favoritesEnabled: true, favorites: [{ label: 'F' }] },
+        '3': { favorites_enabled: true, favorites: [{ label: 'G' }], screen_buttons: [{}] },
+        '4': { favorites: [{ label: 'off' }] },
+      } as RemoteSlotMap['activities'],
+    };
+
+    expect(slotScreenEntries(slot)).toBe(5);
+    expect(slotScreenEntries({ activities: {} })).toBe(0);
+  });
+
+  it('shows a device page the first 255 commands, as the Hub sends them', () => {
+    const big: Device = {
+      id: '77',
+      name: 'Big',
+      type: 'IR',
+      commands: Array.from({ length: 300 }, (_, i) => `Cmd${i}`),
+    };
+
+    expect(deviceScreenButtons(big)).toHaveLength(255);
   });
 });
 
@@ -131,6 +156,32 @@ describe('the button editor', () => {
     expect(screenButtonFromForm(form, stored, devices, 'Sleep')?.value).toBe(40);
     const other = { ...form, deviceId: receiver.id, commandIndex: '3' };
     expect(screenButtonFromForm(other, stored, devices, 'Sleep')).not.toHaveProperty('value');
+  });
+
+  it('keeps the value of a device page’s button that names no device, the page’s', () => {
+    const stored: ScreenButton = { label: 'Dim', command: 'Toggle', value: 40 };
+    const form = { ...screenButtonForm(stored, devices, lamp.id), label: 'Dimmer' };
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep', lamp.id)?.value).toBe(40);
+    // On an activity, such a button is on no device: there is nothing to keep it with.
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')).not.toHaveProperty('value');
+  });
+
+  it('drops the value on the same name over the other transport', () => {
+    const stored: ScreenButton = {
+      label: 'On',
+      deviceId: combined.id,
+      command: 'PowerOn',
+      commandId: 'b2',
+      transport: 'http',
+      value: 'HDMI 2',
+    };
+    const form = screenButtonForm(stored, devices, '');
+
+    expect(screenButtonFromForm(form, stored, devices, 'Sleep')?.value).toBe('HDMI 2');
+    expect(
+      screenButtonFromForm({ ...form, commandIndex: '0' }, stored, devices, 'Sleep'),
+    ).not.toHaveProperty('value');
   });
 
   it('starts a new button on the activity’s first device the Hub still has', () => {
@@ -196,6 +247,14 @@ describe('the button editor', () => {
     expect(
       screenButtonFromForm({ ...form, label: 'x'.repeat(40) }, {}, devices, 'Sleep')?.label,
     ).toHaveLength(32);
+    // Cut by characters: an emoji across the cut is kept whole, never half of it.
+    const label = screenButtonFromForm(
+      { ...form, label: `${'x'.repeat(31)}😀abc` },
+      {},
+      devices,
+      'Sleep',
+    )?.label;
+    expect(label).toBe(`${'x'.repeat(31)}😀`);
   });
 
   it('makes a sleep timer button without a device, its minutes kept between 0 and 240', () => {
