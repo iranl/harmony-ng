@@ -123,6 +123,26 @@ describe('RemoteButtonsScreen', () => {
     expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
   });
 
+  it('keeps the activity when another slot is picked', async () => {
+    const { router } = setup({ activity: '100' });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await ready();
+
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100');
+
+    await pickActivity('Off / Idle (Default)');
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+  });
+
+  it('opens on Off for an activity the Hub no longer has', async () => {
+    setup({ activity: '999' });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+  });
+
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
     const stored = {
       activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } },

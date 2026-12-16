@@ -329,6 +329,21 @@ describe('ScreenButtonList', () => {
     expect(stored()).toEqual([{ ...button, icon: 'custom_kodi.png' }]);
   });
 
+  it('keeps the sheet open on Enter in the icon search', async () => {
+    const { stored } = setup(movie, [mute]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Choose an icon' }));
+    await userEvent.type(
+      within(sheet()).getByRole('searchbox', { name: 'Search icons' }),
+      'kodi{Enter}',
+    );
+
+    expect(sheet()).toBeInTheDocument();
+    expect(await within(sheet()).findByRole('radio', { name: /^Kodi / })).toBeInTheDocument();
+    expect(stored()).toEqual([mute]);
+  });
+
   it('takes the icon off, and icon-only with it', async () => {
     const { stored } = setup(movie, [{ ...mute, icon: 'mute.png', iconOnly: true }]);
 

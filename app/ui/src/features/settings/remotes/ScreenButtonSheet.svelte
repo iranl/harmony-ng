@@ -59,6 +59,20 @@
   let missing = $state(false);
   let choosingIcon = $state(false);
 
+  /**
+   * Enter in the picker's search, address or name fields stays there: the sheet is a form, and
+   * Enter would save the button with the picker still open.
+   */
+  function keepEnter(node: HTMLElement) {
+    const keep = (event: KeyboardEvent) => {
+      const field = event.target;
+      if (event.key !== 'Enter' || !(field instanceof HTMLInputElement)) return;
+      if (['text', 'search', 'url'].includes(field.type)) event.preventDefault();
+    };
+    node.addEventListener('keydown', keep);
+    return () => node.removeEventListener('keydown', keep);
+  }
+
   const onActivity = $derived(at.scope === 'activity');
   // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
   const kept = untrack(() => form.action === 'kept');
@@ -156,18 +170,20 @@
   </div>
   {#if choosingIcon}
     <!-- Any stock or uploaded icon: the Hub sends each to the remote with the buttons. -->
-    <IconPicker
-      label={t('screen_buttons.icon')}
-      choices={[]}
-      choicesCategory="commands"
-      value={form.icon}
-      draw={(icon) => deviceIconPaths({ icon, name: '' })}
-      onchange={(icon) => {
-        form.icon = icon;
-        choosingIcon = false;
-      }}
-      http={iconHttp}
-    />
+    <div {@attach keepEnter}>
+      <IconPicker
+        label={t('screen_buttons.icon')}
+        choices={[]}
+        choicesCategory="commands"
+        value={form.icon}
+        draw={(icon) => deviceIconPaths({ icon, name: '' })}
+        onchange={(icon) => {
+          form.icon = icon;
+          choosingIcon = false;
+        }}
+        http={iconHttp}
+      />
+    </div>
   {/if}
   {#if onActivity}
     <SelectField
