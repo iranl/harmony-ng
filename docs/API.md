@@ -608,7 +608,7 @@ and sends a goodbye (TTL 0) on a clean stop.
   | `topic` | MQTT base topic, only when `mqtt=1` |
   | `legacy` | `1` when the Logitech protocol shim (1.12) is enabled, else `0` |
   | `name` | raw `hub_name`, for display |
-  | `ram_mb` | optional, last: exactly `32` or `64`, the class of `mem_total_kb` (1.2); left out when the total is unknown or outside both bands |
+  | `ram_mb` | optional, last: exactly `32` or `64`, the class of `mem_total_kb` (1.2); left out when the total is unknown or outside both bands. Like every field here it goes to everyone on the network, without a login |
 
 ### 1.12 Logitech protocol compatibility (port 8088, SSDP)
 With `legacy_enabled` on (capability flag `legacy`), `hub_daemon` speaks the stock Logitech Hub
