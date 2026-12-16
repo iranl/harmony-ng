@@ -592,9 +592,9 @@ describe('AddCommandScreen', () => {
       expect(router.leavePending).toBe(true);
       router.cancelLeave();
 
-      await waitFor(() =>
-        expect(screen.getByRole('combobox', { name: 'Transport' })).toHaveValue('mqtt'),
-      );
+      await waitFor(() => expect(transport).toHaveValue('mqtt'));
+      // The same select all along, so the dialog can give it the focus back.
+      expect(screen.getByRole('combobox', { name: 'Transport' })).toBe(transport);
       expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt');
     });
 
