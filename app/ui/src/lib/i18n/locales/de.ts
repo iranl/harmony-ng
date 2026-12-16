@@ -972,6 +972,8 @@ const de: Catalog = {
         '{count} Tasten wurden entfernt: Ihr Gerät oder Befehl ist nicht mehr auf dem Hub. Speichere, um das Layout sauber zu halten.',
     },
     none: 'Noch keine Bildschirmtasten.',
+    none_default:
+      'Keine Taste: „Weitere Tasten“ zeigt die Standardtasten, {keys}, bis eine hinzugefügt wird.',
     edit: 'Bearbeiten',
     move_up: 'Nach oben',
     move_down: 'Nach unten',

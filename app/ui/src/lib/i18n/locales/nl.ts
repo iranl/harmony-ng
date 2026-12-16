@@ -963,6 +963,8 @@ const nl: Catalog = {
         '{count} knoppen zijn weggehaald: hun apparaat of commando staat niet meer op de Hub. Sla op om de indeling schoon te houden.',
     },
     none: 'Nog geen schermknoppen.',
+    none_default:
+      'Geen: ‘Meer toetsen’ toont de standaardknoppen, {keys}, tot er een wordt toegevoegd.',
     edit: 'Bewerken',
     move_up: 'Omhoog',
     move_down: 'Omlaag',

@@ -971,6 +971,8 @@ const fr: Catalog = {
         '{count} boutons ont été retirés : leur appareil ou leur commande n’est plus sur le Hub. Enregistrez pour garder une disposition propre.',
     },
     none: 'Aucun bouton à l’écran pour l’instant.',
+    none_default:
+      'Aucun bouton : « Plus de touches » affiche ceux par défaut, {keys}, jusqu’à ce qu’on en ajoute un.',
     edit: 'Modifier',
     move_up: 'Monter',
     move_down: 'Descendre',

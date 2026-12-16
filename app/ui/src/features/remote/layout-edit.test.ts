@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import { lamp, receiver, remoteDevicesFixture, tv } from '../../test/fixtures/remote';
+import { bindKeys } from './keys';
+import { defaultOnScreenKeys, onScreenSlots } from './layout';
+import { legacyDefaultGrid } from './legacy-layout';
 import {
+  defaultGrid,
   editableGrid,
   GRID_SLOTS,
   layoutButtonForm,
+  legacyKeypadCell,
   layoutButtonFromForm,
   moved,
   withButton,
@@ -176,5 +181,36 @@ describe('the button form', () => {
 
     expect(form.commandIndex).toBe('');
     expect(layoutButtonFromForm(form, null, [empty])).toBeNull();
+  });
+});
+
+describe('the default layout', () => {
+  const scope = [receiver, tv];
+  const bindings = bindKeys(scope);
+  const legacy = legacyDefaultGrid(scope);
+  const keypadCell = legacyKeypadCell(scope, devices);
+  const slotOf = (caption: string) => legacy.findIndex((cell) => cell?.label === caption);
+
+  it('tells the legacy default’s keypad keys by their slot, unchanged', () => {
+    const power = slotOf('PWR');
+    expect(keypadCell(legacy[power]!, power)).toBe(true);
+    // Moved, or with another caption, it is the user's button.
+    expect(keypadCell(legacy[power]!, power + 1)).toBe(false);
+    expect(keypadCell({ ...legacy[power]!, label: 'TV' }, power)).toBe(false);
+    // The legacy default's on-screen buttons are listed, as More keys shows them.
+    const input = slotOf('INPUT');
+    expect(input).toBeGreaterThanOrEqual(0);
+    expect(keypadCell(legacy[input]!, input)).toBe(false);
+  });
+
+  it('lists the buttons More keys shows without a saved layout, and keeps the legacy keys', () => {
+    const grid = defaultGrid(scope, bindings);
+    const listed = onScreenSlots(grid, devices, bindings, keypadCell).map(
+      (slot) => grid[slot]!.label,
+    );
+
+    expect(listed).toEqual(defaultOnScreenKeys(bindings).map((key) => key.label));
+    expect(grid[slotOf('PWR')]).toEqual(legacy[slotOf('PWR')]);
+    expect(grid).toHaveLength(GRID_SLOTS);
   });
 });

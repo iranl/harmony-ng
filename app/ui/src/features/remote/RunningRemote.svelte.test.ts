@@ -18,8 +18,8 @@ import {
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
-import { activityDevices } from './keys';
-import { legacyDefaultGrid } from './legacy-layout';
+import { activityDevices, bindKeys } from './keys';
+import { defaultOnScreenKeys } from './layout';
 import RemoteScreen from './RemoteScreen.svelte';
 
 const stops: (() => void)[] = [];
@@ -486,6 +486,14 @@ describe('the on-screen buttons editor', () => {
     ...Array<null>(40 - buttons.length).fill(null),
   ];
   const editor = () => screen.getByRole('region', { name: 'On-screen buttons' });
+  // What More keys shows for the activity without a saved layout.
+  const defaultKeys = defaultOnScreenKeys(
+    bindKeys(activityDevices(movieActivity, remoteDevicesFixture)),
+  );
+  const defaultLabels = defaultKeys.map((key) => key.label);
+  const defaultRows = defaultKeys.map(
+    ({ label, binding }) => `${label} ${binding!.device.name} › ${binding!.command.name}`,
+  );
   const rows = () =>
     within(within(editor()).getByRole('list', { name: 'On-screen buttons' }))
       .getAllByRole('button', { name: /^(?!More for)/ })
@@ -601,12 +609,85 @@ describe('the on-screen buttons editor', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(rows()).toEqual(['Lamp Lamp › Toggle', 'InputHdmi1 AV Receiver › InputHdmi1']);
 
+    // The default is no layout at all: the remote follows the activity's devices again.
     await user.click(within(editor()).getByRole('button', { name: 'Back to the default' }));
+    expect(rows()).toEqual(defaultRows);
     await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
-    const devices = activityDevices(movieActivity, remoteDevicesFixture);
-    expect(saved(http)).toEqual([
-      { ok: true, layouts: { activity_1101: { grid: legacyDefaultGrid(devices) } } },
-    ]);
+    expect(saved(http)).toEqual([{ ok: true, layouts: {} }]);
+  });
+
+  it('lists what More keys shows when nothing is saved, and keeps it so after a save', async () => {
+    const { http, user } = await openEditor({ ok: true, layouts: {} });
+    expect(rows()).toEqual(defaultRows);
+    expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+
+    await user.click(
+      within(editor()).getByRole('button', { name: `More for ${defaultLabels[1]}` }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    // The legacy default's keypad keys stay in the grid for the legacy remotes, unlisted.
+    const [{ layouts }] = saved(http) as [{ layouts: { activity_1101: { grid: unknown[] } } }];
+    expect(layouts.activity_1101.grid[0]).toMatchObject({ label: 'PWR' });
+
+    await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
+    const onScreen = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
+      name: 'On-screen buttons',
+    });
+    expect(
+      within(onScreen)
+        .getAllByRole('button')
+        .map((key) => key.textContent),
+    ).toEqual([defaultLabels[1], defaultLabels[0], ...defaultLabels.slice(2)]);
+  });
+
+  it('says More keys shows the default buttons once none is left', async () => {
+    const { user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower) } },
+    });
+    await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+
+    expect(
+      within(editor()).getByText(
+        `None listed: More keys shows the default ones, ${defaultLabels.join(', ')}, until one is added.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps an edit made while the Hub saves as unsaved, and keeps Power off meanwhile', async () => {
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } },
+    });
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeDisabled();
+    let answer: (value: unknown) => void = () => undefined;
+    const post = http.post.getMockImplementation()!;
+    http.post.mockImplementationOnce(async (path: string, body?: unknown) => {
+      await new Promise((done) => (answer = done));
+      return post(path, body);
+    });
+
+    await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    // The Hub has the layout and has not answered yet.
+    await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
+    await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    answer(undefined);
+
+    // Once it answers, the removal is still to save: Take the Hub's back is on again.
+    const restore = within(editor()).getByRole('button', { name: 'Take the Hub’s back' });
+    await vi.waitFor(() => expect(restore).toBeEnabled());
+    expect(saved(http)[0]).toEqual({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(toggle, tvPower) } },
+    });
+    expect(rows()).toEqual(['Lamp Lamp › Toggle']);
   });
 
   it('asks before leaving unsaved changes, and offers no editing to the user role', async () => {

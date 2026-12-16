@@ -1,7 +1,9 @@
 import { commandIndex, commandOf, commandSlot } from '../../lib/services/devices';
 import type { LayoutButton } from '../../lib/services/remote-layouts';
 import type { Device, DeviceCommand } from '../../lib/services/types';
-import { savedKey } from './layout';
+import { roleKey, type KeyBindings } from './keys';
+import { DEFAULT_ON_SCREEN, savedKey } from './layout';
+import { LEGACY_SLOT_ROLES, legacyDefaultGrid, sameCell } from './legacy-layout';
 
 /**
  * The on-screen buttons editor (docs/UI_INVENTORY.md 3.07 to 3.13): edits the legacy 5 by 8 grid
@@ -21,11 +23,56 @@ export type HoldRepeat = 'auto' | 'on' | 'off';
 
 export type Grid = (LayoutButton | null)[];
 
-/** What a scope's layout falls back to: the legacy default, and whether a grid is still it. */
+/** What a scope's layout falls back to: the default, and how to tell the default's cells. */
 export interface DefaultLayout {
+  /** The default grid; a draft equal to it is saved as no layout at all. */
   grid: () => Grid;
   /** A grid an older legacy remote saved as its default, never edited. */
   isDefault?: (grid: readonly (LayoutButton | null)[]) => boolean;
+  /** A key of the keypad still where the default put it: kept for the legacy remotes, unlisted. */
+  keypadCell?: (button: LayoutButton, slot: number) => boolean;
+}
+
+/**
+ * Whether a cell is a key of the keypad that a legacy default put in that slot, unchanged: the
+ * default of the scope's devices, or the older one of every device. Its device can differ from
+ * the keypad's own (the legacy remote picks devices its own way), so it is told by its slot.
+ */
+export function legacyKeypadCell(
+  scopeDevices: readonly Device[],
+  devices: readonly Device[],
+): (button: LayoutButton, slot: number) => boolean {
+  const defaults = [legacyDefaultGrid(scopeDevices), legacyDefaultGrid(devices)];
+  return (button, slot) => {
+    const role = LEGACY_SLOT_ROLES.get(slot);
+    return (
+      role !== undefined &&
+      !DEFAULT_ON_SCREEN.includes(role) &&
+      defaults.some((grid) => sameCell(grid[slot], button))
+    );
+  };
+}
+
+/**
+ * The default grid of the editor: the legacy default for the legacy remotes, its on-screen
+ * buttons being those More keys shows without a saved layout (their device, command and name),
+ * each in its legacy slot.
+ */
+export function defaultGrid(scopeDevices: readonly Device[], bindings: KeyBindings): Grid {
+  const grid = legacyDefaultGrid(scopeDevices);
+  for (const [slot, role] of LEGACY_SLOT_ROLES) {
+    if (!DEFAULT_ON_SCREEN.includes(role)) continue;
+    const binding = bindings[role];
+    grid[slot] = binding
+      ? {
+          deviceId: binding.device.id,
+          command: binding.command.name,
+          ...commandSlot(binding.command),
+          label: roleKey(role, bindings).label,
+        }
+      : null;
+  }
+  return grid;
 }
 
 /**

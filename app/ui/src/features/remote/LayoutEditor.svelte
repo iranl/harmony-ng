@@ -28,7 +28,7 @@
   import type { Device } from '../../lib/services/types';
   import { errorMessage } from '../../lib/util/errors';
   import type { KeyBindings } from './keys';
-  import { onScreenSlots } from './layout';
+  import { defaultOnScreenKeys, onScreenSlots } from './layout';
   import {
     editableGrid,
     moved,
@@ -90,7 +90,11 @@
   let editing = $state<{ slot: number | null; opened: LayoutButton | null } | null>(null);
   let confirmingClose = $state(false);
 
-  const slots = $derived(draft ? onScreenSlots(draft, inventory, bindings) : []);
+  const slots = $derived(
+    draft ? onScreenSlots(draft, inventory, bindings, fallback.keypadCell) : [],
+  );
+  /** What More keys shows when no button is listed. */
+  const defaults = $derived(defaultOnScreenKeys(bindings).map((key) => key.label));
   const full = $derived(draft !== null && !draft.includes(null));
   // A grid cleaned on reading is saved clean, even when nothing else changed.
   const dirty = $derived(
@@ -113,13 +117,23 @@
   }
   void load();
 
+  /**
+   * Saves the draft as it is now: an edit made while the Hub answers stays unsaved. A draft that
+   * is the default is saved as no layout, so the remote follows its devices again.
+   */
   async function save(): Promise<void> {
     if (!draft || saving) return;
+    const sent = draft;
+    const toDefault = JSON.stringify(sent) === JSON.stringify(fallback.grid());
     saving = true;
     try {
-      const layouts = await saveRemoteLayout(http, key, { ...stored, grid: draft });
+      const layouts = await saveRemoteLayout(
+        http,
+        key,
+        toDefault ? null : { ...stored, grid: sent },
+      );
       stored = layouts.layouts?.[key];
-      base = draft;
+      base = sent;
       dropped = 0;
       snackbar.show(t('remote_edit.saved'));
       onsaved(stored);
@@ -180,7 +194,11 @@
       <Banner tone="info" message={t('remote_edit.dropped', { count: dropped })} />
     {/if}
     {#if slots.length === 0}
-      <p class="note">{t('remote_edit.none')}</p>
+      <p class="note">
+        {defaults.length > 0
+          ? t('remote_edit.none_default', { keys: defaults.join(', ') })
+          : t('remote_edit.none')}
+      </p>
     {:else}
       <ListGroup label={t('remote.on_screen_buttons')}>
         {#each slots as slot, index (slot)}

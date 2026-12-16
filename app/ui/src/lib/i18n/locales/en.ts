@@ -955,6 +955,7 @@ const en = {
         '{count} buttons were taken out: their device or command is no longer on the Hub. Save to keep the layout clean.',
     },
     none: 'No on-screen buttons yet.',
+    none_default: 'None listed: More keys shows the default ones, {keys}, until one is added.',
     edit: 'Edit',
     move_up: 'Move up',
     move_down: 'Move down',

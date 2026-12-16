@@ -31,7 +31,8 @@
   import { activityDevices, bindKeys } from './keys';
   import { onScreenKeys } from './layout';
   import LayoutEditor from './LayoutEditor.svelte';
-  import { isOldActivityDefault, legacyDefaultGrid } from './legacy-layout';
+  import { defaultGrid, legacyKeypadCell, type DefaultLayout } from './layout-edit';
+  import { isOldActivityDefault } from './legacy-layout';
   import MoreKeys from './MoreKeys.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
   import { wideWindow } from './wide-window.svelte';
@@ -91,7 +92,13 @@
 
   let layout = $state<RemoteLayout | undefined>();
   let layoutError = $state<string | null>(null);
-  const onScreen = $derived(onScreenKeys(layout, inventory, bindings));
+  // The legacy default's keys of the keypad stay in a saved grid for the legacy remotes, unlisted.
+  const layoutDefault = $derived<DefaultLayout>({
+    grid: () => defaultGrid(devices, bindings),
+    isDefault: (grid) => isOldActivityDefault(grid, inventory),
+    keypadCell: legacyKeypadCell(devices, inventory),
+  });
+  const onScreen = $derived(onScreenKeys(layout, inventory, bindings, layoutDefault.keypadCell));
 
   /**
    * The activity's saved buttons. The shell mounts this remote again for another activity, so
@@ -121,6 +128,7 @@
         <button
           type="button"
           class="switch"
+          disabled={editing}
           aria-haspopup="dialog"
           aria-describedby={`${uid}-switch`}
           onclick={() => (switchOpen = true)}
@@ -148,6 +156,7 @@
       class="power"
       aria-label={t('terms.turn_off')}
       icon={powerGlyph}
+      disabled={editing}
       onclick={() => void control.powerOff()}
     />
   </header>
@@ -161,10 +170,7 @@
       {devices}
       {inventory}
       {bindings}
-      fallback={{
-        grid: () => legacyDefaultGrid(devices),
-        isDefault: (grid) => isOldActivityDefault(grid, inventory),
-      }}
+      fallback={layoutDefault}
       {http}
       onsaved={(saved) => (layout = saved)}
       onclose={() => (editing = false)}

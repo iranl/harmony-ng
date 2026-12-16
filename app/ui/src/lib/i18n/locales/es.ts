@@ -957,6 +957,8 @@ const es: Catalog = {
         'Se quitaron {count} botones: su dispositivo o comando ya no está en el Hub. Guarda para mantener limpio el diseño.',
     },
     none: 'Aún no hay botones en pantalla.',
+    none_default:
+      'Ninguno: «Más teclas» muestra los predeterminados, {keys}, hasta que se añada uno.',
     edit: 'Editar',
     move_up: 'Subir',
     move_down: 'Bajar',

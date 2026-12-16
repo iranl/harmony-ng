@@ -958,6 +958,8 @@ const it: Catalog = {
         '{count} pulsanti sono stati tolti: il loro dispositivo o comando non è più sull’Hub. Salva per tenere pulito il layout.',
     },
     none: 'Ancora nessun pulsante a schermo.',
+    none_default:
+      'Nessuno: «Altri tasti» mostra quelli predefiniti, {keys}, finché non se ne aggiunge uno.',
     edit: 'Modifica',
     move_up: 'Sposta su',
     move_down: 'Sposta giù',

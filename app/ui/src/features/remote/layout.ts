@@ -14,16 +14,17 @@ import { isOldActivityDefault } from './legacy-layout';
 
 /**
  * The keys of the legacy default layout that the keypad and More keys do not have a place of
- * their own for: the activity's on-screen buttons when it has no saved layout.
+ * their own for: the activity's on-screen buttons when it has no saved layout, in the order of
+ * their slots there.
  */
-const DEFAULT_ON_SCREEN: readonly KeyRole[] = [
+export const DEFAULT_ON_SCREEN: readonly KeyRole[] = [
   'input',
+  'replay',
+  'skip',
   'audio',
   'options',
   'subtitles',
   'previousChannel',
-  'replay',
-  'skip',
 ];
 
 /**
@@ -76,13 +77,16 @@ export function onScreenSlots(
   grid: readonly (LayoutButton | null | undefined)[],
   devices: readonly Device[],
   bindings: KeyBindings,
+  /** A key of the keypad left where a default layout put it (legacyKeypadCell()). */
+  keypadCell: (button: LayoutButton, slot: number) => boolean = () => false,
 ): number[] {
   // Every role has a key of its own but these, and Power: the header's Power ends the activity.
   const placed = (Object.keys(bindings) as KeyRole[])
     .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
     .flatMap((role) => bindings[role] ?? []);
   return grid.flatMap((button, slot) => {
-    const binding = button ? savedKey(button, devices)?.binding : undefined;
+    const binding =
+      button && !keypadCell(button, slot) ? savedKey(button, devices)?.binding : undefined;
     return binding && !placed.some((other) => sameCommand(binding, other)) ? [slot] : [];
   });
 }
@@ -96,13 +100,18 @@ export function onScreenKeys(
   layout: RemoteLayout | undefined,
   devices: readonly Device[],
   bindings: KeyBindings,
+  keypadCell?: (button: LayoutButton, slot: number) => boolean,
 ): RemoteKey[] {
   const grid = layout?.grid ?? [];
   const saved = isOldActivityDefault(grid, devices)
     ? []
-    : onScreenSlots(grid, devices, bindings).flatMap(
+    : onScreenSlots(grid, devices, bindings, keypadCell).flatMap(
         (slot) => savedKey(grid[slot]!, devices) ?? [],
       );
-  if (saved.length > 0) return saved;
+  return saved.length > 0 ? saved : defaultOnScreenKeys(bindings);
+}
+
+/** The on-screen buttons of a remote without a saved layout, or with none left in it. */
+export function defaultOnScreenKeys(bindings: KeyBindings): RemoteKey[] {
   return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
 }
