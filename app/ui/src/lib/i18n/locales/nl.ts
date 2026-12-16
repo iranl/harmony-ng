@@ -2765,6 +2765,8 @@ const nl: Catalog = {
     version: 'Versie',
     licences: 'Licenties',
     licences_hint: 'Van de opensourcepakketten in de app',
+    licences_loading: 'Licenties laden…',
+    licences_failed: 'De licenties konden niet worden geladen: {error}',
     support: 'Hulp',
     support_hint: 'Vragen en foutmeldingen, op GitHub',
   },

@@ -2769,6 +2769,8 @@ const fr: Catalog = {
     version: 'Version',
     licences: 'Licences',
     licences_hint: 'Des paquets open source de l’app',
+    licences_loading: 'Chargement des licences…',
+    licences_failed: 'Les licences n’ont pas pu être chargées : {error}',
     support: 'Aide',
     support_hint: 'Questions et signalements de bugs, sur GitHub',
   },

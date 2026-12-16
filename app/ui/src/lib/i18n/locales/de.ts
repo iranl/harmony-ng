@@ -2786,6 +2786,8 @@ const de: Catalog = {
     version: 'Version',
     licences: 'Lizenzen',
     licences_hint: 'Der Open-Source-Pakete in der App',
+    licences_loading: 'Lizenzen werden geladen…',
+    licences_failed: 'Die Lizenzen konnten nicht geladen werden: {error}',
     support: 'Hilfe',
     support_hint: 'Fragen und Fehlerberichte, auf GitHub',
   },

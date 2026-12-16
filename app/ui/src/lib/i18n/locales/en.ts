@@ -2703,6 +2703,8 @@ const en = {
     version: 'Version',
     licences: 'Licences',
     licences_hint: 'Of the open-source packages in the app',
+    licences_loading: 'Loading the licences…',
+    licences_failed: 'The licences could not be loaded: {error}',
     support: 'Support',
     support_hint: 'Questions and bug reports, on GitHub',
   },
