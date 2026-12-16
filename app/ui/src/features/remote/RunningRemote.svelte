@@ -1,5 +1,6 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+  import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import type { Snippet } from 'svelte';
   import Banner from '../../lib/components/Banner.svelte';
@@ -29,6 +30,8 @@
   import Keypad from './Keypad.svelte';
   import { activityDevices, bindKeys } from './keys';
   import { onScreenKeys } from './layout';
+  import LayoutEditor from './LayoutEditor.svelte';
+  import { isOldActivityDefault, legacyDefaultGrid } from './legacy-layout';
   import MoreKeys from './MoreKeys.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
   import { wideWindow } from './wide-window.svelte';
@@ -51,6 +54,8 @@
     sender?: CommandSender;
     /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide?: { readonly current: boolean };
+    /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
+    canEdit?: boolean;
   }
 
   let {
@@ -62,10 +67,12 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
+    canEdit = false,
   }: Props = $props();
 
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
+  const editPaths = phosphorPaths(editIcon);
   const uid = $props.id();
 
   const devices = $derived(activityDevices(activity, inventory));
@@ -101,6 +108,7 @@
   }
   void loadLayout();
 
+  let editing = $state(false);
   let preview = $state<string | null>(null);
   let switchOpen = $state(false);
   let moreOpen = $state(false);
@@ -128,6 +136,14 @@
         <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
       </p>
     </div>
+    {#if canEdit}
+      <IconButton
+        aria-label={t('remote_edit.open')}
+        icon={editGlyph}
+        disabled={editing}
+        onclick={() => (editing = true)}
+      />
+    {/if}
     <IconButton
       class="power"
       aria-label={t('terms.turn_off')}
@@ -138,44 +154,61 @@
 
   {@render notice?.()}
 
-  {#if modes.length > 1}
-    <SegmentedTabs
-      id="remote-mode"
-      label={t('remote.modes')}
-      segments={modes.map((id) => ({ id, label: t(MODE_LABELS[id]) }))}
-      selected={mode}
-      onselect={(id) => (chosenMode = id as Mode)}
-      panelId={(id) => `remote-mode-${id}`}
+  {#if editing}
+    <LayoutEditor
+      scope="activity"
+      id={activity.id}
+      {devices}
+      {inventory}
+      {bindings}
+      fallback={{
+        grid: () => legacyDefaultGrid(devices),
+        isDefault: (grid) => isOldActivityDefault(grid, inventory),
+      }}
+      {http}
+      onsaved={(saved) => (layout = saved)}
+      onclose={() => (editing = false)}
     />
-  {/if}
-
-  <div
-    class="body"
-    class:wide={wide.current && mode === 'buttons'}
-    role={modes.length > 1 ? 'tabpanel' : undefined}
-    id={`remote-mode-${mode}`}
-    aria-labelledby={modes.length > 1 ? segmentTabId('remote-mode', mode) : undefined}
-  >
-    {#if mode === 'buttons'}
-      <div class="keypad-column">
-        <Keypad
-          {bindings}
-          {sender}
-          onmore={wide.current ? undefined : () => (moreOpen = true)}
-          onpreview={(text) => (preview = text)}
-        />
-        <SendStatus {sender} {preview} />
-      </div>
-      {#if wide.current}
-        <aside class="panel" aria-labelledby={`${uid}-more`}>
-          <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
-          {@render more()}
-        </aside>
-      {/if}
-    {:else if btDevice}
-      <BtInput {mode} device={btDevice} {sender} />
+  {:else}
+    {#if modes.length > 1}
+      <SegmentedTabs
+        id="remote-mode"
+        label={t('remote.modes')}
+        segments={modes.map((id) => ({ id, label: t(MODE_LABELS[id]) }))}
+        selected={mode}
+        onselect={(id) => (chosenMode = id as Mode)}
+        panelId={(id) => `remote-mode-${id}`}
+      />
     {/if}
-  </div>
+
+    <div
+      class="body"
+      class:wide={wide.current && mode === 'buttons'}
+      role={modes.length > 1 ? 'tabpanel' : undefined}
+      id={`remote-mode-${mode}`}
+      aria-labelledby={modes.length > 1 ? segmentTabId('remote-mode', mode) : undefined}
+    >
+      {#if mode === 'buttons'}
+        <div class="keypad-column">
+          <Keypad
+            {bindings}
+            {sender}
+            onmore={wide.current ? undefined : () => (moreOpen = true)}
+            onpreview={(text) => (preview = text)}
+          />
+          <SendStatus {sender} {preview} />
+        </div>
+        {#if wide.current}
+          <aside class="panel" aria-labelledby={`${uid}-more`}>
+            <h2 id={`${uid}-more`}>{t('remote.more_keys')}</h2>
+            {@render more()}
+          </aside>
+        {/if}
+      {:else if btDevice}
+        <BtInput {mode} device={btDevice} {sender} />
+      {/if}
+    </div>
+  {/if}
 </div>
 
 {#if !wide.current}
@@ -208,6 +241,7 @@
 {/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
+{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 
 <style>
   .running {

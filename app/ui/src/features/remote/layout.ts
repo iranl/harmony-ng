@@ -31,7 +31,7 @@ const DEFAULT_ON_SCREEN: readonly KeyRole[] = [
  * match as the legacy engine matched them; among one name on several transports of a combined
  * device, the command the button names by id.
  */
-function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey | null {
+export function savedKey(button: LayoutButton, devices: readonly Device[]): RemoteKey | null {
   const device = devices.find(({ id }) => id === String(button.deviceId));
   if (!device || typeof button.command !== 'string') return null;
   const name = commandKeyName(button.command);
@@ -65,31 +65,44 @@ function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
 }
 
 /**
- * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
- * buttons in their order, without those whose device or command is gone (UI_INVENTORY 3.13). A
- * layout with none left, or none saved, gives the buttons of the default layout instead.
+ * The slots of a saved grid that are on-screen buttons: those whose device and command are still
+ * on the Hub (UI_INVENTORY 3.13), in their order.
  *
  * A layout saved by the legacy remote is the whole remote, keypad included
  * (engine_base.js `generateDefaultLayout`): a button that sends what a key of the keypad, of
  * More keys or a colour key sends already is left out, so the buttons the user added remain.
+ */
+export function onScreenSlots(
+  grid: readonly (LayoutButton | null | undefined)[],
+  devices: readonly Device[],
+  bindings: KeyBindings,
+): number[] {
+  // Every role has a key of its own but these, and Power: the header's Power ends the activity.
+  const placed = (Object.keys(bindings) as KeyRole[])
+    .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .flatMap((role) => bindings[role] ?? []);
+  return grid.flatMap((button, slot) => {
+    const binding = button ? savedKey(button, devices)?.binding : undefined;
+    return binding && !placed.some((other) => sameCommand(binding, other)) ? [slot] : [];
+  });
+}
+
+/**
+ * The activity's on-screen buttons (docs/UI_DESIGN.md 7.3, More keys): its saved layout's
+ * buttons in their order (onScreenSlots()). A layout with none left, or none saved, gives the
+ * buttons of the default layout instead.
  */
 export function onScreenKeys(
   layout: RemoteLayout | undefined,
   devices: readonly Device[],
   bindings: KeyBindings,
 ): RemoteKey[] {
-  // Every role has a key of its own but these, and Power: the header's Power ends the activity.
-  const placed = (Object.keys(bindings) as KeyRole[])
-    .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
-    .flatMap((role) => bindings[role] ?? []);
   const grid = layout?.grid ?? [];
   const saved = isOldActivityDefault(grid, devices)
     ? []
-    : grid.flatMap((button) => {
-        const key = button && savedKey(button, devices);
-        const binding = key?.binding;
-        return binding && !placed.some((other) => sameCommand(binding, other)) ? [key] : [];
-      });
+    : onScreenSlots(grid, devices, bindings).flatMap(
+        (slot) => savedKey(grid[slot]!, devices) ?? [],
+      );
   if (saved.length > 0) return saved;
   return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
 }
