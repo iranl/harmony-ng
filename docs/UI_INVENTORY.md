@@ -248,7 +248,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.08 | Power sequences modal: power-on and power-off steps (command, delay) | `#powerSeqModal`, `saveDevicePowerSequences` | ❌ | 7.5 | ☑ #539 |
 | 7.2.09 | Visibility: hide on remote, hide in Devices tab | `#devHideOnRemote`, `#devHideInDevicesTab` | ✅ | 7.5 | ☑ #539 |
 | 7.2.10 | BT auto-reconnect: on or off, duration, delay, trigger command | `#devEditBtReconnectBox` | ❌ | 7.5 | ☑ #539 |
-| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☑ #539 |
+| 7.2.11 | BT delay auto-detect: sends the power command, times the connection, suggests and applies the delay | `#btDelayCalibrateModal`, `startBtDelayCalibration` | ❌ | 7.5 | ☐ #539, but the measure never completes on the page: the sheet resets it as it starts (docs/PARITY_REPORT.md) |
 | 7.2.12 | IR blaster assignment: none, all, Hub internal, blaster 1, blaster 2, and the three pairs | `#curDevPortSelect` | 🟡 four choices, when the device is created only | 7.5 | ☑ #539 |
 | 7.2.13 | BT host of the device: state, connect, disconnect, unpair, pair (keyboard or PS3 profile), link a known host, pairing help | `#curDevBtBox` | ❌ | 7.5 | ☑ #539 |
 | 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |

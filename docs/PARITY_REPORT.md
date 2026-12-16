@@ -7,7 +7,9 @@ proves it and how strong that proof is; the cross-cutting sections of the invent
 of [`UI_DESIGN.md`](UI_DESIGN.md) sections 1 to 19; navigation depth; the main journeys, also with
 100 ms of round-trip latency. What needs a person or hardware is listed at the end.
 
-Audited on `main` at `31a87ca8` (2026-12-16): 264 rows, 253 ticked.
+Audited on `main` at `31a87ca8` (2026-12-16), brought up to `3dc9cd7b` (2026-12-17: #665,
+#705 and #706 change rows of this report): 264 rows, 253 ticked when audited, 252 now (7.2.11
+unticked, see below).
 
 ## Method
 
@@ -21,13 +23,14 @@ Audited on `main` at `31a87ca8` (2026-12-16): 264 rows, 253 ticked.
   - **untested**: the code is there, no test reaches it;
   - **wrong**: the function or a part of it is missing and the cell does not say so;
   - **open**: the row is ☐; the table says whether the cell's reason still holds.
-- **Mutations.** 20 mutations were made, each removing or breaking one function, and the
-  relevant test files run against it:
+- **Mutations.** 21 mutations were made at `31a87ca8`, each removing or breaking one function,
+  and the relevant test files run against it:
   - 16 on rows marked proven: 15 were caught (2.1.04 Nynorsk, 2.2.10 sleep timer, 3.14 hold to
     repeat, 6.05 Power Off entry, 7.2.01 maker and model, 7.2.15 device delete, 8.04 PIN, 9.06
     text, 10.06 B25 map save, 13.10 Wi-Fi forget, 14.03 network restore, 15.02 plugin pull,
     16.24 typed word, 19.01 unreachable after 3 probes, a Hub id backup target); one survived:
-    the per-slot Unpair left unlocked during an RF update (11.1.06, now marked weak);
+    the per-slot Unpair left unlocked during an RF update (11.1.06), which the tests of #706
+    now catch;
   - 1 on a row first marked weak: the plugin Restart button (15.01) was caught by
     `PluginCard.test.ts`, so 15.01 is proven;
   - 4 on rows marked weak, to confirm the gap: all survived (5.06 storage Refresh, 10.05 Stop
@@ -50,13 +53,15 @@ Audited on `main` at `31a87ca8` (2026-12-16): 264 rows, 253 ticked.
 
 | Status | Rows |
 |---|---|
-| proven | 194 |
-| weak | 58 |
+| proven | 201 |
+| weak | 50 |
 | untested | 1 |
-| wrong | 0 |
+| wrong | 1 |
 | open | 11 |
 
-No row is wrongly ticked. Two cells were out of date and are corrected with this report: 7.4.03
+One row is wrongly ticked: 7.2.11, the Bluetooth delay auto-detect, never completes a measure on
+the page (the sheet resets the measure as it starts); this report unticks it until #704 lands
+with the rest of its fix. Two cells were out of date and are corrected with this report: 7.4.03
 still said the SmartIR air-conditioner picker was left out (7.4.12 brought it in #659), and 9.01
 did not say that the automatic target became the Hub's active host picked first.
 
@@ -98,7 +103,7 @@ the names of its tests. Depth in bold is over three.
 | 2.2.07 | proven | #500 | `src/features/shell/DryRunBanner.svelte.test.ts` › warns while the Hub is in dry run…; › turns it off, then the banner goes | `/api/settings`; `settings.ts` | 0 | Warning and the turn-off POST. |
 | 2.2.08 | proven | #631, #378 | `src/features/shell/ConnectionBanner.svelte.test.ts` › keeps Retry on screen and busy while the Hub is asked again… | WS state | 0 | Retry busy then offered again; connecting text. |
 | 2.2.09 | proven | #376, #502 | `AppShell.test.ts` › shows the app snackbars in a polite live region until they are dismissed | – | 0 | Live region and dismissal. |
-| 2.2.10 | proven | #509 | `ActivityBanner.svelte.test.ts` › sleep timer › starts the timer for a picked delay; › shows the time left as it goes down, and cancels it | `/api/sleep-timer`, WS `sleep_timer`; `sleepTimer.ts` | 1 | Offer, start, countdown, cancel; the 15 min–4 h list itself is not asserted. |
+| 2.2.10 | weak | #509 | `ActivityBanner.svelte.test.ts` › sleep timer › starts the timer for a picked delay; › shows the time left as it goes down, and cancels it | `/api/sleep-timer`, WS `sleep_timer`; `sleepTimer.ts` | 1 | Offer, start, countdown, cancel; the 15 min–4 h list is not asserted: dropping 15 from `SLEEP_TIMER_MINUTES` (`activities.ts:80`) fails no test. |
 | 2.3.01 | open | – | – | – | – | Holds: no native-only cards; the app tells only a wrapped app apart (`platform.ts`). |
 | 2.3.02 | open | – | – | – | – | Holds: no haptics. Native shell. |
 | 2.3.03 | open | – | – | – | – | Holds: `localStorage` only. Native shell. |
@@ -138,13 +143,13 @@ the names of its tests. Depth in bold is over three.
 | 5.06 | weak | #507 | same; › leaves out a cache that shares the data partition | `/api/disk-space` | 1 | Figures asserted; the storage Refresh (`SystemScreen.svelte:142`) is never clicked: the test's `getAllByRole('button',{name:'Refresh'})[1]` is the system-info one. |
 | 5.07 | proven | #507 | `src/features/settings/status-lines.test.ts` › says what is off, and an update to install; `UpdateSection.test.ts` › checks with the token… | `/api/update-status`, `/api/update-check` | 0 | "Update available" and the check. |
 | 5.08 | weak | #507, #651 | `status-lines.test.ts` › sums up each page from the event stream and from what it reads | `snapshot.ts`, `rfStatus.ts`, `btStatus.ts`, `mqttStatus.ts` | 0 | Every badge but the plugins count (`status-lines.svelte.ts:70-73`): the test's Hub fails `/api/plugins`. |
-| 6.01 | proven | #510 | `src/features/activities/ActivitiesScreen.test.ts` › shows the running activity, what comes next, and turns it off at once | WS `activity_state`, `/api/activities` | 0 | Running card and devices; Starting/Stopping labels not asserted. |
+| 6.01 | weak | #510 | `src/features/activities/ActivitiesScreen.test.ts` › shows the running activity, what comes next, and turns it off at once | WS `activity_state`, `/api/activities` | 0 | Running card and devices; the Starting and Stopping badges (`CurrentActivityCard.svelte:28`) are not asserted. |
 | 6.02 | proven | #510 | `ActivitiesScreen.test.ts` › says when Refresh cannot read the list again…; › opens the editor, a copy and the Power Off steps | `/api/activities` | 0 | Refresh and New. |
 | 6.03 | weak | #510 | `ActivitiesScreen.test.ts` › lists each activity with its devices and step counts, old text steps included | `/api/activities`, `/api/inventory` | 0 | Name, devices, step counts; the row icon (`ActivityRow.svelte:77`) is not asserted. |
 | 6.04 | proven | #510 | `ActivitiesScreen.test.ts` › starts an activity through the activity control…; `tests/e2e/activities.spec.ts` › starts an activity and turns everything off from the list | `/api/activity-start`, `/api/activity-stop` | 1 | Start and Turn off. |
 | 6.05 | proven | #510 | `ActivitiesScreen.test.ts` › turns off the running activity from its own row and from Power Off | activity `-1` | 0 | Power Off entry works (legacy bug 22 not copied). |
 | 6.06 | proven | #510 | `ActivitiesScreen.test.ts` › changes the icon from the list, saved at once | `/api/activity-save` | 3 | Icon posted at once. |
-| 6.07 | proven | #510, #625, #641 | `src/features/activities/editor/ActivityEditorScreen.test.ts` › walks the five steps and saves what was chosen, read back from the Hub | `/api/activity-save`, `/api/rf-mapping-save`; `rfStatus.ts` | 1 | Five steps, Buttons step writes the maps. |
+| 6.07 | proven | #510, #625, #641 | `src/features/activities/ActivityEditorScreen.test.ts` › walks the five steps and saves what was chosen, read back from the Hub | `/api/activity-save`, `/api/rf-mapping-save`; `rfStatus.ts` | 1 | Five steps, Buttons step writes the maps. |
 | 6.08 | weak | #510, #641 | same; › takes an icon from the full picker… | `/api/icons` | 1 | Name and icons; the display-order stepper (`NameStep.svelte:37-45`) is never changed in a test. |
 | 6.09 | weak | #510 | same; › shows in Review only the roles of devices the activity still has | – | 3 | Power on earlier and Remove; "Power on later" (`DevicesStep.svelte:81`) not asserted. |
 | 6.10 | proven | #510 | › edits a step: tap or hold, hold time, wait, move and delete | `/api/activity-save` | **4** | Both tabs edited and saved. |
@@ -171,7 +176,7 @@ the names of its tests. Depth in bold is over three.
 | 7.2.08 | proven | #539 | › stores the power steps of the mode chosen, and the custom steps edited | `/api/device-save` | 3 | Sequences posted. |
 | 7.2.09 | weak | #539 | › saves only what changed… | `/api/device-save` | 3 | `hideOnRemote` asserted; "Hide in Devices tab" (`DeviceSettingsScreen.svelte:244-250`) not. |
 | 7.2.10 | weak | #539 | › saves the reconnect settings and the command that wakes the host | `/api/device-save`; `btStatus.ts` | 3 | Delay, trigger; the duration stepper (`BluetoothSection.svelte:290-297`) not. |
-| 7.2.11 | weak | #539 | `bt-calibration.svelte.test.ts` › sends the wake command, asks for a reconnect, and times the connection | `/api/bt/reconnect` | **5** | Model tested; the sheet and Apply (`BluetoothSection.svelte:163-168`) not. |
+| 7.2.11 | wrong | #539 | `bt-calibration.svelte.test.ts` › sends the wake command, asks for a reconnect, and times the connection | `/api/bt/reconnect` | **5** | Never completes on the page: the sheet's `$effect.pre` (`BtCalibrationSheet.svelte:56-60`) resets the measure, and `reset()` reads the phase, so Start's `running` resets it at once. Model tested only. #704 fixes it (open, its review found more). Unticked in the inventory. |
 | 7.2.12 | weak | #539 | `device-form.test.ts`; `CommandEditor.test.ts` › labels port 0… | `/api/device-save` | 3 | The settings blaster select (`DeviceSettingsScreen.svelte:255-263`) never used. |
 | 7.2.13 | weak | #539 | › shows the linked host, and links…; › unlinks the host after asking; › pairs a new host for this device… | `/api/bt-link-device`, `/api/bt-pairing` | 3 | Connect and Disconnect on the device page (`BluetoothSection.svelte:184-206`) not tested. |
 | 7.2.14 | proven | #539 | › edits a plugin device's settings with the plugin's fields, keeping the others | `/api/device-save`; `plugins.ts` | 3 | Config posted. |
@@ -186,7 +191,7 @@ the names of its tests. Depth in bold is over three.
 | 7.3.06 | proven | #545 | `CommandEditor.test.ts` › saves an infrared command…; `DeviceScreen.test.ts` › names a sequence and an overridden hold behaviour… | `/api/command-save` | **4** | `commandClass` saved and shown. |
 | 7.4.01 | open | #628 | `src/features/devices/add/AddCommandScreen.test.ts` › learns a press, shows its code and what it is, tests and saves it | `/api/capture`, `/api/ir-test-learned`; `ir.ts` | 3 | Holds: no format choice; the Hub gives no NEC or Harmony code. |
 | 7.4.02 | proven | #628 | › reads the archive only once asked…; › sends a command once, and imports those picked… | `harmonyArchive.ts`; `/api/commands-batch` | **4** | Maker, model, specs, filter, test, import. |
-| 7.4.03 | proven | #643 | › opens a file, tests a command, and imports those the Hub can send; `ir-files.test.ts` | `communityIr.ts`; `/api/commands-batch` | **4** | Flipper, irdb, SmartIR in the UI; LIRC parser level. Cell caveat about SmartIR is out of date (7.4.12). |
+| 7.4.03 | weak | #643 | › opens a file, tests a command, and imports those the Hub can send; `ir-files.test.ts` | `communityIr.ts`; `/api/commands-batch` | **4** | Flipper, irdb, SmartIR on the screen; LIRC only in the parser. |
 | 7.4.04 | proven | #643 | › blasts a pasted code, then saves it under a name the slot does not have | `/api/ir-send`, `/api/command-save` | **4** | Pronto, timings, test, save. |
 | 7.4.05 | proven | #621 | › marks the keys the device has…; › taps a key on the device's host…; e2e `devices.spec.ts` › adds a Bluetooth key and an MQTT command from the creators | WS `bt_key`; `btAck.ts` | 3 | Filter, test, add. |
 | 7.4.06 | open | #621 | › starts from a suggestion and tests it, but not a script | WS `bt_key` | **4** | Holds: Test off for `BT:SCRIPT:` (#689). |
@@ -205,7 +210,7 @@ the names of its tests. Depth in bold is over three.
 | 8.06 | proven | #513 | › logs the pushed changes and the failed requests, and clears the log | WS `bt_status` | 1 | Log and Clear. |
 | 8.07 | proven | #513 | › starts pairing… (pushed state) | WS `bt_status` | 0 | Pushed event updates the page. |
 | 8.08 | proven | #513, #539 | › sends changed pages with the next Connect…; `DeviceSettingsScreen.test.ts` › pairs a new host for this device… | `/api/bt-pairing`, `/api/bt-connect` | 2 | Pages at pairing and per host. |
-| 9.01 | proven | #617, #622 | `src/features/devices/tools/BtKeyboardScreen.svelte.test.ts` › sends to the connected host first, always by its address, then to the host picked | WS `bt_key` | 1 | Picker and Release all; "Auto (Active Host)" replaced by the active host picked first (cell does not say so). |
+| 9.01 | proven | #617, #622 | `src/features/devices/tools/BtKeyboardScreen.svelte.test.ts` › sends to the connected host first, always by its address, then to the host picked | WS `bt_key` | 1 | Picker and Release all; automatic is the active host picked first, as the cell now says. |
 | 9.02 | open | #617 | `src/features/remote/bt-keys.test.ts` › has the full keyboard… | WS `bt_key` | 1 | Holds: no Home key in `hub_btstack`. |
 | 9.03 | weak | #617 | `BtInput.svelte.test.ts` › taps the keys of every block on the host… | WS `bt_key` | 1 | OK and Home (`Keyboard.svelte:93,102`) never pressed. |
 | 9.04 | weak | #617 | › taps the keys of every block…; › sends the quick shortcuts as keys | WS `bt_key` | 1 | Only Next track and Volume up pressed. |
@@ -220,30 +225,30 @@ the names of its tests. Depth in bold is over three.
 | 10.04 | proven | #513 | same; `b25-keys.test.ts` | – | 2 | 38 hotspots. |
 | 10.05 | weak | #513 | › maps keys to a device command, an activity and Turn off, then saves and reads back | `/api/remote-mapping-save` | 3 | "Stop activity" never picked in the sheet (`B25KeySheet.svelte:69,134`). |
 | 10.06 | proven | #513 | same; e2e `bluetooth.spec.ts` › pairs the Bluetooth remote, maps its keys and saves the map | `/api/remote-mapping-save` | 3 | Body and read-back. |
-| 10.07 | proven | #513 | › auto-maps a device for the activity, to review before saving | – | 3 | Mapped, nothing saved. |
+| 10.07 | proven | #513 | › auto-maps a device for the activity, to review before saving | – | 3 (**4** with a device to pick) | Mapped, nothing saved. |
 | 10.08 | weak | #513 | › clears every key in the editor once confirmed | – | 3 | Save of the empty map not asserted. |
 | 11.1.01 | proven | #506 | `src/features/settings/remotes/RemotesScreen.svelte.test.ts` › turns the RF service on when it is off | `/api/services`, `/api/services/rf-toggle`; `rfStatus.ts` | 2 | Turn on posts `{enable:true}`; banner goes once RF is on. |
 | 11.1.02 | proven | #506 | `RemotesScreen.svelte.test.ts` › shows the receiver and one card per slot, paired or empty | `/api/rf/status`, WS `rf_status`; `rfStatus.ts` | 1 | Firmware, Hub address, pairing state. |
-| 11.1.03 | weak | #506 | same; `tests/e2e/rf-remotes.spec.ts` › pairs, updates and unpairs the remotes of the Hub | `rfStatus.ts`; `support/rf-hub.ts` | 1 | Six cards, product, firmware, config, battery, sync; the slot's RF address (`RfSlotCard.svelte:226`) is not asserted. |
-| 11.1.04 | weak | #506 | `RemotesScreen.svelte.test.ts` › pairs into the chosen slot…; › wakes, puts to sleep and pulls…; › unpairs a remote and every remote only once confirmed | `/api/rf/pair`, `/api/rf/pull-config`, `/api/rf/unpair` | 3 | Pair, pull, Settings link; a confirmed per-slot Unpair (`unpair?slot=N`) and the card's Refresh item are never exercised. |
+| 11.1.03 | proven | #506, #706 | `RemotesScreen.svelte.test.ts` › shows the receiver and one card per slot, paired or empty; e2e `rf-remotes.spec.ts` › pairs, updates and unpairs the remotes of the Hub | `rfStatus.ts`; `support/rf-hub.ts` | 1 | Six cards, product, firmware, config, battery, sync and the slot's RF address. |
+| 11.1.04 | proven | #506, #706 | `RemotesScreen.svelte.test.ts` › pairs into the chosen slot…; › wakes, puts to sleep and pulls…; › unpairs a remote and every remote only once confirmed | `/api/rf/pair`, `/api/rf/pull-config`, `/api/rf/unpair` | 3 | Pair, pull, Settings link, a confirmed per-slot Unpair (`unpair?slot=1`) and the card's Refresh. |
 | 11.1.05 | proven | #506 | `RemotesScreen.svelte.test.ts` › pairs into the chosen slot and cancels the pairing window; › unpairs a remote and every remote only once confirmed | `/api/rf/stop-pair`, `/api/rf/unpair?slot=0` | 2 | Cancel, Unpair all, Refresh. |
-| 11.1.06 | weak | #506 | `RemotesScreen.svelte.test.ts` › starts an offered update, follows it and locks the other RF actions meanwhile | `/api/rf/ota-start`, WS `rf_status.ota` | 2 | Progress and the locks of pair, unpair all, push and sync asserted; a mutation that leaves the per-slot Unpair unlocked during an update (`RfSlotCard.svelte:182`) survives. |
+| 11.1.06 | proven | #506, #706 | `RemotesScreen.svelte.test.ts` › starts an offered update, follows it and locks the other RF actions meanwhile | `/api/rf/ota-start`, WS `rf_status.ota` | 2 | Progress, the aborted state, and the locks of pair, unpair all, push, sync and every card's Unpair, Wake, Sleep and Get its settings. |
 | 11.1.07 | proven | #506 | `RemotesScreen.svelte.test.ts` › wakes, puts to sleep and pulls the settings of a remote from its menu | `/api/rf/pull-config` | 3 | Confirmed, then posted. |
-| 11.1.08 | proven | #506 | `rf-remotes.spec.ts` › pushes pending remote settings from the banner | `/api/rf/push-config` | 1 | Banner push asserted; the page's own Push button only for its failures. |
-| 11.2.01 | weak | #506, #459 | `RemoteSettingsScreen.svelte.test.ts` › saves the changed settings with the rest of the file… | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Language pick and posted ids; Hebrew (`he`, 6) not asserted. |
-| 11.2.02 | weak | #506 | `remote-config.test.ts` › writes a setting the file left out as the page shows it… | `rfRemoteConfig.ts` | 2 | Model only; the Confirm activity switch (`RemoteSettingsScreen.svelte:302`) is never used. |
+| 11.1.08 | weak | #506 | `rf-remotes.spec.ts` › pushes pending remote settings from the banner | `/api/rf/push-config` | 1 | Banner push asserted; the page's own Push button only for its failures. |
+| 11.2.01 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Language, Hebrew included shown, changed on the page and posted under all its names. |
+| 11.2.02 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Confirm activity shown, changed on the page and posted under all its names. |
 | 11.2.03 | proven | #506 | `RemoteSettingsScreen.svelte.test.ts` › turns headless mode on only after two confirmations; `rf-remotes.spec.ts` › saves the settings of a remote, headless only after two confirmations | `/api/rf/remote-config` | 2 | Two dialogs, `no_screen:1`. |
 | 11.2.04 | proven | #506 | `RemoteSettingsScreen.svelte.test.ts` › shows what the Hub stores… | remote-config | 2 | Value, fallback, Brighter. |
 | 11.2.05 | proven | #506 | same | remote-config | 2 | Stored timeout shown. |
 | 11.2.06 | proven | #506 | same; `remote-config.test.ts` › reads the snake_case… | remote-config | 2 | Read and written. |
-| 11.2.07 | weak | #506 | same | remote-config | 2 | Night start shown; Night end (`:341`) model only. |
+| 11.2.07 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Night start and end shown, changed on the page and posted under all its names. |
 | 11.2.08 | proven | #506 | › keeps the home layout a list while the physical buttons navigate | remote-config | 2 | Theme, layout and the lock. |
-| 11.2.09 | weak | #506 | › saves the changed settings… | remote-config | 2 | Touchscreen posted; capacitive buttons (`:364`) and touch sensitivity (`:369`) model only. |
+| 11.2.09 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Touchscreen, capacitive buttons, sensitivity shown, changed on the page and posted under all its names. |
 | 11.2.10 | proven | #506 | › keeps the home layout a list while the physical buttons navigate | remote-config | 2 | Switch and its effect. |
-| 11.2.11 | weak | #506 | › asks before leaving with unsaved changes | remote-config | 2 | Wake on motion (`:423`) only clicked to dirty the page; its value and post not asserted. |
-| 11.2.12 | weak | #506 | `remote-config.test.ts` › sends the stored file back with every setting under every name | remote-config | 2 | Model only; the debug switch (`:436`) is never used. |
-| 11.2.13 | weak | #506 | › keeps the form off while it saves… | remote-config | 2 | Only "disabled while saving"; toggle and post not asserted. |
-| 11.2.14 | weak | #506 | `remote-config.test.ts` › reads the snake_case and older names… | remote-config | 2 | Model only; the Font size row (`:348`) is not asserted. |
+| 11.2.11 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Wake on motion shown, changed on the page and posted under all its names. |
+| 11.2.12 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Debug logging shown, changed on the page and posted under all its names. |
+| 11.2.13 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | its switch shown, changed on the page and posted under all its names. |
+| 11.2.14 | proven | #506, #706 | `RemoteSettingsScreen.svelte.test.ts` › sends each setting changed on the page under all its names | `/api/rf/remote-config`; `rfRemoteConfig.ts` | 2 | Text size shown, changed on the page and posted under all its names. |
 | 11.2.15 | proven | #506 | › saves the key ACK and the long and double press timings… | `/api/rf/remote-config` | 2 | `key_ack_enabled:0` posted. |
 | 11.3.01 | proven | #540 | `RemoteButtonsScreen.svelte.test.ts` › says when no remote is paired, and still sets up the slot | `rfStatus.ts` | 2 | Banner. |
 | 11.3.02 | proven | #540 | › keeps the activity when another slot is picked; `rf-mapping.spec.ts` › copies a slot… | `/api/rf-mapping` | 3 | Slot navigation. |
@@ -265,12 +270,12 @@ the names of its tests. Depth in bold is over three.
 | 11.3.18 | proven | #658 | › clears the map in the editor once confirmed, for Save to write | rf-mapping-save | 3 | Cancel keeps, Save writes empty. |
 | 11.3.19 | proven | #506, #619 | `button-map.test.ts` › reads the sleep minutes a number field gives…; `ScreenButtonList` › makes a sleep timer button… | rf-mapping-save | 3 | 0–240, keys and screen buttons. |
 | 11.3.20 | weak | #540 | `binding-source.test.ts` › sends a number key to the activity's number pad device | – | 2 | Resolution only; the switch and device select (`RemoteKeysView.svelte:137-150`) never used. |
-| 11.3.21 | proven | #540, #661 | › edits a running activity's favourites…; `ScreenButtonList` › edits an activity's favourites grid… | rf-mapping-save | 2 | On/off, add, 48 cap. |
+| 11.3.21 | proven | #540, #661 | › edits a running activity's favourites…; `ScreenButtonList` › edits an activity's favourites grid… | rf-mapping-save | 3 (**4** with several remotes) | On/off, add, 48 cap. |
 | 11.3.22 | proven | #619 | `ScreenButtonList.svelte.test.ts` › edits a button's label, width and confirmation in its place | rf-mapping-save | 3 | width, confirm, iconOnly. |
 | 11.3.23 | proven | #506, #540 | › keeps what a key inherits through an edit of one of its presses; › saves a change of a key's timing alone | rf-mapping-save | **4** | Long/double press; key > Long press tab. |
 | 11.3.24 | weak | #540, #658 | › creates a key layer…; › renames a key layer…; `button-map.test.ts` › takes the layer names the Hub takes… | rf-mapping-save | **4** | Create, rename asserted; the Delete button (`ButtonMapContext.svelte:125`) and the Toggle Key Layer fields (`BindingEditor.svelte:236-246`) model only. |
 | 12.01 | weak | #515 | `src/features/settings/integrations/IntegrationsScreen.svelte.test.ts` › saves what changed, keeps the stored password unless one is typed…; `mqtt-form.test.ts` | `/api/mqtt-status`, `/api/mqtt-save` | 1 | Enabled switch, client id, discovery prefix, HA discovery (`IntegrationsScreen.svelte:116,156,164,172`) model only. |
-| 12.02 | weak | #515 | › lists the topics and the script under the stored base topic | – | 2 | One topic of six asserted (`home-assistant.ts:7`). |
+| 12.02 | weak | #515 | › lists the topics and the script under the stored base topic | – | 2 | One topic of six asserted (`home-assistant.ts:7`). The legacy guide's `channel/set` and `state` are left out: the Hub has no `channel/set` topic, and `state` is only among the old topics it clears (`hub_mqtt.c:481`). |
 | 12.03 | proven | #515 | same; `home-assistant.test.ts` | – | 2 | Script under the base topic. |
 | 12.04 | weak | #515 | `ActionBuilder.test.ts` › builds the automation step…; e2e `network-integrations.spec.ts` › builds a Home Assistant action… | WS `send_command` | 1 | Hold never above 0 (`ActionBuilder.svelte:209`). |
 | 12.05 | proven | #515 | › shows the stored broker and its live state | WS `mqtt_status` | 0 | Pushed state. |
@@ -366,6 +371,7 @@ replaced by a route that `docs/API.md` documents as the same route or its succes
 | `/api/remote-pair-status` | `GET /api/remote-status` (API.md 6.6: same route) | `bt-remote.test.ts` |
 | `/api/update-check-state` | `POST /api/update-check` (API.md 2.2: same route) | `UpdateSection.test.ts` |
 | `/api/users/delete` | `DELETE /api/users` (API.md 11: same route) | `AccountsSection.test.ts` |
+| `/ir/new-device`, `/ir/device`, `/ir/device-mqtt`, `/ir/device-power`, `/ir/command`, `/ir/delete-device`, `/ir/delete-command`, `/bt/delete-command` | `/api/device-save`, `/api/command-save`, `/api/device-delete`, `/api/command-delete` (`docs/API.md` documents each legacy path as their alias) | `devices.test.ts`, `commands.test.ts`, `BtKeyboardScreen.svelte.test.ts` |
 | `/api/icons/archive` | not used: the icon pack cache is row 16.20, open | – |
 
 The `frontend/` client methods the section lists are all reached through these routes.
@@ -407,14 +413,14 @@ Most of the design is met and tested: tokens, type scale, window sizes and rail,
 routes, Settings list, sign-in and first run, base components, keys (fire on lift, slide-off,
 hold to repeat at 400 and 180 ms, toggles once), wizard and Save bar, reduced motion, axe in both
 themes, eight languages, Phosphor icons, size budgets. Where the app differs (none of these
-is in the legacy UI except the favicon, so only the favicon is a parity gap):
+is in the legacy UI, so none is a parity gap; the favicon the legacy page has came with #705):
 
 | Section | Difference | Where |
 |---|---|---|
 | 7.3, 9, 18 | No state strip of the activity's devices on the running remote (the device page has one) | `features/remote/RunningRemote.svelte` |
 | 7.3 | No Fix it sheet ("Something not right?", per-device fixes, Resend everything); Fix exists only on a failed step | `features/remote/FailureCard.svelte` |
 | 10.1 | No hold action after 500 ms, and no dot on such a key | `features/remote/RemoteKey.svelte` |
-| 2 | No favicon or home-screen icon in `index.html` (the legacy page links `favicon.png`); the rail mark is a drawn glyph, not the Harmony-NG icon | `index.html`, `features/shell/AppShell.svelte:340` |
+| 2 | The rail mark is a drawn glyph, not the Harmony-NG icon (the tab and home-screen icons are, since #705) | `features/shell/AppShell.svelte:340` |
 | 8 | No command picker sheet (device chips, search, check): plain selects | `activities/editor/StepRow.svelte`, `settings/remotes/BindingEditor.svelte` |
 | 10.2 | "Changed elsewhere" handling on four screens only (row 19.04) | `lib/services/config-changes.svelte.ts` |
 | 1.7 | Polls although an event exists: Remotes every 5 s, the B25 page every 2 s | `RemotesScreen.svelte:285`, `BtRemoteScreen.svelte:226` |
@@ -430,7 +436,7 @@ is in the legacy UI except the favicon, so only the favicon is a parity gap):
 | 13, 19 | Doc out of date: eight languages, not six; the light theme and #314 are settled | `docs/UI_DESIGN.md` |
 
 Not tested anywhere: the token values against 3.1, 48/56/64 px targets beyond one Smart Keyboard
-spec, 200 % text on `/remote` and `/devices/:id`, Escape, PageUp/PageDown and media keys on the
+spec, 200 % text on `/devices/:id` (`/remote` is in `a11y-text.spec.ts` since #665), Escape, PageUp/PageDown and media keys on the
 keypad, and that no request goes to a host other than the Hub (CSP allows `http:` and `https:`
 for other Hubs).
 
@@ -503,9 +509,10 @@ still running opens "Discard changes? The on-screen buttons are not saved yet", 
 save goes through (`features/remote/LayoutEditor.svelte`, `close()` reads `dirty`, which stays
 true until the Hub answers). The same window exists on every page guarded by
 `guardUnsavedChanges`: leaving while a save runs asks to discard changes that are being saved.
-#702 fixes it in the shared guard: a page tells it when a save runs, and a way out taken
+#702 (open) fixes it in the shared guard: a page tells it when a save runs, and a way out taken
 meanwhile waits for the Hub without asking, then goes on, or asks if the changes are still
-unsaved; `tests/e2e/parity-save-latency.spec.ts` holds the save answer on three kinds of page.
+unsaved; it adds `tests/e2e/parity-save-latency.spec.ts`, which holds the save answer on three
+kinds of page.
 
 ## Gaps
 
@@ -514,19 +521,20 @@ P1 blocks the switch (task 5.10), P2 should be fixed before it, P3 can wait.
 | # | Gap | Rows | Priority | Owner |
 |---|---|---|---|---|
 | 1 | Open rows covered by open PRs | 7.4.01 (#695), 9.02 (#696), 19.04 (#698) | P1 | avias8 |
-| 2 | Test of a Bluetooth script | 7.4.06 | P1 | iranl (#689), then the app |
+| 2 | Test of a Bluetooth script | 7.4.06 | P1 | iranl (#689), then #703 |
+| 2a | Bluetooth delay auto-detect never completes on the page (wrongly ticked) | 7.2.11 | P1 | #704 (open) |
 | 3 | Leaving a page, or Done in the on-screen buttons editor, during a save asks to discard the changes being saved | 3.07 to 3.12, design 10.2 | P2 | #702 (shared guard; Hub, device settings, remote settings, network, Integrations, B25, the buttons editor) |
 | 4 | The same for the pages #702 leaves, which end a leave asked during their save by themselves: the activity editor, the device wizard, the command editor and the add-command forms; the button map page (in #693). The device wizard also leaves "Discard changes?" open over the new device's page when it was asked during the save (on `main`) | 6.07, 7.1, 7.3, 7.4, 11.3 | P2 | Triskae |
-| 5 | Device settings controls never driven by a test: maker and model, plugin switches, inter-device delay, repeats, keep powered on and its delay, Hide in Devices tab, reconnect duration, the auto-detect sheet, blaster, Connect and Disconnect, HID codes link, the delay cap | 7.2.03, 7.2.04, 7.2.06, 7.2.07, 7.2.09 to 7.2.13, 7.2.16, 18.09 | P2 | Triskae |
-| 6 | Remote settings controls tested in the model only: confirm activity, number pad, night end, font size, capacitive buttons, sensitivity, wake on motion, debug, Hebrew; slot card: RF address, confirmed per-slot Unpair, Refresh, Unpair locked during an update, the page's Push | 11.1.03, 11.1.04, 11.1.06, 11.1.08, 11.2.01, 11.2.02, 11.2.07, 11.2.09, 11.2.11 to 11.2.14 | P2 | after avias8's remotes PRs |
+| 5 | Device settings controls never driven by a test (#704, open, adds tests for them): maker and model, plugin switches, inter-device delay, repeats, keep powered on and its delay, Hide in Devices tab, reconnect duration, the auto-detect sheet, blaster, Connect and Disconnect, HID codes link, the delay cap | 7.2.03, 7.2.04, 7.2.06, 7.2.07, 7.2.09 to 7.2.13, 7.2.16, 18.09 | P2 | Triskae |
+| 6 | The Remotes page's own Push only tested for its failures (the rest of 11.1 and 11.2 proven since #706) | 11.1.08 | P2 | Triskae |
 | 7 | Button map: copy settings, number-pad switch, layer delete and Toggle Key Layer, the full key lists of the touch remote and the Companion | 11.3.04, 11.3.06, 11.3.08, 11.3.20, 11.3.24 | P2 | after avias8's remotes PRs |
 | 8 | B25: Stop activity never picked; Clear map not followed by a save | 10.05, 10.08 | P2 | Triskae |
 | 9 | Restore of a type other than the bundle, or of pasted text, never sent | 14.02 | P2 | Triskae |
 | 10 | MQTT form: Enabled, client id, discovery prefix, HA discovery driven only in the model | 12.01 | P2 | Triskae |
-| 11 | Other weak rows: activity row icon, display order, Power on later, Switched step; plugin pairing in the wizard; Bluetooth Refresh and page states; OK, Home and media keys, macro Stop; topics list, action hold; network status rows, USB adapter, Wi-Fi Save and restart, signal; marketplace supported device; system rows, level unknown, mirror save, build list Refresh, build time; storage Refresh, plugin count; remote icon, device number pad | see table | P3 | Triskae |
-| 12 | Native and wrapped app rows | 2.3.01 to 2.3.04, 16.20 | P3 for serving the new app by default; P1 for retiring the Capacitor app | native shell (lots 32 to 34) |
+| 11 | Other weak rows: the sleep timer's delay list, the Starting and Stopping badges, LIRC on the screen, TLS `insecure` and auth `none`, the touchpad ripple, the RF link statistics' retries, NAKs and last seen (section 21); activity row icon, display order, Power on later, Switched step; plugin pairing in the wizard; Bluetooth Refresh and page states; OK, Home and media keys, macro Stop; topics list, action hold; network status rows, USB adapter, Wi-Fi Save and restart, signal; marketplace supported device; system rows, level unknown, mirror save, build list Refresh, build time; storage Refresh, plugin count; remote icon, device number pad | see table | P3 | Triskae |
+| 12 | Native and wrapped app rows, and the no-Hub card's Scan Network (the card is the native app's) | 2.3.01 to 2.3.04, 3.01, 16.20 | P3 for serving the new app by default; P1 for retiring the Capacitor app | native shell (lots 32 to 34) |
 | 13 | No state strip and no Fix it sheet on the running remote; the legacy UI has neither | design 7.3 | P3, after V4 | design |
-| 14 | No favicon or home-screen icon; the legacy page has both | design 2 | P2 | Triskae (PR) |
+| 14 | ~~No favicon or home-screen icon~~: closed by #705 | design 2 | – | – |
 | 15 | No hold action after 500 ms; the legacy UI only repeats a held key (3.14) | design 10.1 | P3, after V4 | design |
 | 16 | Functions deeper than in the legacy UI: screen preview views, long press of an Off key, adding, moving and testing activity steps | 11.3.10, 11.3.23, 6.11 to 6.13 | P2 | Triskae |
 | 16a | Other functions over three taps, no deeper than in the legacy UI | see [Navigation depth](#navigation-depth) | P3, design target | design |
