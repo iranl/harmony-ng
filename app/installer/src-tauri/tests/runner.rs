@@ -333,6 +333,12 @@ fn reports_an_exit_without_a_result() {
 
 #[test]
 fn cancel_stops_a_busy_installer() {
+    // As CI runners and some launchers do: the app's children must not inherit an ignored SIGINT.
+    // SAFETY: signal(2) with SIG_IGN takes no pointers; the test binary never relies on SIGINT.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGINT, libc::SIG_IGN);
+    }
     let fake = start("hang");
     assert!(matches!(fake.next(), Output::Event { .. }));
     let asked = Instant::now();

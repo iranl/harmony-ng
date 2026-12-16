@@ -115,9 +115,22 @@ impl Installer for ProcessInstaller {
         if let Some(dir) = &self.launch.dir {
             command.current_dir(dir);
         }
-        // Its own process group, so stopping it also stops what it started (ssh...).
+        // Its own process group, so stopping it also stops what it started (ssh...). SIGINT back
+        // to its default: a parent that ignores it (CI runners, some launchers) would pass that on,
+        // and Python then never turns SIGINT into the KeyboardInterrupt that lets it clean up.
         #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+            // SAFETY: runs in the child between fork and exec; signal(2) is async-signal-safe and
+            // touches no memory of the parent.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::signal(libc::SIGINT, libc::SIG_DFL);
+                    Ok(())
+                });
+            }
+        }
         hide_console(&mut command);
 
         let mut child = command.spawn()?;
