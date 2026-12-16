@@ -340,7 +340,12 @@ describe('combined transports', () => {
       { transport: 'plugin', plugin: 'kodi', label: 'Plugin kodi' },
       { transport: 'plugin', plugin: 'lgtv', label: 'Plugin lgtv' },
       { transport: 'ir', label: 'IR' },
+      { transport: 'ha', label: 'Home Assistant' },
     ]);
+    // HTTP and TCP keep a chip each; a name the Hub does not know gets none.
+    expect(
+      transportChoices({ ...tvBox, transports: ['http', 'tcp', 'zigbee'] }).map((c) => c.transport),
+    ).toEqual(['http', 'tcp']);
     expect(transportChoices({ ...tvBox, plugins: undefined })[0]).toEqual({
       transport: 'plugin',
       label: 'Plugin',
@@ -359,6 +364,8 @@ describe('combined transports', () => {
     // A transport the device no longer lists puts the command in no slot of its chips.
     expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('plugin'))).toBe(false);
     expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('ir'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Lights', transport: 'ha' }, choice('ha'))).toBe(true);
+    expect(onTransport(tvBox, { name: 'Lights', transport: 'ha' }, choice('ir'))).toBe(false);
   });
 
   it('keeps a pick only while the device offers it among several', () => {
@@ -366,7 +373,7 @@ describe('combined transports', () => {
     expect(keptChoice(choices, choice('plugin', 'lgtv'))).toBe(choices[1]);
     expect(keptChoice(choices, choice('mqtt'))).toBeNull();
     expect(keptChoice(choices, null)).toBeNull();
-    expect(keptChoice(choices.slice(2), choice('ir'))).toBeNull();
+    expect(keptChoice(choices.slice(3), choice('ir'))).toBeNull();
   });
 
   it('reads an infrared alternative against its own plugin’s settings', () => {
@@ -386,10 +393,25 @@ describe('combined transports', () => {
     expect(irAlternative({ ...tv, config: { cec: true } }, input)?.on).toBe(true);
     expect(irAlternative(tv, { ...input, irWhen: '' })).toBeNull();
     expect(irAlternative(tv, { ...input, irKeyCode: '' })).toBeNull();
-    // A plugin the device has no settings for falls back on the device's own.
-    expect(irAlternative({ ...tvBox, config: { cec: 1 } }, { ...input, plugin: 'roku' })?.on).toBe(
-      true,
-    );
+    // A setting the Hub reads as off: "false" and "0" are off, "TRUE" on.
+    const kodi = (cec: unknown): Device => ({ ...tvBox, plugins: { kodi: { cec } } });
+    expect(irAlternative(kodi('false'), { ...input, plugin: 'kodi' })?.on).toBe(false);
+    expect(irAlternative(kodi('0'), { ...input, plugin: 'kodi' })?.on).toBe(false);
+    expect(irAlternative(kodi('TRUE'), { ...input, plugin: 'kodi' })?.on).toBe(true);
+    // A plugin on the device with no settings of its own falls back on the device's.
+    const roku: Device = { ...tvBox, plugin: 'plugin:roku', config: { cec: 1 } };
+    expect(irAlternative(roku, { ...input, plugin: 'roku' })?.on).toBe(true);
+    // The Hub refuses these before it reads the alternative: off the device, off its list, off
+    // the plugin slot.
+    expect(irAlternative({ ...tvBox, config: { cec: 1 } }, { ...input, plugin: 'roku' })).toEqual({
+      code: 'G:NEC1:(5)()():3',
+      field: 'cec',
+      on: false,
+    });
+    expect(
+      irAlternative({ ...tvBox, transports: ['ir', 'ha'] }, { ...input, plugin: 'kodi' })?.on,
+    ).toBe(false);
+    expect(irAlternative(tvBox, { ...input, plugin: 'kodi', transport: 'ir' })?.on).toBe(false);
     expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
       'Sent as infrared: cec is on',
     ]);
