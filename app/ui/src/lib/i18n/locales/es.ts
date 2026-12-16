@@ -1242,7 +1242,7 @@ const es: Catalog = {
   },
   bt_tool: {
     subtitle: 'Escribe, apunta y ejecuta macros en un host emparejado',
-    no_host: 'Ningún host emparejado',
+    no_host: 'Ningún host emparejado: empareja uno en Ajustes, Bluetooth, para escribir en él.',
     host: 'Enviar a',
     host_connected: '{host} (conectado)',
     studio: 'Estudio de macros',

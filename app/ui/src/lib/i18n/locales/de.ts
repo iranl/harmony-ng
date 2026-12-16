@@ -1267,7 +1267,8 @@ const de: Catalog = {
   },
   bt_tool: {
     subtitle: 'Tippen, zeigen und Makros auf einem gekoppelten Host ausführen',
-    no_host: 'Kein gekoppelter Host',
+    no_host:
+      'Kein gekoppelter Host: Koppeln Sie einen unter Einstellungen, Bluetooth, um darauf zu tippen.',
     host: 'Senden an',
     host_connected: '{host} (verbunden)',
     studio: 'Makro-Studio',

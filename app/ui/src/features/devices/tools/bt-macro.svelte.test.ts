@@ -134,8 +134,8 @@ describe('BtMacroRun', () => {
     expect(ws.sendAction).toHaveBeenCalledTimes(1);
     expect(run.step).toBe(2);
     await vi.advanceTimersByTimeAsync(1);
-    // The text is typed by the Hub, 25 ms a character, before the run ends.
-    await vi.advanceTimersByTimeAsync(4 * 25);
+    // The text is typed by the Hub before the run ends: 30 ms a character, with a margin.
+    await vi.advanceTimersByTimeAsync(4 * 30);
     await done;
 
     expect(ws.sendAction.mock.calls).toEqual([
@@ -188,10 +188,28 @@ describe('BtMacroRun', () => {
       ],
       0,
     );
-    await vi.advanceTimersByTimeAsync(5 * 25 - 1);
+    await vi.advanceTimersByTimeAsync(5 * 30 - 1);
     expect(ws.sendAction).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     await done;
+
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
+  });
+
+  it('waits for a stopped run’s text to be typed before the next run’s first key', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+
+    void run.start([{ op: 'text', text: 'abcdefghij' }], 0);
+    await vi.advanceTimersByTimeAsync(90);
+    run.stop();
+    const second = run.start([{ op: 'key', key: 'enter' }], 0);
+    // The Hub types the ten characters until 300 ms.
+    await vi.advanceTimersByTimeAsync(209);
+    expect(ws.sendAction).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await second;
 
     expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
   });

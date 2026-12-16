@@ -1253,7 +1253,7 @@ const nl: Catalog = {
   },
   bt_tool: {
     subtitle: 'Typ, wijs en voer macro’s uit op een gekoppelde host',
-    no_host: 'Geen gekoppelde host',
+    no_host: 'Geen gekoppelde host: koppel er een in Instellingen, Bluetooth, om erop te typen.',
     host: 'Verzenden naar',
     host_connected: '{host} (verbonden)',
     studio: 'Macrostudio',

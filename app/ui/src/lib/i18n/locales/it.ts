@@ -1244,7 +1244,7 @@ const it: Catalog = {
   },
   bt_tool: {
     subtitle: 'Digita, punta ed esegui macro su un host associato',
-    no_host: 'Nessun host associato',
+    no_host: 'Nessun host associato: associane uno in Impostazioni, Bluetooth, per digitarci.',
     host: 'Invia a',
     host_connected: '{host} (connesso)',
     studio: 'Studio macro',

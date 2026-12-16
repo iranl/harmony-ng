@@ -219,6 +219,13 @@ export const BT_TEXT_MAX_BYTES = 240;
 export const BT_TEXT_CHAR_MS = 25;
 
 /**
+ * How long to wait for each character of a text before the next report: the Hub arms its next
+ * tick after a character's work (the report, then a rewrite of `/tmp/bthid_status`), so a text
+ * takes more than {@link BT_TEXT_CHAR_MS} a character, and the lateness adds up with its length.
+ */
+export const BT_TEXT_WAIT_MS = 30;
+
+/**
  * The characters `hub_btstack` can type (`text_char_key` in bt_hid.c), as on a US keyboard; it
  * skips every other one without a word, so a host should be set to the US English layout.
  */

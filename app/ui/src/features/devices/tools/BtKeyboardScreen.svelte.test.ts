@@ -21,6 +21,13 @@ const shield: Device = {
   ],
 };
 const tv: Device = { id: '8', name: 'TV', type: 'IR', commands: [{ name: 'Power' }] };
+const box: Device = {
+  id: '9',
+  name: 'Box',
+  type: 'Combined',
+  transports: ['ir', 'plugin'],
+  commands: [{ name: 'PowerOn' }],
+};
 
 function setup({ role = 'admin' as 'admin' | 'user' } = {}) {
   const http = mockHubHttp(
@@ -29,7 +36,11 @@ function setup({ role = 'admin' as 'admin' | 'user' } = {}) {
   );
   const ws = btSocket();
   const hub = $state({ btStatus: null as BtStatusEvent | null, sendAction: ws.sendAction });
-  const inventory = { devices: [tv, shield], load: vi.fn(async () => undefined), follow: vi.fn() };
+  const inventory = {
+    devices: [tv, shield, box],
+    load: vi.fn(async () => undefined),
+    follow: vi.fn(),
+  };
   const view = render(BtKeyboardScreen, {
     http,
     hub,
@@ -89,6 +100,42 @@ describe('BtKeyboardScreen', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual(['Television', 'Media Player (connected)']);
+  });
+
+  it('picks the host the Hub’s keys go to first, then a connected one', async () => {
+    const { hub } = setup();
+    const [television, player] = btStatusFixture.hosts;
+    // Two connected hosts: the status's `host` is the second.
+    hub.btStatus = {
+      ...btStatusFixture,
+      host: { ...btStatusFixture.host, addr: player.addr },
+      hosts: [{ ...television, connected: true }, player],
+    };
+    flushSync();
+    expect(hostPicker()).toHaveValue(player.addr);
+
+    // `host` not connected: the first connected host, after one that is not.
+    hub.btStatus = {
+      ...btStatusFixture,
+      host: { ...btStatusFixture.host, addr: television.addr, connected: false },
+      hosts: [television, player],
+    };
+    flushSync();
+    expect(hostPicker()).toHaveValue(player.addr);
+  });
+
+  it('sends nothing without a paired host, and says so', async () => {
+    const { hub, keys, user } = setup();
+    hub.btStatus = { ...btStatusFixture, host: null, hosts: [] };
+    flushSync();
+
+    expect(
+      screen.getByText('No paired host: pair one in Settings, Bluetooth, to type on it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Keyboard' })).toBeNull();
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'KEY home');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(keys()).toEqual([]);
   });
 
   it('goes back to the connected host when the one picked is no longer paired', async () => {
@@ -228,11 +275,21 @@ describe('BtKeyboardScreen', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'Shield');
     const name = screen.getByRole('textbox', { name: 'Command name' });
 
-    await user.type(name, 'Home');
+    // As saved: trimmed.
+    await user.type(name, 'Home ');
     expect(
       screen.getByText('Shield already has a command Home: pick another name.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // A Combined device matches a name with case ignored.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'Box');
+    await user.clear(name);
+    await user.type(name, 'poweron');
+    expect(
+      screen.getByText('Box already has a command poweron: pick another name.'),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'Shield');
 
     await user.clear(name);
     await user.type(name, 'Search');

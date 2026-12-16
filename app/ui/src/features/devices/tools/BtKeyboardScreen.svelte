@@ -70,14 +70,16 @@
       hosts.find((each) => each.connected) ??
       hosts[0],
   );
-  /** What the keys are sent to: the host chosen, as the remote's components take a device. */
-  const targetDevice = $derived<Device>({
-    id: '',
-    name: host ? host.name || host.addr : t('bt_tool.no_host'),
-    type: 'BT',
-    bdaddr: host?.addr,
-    commands: [],
-  });
+  /**
+   * What the keys are sent to: the host chosen, as the remote's components take a device. None
+   * without a paired host: nothing is sent then, since a report without an address would go to
+   * the host of the Hub's last `TARGET`.
+   */
+  const targetDevice = $derived<Device | null>(
+    host
+      ? { id: '', name: host.name || host.addr, type: 'BT', bdaddr: host.addr, commands: [] }
+      : null,
+  );
 
   type Mode = 'keyboard' | 'touchpad';
   let mode = $state<Mode>('keyboard');
@@ -88,34 +90,44 @@
 </script>
 
 <div class="tool">
-  <SegmentedTabs
-    id="bt-tool-mode"
-    label={t('remote.modes')}
-    segments={[
-      { id: 'keyboard', label: t('remote.mode_keyboard') },
-      { id: 'touchpad', label: t('remote.mode_touchpad') },
-    ]}
-    selected={mode}
-    onselect={(id) => (mode = id as Mode)}
-    panelId={(id) => `bt-tool-${id}`}
-  />
-  <div role="tabpanel" id={`bt-tool-${mode}`} aria-labelledby={segmentTabId('bt-tool-mode', mode)}>
-    <BtInput {mode} device={targetDevice} {sender} ws={hub} {storage}>
-      {#snippet target()}
-        <div class="picker">
-          <SelectField
-            label={t('bt_tool.host')}
-            options={hosts.map(({ addr, name, connected }) => ({
-              value: addr,
-              label: connected ? t('bt_tool.host_connected', { host: name || addr }) : name || addr,
-            }))}
-            value={host?.addr ?? ''}
-            onchange={(value) => (chosen = value)}
-          />
-        </div>
-      {/snippet}
-    </BtInput>
-  </div>
+  {#if !targetDevice}
+    <p class="no-host" role="status">{t('bt_tool.no_host')}</p>
+  {:else}
+    <SegmentedTabs
+      id="bt-tool-mode"
+      label={t('remote.modes')}
+      segments={[
+        { id: 'keyboard', label: t('remote.mode_keyboard') },
+        { id: 'touchpad', label: t('remote.mode_touchpad') },
+      ]}
+      selected={mode}
+      onselect={(id) => (mode = id as Mode)}
+      panelId={(id) => `bt-tool-${id}`}
+    />
+    <div
+      role="tabpanel"
+      id={`bt-tool-${mode}`}
+      aria-labelledby={segmentTabId('bt-tool-mode', mode)}
+    >
+      <BtInput {mode} device={targetDevice} {sender} ws={hub} {storage}>
+        {#snippet target()}
+          <div class="picker">
+            <SelectField
+              label={t('bt_tool.host')}
+              options={hosts.map(({ addr, name, connected }) => ({
+                value: addr,
+                label: connected
+                  ? t('bt_tool.host_connected', { host: name || addr })
+                  : name || addr,
+              }))}
+              value={host?.addr ?? ''}
+              onchange={(value) => (chosen = value)}
+            />
+          </div>
+        {/snippet}
+      </BtInput>
+    </div>
+  {/if}
 
   <BtMacroStudio
     bind:script
@@ -141,6 +153,12 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
+  }
+
+  .no-host {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
   }
 
   .picker {

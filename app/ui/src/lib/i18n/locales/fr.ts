@@ -1256,7 +1256,7 @@ const fr: Catalog = {
   },
   bt_tool: {
     subtitle: 'Taper, pointer et lancer des macros sur un hôte appairé',
-    no_host: 'Aucun hôte appairé',
+    no_host: 'Aucun hôte appairé : appairez-en un dans Réglages, Bluetooth, pour y taper.',
     host: 'Envoyer à',
     host_connected: '{host} (connecté)',
     studio: 'Studio de macros',

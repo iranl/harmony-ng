@@ -1230,7 +1230,7 @@ const en = {
   },
   bt_tool: {
     subtitle: 'Type, point and run macros on a paired host',
-    no_host: 'No paired host',
+    no_host: 'No paired host: pair one in Settings, Bluetooth, to type on it.',
     host: 'Send to',
     host_connected: '{host} (connected)',
     studio: 'Macro studio',

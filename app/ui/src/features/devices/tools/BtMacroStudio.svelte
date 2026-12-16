@@ -34,8 +34,8 @@
     script: string;
     ws: BtHub;
     http: BluetoothHttp;
-    /** What the steps go to: the chosen host, as the keyboard takes it. */
-    target: Device;
+    /** What the steps go to: the chosen host, as the keyboard takes it; none, nothing runs. */
+    target: Device | null;
     devices: readonly Device[];
     /** Whether this account may save commands (the admin role). */
     canSave: boolean;
@@ -61,14 +61,17 @@
     script.trim() && !Array.isArray(parsed) ? describe(parsed) : undefined,
   );
   const tooLong = $derived(new TextEncoder().encode(script.trim()).length > BT_SCRIPT_MAX_BYTES);
-  const host = $derived(deviceHost(target));
-  const blocked = $derived(steps && macroBlocked(steps, ws.btStatus, host));
+  const host = $derived(target ? deviceHost(target) : undefined);
+  const blocked = $derived(
+    steps && (target ? macroBlocked(steps, ws.btStatus, host) : ('no_host' as const)),
+  );
   const BLOCKED = {
     not_connected: 'bt_tool.run_not_connected',
     no_keyboard: 'bt_tool.run_no_keyboard',
     ps3: 'bt_tool.run_ps3',
+    no_host: 'bt_tool.no_host',
   } as const;
-  const blockedMessage = $derived(blocked ? t(BLOCKED[blocked], { host: target.name }) : '');
+  const blockedMessage = $derived(blocked ? t(BLOCKED[blocked], { host: target?.name ?? '' }) : '');
 
   function describe(error: BtScriptError): string {
     if (error.reason === 'empty') return t('bt_tool.script_empty');
@@ -101,11 +104,15 @@
   let replacing = $state(false);
 
   /**
-   * The device's command of that name, as `/bt/command` matches it (exactly): the save would
-   * overwrite it. A saved macro may be replaced, after a confirmation; any other command never.
+   * The device's command of that name, which the save would overwrite. `/bt/command` matches
+   * the exact name on most devices, the name with case ignored on a Combined one (as its sender
+   * does), the name as stored (no `<`, `>` or control character): this matches the widest way.
+   * A saved macro may be replaced, after a confirmation; any other command never.
    */
   const existing = $derived(
-    saveDevice?.commands.map(commandOf).find((command) => command.name === name.trim()),
+    saveDevice?.commands
+      .map(commandOf)
+      .find((command) => sameCommandName(command.name, name.trim())),
   );
   const nameTaken = $derived(existing !== undefined && btScriptOf(existing) === undefined);
 
@@ -130,6 +137,12 @@
     } finally {
       saving = false;
     }
+  }
+
+  function sameCommandName(a: string, b: string): boolean {
+    // eslint-disable-next-line no-control-regex -- the Hub stores a name without them.
+    const stored = (name: string) => name.replace(/[<>\u0000-\u001f\u007f]/g, '').toLowerCase();
+    return stored(a) === stored(b);
   }
 </script>
 
