@@ -521,6 +521,9 @@ const en = {
     add_key: 'Add {key}',
     added: 'Added',
     key_sent: 'Key sent to the host.',
+    key_host_off:
+      'Key sent, but the host is not connected: the Hub connects it again and keeps only the first key.',
+    key_handed: 'Key handed to the Hub, which has not said whether the host is connected.',
     suggestions: 'Suggestions',
     bt_code: 'HID code or script',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, a key name, or BT:SCRIPT: and a script.',

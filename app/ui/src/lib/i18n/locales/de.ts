@@ -526,6 +526,9 @@ const de: Catalog = {
     add_key: '{key} hinzufügen',
     added: 'Hinzugefügt',
     key_sent: 'Taste an den Host gesendet.',
+    key_host_off:
+      'Taste gesendet, aber der Host ist nicht verbunden: Der Hub verbindet ihn erneut und behält nur die erste Taste.',
+    key_handed: 'Taste an den Hub übergeben, der nicht gemeldet hat, ob der Host verbunden ist.',
     suggestions: 'Vorschläge',
     bt_code: 'HID-Code oder Skript',
     bt_code_hint: 'HID:<Seite>:<Usage>, PS3:<Code>, ein Tastenname oder BT:SCRIPT: und ein Skript.',

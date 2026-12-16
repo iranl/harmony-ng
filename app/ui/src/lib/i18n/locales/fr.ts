@@ -523,6 +523,9 @@ const fr: Catalog = {
     add_key: 'Ajouter {key}',
     added: 'Ajoutée',
     key_sent: 'Touche envoyée à l’hôte.',
+    key_host_off:
+      'Touche envoyée, mais l’hôte n’est pas connecté : le Hub le reconnecte et ne garde que la première touche.',
+    key_handed: 'Touche remise au Hub, qui n’a pas dit si l’hôte est connecté.',
     suggestions: 'Suggestions',
     bt_code: 'Code HID ou script',
     bt_code_hint: 'HID:<page>:<usage>, PS3:<code>, un nom de touche, ou BT:SCRIPT: et un script.',

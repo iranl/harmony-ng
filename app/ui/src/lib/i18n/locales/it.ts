@@ -519,6 +519,9 @@ const it: Catalog = {
     add_key: 'Aggiungi {key}',
     added: 'Aggiunto',
     key_sent: 'Tasto inviato all’host.',
+    key_host_off:
+      'Tasto inviato, ma l’host non è connesso: l’Hub lo ricollega e tiene solo il primo tasto.',
+    key_handed: 'Tasto consegnato all’Hub, che non ha detto se l’host è connesso.',
     suggestions: 'Suggerimenti',
     bt_code: 'Codice HID o script',
     bt_code_hint: 'HID:<pagina>:<uso>, PS3:<codice>, un nome di tasto o BT:SCRIPT: e uno script.',

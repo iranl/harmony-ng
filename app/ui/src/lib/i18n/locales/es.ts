@@ -517,6 +517,9 @@ const es: Catalog = {
     add_key: 'Añadir {key}',
     added: 'Añadido',
     key_sent: 'Tecla enviada al host.',
+    key_host_off:
+      'Tecla enviada, pero el host no está conectado: el Hub lo vuelve a conectar y solo conserva la primera tecla.',
+    key_handed: 'Tecla entregada al Hub, que no ha indicado si el host está conectado.',
     suggestions: 'Sugerencias',
     bt_code: 'Código HID o script',
     bt_code_hint: 'HID:<página>:<uso>, PS3:<código>, un nombre de tecla o BT:SCRIPT: y un script.',

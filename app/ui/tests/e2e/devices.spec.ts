@@ -436,7 +436,8 @@ test('adds a Bluetooth key and an MQTT command from the creators', async ({ page
   await expect(page).toHaveURL(/#\/devices\/2002\/commands\/add\/bt$/);
   await page.getByRole('searchbox', { name: 'Filter keys' }).fill('volumeup');
   await page.getByRole('button', { name: 'Test VolumeUp on the host' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Key sent' })).toBeVisible();
+  // This Hub pushes no bt_status: the page cannot say whether the host is connected.
+  await expect(page.getByRole('status').filter({ hasText: 'Key handed to the Hub' })).toBeVisible();
   await page.getByRole('button', { name: 'Add VolumeUp' }).click();
   await expect(page.getByText('VolumeUp added.')).toBeVisible();
   // No host address on the device: the Hub taps the key on the host connected.

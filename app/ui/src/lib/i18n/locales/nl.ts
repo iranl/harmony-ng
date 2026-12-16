@@ -518,6 +518,9 @@ const nl: Catalog = {
     add_key: '{key} toevoegen',
     added: 'Toegevoegd',
     key_sent: 'Toets naar de host gestuurd.',
+    key_host_off:
+      'Toets verstuurd, maar de host is niet verbonden: de Hub verbindt hem opnieuw en houdt alleen de eerste toets.',
+    key_handed: 'Toets aan de Hub gegeven, die niet heeft gemeld of de host verbonden is.',
     suggestions: 'Suggesties',
     bt_code: 'HID-code of script',
     bt_code_hint: 'HID:<pagina>:<usage>, PS3:<code>, een toetsnaam, of BT:SCRIPT: en een script.',
