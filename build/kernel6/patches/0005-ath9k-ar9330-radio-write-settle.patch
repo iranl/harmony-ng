@@ -9,7 +9,7 @@
  #include "ath9k.h"
  
  #ifdef CONFIG_ATH79
-@@ -217,19 +219,51 @@
+@@ -217,19 +219,52 @@
   * as the FIFO on these devices can only accept sanely 2 requests.
   */
  
@@ -22,8 +22,9 @@
 + * it back (the write has reached the chip) and wait 100 us, so that one change has settled
 + * before the next. The wait alone, on 0x16380-0x163ac, made the crashes rarer but did not stop
 + * them; both together, on all radio registers, are what ran stably on the affected Hub.
-+ * 61 registers, so about 6 ms per full reset. The address and the test are computed before the
-+ * write, so no word is loaded from RAM between the write and the read-back.
++ * The radio table has 61 registers, so about 6 ms per full reset; the PLL and channel registers
++ * in this range, written outside the table, add 0.1 ms per write. The address and the test are
++ * computed before the write, so no word is loaded from RAM between the write and the read-back.
 + */
 +#define AR9330_RADIO_SETTLE_FIRST	0x16000
 +#define AR9330_RADIO_SETTLE_LAST	0x163d4
@@ -63,7 +64,7 @@
  }
  
  static unsigned int ath9k_ioread32(void *hw_priv, u32 reg_offset)
-@@ -262,12 +296,16 @@
+@@ -262,12 +297,16 @@
  static unsigned int __ath9k_reg_rmw(struct ath_softc *sc, u32 reg_offset,
  				    u32 set, u32 clr)
  {
