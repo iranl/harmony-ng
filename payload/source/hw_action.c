@@ -1461,6 +1461,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         ret = s_ha_hooks.send ? s_ha_hooks.send(&ha_cmd, action) : HA_CMD_NO_BRIDGE;
         if (ret == HA_CMD_NO_BRIDGE) ret = HW_ERR_HA_NO_BRIDGE;
         else if (ret == HA_CMD_TOO_MANY_WAITING) ret = HW_ERR_HA_TOO_MANY;
+        /* refused (503): nothing went out, so not a press for the duplicate filter either. A retry
+         * within 90 ms was answered 200 as if it had been sent. The bridge can leave or the
+         * waiters fill up between the gates and this send. Only a tap or press without a value
+         * set that record (above). */
+        if ((ret == HW_ERR_HA_NO_BRIDGE || ret == HW_ERR_HA_TOO_MANY) && !ha_valued &&
+            (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS))
+            s_last_press_ms = 0;
     } else if (is_macro_cmd) {
         if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
             pthread_mutex_unlock(&s_hw_cmd_lock);

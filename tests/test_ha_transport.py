@@ -553,6 +553,11 @@ def main():
         el = time.time() - t0
         check(st == 503 and (r or {}).get("error") == "too many waiting Home Assistant commands" and el < 0.5,
               "a fifth waiting REST request: 503 at once", "%s %s %.2f" % (st, r, el))
+        # the refused press did not count for the 90 ms duplicate filter: the same command again
+        # right away is refused too, not answered 200 as if it had been sent
+        st, r = send(lights, "Slow5", session)
+        check(st == 503 and (r or {}).get("error") == "too many waiting Home Assistant commands",
+              "the same command again within 90 ms: 503 too, not a silent 200", "%s %s" % (st, r))
         for t, box in threads:
             t.join(4)
         sts = [box.get("r", (0,))[0] for _, box in threads]
