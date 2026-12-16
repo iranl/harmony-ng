@@ -1401,8 +1401,10 @@ Adds or updates a single command for a device.
     - Macros cannot reference themselves or other macros (returns `400`).
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`. Sending the command runs it on the device's host, once per press, without
-    waiting for its end; `503` while another script runs on that host
-    ([Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands` and `cancel_activity` stop it.
+    waiting for its end (errors: 5.1, [Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands`
+    and `cancel_activity` stop it. A script longer than 1013 bytes or with a line that is no step
+    is refused with `400`, also as a `raw` or `code` that starts with `BT:SCRIPT:`, here and in
+    `commands-batch` (then nothing of the batch is saved).
   - `repeats` (1 to 20, higher is 20) and `port` are numbers or, from a form post, numeric text.
     `repeats` left out keeps the stored value (3 for a new command). It is stored and kept for
     clients, but it does not set how many frames a press sends: the device's `pressMinRepeats`
@@ -2218,6 +2220,9 @@ Transmits an IR command either by device ID and one command name, or raw Pronto 
 (also accepted as `name`) must be one string: a list answers `400`. The reply also carries
 `deviceId` and `command`; a failed send answers `500` with `"error": "IR transmit failed"`, and a
 command of an HTTP or TCP device that finds their send queue full `503` `"send queue full"`.
+A saved Bluetooth script (3.5) that does not start answers `503` `"another Bluetooth script is
+still running"` (on the same host, or four on other hosts), or `409` `"the Bluetooth script has a
+line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the same.
 - **Request by Device Command**:
   ```json
   {

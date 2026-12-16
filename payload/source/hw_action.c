@@ -12,6 +12,7 @@
 #include "bt_common.h"
 #include "bt_ack.h"
 #include "bt_script.h"
+#include "bt_hid_code.h"
 #include "orchestrator.h"
 #include "hub_events.h"
 #include "ble_adv_payload.h"
@@ -373,8 +374,9 @@ void hw_set_bt_script_handler(hw_bt_script_handler_t handler) {
     s_bt_script_handler = handler;
 }
 
-/* A code that can be a key name of hub_btstack ("comma", "ctrl+f"): one word or number without a
- * scheme in front ("HID:", "G:HID", "PS3:") and no longer than the bt_key action takes */
+/* A code that can be a key name of hub_btstack ("comma", "ctrl+f"): a text without a scheme in
+ * front ("HID:", "G:HID", "PS3:") and no longer than the bt_key action takes. hub_btstack decides
+ * whether it is one. */
 static int bt_code_may_be_key(const char *code) {
     size_t len = strlen(code);
     return len > 0 && len <= 64 && !strchr(code, ':') && hub_bt_pipe_value_ok(code);
@@ -995,6 +997,8 @@ int hw_send_result_http(int rc, const char **text) {
     /* an infrared command without a code (an activity step, a Help answer): nothing went out,
      * as POST /api/ir-send and send_command answer it */
     case HW_ERR_NO_CODE: code = 409; t = HW_ERR_NO_CODE_TEXT; break;
+    case HW_ERR_BT_SCRIPT_BUSY: code = 503; t = "another Bluetooth script is still running"; break;
+    case HW_ERR_BT_SCRIPT_BAD: code = 409; t = "the Bluetooth script has a line that is no TEXT, KEY or WAIT step"; break;
     default: break;
     }
     if (text) *text = t;
@@ -1546,39 +1550,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         } else if (strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0) {
             /* a saved script runs once per tap or press, on its own thread (bt_script.c) */
             if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) ret = 0;
-            else ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
+            else {
+                ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
+                /* not started: a retry within the duplicate filter's time gets the same answer */
+                if (ret != 0) s_last_press_ms = 0;
+            }
         } else {
-            int hid_parsed = 0;
-            if (sscanf(keycode_str, "HID:%x:%x", &page, &usage) == 2 ||
-                sscanf(keycode_str, "hid:%x:%x", &page, &usage) == 2) {
-                hid_parsed = 1;
-            } else if (strncasecmp(keycode_str, "G:HID", 5) == 0) {
-                const char *open_p = strchr(keycode_str, '(');
-                while (open_p) {
-                    const char *close_p = strchr(open_p, ')');
-                    if (close_p && close_p > open_p + 1) {
-                        char hex_buf[32] = {0};
-                        size_t hex_len = close_p - (open_p + 1);
-                        if (hex_len < sizeof(hex_buf)) {
-                            memcpy(hex_buf, open_p + 1, hex_len);
-                            unsigned long raw_val = 0;
-                            if (sscanf(hex_buf, "%lx", &raw_val) == 1 && hex_len >= 6) {
-                                page = (unsigned int)((raw_val >> 24) & 0xFF ? ((raw_val >> 24) & 0xFF) : ((raw_val >> 16) & 0xFF));
-                                usage = (unsigned int)(raw_val & 0xFFFF);
-                                hid_parsed = 1;
-                                break;
-                            }
-                        }
-                    }
-                    open_p = close_p ? strchr(close_p + 1, '(') : NULL;
-                }
-            }
-            /* hub_btstack's descriptor has a keyboard (0x07) and a consumer (0x0C)
-             * page only; send anything else by name instead of dropping it. */
-            if (hid_parsed && !((page == 0x07 && usage > 0 && usage <= 0xFF) ||
-                                (page == 0x0C && usage > 0 && usage <= 0x3FF))) {
-                hid_parsed = 0;
-            }
+            /* another page or usage is sent by the command's name instead of dropped */
+            int hid_parsed = bt_hid_code_parse(keycode_str, &page, &usage);
             /* "PS3:<hex>": a Sony BD Remote key code, for a host paired with the PS3 profile */
             unsigned int ps3_code = 0;
             char ps3_end = 0;

@@ -335,9 +335,25 @@ static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     }
 }
 
-/* Whether the command repeats while held; its saved code goes into code ("" when it has none) */
-static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command, char *code, size_t code_len) {
+/* Whether addr, the host of a device, is the one the next key goes to. A device without a usable
+ * address has no host of its own: its keys go to the current one. */
+static int bt_host_is_target(const char *addr) {
+    bd_addr_t a;
+    if (!addr[0] || !parse_bd_addr(addr, a)) return 1;
+    uint16_t cid = g_active_host_idx == -1 ? get_target_host_hid_cid() : 0;
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, a, sizeof(bd_addr_t)) != 0) continue;
+        return i == g_active_host_idx || (cid && g_hosts[i].connected && g_hosts[i].hid_cid == cid);
+    }
+    return 0;
+}
+
+/* Whether the command repeats while held; its saved code goes into code ("" when it has none), the
+ * address of its device's host into host ("" when it names none) */
+static int bt_cmd_is_repeatable(const char *target, const char *command_id, const char *command,
+                                char *code, size_t code_len, char host[32]) {
     code[0] = '\0';
+    host[0] = '\0';
     if (!command_id) command_id = "";
     if (!command) command = "";
     if (!target || !target[0] || (!command_id[0] && !command[0])) return 1;
@@ -365,6 +381,8 @@ static int bt_cmd_is_repeatable(const char *target, const char *command_id, cons
                     cJSON *jn = cJSON_GetObjectItemCaseSensitive(d, "name");
                     const char *nstr = cJSON_IsString(jn) ? jn->valuestring : "";
                     if (strcmp(id_str, target) == 0 || (nstr[0] && strcasecmp(nstr, target) == 0)) {
+                        const char *ha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "bdaddr"));
+                        if (ha) snprintf(host, 32, "%s", ha);
                         cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
                         cJSON *c = NULL, *matched = NULL;
                         cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
@@ -466,10 +484,12 @@ static void bt_dispatch_stage(const char *btn, const char *act_id, kd_stage_t st
         hub_bt_log_debug(msg);
     } else if (strcmp(action, "device_cmd") == 0 && target[0] && (cmd[0] || cmd_id[0])) {
         int to_bt = is_bt_device_id(target), rep = 1;
-        char code[80] = "";
-        if (to_bt) rep = bt_cmd_is_repeatable(target, cmd_id, cmd, code, sizeof(code));
-        /* a saved script is run by hub_daemon (bt_script.c), by the request below */
-        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0) {
+        char code[80] = "", host[32] = "";
+        if (to_bt) rep = bt_cmd_is_repeatable(target, cmd_id, cmd, code, sizeof(code), host);
+        /* By the request below, hub_daemon runs a saved script (bt_script.c) and sends the key of
+         * a device whose host is not the current target, with its TARGET line. A key sent from
+         * here goes to the current target: it went to the host used last. */
+        if (to_bt && strncmp(code, "BT:SCRIPT:", 10) != 0 && bt_host_is_target(host)) {
             if (!g_host_connected || !g_host_hid_cid) {
                 if (!g_host_reconnect_active) {
                     bd_addr_t tgt;

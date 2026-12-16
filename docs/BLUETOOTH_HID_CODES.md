@@ -106,11 +106,13 @@ A keyboard name can carry modifiers in front: `ctrl+`, `shift+`, `alt+` and `win
 ### Scripts
 A code that starts with `BT:SCRIPT:` is a script of one or more lines, one step a line:
 
-- `TEXT words` types the words (at most 240 characters).
+- `TEXT words` types the words (at most 240 bytes; a character outside plain ASCII takes more than one).
 - `KEY name` taps a key: a name from the list above or a `HID:` code.
 - `WAIT ms` waits 0 to 10000 ms.
 
-Empty lines and lines that start with `#` are skipped. The Hub checks the whole script first: with a line that is none of these it sends nothing. A press runs the script once, also while the key stays held, and 35 ms pass between two steps. The Hub does not wait for the script: the next step of an activity starts while it runs. One script at a time runs on a host; a press that would start another one meanwhile is refused.
+Empty lines and lines that start with `#` are skipped. The Hub checks the whole script first: with a line that is none of these it sends nothing. A press runs the script once, also while the key stays held, and 35 ms pass between two steps. The Hub does not wait for the script: the next step of an activity starts while it runs. One script at a time runs on a host, and four on all hosts together; a press that would start another one meanwhile is refused. A script has at most 1013 bytes; a save refuses a longer one, or one with a bad line.
+
+Each step waits until it went out to the host, and the script stops at the first one that did not (the log has the line and the reason). When the host is not connected, the Hub connects it at the first step. A `KEY` waits for that, so a script that starts with a `KEY` also runs on a host that was asleep; a `TEXT` does not wait, and a script that starts with one stops there.
 
 ---
 

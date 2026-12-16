@@ -2,6 +2,7 @@
 #include "bt_script.h"
 #include "bt_common.h"
 #include "hw_action.h"
+#include "bt_ack.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -16,6 +17,9 @@
 
 #define GAP_MS       35 /* between two steps, as the web UIs' default */
 #define TEXT_CHAR_MS 30 /* hub_btstack types a character every 25 ms, its work on top */
+/* The longest a step waits for its answer: hub_btstack gives up a key kept for a disconnected host
+ * after 12.5 s (BT_REQ_WAKE_MAX_MS, hub_btstack/bt_reply.h) */
+#define STEP_ACK_MS  13500
 #define KEY_NAME_MAX 64 /* as the bt_key action (docs/API.md 10.7) */
 
 typedef struct {
@@ -33,6 +37,7 @@ typedef enum { STEP_END, STEP_BAD, STEP_TEXT, STEP_KEY, STEP_WAIT } step_op_t;
 typedef struct {
     step_op_t op;
     int ms;
+    const char *at; /* its line in the script */
     char arg[HUB_BT_TEXT_MAX + 1];
 } step_t;
 
@@ -46,6 +51,7 @@ static step_op_t next_step(const char **pos, step_t *st) {
         while (len && (b[len - 1] == ' ' || b[len - 1] == '\t')) len--;
         if (!len || *b == '#') continue;
 
+        st->at = b;
         size_t word = 0;
         while (word < len && b[word] != ' ' && b[word] != '\t') word++;
         size_t at = word;
@@ -58,11 +64,39 @@ static step_op_t next_step(const char **pos, step_t *st) {
         if (word == 3 && strncasecmp(b, "KEY", 3) == 0)
             return st->op = alen <= KEY_NAME_MAX && hub_bt_pipe_value_ok(st->arg) ? STEP_KEY : STEP_BAD;
         if (word == 4 && strncasecmp(b, "TEXT", 4) == 0) return st->op = STEP_TEXT;
-        if (word != 4 || strncasecmp(b, "WAIT", 4) != 0 || alen > 5 || strspn(st->arg, "0123456789") != alen) return st->op = STEP_BAD;
-        st->ms = atoi(st->arg);
+        if (word != 4 || strncasecmp(b, "WAIT", 4) != 0 || strspn(st->arg, "0123456789") != alen) return st->op = STEP_BAD;
+        const char *digits = st->arg + strspn(st->arg, "0"); /* the web UIs take leading zeros too */
+        if (strlen(digits) > 5) return st->op = STEP_BAD;
+        st->ms = atoi(digits);
         return st->op = st->ms <= BT_SCRIPT_WAIT_MAX_MS ? STEP_WAIT : STEP_BAD;
     }
     return st->op = STEP_END;
+}
+
+static int line_of(const char *script, const char *at) {
+    int n = 1;
+    for (const char *c = script; c < at; c++) n += *c == '\n';
+    return n;
+}
+
+int bt_script_check(const char *script) {
+    const char *pos = script;
+    step_t st = { .at = script };
+    int steps = 0;
+    while (next_step(&pos, &st) > STEP_BAD) steps++;
+    if (st.op == STEP_BAD) return line_of(script, st.at);
+    return steps ? 0 : line_of(script, pos);
+}
+
+int bt_script_check_save(const char *script, char *err, size_t err_len) {
+    if (strlen(script) > BT_SCRIPT_MAX_LEN) {
+        snprintf(err, err_len, "the Bluetooth script is longer than %d bytes", BT_SCRIPT_MAX_LEN);
+        return -1;
+    }
+    int bad = bt_script_check(script);
+    if (!bad) return 0;
+    snprintf(err, err_len, "Bluetooth script line %d is not TEXT words, KEY name or WAIT 0 to %d", bad, BT_SCRIPT_WAIT_MAX_MS);
+    return -1;
 }
 
 static int cancelled(run_t *r) {
@@ -80,12 +114,32 @@ static void pause_ms(run_t *r, int ms, int until_cancel) {
     }
 }
 
-static int send_line(const run_t *r, const char *line) {
+/* Sends one step and waits until hub_btstack says it went out; NULL then, else why not. A key waits
+ * here for a disconnected host to connect. Without request ids (an older hub_btstack) a line the
+ * pipe took counts as sent. until_cancel: a cancel ends the wait. */
+static const char *send_line(run_t *r, const char *line, int until_cancel) {
     if (g_dry_run) {
         printf("[DRY-RUN] BT script step simulated (%s): %s", r->bdaddr, line);
-        return 1;
+        return NULL;
     }
-    return BT_SCRIPT_SEND(r->bdaddr, line);
+    bt_ack_track_begin();
+    bt_ack_begin("script", 0); /* logged by run_thread */
+    uint32_t id = bt_ack_track_end();
+    char target[64];
+    if (id) snprintf(target, sizeof(target), "%s req=%u", r->bdaddr, (unsigned)id);
+    else snprintf(target, sizeof(target), "%s", r->bdaddr);
+    if (!BT_SCRIPT_SEND(target, line)) {
+        if (id) bt_ack_cancel(id);
+        return "hub_btstack did not take the step";
+    }
+    if (!id) return NULL;
+    bt_ack_result_t res;
+    bt_ack_state_t st = BT_ACK_PENDING;
+    for (int ms = 0; ms < STEP_ACK_MS && st == BT_ACK_PENDING && !(until_cancel && cancelled(r)); ms += 100)
+        st = bt_ack_wait(id, 100, &res);
+    bt_ack_release(id);
+    if (st == BT_ACK_ACKED) return NULL;
+    return st == BT_ACK_NACKED ? bt_ack_reason_text(res.reason) : "no answer from hub_btstack";
 }
 
 static void *run_thread(void *arg) {
@@ -98,8 +152,10 @@ static void *run_thread(void *arg) {
         } else {
             char line[HUB_BT_TEXT_MAX + 8];
             snprintf(line, sizeof(line), "%s %s\n", st.op == STEP_TEXT ? "TEXT" : "KEY", st.arg);
-            if (!send_line(r, line)) {
-                printf("[!] Bluetooth script of device %s stopped: hub_btstack did not take a step\n", r->device_id);
+            const char *why = send_line(r, line, st.op == STEP_KEY);
+            if (why) {
+                if (!cancelled(r))
+                    printf("[!] Bluetooth script of device %s stopped at line %d: %s\n", r->device_id, line_of(r->script, st.at), why);
                 break;
             }
             /* to the last character, also when cancelled: the host stays taken until then, so the
@@ -118,14 +174,11 @@ static void *run_thread(void *arg) {
 int bt_script_start(const char *device_id, const char *bdaddr, const char *script) {
     if (!device_id || !bdaddr || !bdaddr[0] || !script) return -1;
     /* the whole script is checked before its first step goes out */
-    const char *pos = script;
-    step_t st;
-    int steps = 0;
-    while (next_step(&pos, &st) > STEP_BAD) steps++;
-    if (st.op == STEP_BAD || !steps) {
-        printf("[!] Bluetooth script of device %s not run: step %d is not TEXT words, KEY name or WAIT 0 to %d\n",
-               device_id, steps + 1, BT_SCRIPT_WAIT_MAX_MS);
-        return -2;
+    int bad = bt_script_check(script);
+    if (bad) {
+        printf("[!] Bluetooth script of device %s not run: line %d is not TEXT words, KEY name or WAIT 0 to %d\n",
+               device_id, bad, BT_SCRIPT_WAIT_MAX_MS);
+        return HW_ERR_BT_SCRIPT_BAD;
     }
 
     char *copy = strdup(script);
@@ -142,7 +195,7 @@ int bt_script_start(const char *device_id, const char *bdaddr, const char *scrip
         free(copy);
         printf("[!] Bluetooth script of device %s not run: %s\n", device_id,
                busy ? "another script still runs on its host" : "too many scripts run");
-        return HW_ERR_QUEUE_FULL;
+        return HW_ERR_BT_SCRIPT_BUSY;
     }
     r->used = 1;
     r->cancel = 0;

@@ -195,6 +195,10 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 /* an infrared command without a code (keyCode and raw empty): nothing to send */
 #define HW_ERR_NO_CODE (-1030)
 #define HW_ERR_NO_CODE_TEXT "The command has no code to send"
+/* A saved Bluetooth script (bt_script.h) did not start: another runs on its host, or
+ * BT_SCRIPT_MAX_ACTIVE run (503); a line of it is no step (409) */
+#define HW_ERR_BT_SCRIPT_BUSY (-1033)
+#define HW_ERR_BT_SCRIPT_BAD (-1034)
 /* a Home Assistant device named by its name, not its id (docs/API.md 12.2): refused from the
  * first use, so a caller never works until a rename and then breaks */
 #define HW_ERR_HA_BY_NAME (-1012)
