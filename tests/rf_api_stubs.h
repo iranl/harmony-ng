@@ -79,5 +79,28 @@ int rf_keymap_layer_set(uint8_t slot, int on, const char *name) {
     snprintf(g_stub_layer_name, sizeof(g_stub_layer_name), "%s", name ? name : "");
     return (name && strcmp(name, "refused") == 0) ? -1 : 0;
 }
+/* a client acting as a remote slot (POST /api/rf/key-run, key-list, favorite-list): no slot has a
+ * map. Loose types, as above: rf_api.c reads the result only when the reason is ok (0); 3 is
+ * RF_API_NO_MAP (rf_keymap.h) */
+const char *rf_api_reason_str(int r) { return r == 3 ? "no_map" : "invalid_slot"; }
+const char *rf_key_kind_str(int k) { (void)k; return "none"; }
+int rf_keymap_api_key(uint8_t slot, const char *button, const char *action, void *out) {
+    (void)slot; (void)button; (void)action; (void)out;
+    return 3;
+}
+int rf_keymap_api_favorite(uint8_t slot, const char *label, void *out) {
+    (void)slot; (void)label; (void)out;
+    return 3;
+}
+void *rf_keymap_api_favorites(uint8_t slot, const char *activity, int *reason) {
+    (void)slot; (void)activity;
+    *reason = 3;
+    return NULL;
+}
+void *rf_keymap_api_keys(uint8_t slot, int *reason) {
+    (void)slot;
+    *reason = 3;
+    return NULL;
+}
 
 #endif

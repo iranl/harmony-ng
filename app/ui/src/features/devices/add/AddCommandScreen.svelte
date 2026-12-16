@@ -15,7 +15,9 @@
     isMacro,
     saveCommand,
     saveCommands,
+    saveMacro,
     type CommandFields,
+    type MacroDraft,
   } from '../../../lib/services/commands';
   import { sendDeviceCommand, sendIrCode } from '../../../lib/services/devices';
   import { commandForm, testPress } from '../command-form';
@@ -50,7 +52,13 @@
   import IrPaste from './IrPaste.svelte';
   import HarmonyArchive from './HarmonyArchive.svelte';
   import CommunityIr from './CommunityIr.svelte';
-  import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
+  import {
+    catalogueFields,
+    catalogueMacro,
+    choicePlugin,
+    creatableChoices,
+    newCommandFields,
+  } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
   import MqttCommand from './MqttCommand.svelte';
@@ -129,9 +137,7 @@
         ({ plugins }) => {
           if (read !== catalogueReads) return;
           const definition = plugins.find((each) => each.id === id)?.device_definition;
-          // A sequence is saved with its steps, which no creator here makes.
-          const commands = pluginCatalogue(id, definition).filter((each) => !isMacro(each));
-          catalogue = { plugin: id, commands, error: '' };
+          catalogue = { plugin: id, commands: pluginCatalogue(id, definition), error: '' };
         },
         (failure: unknown) => {
           if (read === catalogueReads)
@@ -206,14 +212,18 @@
     return summary(await testNet(http, on.id, { command: name }));
   }
 
-  /** Adds the commands (in pieces the Hub takes), then reads the list again. */
+  /**
+   * Adds the commands (in pieces the Hub takes), then the sequences, one by one: the Hub refuses
+   * one whose steps name a command the device does not have. Then reads the list again.
+   */
   async function addAll(
     on: Device,
     to: TransportChoice,
     all: readonly CommandFields[],
+    macros: readonly MacroDraft[] = [],
   ): Promise<string> {
     const fields = all.map((each) => newCommandFields(on, to, each));
-    const count = await saveCommands(http, on.id, fields).catch(async (failure: unknown) => {
+    const count = await saveWithMacros(on, fields, macros).catch(async (failure: unknown) => {
       if (!(failure instanceof CommandsPartlySaved)) throw failure;
       // The pieces stored are on the Hub: the list shows them, the status line says what is not.
       await inventory.load();
@@ -228,6 +238,49 @@
     });
     await inventory.load();
     return t('command_add.added_all', { count });
+  }
+
+  async function saveWithMacros(
+    on: Device,
+    fields: readonly CommandFields[],
+    macros: readonly MacroDraft[],
+  ): Promise<number> {
+    let stored = fields.length > 0 ? await saveCommands(http, on.id, fields) : 0;
+    for (const macro of macros) {
+      try {
+        await saveMacro(http, on.id, macro);
+      } catch (failure) {
+        if (stored === 0) throw failure;
+        throw new CommandsPartlySaved(stored, failure);
+      }
+      stored += 1;
+    }
+    return stored;
+  }
+
+  /** Adds an entry of the plugin's catalogue: a command, or a sequence with its steps. */
+  async function addCatalogued(
+    on: Device,
+    to: TransportChoice,
+    command: DeviceCommand,
+  ): Promise<string> {
+    if (!isMacro(command)) return add(on, to, catalogueFields(command));
+    await saveMacro(http, on.id, catalogueMacro(on, plugin, command));
+    await inventory.load();
+    return t('command_add.added_command', { command: command.name });
+  }
+
+  function addAllCatalogued(
+    on: Device,
+    to: TransportChoice,
+    commands: readonly DeviceCommand[],
+  ): Promise<string> {
+    return addAll(
+      on,
+      to,
+      commands.filter((each) => !isMacro(each)).map(catalogueFields),
+      commands.filter(isMacro).map((each) => catalogueMacro(on, plugin, each)),
+    );
   }
 
   /** Sends a saved plugin command, in its slot on a combined device. */
@@ -474,8 +527,8 @@
               {choice}
               {plugin}
               commands={catalogue.commands}
-              add={(fields) => add(device, choice, fields)}
-              addAll={(all) => addAll(device, choice, all)}
+              add={(command) => addCatalogued(device, choice, command)}
+              addAll={(commands) => addAllCatalogued(device, choice, commands)}
             />
           {/if}
         </div>

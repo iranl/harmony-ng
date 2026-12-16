@@ -1,5 +1,6 @@
-import type { CommandFields } from '../../../lib/services/commands';
+import { isMacro, type CommandFields, type MacroDraft } from '../../../lib/services/commands';
 import { commandOf } from '../../../lib/services/devices';
+import { pluginSteps } from '../../../lib/services/plugins';
 import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { commandCode } from '../command-codes';
 import {
@@ -85,6 +86,32 @@ export function choicePlugin(device: Device, choice: TransportChoice): string {
   return choice.plugin ?? devicePlugins(device)[0] ?? commandPlugin(device, { name: '' });
 }
 
+/** Whether the device has a catalogue entry: a sequence by its name, as it has no code. */
+export function hasCatalogued(
+  device: Device,
+  choice: TransportChoice,
+  command: DeviceCommand,
+): boolean {
+  return isMacro(command)
+    ? nameTaken(device, { name: '', transport: 'macro' }, command.name)
+    : hasCommand(device, choice, { name: command.name, code: command.keyCode ?? '' });
+}
+
+/**
+ * A plugin's sequence as a save sends it. On a combined device its steps name this plugin's
+ * commands, as another plugin of the device may have one of the same name.
+ */
+export function catalogueMacro(device: Device, plugin: string, command: DeviceCommand): MacroDraft {
+  const steps = command.macroSteps ?? [];
+  return {
+    name: command.name,
+    oldName: '',
+    commandId: '',
+    commandClass: command.commandClass ?? 'auto',
+    steps: device.type === 'Combined' ? pluginSteps(plugin, steps) : steps,
+  };
+}
+
 /** A catalogue entry as a save sends it: its code, and its range and infrared alternative. */
 export function catalogueFields({
   name,
@@ -92,6 +119,7 @@ export function catalogueFields({
   range,
   irKeyCode,
   irWhen,
+  commandClass,
 }: DeviceCommand): CommandFields {
   return {
     name,
@@ -99,5 +127,6 @@ export function catalogueFields({
     ...(Array.isArray(range) && { range: range.filter((n): n is number => typeof n === 'number') }),
     ...(irKeyCode && { irKeyCode }),
     ...(irWhen && { irWhen }),
+    ...(commandClass && { commandClass }),
   };
 }

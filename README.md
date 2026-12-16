@@ -35,7 +35,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
-| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable, or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
+| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable (or over Wi-Fi when the PC never sees it on USB), or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
 | **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
@@ -45,7 +45,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 
 ### 3-Step Hub Setup Workflow
 
-1. **Step 1: Root Hub** (Standard Hub over USB HID; Pro 2400 over LAN):
+1. **Step 1: Root Hub** (Standard Hub over USB HID, or over LAN when it never shows up on USB; Pro 2400 over LAN):
    Connect a Standard Hub to your PC via Micro-USB and run:
    ```bash
    python tools/root_hub_usb.py --wifi-ssid "YourNetworkName"   # asks for Wi-Fi password
@@ -56,6 +56,8 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    ```bash
    python tools/root_hub_lan.py <YOUR_HUB_IP>
    ```
+   A **Standard Hub that never enumerates on USB** can also root over LAN: factory-reset it, join Wi-Fi with the official Harmony app's "Set up a new hub" (quit when it hangs at Logitech login — do not sign in), then run the same `root_hub_lan.py <YOUR_HUB_IP>`. The LAN tool needs an unprovisioned Hub. See the [installation guide](docs/FIRST_INSTALL_HUB.md#step-23-lan-rooting-harmony-pro-2400-or-a-standard-hub-that-will-not-enumerate-on-usb).
+
    The USB tool (`root_hub_usb.py`) verifies official firmware, saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent SSH access. The LAN tool (`root_hub_lan.py`) installs Dropbear SSH with an Ed25519 key (session-only on Pro 2400 until `deploy_hub.py` or `install_kernel6.py` runs) and saves a partition backup; SSH runs key-only when a valid key is present, with Hub `unitid` password fallback when no key is set.
 
 2. **Step 2: Transition to Linux 6.18 LTS System**:
@@ -170,7 +172,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - **WPA3-Personal (SAE) Support**: Connects securely to modern WPA3-Personal networks as well as mixed WPA2/WPA3 networks.
 - **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. Its drivers and firmware are a package the Hub downloads from its update source by itself when the switch is turned on, and updates keep ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)). The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
 - **Fallback Networks**: the Hub keeps a prioritized list of stored networks. If the adapter is unplugged, the Hub goes back to its built-in 2.4 GHz radio within seconds (the Wi-Fi link is down while the drivers swap), on the networks it has stored. With the adapter in, the built-in radio is not loaded.
-- **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (git checkout; from the release bundle: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
+- **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (in a release bundle without that tool, v4.0.0 beta-3 and older: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
 
 ### 3. Native Ethernet & Device Tree USB EHCI
 - **Device Tree USB EHCI Host Controller**: In Linux 6.18, USB 2.0 High-Speed (480 Mbps) host mode is probed natively via Device Tree. This completely retires the legacy Linux 2.6.31 runtime `/dev/mem` syscall table patch (`register_ehci`).
@@ -291,6 +293,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── build_webui.py      # Frontend Vite builder and gzip compressor
 │   ├── compile_all.sh      # Master build script for Hub and remote binaries
 │   └── deploy_hub.py       # Hub deployment script (cross-platform Python)
+├── CONTRIBUTING.md         # Rules for issues and pull requests
 ├── docs/                   # Technical documentation
 │   ├── API.md              # Complete REST & WebSocket API specification
 │   ├── PLUGINS.md          # Plugin architecture, marketplace, and developer guide
@@ -305,7 +308,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── RNDIS_AND_NETWORK_SETUP.md # USB network (RNDIS) driver and setup guide
 │   ├── openapi.yaml        # OpenAPI 3.1 description of the HTTP API
 │   ├── index.html          # Swagger UI page for openapi.yaml (GitHub Pages)
-│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Recovery, UART, and SPI flash guide
+│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Hub recovery: emergency boot, factory reset, serial console
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
 │   ├── UI_DESIGN.md        # Design draft of the new app (web, Android, iOS, desktop; not implemented)
@@ -469,6 +472,12 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
 - **Hub logs and log levels (set from the web UI or `POST /system`)**: [`docs/API.md`, section 1.7](docs/API.md#17-hub-logs)
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request.
 
 ---
 

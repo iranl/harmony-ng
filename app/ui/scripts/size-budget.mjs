@@ -9,7 +9,7 @@
 //   the app included, in /tmp (update.sh), where each file takes whole 4 KB pages: about 1 MB for
 //   the 186 files of main, so there the number of files counts more than this sum.
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
@@ -90,7 +90,7 @@ async function main() {
   for (const path of paths.sort()) {
     const contents = await readFile(path);
     rows.push({
-      file: relative(DIST_DIR, path),
+      file: relative(DIST_DIR, path).split(sep).join('/'),
       raw: contents.byteLength,
       gzip: gzipSync(contents, { level: 9 }).byteLength,
     });

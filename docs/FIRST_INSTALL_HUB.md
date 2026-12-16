@@ -70,7 +70,7 @@ If your Hub is running stock firmware with SSH disabled, use this one-time autom
 2. The Hub powers on and enumerates on USB as `046D:C129`.
 
 > [!NOTE]
-> **Harmony Pro 2400**: The Pro 2400's Micro-USB port is power-only (no USB HID/data). Use **Step 2.3: LAN Rooting (Harmony Pro 2400)** below instead of `root_hub_usb.py`.
+> **Harmony Pro 2400**: The Pro 2400's Micro-USB port is power-only (no USB HID/data). Use [**Step 2.3, Harmony Pro 2400 (Ethernet)**](#harmony-pro-2400-ethernet) below instead of `root_hub_usb.py`.
 
 ### Step 2.2: Run Automated USB Root Tool
 Run the all-in-one root tool:
@@ -82,6 +82,9 @@ python tools/root_hub_usb.py --hub-ip <YOUR_HUB_IP>
 # If your Hub is factory-reset or needs Wi-Fi credentials configured:
 python tools/root_hub_usb.py --wifi-ssid "YourNetworkName"   # asks for the Wi-Fi password
 ```
+
+> [!NOTE]
+> **Hub never detected on USB?** If `root_hub_usb.py` reports "Harmony Hub not detected on USB" on every cable and PC (some Standard Hubs never enumerate over USB), root it over the network instead — see **Step 2.3: LAN Rooting**.
 
 The tool automatically:
 1. Detects the Harmony Hub on USB HID (`046D:C129` or `046D:C132`).
@@ -118,8 +121,13 @@ What `tools/root_hub_usb.py` needs, and when it stops:
 
 Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot`, `--no-backup` and `--backup-only` (with `--hub-ip`: only the stock backup of a Hub rooted earlier).
 
-### Step 2.3: LAN Rooting (Harmony Pro 2400)
-Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
+### Step 2.3: LAN Rooting (Harmony Pro 2400, or a Standard Hub that will not enumerate on USB)
+Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundle beside `root_hub_usb.py` from the first release after v4.0.0 beta-3 on; with an older bundle, download [`root_hub_lan.py`](../tools/root_hub_lan.py) from `main` into its `tools/` folder) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/iranl/harmony-ng/issues/458)).
+
+> [!IMPORTANT]
+> **The LAN tool needs an unprovisioned Hub.** The local root path it uses is only permitted while the Hub has no cloud account bound (factory-reset state). On both models the sequence below reaches that state; do **not** complete Logitech cloud login.
+
+#### Harmony Pro 2400 (Ethernet)
 
 1. **Factory reset** the Pro 2400 (clears cloud auth so the local `setup.firmware?packageremove` path is permitted).
 2. **Connect Ethernet**: Plug the Pro 2400 into your network via RJ45/PoE so `eth1` obtains an IP address.
@@ -136,6 +144,22 @@ Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only Sq
 
 > [!NOTE]
 > **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `tag_ar9331.ko` / `CONFIG_NET_DSA_AR9331`) are supported.
+
+#### Standard Hub over Wi-Fi (USB will not enumerate)
+
+A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/iranl/harmony-ng/issues/458)):
+
+1. **Factory reset** the Hub as in [Hardware Factory Reset](#hardware-factory-reset-zero-disassembly-method). This clears any cloud account and returns it to the unprovisioned state the LAN tool needs.
+2. **Join Wi-Fi with the Logitech Harmony app**: in the phone app, choose **Set up a new hub**. Let it discover the Hub and join it to your 2.4 GHz Wi-Fi. When the app moves on to **sign in with your Logitech account**, it will hang (the MyHarmony cloud is EOL) — **quit the app here**. Do not log in. The Hub is now on your Wi-Fi but still unprovisioned.
+3. **Find the Hub's IP** from your router's client list (or the app's device screen before you quit).
+4. **Run the LAN root tool** against that address:
+   ```bash
+   python tools/root_hub_lan.py <YOUR_HUB_IP>
+   ```
+   It provisions offline (`mode=2`), enables XMPP, stages Dropbear and takes the stock backup, the same as for the Pro 2400 above. Look at its summary: without a `Persistence:` line, SSH survives a restart. With that line (`SESSION-ONLY` or `NOT VERIFIED`), do not restart the Hub before the kernel install ([section 4](#the-linux-618-hub-system)), as on the Pro 2400. Continue with **Step 2.4**.
+
+> [!TIP]
+> Try `root_hub_usb.py` (Step 2.2) first — it checks and updates firmware and is the tested path for Standard Hubs. Fall back to the LAN tool only when the Hub never appears on USB on any cable or PC.
 
 ### Step 2.4: Verify SSH Access
 Test SSH connectivity over your local network:
@@ -281,7 +305,7 @@ ssh -i <YOUR_CURRENT_KEY> root@<YOUR_HUB_IP> 'echo >> /home/root/.ssh/authorized
 # (a new connection: with ControlMaster in ~/.ssh/config it would else reuse the login above)
 ssh -i ~/.ssh/harmony_owner_ed25519 -o IdentitiesOnly=yes -o PubkeyAcceptedKeyTypes=ssh-ed25519 \
     -o ControlMaster=no -o ControlPath=none root@<YOUR_HUB_IP> true
-python build/deploy_hub.py <YOUR_HUB_IP> --key ~/.ssh/harmony_owner_ed25519
+python build/deploy_hub.py <YOUR_HUB_IP> --key ~/.ssh/harmony_owner_ed25519   # release bundle: python deploy_hub.py ...
 ```
 
 In Windows PowerShell, which has no `<`, the append is `Get-Content $env:USERPROFILE\.ssh\harmony_owner_ed25519.pub | ssh -i <YOUR_CURRENT_KEY> root@<YOUR_HUB_IP> "echo >> /home/root/.ssh/authorized_keys; cat >> /home/root/.ssh/authorized_keys"`.
@@ -291,7 +315,7 @@ The line must start with `ssh-ed25519 ` and the whole key, or with one options f
 ### The Linux 6.18 Hub system
 
 > [!CAUTION]
-> **Power Safety**: You are strongly advised to **only** install or update the Linux 6.18 kernel when the Hub is powered from a **battery-backed device** (e.g., a power bank or a laptop). Cutting or losing power during the flash write or first reboot risks **soft-bricking** the Hub, which cannot be fixed by a hardware factory reset and requires **serial UART recovery** ([OFFLINE_UNBRICK_AND_ROOT_GUIDE.md](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#9-recovering-from-a-failed-linux-618-kernel-install)). The `install_kernel6.py` script will ask you to confirm this before proceeding.
+> **Power Safety**: You are strongly advised to **only** install or update the Linux 6.18 kernel when the Hub is powered from a **battery-backed device** (e.g., a power bank or a laptop). Cutting or losing power during the flash write or first reboot risks **soft-bricking** the Hub, which cannot be fixed by a hardware factory reset and requires **serial UART recovery** ([OFFLINE_UNBRICK_AND_ROOT_GUIDE.md](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start)). The `install_kernel6.py` script will ask you to confirm this before proceeding.
 
 Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one data partition) instead of the stock 2.6.31 firmware. Only the install tool switches a Hub to it; an online update never does (it only updates a Hub that already runs it).
 
@@ -300,7 +324,7 @@ Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one da
 python tools/install_kernel6.py <YOUR_HUB_IP>
 ```
 
-If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recovering from a Failed Linux 6.18 Kernel Install](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#9-recovering-from-a-failed-linux-618-kernel-install) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
+If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recover a Hub whose kernel does not start](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
 
 On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era Harmony-NG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
 
@@ -347,7 +371,7 @@ of reach, connect it to a computer over USB and set the network with
 
 ## 6. Factory Reset & Returning to Stock
 
-If you ever wish to revert any changes, test official firmware, or recover from an unexpected state:
+To revert changes, test official firmware, or recover from an unexpected state. When the Hub is out of reach or does not start, begin with the [Offline Recovery and Unbrick Guide](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md):
 
 ### Software Factory Reset (Web UI or SSH)
 On stock-kernel Hubs, the web UI's "Revert to Stock Firmware" and `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` both run the Hub's one reset script, `factory_reset.sh`. It puts back the stock boot files (`/etc/init.d/rcS.local`, `/etc/network/interfaces`) and deletes what harmony-ng keeps on the Hub: devices, activities and button maps, web UI accounts and tokens, the MQTT settings with their password, the Bluetooth keys, the Wi-Fi configuration (back to the stock firmware's copy, so the Hub needs Wi-Fi setup again) and SSH access. Save a backup first (`python tools/backup_hub.py`) to keep any of it. On Linux 6.18 Hubs, `factory_reset.sh` and the web UI reset are blocked because they cannot restore the stock kernel and root filesystem; use `python tools/rollback_kernel6.py <hub-ip> <backup-dir>` over SSH instead.
@@ -360,11 +384,11 @@ It removes harmony-ng's data only. The stock firmware's own data stays (`/data/r
 1. **Unplug the micro-USB cable** from the back of the Hub.
 2. **Press and hold the Pair/Reset button** on the rear of the Hub.
 3. While holding the button, **plug the micro-USB cable into your PC**.
-4. Keep holding for **15–20 seconds** until the front LED flashes red rapidly, then release.
+4. Keep holding until the front LED flashes red rapidly (15–20 s on the stock kernel, about 20 to 30 s on Linux 6.18; go by the light), then release.
 5. On a stock-kernel Hub, the Hub formats the writable overlay (`/data` and `/cache`) and reboots to pristine stock SquashFS firmware (~30–45s); the front LED pulses red slowly.
 6. On a Linux 6.18 Hub, the Hub erases the whole `data` partition (`/data` and `/cache`, including Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi config, and SSH keys; only the Bluetooth chip's stock files are kept, see below) and boots into the Linux 6.18 base system with USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) active. To get back in over SSH:
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`
-   - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
+   - Connect via `ssh root@192.168.7.1` to re-deploy Harmony-NG (`python build/deploy_hub.py 192.168.7.1`, from the release bundle `python deploy_hub.py 192.168.7.1`) or revert to stock (`python tools/rollback_kernel6.py 192.168.7.1 <backup-dir>`).
 
 #### Bluetooth after a factory reset (Linux 6.18)
 The Bluetooth chip needs three files of the stock firmware (`csr8811-a06.psr`, `csr8811-a08.psr`, `csr8811-a08-pb1.psr`). No Harmony-NG download holds them: the switch to Linux 6.18 copies them from the stock system to `/kernel6/firmware` on the Hub. A hardware factory reset now keeps them, but a Hub with the kernel of v4.0.0 erased them. With v4.0.0 Bluetooth then stays off: the Bluetooth page says `BTstack daemon stopped`, and the system log repeats `Bluetooth radio did not attach`. Later versions start the chip with its basic settings about a minute after the boot; the system log then says that the file is missing. Bluetooth works that way, but without the chip maker's fixes, so putting the files back is better.
