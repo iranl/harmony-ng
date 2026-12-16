@@ -133,11 +133,12 @@ describe('DeviceSettingsScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
   });
 
-  it('sends the timings, warm-up and blasters, each held to what the Hub takes', async () => {
+  it('sends the timings, warm-up and blasters, each held to its limit', async () => {
     const { http } = setup('2001');
     await screen.findByRole('textbox', { name: 'Name' });
 
-    // Delays go by 10 ms up to 10 s, repeats up to 20, the warm-up up to 120 s (docs/API.md 3.2).
+    // Delays go up to 10 s, repeats up to 20, the warm-up up to 120 s (docs/API.md 3.2); the app
+    // also rounds the delays to 10 ms.
     await setNumber('After another device (ms)', 99999);
     await setNumber('Between repeats (ms)', 1234);
     await setNumber('Frames after the first', 50);
@@ -564,12 +565,15 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
   });
 
-  it('measures the reconnect delay with the wake command, and applies both to the form', async () => {
-    const { http, snackbar } = setup('2002', undefined, (device) => ({
-      ...device,
-      bdaddr: 'AA:BB:CC:DD:EE:01',
-      btReconnectDelaySec: 9,
-    }));
+  /** A device linked to the fixture's host that is not connected, with a wait of its own. */
+  const unconnected = (device: Device): Device => ({
+    ...device,
+    bdaddr: 'AA:BB:CC:DD:EE:01',
+    btReconnectDelaySec: 9,
+  });
+
+  /** Makes the Bluetooth status read every host connected once `connect` is called. */
+  function hostConnects(http: ReturnType<typeof setup>['http']): () => void {
     let connected = false;
     const read = http.get.getMockImplementation()!;
     http.get.mockImplementation(async (path: string) =>
@@ -580,28 +584,40 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
           }
         : read(path),
     );
+    return () => (connected = true);
+  }
+
+  /** Opens the measure and starts it with the TV's PowerOn as the wake command. */
+  async function startMeasure() {
     await userEvent.click(await screen.findByRole('button', { name: 'Measure the delay' }));
-    const sheet = screen.getByRole('dialog', { name: 'Measure the delay' });
+    const sheet = within(screen.getByRole('dialog', { name: 'Measure the delay' }));
     await userEvent.selectOptions(
-      within(sheet).getByRole('combobox', { name: 'Command that wakes it' }),
+      sheet.getByRole('combobox', { name: 'Command that wakes it' }),
       '2001:PowerOn',
     );
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Start' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Start' }));
+    return sheet;
+  }
+
+  const result = (sheet: ReturnType<typeof within>) =>
+    sheet.findByRole('button', { name: /^Use \d+ s$/ }, { timeout: 3000 });
+
+  it('measures the reconnect delay with the wake command, and applies both to the form', async () => {
+    const { http, snackbar } = setup('2002', undefined, unconnected);
+    const connect = hostConnects(http);
+    const sheet = await startMeasure();
     expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
       deviceId: '2001',
       command: 'PowerOn',
       live: true,
     });
-    connected = true;
+    connect();
 
-    const apply = await within(sheet).findByRole(
-      'button',
-      { name: /^Use \d+ s$/ },
-      { timeout: 3000 },
-    );
+    const apply = await result(sheet);
     const delay = Number(/\d+/.exec(apply.textContent ?? '')![0]);
     await userEvent.click(apply);
 
+    expect(screen.queryByRole('dialog', { name: 'Measure the delay' })).toBeNull();
     expect(snackbar.show).toHaveBeenCalledWith(`Wait set to ${delay} s. Save to keep it.`);
     await userEvent.click(save());
     expect(http.post).toHaveBeenLastCalledWith('/api/device-save', {
@@ -610,6 +626,47 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       btTriggerDeviceId: '2001',
       btTriggerCommandName: 'PowerOn',
     });
+  });
+
+  it('keeps a measure running while the device list is read again', async () => {
+    const { http, inventory, devices } = setup('2002', undefined, unconnected);
+    const connect = hostConnects(http);
+    const sheet = await startMeasure();
+
+    // Another client's change: every read gives new device objects, this one unchanged.
+    const index = devices.findIndex((device) => device.id === '2002');
+    devices[index] = { ...devices[index] };
+    await inventory.load();
+    connect();
+
+    expect(await result(sheet)).toBeInTheDocument();
+    expect(sheet.getByRole('combobox', { name: 'Command that wakes it' })).toHaveValue(
+      '2001:PowerOn',
+    );
+  });
+
+  it('stops a measure on Cancel', async () => {
+    const { http } = setup('2002', undefined, unconnected);
+    const connect = hostConnects(http);
+    const sheet = await startMeasure();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Cancel' }));
+    connect();
+
+    expect(sheet.getByRole('button', { name: 'Start' })).toBeEnabled();
+    // Twice the status poll: a measure still running would have seen the host by then.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(sheet.queryByRole('button', { name: /^Use \d+ s$/ })).toBeNull();
+  });
+
+  it('measures only from a host that is not connected, which the sheet can disconnect', async () => {
+    const { http } = setup('2002');
+    await userEvent.click(await screen.findByRole('button', { name: 'Measure the delay' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Measure the delay' }));
+
+    expect(sheet.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await userEvent.click(sheet.getByRole('button', { name: 'Disconnect' }));
+    expect(http.post).toHaveBeenCalledWith('/api/bt-disconnect', { bdaddr: 'AA:BB:CC:DD:EE:FF' });
   });
 
   it('unlinks the host after asking', async () => {
