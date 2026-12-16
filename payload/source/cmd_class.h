@@ -78,10 +78,16 @@ static inline int hw_command_is_repeatable(const cJSON *dev, const cJSON *cmd) {
         if (device_command_is_macro(cmd)) return 0;
     }
     int combined = device_is_combined(dev);
+    /* A Home Assistant command (a HomeAssistant device's, or a Combined device's "ha" command,
+     * docs/API.md 12.3): its press, holds and release go to ha_command_send(), whose class decides
+     * (12.4: only a "step" command ticks while held, any other is sent once on the press). Never
+     * fired once here, by its transport or its name: a held step command of a Combined device then
+     * stepped once, and a press became a tap. An explicit commandClass still counts (above). */
+    if (device_is_home_assistant(dev) || (combined && cmd && device_command_transport(dev, cmd) == DEV_TR_HA))
+        return 1;
     if (combined) {
         int tr = device_command_transport(dev, cmd);
-        if (tr == DEV_TR_HTTP || tr == DEV_TR_TCP || tr == DEV_TR_MQTT ||
-            tr == DEV_TR_HA || tr == DEV_TR_MACRO) return 0;
+        if (tr == DEV_TR_HTTP || tr == DEV_TR_TCP || tr == DEV_TR_MQTT || tr == DEV_TR_MACRO) return 0;
     } else if (dev) {
         if (net_device_kind(dev) != NET_KIND_NONE) return 0;
         const cJSON *dp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");

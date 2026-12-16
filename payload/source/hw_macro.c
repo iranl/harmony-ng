@@ -19,9 +19,20 @@ typedef struct {
     char plugin[64];
 } macro_step_t;
 
+/* Who started the macro, for its Home Assistant steps (docs/API.md 12.1, 12.4): the route and
+ * the broker login decide the refusals, the origin and slot go into the frame. Kept with the
+ * running macro, as its steps are sent later by the main loop, where no caller's context is. */
+typedef struct {
+    int origin;
+    int route;
+    int slot;
+    int mqtt_login;
+} macro_caller_t;
+
 typedef struct {
     int active;
     uint32_t gen;
+    macro_caller_t caller;
     char device_id[64];
     char macro_id[32];
     int step_count;
@@ -35,6 +46,38 @@ typedef struct {
 static pthread_mutex_t s_macro_lock = PTHREAD_MUTEX_INITIALIZER;
 static macro_slot_t s_slots[HW_MACRO_MAX_ACTIVE];
 static uint32_t s_next_gen = 1;
+static int (*s_mqtt_login)(void);
+
+void hw_macro_set_mqtt_login(int (*fn)(void)) {
+    s_mqtt_login = fn;
+}
+
+/* The context of the thread that starts the macro (none: the API) */
+static void caller_take(macro_caller_t *c) {
+    const ha_send_ctx_t *x = g_ha_ctx;
+    c->origin = x ? x->origin : HA_ORIGIN_API;
+    c->route = x ? x->route : HA_ORIGIN_API;
+    c->slot = x ? x->slot : 0;
+    c->mqtt_login = x ? x->mqtt_login : 0;
+}
+
+/* A step is sent with the context of whoever started the macro: no value (a macro step has
+ * none), never waited for. Over MQTT the broker login counts when the step goes out, as for a
+ * queued job (hub_mqtt.c). Give the returned context back with ha_ctx_pop(). */
+static ha_send_ctx_t *caller_push(const macro_caller_t *c, ha_send_ctx_t *ctx) {
+    ha_ctx_init(ctx, c->origin);
+    ctx->route = c->route;
+    ctx->slot = c->slot;
+    ctx->mqtt_login = c->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : c->mqtt_login);
+    return ha_ctx_push(ctx);
+}
+
+static void hold_release_as(hw_hold_t *h, const macro_caller_t *c) {
+    ha_send_ctx_t ctx;
+    ha_send_ctx_t *prev = caller_push(c, &ctx);
+    hw_hold_release(h);
+    ha_ctx_pop(prev);
+}
 
 static int copy_str_field(const cJSON *o, const char *k, char *out, size_t sz) {
     if (!out || !sz) return 0;
@@ -56,6 +99,7 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
     memset(&next, 0, sizeof(next));
     snprintf(next.device_id, sizeof(next.device_id), "%s", device_id);
     copy_str_field(macro_cmd, "id", next.macro_id, sizeof(next.macro_id));
+    caller_take(&next.caller);
 
     const cJSON *s = NULL;
     cJSON_ArrayForEach(s, ms) {
@@ -97,6 +141,7 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
 
     hw_hold_t old_hold;
     memset(&old_hold, 0, sizeof(old_hold));
+    macro_caller_t old_caller = next.caller;
 
     pthread_mutex_lock(&s_macro_lock);
     int idx = -1;
@@ -120,13 +165,14 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
     }
     if (s_slots[idx].active && s_slots[idx].hold.active) {
         old_hold = s_slots[idx].hold;
+        old_caller = s_slots[idx].caller;
     }
     next.active = 1;
     next.gen = s_next_gen++;
     s_slots[idx] = next;
     pthread_mutex_unlock(&s_macro_lock);
 
-    if (old_hold.active) hw_hold_release(&old_hold);
+    if (old_hold.active) hold_release_as(&old_hold, &old_caller);
     return 0;
 }
 
@@ -142,13 +188,17 @@ void hw_macro_tick(void) {
                 break;
             }
             uint32_t gen = sl->gen;
+            macro_caller_t caller = sl->caller;
+            ha_send_ctx_t hctx;
 
             /* 1. Active step hold: copy hold state and tick outside lock */
             if (sl->hold.active) {
                 hw_hold_t h = sl->hold;
                 pthread_mutex_unlock(&s_macro_lock);
 
+                ha_send_ctx_t *hprev = caller_push(&caller, &hctx);
                 int still = hw_hold_tick(&h, now);
+                ha_ctx_pop(hprev);
                 pthread_mutex_lock(&s_macro_lock);
                 if (sl->active && sl->gen == gen) {
                     sl->hold = h;
@@ -200,7 +250,9 @@ void hw_macro_tick(void) {
             if (st.hold_ms > 0) {
                 hw_hold_t h;
                 memset(&h, 0, sizeof(h));
+                ha_send_ctx_t *hprev = caller_push(&caller, &hctx);
                 int rc = hw_hold_press_ref(&h, dev_id, 0, cid, cmd, tr, plug, st.hold_ms, now);
+                ha_ctx_pop(hprev);
                 pthread_mutex_lock(&s_macro_lock);
                 if (sl->active && sl->gen == gen) {
                     if (rc == 0 && h.active) {
@@ -210,14 +262,16 @@ void hw_macro_tick(void) {
                     }
                 } else if (rc == 0 && h.active) {
                     pthread_mutex_unlock(&s_macro_lock);
-                    hw_hold_release(&h);
+                    hold_release_as(&h, &caller);
                     break;
                 }
                 pthread_mutex_unlock(&s_macro_lock);
                 if (rc == 0 && h.active) break;
                 now = hw_hold_now_ms();
             } else {
+                ha_send_ctx_t *hprev = caller_push(&caller, &hctx);
                 hw_device_command_send_ref(dev_id, 0, cid, cmd, tr, plug, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+                ha_ctx_pop(hprev);
                 pthread_mutex_lock(&s_macro_lock);
                 if (sl->active && sl->gen == gen) sl->step_idx++;
                 pthread_mutex_unlock(&s_macro_lock);
@@ -229,13 +283,17 @@ void hw_macro_tick(void) {
 
 static void hw_macro_cancel_matching(const char *device_id) {
     hw_hold_t holds[HW_MACRO_MAX_ACTIVE];
+    macro_caller_t callers[HW_MACRO_MAX_ACTIVE];
     int nh = 0;
 
     pthread_mutex_lock(&s_macro_lock);
     for (int i = 0; i < HW_MACRO_MAX_ACTIVE; i++) {
         if (s_slots[i].active &&
             (!device_id || strcmp(s_slots[i].device_id, device_id) == 0)) {
-            if (s_slots[i].hold.active) holds[nh++] = s_slots[i].hold;
+            if (s_slots[i].hold.active) {
+                callers[nh] = s_slots[i].caller;
+                holds[nh++] = s_slots[i].hold;
+            }
             s_slots[i].active = 0;
             s_slots[i].hold.active = 0;
         }
@@ -243,7 +301,7 @@ static void hw_macro_cancel_matching(const char *device_id) {
     pthread_mutex_unlock(&s_macro_lock);
 
     for (int i = 0; i < nh; i++) {
-        hw_hold_release(&holds[i]);
+        hold_release_as(&holds[i], &callers[i]);
     }
 }
 
