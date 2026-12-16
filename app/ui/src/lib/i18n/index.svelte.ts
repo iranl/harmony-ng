@@ -9,6 +9,7 @@
  */
 import { appStorage } from '../services/storage';
 import { isRecord } from '../util/guards';
+import { isPluralMessage } from './catalog-pack';
 import en, { type Catalog, type Message, type MessageKey, type PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
@@ -105,10 +106,6 @@ export function isFollowingBrowser(): boolean {
 
 export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((entry) => entry.code === value);
-}
-
-function isPluralMessage(value: unknown): value is PluralMessage {
-  return isRecord(value) && typeof value.other === 'string';
 }
 
 function resolve(source: Catalog, key: string): Message | undefined {

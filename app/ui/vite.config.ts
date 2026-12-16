@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
+import { packCatalogs } from './scripts/pack-catalogs.ts';
 
 // The release the app is built from (the repository's VERSION), shown with the Hub's versions.
 const appVersion = readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim();
@@ -24,7 +25,7 @@ if (existsSync(servedAssets)) {
 // The Hub serves the build from an arbitrary path, so every asset URL is relative.
 export default defineConfig({
   base: './',
-  plugins: [svelte()],
+  plugins: [svelte(), packCatalogs()],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __REMOTE_RENDERER_VERSION__: JSON.stringify(rendererHash.digest('hex').slice(0, 12)),

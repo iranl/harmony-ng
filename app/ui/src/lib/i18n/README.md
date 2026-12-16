@@ -9,6 +9,7 @@ pseudo-localisation used by tests. English is the reference language.
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                                                         |
 | `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `catalog-pack.ts`              | Ships the translations without their keys: the build packs each one's messages, its chunk rebuilds the catalogue from English when it loads.  |
 | `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                               |
 | `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                |
 | `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                   |
