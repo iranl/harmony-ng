@@ -1,7 +1,7 @@
 /**
  * Translation helper for the new web UI.
  *
- * English is bundled so there is always a fallback. The five other catalogues are separate
+ * English is bundled so there is always a fallback. The seven other catalogues are separate
  * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
  *
  * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so

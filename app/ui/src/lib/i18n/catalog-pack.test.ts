@@ -1,9 +1,10 @@
 /// <reference types="node" />
+import { resolve } from 'node:path';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { packCatalogs } from '../../../scripts/pack-catalogs';
 import { packMessages, unpackMessages } from './catalog-pack';
-import type { Catalog } from './locales/en';
+import en, { type Catalog } from './locales/en';
 
 /** The translations as built (packed by the plugin, rebuilt when loaded), English excepted. */
 const built = import.meta.glob<Catalog>(['./locales/*.ts', '!./locales/en.ts'], {
@@ -16,6 +17,9 @@ const sources = import.meta.glob<string>(['./locales/*.ts', '!./locales/en.ts'],
   eager: true,
 });
 
+/** The path of a file of this folder, as the build gives a module's id. */
+const I18N_DIR = resolve(process.cwd(), 'src/lib/i18n');
+
 /** A catalogue file evaluated as it is written, without the build. */
 function evaluate(source: string): Catalog {
   const { outputText } = ts.transpileModule(source, {
@@ -25,6 +29,36 @@ function evaluate(source: string): Catalog {
   new Function('module', 'exports', outputText)(module, module.exports);
   if (module.exports.default === undefined) throw new Error('No default export.');
   return module.exports.default;
+}
+
+/** French as written, with `edit` applied to its `nav` group. */
+function frenchWith(edit: (nav: Record<string, unknown>) => void): Catalog {
+  const french = structuredClone(evaluate(sources['./locales/fr.ts']));
+  edit(french.nav as unknown as Record<string, unknown>);
+  return french;
+}
+
+/** Runs the plugin on a module of `catalog` at `file` of this folder. */
+async function transform(catalog: Catalog, file = './locales/fr.ts') {
+  const context = {
+    addWatchFile: vi.fn(),
+    warn: vi.fn(),
+    error: (message: string): never => {
+      throw new Error(message);
+    },
+  };
+  // The hook as the plugin defines it, a plain function, with the context it uses.
+  const run = packCatalogs().transform as unknown as (
+    this: typeof context,
+    code: string,
+    id: string,
+  ) => unknown;
+  const result = await run.call(
+    context,
+    `const catalog = ${JSON.stringify(catalog)};\nexport default catalog;`,
+    resolve(I18N_DIR, file),
+  );
+  return { result, context };
 }
 
 // Test catalogues: the shape and messages matter here, not the Catalog type.
@@ -42,57 +76,100 @@ const french = {
 } as unknown as Catalog;
 
 describe('catalog packing', () => {
-  it('keeps every message, the plural forms of the translation and English keys', () => {
-    const messages = packMessages(french);
+  it("packs along English's keys, with the translation's own plural forms", () => {
+    const { messages, missing, extra } = packMessages(english, french);
 
     expect(messages).toEqual([
-      'Harmony-NG',
-      { one: '{count} élément', many: '{count} d’éléments', other: '{count} éléments' },
-      'Télécommande',
       'Paramètres',
+      'Télécommande',
+      { one: '{count} élément', many: '{count} d’éléments', other: '{count} éléments' },
+      'Harmony-NG',
     ]);
+    expect([missing, extra]).toEqual([[], []]);
     expect(unpackMessages(english, messages)).toEqual(french);
   });
 
-  it('does not depend on the order of the keys in a file', () => {
-    expect(unpackMessages(french, packMessages(english))).toEqual(english);
+  it('leaves a key the translation lacks out, so it reads in English', () => {
+    const withoutRemote = { ...french, nav: { settings: 'Paramètres' } } as unknown as Catalog;
+    const { messages, missing } = packMessages(english, withoutRemote);
+
+    expect(messages).toEqual(['Paramètres', null, expect.anything(), 'Harmony-NG']);
+    expect(missing).toEqual(['nav.remote']);
+    expect(unpackMessages(english, messages)).toEqual(withoutRemote);
   });
 
-  it('refuses a translation without the same number of messages as English', () => {
-    const messages = packMessages(french);
+  it('names a key English does not have, and a message where English has a group', () => {
+    const odd = { ...french, nav: 'Navigation', extra: { a: 'A' } } as unknown as Catalog;
 
-    expect(() => unpackMessages(english, messages.slice(1))).toThrow(
-      'The translation has 3 messages, English 4.',
-    );
-    expect(() => unpackMessages(english, [...messages, 'Extra'])).toThrow(
-      'The translation has 5 messages, English 4.',
-    );
-  });
-
-  it('packs the translations only', async () => {
-    const plugin = packCatalogs();
-    const transform = plugin.transform as (code: string, id: string) => Promise<unknown>;
-    const code = 'const fr = { nav: { remote: "Télécommande" } };\nexport default fr;';
-
-    expect(await transform(code, '/app/ui/src/lib/i18n/locales/en.ts')).toBeNull();
-    expect(await transform(code, '/app/ui/src/lib/i18n/catalog-pack.ts')).toBeNull();
-    expect(await transform(code, '/app/ui/src/lib/i18n/locales/fr.ts')).toEqual({
-      code: [
-        "import en from './en';",
-        "import { unpackMessages } from '../catalog-pack';",
-        'export default unpackMessages(en, ["Télécommande"]);',
-      ].join('\n'),
-      map: null,
+    expect(packMessages(english, odd)).toMatchObject({
+      missing: ['nav.settings', 'nav.remote'],
+      extra: ['nav', 'extra'],
     });
   });
 
-  it.each(Object.keys(built))('loads %s with every message as written', async (path) => {
-    const catalog = await built[path]();
-    const groups = Object.keys(catalog);
+  it('keeps every other French message under its key when one is missing or renamed', () => {
+    const withoutActivities = frenchWith((nav) => delete nav.activities);
+    const renamed = frenchWith((nav) => {
+      nav.zzz_activities = nav.activities;
+      delete nav.activities;
+    });
 
-    expect(catalog).toEqual(evaluate(sources[path]));
-    // Rebuilt from English by unpackMessages, which sorts the keys; the files do not.
-    expect(groups).toEqual([...groups].sort());
-    expect(Object.keys(evaluate(sources[path]))).not.toEqual(groups);
+    const packed = packMessages(en, withoutActivities);
+    expect(packed.missing).toEqual(['nav.activities']);
+    expect(unpackMessages(en, packed.messages)).toEqual(withoutActivities);
+    expect(packMessages(en, renamed)).toMatchObject({
+      missing: ['nav.activities'],
+      extra: ['nav.zzz_activities'],
+    });
+  });
+
+  it('refuses slots that do not match the number of English messages', () => {
+    const { messages } = packMessages(english, french);
+
+    expect(() => unpackMessages(english, messages.slice(1))).toThrow(
+      'The translation has 3 slots, English 4 messages.',
+    );
+    expect(() => unpackMessages(english, [...messages, 'Extra'])).toThrow(
+      'The translation has 5 slots, English 4 messages.',
+    );
+  });
+});
+
+describe('packCatalogs()', () => {
+  it('packs the translations only, and watches English', async () => {
+    const { result, context } = await transform(evaluate(sources['./locales/fr.ts']));
+
+    expect((await transform(en, './locales/en.ts')).result).toBeNull();
+    expect((await transform(en, './catalog-pack.ts')).result).toBeNull();
+    expect(result).toEqual({
+      code: expect.stringMatching(
+        /^import en from '\.\/en';\nimport \{ unpackMessages \} from '\.\.\/catalog-pack';\nexport default unpackMessages\(en, \["/,
+      ),
+      map: null,
+    });
+    expect(context.addWatchFile).toHaveBeenCalledWith(resolve(I18N_DIR, './locales/en.ts'));
+    expect(context.warn).not.toHaveBeenCalled();
+  });
+
+  it('stops the build on a renamed key, naming it', async () => {
+    const renamed = frenchWith((nav) => {
+      nav.zzz_activities = nav.activities;
+      delete nav.activities;
+    });
+
+    await expect(transform(renamed)).rejects.toThrow(
+      'fr.ts: keys English does not have, or not as a message: nav.zzz_activities',
+    );
+  });
+
+  it('warns about a missing key, which the chunk leaves to English', async () => {
+    const { result, context } = await transform(frenchWith((nav) => delete nav.activities));
+
+    expect(context.warn).toHaveBeenCalledWith('fr.ts: missing, shown in English: nav.activities');
+    expect((result as { code: string }).code).toContain('null');
+  });
+
+  it.each(Object.keys(built))('loads %s with every message as written', async (path) => {
+    expect(await built[path]()).toEqual(evaluate(sources[path]));
   });
 });
