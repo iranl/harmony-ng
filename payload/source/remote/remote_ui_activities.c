@@ -231,6 +231,112 @@ static void draw_centered_text(int x, int w, int y, const char *text, uint16_t c
     fb_draw_text_aa(x + (w - fb_text_width_aa(fit, &g_font_main)) / 2, y, fit, color, &g_font_main);
 }
 
+static void draw_textured_tile_label(int x, int w, int y, const char *text, uint16_t color, bool outline) {
+    char fit[sizeof(g_activities[0].name)];
+    fb_fit_text_aa(fit, sizeof(fit), text, &g_font_main, w - 8);
+    int tx = x + (w - fb_text_width_aa(fit, &g_font_main)) / 2;
+    /* Keep the label legible over the tile artwork. */
+    if (outline) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx || dy) fb_draw_text_aa(tx + dx, y + dy, fit, 0x18c3, &g_font_main);
+            }
+        }
+    } else fb_draw_text_aa(tx + 1, y + 1, fit, 0x0000, &g_font_main);
+    fb_draw_text_aa(tx, y, fit, color, &g_font_main);
+}
+
+/* Align icons and wrapped labels across each row. Textured tiles use a tighter icon inset and
+   a text shadow for contrast over the artwork. */
+static void render_grid_tile_content(int idx, int x, int y, int w, int h, bool confirm) {
+    const activity_item_t *act = &g_activities[idx];
+    bool outline = g_theme.grid_art_outline;
+    int down = outline ? 3 : 0;
+    int text_top = y + h - 2 * g_font_main.height - 7;
+    int icon_room = text_top - y - 7;
+
+    char label[sizeof(g_activities[0].name)];
+    char full_label[sizeof(label)];
+    const char *name = theme_grid_label(act->id, act->name);
+    snprintf(full_label, sizeof(full_label), "%s", name);
+    if (g_theme.grid_uppercase) {
+        for (char *p = full_label; *p; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+        }
+    }
+    snprintf(label, sizeof(label), "%s", full_label);
+    const char *second_line = confirm ? tr(STR_CONFIRM_PRESS_OK) : NULL;
+    if (!confirm && fb_text_width_aa(label, &g_font_main) > w - 8) {
+        for (char *space = strrchr(label, ' '); space && space != label; space = strrchr(label, ' ')) {
+            *space = '\0';
+            if (fb_text_width_aa(label, &g_font_main) <= w - 8) {
+                const char *tail = full_label + (space - label) + 1;
+                if (*tail) second_line = tail;
+                break;
+            }
+        }
+        if (!second_line) snprintf(label, sizeof(label), "%s", full_label);
+    }
+    text_top += down;
+    if (!second_line) text_top += g_font_main.height / 2;
+
+    int icon_top = y + down + 4;
+    if (g_theme.grid_icon_offset_y) {
+        icon_top += g_theme.grid_icon_offset_y;
+        int available = text_top - icon_top - 2;
+        if (available < icon_room) icon_room = available;
+    }
+    int icon_size = icon_room > 44 ? 44 : icon_room;
+    if (icon_size >= 16) {
+        int ix = x + (w - icon_size) / 2;
+        int iy = icon_top + (icon_room - icon_size) / 2;
+        bool drawn = false;
+        for (size_t i = 0; i < sizeof(g_theme.grid_wide_icons) / sizeof(g_theme.grid_wide_icons[0]); ++i) {
+            if (!g_theme.grid_wide_icons[i][0]) break;
+            if (strcmp(act->id, g_theme.grid_wide_icons[i]) != 0) continue;
+            int logo_width = 58;
+            drawn = blit_png_logo(x + (w - logo_width) / 2, icon_top,
+                                  logo_width, icon_room, act->icon_path, true, outline);
+            break;
+        }
+        if (!drawn && outline) drawn = blit_png_logo(ix, iy, icon_size, icon_size, act->icon_path, false, true);
+        if (!drawn && !blit_png_file(ix, iy, icon_size, icon_size, act->icon_path)) {
+            fb_draw_rect(ix + 4, iy + 4, icon_size - 8, icon_size - 8, g_theme.pal.icon_outline);
+        }
+    }
+
+    draw_textured_tile_label(x, w, text_top, label, RGB_WHITE, outline);
+    if (second_line) {
+        draw_textured_tile_label(x, w, text_top + g_font_main.height, second_line, confirm ? RGB_YELLOW : RGB_WHITE, outline);
+    }
+}
+
+static void draw_tile_outline(int x, int y, int w, int h, uint16_t colour) {
+    fb_draw_rect(x, y, w, h, colour);
+    fb_draw_rect(x + 1, y + 1, w - 2, h - 2, colour);
+}
+
+/* Compose directly over the current background so transparent corners work while scrolling. */
+static bool render_textured_grid_activity(int idx, int x, int y, int w, int h,
+                                          bool active, bool selected, bool confirm) {
+    char tile_path[96];
+    snprintf(tile_path, sizeof(tile_path), "%s/grid/tile.png", g_theme.dir);
+    if (!blit_png_file(x, y, w, h, tile_path)) return false;
+
+    bool drew_overlay = false;
+    if (g_theme.grid_active_overlay && active && !confirm) {
+        snprintf(tile_path, sizeof(tile_path), "%s/grid/tile_active_overlay.png", g_theme.dir);
+        drew_overlay = blit_png_file(x, y, w, h, tile_path);
+    }
+    if (confirm || (active && !drew_overlay)) {
+        draw_tile_outline(x, y, w, h, confirm ? RGB_YELLOW : RGB_GREEN);
+    } else if (selected && !active) {
+        draw_tile_outline(x - 2, y - 2, w + 4, h + 4, RGB_TEAL);
+    }
+    render_grid_tile_content(idx, x, y, w, h, confirm);
+    return true;
+}
+
 /* One page of activities, page_start first, drawn y_off pixels below its place */
 static void render_activity_page(int page_start, int y_off) {
     int page_size = activity_page_size();
@@ -242,10 +348,16 @@ static void render_activity_page(int page_start, int y_off) {
         int x, y, w, card_h;
         activity_slot_rect(i, &x, &y, &w, &card_h);
         y += y_off;
+        if (y + card_h + 2 <= UI_CONTENT_Y || y - 2 >= UI_CONTENT_Y + HOME_PAGE_PITCH) continue;
         bool is_sel = (idx == g_selected_activity);
         bool is_active = (strcmp(g_activities[idx].id, g_active_activity_id) == 0);
 
         bool is_confirm_pending = (g_confirm_pending_idx == idx);
+        if (grid && g_theme.textured_grid &&
+            render_textured_grid_activity(idx, x, y, w, card_h, is_active,
+                                          is_sel && (g_physical_nav_enabled || !g_touch_enabled),
+                                          is_confirm_pending)) continue;
+
         uint16_t bg = is_confirm_pending ? g_theme.pal.warning_bg : (is_sel ? RGB_CARD_SEL : RGB_CARD);
         uint16_t border = is_confirm_pending ? RGB_YELLOW : (is_sel ? RGB_TEAL : g_theme.pal.outline);
         uint16_t mark = is_confirm_pending ? RGB_YELLOW : (is_active ? RGB_GREEN : (is_sel ? RGB_TEAL : 0));

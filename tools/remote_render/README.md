@@ -68,6 +68,24 @@ Builds the theme packages the remote reads from `/data/themes/<name>/` from `rem
 
 Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remote-themes`), `--work DIR` (build directory with the host renderer and the download cache, default `build/tmp/remote-render`), `--themes DIR` (theme sources, default `remote/themes`), `--tar DIR` (also writes `<name>.tar` for each theme and the theme list `index.json` there). A run without theme names also removes packages in the output directory whose theme no longer exists.
 
+Custom theme packages can add `"grid_style": "textured"` to `theme.json`. The remote draws
+`grid/tile.png` over the current wallpaper or background in the activity grid, then composites
+`grid/tile_active_overlay.png`, if present, for the running activity. Both images may use PNG
+alpha. The native tile is 112 × 86 pixels. A missing base image falls back to the regular grid.
+
+| Optional field | Effect |
+|---|---|
+| `grid_icon_offset_y` | Moves the logo down by 0–12 pixels, default 0. The renderer reserves space for the label. |
+| `grid_wide_icons` | Activity IDs whose artwork fits a wider box with its aspect ratio preserved. |
+| `grid_labels` | Maps activity IDs to display labels on the textured grid. |
+| `grid_uppercase` | Uppercases ASCII letters in grid labels. |
+| `grid_art_outline` | Draws a dark outline around grid artwork and labels. |
+| `large_text` and `fonts_large` | Selects views (`activities`, `activity`, `devices`, `device`, or `settings`) for a theme's alternate `main` and `title` fonts. Themes with this option use their base fonts on the other views. |
+
+Put per-ID artwork at `activities/<id>.png` or `devices/<id>.png` inside the theme. Missing
+files use the existing Hub or theme icons. Theme packages can also replace a synced custom
+image by putting a PNG with its handset filename in `custom/`.
+
 The icon sets and fonts the themes use:
 
 | Source | Licence |
