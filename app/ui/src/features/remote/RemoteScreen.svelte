@@ -8,7 +8,8 @@
   import ListRow from '../../lib/components/ListRow.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { fillPattern } from '../../lib/router/match';
+  import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import {
     getActivityControl,
@@ -115,6 +116,7 @@
     </div>
   {/if}
 {:else}
+  {@const visible = (inventory.devices ?? []).filter((d) => !d.hideInDevicesTab)}
   {@const unknown = control.phase === 'unknown'}
   <div class="state">
     <ScreenTitle
@@ -134,19 +136,34 @@
         action={isAdmin ? createActivity : undefined}
       />
     {:else}
-      <ListGroup label={t('nav.activities')}>
+      <ul class="tiles" aria-label={t('nav.activities')}>
         {#each control.activities as activity (activity.id)}
+          <li>
+            <button
+              type="button"
+              disabled={unknown}
+              onclick={() => void control.startActivity(activity.id)}
+            >
+              <Icon paths={activityIconPaths(activity)} />
+              <strong>{activity.name}</strong>
+              {#if devicesLine(activity)}<small>{devicesLine(activity)}</small>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if visible.length}
+      <ListGroup label={t('nav.devices')}>
+        {#each visible as device (device.id)}
           <ListRow
-            title={activity.name}
-            subtitle={devicesLine(activity)}
-            disabled={unknown}
-            onclick={() => void control.startActivity(activity.id)}
+            title={device.name}
+            href={'#' + fillPattern('/devices/:id', { id: device.id })}
+            chevron
           >
-            {#snippet leading()}
-              <IconTile>
-                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
-              </IconTile>
-            {/snippet}
+            {#snippet leading()}<IconTile>
+                {#snippet icon()}<Icon paths={deviceIconPaths(device)} />{/snippet}
+              </IconTile>{/snippet}
           </ListRow>
         {/each}
       </ListGroup>
@@ -174,6 +191,54 @@
 {/snippet}
 
 <style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .tiles button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    padding: var(--space-4);
+    border: 0;
+    border-radius: var(--radius-card);
+    background: linear-gradient(145deg, var(--primary-container), var(--card));
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .tiles button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .tiles button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  .tiles button:enabled:hover {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+  .tiles button :global(svg) {
+    width: 3rem;
+    height: 3rem;
+    color: var(--primary);
+    margin-bottom: var(--space-2);
+  }
+  .tiles small {
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
   /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;
