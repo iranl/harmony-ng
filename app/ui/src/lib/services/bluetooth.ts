@@ -1,5 +1,5 @@
 import type { HubStore } from './hub.svelte';
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type { BtHost, BtPage, BtPairingRequest, BtStatus } from './types';
 import { HubWsError } from './wsRequests';
 
@@ -213,6 +213,19 @@ export function releaseAllBtKeys(ws: BtSocket, target?: string): Promise<void> {
 export const BT_TEXT_MAX_BYTES = 240;
 
 /**
+ * `hub_btstack` types a text one character every 25 ms (`HOST_TEXT_CHAR_MS`, bt_hid.c), after
+ * the Hub acked it: a key sent sooner reaches the host in the middle of the text.
+ */
+export const BT_TEXT_CHAR_MS = 25;
+
+/**
+ * How long to wait for each character of a text before the next report: the Hub arms its next
+ * tick after a character's work (the report, then a rewrite of `/tmp/bthid_status`), so a text
+ * takes more than {@link BT_TEXT_CHAR_MS} a character, and the lateness adds up with its length.
+ */
+export const BT_TEXT_WAIT_MS = 30;
+
+/**
  * The characters `hub_btstack` can type (`text_char_key` in bt_hid.c), as on a US keyboard; it
  * skips every other one without a word, so a host should be set to the US English layout.
  */
@@ -242,4 +255,26 @@ export function sendBtMouse(ws: BtSocket, report: BtMouseReport, target?: string
       ? { mouseAction: 'click', button: report.click }
       : { dx: report.dx, dy: report.dy, buttons: 0, wheel: report.wheel };
   return sendBtAction(ws, 'bt_mouse', payload, target);
+}
+
+/**
+ * The longest script the Hub stores whole: it keeps `BT:SCRIPT:<script>` in 1024 bytes
+ * (payload/source/http_api_commands.c), so a longer one would be cut.
+ */
+export const BT_SCRIPT_MAX_BYTES = 1013;
+
+/**
+ * Saves a macro script as a command of a device (docs/API.md 3.5, `POST /bt/command`): the Hub
+ * stores it as `BT:SCRIPT:<script>` with `isMacro`. `200 {"ok": false}`: no such device.
+ */
+export async function saveBtMacro(
+  http: BluetoothHttp,
+  deviceId: string,
+  name: string,
+  script: string,
+): Promise<void> {
+  const reply = await http.post<{ ok?: boolean } | null>('/bt/command', { deviceId, name, script });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the macro', { status: 200, data: reply });
+  }
 }
