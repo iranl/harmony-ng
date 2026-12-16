@@ -6,6 +6,7 @@ import {
   followBrowserLocale,
   formatRegion,
   formatRelativeTime,
+  intlLocales,
   getLocale,
   initLocale,
   isFollowingBrowser,
@@ -284,5 +285,34 @@ describe('formatting', () => {
     await setLocale('fr');
     expect(formatRegion('DE')).toBe('Allemagne');
     expect(formatRegion('not a code')).toBe('not a code');
+  });
+
+  it('formats Nynorsk as Bokmål where the browser has no Nynorsk data', async () => {
+    expect(intlLocales('fr')).toEqual(['fr']);
+    await setLocale('nn');
+    expect(intlLocales()).toEqual(['nn', 'nb']);
+    const made: unknown[] = [];
+    for (const name of [
+      'NumberFormat',
+      'DateTimeFormat',
+      'RelativeTimeFormat',
+      'DisplayNames',
+    ] as const) {
+      const real = Intl[name];
+      vi.spyOn(Intl, name).mockImplementation(function (this: unknown, ...args: unknown[]) {
+        made.push(args[0]);
+        return Reflect.construct(real, args);
+      } as never);
+    }
+    formatNumber(1);
+    formatDate(0);
+    formatRelativeTime(-1, 'hour');
+    formatRegion('DE');
+    expect(made).toEqual([
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+      ['nn', 'nb'],
+    ]);
   });
 });

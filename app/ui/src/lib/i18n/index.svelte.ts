@@ -135,6 +135,15 @@ function interpolate(text: string, params: Readonly<Record<string, string | numb
  * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
  * which is English for a fallback text.
  */
+/**
+ * The languages `Intl` gets for `code`, best first. Chromium has no number, date or name data for
+ * Nynorsk (its ICU keeps `nn` as an accept language only), and would fall back to the browser's
+ * language: Bokmål comes next instead. A browser with `nn` data keeps using it.
+ */
+export function intlLocales(code: Locale = locale): Locale[] {
+  return code === 'nn' ? ['nn', 'nb'] : [code];
+}
+
 function selectPlural(
   message: PluralMessage,
   params: Readonly<Record<string, string | number>>,
@@ -147,7 +156,7 @@ function selectPlural(
     }
     return interpolate(message.other, params);
   }
-  const category = new Intl.PluralRules(rulesLocale).select(count);
+  const category = new Intl.PluralRules(intlLocales(rulesLocale)).select(count);
   return interpolate(message[category] ?? message.other, params);
 }
 
@@ -339,12 +348,12 @@ export async function initLocale(): Promise<Locale> {
 
 /** Number in the current language, e.g. `1 234` in French and `1,234` in English. */
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat(locale, options).format(value);
+  return new Intl.NumberFormat(intlLocales(), options).format(value);
 }
 
 /** Date in the current language; pass `options` to choose date, time or both. */
 export function formatDate(value: Date | number, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale, options).format(value);
+  return new Intl.DateTimeFormat(intlLocales(), options).format(value);
 }
 
 /** Relative time, e.g. `formatRelativeTime(-2, 'hour')` → "2 hours ago". */
@@ -353,13 +362,13 @@ export function formatRelativeTime(
   unit: Intl.RelativeTimeFormatUnit,
   options?: Intl.RelativeTimeFormatOptions,
 ): string {
-  return new Intl.RelativeTimeFormat(locale, options).format(value, unit);
+  return new Intl.RelativeTimeFormat(intlLocales(), options).format(value, unit);
 }
 
 /** A country's name in the current language (`DE` is "Germany"), or the code when `Intl` has none. */
 export function formatRegion(code: string): string {
   try {
-    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+    return new Intl.DisplayNames(intlLocales(), { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }

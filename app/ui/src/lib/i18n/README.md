@@ -53,6 +53,8 @@ The public API:
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
   `formatRelativeTime(value, unit, options?)`, `formatRegion(code)`: `Intl` formatting in the
   current language.
+- `intlLocales(code?)`: the languages to give `Intl`, best first. Nynorsk is `['nn', 'nb']`:
+  Chromium has no number, date or name data for it and would use the browser's language.
 - `LOCALES`, `DEFAULT_LOCALE`, `isLocale(value)` for a language selector.
 
 `LOCALES` gives each language's own name (`Deutsch`, `Español`, …); those names are proper names
