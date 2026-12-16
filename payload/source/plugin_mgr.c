@@ -1771,13 +1771,14 @@ static int check_repository(const char *id, const char *repo, char *err, size_t 
 
 /* Browser proxy installs only carry the verified bytes and digest. Recover the
  * matching catalog source so the next pull can use the same repository. */
+enum { CATALOG_MIRRORED = -4, CATALOG_SHARED = -3, CATALOG_AMBIGUOUS = -2 };
 static cJSON *read_catalog_cache(const char *cache_path);
 static int proxy_source(const char *id, const char *version, const char *sha,
                          char url[512], char repo[512]) {
     cJSON *cat = read_catalog_cache(HARMONY_PLUGINS_RUN_DIR "/marketplace_cache.json");
     char rec_repo[512];
     int has_rec = installed_repo(id, rec_repo);
-    int mismatch = 0, matched_rec = 0, saw_sha = 0, matched_id_ver = 0;
+    int mismatch = 0, bad_entry = 0, matched_rec = 0, saw_sha = 0, matched_id_ver = 0;
     const cJSON *e;
     cJSON_ArrayForEach(e, cat) {
         const char *i = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "id"));
@@ -1791,7 +1792,7 @@ static int proxy_source(const char *id, const char *version, const char *sha,
         if (!i || !v || strcmp(id, i) || strcmp(version, v)) continue;
         matched_id_ver = 1;
         if (!is_safe_url(u) || !r || !*r || strlen(r) >= 512) {
-            mismatch = 1;
+            bad_entry = 1;
             break;
         }
         /* When mirrored repositories list the same release, use the installed plugin's
@@ -1816,8 +1817,9 @@ static int proxy_source(const char *id, const char *version, const char *sha,
         strcpy(repo, r);
     }
     cJSON_Delete(cat);
-    if (saw_sha && !matched_id_ver) return -1;
-    return mismatch ? -1 : 0;
+    if (bad_entry || (saw_sha && !matched_id_ver)) return -1;
+    if (mismatch) return CATALOG_MIRRORED;
+    return 0;
 }
 
 /* Pin one marketplace selection for the entire download. Never re-resolve a
@@ -1834,7 +1836,6 @@ struct plugin_release {
  * NULL matches anything. SHARED: the matches are one archive (URL and SHA-256)
  * under more than one plugin id or version; AMBIGUOUS: anything else that leaves
  * more than one choice. */
-enum { CATALOG_MIRRORED = -4, CATALOG_SHARED = -3, CATALOG_AMBIGUOUS = -2 };
 static int catalog_lookup(const cJSON *cat, const char *url, const char *id, const char *version,
                           const char *repo, const char *sha, struct plugin_release *out) {
     int found = 0, plugins = 0, repos = 0;
@@ -1869,6 +1870,7 @@ static int catalog_lookup(const cJSON *cat, const char *url, const char *id, con
 }
 
 #define AMBIGUOUS_RELEASE "Multiple catalog entries match this release; choose one repository"
+#define REPO_MULTIPLE_RELEASES "Multiple releases for this plugin in its repository"
 
 static int install_archive_unlocked(const char *archive_path, const char *sha256_hex,
                                     const struct plugin_release *download, int dev,
@@ -1965,24 +1967,35 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             struct plugin_release listed = {0};
             int match = 0;
             if (download && download->catalog) {
-                const char *pinned_repo = download->repo[0] ? download->repo : NULL;
-                match = catalog_lookup(download->catalog, download->url, plug_id, version,
-                                       pinned_repo, download->sha, &listed);
-                if (match == CATALOG_MIRRORED && !pinned_repo) {
-                    char rec_repo[512];
-                    if (installed_repo(plug_id, rec_repo))
-                        match = catalog_lookup(download->catalog, download->url, plug_id, version,
-                                               rec_repo, download->sha, &listed);
-                }
-                if (match) rc = -1;
-                else {
-                    strcpy(proxy_repo, listed.repo);
-                    source_repo = proxy_repo;
+                if (download->id[0] && strcmp(download->id, plug_id)) {
+                    rc = -1;
+                } else {
+                    const char *pinned_repo = download->repo[0] ? download->repo : NULL;
+                    match = catalog_lookup(download->catalog, download->url, plug_id, version,
+                                           pinned_repo, download->sha, &listed);
+                    if (match == CATALOG_MIRRORED && !pinned_repo) {
+                        char rec_repo[512];
+                        struct plugin_release narrowed_rel = {0};
+                        if (installed_repo(plug_id, rec_repo)) {
+                            int narrowed = catalog_lookup(download->catalog, download->url, plug_id, version,
+                                                          rec_repo, download->sha, &narrowed_rel);
+                            if (narrowed != -1) {
+                                match = narrowed;
+                                listed = narrowed_rel;
+                            }
+                        }
+                    }
+                    if (match) rc = -1;
+                    else {
+                        strcpy(proxy_repo, listed.repo);
+                        source_repo = proxy_repo;
+                    }
                 }
             } else if (download && download->id[0]) {
                 if (strcmp(download->id, plug_id) || strcmp(download->version, version)) rc = -1;
             } else if (!download && sha256_hex) {
-                rc = proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
+                match = proxy_source(plug_id, version, sha256_hex, proxy_url, proxy_repo);
+                rc = match;
                 source_url = proxy_url;
                 source_repo = proxy_repo;
             }
@@ -2039,8 +2052,14 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
         match = catalog_lookup(cat, url, NULL, NULL, NULL, sha256_hex, &selected);
         if (match == CATALOG_MIRRORED) {
             char rec_repo[512];
-            if (installed_repo(selected.id, rec_repo))
-                match = catalog_lookup(cat, url, selected.id, selected.version, rec_repo, sha256_hex, &selected);
+            struct plugin_release narrowed_rel = {0};
+            if (installed_repo(selected.id, rec_repo)) {
+                int narrowed = catalog_lookup(cat, url, selected.id, selected.version, rec_repo, sha256_hex, &narrowed_rel);
+                if (narrowed != -1) {
+                    match = narrowed;
+                    selected = narrowed_rel;
+                }
+            }
         }
     }
     if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
@@ -2256,13 +2275,13 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
             int pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected);
             if (!pmatch || pmatch == CATALOG_SHARED) {
                 if (pmatch == CATALOG_SHARED) {
-                    selected.id[0] = selected.version[0] = '\0';
+                    selected.version[0] = '\0';
                     strcpy(selected.repo, repo);
                     selected.catalog = cat;
                 }
                 rc = download_release(&selected, err_msg, err_msg_sz);
             } else if (pmatch == CATALOG_AMBIGUOUS || pmatch == CATALOG_MIRRORED) {
-                rc = pm_fail(err_msg, err_msg_sz, AMBIGUOUS_RELEASE);
+                rc = pm_fail(err_msg, err_msg_sz, REPO_MULTIPLE_RELEASES);
             } else {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "Its repository no longer lists '%s'", plugin_id);
                 rc = -1;

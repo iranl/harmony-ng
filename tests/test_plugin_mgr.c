@@ -1122,7 +1122,35 @@ int main(void) {
                  "\"download_url\":\"http://127.0.0.1:9990/a.tar.gz\",\"sha256\":\"%s\"}]",
                  b, url, proxy_sha, b, a_sha);
         write_file(RUN "/marketplace_cache.json", catalog, 0);
-        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+        assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "Multiple") && strstr(err, "repository"));
+        /* Shared archive in repo b listed as twin 1.0.0, twin 2.0.0 and other 1.0.0,
+         * where the archive actually contains other 1.0.0: pulling twin must refuse it. */
+        {
+            char imp_sha[65];
+            make_src("other", "1.0.0", "exec sleep 309");
+            pack("/tmp/test_repo_srv/impostor.tar.gz");
+            file_sha("/tmp/test_repo_srv/impostor.tar.gz", imp_sha);
+            const char *imp_url = "http://127.0.0.1:9990/impostor.tar.gz";
+            snprintf(catalog, sizeof(catalog),
+                     "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                     "{\"id\":\"twin\",\"version\":\"2.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                     "{\"id\":\"other\",\"version\":\"1.0.0\",\"repository\":\"%s\",\"download_url\":\"%s\",\"sha256\":\"%s\"}]",
+                     b, imp_url, imp_sha, b, imp_url, imp_sha, b, imp_url, imp_sha);
+            write_file(RUN "/marketplace_cache.json", catalog, 0);
+            assert(plugin_mgr_pull("twin", err, sizeof(err)) < 0 && strstr(err, "selected release"));
+            assert(access(ROOT "/plugins/other", F_OK) != 0);
+            assert(manifest_has("twin", "1.0.0") && plugin_mgr_is_running("twin"));
+        }
+        /* Mirrors a and c both list twin 1.0.0 (neither is the recorded repo b):
+         * both URL update and browser upload must report Multiple, not No SHA-256 or ID mismatch. */
+        snprintf(catalog, sizeof(catalog),
+                 "[{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/a.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"},"
+                 "{\"id\":\"twin\",\"version\":\"1.0.0\",\"repository\":\"http://127.0.0.1:9990/c.json\","
+                 "\"download_url\":\"%s\",\"sha256\":\"%s\"}]", url, proxy_sha, url, proxy_sha);
+        write_file(RUN "/marketplace_cache.json", catalog, 0);
+        assert(plugin_mgr_install_from_url(url, NULL, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
+        assert(plugin_mgr_install_archive("/tmp/test_repo_srv/b.tar.gz", proxy_sha, err, sizeof(err)) < 0 && strstr(err, "Multiple"));
     }
     /* Several plugins may list one archive: its manifest (twin 1.0.0) picks the entry. */
     {
