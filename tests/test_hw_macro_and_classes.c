@@ -10,6 +10,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+
 #include "../payload/source/ir_i2s.h"
 
 #include "../payload/source/cJSON.h"
@@ -21,6 +25,8 @@
 #include "../payload/source/net_action.h"
 #include "../payload/source/net_device.h"
 #include "../payload/source/orchestrator.h"
+#include "../payload/source/plugin_ipc.h"
+#include "../payload/source/plugin_mgr.h"
 #include "../payload/source/resource_cache.h"
 
 int g_log_level = 3;
@@ -36,6 +42,7 @@ typedef struct {
 
 static disp_ev_t s_events[128];
 static int s_ev_count = 0;
+static int s_net_route = -1; /* the Home Assistant route of the last HTTP send, -1: no context */
 static pthread_mutex_t s_ev_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void record_ev(const char *dev, const char *cmd, const char *act, const char *tr) {
@@ -168,6 +175,7 @@ void ir_free_encoded(uint8_t *p) { free(p); }
 
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) {
     (void)dev; (void)cmd; (void)dev_name; (void)live_key;
+    s_net_route = g_ha_ctx ? g_ha_ctx->route : -1;
     record_ev(dev_id, command, "tap", "http");
     return 0;
 }
@@ -330,10 +338,137 @@ static void test_macro_stop_on_error_flag_preserved(void) {
     printf("[+] test_macro_stop_on_error_flag_preserved passed.\n");
 }
 
+/* On a device with one transport the stored commands name none: a step that does ("transport":
+ * "plugin" in a plugin's manifest) still finds its command. On a Combined device it has to match. */
+static void test_macro_step_transport(void) {
+    cJSON *plain = cJSON_Parse("[{\"id\":\"c1\",\"name\":\"Check\",\"keyCode\":\"PLUGIN:p:Check\"}]");
+    cJSON *combined = cJSON_Parse("[{\"id\":\"c1\",\"name\":\"Check\",\"transport\":\"ir\"},"
+                                  " {\"id\":\"c2\",\"name\":\"Check\",\"transport\":\"plugin\",\"plugin\":\"p\"}]");
+    cJSON *steps = cJSON_Parse("[{\"command\":\"Check\",\"transport\":\"plugin\",\"plugin\":\"p\"}]");
+    cJSON *other = cJSON_Parse("[{\"command\":\"Check\",\"transport\":\"plugin\",\"plugin\":\"q\"}]");
+    cJSON *out = cJSON_CreateArray();
+    char err[128] = {0};
+
+    assert(sanitize_macro_steps(plain, steps, out, NULL, err, sizeof(err)) == 1);
+    assert(sanitize_macro_steps(combined, steps, out, NULL, err, sizeof(err)) == 1);
+    assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(out, 0), "commandId")), "c1") == 0);
+    assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(out, 1), "commandId")), "c2") == 0);
+    assert(sanitize_macro_steps(combined, other, out, NULL, err, sizeof(err)) < 0);
+
+    cJSON_Delete(plain);
+    cJSON_Delete(combined);
+    cJSON_Delete(steps);
+    cJSON_Delete(other);
+    cJSON_Delete(out);
+    printf("[+] test_macro_step_transport passed.\n");
+}
+
+#define PLUG_SOCK HARMONY_PLUGINS_RUN_DIR "/roku-ecp.sock"
+
+static int plug_bind(void) {
+    struct sockaddr_un a;
+    memset(&a, 0, sizeof(a));
+    a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s", PLUG_SOCK);
+    unlink(PLUG_SOCK);
+    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+    assert(s >= 0 && bind(s, (struct sockaddr *)&a, sizeof(a)) == 0);
+    return s;
+}
+
+/* Runs a macro as the main loop does (tick, 10 ms, replies read) while this thread plays the
+ * plugin: reply 1 ok, 0 refused, -1 none; sent delay_ms after the command. Returns whether the
+ * step after Play (HTTP DimLights) went out; no tick may block. */
+static int run_stop_macro(int plug, int reply, int delay_ms, int hold_ms, int stop, uint64_t *took) {
+    char json[400], id[64] = "";
+    snprintf(json, sizeof(json),
+             "{\"id\":\"m_stop\",\"name\":\"Stop\",\"transport\":\"macro\",\"macroSteps\":["
+             "{\"commandId\":\"m_plug\",\"command\":\"Play\",\"hold\":%d%s},"
+             "{\"commandId\":\"m_http\",\"command\":\"DimLights\"}]}", hold_ms, stop ? ",\"stopOnError\":true" : "");
+    cJSON *m = cJSON_Parse(json);
+    uint64_t t0 = hw_hold_now_ms(), sent_at = 0;
+    s_ev_count = 0;
+    s_net_route = -1;
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_LEGACY);
+    ha_send_ctx_t *prev = ha_ctx_push(&ctx);
+    assert(m && hw_macro_start("combo", m) == 0);
+    ha_ctx_pop(prev);
+    cJSON_Delete(m);
+
+    while (hw_macro_active_count() > 0) {
+        uint64_t a = hw_hold_now_ms();
+        assert(a - t0 < 6000);
+        hw_macro_tick();
+        assert(hw_hold_now_ms() - a < 500);
+        char buf[4096];
+        ssize_t n = plug >= 0 && !id[0] ? recv(plug, buf, sizeof(buf), MSG_DONTWAIT) : -1;
+        if (n > 0) {
+            cJSON *j = cJSON_ParseWithLength(buf, (size_t)n);
+            const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(j, "id"));
+            assert(v);
+            snprintf(id, sizeof(id), "%s", v);
+            sent_at = hw_hold_now_ms();
+            cJSON_Delete(j);
+        }
+        if (id[0] && sent_at && reply >= 0 && hw_hold_now_ms() - sent_at >= (uint64_t)delay_ms) {
+            struct sockaddr_un hub;
+            memset(&hub, 0, sizeof(hub));
+            hub.sun_family = AF_UNIX;
+            snprintf(hub.sun_path, sizeof(hub.sun_path), "%s/%s", HARMONY_PLUGINS_RUN_DIR, PLUGIN_IPC_SOCK_NAME);
+            int l = snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"ok\":%s,\"reason\":\"off\"}", id, reply ? "true" : "false");
+            assert(sendto(plug, buf, (size_t)l, 0, (struct sockaddr *)&hub, sizeof(hub)) == l);
+            sent_at = 0;
+        }
+        usleep(10 * 1000);
+        plugin_ipc_poll();
+    }
+    *took = hw_hold_now_ms() - t0;
+    char drain[4096];
+    while (plug >= 0 && recv(plug, drain, sizeof(drain), MSG_DONTWAIT) > 0) {}
+    usleep(120 * 1000); /* clear debounce */
+    /* a step keeps the route of whoever started the macro, also after a stopOnError step */
+    if (s_ev_count) assert(s_net_route == HA_ORIGIN_LEGACY);
+    return s_ev_count;
+}
+
+static void test_macro_stop_on_error(void) {
+    int dry = g_dry_run;
+    uint64_t took = 0;
+    g_dry_run = 0;
+    mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
+    assert(plugin_ipc_init() == 0);
+    int plug = plug_bind();
+
+    assert(run_stop_macro(plug, 0, 0, 0, 1, &took) == 0);   /* refused at once */
+    assert(run_stop_macro(plug, 0, 300, 0, 1, &took) == 0); /* refused later: waited for */
+    assert(took >= 300 && took < 1500);
+    assert(run_stop_macro(plug, 1, 300, 0, 1, &took) == 1); /* accepted: goes on once it is known */
+    assert(took >= 300 && took < 1500);
+    assert(run_stop_macro(plug, -1, 0, 0, 1, &took) == 1);  /* no reply is no error, after 2 s */
+    assert(took >= 2000 && took < 3500);
+    assert(run_stop_macro(plug, 0, 0, 200, 1, &took) == 0); /* held: released, then stopped */
+    assert(took >= 200);
+    assert(run_stop_macro(plug, 0, 0, 0, 0, &took) == 1);   /* without the flag nothing stops it */
+
+    /* the plugin does not run: the send fails */
+    close(plug);
+    unlink(PLUG_SOCK);
+    assert(run_stop_macro(-1, -1, 0, 0, 1, &took) == 0);
+    assert(run_stop_macro(-1, -1, 0, 200, 1, &took) == 0);
+    assert(run_stop_macro(-1, -1, 0, 0, 0, &took) == 1);
+
+    plugin_ipc_shutdown();
+    g_dry_run = dry;
+    printf("[+] test_macro_stop_on_error: refusal, late reply, no reply, hold, failed send.\n");
+}
+
 int main(void) {
     test_command_class_matrix();
     test_macro_sanitize_rejects_recursion();
     test_macro_stop_on_error_flag_preserved();
+    test_macro_step_transport();
+    test_macro_stop_on_error();
     test_multi_transport_macro_execution_and_cancel();
     assert(s_list_held == 0);
     if (s_mock_devs) cJSON_Delete(s_mock_devs);

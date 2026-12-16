@@ -119,10 +119,12 @@ static const cJSON *find_macro_target_cmd(const cJSON *cmds, const char *cid, co
     cJSON_ArrayForEach(c, cmds) {
         const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
         if (!n || !command_names_same(n, cname)) continue;
-        if (tr && tr[0]) {
-            const char *ct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
-            if (!ct || strcasecmp(ct, tr) != 0) continue;
-        }
+        /* only a Combined device's commands name a transport (and plugin): on any other device the
+         * command goes over the device's one, whatever the step says ("transport": "plugin" in a
+         * plugin's manifest) */
+        const char *ct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
+        if (!ct || !ct[0]) return c;
+        if (tr && tr[0] && strcasecmp(ct, tr) != 0) continue;
         if (plug && plug[0]) {
             const char *cp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "plugin"));
             if (!cp || strcmp(cp, plug) != 0) continue;
@@ -180,6 +182,8 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
                          (cname && cname[0]) ? cname : (cid ? cid : ""));
                 return -1;
             }
+            fprintf(stderr, "[!] Config: macro step left out, the device has no command '%s'\n",
+                    (cname && cname[0]) ? cname : (cid ? cid : ""));
             continue;
         }
         const char *tid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "id"));

@@ -253,6 +253,28 @@ export async function pairPlugin(
 }
 
 /**
+ * The plugin's default commands on a Combined device: each over the plugin transport, to this
+ * plugin. A sequence stays one, and its steps name this plugin's commands, as another plugin of
+ * the device may have one of the same name.
+ */
+export function pluginCombinedCommands(
+  pluginId: string,
+  definition: PluginDeviceDefinition | undefined,
+): DeviceCommand[] {
+  const own = { transport: 'plugin', plugin: pluginId };
+  return pluginDefaultCommands(pluginId, definition).map((command) =>
+    command.transport === 'macro'
+      ? {
+          ...command,
+          macroSteps: command.macroSteps?.map((step) =>
+            step.command ? { ...step, ...own } : step,
+          ),
+        }
+      : { ...command, ...own },
+  );
+}
+
+/**
  * The commands a new device of the plugin starts with: its manifest's `default_commands`, each
  * with its code (`PLUGIN:<id>:<name>` when the manifest gives none) and the range and infrared
  * fallback it declares (docs/PLUGINS.md, docs/API.md 3.2).

@@ -1469,6 +1469,7 @@ paths:
                       plugin: {type: string}
                       delay: {type: integer, minimum: 0, maximum: 120000}
                       hold: {type: integer, minimum: 0, maximum: 10000}
+                      stopOnError: {type: boolean, default: false, description: "Ends the sequence at this step when its command could not be sent or its plugin answered ok false within 2 s; no answer does not end it"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
