@@ -481,8 +481,27 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     } else {
                                         snprintf(saved_cmd_id, sizeof(saved_cmd_id), "%s", existing_id);
                                     }
+                                    /* the commands as they were, for the device's inputs (3.2): an
+                                     * entry follows the command it names to its new name. The whole
+                                     * list, not only this command: on a Combined device two commands
+                                     * may share a name, and an entry means the first of them, which
+                                     * keeps its name when the second is renamed. */
+                                    cJSON *renamed_from = cJSON_CreateArray();
+                                    const cJSON *bc = NULL;
+                                    const cJSON *cmds_before = renamed_from ? cmds : NULL;
+                                    cJSON_ArrayForEach(bc, cmds_before) {
+                                        const char *bid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "id"));
+                                        const char *bn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "name"));
+                                        cJSON *rf_item = cJSON_CreateObject();
+                                        if (!rf_item) break;
+                                        cJSON_AddStringToObject(rf_item, "id", bid ? bid : "");
+                                        cJSON_AddStringToObject(rf_item, "name", bn ? bn : "");
+                                        cJSON_AddItemToArray(renamed_from, rf_item);
+                                    }
                                     cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "name");
                                     cJSON_AddStringToObject(cmd_match, "name", name);
+                                    device_inputs_follow_renames(dev_item, renamed_from);
+                                    cJSON_Delete(renamed_from);
 
                                     if (is_seq_macro) {
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");
