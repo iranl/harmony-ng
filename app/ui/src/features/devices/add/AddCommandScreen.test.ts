@@ -420,6 +420,16 @@ describe('AddCommandScreen', () => {
       return shown;
     }
 
+    it('keeps a custom command being typed across a visit to the standard keys', async () => {
+      await openCustom();
+      await userEvent.type(screen.getByLabelText('Command name'), 'Subtitles');
+      await userEvent.click(screen.getByRole('tab', { name: 'Standard keys' }));
+      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      expect(screen.getByLabelText('Command name')).toBeVisible();
+      expect(screen.getByLabelText('Command name')).toHaveValue('Subtitles');
+    });
+
     it('shows what is wrong once a save is asked for, and saves a code typed', async () => {
       const { http } = await openCustom();
       const save = screen.getByRole('button', { name: 'Save' });

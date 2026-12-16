@@ -338,27 +338,35 @@
           onselect={(segment) => (btView = segment as BtView)}
           panelId={(id) => `bt-add-${id}`}
         />
+        <!-- Both stay drawn, hidden in turn: a filter or a command being typed survives a switch
+             of tab, which no leave guard sees since the address stays. -->
         <div
           class="panel"
           role="tabpanel"
-          id={`bt-add-${btView}`}
-          aria-labelledby={segmentTabId('bt-add', btView)}
+          id="bt-add-keys"
+          aria-labelledby={segmentTabId('bt-add', 'keys')}
+          hidden={btView !== 'keys'}
         >
-          {#if btView === 'keys'}
-            <BtKeyCatalog
-              {device}
-              {choice}
-              test={(code) => testBtKey(device, code)}
-              add={(fields) => add(device, choice, fields)}
-            />
-          {:else}
-            <BtCustomCommand
-              {device}
-              {choice}
-              test={(code) => testBtKey(device, code)}
-              add={(fields) => add(device, choice, fields)}
-            />
-          {/if}
+          <BtKeyCatalog
+            {device}
+            {choice}
+            test={(code) => testBtKey(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="bt-add-custom"
+          aria-labelledby={segmentTabId('bt-add', 'custom')}
+          hidden={btView !== 'custom'}
+        >
+          <BtCustomCommand
+            {device}
+            {choice}
+            test={(code) => testBtKey(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
         </div>
       {:else if choice.transport === 'http' || choice.transport === 'tcp'}
         {@const transport = choice.transport}
