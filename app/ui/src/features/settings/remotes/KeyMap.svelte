@@ -72,6 +72,8 @@
     devices: readonly Device[];
     http: Pick<HubHttpClient, 'get' | 'baseUrl'>;
     loadRenderer?: typeof loadRemoteRenderer;
+    /** The activity the map opens on; the Off context by default. */
+    activityId?: string;
   }
 
   let {
@@ -82,10 +84,10 @@
     devices,
     http,
     loadRenderer,
+    activityId = $bindable(OFF_ID),
   }: Props = $props();
 
   let scope = $state<MappingScope>('activity');
-  let activityId = $state(OFF_ID);
   let deviceId = $state('');
   let layer = $state('');
   let selected = $state('Select');

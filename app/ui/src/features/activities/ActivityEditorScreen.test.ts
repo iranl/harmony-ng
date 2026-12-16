@@ -77,6 +77,7 @@ function fakeHub(
     get: vi.fn(async (path: string) => {
       if (path === '/api/inventory') return inventory;
       if (path === '/api/rf/status') return rfStatusFixture;
+      if (path === '/api/icons' || path === '/api/custom-icons') return [];
       if (path.startsWith('/api/rf-mapping')) {
         return structuredClone(options.maps?.[slotOf(path)] ?? { activities: {} });
       }
@@ -347,6 +348,23 @@ describe('ActivityEditorScreen, a new activity', () => {
 });
 
 describe('ActivityEditorScreen, an existing activity', () => {
+  it('takes an icon from the full picker, beyond the 28 of the list', async () => {
+    const { saves } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+
+    await userEvent.click(screen.getByRole('button', { name: 'More icons' }));
+    const sheet = screen.getByRole('dialog', { name: 'Icon' });
+    await userEvent.type(within(sheet).getByRole('searchbox', { name: 'Search icons' }), '212.png');
+    await userEvent.click(await within(sheet).findByRole('radio', { name: /^Window Blinds / }));
+    expect(screen.queryByRole('dialog', { name: 'Icon' })).toBeNull();
+    // Not one of the list's 28: the list shows it as the current icon.
+    expect(screen.getByRole('radio', { name: 'Current icon' })).toBeChecked();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    expect(saves[0]).toMatchObject({ id: '2', icon: '212.png' });
+  });
+
   it('opens on every step and saves the old text steps back without losing any', async () => {
     const { saves } = open({ id: '2' });
 

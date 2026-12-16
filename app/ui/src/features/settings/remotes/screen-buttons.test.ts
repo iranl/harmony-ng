@@ -352,6 +352,25 @@ describe('the button editor', () => {
     ).toBeNull();
   });
 
+  it('stores the icon chosen, and no icon-only without an icon', () => {
+    const stored: ScreenButton = { label: 'Mute', deviceId: receiver.id, command: 'Mute' };
+    const form = screenButtonForm(stored, devices, '');
+    expect(form.icon).toBe('');
+
+    expect(screenButtonFromForm({ ...form, icon: 'mute.png' }, stored, devices, 'Sleep')).toEqual({
+      ...stored,
+      icon: 'mute.png',
+    });
+    expect(
+      screenButtonFromForm(
+        { ...form, iconOnly: true },
+        { ...stored, icon: 'mute.png' },
+        devices,
+        'Sleep',
+      ),
+    ).toEqual(stored);
+  });
+
   it('drops the width, icon-only and confirmation once they are turned off', () => {
     const stored: ScreenButton = {
       label: 'Mute',

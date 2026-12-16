@@ -38,6 +38,7 @@ describe('route table', () => {
       'device-new-plugin',
       'device-settings',
       'remote-buttons',
+      'remote-buttons-activity',
       'remote-settings',
       'settings-backup',
       'settings-bluetooth',
@@ -93,6 +94,7 @@ describe('route table', () => {
       ['/settings/bluetooth', 'settings-bluetooth', {}],
       ['/settings/remotes/b25', 'bt-remote', {}],
       ['/settings/remotes/2/buttons', 'remote-buttons', { slot: '2' }],
+      ['/settings/remotes/2/buttons/7', 'remote-buttons-activity', { slot: '2', activity: '7' }],
     ] as const;
 
     for (const [path, name, params] of cases) {

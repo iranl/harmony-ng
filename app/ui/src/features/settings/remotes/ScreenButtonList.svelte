@@ -25,6 +25,7 @@
     type ScreenButtonsAt,
   } from './screen-buttons';
   import ScreenButtonSheet from './ScreenButtonSheet.svelte';
+  import type { IconPickerHttp } from '../../../lib/components/IconPicker.svelte';
 
   /**
    * The on-screen buttons of an activity or a device page (docs/UI_INVENTORY.md 11.3.14): add,
@@ -40,9 +41,11 @@
     deviceId: string;
     /** Opens the long and double press of a button; null where the page offers none. */
     onmultipress: ((index: number) => void) | null;
+    /** Where the icon picker reads the Hub's icons; the app's client by default. */
+    iconHttp?: IconPickerHttp;
   }
 
-  let { map = $bindable(), at, devices, names, deviceId, onmultipress }: Props = $props();
+  let { map = $bindable(), at, devices, names, deviceId, onmultipress, iconHttp }: Props = $props();
 
   /** The button in the sheet: its place and the button as it was opened; `index` null adds one. */
   let editing = $state<{ index: number | null; opened: ScreenButton } | null>(null);
@@ -210,6 +213,7 @@
     {at}
     {names}
     {deviceId}
+    {iconHttp}
     error={changed ? t('screen_buttons.changed') : null}
     onsave={save}
     onclose={() => (editing = null)}

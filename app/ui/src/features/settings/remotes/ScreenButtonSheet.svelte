@@ -1,10 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Button from '../../../lib/components/Button.svelte';
   import FormSheet from '../../../lib/components/FormSheet.svelte';
+  import IconPicker, { type IconPickerHttp } from '../../../lib/components/IconPicker.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { iconFileLabel } from '../../../lib/icons/icon-catalog';
+  import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import {
     commandsOf,
     deviceById,
@@ -38,9 +42,11 @@
     error: string | null;
     onsave: (button: ScreenButton) => void;
     onclose: () => void;
+    /** Where the icon picker reads the Hub's icons; the app's client by default. */
+    iconHttp?: IconPickerHttp;
   }
 
-  let { button, isNew, at, names, deviceId, error, onsave, onclose }: Props = $props();
+  let { button, isNew, at, names, deviceId, error, onsave, onclose, iconHttp }: Props = $props();
 
   const devices = $derived(names.devices);
 
@@ -51,6 +57,21 @@
     ),
   );
   let missing = $state(false);
+  let choosingIcon = $state(false);
+
+  /**
+   * Enter in the picker's search, address or name fields stays there: the sheet is a form, and
+   * Enter would save the button with the picker still open.
+   */
+  function keepEnter(node: HTMLElement) {
+    const keep = (event: KeyboardEvent) => {
+      const field = event.target;
+      if (event.key !== 'Enter' || !(field instanceof HTMLInputElement)) return;
+      if (['text', 'search', 'url'].includes(field.type)) event.preventDefault();
+    };
+    node.addEventListener('keydown', keep);
+    return () => node.removeEventListener('keydown', keep);
+  }
 
   const onActivity = $derived(at.scope === 'activity');
   // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
@@ -132,6 +153,38 @@
       options={commandChoices(commands)}
     />
   {/if}
+  <div class="icon">
+    <span>
+      {t('screen_buttons.icon_name', {
+        icon: form.icon ? iconFileLabel(form.icon) : t('screen_buttons.icon_none'),
+      })}
+    </span>
+    <Button variant="text" size="small" onclick={() => (choosingIcon = !choosingIcon)}>
+      {t(choosingIcon ? 'screen_buttons.icon_hide' : 'screen_buttons.icon_choose')}
+    </Button>
+    {#if form.icon}
+      <Button variant="text" size="small" onclick={() => (form.icon = '')}>
+        {t('screen_buttons.icon_remove')}
+      </Button>
+    {/if}
+  </div>
+  {#if choosingIcon}
+    <!-- Any stock or uploaded icon: the Hub sends each to the remote with the buttons. -->
+    <div {@attach keepEnter}>
+      <IconPicker
+        label={t('screen_buttons.icon')}
+        choices={[]}
+        choicesCategory="commands"
+        value={form.icon}
+        draw={(icon) => deviceIconPaths({ icon, name: '' })}
+        onchange={(icon) => {
+          form.icon = icon;
+          choosingIcon = false;
+        }}
+        http={iconHttp}
+      />
+    </div>
+  {/if}
   {#if onActivity}
     <SelectField
       label={t('screen_buttons.width')}
@@ -143,13 +196,18 @@
       ]}
     />
     <!-- The remote leaves the label out only for a button that has an icon to show. -->
-    {#if button.icon}
-      <SwitchRow
-        label={t('screen_buttons.icon_only')}
-        description={t('screen_buttons.icon_name', { icon: button.icon })}
-        bind:checked={form.iconOnly}
-      />
+    {#if form.icon}
+      <SwitchRow label={t('screen_buttons.icon_only')} bind:checked={form.iconOnly} />
     {/if}
     <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {/if}
 </FormSheet>
+
+<style>
+  .icon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

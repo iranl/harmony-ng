@@ -13,9 +13,11 @@ import type {
   ActivitiesResponse,
   ActivityStateEvent,
   Inventory,
+  RfStatusEvent,
   UserRole,
 } from '../../lib/services/types';
 import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
+import { rfStatusFixture } from '../../test/fixtures/rfStatus';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -69,6 +71,7 @@ interface Options {
   fail?: boolean;
   /** A real store: the screen then goes through a real activity control, as in the app. */
   hub?: HubStore;
+  rfStatus?: RfStatusEvent | null;
 }
 
 function renderScreen(options: Options = {}) {
@@ -94,6 +97,7 @@ function renderScreen(options: Options = {}) {
     staleFiles: [],
     markFresh: vi.fn(),
     expectTransition: vi.fn(),
+    rfStatus: options.rfStatus ?? null,
   };
   render(ActivitiesScreen, {
     context: routerContext(router),
@@ -329,6 +333,33 @@ describe('ActivitiesScreen', () => {
       { path: '/api/activity-save', body: expect.objectContaining({ id: '2', icon: 'night.png' }) },
     ]);
     expect(snackbar.current?.message).toBe('Icon of Music changed');
+  });
+
+  it('opens an activity’s keys on the remote picked among those paired', async () => {
+    const { navigate } = renderScreen({ rfStatus: rfStatusFixture as RfStatusEvent });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
+    const sheet = screen.getByRole('dialog', { name: 'Keys of Music on which remote?' });
+    expect(within(sheet).getByRole('button', { name: /Harmony Ultimate/ })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: /Harmony Companion/ }));
+
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
+    expect(screen.queryByRole('dialog', { name: /on which remote/ })).toBeNull();
+  });
+
+  it('opens the keys at once with one remote, and offers no Buttons entry without one', async () => {
+    const one = { ...rfStatusFixture, slots: rfStatusFixture.slots.slice(1, 2) } as RfStatusEvent;
+    const { navigate } = renderScreen({ rfStatus: one });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Buttons' }));
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/2');
+
+    document.body.innerHTML = '';
+    renderScreen({ rfStatus: { ...rfStatusFixture, slots: [] } as RfStatusEvent });
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Music' }));
+    expect(screen.queryByRole('menuitem', { name: 'Buttons' })).toBeNull();
   });
 
   it('deletes an activity only once confirmed', async () => {
