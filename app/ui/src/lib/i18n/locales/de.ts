@@ -1243,7 +1243,7 @@ const de: Catalog = {
     text_no_keyboard:
       'Nicht gesendet: Der Host von {device} hat keine Tastaturseite. Der Text bleibt hier.',
     text_ps3:
-      'Nicht gesendet: Der Host von {device} ist eine PlayStation 3, die keinen Text nimmt. Der Text bleibt hier.',
+      'Nicht gesendet: Der Host von {device} ist eine PlayStation 3, die von einem Text nur die Ziffern nimmt. Der Text bleibt hier.',
     text_sent: 'Auf {device} getippt',
     text_failed: 'Text nicht gesendet: {error}',
     clear: 'Leeren',

@@ -7,7 +7,7 @@ import { mockHubHttp } from '../../test/mock-hub-http';
 import {
   btHostState,
   btHostKeys,
-  btHostTakesKeyboard,
+  btTextRefused,
   btHostTakesMouse,
   BtRefusedError,
   btReportUnsent,
@@ -212,7 +212,10 @@ describe('the target host', () => {
       host: { connected: true, addr: tv.toUpperCase(), name: 'Television', pairing: false },
     };
     expect(btHostState(anyHost, undefined)).toBe('connected');
-    expect(btHostTakesKeyboard(anyHost, undefined)).toBe(false);
+    expect(btHostKeys(anyHost, undefined)).toBe('media');
+    // The profile comes from the entry too.
+    const ps3 = anyHost.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    expect(btHostKeys({ ...anyHost, hosts: ps3 }, undefined)).toBe('ps3');
   });
 
   it('reads a default host missing from `hosts` from `host` alone', () => {
@@ -230,8 +233,15 @@ describe('the target host', () => {
     const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
     expect(btHostKeys({ ...btStatusFixture, hosts: ps3 }, player)).toBe('ps3');
     expect(btHostKeys(null, player)).toBe('keyboard');
-    expect(btHostTakesKeyboard(btStatusFixture, player)).toBe(true);
-    expect(btHostTakesKeyboard(btStatusFixture, tv)).toBe(false);
+  });
+
+  it('refuses a text a host would not type whole: any for a media host, all but digits for a PS3', () => {
+    expect(btTextRefused(btStatusFixture, player, 'hello')).toBeNull();
+    expect(btTextRefused(btStatusFixture, tv, '1234')).toBe('no_keyboard');
+    const ps3 = btStatusFixture.hosts.map((each) => ({ ...each, profile: 'ps3', pages: [] }));
+    const status = { ...btStatusFixture, hosts: ps3 };
+    expect(btTextRefused(status, player, '1234\n')).toBeNull();
+    expect(btTextRefused(status, player, '12a')).toBe('ps3');
   });
 
   it('says whether the host takes mouse reports, yes when the Hub does not say', () => {

@@ -117,7 +117,7 @@ describe('BtInput, keyboard', () => {
     ).toBeInTheDocument();
   });
 
-  it('says a PS3 host takes only its BD Remote keys, and keeps a text', async () => {
+  it('says a PS3 host takes only its BD Remote keys, and types only a text of digits', async () => {
     const { sent, user } = setup('keyboard', undefined, memoryStore(), hostStatus(true, [], 'ps3'));
     expect(
       screen.getByText(
@@ -125,11 +125,16 @@ describe('BtInput, keyboard', () => {
       ),
     ).toBeInTheDocument();
 
-    await user.type(screen.getByRole('textbox', { name: 'Text to type' }), '1234{Enter}');
-    expect(sent()).toEqual([]);
+    const box = screen.getByRole('textbox', { name: 'Text to type' });
+    await user.type(box, '1234{Enter}');
+    expect(sent()).toEqual([{ action: 'bt_text', text: '1234', target: host }]);
+
+    await user.type(box, '12a{Enter}');
+    expect(sent()).toHaveLength(1);
+    expect(box).toHaveValue('12a');
     expect(
       screen.getByText(
-        'Not sent: the host of Streaming Box is a PlayStation 3, which takes no text. The text stays here.',
+        'Not sent: the host of Streaming Box is a PlayStation 3, which takes only the digits of a text. The text stays here.',
       ),
     ).toBeInTheDocument();
   });

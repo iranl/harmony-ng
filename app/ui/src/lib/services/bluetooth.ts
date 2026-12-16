@@ -127,8 +127,7 @@ export function btHostTakesMouse(status: BtStatus | null, addr: string | undefin
 /**
  * Which keys the host takes (`send_host_keyboard_report`, bt_hid.c): `keyboard` all of them;
  * `media` (no keyboard page) a key only as the media key of the same meaning, if there is one;
- * `ps3` a key only as its BD Remote key (digits, arrows, Enter, Back, Menu). The last two type
- * no text, or only scraps of one.
+ * `ps3` a key only as its BD Remote key (digits, arrows, Enter, Back, Menu).
  */
 export type BtHostKeys = 'keyboard' | 'media' | 'ps3';
 
@@ -137,8 +136,22 @@ export function btHostKeys(status: BtStatus | null, addr: string | undefined): B
   return btHostHasPage(status, addr, 'keyboard') ? 'keyboard' : 'media';
 }
 
-export function btHostTakesKeyboard(status: BtStatus | null, addr: string | undefined): boolean {
-  return btHostKeys(status, addr) === 'keyboard';
+/** What a PS3 host types of a text (`text_key_goes_out`): digits and line breaks, as Enter. */
+const PS3_TEXT = /^[0-9\r\n]*$/;
+
+/**
+ * Why the host would not type a text whole, though the Hub acks it: a host without the keyboard
+ * page types none of it; a PS3 host only its digits and line breaks, so it takes a text of those
+ * alone (a PIN, a channel number). Null: it types it.
+ */
+export function btTextRefused(
+  status: BtStatus | null,
+  addr: string | undefined,
+  text: string,
+): 'no_keyboard' | 'ps3' | null {
+  const keys = btHostKeys(status, addr);
+  if (keys === 'media') return 'no_keyboard';
+  return keys === 'ps3' && !PS3_TEXT.test(text) ? 'ps3' : null;
 }
 
 /** A Bluetooth report the Hub refused: `503` when `hub_btstack` is not running, `400` when bad. */

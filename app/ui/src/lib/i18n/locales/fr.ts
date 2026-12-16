@@ -1232,7 +1232,7 @@ const fr: Catalog = {
     text_no_keyboard:
       'Non envoyé : l’hôte de {device} n’a pas de page clavier. Le texte reste ici.',
     text_ps3:
-      'Non envoyé : l’hôte de {device} est une PlayStation 3, qui ne prend pas de texte. Le texte reste ici.',
+      'Non envoyé : l’hôte de {device} est une PlayStation 3, qui ne prend que les chiffres d’un texte. Le texte reste ici.',
     text_sent: 'Tapé sur {device}',
     text_failed: 'Texte non envoyé : {error}',
     clear: 'Effacer',
