@@ -17,6 +17,21 @@ int g_log_level = 1;
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
+/* Home Assistant commands (12.4): none in these tests */
+__thread ha_send_ctx_t *g_ha_ctx;
+int hw_device_command_ha_class_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id, char *cls, size_t cls_len) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    if (cls && cls_len) cls[0] = '\0';
+    return 0;
+}
+int ha_command_bridge_connected(void) { return 0; }
+int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
@@ -46,6 +61,12 @@ int orch_build_steps(const char *current_id, const char *target_id,
                      uint32_t *switched_at_ms, uint32_t *true_end_ms) {
     (void)current_id; (void)target_id; (void)main_steps; (void)max_main; (void)main_count_out;
     (void)bg_steps; (void)max_bg; (void)bg_count_out; (void)switched_at_ms; (void)true_end_ms;
+    return -1;
+}
+void orch_build_set_warm(const orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info, int use_state) {
+    (void)device_id; (void)on; (void)steps; (void)max; (void)count_out; (void)info; (void)use_state;
     return -1;
 }
 int run_bt_saved_script(const char *type, const char *bdaddr, const char *script,

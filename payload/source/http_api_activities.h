@@ -13,6 +13,12 @@ extern "C" {
 int activity_help_start(const cJSON *req, cJSON **out);
 int activity_help_answer(const cJSON *req, cJSON **out);
 
+/* Power one device (POST /api/device-power and the device_power action, docs/API.md 4.4b): req is
+ * the body (device, power "on" or "off", dry_run); *out is the reply, on failure
+ * {"ok":false,"error":...} (409 adds busy and busyId); returns the HTTP code (200, 400, 404,
+ * 409, 500). */
+int device_power_request(const cJSON *req, cJSON **out);
+
 int http_api_activities_handle(int client_fd, const char *method, const char *clean_path,
                                const char *query, const char *body, const char *req);
 

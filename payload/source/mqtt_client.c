@@ -510,6 +510,22 @@ int mqtt_publishing_live(void) {
 }
 
 int mqtt_publish_ex(const char *topic, const char *payload, size_t plen, int qos, int retain) {
+#ifdef TEST_HARNESS
+    /* a test build fails publishes while the file HARMONY_TEST_MQTT_FAIL_FILE names exists (a send
+     * error with the link still counted as up): every one when the file is empty, else only those
+     * to the topic it holds */
+    const char *fail = getenv("HARMONY_TEST_MQTT_FAIL_FILE");
+    if (fail && fail[0] && access(fail, F_OK) == 0) {
+        char want[256] = "";
+        FILE *ff = fopen(fail, "r");
+        if (ff) {
+            if (!fgets(want, sizeof(want), ff)) want[0] = '\0';
+            fclose(ff);
+        }
+        want[strcspn(want, "\r\n")] = '\0';
+        if (!want[0] || (topic && strcmp(topic, want) == 0)) return -1;
+    }
+#endif
     if (!mqtt_publishing_live()) {
         printf("[DRY-RUN] MQTT Publish simulated: topic=%s payload=%.*s retain=%d\n", topic ? topic : "",
                (int)(plen > 200 ? 200 : plen), payload ? payload : "", retain);

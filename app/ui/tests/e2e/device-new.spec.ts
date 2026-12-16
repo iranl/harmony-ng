@@ -135,7 +135,7 @@ for (const layout of layouts) {
       ]);
 
       // The wizard replaced itself: Back goes to the list.
-      await page.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('link', { name: /^Living TV/ })).toBeVisible();
     });

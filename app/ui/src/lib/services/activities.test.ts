@@ -10,6 +10,8 @@ import {
   setSleepTimer,
   sleepTimerMinutesLeft,
   startActivity,
+  testSequence,
+  testSequenceTimeoutMs,
   type ActivitiesHttp,
 } from './activities';
 
@@ -85,5 +87,47 @@ describe('activity saves', () => {
       name: 'HubError',
       kind: 'http',
     });
+  });
+});
+
+describe('Test Live', () => {
+  const steps = [
+    { type: 'Command', deviceId: '3', command: 'PowerOn', hold: 2500 },
+    { type: 'Delay', delay: 1500 },
+  ];
+
+  it('sends the steps of docs/API.md 4.8 and waits for every delay, gap and hold', async () => {
+    const http = fakeHttp();
+    http.post.mockResolvedValue({ ok: true, executed: 2 });
+
+    await testSequence(http as unknown as ActivitiesHttp, steps);
+    expect(http.post.mock.calls).toEqual([
+      ['/api/activity-test-sequence', { steps }, { timeoutMs: 12000 + 10000 + 2500 + 1500 }],
+    ]);
+  });
+
+  it('counts each delay, gap and hold as the Hub cuts them, and the whole test as it stops it', () => {
+    expect(testSequenceTimeoutMs([])).toBe(12000);
+    // A delay runs 3 s at most, a hold 10 s, and each command can wait a device's gap, 10 s at
+    // most, before it is sent.
+    expect(
+      testSequenceTimeoutMs([
+        { type: 'Delay', delay: 120000 },
+        { type: 'Command', command: 'Up', hold: 20000 },
+        { type: 'Delay', delay: -5 },
+        { type: 'BTCommand', command: 'Up', hold: Number.NaN },
+      ]),
+    ).toBe(12000 + 3000 + (10000 + 10000) + 10000);
+    // A command's own delay comes before its gap; a Switched step is only counted.
+    expect(
+      testSequenceTimeoutMs([
+        { type: 'Command', command: 'PowerOn', delay: 500 },
+        { type: 'Switched' },
+        { type: 'activityswitched' },
+      ]),
+    ).toBe(12000 + 500 + 10000);
+    // The Hub sends nothing after 300 s, but the step it started still ends: its delay and gap.
+    const long = Array.from({ length: 64 }, () => ({ type: 'Command', hold: 10000, delay: 3000 }));
+    expect(testSequenceTimeoutMs(long)).toBe(12000 + 300000 + 3000 + 10000);
   });
 });

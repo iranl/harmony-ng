@@ -1,6 +1,6 @@
 import type { Activity, Device } from '../../lib/services/types';
 import { MAX_ORDER } from './draft';
-import { moveItem } from './sequence';
+import { moveItem } from '../../lib/util/list';
 
 /** The names of the activity's devices, in power-on order; unknown ids are left out. */
 export function deviceNames(activity: Activity, devices: readonly Device[]): string[] {

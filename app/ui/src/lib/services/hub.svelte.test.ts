@@ -24,6 +24,7 @@ import { HubStore, getHub, type HubStoreHttp, type HubStoreOptions } from './hub
 interface Harness {
   store: HubStore;
   checkHealth: ReturnType<typeof vi.fn>;
+  get: ReturnType<typeof vi.fn>;
 }
 
 const stores: HubStore[] = [];
@@ -31,17 +32,14 @@ const stores: HubStore[] = [];
 function createStore(overrides: Partial<HubStoreOptions> = {}, health = true): Harness {
   FakeWebSocket.reset();
   const checkHealth = vi.fn(async () => health);
-  const http = {
-    baseUrl: '',
-    checkHealth,
-    get: vi.fn(async () => ({
-      activity: '-1',
-      state: 0,
-      busy: false,
-      sending: false,
-      queued: null,
-    })),
-  } as unknown as HubStoreHttp;
+  const get = vi.fn(async (): Promise<unknown> => ({
+    activity: '-1',
+    state: 0,
+    busy: false,
+    sending: false,
+    queued: null,
+  }));
+  const http = { baseUrl: '', checkHealth, get } as unknown as HubStoreHttp;
 
   const store = new HubStore({
     http,
@@ -53,7 +51,7 @@ function createStore(overrides: Partial<HubStoreOptions> = {}, health = true): H
     ...overrides,
   });
   stores.push(store);
-  return { store, checkHealth };
+  return { store, checkHealth, get };
 }
 
 afterEach(() => {
@@ -65,6 +63,23 @@ afterEach(() => {
 });
 
 describe('HubStore', () => {
+  it('polls a start the Hub took over REST while its socket is down', async () => {
+    vi.useFakeTimers();
+    const { store, get } = createStore({
+      pollIntervalMs: 1000,
+      reconnect: { initialDelayMs: 60000, maxDelayMs: 60000, factor: 2, jitter: 0 },
+    });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    get.mockResolvedValue({ activity: '1001', state: 1, busy: true, sending: true, queued: null });
+
+    store.expectTransition();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(get).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
+    expect(store.activityState).toMatchObject({ activity: '1001', state: 1 });
+  });
+
   it('shows the amber connecting state only after 2 s', async () => {
     vi.useFakeTimers();
     const { store } = createStore();
@@ -721,7 +736,7 @@ describe('second review regressions', () => {
 describe('third review regressions', () => {
   describe.each([null, 'rejected-token'])('with token %s', (token) => {
     it.each(['retry', 'start'] as const)(
-      'allows %s to switch Hubs from unauthorized with unchanged credentials',
+      'allows %s to switch Hubs from unauthorized without carrying over the old token',
       async (action) => {
         vi.useFakeTimers();
         const http = new HubHttpClient({
@@ -749,7 +764,8 @@ describe('third review regressions', () => {
         const socket = FakeWebSocket.instances[2];
         const url = new URL(socket.url);
         expect(url.origin).toBe('ws://hub-b:8089');
-        expect(url.searchParams.get('token')).toBe(token);
+        // Switching origins clears the previous Hub's bearer token so it never leaks to Hub B.
+        expect(url.searchParams.get('token')).toBeNull();
         socket.open();
         socket.message(snapshotFixture);
         expect(store.connection).toBe('connected');
@@ -1132,10 +1148,10 @@ describe('fifth review regressions', () => {
       const { store } = createStore({ http, webSocketUrl: undefined });
       store.start();
       FakeWebSocket.instances[0].open();
-      const previousToken = http.token;
-      http.setBaseUrl('http://hub-b:8089');
-      http.setToken(kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a');
-      if (http.token === previousToken) store.retry();
+      http.selectHub(
+        'http://hub-b:8089',
+        kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a',
+      );
       await vi.advanceTimersByTimeAsync(0);
       expect(FakeWebSocket.instances).toHaveLength(2);
       const url = new URL(FakeWebSocket.instances[1].url);

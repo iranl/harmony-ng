@@ -196,6 +196,36 @@ static void test_command_class_matrix(void) {
     assert(hw_command_is_repeatable(d_ir, mac_def) == 0);
     assert(hw_command_is_repeatable(d_ir, mac_rep) == 1);
 
+    /* A Home Assistant command (a HomeAssistant device's, or a Combined device's "ha" command):
+     * its held key goes to ha_command_send(), whose class decides (only a "step" command ticks),
+     * so the same command steps on both devices; an explicit commandClass still counts */
+    cJSON *d_ha = cJSON_Parse("{\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"light.living\"}}");
+    cJSON *d_combo = cJSON_Parse("{\"type\":\"Combined\",\"transports\":[\"ir\",\"ha\"]}");
+    cJSON *ha_up = cJSON_Parse("{\"name\":\"BrightUp\",\"ha\":{\"key\":\"up\"}}");
+    cJSON *ha_power = cJSON_Parse("{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}}");
+    cJSON *ha_once = cJSON_Parse("{\"name\":\"BrightUp\",\"commandClass\":\"fire_once\",\"ha\":{\"key\":\"up\"}}");
+    cJSON *combo_up = cJSON_Parse("{\"name\":\"LampUp\",\"transport\":\"ha\",\"ha\":{\"device\":\"3\",\"key\":\"up\"}}");
+    cJSON *combo_input = cJSON_Parse("{\"name\":\"InputHdmi\",\"transport\":\"ha\",\"ha\":{\"device\":\"3\",\"key\":\"in\"}}");
+    cJSON *combo_once = cJSON_Parse("{\"name\":\"LampUp\",\"transport\":\"ha\",\"commandClass\":\"fire_once\","
+                                    "\"ha\":{\"device\":\"3\",\"key\":\"up\"}}");
+    cJSON *combo_ir = cJSON_Parse("{\"name\":\"PowerOn\",\"transport\":\"ir\",\"raw\":\"0000\"}");
+    assert(hw_command_is_repeatable(d_ha, ha_up) == 1);
+    assert(hw_command_is_repeatable(d_ha, ha_power) == 1);
+    assert(hw_command_is_repeatable(d_ha, ha_once) == 0);
+    assert(hw_command_is_repeatable(d_combo, combo_up) == 1);
+    assert(hw_command_is_repeatable(d_combo, combo_input) == 1);
+    assert(hw_command_is_repeatable(d_combo, combo_once) == 0);
+    assert(hw_command_is_repeatable(d_combo, combo_ir) == 0); /* the name rule, as before */
+    cJSON_Delete(d_ha);
+    cJSON_Delete(d_combo);
+    cJSON_Delete(ha_up);
+    cJSON_Delete(ha_power);
+    cJSON_Delete(ha_once);
+    cJSON_Delete(combo_up);
+    cJSON_Delete(combo_input);
+    cJSON_Delete(combo_once);
+    cJSON_Delete(combo_ir);
+
     cJSON_Delete(d_ir);
     cJSON_Delete(d_bt);
     cJSON_Delete(d_http);

@@ -39,6 +39,12 @@ export const LOCALE_STORAGE_KEY = 'locale';
 
 type OtherLocale = Exclude<Locale, 'en'>;
 
+/**
+ * What showing a language does to the saved choice: `pick` saves it, `browser` clears it so the
+ * app follows the browser language, `startup` leaves the storage as it is.
+ */
+type Origin = 'pick' | 'browser' | 'startup';
+
 /** One lazy loader per non-English catalogue; Vite turns each into its own chunk. */
 const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
   de: () => import('./locales/de'),
@@ -52,6 +58,14 @@ const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
 const isDevelopment = import.meta.env.DEV;
 
 let locale = $state<Locale>(DEFAULT_LOCALE);
+/** True while no language is saved, so the app shows the browser language. */
+let followingBrowser = $state(true);
+/** Whether the browser's `languagechange` is listened to (from the first `initLocale()`). */
+let watchingBrowser = false;
+/** Counts the browser's `languagechange` events, so a component reading the language reacts. */
+let browserLanguageChanges = $state(0);
+/** The latest `setLocale()` request while it is loading, 0 when none is. */
+let pickRequest = 0;
 // The catalogue is always replaced whole, never changed in place: no deep proxy is needed.
 let catalog = $state.raw<Catalog>(en);
 /** The selected language's catalogue, kept while a test shows another one. */
@@ -75,6 +89,14 @@ let parkedStartup: { next: Locale; catalog: Catalog } | null = null;
 /** The language currently shown. Reactive when read from a component or a template. */
 export function getLocale(): Locale {
   return locale;
+}
+
+/**
+ * True while no language is saved and the app follows the browser language. Reactive when read
+ * from a component or a template.
+ */
+export function isFollowingBrowser(): boolean {
+  return followingBrowser;
 }
 
 export function isLocale(value: unknown): value is Locale {
@@ -158,14 +180,16 @@ async function loadCatalog(next: Locale): Promise<Catalog> {
   return next === 'en' ? en : (await loaders[next]()).default;
 }
 
-function show(next: Locale, nextCatalog: Catalog, persist: boolean): void {
+function show(next: Locale, nextCatalog: Catalog, origin: Origin): void {
   catalog = nextCatalog;
   selectedCatalog = nextCatalog;
   locale = next;
   if (typeof document !== 'undefined') {
     document.documentElement.lang = next;
   }
-  if (persist) storeLocale(next);
+  if (origin === 'pick') appStorage().set(LOCALE_STORAGE_KEY, next);
+  if (origin === 'browser') appStorage().remove(LOCALE_STORAGE_KEY);
+  if (origin !== 'startup') followingBrowser = origin === 'browser';
 }
 
 /** True when every request made after the start-up one has ended unapplied. */
@@ -181,7 +205,7 @@ function settleAfterStartup(request: number): void {
   if (startupRequest === 0 || request <= startupRequest) return;
   unappliedAfterStartup += 1;
   if (!parkedStartup || !onlyUnappliedSinceStartup()) return;
-  show(parkedStartup.next, parkedStartup.catalog, false);
+  show(parkedStartup.next, parkedStartup.catalog, 'startup');
   startupRequest = 0;
   parkedStartup = null;
 }
@@ -192,7 +216,7 @@ function settleAfterStartup(request: number): void {
  * changes nothing. A failed import throws before anything is touched. The start-up request is
  * the one exception, see {@link startupRequest}.
  */
-async function applyLocale(next: Locale, request: number, persist: boolean): Promise<boolean> {
+async function applyLocale(next: Locale, request: number, origin: Origin): Promise<boolean> {
   let nextCatalog: Catalog;
   try {
     nextCatalog = await loadCatalog(next);
@@ -202,7 +226,7 @@ async function applyLocale(next: Locale, request: number, persist: boolean): Pro
   }
 
   if (request === localeRequest || (request === startupRequest && onlyUnappliedSinceStartup())) {
-    show(next, nextCatalog, persist);
+    show(next, nextCatalog, origin);
     startupRequest = 0;
     parkedStartup = null;
     return true;
@@ -217,11 +241,12 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
-function storeLocale(next: Locale): void {
-  appStorage().set(LOCALE_STORAGE_KEY, next);
-}
-
-function detectBrowserLocale(): Locale {
+/**
+ * The first browser language the app has, else English (`fr-CA` → `fr`). Reactive when read
+ * from a component, once `initLocale()` listens to the browser's changes.
+ */
+export function detectBrowserLocale(): Locale {
+  void browserLanguageChanges;
   if (typeof navigator === 'undefined') return DEFAULT_LOCALE;
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const tag of tags) {
@@ -245,7 +270,36 @@ function detectBrowserLocale(): Locale {
 export async function setLocale(next: Locale): Promise<void> {
   if (!isLocale(next)) throw new Error(`Unsupported locale "${String(next)}".`);
   const request = ++localeRequest;
-  await applyLocale(next, request, true);
+  pickRequest = request;
+  try {
+    await applyLocale(next, request, 'pick');
+  } finally {
+    if (pickRequest === request) pickRequest = 0;
+  }
+}
+
+/**
+ * Forget the saved language and show the browser language, else English, as at a first start.
+ * It follows the same rules as {@link setLocale}: the last request wins, and a catalogue that
+ * fails to load keeps the current language and the saved choice, and rejects.
+ */
+export async function followBrowserLocale(): Promise<void> {
+  const request = ++localeRequest;
+  await applyLocale(detectBrowserLocale(), request, 'browser');
+}
+
+/**
+ * While no language is saved, a change of the browser (or system) language shows the new one.
+ * One that cannot be loaded keeps the language shown; Settings then offers "System" again. A
+ * language picked and still loading wins: the change is not followed then.
+ */
+function watchBrowserLanguage(): void {
+  if (watchingBrowser || typeof window === 'undefined') return;
+  watchingBrowser = true;
+  window.addEventListener('languagechange', () => {
+    browserLanguageChanges += 1;
+    if (followingBrowser && pickRequest === 0) followBrowserLocale().catch(() => undefined);
+  });
 }
 
 /**
@@ -253,18 +307,23 @@ export async function setLocale(next: Locale): Promise<void> {
  * The browser's choice is not persisted until the user picks a language. A concurrent
  * `setLocale` (or another `initLocale`) started later wins; when every later request ends
  * unapplied (failed, or replaced by a newer one), this language is shown after all (and the
- * promise may then already have resolved with the language shown before).
+ * promise may then already have resolved with the language shown before). From then on, while
+ * no language is saved, a change of the browser language is followed.
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
  * Callers at start-up should catch it and go on.
  */
 export async function initLocale(): Promise<Locale> {
-  const next = readStoredLocale() ?? detectBrowserLocale();
+  watchBrowserLanguage();
+  const stored = readStoredLocale();
+  // Set now, so a start-up catalogue that fails does not show "System" for a saved language.
+  followingBrowser = stored === null;
+  const next = stored ?? detectBrowserLocale();
   const request = ++localeRequest;
   startupRequest = request;
   unappliedAfterStartup = 0;
   parkedStartup = null;
-  const applied = await applyLocale(next, request, false);
+  const applied = await applyLocale(next, request, 'startup');
   return applied ? next : getLocale();
 }
 

@@ -2,7 +2,7 @@
   import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -34,13 +34,19 @@
   import MacroEditor from './MacroEditor.svelte';
   import DeviceRemote from './DeviceRemote.svelte';
   import {
+    choiceKey,
     commandsEditable,
     deviceCommands,
+    keptChoice,
+    onTransport,
     matcher,
     powerState,
     shownState,
     stateDetails,
+    transportChoices,
+    type TransportChoice,
   } from './devices';
+  import { creatableChoices } from './add/add-command';
   import InventoryGate from './InventoryGate.svelte';
   import SendStatus from './SendStatus.svelte';
   import SendAllSheet from './tools/SendAllSheet.svelte';
@@ -55,9 +61,9 @@
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     session?: Pick<SessionStore, 'role'>;
-    sender?: Pick<CommandSender, 'send' | 'status'>;
-    /** The client the command editors save with. */
-    http?: Pick<HubHttpClient, 'post'>;
+    sender?: CommandSender;
+    /** The client the command editors save with, and the remote reads its layout with. */
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let {
@@ -79,6 +85,7 @@
     remote: '/devices/:id',
     commands: '/devices/:id/commands',
   };
+  const ADD_PATH = '/devices/:id/commands/add/:transport';
   const POWER_LABELS: Record<PowerAction, MessageKey> = {
     on: 'devices.turn_on',
     off: 'terms.turn_off',
@@ -99,6 +106,9 @@
   );
 
   let query = $state('');
+  // A combined device's commands of one transport, picked with the chips; all without a pick. The
+  // pick is also what the editors that add a command (lots 15 and 16) save the command over.
+  let picked = $state<TransportChoice | null>(null);
   const admin = $derived(session.role === 'admin');
   // The command editors: a command, or a sequence (new while `macro` is null).
   let editing = $state<DeviceCommand | null>(null);
@@ -122,6 +132,7 @@
     void id;
     untrack(() => {
       query = '';
+      picked = null;
       sender.status = '';
       editing = null;
       macroOpen = false;
@@ -129,13 +140,30 @@
     });
   });
   const commands = $derived(device ? deviceCommands(device) : []);
+  const choices = $derived(device ? transportChoices(device) : []);
+  // A pick the device no longer offers after a reload lets go, or the list would stay filtered
+  // with no chip left to clear it; for good, so a later reload that brings it back does not.
+  const pick = $derived(keptChoice(choices, picked));
+  // Where Add command opens: the transport picked, else the device's first one it can add to.
+  const addTo = $derived.by(() => {
+    const creatable = admin && device ? creatableChoices(device) : [];
+    const target =
+      (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
+    return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+  });
+  $effect(() => {
+    if (pick === null) picked = null;
+  });
   const found = $derived.by(() => {
     const matches = matcher(query);
-    return commands.filter(({ command }) => matches(command.name));
+    return commands.filter(
+      ({ device, command }) =>
+        matches(command.name) && (pick === null || onTransport(device, command, pick)),
+    );
   });
   // How many commands the search keeps: the list itself may run to several hundred.
   const countHint = $derived(
-    query.trim() === ''
+    query.trim() === '' && pick === null
       ? t('counts.commands', { count: commands.length })
       : t('devices.commands_matching', {
           shown: formatNumber(found.length),
@@ -152,18 +180,12 @@
     if (device && command) void sender.send(device, command);
   }
 
-  /**
-   * Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays where it
-   * is. From a button inside the panel that goes away (`focusTab`), it moves to the tab shown.
-   */
-  async function show(next: View, focusTab = false): Promise<void> {
+  /** Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays. */
+  async function show(next: View): Promise<void> {
     await router.navigate(fillPattern(VIEW_PATHS[next], params), {
       replace: true,
       keepFocus: true,
     });
-    if (!focusTab) return;
-    await tick();
-    document.getElementById(segmentTabId('device-view', next))?.focus();
   }
 
   useTopBar(() => {
@@ -198,6 +220,10 @@
   {/if}
 </InventoryGate>
 
+{#snippet addButton()}
+  <Button variant="tonal" href={`#${addTo}`}>{t('command_add.action')}</Button>
+{/snippet}
+
 {#snippet page(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
@@ -229,9 +255,12 @@
     aria-labelledby={segmentTabId('device-view', view)}
   >
     {#if view === 'remote'}
-      <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
+      <!-- The remote of another device starts afresh: its modes, its layout. -->
+      {#key device.id}
+        <DeviceRemote {device} {http} {sender} />
+      {/key}
     {:else if commands.length === 0}
-      <EmptyState message={t('devices.no_commands')} />
+      <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
     {:else}
       <div class="tools">
         <TextField
@@ -243,6 +272,7 @@
         <Button variant="tonal" disabled={unreachable} onclick={() => (sendAllOpen = true)}>
           {t('ir_tools.send_all')}
         </Button>
+        {#if addTo}{@render addButton()}{/if}
         {#if admin && commandsEditable(device)}
           <Button
             variant="tonal"
@@ -253,6 +283,18 @@
           </Button>
         {/if}
       </div>
+      {#if choices.length > 1}
+        <div class="transports" role="group" aria-label={t('commands.transport_filter')}>
+          {#each choices as choice (choiceKey(choice))}
+            <Chip
+              variant="filter"
+              label={choice.label}
+              selected={pick !== null && choiceKey(pick) === choiceKey(choice)}
+              onchange={(on) => (picked = on ? choice : null)}
+            />
+          {/each}
+        </div>
+      {/if}
       {#if found.length > 0}
         <section>
           <SectionLabel label={t('devices.commands')} id="device-commands-label" />
@@ -265,14 +307,20 @@
           />
         </section>
       {:else}
-        <EmptyState message={t('devices.no_command_match', { query: query.trim() })}>
+        <EmptyState
+          message={query.trim() === ''
+            ? t('commands.none_on_transport')
+            : t('devices.no_command_match', { query: query.trim() })}
+        >
           {#snippet icon()}<Icon paths={searchPaths} />{/snippet}
         </EmptyState>
       {/if}
     {/if}
   </div>
-  <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
-  <SendStatus {sender} />
+  <!-- The Remote tab has its own line, under the keypad. -->
+  {#if view === 'commands'}
+    <SendStatus {sender} />
+  {/if}
 
   <!-- A run, and what it said, belong to one device. -->
   {#key device.id}
@@ -336,6 +384,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .transports {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 

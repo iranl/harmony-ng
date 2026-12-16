@@ -155,8 +155,11 @@ layout with the remote scaled to the height.
   Home Assistant and restored after a reload. Old routes redirect.
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
-- The Hub name, connection state and language are not in a permanent header. Connection shows
-  as a dot next to the screen title; Hub and language live in Settings.
+- The Hub name, connection state and language are not in a permanent header. Under the title of
+  the four tab screens, a line names the Hub and its connection in words with a dot ("Living
+  room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
+  and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
+  none. Language lives in Settings, App.
 
 ### 6.3 Where today's sections go
 
@@ -204,8 +207,16 @@ Top to bottom:
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Guide,
-Info, DVR, Exit, record and stop, colour keys, number pad, then "All device commands" and
+**Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
+Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
+when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,
+Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab or swipe
+horizontally to switch pages. Changing pages releases held keys. The app remembers the
+choice locally as `remote-layout` without changing the Hub.
+
+**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
+when Home is on the keypad and both are bound, available Page up/down keys, Guide,
+Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
 "Send log".
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
@@ -269,7 +280,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light), language, haptics, about |
+| App | theme, language | theme (system, dark, light), language, control layout, about (version, licences, support); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -306,6 +317,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Remote keys | key, icon key, captioned key, D-pad ring and OK, rocker, colour key, number key |
 | Step list | rows with device, command and a state glyph, used by start, stop, repair and the dry run |
 | Command picker | sheet with device chips on top, a search field, the command list with a check on the current one; closes on pick |
+| Icon picker | search field and category chips over the icon tiles: the app's own icons first, then the Hub's and the stock set, in batches; a custom icon is added from an address or a file and deleted from its tile |
 
 ## 9. Showing state
 
@@ -338,7 +350,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - Feedback: the key brightens, the device vibrates briefly where it can, the status line shows
   what was sent. A failed send is a snackbar.
 - Keyboard users: every key is a button with a name; arrow keys, Enter, Backspace and Escape
-  map to D-pad, OK and Back when the keypad has focus; media keys map to transport.
+  map to D-pad, OK and Back when the keypad has focus. PageUp and PageDown map to Page up and Page down
+  when bound, otherwise they scroll normally. Media keys map to transport.
 
 ### 10.2 Flows
 
@@ -444,10 +457,10 @@ need USB or SSH and exist only in the desktop app.
 
 ## 16. Budget
 
-- Everything the web app needs is in the Hub's image: one page, its scripts and stylesheets,
+- Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 500 KiB for the whole app with
-  every translation.
+  load (the page, what it loads and one translation), under 700 KiB for the whole app with
+  every translation, which the Hub stores gzipped on its flash.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.

@@ -113,6 +113,44 @@ int main(void) {
     }
     cJSON_Delete(acts);
 
+    /* The fixed value of a step (12.4): a number or a text that fits a stored step is kept, a
+     * longer text, an object or a boolean becomes false (the save's check refuses it), null and a
+     * Bluetooth step's value go; nothing large is stored */
+    {
+        char big[4200];
+        memset(big, 'z', sizeof(big) - 1);
+        big[sizeof(big) - 1] = '\0';
+        char json[5000];
+        snprintf(json, sizeof(json),
+                 "[{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":\"HDMI 2\"},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Dim\",\"value\":0.5},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":\"%s\"},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":{\"a\":1}},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":null},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":\"%.31s\"},"
+                 "{\"type\":\"Command\",\"deviceId\":\"3\",\"command\":\"Input\",\"value\":\"%.32s\"}]",
+                 big, big, big);
+        cJSON *steps = cJSON_Parse(json);
+        assert(steps);
+        sanitize_activity_steps(steps);
+        assert(cJSON_GetArraySize(steps) == 7);
+        const cJSON *v;
+        v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 0), "value");
+        assert(cJSON_IsString(v) && strcmp(v->valuestring, "HDMI 2") == 0);
+        v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 1), "value");
+        assert(cJSON_IsNumber(v) && v->valuedouble == 0.5);
+        assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 2), "value")));
+        assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 3), "value")));
+        assert(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 4), "value"));
+        v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 5), "value");
+        assert(cJSON_IsString(v) && strlen(v->valuestring) == 31);
+        assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps, 6), "value")));
+        char *out = cJSON_PrintUnformatted(steps);
+        assert(out && strlen(out) < 1000);
+        free(out);
+        cJSON_Delete(steps);
+        printf("[+] step values: kept when they fit a stored step, else false, never large\n");
+    }
     printf("[+] ALL sanitize_activity_steps tests passed (100%% canonical, zero duplicate keys)!\n");
     return 0;
 }

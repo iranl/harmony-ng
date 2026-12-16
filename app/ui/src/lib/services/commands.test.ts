@@ -4,6 +4,9 @@ import {
   deleteCommand,
   macroTargets,
   saveCommand,
+  batchPieces,
+  CommandsPartlySaved,
+  saveCommands,
   saveMacro,
   type MacroDraft,
 } from './commands';
@@ -99,6 +102,69 @@ describe('saveCommand', () => {
     const { http } = hub({ ok: false });
 
     await expect(saveCommand(http, '99', { name: 'Home' })).rejects.toBeInstanceOf(HubError);
+  });
+});
+
+describe('saveCommands', () => {
+  it('adds commands in one write and gives how many the Hub stored', async () => {
+    const { post, http } = hub({ ok: true, count: 2 });
+    const commands = [
+      { name: 'Home', raw: 'PLUGIN:tv:home' },
+      { name: 'Volume', raw: 'PLUGIN:tv:vol', range: [0, 100] },
+    ];
+    await expect(saveCommands(http, '10', commands)).resolves.toBe(2);
+    expect(post).toHaveBeenCalledWith('/api/commands-batch', { deviceId: '10', commands });
+  });
+
+  it('fails when the Hub stored nothing for want of the device', async () => {
+    const { http } = hub({ ok: false, count: 0 });
+    await expect(saveCommands(http, '10', [{ name: 'A', raw: 'x' }])).rejects.toThrow(
+      'did not store',
+    );
+  });
+
+  it('cuts a batch in pieces the Hub takes, in order; a larger command alone', () => {
+    const command = (name: string, size: number) => ({ name, raw: 'x'.repeat(size) });
+    // {"name":"A","raw":""} is 21 bytes, and each takes a comma: 78 more make 100.
+    const [a, b, c] = [command('A', 78), command('B', 78), command('C', 178)];
+    expect(batchPieces([a, b, c], 200)).toEqual([[a, b], [c]]);
+    expect(batchPieces([a, b, c], 199)).toEqual([[a], [b], [c]]);
+    expect(batchPieces([c, a], 100)).toEqual([[c], [a]]);
+    expect(batchPieces([])).toEqual([]);
+    // Bytes, not characters: é takes two.
+    expect(batchPieces([command('é', 77), command('B', 78)], 200)).toHaveLength(1);
+    expect(batchPieces([command('é', 78), command('B', 78)], 200)).toHaveLength(2);
+  });
+
+  it('sends a large batch in pieces under 64 KiB and adds up what each stored', async () => {
+    const post = vi.fn(async (_path: string, body: { commands: unknown[] }) => ({
+      ok: true,
+      count: body.commands.length,
+    }));
+    const http = { post } as unknown as Pick<HubHttpClient, 'post'>;
+    const commands = Array.from({ length: 120 }, (_, n) => ({
+      name: `C${n}`,
+      raw: `0000 006D ${'0016 0041 '.repeat(100)}`,
+    }));
+    await expect(saveCommands(http, '10', commands)).resolves.toBe(120);
+    expect(post).toHaveBeenCalledTimes(3);
+    for (const [, body] of post.mock.calls) {
+      expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThanOrEqual(65536);
+    }
+  });
+
+  it('says how many were stored when a later piece fails', async () => {
+    const { post, http } = hub({ ok: true, count: 1 });
+    const refused = new HubError('http', 'Request body too large', { status: 413 });
+    post.mockResolvedValueOnce({ ok: true, count: 1 }).mockRejectedValueOnce(refused);
+    const big = (name: string) => ({ name, raw: 'x'.repeat(40_000) });
+
+    const failure = await saveCommands(http, '10', [big('A'), big('B')]).catch((error) => error);
+    expect(failure).toBeInstanceOf(CommandsPartlySaved);
+    expect(failure).toMatchObject({ stored: 1, cause: refused });
+
+    post.mockRejectedValueOnce(refused);
+    await expect(saveCommands(http, '10', [big('A'), big('B')])).rejects.toBe(refused);
   });
 });
 
