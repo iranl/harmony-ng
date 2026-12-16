@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Device } from '../../../lib/services/types';
+import { HubWsError } from '../../../lib/services/wsRequests';
 import { btAckFixture, btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
-import { BtMacroRun, btScriptOf, parseBtScript, savedMacros } from './bt-macro.svelte';
+import { btStatusFixture } from '../../../test/fixtures/btStatus';
+import {
+  BtMacroRun,
+  btScriptOf,
+  macroBlocked,
+  parseBtScript,
+  savedMacros,
+} from './bt-macro.svelte';
 
 describe('parseBtScript', () => {
   it('reads TEXT, KEY and WAIT, any case, skipping blank lines and comments', () => {
@@ -21,6 +29,7 @@ describe('parseBtScript', () => {
     ['a negative wait', 'WAIT -5', { reason: 'wait', line: 1 }],
     ['a wait over 10 s', '\nWAIT 10001', { reason: 'wait', line: 2 }],
     ['a key name over 64 characters', `KEY ${'a'.repeat(65)}`, { reason: 'key', line: 1 }],
+    ['a control character in a key name', 'KEY ctrl+\tc', { reason: 'key', line: 1 }],
     ['a text over 240 bytes', `TEXT ${'é'.repeat(121)}`, { reason: 'text', line: 1 }],
     [
       'a text the Hub cannot type',
@@ -70,6 +79,29 @@ describe('saved macros', () => {
   });
 });
 
+describe('macroBlocked', () => {
+  const tv = 'AA:BB:CC:DD:EE:01';
+  const player = 'AA:BB:CC:DD:EE:FF';
+  const connected = btStatusFixture.hosts.map((each) => ({ ...each, connected: true }));
+
+  it('refuses a macro with keys or text for a host that is not connected', () => {
+    expect(macroBlocked([{ op: 'key', key: 'home' }], btStatusFixture, tv)).toBe('not_connected');
+    expect(macroBlocked([{ op: 'text', text: 'hi' }], btStatusFixture, tv)).toBe('not_connected');
+    expect(macroBlocked([{ op: 'wait', ms: 10 }], btStatusFixture, tv)).toBeNull();
+  });
+
+  it('refuses a text for a host without the keyboard page, not its keys', () => {
+    const status = { ...btStatusFixture, hosts: connected };
+    expect(macroBlocked([{ op: 'text', text: 'hi' }], status, tv)).toBe('no_keyboard');
+    expect(macroBlocked([{ op: 'key', key: 'vol_up' }], status, tv)).toBeNull();
+    expect(macroBlocked([{ op: 'text', text: 'hi' }], status, player)).toBeNull();
+  });
+
+  it('lets a macro run before the Hub sent its status', () => {
+    expect(macroBlocked([{ op: 'text', text: 'hi' }], null, tv)).toBeNull();
+  });
+});
+
 describe('BtMacroRun', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -94,6 +126,8 @@ describe('BtMacroRun', () => {
     expect(ws.sendAction).toHaveBeenCalledTimes(1);
     expect(run.step).toBe(2);
     await vi.advanceTimersByTimeAsync(1);
+    // The text is typed by the Hub, 25 ms a character, before the run ends.
+    await vi.advanceTimersByTimeAsync(4 * 25);
     await done;
 
     expect(ws.sendAction.mock.calls).toEqual([
@@ -132,6 +166,92 @@ describe('BtMacroRun', () => {
 
     expect(ws.sendAction).toHaveBeenCalledTimes(1);
     expect(run.outcome).toEqual({ kind: 'stopped' });
+  });
+
+  it('sends a key after a text only once the Hub typed the text', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+
+    const done = run.start(
+      [
+        { op: 'text', text: 'hello' },
+        { op: 'key', key: 'enter' },
+      ],
+      0,
+    );
+    await vi.advanceTimersByTimeAsync(5 * 25 - 1);
+    expect(ws.sendAction).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+
+    expect(ws.sendAction.mock.calls.map(([action]) => action)).toEqual(['bt_text', 'bt_key']);
+  });
+
+  it('does not let a stopped run’s wait end the next run’s wait early', async () => {
+    vi.useFakeTimers();
+    const ws = btSocket();
+    const run = new BtMacroRun(ws);
+    const keys = () => ws.sendAction.mock.calls.map(([, payload]) => payload.key);
+
+    void run.start(
+      [
+        { op: 'wait', ms: 1000 },
+        { op: 'key', key: 'a' },
+      ],
+      0,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    const second = run.start(
+      [
+        { op: 'wait', ms: 1000 },
+        { op: 'key', key: 'b' },
+      ],
+      0,
+    );
+    // The first wait would have ended now.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(keys()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(400);
+    await second;
+
+    expect(keys()).toEqual(['b']);
+  });
+
+  it('ends the next run although the stopped one’s step answered during it', async () => {
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    const ws = btSocket((action) =>
+      ws.sendAction.mock.calls.length === 1
+        ? new Promise((resolve) => (answer = () => resolve(btAckFixture(action))))
+        : Promise.resolve(btAckFixture(action)),
+    );
+    const run = new BtMacroRun(ws);
+    const pair = (a: string, b: string) =>
+      [
+        { op: 'key', key: a },
+        { op: 'key', key: b },
+      ] as const;
+
+    void run.start(pair('a', 'b'), 50);
+    run.stop();
+    const second = run.start(pair('x', 'y'), 50);
+    await vi.advanceTimersByTimeAsync(0);
+    answer();
+    await vi.advanceTimersByTimeAsync(200);
+    await second;
+
+    expect(ws.sendAction.mock.calls.map(([, payload]) => payload.key)).toEqual(['a', 'x', 'y']);
+    expect(run.outcome).toEqual({ kind: 'done' });
+  });
+
+  it('says a step may have gone out after a timeout', async () => {
+    const ws = btSocket(() => Promise.reject(new HubWsError('timeout', 'No answer')));
+    const run = new BtMacroRun(ws);
+
+    await run.start([steps[0]], 0);
+
+    expect(run.outcome).toEqual({ kind: 'unsure', step: 1, error: 'No answer' });
   });
 
   it('ends at a step the Hub refuses, and says which', async () => {

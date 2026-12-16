@@ -1240,7 +1240,7 @@ const it: Catalog = {
   },
   bt_tool: {
     subtitle: 'Digita, punta ed esegui macro su un host associato',
-    automatic: 'Automatico (l’host connesso)',
+    no_host: 'Nessun host associato',
     host: 'Invia a',
     host_connected: '{host} (connesso)',
     studio: 'Studio macro',
@@ -1262,6 +1262,11 @@ const it: Catalog = {
     run_done: 'Macro terminata',
     run_stopped: 'Macro fermata',
     run_failed: 'Passo {step} non inviato: {error}',
+    run_unsure: 'Il passo {step} potrebbe essere stato inviato: {error}',
+    run_not_connected:
+      '{host} non è connesso: l’Hub non digiterebbe nulla di questa macro. Connettilo prima.',
+    run_no_keyboard:
+      '{host} non ha la pagina tastiera: l’Hub non digiterebbe nessun testo della macro.',
     save_title: 'Salva come comando',
     save_hint:
       'L’Hub la conserva con i comandi del dispositivo; si esegue da questa pagina, non da un tasto del telecomando.',
@@ -1270,6 +1275,10 @@ const it: Catalog = {
     save: 'Salva',
     saved: '{name} salvata su {device}',
     save_failed: 'Non salvata: {error}',
+    save_taken: '{device} ha già un comando {name}: scegli un altro nome.',
+    replace_title: 'Sostituire {name}?',
+    replace_message: 'La macro con quel nome su {device} viene sostituita da questo script.',
+    replace: 'Sostituisci',
     saved_title: 'Macro salvate',
     saved_none: 'Nessuna macro salvata.',
     delete: 'Elimina {name}',

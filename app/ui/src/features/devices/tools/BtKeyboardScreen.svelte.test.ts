@@ -30,7 +30,7 @@ function setup({ role = 'admin' as 'admin' | 'user' } = {}) {
   const ws = btSocket();
   const hub = $state({ btStatus: null as BtStatusEvent | null, sendAction: ws.sendAction });
   const inventory = { devices: [tv, shield], load: vi.fn(async () => undefined), follow: vi.fn() };
-  render(BtKeyboardScreen, {
+  const view = render(BtKeyboardScreen, {
     http,
     hub,
     inventory,
@@ -38,7 +38,7 @@ function setup({ role = 'admin' as 'admin' | 'user' } = {}) {
     storage: memoryStore(),
   });
   const keys = () => ws.sendAction.mock.calls.map(([action, payload]) => ({ action, ...payload }));
-  return { http, ws, hub, inventory, keys, user: userEvent.setup() };
+  return { http, ws, hub, inventory, keys, view, user: userEvent.setup() };
 }
 
 const hostPicker = () => screen.getByRole('combobox', { name: 'Send to' });
@@ -52,26 +52,46 @@ describe('BtKeyboardScreen', () => {
     appSnackbar().clear();
   });
 
-  it('sends to the default host, then to the paired host picked', async () => {
+  it('sends to the connected host first, always by its address, then to the host picked', async () => {
     const { http, keys, user } = setup();
     expect(http.get).toHaveBeenCalledWith('/api/bt-status');
     await screen.findByRole('option', { name: 'Media Player (connected)' });
+    expect(hostPicker()).toHaveValue('AA:BB:CC:DD:EE:FF');
     const keyboard = screen.getByRole('group', { name: 'Keyboard' });
 
     await user.click(within(keyboard).getByRole('button', { name: 'F5' }));
     await user.selectOptions(hostPicker(), 'Television');
     await user.click(within(keyboard).getByRole('button', { name: 'F5' }));
-    expect(screen.getByText('F5 → Television')).toBeInTheDocument();
+    expect(screen.getByText(/^F5 → Television/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Release all' }));
 
     expect(keys()).toEqual([
-      { action: 'bt_key', key: 'f5', keyAction: 'tap' },
+      { action: 'bt_key', key: 'f5', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:FF' },
       { action: 'bt_key', key: 'f5', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:01' },
       { action: 'bt_key', key: 'release_all', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:01' },
     ]);
   });
 
-  it('goes back to the automatic host when the one picked is no longer paired', async () => {
+  it('lists the paired hosts with an address only', async () => {
+    const { hub } = setup();
+    hub.btStatus = {
+      ...btStatusFixture,
+      hosts: [
+        ...btStatusFixture.hosts,
+        { addr: '', name: 'No address', connected: false, paired: true },
+        { addr: 'AA:BB:CC:DD:EE:02', name: 'Only named', connected: false, paired: false },
+      ],
+    };
+    flushSync();
+
+    expect(
+      within(hostPicker())
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Television', 'Media Player (connected)']);
+  });
+
+  it('goes back to the connected host when the one picked is no longer paired', async () => {
     const { hub, keys, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
     await user.selectOptions(hostPicker(), 'Television');
@@ -80,14 +100,15 @@ describe('BtKeyboardScreen', () => {
     flushSync();
     await user.click(screen.getByRole('button', { name: 'Up' }));
 
-    expect(hostPicker()).toHaveValue('');
-    expect(keys()).toEqual([{ action: 'bt_key', key: 'up', keyAction: 'tap' }]);
+    expect(hostPicker()).toHaveValue('AA:BB:CC:DD:EE:FF');
+    expect(keys()).toEqual([
+      { action: 'bt_key', key: 'up', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:FF' },
+    ]);
   });
 
   it('runs a macro on the host picked, and shows how it ended', async () => {
     const { keys, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
-    await user.selectOptions(hostPicker(), 'Television');
     const script = screen.getByRole('textbox', { name: 'Script' });
 
     await user.type(script, 'KEY home{Enter}TEXT hi');
@@ -98,9 +119,51 @@ describe('BtKeyboardScreen', () => {
 
     expect(await screen.findByText('Macro finished')).toBeInTheDocument();
     expect(keys()).toEqual([
-      { action: 'bt_key', key: 'home', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:01' },
-      { action: 'bt_text', text: 'hi', target: 'AA:BB:CC:DD:EE:01' },
+      { action: 'bt_key', key: 'home', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:FF' },
+      { action: 'bt_text', text: 'hi', target: 'AA:BB:CC:DD:EE:FF' },
     ]);
+  });
+
+  it('runs no macro on a host that would type nothing of it, and says why', async () => {
+    const { hub, keys, user } = setup();
+    hub.btStatus = btStatusFixture;
+    await screen.findByRole('option', { name: 'Television' });
+    await user.selectOptions(hostPicker(), 'Television');
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'TEXT hi');
+
+    const run = screen.getByRole('button', { name: 'Run' });
+    expect(run).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Television is not connected: the Hub would type nothing of this macro. Connect it first.',
+      ),
+    ).toBeInTheDocument();
+
+    // Connected, but a media host: it types no text.
+    hub.btStatus = {
+      ...btStatusFixture,
+      hosts: btStatusFixture.hosts.map((each) => ({ ...each, connected: true })),
+    };
+    flushSync();
+    expect(
+      screen.getByText(
+        "Television has no keyboard page: the Hub would type none of the macro's text.",
+      ),
+    ).toBeInTheDocument();
+    expect(run).toBeDisabled();
+    expect(keys()).toEqual([]);
+  });
+
+  it('stops the macro when the screen goes', async () => {
+    const { keys, view, user } = setup();
+    await screen.findByRole('option', { name: 'Television' });
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'WAIT 200{Enter}KEY home');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(keys()).toEqual([]);
   });
 
   it('says which line is wrong and runs nothing', async () => {
@@ -142,16 +205,47 @@ describe('BtKeyboardScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Command name' })).toHaveValue('');
   });
 
-  it('refuses a script longer than the Hub stores whole', async () => {
+  it('refuses a script longer than the Hub stores whole: 1013 bytes go, 1014 do not', async () => {
     const { user } = setup();
     const script = screen.getByRole('textbox', { name: 'Script' });
+    await user.type(screen.getByRole('textbox', { name: 'Command name' }), 'Long');
+    // 92 lines of 11 bytes, then one of 1: 1013 bytes.
+    const lines = Array.from({ length: 92 }, () => 'KEY ctrl+f\n').join('');
 
     await user.click(script);
-    await user.paste(Array.from({ length: 100 }, () => 'KEY ctrl+f').join('\n') + '\nKEY enter');
+    await user.paste(`${lines}#`);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 
+    await user.type(script, '#');
     expect(screen.getByText('At most 1013 bytes, as the Hub stores it.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+  });
+
+  it('never saves over another command of the device, and asks before replacing a macro', async () => {
+    const { http, user } = setup();
+    await user.type(screen.getByRole('textbox', { name: 'Script' }), 'KEY enter');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Device' }), 'Shield');
+    const name = screen.getByRole('textbox', { name: 'Command name' });
+
+    await user.type(name, 'Home');
+    expect(
+      screen.getByText('Shield already has a command Home: pick another name.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    await user.clear(name);
+    await user.type(name, 'Search');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole('dialog', { name: 'Replace Search?' });
+    expect(http.post).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
+
+    expect(http.post).toHaveBeenCalledWith('/bt/command', {
+      deviceId: '7',
+      name: 'Search',
+      script: 'KEY enter',
+    });
   });
 
   it('lists the saved macros: a tap opens one, delete asks first', async () => {

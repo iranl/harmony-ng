@@ -1263,7 +1263,7 @@ const de: Catalog = {
   },
   bt_tool: {
     subtitle: 'Tippen, zeigen und Makros auf einem gekoppelten Host ausführen',
-    automatic: 'Automatisch (der verbundene Host)',
+    no_host: 'Kein gekoppelter Host',
     host: 'Senden an',
     host_connected: '{host} (verbunden)',
     studio: 'Makro-Studio',
@@ -1285,6 +1285,10 @@ const de: Catalog = {
     run_done: 'Makro beendet',
     run_stopped: 'Makro gestoppt',
     run_failed: 'Schritt {step} nicht gesendet: {error}',
+    run_unsure: 'Schritt {step} wurde vielleicht gesendet: {error}',
+    run_not_connected:
+      '{host} ist nicht verbunden: Der Hub würde nichts von diesem Makro tippen. Verbinden Sie ihn zuerst.',
+    run_no_keyboard: '{host} hat keine Tastaturseite: Der Hub würde keinen Text des Makros tippen.',
     save_title: 'Als Befehl speichern',
     save_hint:
       'Der Hub bewahrt es bei den Befehlen des Geräts auf; es läuft von dieser Seite, nicht von einer Fernbedienungstaste.',
@@ -1293,6 +1297,10 @@ const de: Catalog = {
     save: 'Speichern',
     saved: '{name} auf {device} gespeichert',
     save_failed: 'Nicht gespeichert: {error}',
+    save_taken: '{device} hat schon einen Befehl {name}: Wählen Sie einen anderen Namen.',
+    replace_title: '{name} ersetzen?',
+    replace_message: 'Das Makro dieses Namens auf {device} wird durch dieses Skript ersetzt.',
+    replace: 'Ersetzen',
     saved_title: 'Gespeicherte Makros',
     saved_none: 'Noch kein Makro gespeichert.',
     delete: '{name} löschen',

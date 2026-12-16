@@ -1,11 +1,15 @@
 import {
+  BT_TEXT_CHAR_MS,
   BT_TEXT_MAX_BYTES,
+  btHostState,
+  btHostTakesKeyboard,
+  btReportUnsent,
   sendBtKey,
   sendBtText,
   untypeableChars,
   type BtSocket,
 } from '../../../lib/services/bluetooth';
-import type { Device, DeviceCommand } from '../../../lib/services/types';
+import type { BtStatus, Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
 /** One step of a macro script (UI_INVENTORY 9.07). */
@@ -87,15 +91,37 @@ export function savedMacros(
   });
 }
 
+/**
+ * Why a macro cannot reach the host, though every step would be acked: `hub_btstack` drops a
+ * text for a host that is not connected or has no keyboard page, and keeps only the first key
+ * for a host it has to connect again. Unknown until the Hub sends its status: then it runs.
+ */
+export function macroBlocked(
+  steps: readonly BtMacroStep[],
+  status: BtStatus | null,
+  host: string | undefined,
+): 'not_connected' | 'no_keyboard' | null {
+  const sends = steps.some(({ op }) => op !== 'wait');
+  if (sends && btHostState(status, host) === 'disconnected') return 'not_connected';
+  const types = steps.some(({ op }) => op === 'text');
+  return types && !btHostTakesKeyboard(status, host) ? 'no_keyboard' : null;
+}
+
+/**
+ * How a run ended. `failed`: the step surely never left the Hub; `unsure`: no answer in time, or
+ * the socket closed under it, so the host may have got it.
+ */
 export type BtMacroOutcome =
   | { readonly kind: 'done' }
   | { readonly kind: 'stopped' }
-  | { readonly kind: 'failed'; readonly step: number; readonly error: string };
+  | { readonly kind: 'failed' | 'unsure'; readonly step: number; readonly error: string };
 
 /**
  * Runs a macro from the app, step after step with a gap between them: the Hub has no route that
- * runs a script. Stop ends it at once, in a wait or a gap too; a step already sent still goes out
- * (a text the host is typing ends its typing). A step the Hub refuses ends the run.
+ * runs a script. A text is typed by the Hub after its ack, so the next step waits until the last
+ * character went out ({@link BT_TEXT_CHAR_MS} each); that also keeps the Hub's text queue to one
+ * text. Stop ends it at once, in a wait, a gap or a text being typed; a step already sent still
+ * goes out (a text the host is typing ends its typing). A step that fails ends the run.
  */
 export class BtMacroRun {
   running = $state(false);
@@ -123,10 +149,14 @@ export class BtMacroRun {
       try {
         if (step.op === 'wait') await this.pause(step.ms);
         else if (step.op === 'key') await sendBtKey(this.ws, step.key, 'tap', host);
-        else await sendBtText(this.ws, step.text, host);
+        else {
+          await sendBtText(this.ws, step.text, host);
+          if (live()) await this.pause([...step.text].length * BT_TEXT_CHAR_MS);
+        }
       } catch (error) {
         if (!live()) return;
-        this.finish({ kind: 'failed', step: index + 1, error: errorMessage(error) });
+        const kind = btReportUnsent(error) ? 'failed' : 'unsure';
+        this.finish({ kind, step: index + 1, error: errorMessage(error) });
         return;
       }
       if (!live()) return;

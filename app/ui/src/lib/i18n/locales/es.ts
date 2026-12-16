@@ -1238,7 +1238,7 @@ const es: Catalog = {
   },
   bt_tool: {
     subtitle: 'Escribe, apunta y ejecuta macros en un host emparejado',
-    automatic: 'Automático (el host conectado)',
+    no_host: 'Ningún host emparejado',
     host: 'Enviar a',
     host_connected: '{host} (conectado)',
     studio: 'Estudio de macros',
@@ -1260,6 +1260,11 @@ const es: Catalog = {
     run_done: 'Macro terminada',
     run_stopped: 'Macro detenida',
     run_failed: 'Paso {step} no enviado: {error}',
+    run_unsure: 'Puede que el paso {step} se haya enviado: {error}',
+    run_not_connected:
+      '{host} no está conectado: el Hub no escribiría nada de esta macro. Conéctalo primero.',
+    run_no_keyboard:
+      '{host} no tiene página de teclado: el Hub no escribiría ningún texto de la macro.',
     save_title: 'Guardar como comando',
     save_hint:
       'El Hub la guarda con los comandos del dispositivo; se ejecuta desde esta página, no desde un botón del mando.',
@@ -1268,6 +1273,10 @@ const es: Catalog = {
     save: 'Guardar',
     saved: '{name} guardada en {device}',
     save_failed: 'No guardada: {error}',
+    save_taken: '{device} ya tiene un comando {name}: elige otro nombre.',
+    replace_title: '¿Reemplazar {name}?',
+    replace_message: 'La macro con ese nombre en {device} se reemplaza por este script.',
+    replace: 'Reemplazar',
     saved_title: 'Macros guardadas',
     saved_none: 'Aún no hay macros guardadas.',
     delete: 'Eliminar {name}',

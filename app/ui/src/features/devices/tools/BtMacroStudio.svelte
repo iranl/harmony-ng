@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
+  import Dialog from '../../../lib/components/Dialog.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
@@ -9,13 +10,17 @@
     BT_SCRIPT_MAX_BYTES,
     saveBtMacro,
     type BluetoothHttp,
-    type BtSocket,
+    type BtHub,
   } from '../../../lib/services/bluetooth';
+  import { commandOf } from '../../../lib/services/devices';
   import type { Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
+  import { deviceHost } from '../../remote/bt-keys';
   import {
+    btScriptOf,
     BtMacroRun,
     DEFAULT_GAP_MS,
+    macroBlocked,
     parseBtScript,
     WAIT_MAX_MS,
     type BtScriptError,
@@ -27,10 +32,10 @@
    */
   interface Props {
     script: string;
-    ws: BtSocket;
+    ws: BtHub;
     http: BluetoothHttp;
-    /** The chosen host; the Hub's default one when undefined. */
-    host: string | undefined;
+    /** What the steps go to: the chosen host, as the keyboard takes it. */
+    target: Device;
     devices: readonly Device[];
     /** Whether this account may save commands (the admin role). */
     canSave: boolean;
@@ -38,7 +43,7 @@
     onsaved: () => void;
   }
 
-  let { script = $bindable(), ws, http, host, devices, canSave, onsaved }: Props = $props();
+  let { script = $bindable(), ws, http, target, devices, canSave, onsaved }: Props = $props();
 
   const uid = $props.id();
 
@@ -56,6 +61,15 @@
     script.trim() && !Array.isArray(parsed) ? describe(parsed) : undefined,
   );
   const tooLong = $derived(new TextEncoder().encode(script.trim()).length > BT_SCRIPT_MAX_BYTES);
+  const host = $derived(deviceHost(target));
+  const blocked = $derived(steps && macroBlocked(steps, ws.btStatus, host));
+  const blockedMessage = $derived(
+    blocked === 'not_connected'
+      ? t('bt_tool.run_not_connected', { host: target.name })
+      : blocked === 'no_keyboard'
+        ? t('bt_tool.run_no_keyboard', { host: target.name })
+        : '',
+  );
 
   function describe(error: BtScriptError): string {
     if (error.reason === 'empty') return t('bt_tool.script_empty');
@@ -77,17 +91,35 @@
     if (!outcome) return '';
     if (outcome.kind === 'done') return t('bt_tool.run_done');
     if (outcome.kind === 'stopped') return t('bt_tool.run_stopped');
-    return t('bt_tool.run_failed', { step: outcome.step, error: outcome.error });
+    const message = outcome.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure';
+    return t(message, { step: outcome.step, error: outcome.error });
   });
 
   let deviceId = $state('');
   const saveDevice = $derived(devices.find(({ id }) => id === deviceId) ?? devices[0]);
   let name = $state('');
   let saving = $state(false);
+  let replacing = $state(false);
 
-  async function save(event: SubmitEvent): Promise<void> {
+  /**
+   * The device's command of that name, as `/bt/command` matches it (exactly): the save would
+   * overwrite it. A saved macro may be replaced, after a confirmation; any other command never.
+   */
+  const existing = $derived(
+    saveDevice?.commands.map(commandOf).find((command) => command.name === name.trim()),
+  );
+  const nameTaken = $derived(existing !== undefined && btScriptOf(existing) === undefined);
+
+  function save(event: SubmitEvent): void {
     event.preventDefault();
-    if (!saveDevice || !steps || tooLong || !name.trim() || saving) return;
+    if (!saveDevice || !steps || tooLong || !name.trim() || nameTaken || saving) return;
+    if (existing) replacing = true;
+    else void store();
+  }
+
+  async function store(): Promise<void> {
+    replacing = false;
+    if (!saveDevice || !steps) return;
     saving = true;
     try {
       await saveBtMacro(http, saveDevice.id, name.trim(), script.trim());
@@ -127,14 +159,14 @@
       <Button variant="tonal" onclick={() => run.stop()}>{t('bt_tool.stop')}</Button>
     {:else}
       <Button
-        disabled={!steps || !gapValid}
+        disabled={!steps || !gapValid || !!blocked}
         onclick={() => steps && void run.start(steps, gapMs, host)}
       >
         {t('bt_tool.run')}
       </Button>
     {/if}
   </div>
-  <p class="progress" role="status">{progress}</p>
+  <p class="progress" role="status">{blockedMessage || progress}</p>
 
   {#if canSave && devices.length > 0}
     <form class="save" onsubmit={save}>
@@ -146,15 +178,36 @@
         value={saveDevice?.id ?? ''}
         onchange={(value) => (deviceId = value)}
       />
-      <TextField label={t('bt_tool.save_name')} bind:value={name} autocomplete="off" />
+      <TextField
+        label={t('bt_tool.save_name')}
+        bind:value={name}
+        autocomplete="off"
+        error={nameTaken
+          ? t('bt_tool.save_taken', { device: saveDevice?.name ?? '', name: name.trim() })
+          : undefined}
+      />
       <div class="actions">
-        <Button type="submit" disabled={!steps || tooLong || !name.trim()} loading={saving}>
+        <Button
+          type="submit"
+          disabled={!steps || tooLong || !name.trim() || nameTaken}
+          loading={saving}
+        >
           {t('bt_tool.save')}
         </Button>
       </div>
     </form>
   {/if}
 </section>
+
+<Dialog
+  open={replacing}
+  title={t('bt_tool.replace_title', { name: name.trim() })}
+  message={t('bt_tool.replace_message', { device: saveDevice?.name ?? '' })}
+  confirmLabel={t('bt_tool.replace')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => void store()}
+  oncancel={() => (replacing = false)}
+/>
 
 <style>
   .studio,

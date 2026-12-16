@@ -187,6 +187,12 @@ export function releaseAllBtKeys(ws: BtSocket, target?: string): Promise<void> {
 export const BT_TEXT_MAX_BYTES = 240;
 
 /**
+ * `hub_btstack` types a text one character every 25 ms (`HOST_TEXT_CHAR_MS`, bt_hid.c), after
+ * the Hub acked it: a key sent sooner reaches the host in the middle of the text.
+ */
+export const BT_TEXT_CHAR_MS = 25;
+
+/**
  * The characters `hub_btstack` can type (`text_char_key` in bt_hid.c), as on a US keyboard; it
  * skips every other one without a word, so a host should be set to the US English layout.
  */

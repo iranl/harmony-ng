@@ -1620,7 +1620,6 @@
     "bt_input.mouse_tapped",
     "bt_input.mouse_failed",
     "bt_tool.subtitle",
-    "bt_tool.automatic",
     "bt_tool.host",
     "bt_tool.host_connected",
     "bt_tool.studio",
@@ -2022,7 +2021,15 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_tool.no_host",
+    "bt_tool.run_unsure",
+    "bt_tool.run_not_connected",
+    "bt_tool.run_no_keyboard",
+    "bt_tool.save_taken",
+    "bt_tool.replace_title",
+    "bt_tool.replace_message",
+    "bt_tool.replace"
   ],
   "es": [
     "terms.activity",
@@ -3646,7 +3653,6 @@
     "bt_input.mouse_tapped",
     "bt_input.mouse_failed",
     "bt_tool.subtitle",
-    "bt_tool.automatic",
     "bt_tool.host",
     "bt_tool.host_connected",
     "bt_tool.studio",
@@ -4048,7 +4054,15 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_tool.no_host",
+    "bt_tool.run_unsure",
+    "bt_tool.run_not_connected",
+    "bt_tool.run_no_keyboard",
+    "bt_tool.save_taken",
+    "bt_tool.replace_title",
+    "bt_tool.replace_message",
+    "bt_tool.replace"
   ],
   "fr": [
     "terms.activity",
@@ -5673,7 +5687,6 @@
     "bt_input.mouse_tapped",
     "bt_input.mouse_failed",
     "bt_tool.subtitle",
-    "bt_tool.automatic",
     "bt_tool.host",
     "bt_tool.host_connected",
     "bt_tool.studio",
@@ -6075,7 +6088,15 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_tool.no_host",
+    "bt_tool.run_unsure",
+    "bt_tool.run_not_connected",
+    "bt_tool.run_no_keyboard",
+    "bt_tool.save_taken",
+    "bt_tool.replace_title",
+    "bt_tool.replace_message",
+    "bt_tool.replace"
   ],
   "it": [
     "terms.activity",
@@ -7699,7 +7720,6 @@
     "bt_input.mouse_tapped",
     "bt_input.mouse_failed",
     "bt_tool.subtitle",
-    "bt_tool.automatic",
     "bt_tool.host",
     "bt_tool.host_connected",
     "bt_tool.studio",
@@ -8101,7 +8121,15 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_tool.no_host",
+    "bt_tool.run_unsure",
+    "bt_tool.run_not_connected",
+    "bt_tool.run_no_keyboard",
+    "bt_tool.save_taken",
+    "bt_tool.replace_title",
+    "bt_tool.replace_message",
+    "bt_tool.replace"
   ],
   "nl": [
     "terms.activity",
@@ -9726,7 +9754,6 @@
     "bt_input.mouse_tapped",
     "bt_input.mouse_failed",
     "bt_tool.subtitle",
-    "bt_tool.automatic",
     "bt_tool.host",
     "bt_tool.host_connected",
     "bt_tool.studio",
@@ -10128,6 +10155,14 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_tool.no_host",
+    "bt_tool.run_unsure",
+    "bt_tool.run_not_connected",
+    "bt_tool.run_no_keyboard",
+    "bt_tool.save_taken",
+    "bt_tool.replace_title",
+    "bt_tool.replace_message",
+    "bt_tool.replace"
   ]
 }

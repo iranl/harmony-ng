@@ -1249,7 +1249,7 @@ const nl: Catalog = {
   },
   bt_tool: {
     subtitle: 'Typ, wijs en voer macro’s uit op een gekoppelde host',
-    automatic: 'Automatisch (de verbonden host)',
+    no_host: 'Geen gekoppelde host',
     host: 'Verzenden naar',
     host_connected: '{host} (verbonden)',
     studio: 'Macrostudio',
@@ -1271,6 +1271,11 @@ const nl: Catalog = {
     run_done: 'Macro klaar',
     run_stopped: 'Macro gestopt',
     run_failed: 'Stap {step} niet verzonden: {error}',
+    run_unsure: 'Stap {step} is misschien verzonden: {error}',
+    run_not_connected:
+      '{host} is niet verbonden: de Hub zou niets van deze macro typen. Verbind hem eerst.',
+    run_no_keyboard:
+      '{host} heeft geen toetsenbordpagina: de Hub zou geen tekst van de macro typen.',
     save_title: 'Opslaan als opdracht',
     save_hint:
       'De Hub bewaart hem bij de opdrachten van het apparaat; hij loopt vanaf deze pagina, niet vanaf een knop van de afstandsbediening.',
@@ -1279,6 +1284,10 @@ const nl: Catalog = {
     save: 'Opslaan',
     saved: '{name} opgeslagen op {device}',
     save_failed: 'Niet opgeslagen: {error}',
+    save_taken: '{device} heeft al een opdracht {name}: kies een andere naam.',
+    replace_title: '{name} vervangen?',
+    replace_message: 'De macro met die naam op {device} wordt door dit script vervangen.',
+    replace: 'Vervangen',
     saved_title: 'Opgeslagen macro’s',
     saved_none: 'Nog geen macro opgeslagen.',
     delete: '{name} verwijderen',

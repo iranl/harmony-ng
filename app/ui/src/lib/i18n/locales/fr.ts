@@ -1252,7 +1252,7 @@ const fr: Catalog = {
   },
   bt_tool: {
     subtitle: 'Taper, pointer et lancer des macros sur un hôte appairé',
-    automatic: 'Automatique (l’hôte connecté)',
+    no_host: 'Aucun hôte appairé',
     host: 'Envoyer à',
     host_connected: '{host} (connecté)',
     studio: 'Studio de macros',
@@ -1274,6 +1274,10 @@ const fr: Catalog = {
     run_done: 'Macro terminée',
     run_stopped: 'Macro arrêtée',
     run_failed: 'Étape {step} non envoyée : {error}',
+    run_unsure: 'L’étape {step} est peut-être partie : {error}',
+    run_not_connected:
+      '{host} n’est pas connecté : le Hub ne taperait rien de cette macro. Connectez-le d’abord.',
+    run_no_keyboard: '{host} n’a pas de page clavier : le Hub ne taperait aucun texte de la macro.',
     save_title: 'Enregistrer comme commande',
     save_hint:
       'Le Hub la garde avec les commandes de l’appareil ; elle se lance depuis cette page, pas depuis un bouton de télécommande.',
@@ -1282,6 +1286,10 @@ const fr: Catalog = {
     save: 'Enregistrer',
     saved: '{name} enregistrée sur {device}',
     save_failed: 'Non enregistrée : {error}',
+    save_taken: '{device} a déjà une commande {name} : choisissez un autre nom.',
+    replace_title: 'Remplacer {name} ?',
+    replace_message: 'La macro de ce nom sur {device} est remplacée par ce script.',
+    replace: 'Remplacer',
     saved_title: 'Macros enregistrées',
     saved_none: 'Aucune macro enregistrée.',
     delete: 'Supprimer {name}',

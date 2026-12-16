@@ -1226,7 +1226,7 @@ const en = {
   },
   bt_tool: {
     subtitle: 'Type, point and run macros on a paired host',
-    automatic: 'Automatic (the connected host)',
+    no_host: 'No paired host',
     host: 'Send to',
     host_connected: '{host} (connected)',
     studio: 'Macro studio',
@@ -1248,6 +1248,10 @@ const en = {
     run_done: 'Macro finished',
     run_stopped: 'Macro stopped',
     run_failed: 'Step {step} not sent: {error}',
+    run_unsure: 'Step {step} may have been sent: {error}',
+    run_not_connected:
+      '{host} is not connected: the Hub would type nothing of this macro. Connect it first.',
+    run_no_keyboard: "{host} has no keyboard page: the Hub would type none of the macro's text.",
     save_title: 'Save as a command',
     save_hint:
       "The Hub keeps it with the device's commands; it runs from this page, not from a remote button.",
@@ -1256,6 +1260,10 @@ const en = {
     save: 'Save',
     saved: '{name} saved on {device}',
     save_failed: 'Not saved: {error}',
+    save_taken: '{device} already has a command {name}: pick another name.',
+    replace_title: 'Replace {name}?',
+    replace_message: 'The macro of that name on {device} is replaced by this script.',
+    replace: 'Replace',
     saved_title: 'Saved macros',
     saved_none: 'No macro saved yet.',
     delete: 'Delete {name}',

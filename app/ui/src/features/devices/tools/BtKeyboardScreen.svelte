@@ -45,22 +45,35 @@
   const sender = new CommandSender(http);
 
   let read = $state<BtStatus | null>(null);
-  // The hosts, once: then the pushed status keeps them current.
+  // The hosts, once: then the pushed status keeps them current. The `user` role may not read
+  // the route (403); the snapshot's `bt_status` gives it the hosts.
   // svelte-ignore state_referenced_locally
   getBtStatus(http).then(
     (status) => (read = status),
     () => undefined,
   );
   const status = $derived(hub.btStatus ?? read);
-  const hosts = $derived((status?.hosts ?? []).filter((host) => hasAddress(host.addr)));
+  /** The paired hosts; `hosts` also lists hosts only named in the devices' links. */
+  const hosts = $derived(
+    (status?.hosts ?? []).filter((host) => host.paired !== false && hasAddress(host.addr)),
+  );
 
   let chosen = $state('');
-  /** A host that is no longer listed falls back to the automatic choice. */
-  const host = $derived(hosts.find((each) => sameAddress(each.addr, chosen)));
+  /**
+   * The host picked, else the one the Hub's keys go to when it is connected, else a connected
+   * one, else the first. Every key names its host: one sent without would go to the host of the
+   * Hub's last `TARGET`, whichever client sent it, not to "the connected host".
+   */
+  const host = $derived(
+    hosts.find((each) => sameAddress(each.addr, chosen)) ??
+      hosts.find((each) => each.connected && sameAddress(each.addr, status?.host?.addr ?? '')) ??
+      hosts.find((each) => each.connected) ??
+      hosts[0],
+  );
   /** What the keys are sent to: the host chosen, as the remote's components take a device. */
   const targetDevice = $derived<Device>({
     id: '',
-    name: host ? host.name || host.addr : t('bt_tool.automatic'),
+    name: host ? host.name || host.addr : t('bt_tool.no_host'),
     type: 'BT',
     bdaddr: host?.addr,
     commands: [],
@@ -92,15 +105,10 @@
         <div class="picker">
           <SelectField
             label={t('bt_tool.host')}
-            options={[
-              { value: '', label: t('bt_tool.automatic') },
-              ...hosts.map(({ addr, name, connected }) => ({
-                value: addr,
-                label: connected
-                  ? t('bt_tool.host_connected', { host: name || addr })
-                  : name || addr,
-              })),
-            ]}
+            options={hosts.map(({ addr, name, connected }) => ({
+              value: addr,
+              label: connected ? t('bt_tool.host_connected', { host: name || addr }) : name || addr,
+            }))}
             value={host?.addr ?? ''}
             onchange={(value) => (chosen = value)}
           />
@@ -113,7 +121,7 @@
     bind:script
     ws={hub}
     {http}
-    host={host?.addr}
+    target={targetDevice}
     {devices}
     canSave={canEdit}
     onsaved={reload}
