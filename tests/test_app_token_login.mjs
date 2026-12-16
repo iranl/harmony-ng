@@ -82,6 +82,28 @@ const stored = id => JSON.parse(rawHubs()).find(h => h.id === id);
 const living = () => JSON.parse(rawHubs()).find(h => h.host === '192.168.1.20');
 const HUB = { id: 'hub_1', name: 'Living', host: '192.168.1.20', port: 8089 };
 
+await t.check('old profiles with pasted addresses are usable before the next save', async () => {
+  const hubs = [
+    { id: 'url', host: 'http://hub.local:8181/', port: 8089, wsPort: 8089 },
+    { id: 'port', host: 'hub.local:8182' },
+    { id: 'numeric', host: 'http://other.local/', port: 8183 },
+    { id: 'ordinary', host: 'other.local', port: 8185, wsPort: 8186 },
+    { id: 'ipv6', host: '[2001:db8::1]', port: 8187, wsPort: 8188 },
+    { id: 'secure', host: 'https://secure.local' },
+    { id: 'path', host: 'http://hub.local/other' }
+  ];
+  localStorage.setItem('harmony_saved_hubs', JSON.stringify(hubs));
+  const profiles = await storage.getSavedHubs();
+  assert.deepEqual(profiles, [
+    { id: 'url', host: 'hub.local', port: 8181, wsPort: 8181 },
+    { id: 'port', host: 'hub.local', port: 8182, wsPort: 8182 },
+    { id: 'numeric', host: 'other.local', port: 8183, wsPort: 8183 },
+    ...hubs.slice(3)
+  ]);
+  assert.deepEqual(JSON.parse(rawHubs()), hubs);
+  localStorage.removeItem('harmony_saved_hubs');
+});
+
 await t.check('start: a saved password becomes a token, no password is left', async () => {
   native(true);
   resetHub();

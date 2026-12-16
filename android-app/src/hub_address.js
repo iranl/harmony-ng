@@ -2,7 +2,7 @@
 export function parseHubAddress(input, portField) {
   const match = /^(?:http:\/\/)?(\[[\da-f:.]+\]|[a-z0-9._-]+)(?::(\d+))?\/?$/i.exec(input.trim());
   if (!match) return null;
-  const raw = match[2] ?? (portField.trim() || '8089');
+  const raw = match[2] ?? (String(portField ?? '').trim() || '8089');
   const port = Number(raw);
   if (!/^\d+$/.test(raw) || port < 1 || port > 65535) return null;
   try {

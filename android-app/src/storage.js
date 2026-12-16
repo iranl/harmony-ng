@@ -1,3 +1,4 @@
+import { parseHubAddress } from './hub_address.js';
 import { Preferences } from '@capacitor/preferences';
 
 const HUBS_KEY = 'harmony_saved_hubs';
@@ -31,11 +32,20 @@ async function prefRemove(key) {
   }
 }
 
+// Older versions could save the entire HTTP URL in the host field. Reuse the
+// editor's parser without rewriting storage or changing a bare IPv6 endpoint.
+function normalizeSavedAddress(hub) {
+  const host = hub?.host;
+  if (typeof host !== 'string' || !/\/|:\d+\s*$/.test(host)) return hub;
+  const address = parseHubAddress(host, hub.port);
+  return address ? { ...hub, ...address, wsPort: address.port } : hub;
+}
+
 export async function getSavedHubs() {
   const hubs = await prefGet(HUBS_KEY);
   if (!Array.isArray(hubs)) return [];
   // Filter out any invalid, empty, or legacy localhost hubs
-  return hubs.filter(h => h && h.host && h.host !== 'localhost' && h.host !== '127.0.0.1');
+  return hubs.map(normalizeSavedAddress).filter(h => h && h.host && h.host !== 'localhost' && h.host !== '127.0.0.1');
 }
 
 // A Hub profile is stored without a password: the app keeps an access token instead
