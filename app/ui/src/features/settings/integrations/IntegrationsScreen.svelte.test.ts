@@ -84,6 +84,64 @@ describe('IntegrationsScreen', () => {
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveValue(''));
   });
 
+  it('saves the switches, the port, the client id and the discovery prefix', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const port = await screen.findByRole('spinbutton', { name: 'Port' });
+    await userEvent.click(screen.getByRole('switch', { name: 'Use MQTT' }));
+    await userEvent.clear(port);
+    await userEvent.type(port, '8883');
+    const clientId = screen.getByRole('textbox', { name: 'Client ID' });
+    await userEvent.clear(clientId);
+    await userEvent.type(clientId, ' hub-2 ');
+    const prefix = screen.getByRole('textbox', { name: 'Discovery prefix' });
+    await userEvent.clear(prefix);
+    await userEvent.type(prefix, 'ha');
+    await userEvent.click(screen.getByRole('switch', { name: /Home Assistant entities/ }));
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', {
+      enabled: false,
+      port: 8883,
+      clientId: 'hub-2',
+      discoveryPrefix: 'ha',
+      haDiscovery: false,
+    });
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(screen.getByRole('switch', { name: 'Use MQTT' })).not.toBeChecked();
+  });
+
+  it('never sends an emptied client id, which the Hub would ignore', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'Client ID' }));
+    expect(save()).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Base topic' }), '2');
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenLastCalledWith('/api/mqtt-save', { baseTopic: 'harmony/hub2' });
+  });
+
+  it.each([
+    ['Broker address', '', 'Enter the broker’s address.'],
+    ['Port', '70000', 'Enter a port from 1 to 65535.'],
+    ['Client ID', 'hub 2', 'The client ID cannot hold spaces.'],
+    [
+      'Discovery prefix',
+      'home/#',
+      'Enter a topic without spaces, + or #, and without an empty level.',
+    ],
+  ])('keeps %s from being saved as %j', async (label, value, error) => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const field = await screen.findByLabelText(label, { selector: 'input' });
+    await userEvent.clear(field);
+    if (value) await userEvent.type(field, value);
+
+    expect(screen.getAllByText(error).length).toBeGreaterThan(0);
+    expect(save()).toBeDisabled();
+  });
+
   it('keeps the input when the Hub refuses, and blocks what it would refuse', async () => {
     const { http } = fakeHub();
     http.post.mockRejectedValueOnce(new HubError('http', 'flash full', { status: 500 }));
@@ -104,6 +162,30 @@ describe('IntegrationsScreen', () => {
     const { http } = fakeHub();
     renderScreen(http);
     expect(await screen.findByText('harmony/hub/send_command')).toBeInTheDocument();
+    // The topics of docs/API.md 8.1 an automation uses, the legacy page's retained ones included.
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(
+      [
+        'status',
+        'hub',
+        'activity_state',
+        'bt',
+        'rf',
+        'activity/set',
+        'send_command',
+        'command/<device>/<command>',
+        'cmd',
+        'cmd/response',
+        'sync',
+        'config',
+        'inventory/index',
+        'remote/<slot>/button',
+        'sleep_timer/set',
+      ].map((topic) => `harmony/hub/${topic}`),
+    );
+    const retained = screen
+      .getAllByRole('definition')
+      .filter((definition) => definition.textContent?.includes('retained'));
+    expect(retained).toHaveLength(7);
     expect(screen.getByLabelText('Send command script (scripts.yaml)')).toHaveTextContent(
       'topic: "harmony/hub/send_command"',
     );
