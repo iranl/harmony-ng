@@ -715,6 +715,11 @@ const nl: Catalog = {
       'Deze code is voor {plugin}: kies het transport van die plug-in om hem toe te voegen.',
   },
   remotes: {
+    rename_layer: 'Hernoemen',
+    rename_layer_title: 'Laag {name} hernoemen',
+    layer_name: 'Naam van de laag',
+    layer_rename_hint: 'De toetsen die de laag omschakelen, volgen de nieuwe naam.',
+    layer_exists: 'Er bestaat al een laag met die naam.',
     input_settings: 'Invoer en RF-betrouwbaarheid',
     key_ack_label: 'Toets-ACK en opnieuw proberen',
     key_ack_desc: 'Bevestig indrukken en loslaten via RF en probeer eenmaal opnieuw.',
@@ -765,6 +770,10 @@ const nl: Catalog = {
     unmapped: 'Niet toegewezen',
   },
   remote_map: {
+    clear_map: 'Indeling wissen',
+    clear_map_title: 'Indeling van slot {slot} wissen?',
+    clear_map_message:
+      'Alle toetsen, schermknoppen, favorieten en lagen van dit slot worden in de editor verwijderd. De Hub houdt zijn indeling tot je opslaat; Terugzetten haalt hem terug.',
     slot: 'Afstandsbedieningsplek',
     no_remote_paired:
       'Er is geen afstandsbediening aan de Hub gekoppeld. Je kunt de toetsen van elke plek toch instellen: een afstandsbediening die er later wordt gekoppeld, gebruikt ze.',

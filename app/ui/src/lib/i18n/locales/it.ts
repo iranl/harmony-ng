@@ -716,6 +716,11 @@ const it: Catalog = {
       'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
+    rename_layer: 'Rinomina',
+    rename_layer_title: 'Rinomina il livello {name}',
+    layer_name: 'Nome del livello',
+    layer_rename_hint: 'I tasti che attivano il livello seguono il suo nuovo nome.',
+    layer_exists: 'Esiste già un livello con questo nome.',
     input_settings: 'Ingresso e affidabilità RF',
     key_ack_label: 'ACK tasti e nuovo tentativo',
     key_ack_desc: 'Conferma pressione e rilascio via RF e riprova una volta.',
@@ -765,6 +770,10 @@ const it: Catalog = {
     unmapped: 'Non assegnato',
   },
   remote_map: {
+    clear_map: 'Cancella la mappa',
+    clear_map_title: 'Cancellare la mappa dello slot {slot}?',
+    clear_map_message:
+      'Tutti i tasti, i pulsanti a schermo, i preferiti e i livelli di questo slot vengono rimossi nell’editor. L’Hub tiene la sua mappa finché non salvi; Ripristina la riporta.',
     slot: 'Slot del telecomando',
     no_remote_paired:
       "Nessun telecomando è associato all'Hub. Puoi comunque impostare i tasti di ogni slot: un telecomando associato lì in seguito li userà.",

@@ -714,6 +714,11 @@ const es: Catalog = {
     plugin_other: 'Este código es para {plugin}: elija el transporte de ese plugin para añadirlo.',
   },
   remotes: {
+    rename_layer: 'Renombrar',
+    rename_layer_title: 'Renombrar la capa {name}',
+    layer_name: 'Nombre de la capa',
+    layer_rename_hint: 'Las teclas que alternan la capa siguen su nuevo nombre.',
+    layer_exists: 'Ya existe una capa con ese nombre.',
     input_settings: 'Entrada y fiabilidad RF',
     key_ack_label: 'ACK y reintento de teclas',
     key_ack_desc: 'Confirmar pulsación y soltado por RF y reintentar una vez si se pierde.',
@@ -764,6 +769,10 @@ const es: Catalog = {
     unmapped: 'Sin asignar',
   },
   remote_map: {
+    clear_map: 'Borrar el mapa',
+    clear_map_title: '¿Borrar el mapa del slot {slot}?',
+    clear_map_message:
+      'Todas las teclas, botones en pantalla, favoritos y capas de este slot se quitan en el editor. El Hub conserva su mapa hasta que guardes; Revertir lo recupera.',
     slot: 'Ranura del mando',
     no_remote_paired:
       'No hay ningún mando emparejado con el Hub. Aun así puede configurar las teclas de cualquier ranura: un mando emparejado allí más tarde las usará.',

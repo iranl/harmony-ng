@@ -2379,7 +2379,15 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "es": [
     "terms.activity",
@@ -4762,7 +4770,15 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "fr": [
     "terms.activity",
@@ -7146,7 +7162,15 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "it": [
     "terms.activity",
@@ -9529,7 +9553,15 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ],
   "nl": [
     "terms.activity",
@@ -11913,6 +11945,14 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "remotes.rename_layer",
+    "remotes.rename_layer_title",
+    "remotes.layer_name",
+    "remotes.layer_rename_hint",
+    "remotes.layer_exists",
+    "remote_map.clear_map",
+    "remote_map.clear_map_title",
+    "remote_map.clear_map_message"
   ]
 }
