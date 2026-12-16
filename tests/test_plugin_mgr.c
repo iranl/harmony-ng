@@ -307,6 +307,31 @@ int main(void) {
     unlink("/tmp/test_iralt.tar.gz");
     printf("[+] default_commands with irKeyCode and irWhen: installed.\n");
 
+    /* The sequence of docs/PLUGINS.md is accepted, its step names in any case; 33 steps are not */
+    for (int nsteps = 32; nsteps <= 33; nsteps++) {
+        char man[4096];
+        int l = snprintf(man, sizeof(man),
+                         "{\"id\": \"seq\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
+                         "\"default_commands\": [{\"name\": \"PortCheck\"}, {\"name\": \"Home\"},"
+                         " {\"name\": \"WakeAndHome\", \"transport\": \"macro\", \"macroSteps\": ["
+                         "{\"type\": \"command\", \"command\": \"portcheck\", \"stopOnError\": true},"
+                         " {\"type\": \"delay\", \"delay\": 500}");
+        for (int i = 2; i < nsteps; i++)
+            l += snprintf(man + l, sizeof(man) - (size_t)l, ", {\"type\": \"command\", \"command\": \"Home\"}");
+        snprintf(man + l, sizeof(man) - (size_t)l, "]}]}}");
+        make_src("seq", "1", "exec sleep 300");
+        write_file(SRC "/manifest.json", man, 0);
+        pack("/tmp/test_seq.tar.gz");
+        rc = plugin_mgr_install_archive("/tmp/test_seq.tar.gz", NULL, err, sizeof(err));
+        if (rc != (nsteps > 32 ? -1 : 0) || (rc && !strstr(err, "needs 1 to 32"))) {
+            fprintf(stderr, "sequence of %d steps: rc=%d err=%s\n", nsteps, rc, err);
+            assert(0);
+        }
+        if (rc == 0) plugin_mgr_uninstall("seq");
+    }
+    unlink("/tmp/test_seq.tar.gz");
+    printf("[+] default_commands with a command sequence: 32 steps installed, 33 refused.\n");
+
     /* Valid optional_commands with range, irKeyCode and irWhen are accepted */
     make_src("optcmd", "1", "exec sleep 300");
     write_file(SRC "/manifest.json",

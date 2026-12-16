@@ -182,8 +182,12 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
                          (cname && cname[0]) ? cname : (cid ? cid : ""));
                 return -1;
             }
-            fprintf(stderr, "[!] Config: macro step left out, the device has no command '%s'\n",
+            /* the steps after a stopOnError step are not to run without it */
+            int guard = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"));
+            fprintf(stderr, "[!] Config: macro step left out%s, the device has no command '%s'\n",
+                    guard ? " (stopOnError: with the steps after it)" : "",
                     (cname && cname[0]) ? cname : (cid ? cid : ""));
+            if (guard) break;
             continue;
         }
         const char *tid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(tgt, "id"));
@@ -193,6 +197,7 @@ int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_s
                 snprintf(err, err_sz, "macro step cannot call another macro ('%s')", tname ? tname : "");
                 return -1;
             }
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s, "stopOnError"))) break; /* as above */
             continue;
         }
         const cJSON *j_hold = cJSON_GetObjectItemCaseSensitive(s, "hold");

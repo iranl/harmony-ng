@@ -176,6 +176,7 @@ int hw_macro_start(const char *device_id, const cJSON *macro_cmd) {
         old_hold = s_slots[idx].hold;
         old_caller = s_slots[idx].caller;
     }
+    if (s_slots[idx].active) plugin_ipc_forget(s_slots[idx].reply_req_id);
     next.active = 1;
     next.gen = s_next_gen++;
     s_slots[idx] = next;
@@ -196,6 +197,13 @@ static void step_sent(macro_slot_t *sl, uint64_t now) {
     }
 }
 
+/* Under s_macro_lock: the plugin answered "ok": false to a stopOnError step */
+static void stop_refused(macro_slot_t *sl, const char *reason) {
+    sl->active = 0;
+    printf("[!] Macro '%s' of device '%s' stopped at step %d: %s\n", sl->macro_id, sl->device_id,
+           sl->step_idx + 1, reason[0] ? reason : "the plugin refused the command");
+}
+
 void hw_macro_tick(void) {
     uint64_t now = hw_hold_now_ms();
 
@@ -214,6 +222,20 @@ void hw_macro_tick(void) {
             /* 1. Active step hold: copy hold state and tick outside lock */
             if (sl->hold.active) {
                 hw_hold_t h = sl->hold;
+                /* the press of a stopOnError step: a refusal ends the hold too */
+                int ok = 1;
+                char reason[PLUGIN_IPC_REASON_MAX] = "";
+                if (sl->reply_req_id[0] &&
+                    plugin_ipc_check_reply(sl->reply_req_id, &ok, reason, sizeof(reason)) == 0) {
+                    sl->reply_req_id[0] = '\0';
+                    if (!ok) {
+                        sl->hold.active = 0;
+                        stop_refused(sl, reason);
+                        pthread_mutex_unlock(&s_macro_lock);
+                        hold_release_as(&h, &caller);
+                        break;
+                    }
+                }
                 pthread_mutex_unlock(&s_macro_lock);
 
                 ha_send_ctx_t *hprev = caller_push(&caller, &hctx);
@@ -245,9 +267,7 @@ void hw_macro_tick(void) {
                 sl->waiting_reply = 0;
                 sl->reply_req_id[0] = '\0';
                 if (rc == 0 && !ok) {
-                    sl->active = 0;
-                    printf("[!] Macro '%s' of device '%s' stopped at step %d: %s\n", sl->macro_id, sl->device_id,
-                           sl->step_idx + 1, reason[0] ? reason : "the plugin refused the command");
+                    stop_refused(sl, reason);
                 } else {
                     sl->step_idx++;
                 }
@@ -326,7 +346,7 @@ void hw_macro_tick(void) {
                 break;
             }
             snprintf(sl->reply_req_id, sizeof(sl->reply_req_id), "%s", req_id);
-            if (h.active) sl->hold = h; /* its reply is looked at after the release */
+            if (h.active) sl->hold = h; /* its reply is looked at during the hold and after it */
             else step_sent(sl, now);
             int later = h.active || sl->waiting_reply;
             pthread_mutex_unlock(&s_macro_lock);
@@ -348,6 +368,8 @@ static void hw_macro_cancel_matching(const char *device_id) {
                 callers[nh] = s_slots[i].caller;
                 holds[nh++] = s_slots[i].hold;
             }
+            plugin_ipc_forget(s_slots[i].reply_req_id);
+            s_slots[i].reply_req_id[0] = '\0';
             s_slots[i].active = 0;
             s_slots[i].hold.active = 0;
         }

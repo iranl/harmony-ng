@@ -363,6 +363,28 @@ static void test_macro_step_transport(void) {
     printf("[+] test_macro_step_transport passed.\n");
 }
 
+/* A stored step whose command is gone is left out; with stopOnError the steps after it go too, as
+ * they would run without their guard */
+static void test_macro_lost_guard(void) {
+    cJSON *cmds = cJSON_Parse("[{\"id\":\"c1\",\"name\":\"Home\"},{\"id\":\"m1\",\"name\":\"M\",\"transport\":\"macro\"}]");
+    static const struct { const char *steps; int want; } t[] = {
+        { "[{\"command\":\"PortCheck\"},{\"command\":\"Home\"}]", 1 },
+        { "[{\"command\":\"PortCheck\",\"stopOnError\":true},{\"command\":\"Home\"}]", 0 },
+        { "[{\"command\":\"Home\"},{\"command\":\"PortCheck\",\"stopOnError\":true},{\"command\":\"Home\"}]", 1 },
+        { "[{\"command\":\"M\",\"stopOnError\":true},{\"command\":\"Home\"}]", 0 },
+    };
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        cJSON *steps = cJSON_Parse(t[i].steps);
+        cJSON *out = cJSON_CreateArray();
+        assert(steps && sanitize_macro_steps(cmds, steps, out, NULL, NULL, 0) == t[i].want);
+        assert(cJSON_GetArraySize(out) == t[i].want);
+        cJSON_Delete(steps);
+        cJSON_Delete(out);
+    }
+    cJSON_Delete(cmds);
+    printf("[+] test_macro_lost_guard passed.\n");
+}
+
 #define PLUG_SOCK HARMONY_PLUGINS_RUN_DIR "/roku-ecp.sock"
 
 static int plug_bind(void) {
@@ -375,6 +397,8 @@ static int plug_bind(void) {
     assert(s >= 0 && bind(s, (struct sockaddr *)&a, sizeof(a)) == 0);
     return s;
 }
+
+static int s_plug_released; /* releases the plugin got during the last run_stop_macro() */
 
 /* Runs a macro as the main loop does (tick, 10 ms, replies read) while this thread plays the
  * plugin: reply 1 ok, 0 refused, -1 none; sent delay_ms after the command. Returns whether the
@@ -424,12 +448,49 @@ static int run_stop_macro(int plug, int reply, int delay_ms, int hold_ms, int st
         plugin_ipc_poll();
     }
     *took = hw_hold_now_ms() - t0;
+    if (id[0]) assert(plugin_ipc_check_reply(id, NULL, NULL, 0) == -1); /* no request left behind */
     char drain[4096];
-    while (plug >= 0 && recv(plug, drain, sizeof(drain), MSG_DONTWAIT) > 0) {}
+    ssize_t dn;
+    s_plug_released = 0;
+    while (plug >= 0 && (dn = recv(plug, drain, sizeof(drain) - 1, MSG_DONTWAIT)) > 0) {
+        drain[dn] = '\0';
+        if (strstr(drain, "\"release\"")) s_plug_released++;
+    }
     usleep(120 * 1000); /* clear debounce */
     /* a step keeps the route of whoever started the macro, also after a stopOnError step */
     if (s_ev_count) assert(s_net_route == HA_ORIGIN_LEGACY);
     return s_ev_count;
+}
+
+/* Starts a macro that waits for the plugin's reply; its request id goes to id */
+static void start_waiting_macro(int plug, char *id, size_t id_sz) {
+    cJSON *m = cJSON_Parse("{\"id\":\"m_wait\",\"name\":\"Wait\",\"transport\":\"macro\",\"macroSteps\":["
+                           "{\"commandId\":\"m_plug\",\"command\":\"Play\",\"stopOnError\":true}]}");
+    char buf[4096];
+    usleep(120 * 1000); /* clear debounce */
+    assert(m && hw_macro_start("combo", m) == 0);
+    cJSON_Delete(m);
+    hw_macro_tick();
+    ssize_t n = recv(plug, buf, sizeof(buf), MSG_DONTWAIT);
+    assert(n > 0);
+    cJSON *j = cJSON_ParseWithLength(buf, (size_t)n);
+    const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(j, "id"));
+    assert(v);
+    snprintf(id, id_sz, "%s", v);
+    cJSON_Delete(j);
+    assert(plugin_ipc_check_reply(id, NULL, NULL, 0) == 1);
+}
+
+/* A macro replaced or cancelled while it waits gives its tracked request back */
+static void test_macro_waiting_request_freed(int plug) {
+    char first[64], second[64];
+    start_waiting_macro(plug, first, sizeof(first));
+    start_waiting_macro(plug, second, sizeof(second)); /* replaces it */
+    assert(hw_macro_active_count() == 1);
+    assert(plugin_ipc_check_reply(first, NULL, NULL, 0) == -1);
+    hw_macro_cancel_all();
+    assert(plugin_ipc_check_reply(second, NULL, NULL, 0) == -1);
+    usleep(120 * 1000);
 }
 
 static void test_macro_stop_on_error(void) {
@@ -447,9 +508,15 @@ static void test_macro_stop_on_error(void) {
     assert(took >= 300 && took < 1500);
     assert(run_stop_macro(plug, -1, 0, 0, 1, &took) == 1);  /* no reply is no error, after 2 s */
     assert(took >= 2000 && took < 3500);
-    assert(run_stop_macro(plug, 0, 0, 200, 1, &took) == 0); /* held: released, then stopped */
-    assert(took >= 200);
+    assert(run_stop_macro(plug, 0, 100, 3000, 1, &took) == 0); /* held: a refusal releases it early */
+    assert(took >= 100 && took < 1500 && s_plug_released == 1);
+    assert(run_stop_macro(plug, 0, 400, 200, 1, &took) == 0); /* refused after the release */
+    assert(took >= 400 && took < 1500 && s_plug_released == 1);
+    assert(run_stop_macro(plug, 1, 0, 300, 1, &took) == 1); /* accepted: held to its end */
+    assert(took >= 300 && took < 1500 && s_plug_released == 1);
     assert(run_stop_macro(plug, 0, 0, 0, 0, &took) == 1);   /* without the flag nothing stops it */
+
+    test_macro_waiting_request_freed(plug);
 
     /* the plugin does not run: the send fails */
     close(plug);
@@ -468,6 +535,7 @@ int main(void) {
     test_macro_sanitize_rejects_recursion();
     test_macro_stop_on_error_flag_preserved();
     test_macro_step_transport();
+    test_macro_lost_guard();
     test_macro_stop_on_error();
     test_multi_transport_macro_execution_and_cancel();
     assert(s_list_held == 0);

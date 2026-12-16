@@ -111,5 +111,5 @@ A device command with `"transport": "macro"` and `"macroSteps": [...]` combines 
   - `{"type": "command", "commandId": "<id>", "command": "<name>", "transport": "<tr?>", "plugin": "<pid?>", "hold": <0..10000 ms>, "stopOnError": <true?>}`
   - `{"type": "delay", "delay": <0..120000 ms>}`
 - **Execution**: Non-blocking (`hw_macro.c`), ticked by `hub_daemon` alongside `orchestrator.c`, using `hw_hold` for `hold > 0`.
-- **`stopOnError`**: the sequence ends at this step when its command could not be sent or its plugin replied `"ok": false` within 2 s (docs/API.md 3.5). The wait does not block the main loop.
+- **`stopOnError`**: the sequence ends at this step when its command could not be sent or its plugin replied `"ok": false` within 2 s (docs/API.md 3.5). The wait does not block the main loop. A held step is released as soon as its press is refused. When its command is deleted from the device, the sequence is cut off at this step.
 - **Guards**: Maximum `32` steps per macro; macro-in-macro recursion is forbidden at sanitization and runtime.
