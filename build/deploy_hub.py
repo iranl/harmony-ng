@@ -1478,16 +1478,22 @@ class HubDeployer:
             print(f"    [dry-run] {self.icons_tar.name} not found: deployment would offer to build it; Hub icons left as-is")
         elif not self.icons_tar.is_file() and self.fw_tool.is_file():
             print(f"\n[?] {self.icons_tar.name} not found on host.")
+            question = (f"Build {self.icons_tar.name} now (about 1,350 device and activity icons: from a "
+                        "remote backup on this computer when there is one, else from Logitech's remote "
+                        "firmware)? [Y/n] ")
             try:
-                reply = input(f"Download official remote firmware, extract 1,350 icons, and build {self.icons_tar.name} now? [Y/n] ")
+                reply = input(question)
             except EOFError:
                 reply = "y"
             if not reply.strip() or reply.strip().lower().startswith("y"):
-                print(f"[*] Extracting remote UI icons and packaging {self.icons_tar.name}...")
+                print(f"[*] Building {self.icons_tar.name}...")
                 subprocess.run([sys.executable, str(self.fw_tool), "extract-icons", "--archive", str(self.icons_tar)])
 
             if not self.icons_tar.is_file():
-                print("[!] No icon archive: Hub icons left as-is.")
+                print("[!] No icon archive: Hub icons left as-is. Harmony-NG works without them (the web "
+                      "UI shows plain icons). To add them later, put a remote .hfw2 bundle in firmware/ or "
+                      "keep a rooted remote's backup in backups/remote/, then deploy again: only the "
+                      "icons are uploaded.")
 
         if self.icons_tar.is_file():
             # The Hub reads single icons from a packed archive (tools/icon_pack.py) instead of

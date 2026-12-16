@@ -40,6 +40,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -671,6 +672,73 @@ def find_7z_executable() -> Optional[str]:
     return None
 
 
+# Where a remote keeps the icons of its screen: the same folder extract_remote_icons() takes from
+# a firmware bundle, so an archive built from either has the same files under the same names.
+REMOTE_ICON_DIR = "opt/luadraws/appscommon/asset/"
+# The stock set has about 1,350 icons. A backup with far fewer is a cut one: its archive would keep
+# the deploy from ever offering the full set.
+MIN_STOCK_ICONS = 1000
+
+
+def remote_backup_candidates(base: Optional[pathlib.Path] = None) -> list[pathlib.Path]:
+    """Backups of a rooted remote on this computer, newest first: backups/remote/*.tar in this
+    folder, the configured backup location (HNG_BACKUP_DIR / backup_location), and in a remote
+    release bundle next to it (harmony-remote-*). setup_remote.py writes them, with the remote's
+    /opt/luadraws, which holds the stock icons."""
+    base = base or REPO_DIR
+    dirs = [base / "backups" / "remote"]
+    try:
+        from tools import backup_location  # type: ignore
+    except ImportError:
+        try:
+            import backup_location  # type: ignore
+        except ImportError:
+            backup_location = None
+    if backup_location is not None:
+        try:
+            resolved = backup_location.resolve(base / "backups", in_place=backup_location.runs_in_place(base))
+            dirs.append(resolved / "remote")
+        except Exception:
+            pass
+    dirs += sorted(base.parent.glob("harmony-remote-*/backups/remote"))
+    found = {p.resolve() for d in dirs if d.is_dir() for p in d.glob("*.tar") if p.is_file()}
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def icons_from_remote_backup(backup: pathlib.Path, archive_path: pathlib.Path, minimum: int = 1) -> int:
+    """Build the icon archive from a remote backup (a plain tar): its PNGs below
+    opt/luadraws/appscommon/asset/, as icons/<path>, as extract_remote_icons() packs them. Needs
+    neither 7-Zip nor the network. Returns the icons packed; 0 (and no archive) when the backup
+    has fewer than minimum."""
+    with tarfile.open(backup) as src:
+        members = []
+        for m in src.getmembers():
+            name = m.name.lstrip("./")
+            if not (m.isfile() and name.startswith(REMOTE_ICON_DIR) and name.lower().endswith(".png")):
+                continue
+            rel = name[len(REMOTE_ICON_DIR):]
+            if rel and ".." not in pathlib.PurePosixPath(rel).parts:
+                members.append((rel, m))
+        if len(members) < minimum:
+            return 0
+        members.sort(key=lambda item: item[0])
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        partial = archive_path.with_name(archive_path.name + ".part")
+        try:
+            with tarfile.open(partial, "w:gz") as out:
+                for rel, m in members:
+                    info = tarfile.TarInfo(f"icons/{rel}")
+                    info.size = m.size
+                    info.mtime = m.mtime
+                    info.mode = 0o644
+                    out.addfile(info, src.extractfile(m))
+            os.replace(partial, archive_path)
+        finally:
+            if partial.exists():
+                partial.unlink()
+    return len(members)
+
+
 def extract_remote_icons(
     firmware_path: pathlib.Path,
     output_dir: pathlib.Path,
@@ -980,9 +1048,15 @@ def main():
     sub_icons = subparsers.add_parser("extract-icons", help="Extract UI icon set from remote firmware")
     sub_icons.add_argument("--firmware", help="Path to local .hfw2 bundle (auto-downloads latest if omitted)")
     sub_icons.add_argument(
+        "--from-backup",
+        help="Build --archive from a rooted remote's backup (backups/remote/*.tar) instead of firmware. "
+             "Without --firmware or --from-backup, with --archive: a remote backup on this computer is "
+             "used when there is one, before any download",
+    )
+    sub_icons.add_argument(
         "--out-dir",
-        default=str(REPO_DIR / "data" / "remote_icons" / "extracted"),
-        help="Output directory for extracted icons",
+        default=None,
+        help="Output directory for extracted icons (default: data/remote_icons/extracted)",
     )
     sub_icons.add_argument(
         "--archive",
@@ -1096,6 +1170,34 @@ def main():
     # ACTION: extract-icons
     elif args.action == "extract-icons":
         fw_path = None
+        backups: list[pathlib.Path] = []
+        if args.from_backup:
+            if args.out_dir is not None or args.android:
+                print("[-] --from-backup builds --archive only (cannot be combined with --out-dir or --android).",
+                      file=sys.stderr)
+                sys.exit(2)
+            backups = [pathlib.Path(args.from_backup)]
+        elif args.archive and not args.firmware and args.out_dir is None and not args.android:
+            backups = remote_backup_candidates()
+        if backups and not args.archive:
+            print("[-] --from-backup builds an archive: pass --archive PATH too.", file=sys.stderr)
+            sys.exit(2)
+        for backup in backups:
+            print(f"[*] Taking the stock icons from a remote backup on this computer: {backup}")
+            try:
+                # a backup named by the user is taken as it is
+                count = icons_from_remote_backup(backup, pathlib.Path(args.archive),
+                                                 1 if args.from_backup else MIN_STOCK_ICONS)
+            except (OSError, tarfile.TarError) as e:
+                print(f"    [!] Could not read it ({e})")
+                continue
+            if count:
+                print(f"[+] {count} icons packed into {args.archive} (no download needed)")
+                return
+            print("    [!] It has no icons (no opt/luadraws/appscommon/asset in it)" if args.from_backup else
+                  f"    [!] It does not have the stock icon set (fewer than {MIN_STOCK_ICONS} icons)")
+        if args.from_backup:
+            sys.exit(1)
         if args.firmware:
             fw_path = pathlib.Path(args.firmware)
         else:
@@ -1111,14 +1213,16 @@ def main():
                 res, skin = query_latest_remote_firmware()
                 if not res or not res.get("URI"):
                     print("[-] Failed to query latest remote firmware URL. Pass --firmware PATH.hfw2, "
-                          f"or put a remote .hfw2 bundle in {firmware_dir}.", file=sys.stderr)
+                          f"or put a remote .hfw2 bundle in {firmware_dir}. A rooted Harmony touchscreen "
+                          "remote's backup has the same icons: --from-backup backups/remote/<file>.tar "
+                          "(setup_remote.py writes it).", file=sys.stderr)
                     sys.exit(1)
                 ver = res.get("Id", "latest")
                 fw_path = firmware_dir / f"remote_{skin}_{ver}.hfw2"
                 if not download_file(res["URI"], fw_path, progress_desc="Downloading remote firmware"):
                     sys.exit(1)
 
-        out_dir = pathlib.Path(args.out_dir)
+        out_dir = pathlib.Path(args.out_dir) if args.out_dir else (REPO_DIR / "data" / "remote_icons" / "extracted")
         arc_path = pathlib.Path(args.archive) if args.archive else None
         extract_remote_icons(fw_path, out_dir, archive_path=arc_path, android_sync=args.android)
 
