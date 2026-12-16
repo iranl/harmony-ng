@@ -63,13 +63,12 @@
   const tooLong = $derived(new TextEncoder().encode(script.trim()).length > BT_SCRIPT_MAX_BYTES);
   const host = $derived(deviceHost(target));
   const blocked = $derived(steps && macroBlocked(steps, ws.btStatus, host));
-  const blockedMessage = $derived(
-    blocked === 'not_connected'
-      ? t('bt_tool.run_not_connected', { host: target.name })
-      : blocked === 'no_keyboard'
-        ? t('bt_tool.run_no_keyboard', { host: target.name })
-        : '',
-  );
+  const BLOCKED = {
+    not_connected: 'bt_tool.run_not_connected',
+    no_keyboard: 'bt_tool.run_no_keyboard',
+    ps3: 'bt_tool.run_ps3',
+  } as const;
+  const blockedMessage = $derived(blocked ? t(BLOCKED[blocked], { host: target.name }) : '');
 
   function describe(error: BtScriptError): string {
     if (error.reason === 'empty') return t('bt_tool.script_empty');

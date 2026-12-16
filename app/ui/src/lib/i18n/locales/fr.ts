@@ -1282,6 +1282,7 @@ const fr: Catalog = {
     run_not_connected:
       '{host} n’est pas connecté : le Hub ne taperait rien de cette macro. Connectez-le d’abord.',
     run_no_keyboard: '{host} n’a pas de page clavier : le Hub ne taperait aucun texte de la macro.',
+    run_ps3: '{host} est une PlayStation 3 : le Hub ne taperait aucun texte de la macro.',
     save_title: 'Enregistrer comme commande',
     save_hint:
       'Le Hub la garde avec les commandes de l’appareil ; elle se lance depuis cette page, pas depuis un bouton de télécommande.',

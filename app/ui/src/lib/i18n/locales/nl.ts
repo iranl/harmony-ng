@@ -1280,6 +1280,7 @@ const nl: Catalog = {
       '{host} is niet verbonden: de Hub zou niets van deze macro typen. Verbind hem eerst.',
     run_no_keyboard:
       '{host} heeft geen toetsenbordpagina: de Hub zou geen tekst van de macro typen.',
+    run_ps3: '{host} is een PlayStation 3: de Hub zou geen tekst van de macro typen.',
     save_title: 'Opslaan als opdracht',
     save_hint:
       'De Hub bewaart hem bij de opdrachten van het apparaat; hij loopt vanaf deze pagina, niet vanaf een knop van de afstandsbediening.',

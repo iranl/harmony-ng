@@ -1,8 +1,8 @@
 import {
   BT_TEXT_CHAR_MS,
   BT_TEXT_MAX_BYTES,
+  btHostKeys,
   btHostState,
-  btHostTakesKeyboard,
   btReportUnsent,
   sendBtKey,
   sendBtText,
@@ -100,11 +100,12 @@ export function macroBlocked(
   steps: readonly BtMacroStep[],
   status: BtStatus | null,
   host: string | undefined,
-): 'not_connected' | 'no_keyboard' | null {
+): 'not_connected' | 'no_keyboard' | 'ps3' | null {
   const sends = steps.some(({ op }) => op !== 'wait');
   if (sends && btHostState(status, host) === 'disconnected') return 'not_connected';
-  const types = steps.some(({ op }) => op === 'text');
-  return types && !btHostTakesKeyboard(status, host) ? 'no_keyboard' : null;
+  if (!steps.some(({ op }) => op === 'text')) return null;
+  const keys = btHostKeys(status, host);
+  return keys === 'keyboard' ? null : keys === 'ps3' ? 'ps3' : 'no_keyboard';
 }
 
 /**

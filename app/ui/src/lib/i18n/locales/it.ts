@@ -1271,6 +1271,7 @@ const it: Catalog = {
       '{host} non è connesso: l’Hub non digiterebbe nulla di questa macro. Connettilo prima.',
     run_no_keyboard:
       '{host} non ha la pagina tastiera: l’Hub non digiterebbe nessun testo della macro.',
+    run_ps3: '{host} è una PlayStation 3: l’Hub non digiterebbe nessun testo della macro.',
     save_title: 'Salva come comando',
     save_hint:
       'L’Hub la conserva con i comandi del dispositivo; si esegue da questa pagina, non da un tasto del telecomando.',
