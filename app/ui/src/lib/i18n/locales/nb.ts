@@ -1,15 +1,6 @@
 import type { Catalog } from './en';
 
 const nb: Catalog = {
-  learn_format: {
-    format: 'Kodingsformat',
-    auto: 'Finn automatisk',
-    keycode: 'Harmony-tastekode',
-    nec: 'NEC 32-biters kode',
-    raw: 'Rå tidsdata',
-    hex: 'NEC Hex-kode',
-    compact: 'Harmony-kompaktkode',
-  },
   terms: {
     activity: 'Aktivitet',
     device: 'Enhet',
@@ -666,6 +657,14 @@ const nb: Catalog = {
       other: 'Lært inn: {count} rammer, {ms} ms ved {khz} kHz.',
     },
     learn_code: 'Innlært kode',
+    learn_format: 'Format',
+    learn_format_auto: 'Automatisk',
+    learn_format_keycode: 'Harmony-tastekode',
+    learn_format_nec: 'NEC-kode (32 biter)',
+    learn_format_raw: 'Rå tidsverdier',
+    learn_format_hex: 'NEC-heksverdi',
+    learn_format_compact: 'Harmony-tastekode',
+    learn_format_not_nec: 'Ikke en NEC-kode: bruk Automatisk eller Rå tidsverdier.',
     learn_first: 'Lær inn en kode først.',
     learn_none:
       'Ingen trykk kom inn på 10 s: hold fjernkontrollen nærmere og trykk én gang på tasten.',

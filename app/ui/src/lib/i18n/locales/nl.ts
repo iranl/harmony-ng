@@ -1,15 +1,6 @@
 import type { Catalog } from './en';
 
 const nl: Catalog = {
-  learn_format: {
-    format: 'Coderingsformaat',
-    auto: 'Automatisch detecteren',
-    keycode: 'Harmony-toetscode',
-    nec: 'NEC 32-bit code',
-    raw: 'Ruwe timing',
-    hex: 'NEC Hex-code',
-    compact: 'Harmony compacte code',
-  },
   terms: {
     activity: 'Activiteit',
     device: 'Apparaat',
@@ -665,6 +656,14 @@ const nl: Catalog = {
       other: 'Geleerd: {count} frames, {ms} ms op {khz} kHz.',
     },
     learn_code: 'Geleerde code',
+    learn_format: 'Formaat',
+    learn_format_auto: 'Automatisch',
+    learn_format_keycode: 'Harmony-toetscode',
+    learn_format_nec: 'NEC-code (32 bits)',
+    learn_format_raw: 'Ruwe tijden',
+    learn_format_hex: 'NEC-hexwaarde',
+    learn_format_compact: 'Harmony-toetscode',
+    learn_format_not_nec: 'Geen NEC-code: gebruik Automatisch of Ruwe tijden.',
     learn_first: 'Leer eerst een code.',
     learn_none:
       'Geen toetsdruk in 10 s: houd de afstandsbediening dichterbij en druk één keer op de toets.',

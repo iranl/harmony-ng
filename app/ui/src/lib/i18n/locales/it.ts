@@ -1,15 +1,6 @@
 import type { Catalog } from './en';
 
 const it: Catalog = {
-  learn_format: {
-    format: 'Formato di codifica',
-    auto: 'Rilevamento automatico',
-    keycode: 'Codice tasto Harmony',
-    nec: 'Codice NEC a 32 bit',
-    raw: 'Temporizzazione grezza',
-    hex: 'Codice esadecimale NEC',
-    compact: 'Codice compatto Harmony',
-  },
   terms: {
     activity: 'Attività',
     device: 'Dispositivo',
@@ -666,6 +657,14 @@ const it: Catalog = {
       other: 'Appreso: {count} frame, {ms} ms a {khz} kHz.',
     },
     learn_code: 'Codice appreso',
+    learn_format: 'Formato',
+    learn_format_auto: 'Automatico',
+    learn_format_keycode: 'Codice tasto Harmony',
+    learn_format_nec: 'Codice NEC (32 bit)',
+    learn_format_raw: 'Tempi grezzi',
+    learn_format_hex: 'NEC esadecimale',
+    learn_format_compact: 'Codice tasto Harmony',
+    learn_format_not_nec: 'Non è un codice NEC: usa Automatico o Tempi grezzi.',
     learn_first: 'Impara prima un codice.',
     learn_none: 'Nessuna pressione in 10 s: avvicina il telecomando e premi il tasto una volta.',
     learn_busy: 'Un altro apprendimento è in corso sull’Hub.',

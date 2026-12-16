@@ -1,15 +1,6 @@
 import type { Catalog } from './en';
 
 const de: Catalog = {
-  learn_format: {
-    format: 'Kodierungsformat',
-    auto: 'Automatisch erkennen',
-    keycode: 'Harmony-Tastencode',
-    nec: 'NEC-32-Bit-Code',
-    raw: 'Rohe Zeitwerte',
-    hex: 'NEC Hex-Code',
-    compact: 'Harmony Kompakt-Code',
-  },
   terms: {
     activity: 'Aktion',
     device: 'Gerät',
@@ -674,6 +665,14 @@ const de: Catalog = {
       other: 'Gelernt: {count} Rahmen, {ms} ms bei {khz} kHz.',
     },
     learn_code: 'Gelernter Code',
+    learn_format: 'Format',
+    learn_format_auto: 'Automatisch',
+    learn_format_keycode: 'Harmony-Tastencode',
+    learn_format_nec: 'NEC-Code (32 Bit)',
+    learn_format_raw: 'Rohe Zeitwerte',
+    learn_format_hex: 'NEC-Hexwert',
+    learn_format_compact: 'Harmony-Tastencode',
+    learn_format_not_nec: 'Kein NEC-Code: Nimm „Automatisch“ oder „Rohe Zeitwerte“.',
     learn_first: 'Lernen Sie zuerst einen Code.',
     learn_none:
       'Kein Tastendruck in 10 s: Fernbedienung näher halten und einmal auf die Taste tippen.',

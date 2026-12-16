@@ -12,15 +12,6 @@ export type PluralMessage = Partial<Record<Intl.LDMLPluralRule, string>> & { oth
 export type Message = string | PluralMessage;
 
 const en = {
-  learn_format: {
-    format: 'Encoding Format',
-    auto: 'Auto Detect',
-    keycode: 'Harmony Keycode',
-    nec: 'NEC 32-bit Code',
-    raw: 'Raw Timing',
-    hex: 'NEC Hex Code',
-    compact: 'Harmony Compact Code',
-  },
   terms: {
     activity: 'Activity',
     device: 'Device',
@@ -667,6 +658,14 @@ const en = {
       other: 'Learned: {count} frames, {ms} ms at {khz} kHz.',
     },
     learn_code: 'Learned code',
+    learn_format: 'Format',
+    learn_format_auto: 'Automatic',
+    learn_format_keycode: 'Harmony keycode',
+    learn_format_nec: 'NEC code (32 bits)',
+    learn_format_raw: 'Raw timings',
+    learn_format_hex: 'NEC hex',
+    learn_format_compact: 'Harmony keycode',
+    learn_format_not_nec: 'Not an NEC code: use Automatic or Raw timings.',
     learn_first: 'Learn a code first.',
     learn_none: 'No press came in 10 s: hold the remote closer and tap the key once.',
     learn_busy: 'Another learn is running on the Hub.',
