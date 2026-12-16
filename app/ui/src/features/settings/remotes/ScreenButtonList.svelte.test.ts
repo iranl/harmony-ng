@@ -352,10 +352,11 @@ describe('ScreenButtonList', () => {
     expect(stored()).toEqual([mute]);
   });
 
-  it('edits an activity’s favourites grid: on or off, icons only, a favourite without width or sleep timer', async () => {
+  it('edits an activity’s favourites grid: on or off, icons only, a favourite without width', async () => {
     const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
     const { state, stored } = setup(favorites);
     expect(screen.getByText('No favourites yet.')).toBeInTheDocument();
+    expect(screen.getByText(/The activity’s favourites grid/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('switch', { name: 'Show the favourites grid' }));
     await userEvent.click(screen.getByRole('switch', { name: /^Icons only/ }));
@@ -366,7 +367,6 @@ describe('ScreenButtonList', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Add a favourite' }));
     expect(within(sheet()).queryByLabelText('Width')).toBeNull();
-    expect(within(sheet()).queryByLabelText('Action type')).toBeNull();
     expect(
       within(sheet()).getByRole('switch', { name: 'Require second press to confirm' }),
     ).toBeInTheDocument();
@@ -381,12 +381,41 @@ describe('ScreenButtonList', () => {
     expect(state.map.activities[movieActivity.id]).not.toHaveProperty('favoritesEnabled');
   });
 
+  it('makes a sleep timer favourite, and turns the grid on with the first favourite', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    const { state, stored } = setup(favorites);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a favourite' }));
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Action type'), 'Sleep timer');
+    await userEvent.type(within(sheet()).getByLabelText(/^Minutes/), '30');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ label: 'Sleep timer', action: 'sleep_timer', minutes: 30 }]);
+    expect(state.map.activities[movieActivity.id]).toMatchObject({ favoritesEnabled: true });
+    expect(screen.getByRole('switch', { name: 'Show the favourites grid' })).toBeChecked();
+  });
+
+  it('says under the favourites when the slot may have more than one push sends', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    const { state } = setup(favorites, [mute]);
+    expect(screen.queryByText(/The remote gets at most/)).toBeNull();
+
+    state.map = {
+      activities: {
+        [movieActivity.id]: { favoritesEnabled: true, favorites: [mute] },
+        '9': { screen_buttons: Array.from({ length: 239 }, () => back) },
+      },
+      devices: {},
+    };
+    expect(await screen.findByText(/this remote has 240\./)).toBeInTheDocument();
+  });
+
   it('keeps the sleep timer of a stored favourite as a choice, and can make it a command', async () => {
     const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
     const { stored } = setup(favorites, [{ label: 'Sleep', action: 'sleep_timer', minutes: 30 }]);
 
     await userEvent.click(
-      within(screen.getByRole('list', { name: 'Favorites' })).getByRole('button', {
+      within(screen.getByRole('list', { name: 'Favourites' })).getByRole('button', {
         name: /^Sleep/,
       }),
     );

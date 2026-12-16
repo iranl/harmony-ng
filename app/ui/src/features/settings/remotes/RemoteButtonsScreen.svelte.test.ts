@@ -930,10 +930,10 @@ describe('RemoteButtonsScreen', () => {
     });
     await ready();
     // Off has no favourites: the grid is a page of a running activity's screen.
-    expect(screen.queryByRole('list', { name: 'Favorites' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Favourites' })).toBeNull();
 
     await pickActivity('Watch TV');
-    const list = within(screen.getByRole('list', { name: 'Favorites' }));
+    const list = within(screen.getByRole('list', { name: 'Favourites' }));
     expect(screen.getByRole('switch', { name: 'Show the favourites grid' })).toBeChecked();
     await userEvent.click(list.getByRole('button', { name: 'More for Mute' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Long and double press' }));

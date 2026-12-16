@@ -760,7 +760,7 @@ const en = {
     delete_layer: 'Delete layer',
     no_layers: 'No key layers created yet.',
     screen_buttons_section: 'On-screen buttons',
-    favorites_section: 'Favorites',
+    favorites_section: 'Favourites',
     stage_short: 'Short press',
     stage_long: 'Long press',
     stage_double: 'Double press',

@@ -18,7 +18,6 @@
   } from './button-map';
   import { commandChoices, deviceOptions } from './command-options';
   import {
-    isSleepTimer,
     MAX_LABEL_LENGTH,
     screenButtonForm,
     screenButtonFromForm,
@@ -29,7 +28,7 @@
   /**
    * One on-screen button or favourite (docs/UI_INVENTORY.md 11.3.14, 11.3.21): its label, what it
    * sends and how the remote draws it. A device page's buttons send that device's commands, at
-   * full width; a favourite sends a command, a third of the width.
+   * full width; a favourite, a third of the width.
    */
   interface Props {
     /** The button as stored; `{}` for a new one. */
@@ -77,7 +76,7 @@
 
   /** An activity's buttons and favourites pick their device; a device page's are its own. */
   const onActivity = $derived(at.scope !== 'device');
-  /** A favourite sends a command, always a third of the width (docs/API.md 7.6). */
+  /** A favourite is always a third of the width (docs/API.md 7.6). */
   const favourite = $derived(at.scope === 'favorites');
   // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
   const kept = untrack(() => form.action === 'kept');
@@ -91,10 +90,7 @@
         ]
       : []),
     { value: 'command', label: t('remotes.action_command') },
-    // A favourite sends a command; one stored with the sleep timer keeps it as a choice.
-    ...(onActivity && (!favourite || isSleepTimer(button))
-      ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }]
-      : []),
+    ...(onActivity ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }] : []),
   ]);
   const commands = $derived(commandsOf(deviceById(devices, form.deviceId)));
   const placeholder = $derived(

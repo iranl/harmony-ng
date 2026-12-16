@@ -132,6 +132,7 @@ describe('screen buttons', () => {
         '2': { favoritesEnabled: true, favorites: [{ label: 'F' }] },
         '3': { favorites_enabled: true, favorites: [{ label: 'G' }], screen_buttons: [{}] },
         '4': { favorites: [{ label: 'off' }] },
+        '5': { favoritesEnabled: false, favorites_enabled: true, favorites: [{ label: 'off' }] },
       } as RemoteSlotMap['activities'],
     };
 
@@ -445,12 +446,18 @@ describe('favourites', () => {
     }
   });
 
-  it('reads the grid’s switches under either name, and writes them as the editor does', () => {
+  it('reads the grid’s switches as the remote shows them, and writes them as the editor does', () => {
     const older = {
       activities: { '1101': { favorites_enabled: true, favorites_icon_only: true } },
     } as unknown as RemoteSlotMap;
-    expect(favoritesOption(older, '1101', 'enabled')).toBe(true);
+    // The remote shows the grid by favoritesEnabled alone; icons only goes with each favourite,
+    // where the first name present decides.
+    expect(favoritesOption(older, '1101', 'enabled')).toBe(false);
     expect(favoritesOption(older, '1101', 'iconOnly')).toBe(true);
+    const both = {
+      activities: { '1101': { favoritesIconOnly: false, favorites_icon_only: true } },
+    } as unknown as RemoteSlotMap;
+    expect(favoritesOption(both, '1101', 'iconOnly')).toBe(false);
 
     const off = withFavoritesOption(older, '1101', 'enabled', false);
     expect(off.activities['1101']).toEqual({ favorites_icon_only: true });

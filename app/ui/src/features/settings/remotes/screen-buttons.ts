@@ -93,8 +93,8 @@ export function slotScreenEntries(map: RemoteSlotMap): number {
   const objects = (list: unknown) => (Array.isArray(list) ? list.filter(isRecord).length : 0);
   return Object.values(map.activities ?? {}).reduce((sum, entry) => {
     if (!isRecord(entry)) return sum;
-    const on = (entry['favoritesEnabled'] ?? entry['favorites_enabled']) === true;
-    const favorites = on ? objects(entry['favorites']) : 0;
+    // Counted as the push sends them, even where the remote shows no grid.
+    const favorites = sentOn(entry, 'enabled') ? objects(entry['favorites']) : 0;
     return sum + objects(entry['screen_buttons']) + favorites;
   }, 0);
 }
@@ -311,17 +311,30 @@ export function screenButtonFromForm(
 
 export type FavoritesOption = keyof typeof FAVORITES_OPTIONS;
 
-/** Whether the activity's favourites grid has the switch on, under either name the Hub reads. */
+/** Whether the push sends the switch as on (rf_button_list.c): the first name present decides. */
+function sentOn(entry: Record<string, unknown>, option: FavoritesOption): boolean {
+  const [name, older] = FAVORITES_OPTIONS[option];
+  return (entry[name] ?? entry[older]) === true;
+}
+
+/**
+ * Whether the activity's favourites grid has the switch on, as the remote ends up showing it: it
+ * shows the grid by the editor's name alone (rf_config_push.c), so an older `favorites_enabled`
+ * counts as off; icons only follows the push.
+ */
 export function favoritesOption(
   map: RemoteSlotMap,
   activityId: string,
   option: FavoritesOption,
 ): boolean {
   const entry = map.activities?.[activityId];
-  return isRecord(entry) && FAVORITES_OPTIONS[option].some((name) => entry[name] === true);
+  if (!isRecord(entry)) return false;
+  return option === 'enabled'
+    ? entry[FAVORITES_OPTIONS.enabled[0]] === true
+    : sentOn(entry, option);
 }
 
-/** The map with the switch set: on as the editor writes it, off without either name. */
+/** The map with the switch set under the editor's name, the older one cleared. */
 export function withFavoritesOption(
   map: RemoteSlotMap,
   activityId: string,
