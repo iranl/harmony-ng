@@ -728,7 +728,7 @@ const de: Catalog = {
     community_ac_min: 'Niedrigste Temperatur',
     community_ac_max: 'Höchste Temperatur',
     import_too_many:
-      'Höchstens {max} Befehle eines Geräts für eine Fernbedienung: Wählen Sie weniger.',
+      'Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts; nach diesem Import hätte es {total}. Wählen Sie weniger.',
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',

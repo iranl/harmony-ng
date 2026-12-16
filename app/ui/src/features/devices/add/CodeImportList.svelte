@@ -40,8 +40,11 @@
      * again, as a SmartIR air conditioner's picker does when a mode or a temperature changes.
      */
     pick?: (command: ImportCode) => boolean;
-    /** The most commands one import takes, such as the 255 a remote takes of a device. */
-    maxPicks?: number;
+    /**
+     * The most commands the device may have after the import, such as the 255 a remote takes
+     * of a device: its own count, plus the picks that add a command rather than replace one.
+     */
+    maxCommands?: number;
   }
 
   let {
@@ -54,7 +57,7 @@
     test,
     addAll,
     pick,
-    maxPicks,
+    maxCommands,
   }: Props = $props();
 
   const playPaths = phosphorPaths(playIcon);
@@ -75,7 +78,11 @@
     rule = pick;
     untrack(() => (picked = picksOf(pick)));
   });
-  const tooMany = $derived(maxPicks !== undefined && picked.size > maxPicks);
+  /** How many commands the device would have after the import. */
+  const commandsAfter = $derived(
+    device.commands.length + [...picked].filter((name) => !nameInSlot(device, choice, name)).length,
+  );
+  const tooMany = $derived(maxCommands !== undefined && commandsAfter > maxCommands);
 
   const shown = $derived.by(() => {
     const matches = matcher(query);
@@ -173,7 +180,9 @@
   <EmptyState message={t('command_add.plugin_no_match', { query: query.trim() })} />
 {/if}
 {#if tooMany}
-  <p class="problem" role="alert">{t('command_add.import_too_many', { max: maxPicks ?? 0 })}</p>
+  <p class="problem" role="alert">
+    {t('command_add.import_too_many', { max: maxCommands ?? 0, total: commandsAfter })}
+  </p>
 {/if}
 <div class="actions">
   <Button disabled={request.busy || picked.size === 0 || tooMany} onclick={importPicked}>

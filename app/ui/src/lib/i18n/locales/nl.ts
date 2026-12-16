@@ -718,7 +718,7 @@ const nl: Catalog = {
     community_ac_min: 'Laagste temperatuur',
     community_ac_max: 'Hoogste temperatuur',
     import_too_many:
-      'Hoogstens {max} commando’s van een apparaat voor een afstandsbediening: kies er minder.',
+      'Een afstandsbediening neemt hoogstens {max} commando’s van een apparaat; na deze import zou het er {total} hebben. Kies er minder.',
     partly_added: {
       one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
       other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',

@@ -33,11 +33,18 @@
     onchange({ ...choice, [key]: next });
   }
 
-  /** A bound of the range, once a number is typed. */
-  function bound(key: 'min' | 'max', text: string): void {
-    const value = Number(text);
-    if (text.trim() === '' || !Number.isFinite(value)) return;
-    onchange({ ...choice, [key]: value });
+  /**
+   * A bound of the range, once a number is typed. An emptied field goes back to the file's own
+   * bound, as the legacy picker does, and shows it again (also when the choice had it already).
+   */
+  function bound(key: 'min' | 'max', field: HTMLInputElement): void {
+    const value = Number(field.value);
+    if (field.value.trim() !== '' && Number.isFinite(value)) {
+      onchange({ ...choice, [key]: value });
+      return;
+    }
+    field.value = String(options[key]);
+    onchange({ ...choice, [key]: options[key] });
   }
 </script>
 
@@ -72,7 +79,7 @@
         min={options.min}
         max={options.max}
         value={String(choice.min ?? options.min)}
-        onchange={(event) => bound('min', event.currentTarget.value)}
+        onchange={(event) => bound('min', event.currentTarget)}
       />
       <TextField
         label={t('command_add.community_ac_max')}
@@ -81,7 +88,7 @@
         min={options.min}
         max={options.max}
         value={String(choice.max ?? options.max)}
-        onchange={(event) => bound('max', event.currentTarget.value)}
+        onchange={(event) => bound('max', event.currentTarget)}
       />
     </div>
   {/if}

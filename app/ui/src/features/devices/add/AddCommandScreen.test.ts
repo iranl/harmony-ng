@@ -386,8 +386,11 @@ describe('AddCommandScreen', () => {
       await userEvent.click(
         within(screen.getByRole('group', { name: 'Modes' })).getByRole('button', { name: 'cool' }),
       );
+      // The TV has 3 commands already.
       expect(
-        screen.getByText('At most 255 commands of a device for a remote: pick fewer.'),
+        screen.getByText(
+          'A remote takes at most 255 commands of a device; after this import it would have 284. Pick fewer.',
+        ),
       ).toBeVisible();
       expect(screen.getByRole('button', { name: 'Import selected (281)' })).toBeDisabled();
 
@@ -397,6 +400,51 @@ describe('AddCommandScreen', () => {
         }),
       );
       expect(screen.getByRole('button', { name: 'Import selected (141)' })).toBeEnabled();
+    });
+
+    it('counts the commands the device has already, less the ones the import replaces', async () => {
+      const full: Device = {
+        id: '3099',
+        name: 'Big AC',
+        type: 'IR',
+        commands: Array.from({ length: 120 }, (_, n) => ({ name: `C${n}`, keyCode: 'x' })),
+      };
+      renderScreen('3099', 'ir', undefined, undefined, { extra: [full] });
+      await openSmartIr('panasonic');
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Modes' })).getByRole('button', { name: 'cool' }),
+      );
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Fan speeds' })).getByRole('button', {
+          name: 'high',
+        }),
+      );
+      // 120 + 141 picks.
+      expect(
+        screen.getByText(
+          'A remote takes at most 255 commands of a device; after this import it would have 261. Pick fewer.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Import selected (141)' })).toBeDisabled();
+    });
+
+    it('takes an emptied temperature back to the file’s own limit', async () => {
+      renderScreen('2001', 'ir');
+      await openSmartIr('toyotomi');
+      const max = screen.getByRole('spinbutton', { name: 'Highest temperature' });
+      await userEvent.clear(max);
+      await userEvent.type(max, '25');
+      await userEvent.tab();
+      expect(checked()).not.toContain('Heat Low On 30');
+
+      await userEvent.clear(max);
+      await userEvent.tab();
+      expect(max).toHaveValue(30);
+      expect(checked()).toContain('Heat Low On 30');
+      // Emptied while already at the file's limit, it shows the limit again.
+      await userEvent.clear(max);
+      await userEvent.tab();
+      expect(max).toHaveValue(30);
     });
 
     it('reads a database only on a search, and lists the files that match', async () => {

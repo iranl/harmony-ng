@@ -717,7 +717,8 @@ const es: Catalog = {
     community_ac_swing: 'Oscilación',
     community_ac_min: 'Temperatura más baja',
     community_ac_max: 'Temperatura más alta',
-    import_too_many: 'Como máximo {max} comandos de un dispositivo para un mando: elija menos.',
+    import_too_many:
+      'Un mando admite como máximo {max} comandos de un dispositivo; tras esta importación tendría {total}. Elija menos.',
     partly_added: {
       one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
       other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',

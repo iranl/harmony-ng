@@ -719,7 +719,7 @@ const it: Catalog = {
     community_ac_min: 'Temperatura più bassa',
     community_ac_max: 'Temperatura più alta',
     import_too_many:
-      'Al massimo {max} comandi di un dispositivo per un telecomando: scegline meno.',
+      'Un telecomando accetta al massimo {max} comandi di un dispositivo; dopo questa importazione ne avrebbe {total}. Scegline meno.',
     partly_added: {
       one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
       other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',

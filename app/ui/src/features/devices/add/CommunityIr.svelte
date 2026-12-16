@@ -180,7 +180,7 @@
         {test}
         {addAll}
         pick={climatePick}
-        maxPicks={climateStates ? REMOTE_COMMANDS_MAX : undefined}
+        maxCommands={climateStates ? REMOTE_COMMANDS_MAX : undefined}
       />
     {/key}
     <p class="note">

@@ -727,7 +727,7 @@ const fr: Catalog = {
     community_ac_min: 'Température la plus basse',
     community_ac_max: 'Température la plus haute',
     import_too_many:
-      '{max} commandes d’un appareil au plus pour une télécommande : choisissez-en moins.',
+      'Une télécommande prend au plus {max} commandes d’un appareil ; après cet import, il en aurait {total}. Choisissez-en moins.',
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',

@@ -719,7 +719,8 @@ const en = {
     community_ac_swing: 'Swing',
     community_ac_min: 'Lowest temperature',
     community_ac_max: 'Highest temperature',
-    import_too_many: 'At most {max} commands of a device for a remote: pick fewer.',
+    import_too_many:
+      'A remote takes at most {max} commands of a device; after this import it would have {total}. Pick fewer.',
     partly_added: {
       one: '{count} command added, then the Hub refused the rest: {error}',
       other: '{count} commands added, then the Hub refused the rest: {error}',
