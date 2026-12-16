@@ -366,31 +366,37 @@ int main(void) {
     check_kind("  (the hold)", "Red", "hold", RF_API_OK, RF_KEY_NONE, &r);
 
     /* 6c. A late release (more than 2 s after the last press or hold): it still sends the release
-       of the command the press stored, even after the activity changed, so a Bluetooth key does
-       not stay held on its host; a late hold repeats nothing and leaves the press for its release */
+       of the command the press stored, with its commandId, transport, plugin and value, even after
+       the activity changed, up to 10 s (HW_HOLD_MAX_MS) after the press or its last hold; an older
+       one sends nothing (hub_btstack released the key by itself, and a Bluetooth release would end
+       another key held by then). A late hold repeats nothing, nor does any hold after it until the
+       next press, and it leaves the press for its release. */
     const char *late_map =
         "{\"activities\":{"
-        "\"10\":{\"VolumeUp\":" BTN("1", "VolUp") ",\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"}},"
+        "\"10\":{\"VolumeUp\":{\"deviceId\":\"1\",\"command\":\"VolUp\",\"commandId\":\"c7\",\"transport\":\"bt\","
+                              "\"plugin\":\"p7\",\"value\":5},"
+                "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"20\"}},"
         "\"20\":{\"VolumeUp\":" BTN("2", "OtherVolUp") "}"
         "}}";
+#define LATE_FIELDS(r) (strcmp((r).dev, "1") == 0 && strcmp((r).cmd, "VolUp") == 0 && strcmp((r).cmd_id, "c7") == 0 && \
+                        strcmp((r).tr, "bt") == 0 && strcmp((r).plug, "p7") == 0 && strcmp((r).value, "5") == 0)
     set_map(late_map, "10\n");
     s_now_ms = 100000;
-    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
-           strcmp(r.cmd, "VolUp") == 0, "late: press at t");
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND && LATE_FIELDS(r),
+           "late: press at t");
     s_now_ms += 2500;
     s_posts = 0;
     expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
-           strcmp(r.dev, "1") == 0 && strcmp(r.cmd, "VolUp") == 0 && s_posts == 0,
-           "a release 2.5 s after the press: the held command's release");
+           LATE_FIELDS(r) && s_posts == 0,
+           "a release 2.5 s after the press: the held command's release, commandId, transport, plugin, value");
     check_kind("and the press is over: a second release, nothing", "VolumeUp", "release", RF_API_OK, RF_KEY_NONE, &r);
 
     expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && strcmp(r.cmd, "VolUp") == 0,
            "late: press in activity 10");
     write_file(s_act_path, "20\n");
     s_now_ms += 2500;
-    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
-           strcmp(r.dev, "1") == 0 && strcmp(r.cmd, "VolUp") == 0,
-           "activity 20 by the late release: the command the press stored, not 20's binding");
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND && LATE_FIELDS(r),
+           "activity 20 by the late release: the command the press stored, all its fields, not 20's binding");
     write_file(s_act_path, "10\n");
 
     expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK && strcmp(r.cmd, "VolUp") == 0, "late: press");
@@ -399,11 +405,22 @@ int main(void) {
            "a hold 1.5 s after the press repeats the command");
     s_now_ms += 2500;
     check_kind("a hold 2.5 s after the last hold: nothing", "VolumeUp", "hold", RF_API_OK, RF_KEY_NONE, &r);
-    s_now_ms += 2500;
-    check_kind("nor a second late hold (the first did not refresh the key)", "VolumeUp", "hold", RF_API_OK,
+    s_now_ms += 1000;
+    check_kind("nor a hold 1 s after that late hold: the repeats are over until the next press", "VolumeUp", "hold",
+               RF_API_OK, RF_KEY_NONE, &r);
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND && LATE_FIELDS(r),
+           "the release after late holds: the command's release");
+
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK, "bound: press");
+    s_now_ms += 9000;
+    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND && LATE_FIELDS(r),
+           "a release 9 s after the press: the command's release");
+    expect(rf_keymap_api_key(1, "VolumeUp", "press", &r) == RF_API_OK, "bound: press again");
+    s_now_ms += 11000;
+    check_kind("a release 11 s after the press (past HW_HOLD_MAX_MS): nothing", "VolumeUp", "release", RF_API_OK,
                RF_KEY_NONE, &r);
-    expect(rf_keymap_api_key(1, "VolumeUp", "release", &r) == RF_API_OK && r.kind == RF_KEY_COMMAND &&
-           strcmp(r.cmd, "VolUp") == 0, "the release after late holds: the command's release");
+    expect(!r.dev[0] && !r.cmd[0], "and no command handed back");
+    check_kind("and the press is forgotten: a second release, nothing", "VolumeUp", "release", RF_API_OK, RF_KEY_NONE, &r);
 
     check_kind("press of an activity key", "Red", "press", RF_API_OK, RF_KEY_ACTIVITY_START, &r);
     s_now_ms += 2500;

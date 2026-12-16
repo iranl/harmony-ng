@@ -139,8 +139,9 @@ const char *rf_key_kind_str(rf_key_kind_t k);
 /* A key of slot: button a key name (letters, digits, '_' and '-', under 64 bytes), action "tap",
  * "press", "hold" or "release". Shares the slot's held-key state with its remote: a hold or a
  * release acts only on a key a press left held, and is RF_API_OK with RF_KEY_NONE otherwise.
- * A hold more than 2 s after the key's last press or hold repeats nothing; a release, however
- * late, hands back the release of the command the press stored (not a new lookup). */
+ * A hold more than 2 s after the key's last press or hold repeats nothing; a release up to 10 s
+ * (HW_HOLD_MAX_MS) after it hands back the release of the command the press stored (not a new
+ * lookup), an older one nothing. */
 rf_api_reason_t rf_keymap_api_key(uint8_t slot, const char *button, const char *action, rf_key_result_t *out);
 /* The running activity's favorite whose label matches (ASCII case ignored; the first in the
  * list when several do), tapped */

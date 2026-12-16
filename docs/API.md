@@ -2239,10 +2239,12 @@ a script) sends what the remote sends without copying the key map's rules. Capab
   - `action`: `tap` (default), `press` (or `down`), `hold` (or `repeat`), `release` (or `up`).
     A `press` keeps the key held for the slot, a `hold` repeats the held key and a `release` ends
     it, as a remote's key does. A `hold` more than 2 s after the key's last press or hold repeats
-    nothing (send a `hold` at least every 2 s to keep a key repeating). A `release` ends the key
-    however late it comes: it sends the release of the command the press sent, even when the
-    activity or the layer has changed since (a Bluetooth key stays held on its host until its
-    release). A `hold` or `release` with no key held does nothing (`200`, `kind` `none`, never
+    nothing (send a `hold` at least every 2 s to keep a key repeating). A `release` up to 10 s
+    after the key's last press or hold ends it: it sends the release of the command the press
+    sent, even when the activity or the layer has changed since (a Bluetooth key stays held on
+    its host until its release, at most 10 s). A later `release` sends nothing: by then the Hub
+    has released the key by itself, and a Bluetooth release would end whatever key is held at
+    that moment. A `hold` or `release` with no key held does nothing (`200`, `kind` `none`, never
     `unbound`). The held state is the slot's, shared with its remote.
 - **Lookup** (the same as a physical key, `docs/INPUT_MODEL.md` section 3): the slot's key
   layer while one is on (`POST /api/rf/layer`, 7.6), then the running activity's binding, then
