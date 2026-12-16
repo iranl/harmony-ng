@@ -32,6 +32,15 @@ const screens: Record<string, string> = {
   '/settings/system': 'Watch TV (1001)',
 };
 
+/** Sheets and dialogs, open over their screen and its scrim. */
+const overlays = [
+  { screen: '/devices/2001/commands', button: 'Send all', name: 'Send all: TV' },
+  { screen: '/devices/2001/commands', button: 'Edit PowerOn', name: 'Edit PowerOn' },
+  { screen: '/activities/1001/edit', button: 'More icons', name: 'Icon' },
+  { screen: '/settings/users', button: 'Add an account', name: 'Add an account' },
+  { screen: '/settings/remotes', button: 'Unpair all', name: 'Unpair every remote?' },
+];
+
 /** WCAG 2.2 A and AA rules (docs/UI_DESIGN.md 3.1 and 12). */
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -67,6 +76,39 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await a11yHub(page, activityStateIdleFixture);
         await page.goto('/#/remote');
         await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+
+      for (const { screen, button, name } of overlays) {
+        test(`${screen} with ${name} open has no serious accessibility violation`, async ({
+          page,
+        }) => {
+          await a11yHub(page);
+          await page.goto(`/#${screen}`);
+          await page.getByRole('button', { name: button, exact: true }).click();
+          await expect(
+            page.getByRole(name.endsWith('?') ? 'alertdialog' : 'dialog'),
+          ).toHaveAccessibleName(name);
+          expect(await seriousViolations(page)).toEqual([]);
+        });
+      }
+
+      test('the dry run and Hub out of reach banners have no serious violation', async ({
+        page,
+      }) => {
+        await a11yHub(page);
+        await page.route('**/api/settings', (route) =>
+          route.fulfill({ json: { ok: true, hub_name: 'Test Hub', dry_run: true } }),
+        );
+        await page.goto('/#/settings');
+        await expect(page.getByText(/^Dry run on/)).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+
+        await page.unrouteAll();
+        await page.route(/\/(health|api\/.*)$/, (route) => route.abort('connectionrefused'));
+        await page.routeWebSocket('**/ws', (ws) => ws.close());
+        await page.reload();
+        await expect(page.getByText('Connecting to the Hub…')).toBeVisible();
         expect(await seriousViolations(page)).toEqual([]);
       });
     });

@@ -30,6 +30,8 @@
   --on-power-container: #fda4af;
   --inverse: #e2e8f0;
   --on-inverse: #0f172a;
+  /* Behind sheets and dialogs: dims the page in both themes. */
+  --scrim: rgb(10 14 23 / 72%);
   --key-red: #ef4444;
   --key-green: #22c55e;
   --key-yellow: #eab308;
@@ -113,6 +115,7 @@
   --on-power-container: #9f1239;
   --inverse: #1e293b;
   --on-inverse: #f1f5f9;
+  --scrim: rgb(15 23 42 / 32%);
 
   --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
@@ -147,6 +150,7 @@
     --on-power-container: #9f1239;
     --inverse: #1e293b;
     --on-inverse: #f1f5f9;
+    --scrim: rgb(15 23 42 / 32%);
 
     --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
 
