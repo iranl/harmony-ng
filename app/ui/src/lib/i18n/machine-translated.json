@@ -1921,7 +1921,14 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "es": [
     "terms.activity",
@@ -3846,7 +3853,14 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "fr": [
     "terms.activity",
@@ -5772,7 +5786,14 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "it": [
     "terms.activity",
@@ -7697,7 +7718,14 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ],
   "nl": [
     "terms.activity",
@@ -9623,6 +9651,13 @@
     "commands.locked_badge",
     "commands.locked_hint",
     "commands.port_0",
-    "devices.commands_matching"
+    "devices.commands_matching",
+    "commands.transport_filter",
+    "commands.plugin_transport",
+    "commands.none_on_transport",
+    "commands.ir_alt_on",
+    "commands.ir_alt_off",
+    "commands.ir_alt_note",
+    "commands.test_ir_alt"
   ]
 }
