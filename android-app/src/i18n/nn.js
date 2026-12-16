@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Lastar inn token …",
     "loading_users": "Lastar inn brukarar …",
     "local_console": "Lokal konsoll",
+    "new_app": "Ny app",
+    "new_app_title": "Den nye nettappen til huben, som erstattar dette grensesnittet",
     "login_btn": "Logg inn",
     "logitech_catalogue_desc": "Få tilgang til den omfattande katalogen til Logitech med 276 236 einingar, med Pronto Hex-bølgjeformer og diskrete straumkodar.",
     "logout": "Logg ut",

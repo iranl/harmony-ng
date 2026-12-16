@@ -3002,6 +3002,8 @@ const de: Catalog = {
     licences_failed: 'Die Lizenzen konnten nicht geladen werden: {error}',
     support: 'Hilfe',
     support_hint: 'Fragen und Fehlerberichte, auf GitHub',
+    legacy_ui: 'Alte Weboberfläche',
+    legacy_ui_hint: 'Die bisherige Oberfläche des Hubs, bis diese App sie ersetzt',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

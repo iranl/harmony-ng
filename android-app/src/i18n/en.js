@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Loading tokens...",
     "loading_users": "Loading users...",
     "local_console": "Local console",
+    "new_app": "New app",
+    "new_app_title": "The Hub's new web app, which replaces this interface",
     "login_btn": "Sign In",
     "logitech_catalogue_desc": "Access Logitech's comprehensive catalogue of 276,236 devices with native Pronto Hex waveforms and discrete power codes.",
     "logout": "Logout",

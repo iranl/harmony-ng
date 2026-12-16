@@ -2911,6 +2911,8 @@ const en = {
     licences_failed: 'The licences could not be loaded: {error}',
     support: 'Support',
     support_hint: 'Questions and bug reports, on GitHub',
+    legacy_ui: 'Legacy web UI',
+    legacy_ui_hint: 'The Hub’s previous interface, kept while this app replaces it',
   },
   errors: {
     generic: 'Something went wrong: {error}',

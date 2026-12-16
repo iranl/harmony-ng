@@ -640,6 +640,8 @@ export default {
     "loading_tokens": "Tokens laden...",
     "loading_users": "Benutzer werden geladen...",
     "local_console": "Lokale Konsole",
+    "new_app": "Neue App",
+    "new_app_title": "Die neue Web-App des Hubs, die diese Oberfläche ersetzt",
     "login_btn": "Anmelden",
     "logitech_catalogue_desc": "Zugriff auf Logitechs umfassenden Katalog von 276.236 Geräten mit nativen Pronto-Hex-Signalformen und diskreten Ein/Aus-Codes.",
     "logout": "Abmelden",

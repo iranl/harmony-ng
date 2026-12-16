@@ -27,6 +27,8 @@ webui_node_test test_webui_legacy_fallback.mjs
 # Sleep timer next to Power Off: durations, time left, cancel, the sleep_timer event (issue #338)
 webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_webui_idle_activities.mjs
+# Legacy UI: the header links to the Hub's new app (/app/)
+webui_node_test test_webui_new_app_link.mjs
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source

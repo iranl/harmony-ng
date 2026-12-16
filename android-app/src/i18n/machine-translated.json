@@ -1096,7 +1096,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "fr": [
     "map_action_help",
@@ -2191,7 +2193,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "nl": [
     "map_action_help",
@@ -3289,7 +3293,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "es": [
     "map_action_help",
@@ -4387,7 +4393,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "it": [
     "map_action_help",
@@ -5485,7 +5493,9 @@
     "wifi_country_apply",
     "wifi_country_desc",
     "wifi_country_saving",
-    "wifi_country_saved"
+    "wifi_country_saved",
+    "new_app",
+    "new_app_title"
   ],
   "nb": [
     "plg_upload_too_large",
@@ -6129,6 +6139,8 @@
     "loading_tokens",
     "loading_users",
     "local_console",
+    "new_app",
+    "new_app_title",
     "login_btn",
     "logitech_catalogue_desc",
     "logout",
@@ -8470,6 +8482,8 @@
     "loading_tokens",
     "loading_users",
     "local_console",
+    "new_app",
+    "new_app_title",
     "login_btn",
     "logitech_catalogue_desc",
     "logout",
