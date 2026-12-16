@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
@@ -216,6 +217,33 @@ describe('DeviceScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Power on or off' }));
 
       expect(await screen.findByText('Sent PowerToggle to Media Player')).toBeInTheDocument();
+    });
+
+    it('splits the keypad as the Control layout setting says, for the device alone', async () => {
+      initRemoteLayout().setPreference('split');
+      try {
+        const { http, rerender } = renderDevice('#/devices/3001', { tab: remoteTab() });
+        const pad = within(await keypad());
+
+        await userEvent.click(pad.getByRole('button', { name: 'Mute' }));
+        expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+          deviceId: '3001',
+          command: 'Mute',
+          live: true,
+        });
+        // Said once (the key under the mouse is previewed too, on screen only).
+        const said = screen.getAllByRole('status').map((line) => line.textContent);
+        expect(said.filter((text) => text === 'Mute → AV Receiver · Mute')).toHaveLength(1);
+        await userEvent.click(pad.getByRole('tab', { name: 'Playback' }));
+        expect(pad.getByRole('tabpanel')).toHaveAccessibleName('Playback');
+
+        // Another device starts on Navigation again.
+        await rerender({ params: { id: '3002' } });
+        await screen.findByRole('heading', { name: 'Streaming Box' });
+        expect(within(await keypad()).getByRole('tabpanel')).toHaveAccessibleName('Navigation');
+      } finally {
+        initRemoteLayout().setPreference('standard');
+      }
     });
 
     it('starts another device on its buttons', async () => {
