@@ -2,11 +2,13 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
+import { CommandsPartlySaved } from '../../../lib/services/commands';
 import { HubError } from '../../../lib/services/http';
 import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
+import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
 import AddCommandHost from '../../../test/harness/AddCommandHost.svelte';
@@ -38,6 +40,14 @@ const avr: Device = {
   tcp: { netHost: 'avr.lan', netPort: 23 },
   commands: [],
 };
+const samsung: Device = {
+  id: '3050',
+  name: 'Samsung',
+  type: 'plugin:samsung-tv',
+  plugin: 'samsung-tv',
+  config: { hdmi_via_ir: true },
+  commands: [{ name: 'Home', keyCode: 'PLUGIN:samsung-tv:KEY_HOME' }],
+};
 const den: Device = {
   id: '3020',
   name: 'Den',
@@ -56,19 +66,29 @@ function renderScreen(
   id: string,
   transport: string,
   post: (path: string, body: unknown) => Promise<unknown> = async () => mqttTestPulseFixture,
+  get: () => Promise<unknown> = async () => ({
+    ...pluginsFixture,
+    plugins: [...pluginsFixture.plugins, cataloguePlugin],
+  }),
   { btStatus = btStatusFixture as BtStatusEvent | null, extra = [] as Device[] } = {},
 ) {
-  const devices: Device[] = [...inventoryFixture.devices, plug, lights, avr, den, ...extra].map(
-    (device) => ({
-      ...device,
-    }),
-  );
+  const devices: Device[] = [
+    ...inventoryFixture.devices,
+    plug,
+    lights,
+    avr,
+    samsung,
+    den,
+    ...extra,
+  ].map((device) => ({
+    ...device,
+  }));
   const tab = devicesTab(devices);
   tab.inventoryHttp.get.mockImplementation(async () => ({
     devices: devices.map((device) => ({ ...device })),
   }));
   const http = mockHubHttp(
-    async () => ({}),
+    get,
     async (path: string, body: Record<string, string>): Promise<unknown> => {
       if (path === '/api/device-save') keepToken(devices, body);
       if (path !== '/api/command-save') return post(path, body);
@@ -153,7 +173,7 @@ describe('AddCommandScreen', () => {
     });
 
     it('says the Hub has not told whether the host is connected before its first status', async () => {
-      renderScreen('2002', 'bt', undefined, { btStatus: null });
+      renderScreen('2002', 'bt', undefined, undefined, { btStatus: null });
       await userEvent.click(
         await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
       );
@@ -170,7 +190,7 @@ describe('AddCommandScreen', () => {
         bdaddr: '00:00:00:00:00:00',
         commands: [],
       };
-      const { hub } = renderScreen('3090', 'bt', undefined, { extra: [zero] });
+      const { hub } = renderScreen('3090', 'bt', undefined, undefined, { extra: [zero] });
       await userEvent.click(
         await screen.findByRole('button', { name: 'Test VolumeUp on the host' }),
       );
@@ -555,6 +575,146 @@ describe('AddCommandScreen', () => {
         tcpFormat: 'hex',
         transport: 'tcp',
       });
+    });
+  });
+
+  describe('plugins', () => {
+    it('lists the plugin’s catalogue with its IR pill, and marks what the device has', async () => {
+      const { http } = renderScreen('3050', 'plugin');
+      const list = await screen.findByRole('list', { name: 'Catalogue' });
+      expect(http.get).toHaveBeenCalledWith('/api/plugins');
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent?.replace(/\s+/g, ' ').trim()),
+      ).toEqual([
+        'Home PLUGIN:samsung-tv:KEY_HOME Added',
+        'HDMI 2 PLUGIN:samsung-tv:KEY_HDMI2 IR',
+        'Volume PLUGIN:samsung-tv:SET_VOLUME',
+      ]);
+      expect(within(list).getByText('IR')).toHaveClass('active');
+
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'zz');
+      expect(screen.getByText('No command matches “zz”.')).toBeVisible();
+    });
+
+    it('adds one command with its range, and all those missing in one write', async () => {
+      const { http } = renderScreen('3050', 'plugin', async () => ({ ok: true, count: 1 }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Add Volume' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Volume',
+        raw: 'PLUGIN:samsung-tv:SET_VOLUME',
+        range: [0, 100],
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('Volume added.'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '3050',
+        commands: [
+          {
+            name: 'HDMI 2',
+            raw: 'PLUGIN:samsung-tv:KEY_HDMI2',
+            irKeyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3',
+            irWhen: 'hdmi_via_ir',
+          },
+        ],
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('1 command added.'));
+    });
+
+    it('adds all only the missing commands the filter shows', async () => {
+      const { http } = renderScreen('3050', 'plugin', async () => ({ ok: true, count: 1 }));
+      expect(await screen.findByRole('button', { name: 'Add all (2)' })).toBeEnabled();
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'vol');
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '3050',
+        commands: [{ name: 'Volume', raw: 'PLUGIN:samsung-tv:SET_VOLUME', range: [0, 100] }],
+      });
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter commands' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'home');
+      expect(screen.getByRole('button', { name: 'Add all (0)' })).toBeDisabled();
+    });
+
+    it('says how many were added when the Hub refuses a later piece, and shows them', async () => {
+      const { inventoryHttp } = renderScreen('3050', 'plugin', async () => {
+        throw new CommandsPartlySaved(1, new HubError('http', 'Request body too large'));
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Add all (2)' }));
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '1 command added, then the Hub refused the rest: Request body too large',
+        ),
+      );
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+    });
+
+    it('says so when the plugins cannot be read', async () => {
+      renderScreen('3050', 'plugin', undefined, async () => {
+        throw new HubError('network', 'Hub unreachable');
+      });
+      expect(
+        await screen.findByText('The plugin’s commands could not be read: Hub unreachable'),
+      ).toBeVisible();
+    });
+
+    it('keeps a custom command being typed, and the filter, across a switch of tab', async () => {
+      renderScreen('3050', 'plugin');
+      await userEvent.type(
+        await screen.findByRole('searchbox', { name: 'Filter commands' }),
+        'vol',
+      );
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'NETFLIX');
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Catalogue' }));
+      expect(screen.getByRole('searchbox', { name: 'Filter commands' })).toHaveValue('vol');
+      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      expect(screen.getByLabelText('Command name')).toHaveValue('Netflix');
+      expect(screen.getByLabelText('Plugin keycode')).toHaveValue('NETFLIX');
+    });
+
+    it('saves a custom action for the device’s plugin, then sends it', async () => {
+      const { http } = renderScreen('3050', 'plugin');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      // Another plugin's code would be sent to this one: it goes to that plugin's transport.
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:other:x');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Plugin keycode')).toHaveAccessibleDescription(
+        'This code is for other: pick that plugin’s transport to add it.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.clear(screen.getByLabelText('Plugin keycode'));
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:samsung-tv:NETFLIX');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Netflix',
+        raw: 'PLUGIN:samsung-tv:NETFLIX',
+      });
+
+      await userEvent.type(screen.getByLabelText('Command name'), 'Hdmi1');
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'KEY_HDMI1');
+      await userEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+      expect(http.post).toHaveBeenCalledWith('/api/command-save', {
+        deviceId: '3050',
+        name: 'Hdmi1',
+        raw: 'PLUGIN:samsung-tv:KEY_HDMI1',
+      });
+      await waitFor(() =>
+        expect(http.post).toHaveBeenLastCalledWith('/api/ir-send', {
+          deviceId: '3050',
+          command: 'Hdmi1',
+          live: true,
+        }),
+      );
+      expect(status()).toHaveTextContent('Sent Hdmi1 to Samsung');
     });
   });
 

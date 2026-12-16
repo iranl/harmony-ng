@@ -634,12 +634,29 @@ const fr: Catalog = {
     net_escapes_hint: 'En texte, \\r \\n \\t et \\xHH envoient ces octets.',
     net_placeholders_hint:
       '{device} et {command} deviennent les noms de l’appareil et de la commande.',
-    net_save_test: 'Enregistrer et tester',
+    save_test: 'Enregistrer et tester',
     net_bad_hex: 'Seulement des chiffres hexadécimaux par paires.',
     net_test_ok: 'Test réussi.',
     net_test_failed: 'Échec du test.',
     net_pinned: 'clé épinglée',
     net_fingerprint: 'clé {fingerprint}…',
+    plugin_views: 'Commandes du plugin',
+    plugin_catalogue: 'Catalogue',
+    plugin_filter: 'Filtrer les commandes',
+    plugin_none: 'Ce plugin ne propose aucune commande.',
+    plugin_no_match: 'Aucune commande ne correspond à « {query} ».',
+    plugin_load_failed: 'Impossible de lire les commandes du plugin : {error}',
+    add_all: 'Tout ajouter ({count})',
+    added_all: {
+      one: '{count} commande ajoutée.',
+      other: '{count} commandes ajoutées.',
+    },
+    partly_added: {
+      one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
+      other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',
+    },
+    plugin_other:
+      'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
     input_settings: 'Entrée et fiabilité RF',

@@ -5,6 +5,7 @@ import {
   marketplaceFixture,
   runningPlugin,
   stoppedPlugin,
+  cataloguePlugin,
 } from '../../test/fixtures/plugins';
 import { HubError } from './http';
 import {
@@ -20,6 +21,7 @@ import {
   marketplaceOffer,
   pairPlugin,
   pluginAction,
+  pluginCatalogue,
   pluginDefaultCommands,
   pluginPairing,
   pluginState,
@@ -245,5 +247,27 @@ describe('pluginDefaultCommands', () => {
       },
     ]);
     expect(pluginDefaultCommands('demo-tv', undefined)).toEqual([]);
+  });
+});
+
+describe('pluginCatalogue', () => {
+  it('lists the default commands, then the optional ones, a name given twice once', () => {
+    expect(pluginCatalogue('samsung-tv', cataloguePlugin.device_definition)).toEqual([
+      { name: 'Home', keyCode: 'PLUGIN:samsung-tv:KEY_HOME', raw: 'PLUGIN:samsung-tv:KEY_HOME' },
+      {
+        name: 'HDMI 2',
+        keyCode: 'PLUGIN:samsung-tv:KEY_HDMI2',
+        raw: 'PLUGIN:samsung-tv:KEY_HDMI2',
+        irKeyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3',
+        irWhen: 'hdmi_via_ir',
+      },
+      {
+        name: 'Volume',
+        keyCode: 'PLUGIN:samsung-tv:SET_VOLUME',
+        raw: 'PLUGIN:samsung-tv:SET_VOLUME',
+        range: [0, 100],
+      },
+    ]);
+    expect(pluginCatalogue('demo-tv', undefined)).toEqual([]);
   });
 });

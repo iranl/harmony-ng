@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
@@ -9,7 +10,14 @@
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import { btHostState, sendBtKey, type BtHub } from '../../../lib/services/bluetooth';
-  import { saveCommand, type CommandFields } from '../../../lib/services/commands';
+  import {
+    CommandsPartlySaved,
+    isMacro,
+    saveCommand,
+    saveCommands,
+    type CommandFields,
+  } from '../../../lib/services/commands';
+  import { sendDeviceCommand } from '../../../lib/services/devices';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
@@ -21,12 +29,14 @@
     type NetTestResult,
     type NetTransport,
   } from '../../../lib/services/net-devices';
-  import type { Device, NetConnectionSave } from '../../../lib/services/types';
+  import { getPlugins, pluginCatalogue } from '../../../lib/services/plugins';
+  import type { Device, DeviceCommand, NetConnectionSave } from '../../../lib/services/types';
+  import { errorMessage } from '../../../lib/util/errors';
   import { deviceHost } from '../../remote/bt-keys';
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
-  import { creatableChoices, newCommandFields } from './add-command';
+  import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
   import MqttCommand from './MqttCommand.svelte';
@@ -34,6 +44,8 @@
   import { testSummary } from './net';
   import NetCommandEditor from './NetCommandEditor.svelte';
   import NetConnectionForm from './NetConnectionForm.svelte';
+  import PluginCatalog from './PluginCatalog.svelte';
+  import PluginCustomCommand from './PluginCustomCommand.svelte';
 
   /**
    * Adds commands to a device (docs/UI_DESIGN.md 7.5), at `/devices/<id>/commands/add/<transport>`
@@ -43,13 +55,14 @@
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: BtHub & Pick<HubStore, 'mqttStatus'>;
-    http?: Pick<HubHttpClient, 'post'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let { params, inventory = appInventory(), hub = getHub(), http = appHubHttp }: Props = $props();
 
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
+  type PluginView = 'catalogue' | 'custom';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -64,6 +77,41 @@
   let shownChoice = $derived(choice ? choiceKey(choice) : '');
   $effect(() => {
     if (!router.leavePending) shownChoice = choice ? choiceKey(choice) : '';
+  });
+
+  let pluginView = $state<PluginView>('catalogue');
+
+  /** The plugin's catalogue, read when its transport is shown: null while it is read. */
+  interface Catalogue {
+    readonly plugin: string;
+    readonly commands: DeviceCommand[] | null;
+    readonly error: string;
+  }
+  const plugin = $derived(
+    device && choice?.transport === 'plugin' ? choicePlugin(device, choice) : '',
+  );
+  let catalogue = $state.raw<Catalogue | null>(null);
+  let catalogueReads = 0;
+  $effect(() => {
+    const id = plugin;
+    if (!id) return;
+    const read = ++catalogueReads;
+    untrack(() => {
+      catalogue = { plugin: id, commands: null, error: '' };
+      getPlugins(http).then(
+        ({ plugins }) => {
+          if (read !== catalogueReads) return;
+          const definition = plugins.find((each) => each.id === id)?.device_definition;
+          // A sequence is saved with its steps, which no creator here makes.
+          const commands = pluginCatalogue(id, definition).filter((each) => !isMacro(each));
+          catalogue = { plugin: id, commands, error: '' };
+        },
+        (failure: unknown) => {
+          if (read === catalogueReads)
+            catalogue = { plugin: id, commands: [], error: errorMessage(failure) };
+        },
+      );
+    });
   });
 
   useTopBar(() => ({
@@ -129,6 +177,36 @@
 
   async function runCommand(on: Device, name: string): Promise<string> {
     return summary(await testNet(http, on.id, { command: name }));
+  }
+
+  /** Adds the commands in one write, then reads the list again. */
+  async function addAll(
+    on: Device,
+    to: TransportChoice,
+    all: readonly CommandFields[],
+  ): Promise<string> {
+    const fields = all.map((each) => newCommandFields(on, to, each));
+    const count = await saveCommands(http, on.id, fields).catch(async (failure: unknown) => {
+      if (!(failure instanceof CommandsPartlySaved)) throw failure;
+      // The pieces stored are on the Hub: the list shows them, the status line says what is not.
+      await inventory.load();
+      throw new Error(
+        t('command_add.partly_added', {
+          count: failure.stored,
+          error: errorMessage(failure.cause),
+        }),
+      );
+    });
+    await inventory.load();
+    return t('command_add.added_all', { count });
+  }
+
+  /** Sends a saved plugin command, in its slot on a combined device. */
+  async function sendPlugin(on: Device, to: TransportChoice, name: string): Promise<string> {
+    const { transport, plugin: own } = to;
+    const slot = on.type === 'Combined' ? { transport, ...(own && { plugin: own }) } : {};
+    await sendDeviceCommand(http, on.id, { name, ...slot });
+    return t('devices.sent', { command: name, device: on.name });
   }
 
   /** Saves the command, then reads the list again, so the creators see it among the device's. */
@@ -220,6 +298,56 @@
           add={(fields) => add(device, choice, fields)}
           test={(name) => runCommand(device, name)}
         />
+      {:else if choice.transport === 'plugin'}
+        <SegmentedTabs
+          id="plugin-add"
+          label={t('command_add.plugin_views')}
+          segments={[
+            { id: 'catalogue', label: t('command_add.plugin_catalogue') },
+            { id: 'custom', label: t('command_add.bt_custom') },
+          ]}
+          selected={pluginView}
+          onselect={(segment) => (pluginView = segment as PluginView)}
+          panelId={(id) => `plugin-add-${id}`}
+        />
+        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-custom"
+          aria-labelledby={segmentTabId('plugin-add', 'custom')}
+          hidden={pluginView !== 'custom'}
+        >
+          <PluginCustomCommand
+            {device}
+            {choice}
+            {plugin}
+            add={(fields) => add(device, choice, fields)}
+            test={(name) => sendPlugin(device, choice, name)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-catalogue"
+          aria-labelledby={segmentTabId('plugin-add', 'catalogue')}
+          hidden={pluginView !== 'catalogue'}
+        >
+          {#if catalogue?.plugin !== plugin || catalogue.commands === null}
+            <p class="loading" role="status">{t('app.loading')}</p>
+          {:else if catalogue.error}
+            <EmptyState message={t('command_add.plugin_load_failed', { error: catalogue.error })} />
+          {:else}
+            <PluginCatalog
+              {device}
+              {choice}
+              {plugin}
+              commands={catalogue.commands}
+              add={(fields) => add(device, choice, fields)}
+              addAll={(all) => addAll(device, choice, all)}
+            />
+          {/if}
+        </div>
       {:else}
         <MqttCommand
           {device}
@@ -234,6 +362,11 @@
 {/snippet}
 
 <style>
+  .loading {
+    margin: 0;
+    color: var(--text-variant);
+  }
+
   .page,
   .panel {
     display: flex;
