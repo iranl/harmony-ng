@@ -2345,6 +2345,23 @@ const en = {
     load_failed: 'Could not read the USB storage: {error}',
     action_failed: 'The Hub refused: {error}',
   },
+  connection: {
+    connected: '{name} · connected',
+    connecting_short: '{name} · connecting…',
+    unreachable: '{name} · out of reach',
+    connecting: 'Connecting to the Hub…',
+  },
+  app_version: {
+    title: 'This app is too old for the Hub',
+    message:
+      "The Hub needs version {required} or newer of the app; this one is {current}. Install the newer release from the project's releases page on GitHub to use this Hub.",
+    continue: 'Continue anyway',
+  },
+  app_settings: {
+    language: 'Language',
+    language_hint: 'Kept on this device.',
+    language_failed: 'The language could not be loaded: {error}',
+  },
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',

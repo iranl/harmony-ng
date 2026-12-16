@@ -2396,6 +2396,23 @@ const nl: Catalog = {
     load_failed: 'De USB-opslag kon niet worden gelezen: {error}',
     action_failed: 'De Hub weigerde: {error}',
   },
+  connection: {
+    connected: '{name} · verbonden',
+    connecting_short: '{name} · verbinden…',
+    unreachable: '{name} · onbereikbaar',
+    connecting: 'Verbinden met de Hub…',
+  },
+  app_version: {
+    title: 'Deze app is te oud voor de Hub',
+    message:
+      'De Hub heeft versie {required} of nieuwer van de app nodig; deze is {current}. Installeer de nieuwe versie vanaf de releasepagina van het project op GitHub om deze Hub te gebruiken.',
+    continue: 'Toch doorgaan',
+  },
+  app_settings: {
+    language: 'Taal',
+    language_hint: 'Bewaard op dit apparaat.',
+    language_failed: 'De taal kon niet worden geladen: {error}',
+  },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',

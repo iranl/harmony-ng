@@ -1928,7 +1928,17 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "es": [
     "terms.activity",
@@ -3860,7 +3870,17 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "fr": [
     "terms.activity",
@@ -5793,7 +5813,17 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "it": [
     "terms.activity",
@@ -7725,7 +7755,17 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "nl": [
     "terms.activity",
@@ -9658,6 +9698,16 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ]
 }

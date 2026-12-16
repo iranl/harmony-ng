@@ -224,7 +224,7 @@ const subPageRoutes: readonly AppRoute[] = [
     titleKey: 'settings.app',
     subPage: true,
     parent: '/settings',
-    load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+    load: () => import('../../features/settings/AppSettingsScreen.svelte'),
   },
   {
     name: 'settings-plugins',

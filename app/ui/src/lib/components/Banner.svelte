@@ -13,8 +13,8 @@
     tone?: BannerTone;
     /** The standing condition, in the user's language. */
     message: string;
-    /** The action that resolves the condition, for example Retry. */
-    action?: { label: string; onclick: () => void };
+    /** The action that resolves the condition, for example Retry; `busy` while it runs. */
+    action?: { label: string; onclick: () => void; busy?: boolean };
     /** A close button for a condition the user may put aside, named by `label`. */
     dismiss?: { label: string; onclick: () => void };
     /** An optional leading icon; it is decorative, the message carries the meaning. */
@@ -49,7 +49,9 @@
   <p class="message" {role}>{liveMessage}</p>
   {#if action}
     <div class="action">
-      <Button variant="text" onclick={action.onclick}>{action.label}</Button>
+      <Button variant="text" loading={action.busy} onclick={action.onclick}>
+        {action.label}
+      </Button>
     </div>
   {/if}
   {#if dismiss}

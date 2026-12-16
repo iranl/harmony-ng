@@ -2381,6 +2381,23 @@ const es: Catalog = {
     load_failed: 'No se pudo leer el almacenamiento USB: {error}',
     action_failed: 'El Hub lo rechazó: {error}',
   },
+  connection: {
+    connected: '{name} · conectado',
+    connecting_short: '{name} · conectando…',
+    unreachable: '{name} · inaccesible',
+    connecting: 'Conectando con el Hub…',
+  },
+  app_version: {
+    title: 'Esta app es demasiado antigua para el Hub',
+    message:
+      'El Hub necesita la versión {required} o posterior de la app; esta es la {current}. Instala la versión nueva desde la página de versiones del proyecto en GitHub para usar este Hub.',
+    continue: 'Continuar de todos modos',
+  },
+  app_settings: {
+    language: 'Idioma',
+    language_hint: 'Se guarda en este dispositivo.',
+    language_failed: 'No se pudo cargar el idioma: {error}',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
