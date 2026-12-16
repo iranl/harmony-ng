@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const SCRIPT = resolve(process.cwd(), 'scripts/i18n-check.mjs');
-const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl'];
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn'];
 const roots: string[] = [];
 
 function runChecker(root: string) {
@@ -18,7 +18,7 @@ function writeLocale(root: string, code: string, body: string) {
   writeFileSync(join(root, 'src/lib/i18n/locales', `${code}.ts`), body);
 }
 
-/** A minimal but complete set of six catalogues; `override` replaces one language's body. */
+/** A minimal but complete set of catalogues; `override` replaces one language's body. */
 function makeFixture(override?: { code: string; body: string }) {
   const root = mkdtempSync(join(tmpdir(), 'i18n-check-'));
   roots.push(root);
@@ -47,7 +47,7 @@ describe('i18n checker', () => {
     const result = runChecker(makeFixture());
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('6 languages');
+    expect(result.stdout).toContain('8 languages');
     expect(result.stdout).toContain('i18n: OK');
   });
 

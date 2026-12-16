@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '../../../lib/components/Button.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
-  import { formatRegion, getLocale, t } from '../../../lib/i18n/index.svelte';
+  import { formatRegion, intlLocales, t } from '../../../lib/i18n/index.svelte';
   import { wifiCountryOptions } from './network-form';
 
   /**
@@ -24,7 +24,7 @@
 
   const options = $derived([
     { value: '', label: t('network.country_world') },
-    ...wifiCountryOptions(stored, formatRegion, getLocale()),
+    ...wifiCountryOptions(stored, formatRegion, intlLocales()),
   ]);
 </script>
 

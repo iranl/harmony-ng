@@ -134,7 +134,7 @@ for (const protocol of ['http', 'https']) {
 
 // Long tab labels (section 4: no fixed-width labels, text must survive 200%; section 13: 30%
 // longer strings) wrap instead of being cut, and the navigation item grows with them.
-for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
+for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES', 'nb-NO', 'nn-NO']) {
   for (const layout of layouts) {
     for (const textSize of ['100%', '200%']) {
       test.describe(`${locale} ${layout.name} navigation at ${textSize} text`, () => {

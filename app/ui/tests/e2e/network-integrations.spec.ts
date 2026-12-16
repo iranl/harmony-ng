@@ -269,6 +269,16 @@ test.describe('Network page', () => {
     expect(hub.posts.at(-1)).toEqual({ path: '/api/wifi-forget', body: { ssid: 'HomeNet' } });
   });
 
+  test('names the countries in Bokmål for Nynorsk, which Chromium has no names for', async ({
+    page,
+  }) => {
+    await fakeHub(page);
+    await page.addInitScript(() => localStorage.setItem('harmony-ng.locale', 'nn'));
+    await page.goto('/#/settings/network');
+    const country = page.getByRole('combobox', { name: 'Land eller region' });
+    await expect(country.getByRole('option', { name: 'Tyskland (DE)' })).toHaveCount(1);
+  });
+
   test('sets the Wi-Fi country, named in the language of the page', async ({ page }) => {
     const hub = await fakeHub(page);
     await page.goto('/#/settings/network');

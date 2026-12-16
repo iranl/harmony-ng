@@ -148,19 +148,19 @@ export const WIFI_COUNTRIES: readonly string[] =
   'AT AU BE BR CA CH CN CZ DE DK ES FI FR GB IE IT JP NL NO NZ PL PT SE US'.split(' ');
 
 /**
- * The countries to pick from, by name in `locale`, with the stored one when the list lacks it
+ * The countries to pick from, by name in `locales`, with the stored one when the list lacks it
  * (set by another client: any 2-letter code goes, docs/API.md 8.2).
  */
 export function wifiCountryOptions(
   stored: string,
   name: (code: string) => string,
-  locale: string,
+  locales: string[],
 ): SelectOption[] {
   const codes =
     stored && !WIFI_COUNTRIES.includes(stored) ? [...WIFI_COUNTRIES, stored] : WIFI_COUNTRIES;
   return codes
     .map((code) => ({ value: code, label: `${name(code)} (${code})` }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale));
+    .sort((a, b) => a.label.localeCompare(b.label, locales));
 }
 
 /**

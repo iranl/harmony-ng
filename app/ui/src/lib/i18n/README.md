@@ -1,18 +1,18 @@
 # i18n/
 
-The six-language catalogue, the translation helper, the missing-key checker and the
+The eight-language catalogue, the translation helper, the missing-key checker and the
 pseudo-localisation used by tests. English is the reference language.
 
 ## Files
 
-| File                           | Role                                                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                          |
-| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`; typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
-| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                |
-| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                 |
-| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                    |
-| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                        |
+| File                           | Role                                                                                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                                                         |
+| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                               |
+| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                |
+| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                   |
+| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                                                       |
 
 ## Using it
 
@@ -30,7 +30,7 @@ The public API:
   in the app storage (`harmony-ng.locale`) and sets `<html lang>`. Overlapping calls are safe:
   only the last request is applied, even when it fails. A catalogue that fails to load keeps the
   current language and the stored choice unchanged, and rejects.
-- `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`), else
+- `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`, `no` → `nb`), else
   English. The browser language is not persisted until the user picks one. It rejects when that
   language's catalogue cannot be loaded (the UI then stays in English); catch it at start-up.
   When no request made after it is applied (each failed, or loaded and was replaced by a newer
@@ -53,6 +53,8 @@ The public API:
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
   `formatRelativeTime(value, unit, options?)`, `formatRegion(code)`: `Intl` formatting in the
   current language.
+- `intlLocales(code?)`: the languages to give `Intl`, best first. Nynorsk is `['nn', 'nb']`:
+  Chromium has no number, date or name data for it and would use the browser's language.
 - `LOCALES`, `DEFAULT_LOCALE`, `isLocale(value)` for a language selector.
 
 `LOCALES` gives each language's own name (`Deutsch`, `Español`, …); those names are proper names
