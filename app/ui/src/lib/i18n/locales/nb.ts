@@ -799,7 +799,8 @@ const nb: Catalog = {
       'Ingen fjernkontroll er paret med huben. Du kan likevel sette opp tastene på hvilken som helst plass: en fjernkontroll som pares der senere, bruker dem.',
     no_buttons: 'Ingen taster er tilordnet.',
     setup_here: 'Ingen taster er tilordnet. Tilordne taster nedenfor.',
-    setup_empty: 'Ingen taster er tilordnet. Kopier fra en annen plass, eller sett opp tastene her.',
+    setup_empty:
+      'Ingen taster er tilordnet. Kopier fra en annen plass, eller sett opp tastene her.',
     slot_empty:
       'Ingen fjernkontroll på plass {slot} ennå: disse tastene gjelder fjernkontrollen som pares der.',
     load_failed: 'Tastetilordningen for plassen kunne ikke leses: {error}',
