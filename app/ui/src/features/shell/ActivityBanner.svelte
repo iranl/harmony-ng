@@ -162,9 +162,12 @@
     flex: 0 0 auto;
   }
 
+  /* Sleep timer and Power Off: one under the other when a long language leaves no room. */
   .actions {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
     margin-inline-start: auto;

@@ -633,16 +633,22 @@ export interface RemoteKeyBinding extends RemoteBindingAction {
   doublePressMs?: number;
 }
 
+/** An on-screen button or favourite: a binding with how the remote draws it (docs/API.md 7.6). */
+export interface RemoteScreenButton extends RemoteKeyBinding {
+  icon?: string;
+  /** `half` or `third`, or a percentage; anything else is the full width. */
+  width?: string | number;
+  /** No label when the button has an icon. */
+  iconOnly?: boolean;
+}
+
+/** A page of hard keys by key name, with the page's on-screen buttons. */
+export type RemoteKeyPage = Record<string, unknown> & { screen_buttons?: RemoteScreenButton[] };
+
 export interface RemoteSlotMap {
   remote?: unknown;
-  activities: Record<
-    string,
-    Record<string, unknown> & {
-      screen_buttons?: RemoteKeyBinding[];
-      favorites?: RemoteKeyBinding[];
-    }
-  >;
-  devices?: Record<string, Record<string, RemoteKeyBinding>>;
+  activities: Record<string, RemoteKeyPage & { favorites?: RemoteScreenButton[] }>;
+  devices?: Record<string, RemoteKeyPage>;
   layers?: Record<string, Record<string, RemoteKeyBinding>>;
   [key: string]: unknown;
 }

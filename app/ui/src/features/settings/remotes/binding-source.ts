@@ -118,7 +118,7 @@ export function withBinding(
   if (at.scope === 'activity') return withActivityKey(map, at.activityId, key, binding);
   const section = at.scope === 'device' ? 'devices' : 'layers';
   const owner = at.scope === 'device' ? at.deviceId : at.layer;
-  const entries = { ...map[section] };
+  const entries: Record<string, Record<string, unknown>> = { ...map[section] };
   const entry = { ...entries[owner] };
   if (binding) entry[key] = binding;
   else delete entry[key];

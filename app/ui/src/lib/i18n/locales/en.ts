@@ -796,6 +796,9 @@ const en = {
     slot: 'Remote slot',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
+    no_buttons: 'No buttons assigned.',
+    setup_here: 'No buttons assigned. Assign buttons below.',
+    setup_empty: 'No buttons assigned. Copy from another slot or set up buttons here.',
     slot_empty: 'No remote in slot {slot} yet: these keys apply to the remote paired there.',
     load_failed: "The slot's key map could not be read: {error}",
     save: 'Save to the Hub',
