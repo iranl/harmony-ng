@@ -49,8 +49,15 @@ export function combinedTransportLabel(transport: CombinedTransport): string {
   return t(COMBINED_TRANSPORT_LABELS[transport]);
 }
 
-function isCombinedTransport(name: string): name is CombinedTransport {
-  return (COMBINED_TRANSPORTS as readonly string[]).includes(name);
+/** A transport a combined device's chips offer: the ones it can tick, and `ha` its commands may name. */
+export type ChoiceTransport = CombinedTransport | 'ha';
+
+function isChoiceTransport(name: string): name is ChoiceTransport {
+  return combinedTransport(name) !== undefined;
+}
+
+function choiceLabel(transport: ChoiceTransport): string {
+  return transport === 'ha' ? t('devices.transport_ha') : combinedTransportLabel(transport);
 }
 
 /** The plugins of a combined device: its `plugins` map, else its one `plugin` (docs/API.md 3.10). */
@@ -62,28 +69,50 @@ export function devicePlugins(device: Device): string[] {
 }
 
 /**
+ * The plugin id a device names as `plugin` or as a `plugin:<id>` type (net_device.h,
+ * `device_command_plugin_id`), else none.
+ */
+function ownPlugin(device: Device): string {
+  if (typeof device.plugin === 'string' && device.plugin)
+    return device.plugin.replace(/^plugin:/i, '');
+  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+}
+
+/** Whether a device has that plugin, as the Hub's `device_has_plugin_id` reads it (net_device.h). */
+function hasPlugin(device: Device, plugin: string): boolean {
+  if (!plugin) return false;
+  return (
+    (isRecord(device.plugins) && Object.hasOwn(device.plugins, plugin)) ||
+    ownPlugin(device) === plugin
+  );
+}
+
+/**
  * One transport of a combined device, the list and the editors work on (legacy
  * `#combinedTransportRow`): each plugin apart when it has several. Its `transport` and `plugin`
  * are what a new command is saved with.
  */
 export interface TransportChoice {
-  readonly transport: CombinedTransport;
+  readonly transport: ChoiceTransport;
   readonly plugin?: string;
   readonly label: string;
 }
 
-/** The transports a combined device lists, in its order; none for another device. */
+/**
+ * The transports a combined device lists, in its order, `ha` included (its commands are sent since
+ * #553); none for another device. The raw name stays, so HTTP and TCP keep a chip each.
+ */
 export function transportChoices(device: Device): TransportChoice[] {
   if (device.type !== 'Combined') return [];
   const plugins = devicePlugins(device);
-  return (device.transports ?? []).filter(isCombinedTransport).flatMap((transport) =>
+  return (device.transports ?? []).filter(isChoiceTransport).flatMap((transport) =>
     transport === 'plugin' && plugins.length > 1
       ? plugins.map((plugin) => ({
           transport,
           plugin,
           label: t('commands.plugin_transport', { plugin }),
         }))
-      : [{ transport, label: combinedTransportLabel(transport) }],
+      : [{ transport, label: choiceLabel(transport) }],
   );
 }
 
@@ -146,17 +175,26 @@ export interface IrAlternative {
 
 /**
  * The infrared alternative of a command, read against the settings of its plugin: on a combined
- * device its own plugin's, else the device's (legacy `plugin_fields.js`, `irAltBadgeHtml`).
+ * device its own plugin's, else the device's (legacy `plugin_fields.js`, `irAltBadgeHtml`). On a
+ * combined device it is never on for a command the Hub refuses first (hw_action.c): one off the
+ * plugin slot, its transport unlisted included, or whose plugin the device does not have.
  */
 export function irAlternative(device: Device, command: DeviceCommand): IrAlternative | null {
   const { irKeyCode: code, irWhen: field } = command;
   if (typeof code !== 'string' || !code || typeof field !== 'string' || !field) return null;
-  const own =
-    command.transport === 'plugin' && isRecord(device.plugins)
-      ? device.plugins[commandPlugin(device, command)]
-      : undefined;
-  const config = isRecord(own) ? own : device.config;
-  return { code, field, on: isRecord(config) && flagOn(config[field]) };
+  if (device.type === 'Combined') {
+    const plugin = commandPlugin(device, command);
+    if (slotOf(device, command) !== 'plugin' || !hasPlugin(device, plugin)) {
+      return { code, field, on: false };
+    }
+    const own = isRecord(device.plugins) ? device.plugins[plugin] : undefined;
+    return { code, field, on: flagIn(isRecord(own) ? own : device.config, field) };
+  }
+  return { code, field, on: flagIn(device.config, field) };
+}
+
+function flagIn(config: unknown, field: string): boolean {
+  return isRecord(config) && flagOn(config[field]);
 }
 
 /** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
@@ -220,10 +258,7 @@ export function commandPlugin(device: Device, command: DeviceCommand): string {
   if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
   const named = codePlugin(command.keyCode || command.raw || '');
   if (named) return named;
-  // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
-  if (typeof device.plugin === 'string' && device.plugin)
-    return device.plugin.replace(/^plugin:/i, '');
-  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+  return ownPlugin(device);
 }
 
 /**

@@ -36,6 +36,12 @@ describe('new commands', () => {
       'plugin:lgtv',
     ]);
     expect(creatableChoices({ ...box, type: 'TCP' })).toEqual([{ transport: 'tcp', label: 'TCP' }]);
+    // A Home Assistant chip has no creator: Add command opens on the next transport.
+    expect(
+      creatableChoices({ ...combined, transports: ['ha', 'mqtt'] }).map(
+        ({ transport }) => transport,
+      ),
+    ).toEqual(['mqtt']);
     expect(creatableChoices({ ...box, type: 'MQTT' })).toEqual([
       { transport: 'mqtt', label: 'MQTT' },
     ]);

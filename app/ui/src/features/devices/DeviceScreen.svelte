@@ -142,7 +142,7 @@
   const commands = $derived(device ? deviceCommands(device) : []);
   const choices = $derived(device ? transportChoices(device) : []);
   // A pick the device no longer offers after a reload lets go, or the list would stay filtered
-  // with no chip left to clear it.
+  // with no chip left to clear it; for good, so a later reload that brings it back does not.
   const pick = $derived(keptChoice(choices, picked));
   // Where Add command opens: the transport picked, else the device's first one it can add to.
   const addTo = $derived.by(() => {
@@ -150,6 +150,9 @@
     const target =
       (pick && creatable.find((each) => choiceKey(each) === choiceKey(pick))) ?? creatable[0];
     return target && fillPattern(ADD_PATH, { id, transport: choiceKey(target) });
+  });
+  $effect(() => {
+    if (pick === null) picked = null;
   });
   const found = $derived.by(() => {
     const matches = matcher(query);
