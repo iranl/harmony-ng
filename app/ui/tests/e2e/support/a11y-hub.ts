@@ -96,8 +96,9 @@ const isHubRoute = (url: URL) => url.pathname === '/health' || url.pathname.star
 
 /**
  * Answers `answers` and opens the socket with the snapshot fixture, Watch TV running unless
- * `activityState` says otherwise; anything else gets a 404, as from a Hub that does not know the
- * route. Writes are not part of the audit.
+ * `activityState` says otherwise, on a Hub with the sleep timer (the banner's widest state);
+ * anything else gets a 404, as from a Hub that does not know the route. Writes are not part of the
+ * audit.
  */
 export async function a11yHub(
   page: Page,
@@ -109,7 +110,11 @@ export async function a11yHub(
       ? route.fulfill({ status: 404, json: {} })
       : route.fulfill({ json: answer });
   });
+  const hub = {
+    ...snapshotFixture.hub,
+    capabilities: [...snapshotFixture.hub.capabilities, 'sleep_timer'],
+  };
   await page.routeWebSocket('**/ws', (ws) =>
-    ws.send(JSON.stringify({ ...snapshotFixture, activity_state: activityState })),
+    ws.send(JSON.stringify({ ...snapshotFixture, hub, activity_state: activityState })),
   );
 }
