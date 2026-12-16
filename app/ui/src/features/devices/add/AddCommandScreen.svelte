@@ -4,7 +4,7 @@
   import SegmentedTabs from '../../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../../lib/components/segmented-tabs';
   import SelectField from '../../../lib/components/SelectField.svelte';
-  import { t } from '../../../lib/i18n/index.svelte';
+  import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { fillPattern } from '../../../lib/router/match';
   import { getRouter } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
@@ -16,8 +16,14 @@
     saveCommands,
     type CommandFields,
   } from '../../../lib/services/commands';
-  import { sendDeviceCommand } from '../../../lib/services/devices';
-  import type { HubHttpClient } from '../../../lib/services/http';
+  import { sendDeviceCommand, sendIrCode } from '../../../lib/services/devices';
+  import { commandForm, testPress } from '../command-form';
+  import { HubError, type HubHttpClient } from '../../../lib/services/http';
+  import { learnIrCode, testLearnedCode, type LearnedCode } from '../../../lib/services/ir';
+  import {
+    appHarmonyArchive,
+    type HarmonyArchive as Archive,
+  } from '../../../lib/services/harmony-archive';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
   import { testMqttPulse } from '../../../lib/services/mqtt';
@@ -34,6 +40,8 @@
   import { useTopBar } from '../../shell/top-bar.svelte';
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
+  import IrLearn from './IrLearn.svelte';
+  import HarmonyArchive from './HarmonyArchive.svelte';
   import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';
@@ -54,13 +62,22 @@
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: BtSocket & Pick<HubStore, 'mqttStatus'>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
+    /** The Harmony IR archive, read on the Internet when asked. */
+    archive?: Pick<Archive, 'manufacturers' | 'models' | 'device' | 'codeset'>;
   }
 
-  let { params, inventory = appInventory(), hub = getHub(), http = appHubHttp }: Props = $props();
+  let {
+    params,
+    inventory = appInventory(),
+    hub = getHub(),
+    http = appHubHttp,
+    archive = appHarmonyArchive(),
+  }: Props = $props();
 
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
   type PluginView = 'catalogue' | 'custom';
+  type IrView = 'learn' | 'archive';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -71,6 +88,7 @@
   const choice = $derived(choices.find((each) => choiceKey(each) === params['transport']));
   let btView = $state<BtView>('keys');
   let pluginView = $state<PluginView>('catalogue');
+  let irView = $state<IrView>('learn');
 
   /** The plugin's catalogue, read when its transport is shown: null while it is read. */
   interface Catalogue {
@@ -189,6 +207,33 @@
     return t('devices.sent', { command: name, device: on.name });
   }
 
+  /** What a learn the Hub refused says (docs/API.md 5.2a). */
+  const LEARN_FAILURES: Readonly<Partial<Record<number, MessageKey>>> = {
+    408: 'command_add.learn_none',
+    409: 'command_add.learn_busy',
+    503: 'command_add.learn_no_receiver',
+  };
+
+  async function learnCode(): Promise<LearnedCode> {
+    try {
+      return await learnIrCode(http);
+    } catch (failure) {
+      const reason = failure instanceof HubError && LEARN_FAILURES[failure.status ?? 0];
+      throw reason ? new Error(t(reason)) : failure;
+    }
+  }
+
+  async function testLearned(on: Device, code: string): Promise<string> {
+    await testLearnedCode(http, on.id, code);
+    return t('commands.code_sent');
+  }
+
+  /** Sends a code once as the device's infrared commands go out: its port and repeats. */
+  async function blast(on: Device, code: string): Promise<string> {
+    await sendIrCode(http, code, testPress(on, commandForm({ name: '' })));
+    return t('commands.code_sent');
+  }
+
   /** Saves the command, then reads the list again, so the creators see it among the device's. */
   async function add(on: Device, to: TransportChoice, fields: CommandFields): Promise<string> {
     const saved = newCommandFields(on, to, fields);
@@ -220,7 +265,43 @@
     {/if}
     <!-- A creator belongs to one device and transport: another starts it afresh. -->
     {#key `${device.id}/${choiceKey(choice)}`}
-      {#if choice.transport === 'bt'}
+      {#if choice.transport === 'ir'}
+        <SegmentedTabs
+          id="ir-add"
+          label={t('command_add.ir_views')}
+          segments={[
+            { id: 'learn', label: t('command_add.learn_tab') },
+            { id: 'archive', label: t('command_add.archive_tab') },
+          ]}
+          selected={irView}
+          onselect={(segment) => (irView = segment as IrView)}
+          panelId={(id) => `ir-add-${id}`}
+        />
+        <div
+          class="panel"
+          role="tabpanel"
+          id={`ir-add-${irView}`}
+          aria-labelledby={segmentTabId('ir-add', irView)}
+        >
+          {#if irView === 'learn'}
+            <IrLearn
+              {device}
+              {choice}
+              learn={learnCode}
+              test={(code) => testLearned(device, code)}
+              add={(fields) => add(device, choice, fields)}
+            />
+          {:else}
+            <HarmonyArchive
+              {device}
+              {choice}
+              {archive}
+              test={(code) => blast(device, code)}
+              addAll={(all) => addAll(device, choice, all)}
+            />
+          {/if}
+        </div>
+      {:else if choice.transport === 'bt'}
         <SegmentedTabs
           id="bt-add"
           label={t('command_add.bt_views')}

@@ -456,11 +456,10 @@ describe('DeviceScreen', () => {
       renderDevice('#/devices/3001/commands', { role: 'admin', tab: tab() });
       await commandList();
       const add = screen.getByRole('link', { name: 'Add command' });
-      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
+      expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/ir');
 
       const transports = screen.getByRole('group', { name: 'Transport' });
-      // Infrared has no creator here yet: the link stays on Bluetooth.
-      await userEvent.click(within(transports).getByRole('button', { name: 'IR' }));
+      await userEvent.click(within(transports).getByRole('button', { name: 'Bluetooth' }));
       expect(add).toHaveAttribute('href', '#/devices/3001/commands/add/bt');
     });
 

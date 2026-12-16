@@ -5,6 +5,14 @@ import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
 import type { Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
+import { learnedCodeFixture } from '../../../test/fixtures/ir';
+import { HarmonyArchive } from '../../../lib/services/harmony-archive';
+import {
+  archiveCodesetFixture,
+  archiveDeviceFixture,
+  archiveIndexFixture,
+  archiveModelsFixture,
+} from '../../../test/fixtures/harmonyArchive';
 import { inventoryFixture } from '../../../test/fixtures/inventory';
 import { cataloguePlugin, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mqttStatusFixture, mqttTestPulseFixture } from '../../../test/fixtures/mqttStatus';
@@ -55,6 +63,20 @@ const den: Device = {
   commands: [{ name: 'Home', transport: 'bt', keyCode: 'HID:0C:0223' }],
 };
 
+/** The Harmony archive's files, served by path; a request for any other fails. */
+const archiveFiles: Record<string, unknown> = {
+  'index.json': archiveIndexFixture,
+  'devices/Sony/index.json': archiveModelsFixture,
+  'devices/Sony/kdl-32bx328.json': archiveDeviceFixture,
+  'codesets/a0/a02716b93841c0d3.json': archiveCodesetFixture,
+};
+const download = vi.fn(async (url: string | URL | Request) => {
+  const path = String(url).replace(/^.*logitech-harmony-ir-archive@main\//, '');
+  return path in archiveFiles
+    ? Response.json(archiveFiles[path])
+    : new Response('', { status: 404 });
+});
+
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
  * next read; `post` answers the other calls.
@@ -90,7 +112,14 @@ function renderScreen(
   const hub = { ...btSocket(), mqttStatus: mqttStatusFixture };
   window.history.replaceState(null, '', `#/devices/${id}/commands/add/${transport}`);
   const router = createRouter();
-  const props = { params: { id, transport }, inventory: tab.inventory, hub, http, router };
+  const props = {
+    params: { id, transport },
+    inventory: tab.inventory,
+    hub,
+    http,
+    router,
+    archive: new HarmonyArchive(download as typeof fetch),
+  };
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
   const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
@@ -106,6 +135,132 @@ afterEach(() => {
 });
 
 describe('AddCommandScreen', () => {
+  describe('learning', () => {
+    it('learns a press, shows its code and what it is, tests and saves it', async () => {
+      const { http } = renderScreen('2001', 'ir', async (path) =>
+        path === '/api/capture' ? learnedCodeFixture : { ok: true, port: 7 },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      expect(http.post).toHaveBeenCalledWith('/api/capture', { timeout: 10 }, { timeoutMs: 20000 });
+      expect(status()).toHaveTextContent('Learned: 1 frame, 24 ms at 38.0 kHz.');
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', {
+        deviceId: '2001',
+        keycode: learnedCodeFixture.raw,
+      });
+      expect(status()).toHaveTextContent('Code sent.');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Command name')).toHaveAccessibleDescription(
+        'Enter a command name.',
+      );
+      await userEvent.type(screen.getByLabelText('Command name'), 'Input HDMI 2');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '2001',
+        name: 'Input HDMI 2',
+        raw: learnedCodeFixture.raw,
+      });
+      await waitFor(() => expect(screen.queryByLabelText('Learned code')).toBeNull());
+      expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
+    });
+
+    it('says what to do when no press came, and when another learn runs', async () => {
+      let answer = 408;
+      renderScreen('2001', 'ir', async () => {
+        throw new HubError('http', 'Timeout', { status: answer });
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent(
+        'No press came in 10 s: hold the remote closer and tap the key once.',
+      );
+      answer = 409;
+      await userEvent.click(screen.getByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent('Another learn is running on the Hub.');
+      answer = 500;
+      await userEvent.click(screen.getByRole('button', { name: 'Learn' }));
+      expect(status()).toHaveTextContent('Timeout');
+    });
+
+    it('saves a learned code over a combined device’s infrared', async () => {
+      const { http } = renderScreen('3020', 'ir', async () => learnedCodeFixture);
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Mute');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '3020',
+        name: 'Mute',
+        raw: learnedCodeFixture.raw,
+        transport: 'ir',
+      });
+    });
+  });
+
+  describe('Harmony archive', () => {
+    async function openSony(): Promise<void> {
+      await userEvent.click(await screen.findByRole('tab', { name: 'Harmony archive' }));
+      expect(download).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Search the archive' }));
+      await userEvent.type(await screen.findByLabelText('Manufacturer'), 'Sony');
+      await userEvent.type(await screen.findByLabelText('Model'), 'kdl-32bx328');
+      await screen.findByRole('list', { name: 'Commands of kdl-32bx328' });
+    }
+
+    it('reads the archive only once asked, then shows the model’s specs and commands', async () => {
+      download.mockClear();
+      renderScreen('2001', 'ir');
+      await openSony();
+      expect(screen.getByRole('list', { name: 'Specifications' })).toHaveTextContent(
+        /Power: separate On and Off\s*Inputs: HDMI 1, HDMI 2\s*Warm-up: 5 s/,
+      );
+      const rows = within(screen.getByRole('list', { name: 'Commands of kdl-32bx328' }));
+      expect(
+        rows.getAllByRole('checkbox').map((box) => (box as HTMLInputElement).checked),
+        // The fixture's TV has PowerOn and PowerOff: only VolumeUp is picked.
+      ).toEqual([false, false, true]);
+      expect(rows.getAllByText('Power')).toHaveLength(2);
+    });
+
+    it('sends a command once, and imports those picked in one write', async () => {
+      const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 2 }));
+      await openSony();
+      await userEvent.click(screen.getByRole('button', { name: 'Send VolumeUp' }));
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        pronto: archiveCodesetFixture.commands[2].pronto,
+        port: 7,
+      });
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'VolumeUp' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'power');
+      expect(screen.queryByRole('checkbox', { name: 'VolumeUp' })).toBeNull();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOn' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'PowerOff' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Import selected (2)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '2001',
+        commands: [
+          { name: 'PowerOn', raw: archiveCodesetFixture.commands[0].pronto },
+          { name: 'PowerOff', raw: 'G:Sony 12 Bit:()(0xF50)():3' },
+        ],
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('2 commands added.'));
+      expect(screen.getByRole('button', { name: 'Import selected (0)' })).toBeDisabled();
+    });
+
+    it('leaves out the commands the device has, and says why a read failed', async () => {
+      renderScreen('2001', 'ir');
+      await openSony();
+      // The TV of the fixture has PowerOn and PowerOff already.
+      expect(screen.getByRole('checkbox', { name: 'PowerOn' })).not.toBeChecked();
+      download.mockRejectedValueOnce(new TypeError('offline'));
+      await userEvent.clear(screen.getByLabelText('Model'));
+      await userEvent.type(screen.getByLabelText('Model'), 'BDP-S590');
+      await waitFor(() => expect(status()).toHaveTextContent(/HTTP 404|offline/));
+    });
+  });
+
   describe('Bluetooth standard keys', () => {
     it('marks the keys the device has, and filters by name or code', async () => {
       renderScreen('2002', 'bt');
@@ -560,7 +715,7 @@ describe('AddCommandScreen', () => {
         within(transport)
           .getAllByRole('option')
           .map((o) => o.textContent),
-      ).toEqual(['Bluetooth', 'MQTT']);
+      ).toEqual(['IR', 'Bluetooth', 'MQTT']);
       expect(screen.queryByRole('button', { name: 'Add Home' })).toBeNull();
 
       await userEvent.click(screen.getByRole('button', { name: 'Add Back' }));
@@ -595,7 +750,7 @@ describe('AddCommandScreen', () => {
     });
 
     it('says so for a transport it has no creator for', async () => {
-      renderScreen('3020', 'ir');
+      renderScreen('3020', 'http');
       expect(
         await screen.findByText('Commands of this kind cannot be added here yet.'),
       ).toBeVisible();

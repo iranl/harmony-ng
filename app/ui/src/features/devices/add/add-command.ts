@@ -19,7 +19,7 @@ export interface NewCommand {
 }
 
 /** The transports the add-command screen has creators for. */
-const CREATED: readonly CombinedTransport[] = ['bt', 'mqtt', 'http', 'tcp', 'plugin'];
+const CREATED: readonly CombinedTransport[] = ['ir', 'bt', 'mqtt', 'http', 'tcp', 'plugin'];
 
 /** The transports a new command of the device can be made for here, in the device's order. */
 export function creatableChoices(device: Device): TransportChoice[] {
