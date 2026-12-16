@@ -69,6 +69,7 @@ colour a role.
 | `--power-container` | `#4c1420` | `#ffe4e6` | power and destructive buttons |
 | `--on-power-container` | `#fda4af` | `#9f1239` | text and icon on them |
 | `--inverse` / `--on-inverse` | `#e2e8f0` / `#0f172a` | `#1e293b` / `#f1f5f9` | snackbars |
+| `--scrim` | canvas at 72 % | `#0f172a` at 32 % | behind sheets and dialogs: dims the page |
 | `--key-red` `--key-green` `--key-yellow` `--key-blue` | `#ef4444` `#22c55e` `#eab308` `#3b82f6` | same | colour keys |
 
 Contrast, computed (WCAG): body text on every surface is above 11:1 in both themes; variant
