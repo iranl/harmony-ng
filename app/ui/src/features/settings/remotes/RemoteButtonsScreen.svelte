@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { emptyButtonMap } from './button-map';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
@@ -193,6 +194,21 @@
     }
   }
 
+  const offerSetup = $derived(
+    !!remote && isRemote(remote) && !!draft && !dirty && !saving && emptyButtonMap(draft),
+  );
+
+  // Unpaired slots can hold saved maps. Keep manual copy available in the
+  // toolbar, but only suggest it when another remote is paired.
+  const suggestCopy = $derived(
+    offerSetup && slots.some((other) => other.slot !== slot && isRemote(other)),
+  );
+
+  function openCopy(): void {
+    copyError = null;
+    copying = true;
+  }
+
   async function copy(from: number, what: SlotCopy): Promise<void> {
     busy = 'copy';
     copyError = null;
@@ -234,17 +250,11 @@
           )}
       />
       <div class="actions">
-        <Button
-          size="small"
-          variant="outlined"
-          disabled={!draft || saving}
-          onclick={() => {
-            copyError = null;
-            copying = true;
-          }}
-        >
-          {t('remote_map.copy')}
-        </Button>
+        {#if !suggestCopy}
+          <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
+            {t('remote_map.copy')}
+          </Button>
+        {/if}
         <Button
           size="small"
           variant="outlined"
@@ -271,6 +281,13 @@
       <Banner tone="info" message={t('remote_map.no_remote_paired')} />
     {:else if remote && !remote.active}
       <p class="note">{t('remote_map.slot_empty', { slot })}</p>
+    {/if}
+    {#if offerSetup}
+      <Banner
+        tone="warning"
+        message={suggestCopy ? t('remote_map.setup_empty') : t('remote_map.setup_here')}
+        action={suggestCopy ? { label: t('remote_map.copy'), onclick: openCopy } : undefined}
+      />
     {/if}
     {#if dirty && pushable}
       <p class="note">{t('remote_map.push_after_save')}</p>

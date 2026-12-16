@@ -6,12 +6,15 @@ import { keyMapOf } from './button-map';
 import {
   changeScreenButtons,
   deviceScreenButtons,
+  favoritesOption,
+  MAX_SCREEN_BUTTONS,
   newButtonDevice,
   screenButtonForm,
   screenButtonFromForm,
   slotScreenEntries,
   storedScreenButtons,
   widthOf,
+  withFavoritesOption,
   withScreenButtons,
   type ScreenButton,
   type ScreenButtonsAt,
@@ -131,6 +134,7 @@ describe('screen buttons', () => {
         '2': { favoritesEnabled: true, favorites: [{ label: 'F' }] },
         '3': { favorites_enabled: true, favorites: [{ label: 'G' }], screen_buttons: [{}] },
         '4': { favorites: [{ label: 'off' }] },
+        '5': { favoritesEnabled: false, favorites_enabled: true, favorites: [{ label: 'off' }] },
       } as RemoteSlotMap['activities'],
     };
 
@@ -397,6 +401,71 @@ describe('the button editor', () => {
     expect(screenButtonFromForm({ ...form, width: '50' }, stored, devices, 'Sleep')?.width).toBe(
       '50',
     );
+  });
+});
+
+describe('favourites', () => {
+  const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: '1101' };
+
+  it('keeps an activity’s favourites in their own list, apart from its on-screen buttons', () => {
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    const next = withScreenButtons(map(), favorites, [fav]);
+
+    expect(next.activities['1101']?.['favorites']).toEqual([fav]);
+    expect(next.activities['1101']?.screen_buttons).toEqual(movieButtons());
+    expect(storedScreenButtons(next, favorites)).toEqual([fav]);
+    expect(storedScreenButtons(map(), favorites)).toEqual([]);
+    expect(MAX_SCREEN_BUTTONS.favorites).toBe(48);
+  });
+
+  it('turns the grid on with the first favourite only, as the Hub sends none while it is off', () => {
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    const first = withScreenButtons(map(), favorites, [fav]);
+    expect(favoritesOption(first, '1101', 'enabled')).toBe(true);
+
+    // Turned off on purpose, the grid stays off when more are added or one is removed.
+    const off = withFavoritesOption(first, '1101', 'enabled', false);
+    expect(favoritesOption(withScreenButtons(off, favorites, [fav, fav]), '1101', 'enabled')).toBe(
+      false,
+    );
+    expect(favoritesOption(withScreenButtons(off, favorites, []), '1101', 'enabled')).toBe(false);
+    // An on-screen button leaves the grid alone.
+    expect(favoritesOption(withScreenButtons(map(), movie, []), '1101', 'enabled')).toBe(false);
+  });
+
+  it('keeps the fallback entry when a list fills a second activity', () => {
+    // 1101 is the only activity, so the Hub falls back to it; filling 1102 writes it out as -1.
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    for (const at of [
+      { scope: 'favorites', activityId: '1102' },
+      { scope: 'activity', activityId: '1102' },
+    ] as const) {
+      const next = withScreenButtons(map(), at, [fav]);
+      expect(next.activities['-1']).toEqual({
+        Mute: { action: 'device_cmd', deviceId: receiver.id, command: 'Mute' },
+      });
+      expect(storedScreenButtons(next, at)).toEqual([fav]);
+    }
+  });
+
+  it('reads the grid’s switches as the remote shows them, and writes them as the editor does', () => {
+    const older = {
+      activities: { '1101': { favorites_enabled: true, favorites_icon_only: true } },
+    } as unknown as RemoteSlotMap;
+    // The remote shows the grid by favoritesEnabled alone; icons only goes with each favourite,
+    // where the first name present decides.
+    expect(favoritesOption(older, '1101', 'enabled')).toBe(false);
+    expect(favoritesOption(older, '1101', 'iconOnly')).toBe(true);
+    const both = {
+      activities: { '1101': { favoritesIconOnly: false, favorites_icon_only: true } },
+    } as unknown as RemoteSlotMap;
+    expect(favoritesOption(both, '1101', 'iconOnly')).toBe(false);
+
+    const off = withFavoritesOption(older, '1101', 'enabled', false);
+    expect(off.activities['1101']).toEqual({ favorites_icon_only: true });
+    const on = withFavoritesOption(map(), '1101', 'iconOnly', true);
+    expect(on.activities['1101']).toMatchObject({ favoritesIconOnly: true });
+    expect(favoritesOption(on, '1101', 'enabled')).toBe(false);
   });
 });
 

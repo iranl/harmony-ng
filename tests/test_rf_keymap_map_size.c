@@ -23,6 +23,7 @@ void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
 bool is_smart_keyboard_slot(uint8_t slot) { (void)slot; return false; }
 void rf_note_slot_family(uint8_t slot, remote_model_t family) { (void)slot; (void)family; }
+bool rf_slot_keeps_pushed_map(uint8_t slot) { (void)slot; return true; }
 int http_post_local(int port, const char *path, const char *body) { (void)port; (void)path; (void)body; return 200; }
 
 static char s_map_path[128];

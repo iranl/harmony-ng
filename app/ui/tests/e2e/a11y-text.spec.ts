@@ -7,7 +7,12 @@ import { a11yHub } from './support/a11y-hub.ts';
  * to three times) and the browser text at 100 and 200 %, no screen scrolls sideways, cuts a text
  * or puts one past the screen's edge.
  */
+/** The running remote in its split layout, the preference the app keeps for it. */
+const splitRemote = '/remote, split layout';
+
 const screens = [
+  '/remote',
+  splitRemote,
   '/activities',
   '/activities/1001/edit',
   '/activities/new',
@@ -77,8 +82,10 @@ for (const textSize of ['100%', '200%']) {
           body: `export default ${JSON.stringify(pseudoCatalog)};`,
         }),
       );
+      if (screen === splitRemote)
+        await page.addInitScript(() => localStorage.setItem('harmony-ng.remote-layout', 'split'));
       await a11yHub(page);
-      await page.goto(`/#${screen}`);
+      await page.goto(`/#${screen === splitRemote ? '/remote' : screen}`);
       await page.waitForLoadState('networkidle');
       // The padding of the pseudo-locale: its catalogue is the one on screen.
       await expect(page.locator('main')).toContainText('·]');

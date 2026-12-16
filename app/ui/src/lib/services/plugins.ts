@@ -3,6 +3,7 @@ import { HubError, type HubHttpClient } from './http';
 import type {
   DeviceCommand,
   InstalledPlugin,
+  MacroStep,
   MarketplacePlugin,
   PluginDeviceDefinition,
   PluginPairing,
@@ -253,6 +254,29 @@ export async function pairPlugin(
 }
 
 /**
+ * The plugin's default commands on a Combined device: each over the plugin transport, to this
+ * plugin. A sequence stays one, and its steps name this plugin's commands, as another plugin of
+ * the device may have one of the same name.
+ */
+export function pluginCombinedCommands(
+  pluginId: string,
+  definition: PluginDeviceDefinition | undefined,
+): DeviceCommand[] {
+  return pluginDefaultCommands(pluginId, definition).map((command) =>
+    command.transport === 'macro'
+      ? { ...command, macroSteps: pluginSteps(pluginId, command.macroSteps) }
+      : { ...command, transport: 'plugin', plugin: pluginId },
+  );
+}
+
+/** A sequence's steps on a Combined device: its command steps go to this plugin. */
+export function pluginSteps(pluginId: string, steps: readonly MacroStep[] = []): MacroStep[] {
+  return steps.map((step) =>
+    step.command ? { ...step, transport: 'plugin', plugin: pluginId } : step,
+  );
+}
+
+/**
  * The commands a new device of the plugin starts with: its manifest's `default_commands`, each
  * with its code (`PLUGIN:<id>:<name>` when the manifest gives none) and the range and infrared
  * fallback it declares (docs/PLUGINS.md, docs/API.md 3.2).
@@ -263,15 +287,24 @@ export function pluginDefaultCommands(
 ): DeviceCommand[] {
   return (definition?.default_commands ?? [])
     .filter((command) => typeof command?.name === 'string' && command.name !== '')
-    .map(({ name, keyCode, raw, range, irKeyCode, irWhen }) => {
-      const code = keyCode || `PLUGIN:${pluginId}:${name}`;
+    .map((cmd) => {
+      if (cmd.transport === 'macro') {
+        return {
+          name: cmd.name,
+          transport: 'macro',
+          ...(cmd.commandClass && { commandClass: cmd.commandClass }),
+          ...(Array.isArray(cmd.macroSteps) && { macroSteps: cmd.macroSteps }),
+        };
+      }
+      const code = cmd.keyCode || `PLUGIN:${pluginId}:${cmd.name}`;
       return {
-        name,
+        name: cmd.name,
         keyCode: code,
-        raw: raw || code,
-        ...(Array.isArray(range) && { range }),
-        ...(irKeyCode && { irKeyCode }),
-        ...(irWhen && { irWhen }),
+        raw: cmd.raw || code,
+        ...(cmd.commandClass && { commandClass: cmd.commandClass }),
+        ...(Array.isArray(cmd.range) && { range: cmd.range }),
+        ...(cmd.irKeyCode && { irKeyCode: cmd.irKeyCode }),
+        ...(cmd.irWhen && { irWhen: cmd.irWhen }),
       };
     });
 }
