@@ -9,29 +9,25 @@
  #include "ath9k.h"
  
  #ifdef CONFIG_ATH79
-@@ -217,19 +219,56 @@
+@@ -217,19 +219,52 @@
   * as the FIFO on these devices can only accept sanely 2 requests.
   */
  
 +/*
-+ * Harmony Hub (AR9330): on some Hubs, loads from RAM return wrong words shortly after the radio
-+ * registers 0x16380-0x163ac (rows 39-50 of the iniRadio core table, written on every full reset)
-+ * are written. Seen in Harmony-NG issue #426: a wrong row value (0x07800700 for 0x00800700), a
-+ * wrong register offset for row 46 (0x0001639c loaded as 0x630d639c, 0x638d639c, 0x6301639c,
-+ * 0x638c639c, 0x239d639c: bits 16-30 hit, each wrong bit one of the right high half or of the
-+ * word's own low half) and a wrong base pointer; RAM and cache held the right words a moment
-+ * later. The wrong offset makes the next write fault (an Oops in ar9003_hw_prog_ini, then a
-+ * panic). After each write to those registers, read it back (the write has reached the chip)
-+ * and wait 100 us before the next access: with that the affected Hub runs stably; without it,
-+ * it crashes within minutes. Twelve registers, so about 1.2 ms per full reset.
-+ *
-+ * The range is the one the reporter's debug driver tested, where the wrong loads were seen;
-+ * the end is not measured (rows 51-60, 0x163b0-0x163d4, follow without a wait). The address
-+ * and the test are computed before the write, so no word is loaded from RAM between the
-+ * write and the read-back.
++ * Harmony Hub (AR9330): on some Hubs the CPU goes wrong for a moment while the radio registers
++ * are written on a full chip reset (a scan, a new connection): wrong values in CPU registers or
++ * a jump to a wrong address, also in the two-instruction loop of udelay() with interrupts off
++ * (Harmony-NG issue #426). The likely cause is the step of the crystal's load capacitors, which
++ * ar9003_hw_write_xtal() (ar9003_phy.c) avoids. After each write to a radio register, also read
++ * it back (the write has reached the chip) and wait 100 us, so that one change has settled
++ * before the next. The wait alone, on 0x16380-0x163ac, made the crashes rarer but did not stop
++ * them; both together, on all radio registers, are what ran stably on the affected Hub.
++ * The radio table has 61 registers, so about 6 ms per full reset; the PLL and channel registers
++ * in this range, written outside the table, add 0.1 ms per write. The address and the test are
++ * computed before the write, so no word is loaded from RAM between the write and the read-back.
 + */
-+#define AR9330_RADIO_SETTLE_FIRST	0x16380
-+#define AR9330_RADIO_SETTLE_LAST	0x163ac
++#define AR9330_RADIO_SETTLE_FIRST	0x16000
++#define AR9330_RADIO_SETTLE_LAST	0x163d4
 +#define AR9330_RADIO_SETTLE_US		100
 +
 +static inline bool ar9330_radio_settle_reg(struct ath_hw *ah, u32 reg_offset)
@@ -68,13 +64,11 @@
  }
  
  static unsigned int ath9k_ioread32(void *hw_priv, u32 reg_offset)
-@@ -262,12 +301,18 @@
+@@ -262,12 +297,16 @@
  static unsigned int __ath9k_reg_rmw(struct ath_softc *sc, u32 reg_offset,
  				    u32 set, u32 clr)
  {
 +	void __iomem *addr = sc->mem + reg_offset;
-+	/* Guard only: ath9k writes the AR9330 radio range only from ar9003_hw_prog_ini, with plain
-+	 * writes; no read-modify-write reaches it today. */
 +	bool settle = ar9330_radio_settle_reg(sc->sc_ah, reg_offset);
  	u32 val;
  
