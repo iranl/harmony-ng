@@ -237,6 +237,30 @@ describe('AddCommandScreen', () => {
       expect(screen.getByRole('button', { name: 'Learn' })).toBeVisible();
     });
 
+    it('tests and saves the selected NEC code while keeping the original capture', async () => {
+      const { http } = renderScreen('2001', 'ir', async (path) =>
+        path === '/api/capture' ? learnedCodeFixture : { ok: true, port: 7 },
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Learn' }));
+      await userEvent.selectOptions(screen.getByLabelText('Encoding Format'), 'nec');
+      expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+      await userEvent.type(screen.getByLabelText('NEC Hex Code'), '20df10ef');
+      await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+      const code = 'G:NEC1:()(0x20DF10EF)():3';
+      expect(http.post).toHaveBeenLastCalledWith('/api/ir-test-learned', {
+        deviceId: '2001',
+        keycode: code,
+      });
+      expect(screen.getByLabelText('Learned code')).toHaveTextContent(learnedCodeFixture.raw);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Command name' }), 'Cinema');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/command-save', {
+        deviceId: '2001',
+        name: 'Cinema',
+        raw: code,
+      });
+    });
+
     it('says what to do when no press came, and when another learn runs', async () => {
       let answer = 408;
       renderScreen('2001', 'ir', async () => {

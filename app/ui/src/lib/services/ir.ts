@@ -15,6 +15,8 @@ export function setIrCapture(
 
 /** One press learned by the Hub's receiver (docs/API.md 5.2a). */
 export interface LearnedCode {
+  nec?: string;
+  keycode?: string;
   /** The whole press as Harmony raw timings: `F<carrier>P<mark>S<space>…`, in hex. */
   raw: string;
   carrier_hz?: number;

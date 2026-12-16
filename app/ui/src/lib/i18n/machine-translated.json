@@ -1,6 +1,13 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.mjs reports what is left.",
   "de": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.turn_off",
@@ -2417,6 +2424,13 @@
     "remote_map.clear_map_message"
   ],
   "es": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.turn_off",
@@ -4835,6 +4849,13 @@
     "remote_map.clear_map_message"
   ],
   "fr": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.turn_off",
@@ -7254,6 +7275,13 @@
     "remote_map.clear_map_message"
   ],
   "it": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.turn_off",
@@ -9672,6 +9700,13 @@
     "remote_map.clear_map_message"
   ],
   "nl": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.turn_off",
@@ -12091,6 +12126,13 @@
     "remote_map.clear_map_message"
   ],
   "nb": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.command",
@@ -14607,6 +14649,13 @@
     "screen_buttons.add_favorite"
   ],
   "nn": [
+    "learn_format.format",
+    "learn_format.auto",
+    "learn_format.keycode",
+    "learn_format.nec",
+    "learn_format.raw",
+    "learn_format.hex",
+    "learn_format.compact",
     "terms.activity",
     "terms.device",
     "terms.command",

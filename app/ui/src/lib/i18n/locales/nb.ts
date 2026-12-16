@@ -1,6 +1,15 @@
 import type { Catalog } from './en';
 
 const nb: Catalog = {
+  learn_format: {
+    format: 'Kodingsformat',
+    auto: 'Finn automatisk',
+    keycode: 'Harmony-tastekode',
+    nec: 'NEC 32-biters kode',
+    raw: 'Rå tidsdata',
+    hex: 'NEC Hex-kode',
+    compact: 'Harmony-kompaktkode',
+  },
   terms: {
     activity: 'Aktivitet',
     device: 'Enhet',

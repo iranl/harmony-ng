@@ -1,6 +1,15 @@
 import type { Catalog } from './en';
 
 const de: Catalog = {
+  learn_format: {
+    format: 'Kodierungsformat',
+    auto: 'Automatisch erkennen',
+    keycode: 'Harmony-Tastencode',
+    nec: 'NEC-32-Bit-Code',
+    raw: 'Rohe Zeitwerte',
+    hex: 'NEC Hex-Code',
+    compact: 'Harmony Kompakt-Code',
+  },
   terms: {
     activity: 'Aktion',
     device: 'Gerät',

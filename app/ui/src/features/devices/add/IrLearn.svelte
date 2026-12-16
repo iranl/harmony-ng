@@ -1,4 +1,7 @@
 <script lang="ts">
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import { irProtocol } from '../command-codes';
+  import { necHex, compactNec } from './nec';
   import Button from '../../../lib/components/Button.svelte';
   import CodeBlock from '../../../lib/components/CodeBlock.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
@@ -29,6 +32,23 @@
 
   let name = $state('');
   let learned = $state.raw<LearnedCode | null>(null);
+  let format = $state('auto');
+  let nec = $state('');
+  let compact = $state('');
+  let raw = $state('');
+  const selected = $derived(
+    format === 'nec'
+      ? compactNec(nec)
+      : format === 'keycode'
+        ? irProtocol(compact.trim()) === 'keycode'
+          ? compact.trim()
+          : ''
+        : format === 'raw'
+          ? irProtocol(raw.trim()) === 'raw'
+            ? raw.trim()
+            : ''
+          : (learned?.raw ?? ''),
+  );
   let checked = $state(false);
   const request = new CreatorRequest();
   const router = getRouter();
@@ -37,12 +57,15 @@
     if (nameKey(name) === '') return 'commands.name_required';
     return nameInSlot(device, choice, name) ? 'commands.name_taken' : null;
   });
-  guardUnsavedChanges(() => name.trim() !== '' || learned !== null);
+  guardUnsavedChanges(() => name.trim() !== '' || learned !== null || !!(nec || compact || raw));
 
   function listen(): void {
     void request.run(async () => {
       const code = await learn();
       learned = code;
+      raw = code.raw;
+      nec = code.nec || necHex(raw);
+      compact = code.keycode?.startsWith('G:') ? code.keycode : compactNec(nec);
       return t('command_add.learned', {
         count: code.frames ?? 1,
         ms: Math.round((code.duration_us ?? 0) / 1000),
@@ -53,11 +76,12 @@
 
   async function save(): Promise<void> {
     checked = true;
-    if (nameProblem || !learned) return;
-    const fields = { name: name.trim(), raw: learned.raw };
+    if (nameProblem || !selected) return;
+    const fields = { name: name.trim(), raw: selected };
     if (await request.run(() => add(fields))) {
       name = '';
       learned = null;
+      raw = nec = compact = '';
       checked = false;
       if (router.leavePending) router.confirmLeave();
     }
@@ -77,6 +101,36 @@
     autocomplete="off"
     bind:value={name}
   />
+  <SelectField
+    label={t('learn_format.format')}
+    bind:value={format}
+    options={[
+      { value: 'auto', label: t('learn_format.auto') },
+      { value: 'keycode', label: t('learn_format.keycode') },
+      { value: 'nec', label: t('learn_format.nec') },
+      { value: 'raw', label: t('learn_format.raw') },
+    ]}
+  />
+  {#if format === 'nec' || (format === 'auto' && nec)}
+    <TextField
+      label={t('learn_format.hex')}
+      code
+      bind:value={nec}
+      disabled={format === 'auto'}
+      placeholder="20DF10EF"
+    />
+  {/if}
+  {#if format === 'keycode' || (format === 'auto' && compact)}
+    <TextField
+      label={t('learn_format.compact')}
+      code
+      bind:value={compact}
+      disabled={format === 'auto'}
+    />
+  {/if}
+  {#if format === 'raw'}
+    <TextField label={t('learn_format.raw')} rows={3} code bind:value={raw} />
+  {/if}
   {#if learned}
     <CodeBlock label={t('command_add.learn_code')} text={learned.raw} />
   {:else if checked}
@@ -87,8 +141,8 @@
     <Button variant={learned ? 'outlined' : 'filled'} disabled={request.busy} onclick={listen}>
       {t(learned ? 'command_add.learn_again' : 'command_add.learn_start')}
     </Button>
-    {#if learned}
-      {@const code = learned.raw}
+    {#if selected}
+      {@const code = selected}
       <Button
         variant="outlined"
         disabled={request.busy}
