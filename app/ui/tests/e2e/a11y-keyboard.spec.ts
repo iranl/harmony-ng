@@ -15,7 +15,7 @@ async function open(page: Page, screen: string, textSize = '100%'): Promise<void
 /**
  * The focused element: whether it shows its focus (its outline and shadow, or those of its three
  * nearest ancestors where a ring sits on a wrapper, change once it is blurred), whether it is in
- * view, and whether something else covers its centre (a sticky bar). Null once the focus left the
+ * view, and whether something else covers its centre or a sticky bar the edges of its ring. Null once the focus left the
  * page, or came back to a stop already seen by the walk named `walk`: some browsers wrap the focus
  * around the page instead of handing it to their own controls.
  */
@@ -48,14 +48,29 @@ function focusState(walk: string): {
   const box = element.getBoundingClientRect();
   const inView = box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
   const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1);
-  const top = document.elementFromPoint(x, y);
+  // Under a sticky or fixed bar the element is not part of, at height y.
+  const underBar = (y: number) => {
+    let node = document.elementFromPoint(x, Math.min(Math.max(y, 0), innerHeight - 1));
+    for (; node; node = node.parentElement) {
+      if (node.contains(element)) return false;
+      if (/sticky|fixed/.test(getComputedStyle(node).position)) return true;
+    }
+    return false;
+  };
+  const top = document.elementFromPoint(
+    x,
+    Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1),
+  );
   const name = element.getAttribute('aria-label') ?? element.textContent ?? element.tagName;
   return {
     name: name.replace(/\s+/g, ' ').trim().slice(0, 40),
     ringShown: focused !== blurred,
     inView,
-    covered: top !== null && !element.contains(top) && !top.contains(element),
+    covered:
+      (top !== null && !element.contains(top) && !top.contains(element)) ||
+      // The ring reaches 4 px past the control (--focus-ring): its top and bottom edges show too.
+      underBar(box.top - 3) ||
+      underBar(box.bottom + 3),
   };
 }
 
