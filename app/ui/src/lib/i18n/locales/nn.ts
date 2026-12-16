@@ -2553,6 +2553,9 @@ const nn: Catalog = {
     },
     in_sync: 'synkronisert',
     sync_pending: 'oppdatering ventar',
+    ble_connected: 'Bluetooth-fjernkontroll tilkopla',
+    ble_paired: 'Bluetooth-fjernkontroll para',
+    keyboard_ready: 'tastatur klart',
     bt_off: 'Bluetooth av',
     no_host: 'Ingen vert tilkopla',
     hosts: {
