@@ -36,6 +36,7 @@ const ampMute = { type: 'command', action: 'device_cmd', deviceId: '2', command:
 
 function setup({
   slot = '1',
+  activity = undefined as string | undefined,
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
@@ -71,7 +72,7 @@ function setup({
   const router = createRouter();
   render(RemoteButtonsScreen, {
     props: {
-      params: { slot },
+      params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
       hub,
       inventory: { devices, follow: () => undefined },
@@ -109,6 +110,17 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(save()).toBeDisabled();
+  });
+
+  it('opens on the activity the address names, as an activity’s Buttons entry asks', async () => {
+    setup({
+      activity: '100',
+      map: { activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } } },
+    });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {

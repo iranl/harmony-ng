@@ -271,6 +271,7 @@
         devices={inventory.devices ?? []}
         {http}
         {loadRenderer}
+        activityId={params['activity']}
       />
       <SaveBar
         label={t('remote_map.save')}
