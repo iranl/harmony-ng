@@ -9,6 +9,7 @@
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
+  import SelectField from '../../lib/components/SelectField.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import TextField from '../../lib/components/TextField.svelte';
@@ -37,12 +38,14 @@
     choiceKey,
     commandsEditable,
     deviceCommands,
+    deviceProperties,
     keptChoice,
     onTransport,
     matcher,
     powerState,
     shownState,
     stateDetails,
+    switchableDevices,
     transportChoices,
     type TransportChoice,
   } from './devices';
@@ -180,6 +183,11 @@
     if (device && command) void sender.send(device, command);
   }
 
+  /** Opens another device on the same tab, as a new page: Back comes back to this one. */
+  function switchTo(next: string): void {
+    if (next !== id) void router.navigate(fillPattern(VIEW_PATHS[view], { id: next }));
+  }
+
   /** Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays. */
   async function show(next: View): Promise<void> {
     await router.navigate(fillPattern(VIEW_PATHS[next], params), {
@@ -227,6 +235,18 @@
 {#snippet page(device: Device)}
   {@const state = shownState(hub, device.id)}
   {@const power = powerState(state)}
+  <div class="identity">
+    <SelectField
+      label={t('terms.device')}
+      options={switchableDevices(inventory.devices ?? [device], device).map((each) => ({
+        value: each.id,
+        label: each.name,
+      }))}
+      value={device.id}
+      onchange={switchTo}
+    />
+    <p class="properties">{deviceProperties(device)}</p>
+  </div>
   {#if power}
     <ul class="state-strip" aria-label={t('devices.state')}>
       <li class="power"><StatusDot label={power.label} tone={power.tone} /></li>
@@ -358,6 +378,19 @@
 {/snippet}
 
 <style>
+  .identity {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-width: 20rem;
+  }
+
+  .properties {
+    margin: 0;
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
   .state-strip {
     display: flex;
     flex-wrap: wrap;

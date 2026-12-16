@@ -261,6 +261,9 @@ for (const layout of layouts) {
       await editor.getByRole('radio', { name: /Fire once/ }).check();
       await editor.getByRole('button', { name: 'Save' }).click();
       await expect(editor).toBeHidden();
+      // The snackbar lies over the last rows of a phone's screen until it is closed.
+      await page.getByRole('status').filter({ hasText: 'Command saved.' }).waitFor();
+      await page.getByRole('button', { name: 'Close' }).click();
 
       await page.getByRole('button', { name: 'Edit Input HDMI 1' }).click();
       await page
