@@ -18,16 +18,29 @@
    * The marketplace (docs/UI_INVENTORY.md 15.04, 15.05). The Hub downloads the catalog from the
    * internet, so it is read only once this panel is opened (docs/UI_DESIGN.md 16).
    */
+  import { matchesPlugin } from './library';
   interface Props {
+    kind?: string;
+    query?: string;
+    compact?: boolean;
     http: HubHttpClient;
     installed: readonly InstalledPlugin[];
     canInstall: boolean;
     oninstalled: () => Promise<void>;
   }
 
-  let { http, installed, canInstall, oninstalled }: Props = $props();
+  let {
+    kind = '',
+    query = '',
+    compact = false,
+    http,
+    installed,
+    canInstall,
+    oninstalled,
+  }: Props = $props();
 
   let entries = $state.raw<MarketplacePlugin[] | null>(null);
+  const matches = $derived((entries ?? []).filter((p) => matchesPlugin(p, kind, query)));
   let loading = $state(false);
   let loadError = $state('');
   let installing = $state<string | null>(null);
@@ -77,8 +90,9 @@
 {:else if entries.length === 0}
   <p class="note">{t('plugins.market_empty')}</p>
 {:else}
-  <div class="cards">
-    {#each entries as entry (`${entry.repository}/${entry.id}`)}
+  {#if !matches.length}<p role="status">{t('library.none')}</p>{/if}
+  <div class="cards" class:compact>
+    {#each matches as entry (`${entry.repository}/${entry.id}`)}
       {@const offer = marketplaceOffer(
         entry,
         installed.find((plugin) => plugin.id === entry.id),
@@ -132,6 +146,9 @@
 {/if}
 
 <style>
+  .cards.compact {
+    grid-template-columns: 1fr;
+  }
   .bar {
     display: flex;
     flex-wrap: wrap;

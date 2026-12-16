@@ -1,5 +1,8 @@
 <script lang="ts">
   import puzzleIcon from '@phosphor-icons/core/assets/regular/puzzle-piece.svg?raw';
+  import TextField from '../../../lib/components/TextField.svelte';
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import { matchesPlugin } from './library';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
@@ -37,7 +40,11 @@
   const tabsId = 'plugin-tabs';
   const panelId = (id: string) => `${tabsId}-panel-${id}`;
   let tab = $state<Tab>('installed');
+  let query = $state('');
+  let kind = $state('');
+  let compact = $state(false);
   let plugins = $state.raw<InstalledPlugin[] | null>(null);
+  const matches = $derived((plugins ?? []).filter((p) => matchesPlugin(p, kind, query)));
   let storage = $state.raw<PluginStorage | null>(null);
   let loadFailed = $state(false);
 
@@ -87,7 +94,7 @@
 {/if}
 
 <div class="panel" role="tabpanel" id={panelId(tab)} aria-labelledby={segmentTabId(tabsId, tab)}>
-  {#if tab === 'installed'}
+  {#if tab !== 'repositories'}
     {#if storage}
       <SectionLabel label={t('plugins.storage')} />
       <Progress
@@ -105,6 +112,32 @@
       </p>
     {/if}
 
+    <div class="filters">
+      <TextField label={t('library.search')} type="search" bind:value={query} />
+      <SelectField
+        label={t('library.kind')}
+        bind:value={kind}
+        options={[
+          { value: '', label: t('library.all') },
+          { value: 'device', label: t('library.devices') },
+          { value: 'remote', label: t('library.remotes') },
+        ]}
+      />
+      <Button variant="outlined" onclick={() => (compact = !compact)}>
+        {t(compact ? 'library.grid' : 'library.list')}
+      </Button>
+      {#if query || kind}<Button
+          variant="tonal"
+          onclick={() => {
+            kind = '';
+            query = '';
+          }}
+        >
+          {t('library.reset')}
+        </Button>{/if}
+    </div>
+  {/if}
+  {#if tab === 'installed'}
     <SectionLabel label={t('plugins.installed')} />
     {#if loadFailed}
       <p class="note" role="alert">{t('plugins.load_failed')}</p>
@@ -121,8 +154,9 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <div class="cards">
-        {#each plugins as plugin (plugin.id)}
+      {#if !matches.length}<p role="status">{t('library.none')}</p>{/if}
+      <div class="cards" class:compact>
+        {#each matches as plugin (plugin.id)}
           <PluginCard {http} {plugin} {canInstall} onchanged={load} />
         {/each}
       </div>
@@ -130,13 +164,35 @@
 
     <ManualInstall {http} {canInstall} oninstalled={load} />
   {:else if tab === 'marketplace'}
-    <MarketplacePanel {http} installed={plugins ?? []} {canInstall} oninstalled={installed} />
+    <MarketplacePanel
+      {kind}
+      {query}
+      {compact}
+      {http}
+      installed={plugins ?? []}
+      {canInstall}
+      oninstalled={installed}
+    />
   {:else}
     <RepositoriesPanel {http} {canInstall} />
   {/if}
 </div>
 
 <style>
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-2);
+  }
+  .filters :global(> *) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cards.compact {
+    grid-template-columns: 1fr;
+  }
+
   .panel {
     margin-top: var(--space-4);
     display: flex;

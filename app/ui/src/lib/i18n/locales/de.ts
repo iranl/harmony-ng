@@ -1092,6 +1092,17 @@ const de: Catalog = {
     turn_off_failed:
       'Dry-Run ist noch aktiv: Der Hub konnte ihn nicht ausschalten. Versuchen Sie es erneut.',
   },
+  library: {
+    kind: 'Plugin-Typ',
+    search: 'Plugins suchen',
+    devices: 'Geräte',
+    remotes: 'Fernbedienungen',
+    none: 'Keine passenden Plugins',
+    reset: 'Filter löschen',
+    all: 'Alle',
+    grid: 'Rasteransicht',
+    list: 'Listenansicht',
+  },
   plugins: {
     tabs: 'Plugin-Ansichten',
     installed: 'Installiert',

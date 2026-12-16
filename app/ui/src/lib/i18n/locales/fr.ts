@@ -1090,6 +1090,17 @@ const fr: Catalog = {
     turn_off: 'Désactiver',
     turn_off_failed: 'Le dry-run est toujours actif : le Hub n’a pas pu le désactiver. Réessayez.',
   },
+  library: {
+    kind: 'Type de plugin',
+    search: 'Rechercher des plugins',
+    devices: 'Appareils',
+    remotes: 'Télécommandes',
+    none: 'Aucun plugin correspondant',
+    reset: 'Effacer les filtres',
+    all: 'Tous',
+    grid: 'Vue en grille',
+    list: 'Vue en liste',
+  },
   plugins: {
     tabs: 'Vues des plugins',
     installed: 'Installés',

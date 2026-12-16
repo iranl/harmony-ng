@@ -1076,6 +1076,17 @@ const it: Catalog = {
     turn_off: 'Disattiva',
     turn_off_failed: 'Il dry-run è ancora attivo: l’Hub non è riuscito a disattivarlo. Riprova.',
   },
+  library: {
+    kind: 'Tipo di plugin',
+    search: 'Cerca plugin',
+    devices: 'Dispositivi',
+    remotes: 'Telecomandi',
+    none: 'Nessun plugin corrispondente',
+    reset: 'Rimuovi filtri',
+    all: 'Tutti',
+    grid: 'Vista griglia',
+    list: 'Vista elenco',
+  },
   plugins: {
     tabs: 'Viste dei plugin',
     installed: 'Installati',

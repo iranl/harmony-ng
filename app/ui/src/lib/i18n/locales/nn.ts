@@ -1082,6 +1082,17 @@ const nn: Catalog = {
     turn_off: 'Slå av',
     turn_off_failed: 'Prøvekøyringa er framleis på: huben kunne ikkje slå ho av. Prøv igjen.',
   },
+  library: {
+    kind: 'Programtilleggstype',
+    search: 'Søk i tillegg',
+    devices: 'Einingar',
+    remotes: 'Fjernkontrollar',
+    none: 'Ingen treff',
+    reset: 'Nullstill filter',
+    all: 'Alle',
+    grid: 'Rutenett',
+    list: 'Listevising',
+  },
   plugins: {
     tabs: 'Utvidingsvisingar',
     installed: 'Installert',

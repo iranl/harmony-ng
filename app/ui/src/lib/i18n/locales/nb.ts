@@ -1078,6 +1078,17 @@ const nb: Catalog = {
     turn_off: 'Slå av',
     turn_off_failed: 'Prøvekjøringen er fortsatt på: huben kunne ikke slå den av. Prøv igjen.',
   },
+  library: {
+    kind: 'Programtilleggstype',
+    search: 'Søk i tillegg',
+    devices: 'Enheter',
+    remotes: 'Fjernkontroller',
+    none: 'Ingen treff',
+    reset: 'Nullstill filtre',
+    all: 'Alle',
+    grid: 'Rutenett',
+    list: 'Listevisning',
+  },
   plugins: {
     tabs: 'Utvidelsesvisninger',
     installed: 'Installert',

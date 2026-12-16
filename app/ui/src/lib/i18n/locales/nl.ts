@@ -1083,6 +1083,17 @@ const nl: Catalog = {
     turn_off_failed:
       'Dry-run staat nog aan: de Hub kon hem niet uitschakelen. Probeer het opnieuw.',
   },
+  library: {
+    kind: 'Plugintype',
+    search: 'Plugins zoeken',
+    devices: 'Apparaten',
+    remotes: 'Afstandsbedieningen',
+    none: 'Geen overeenkomende plugins',
+    reset: 'Filters wissen',
+    all: 'Alle',
+    grid: 'Rasterweergave',
+    list: 'Lijstweergave',
+  },
   plugins: {
     tabs: 'Plug-inweergaven',
     installed: 'Geïnstalleerd',

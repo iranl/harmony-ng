@@ -1070,6 +1070,17 @@ const en = {
     turn_off: 'Turn off',
     turn_off_failed: 'Dry run is still on: the Hub could not turn it off. Try again.',
   },
+  library: {
+    kind: 'Plugin type',
+    search: 'Search plugins',
+    devices: 'Devices',
+    remotes: 'Remotes',
+    none: 'No matching plugins',
+    reset: 'Clear filters',
+    all: 'All',
+    grid: 'Grid view',
+    list: 'List view',
+  },
   plugins: {
     tabs: 'Plugin views',
     installed: 'Installed',

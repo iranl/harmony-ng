@@ -50,6 +50,15 @@ describe('PluginsScreen, installed', () => {
     expect(gets(http)).toEqual(['/api/plugins']);
   });
 
+  it('filters the cards locally and clears the filter', async () => {
+    const http = renderScreen();
+    await screen.findByRole('article', { name: 'Demo TV' });
+    await userEvent.type(screen.getByRole('searchbox'), 'wake');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('article', { name: 'Demo TV' })).toBeVisible();
+    expect(gets(http)).toEqual(['/api/plugins']);
+  });
   it('runs the lifecycle actions and reads the list again', async () => {
     const http = renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
