@@ -698,10 +698,21 @@ export interface DeviceCommand {
  * One device (docs/API.md 3.1). The kind-specific fields are optional because a device only has
  * the ones of its transport (infrared, Bluetooth, MQTT, HTTP/TCP, plugin or combined).
  */
+/**
+ * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
+ * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
+ */
+export interface DeviceInput {
+  name: string;
+  command: string;
+}
+
 export interface Device {
   id: string;
   name: string;
   type: string;
+  /** Its inputs, when it has a list (capability `device_inputs`). */
+  inputs?: DeviceInput[];
   manufacturer?: string;
   model?: string;
   icon?: string;
