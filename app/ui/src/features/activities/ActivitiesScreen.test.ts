@@ -18,6 +18,7 @@ import type {
 } from '../../lib/services/types';
 import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
+import { activityIconPaths } from '../../lib/icons/item-icons';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -159,6 +160,16 @@ describe('ActivitiesScreen', () => {
     expect(rows().getAllByRole('listitem')).toHaveLength(2);
     expect(rows().getByText('TV, Receiver · Steps: 1 on, 0 off')).toBeInTheDocument();
     expect(rows().getByText('Receiver · Steps: 2 on, 1 off')).toBeInTheDocument();
+    // Each row draws its activity's own icon.
+    const drawn = rows()
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('path')?.getAttribute('d'));
+    expect(drawn).toEqual(
+      [
+        { name: 'Watch TV', icon: 'watchtv.png' },
+        { name: 'Music', icon: 'music.png' },
+      ].map((activity) => activityIconPaths(activity)[0]),
+    );
     expect(screen.getByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
     // Power Off is its own entry, with the steps it runs, not one of the activities.
     expect(screen.getByText('1 step when everything turns off')).toBeInTheDocument();
