@@ -19,7 +19,7 @@ For the screen remotes, see [section 8](#8-screen-remotes).
 | The Hub runs, but is not on your network (new router, changed password) | Set the Wi-Fi over USB: [ETHERNET_AND_NETWORK_SETUP.md](ETHERNET_AND_NETWORK_SETUP.md), section 5. Nothing is erased. |
 | The web UI is gone | Log in over SSH and deploy again ([section 2, step 4](#2-emergency-boot-ssh-without-harmony-ng)) |
 | No SSH either, or the Hub keeps restarting | Wait for the emergency boot and log in over SSH: [section 2](#2-emergency-boot-ssh-without-harmony-ng) |
-| No SSH, a lost SSH key, or a broken configuration | Hardware factory reset: [section 3](#3-hardware-factory-reset), then [section 4](#4-after-the-reset) |
+| The emergency boot did not help, a lost SSH key, or a broken configuration | Hardware factory reset: [section 3](#3-hardware-factory-reset), then [section 4](#4-after-the-reset) |
 | A kernel installation or update was cut, or the light and USB stay dead and the reset does nothing | Recovery over the serial console: [section 6](#6-recover-a-hub-whose-kernel-does-not-start) |
 | You want the Logitech firmware back | `tools/rollback_kernel6.py`: [section 4](#option-b-back-to-the-stock-firmware) |
 
@@ -30,7 +30,7 @@ What is where in the Hub's 16 MB flash explains what a reset can repair:
 | U-Boot | Boot loader; Harmony-NG never writes it | kept |
 | `kernel`, `kernel2` | One Linux 6.18 kernel image over both | **kept, so a broken kernel stays broken** |
 | `root` | Read-only root file system of the 6.18 system | kept |
-| `data` | `/data` and `/cache`: Harmony-NG, its configuration, Wi-Fi, SSH keys | erased |
+| `data` | `/data` and `/cache`: Harmony-NG, its configuration, Wi-Fi, SSH keys | erased (the Bluetooth chip's stock files are kept) |
 | `mfg` | The Hub's own identity and calibration data | kept |
 
 The switch to 6.18 replaced the Logitech kernel and root file system. A factory reset of a 6.18 Hub
@@ -72,7 +72,8 @@ If the web UI still opens, download a backup from it first (**Backup & Restore**
 everything.
 
 This erases the whole `data` partition: Harmony-NG, devices, activities, accounts, plugins, Wi-Fi and
-SSH keys. The Linux 6.18 system stays. Data you moved to a USB stick stays on the stick.
+SSH keys (only the Bluetooth chip's stock files are kept). The Linux 6.18 system stays. Data you
+moved to a USB stick stays on the stick.
 
 > [!WARNING]
 > **Harmony Pro 2400:** read [section 7](#7-harmony-pro-2400) first. After a reset on 6.18 nothing
@@ -130,10 +131,9 @@ The kernel and root file system are still there, so this is all (if the bundle's
 from the Hub's, `deploy_hub.py` first offers to write them). Then restore the configuration file
 you saved on the web UI's **Backup** page (`http://<HUB_IP>:8089`).
 
-**Bluetooth:** the Bluetooth chip's three stock files (`csr8811-*.psr`) are on the `data` partition, and the
-v4.0.0 kernel erases them with the rest. When the Bluetooth page then says `BTstack daemon stopped`, see
-[#602](https://github.com/iranl/harmony-ng/issues/602). The switch to 6.18 copies the files from the
-stock system, so option B followed by a new switch brings them back.
+**Bluetooth:** the reset keeps the Bluetooth chip's three stock files; a Hub reset under v4.0.0 lost
+them. If Bluetooth does not start, see
+[Bluetooth after a factory reset](FIRST_INSTALL_HUB.md#bluetooth-after-a-factory-reset-linux-618).
 
 ### Option B: Back to the stock firmware
 
