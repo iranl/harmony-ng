@@ -3,22 +3,28 @@ import { hubStatus } from './hub-status';
 
 describe('hubStatus', () => {
   it('names the Hub and its connection in words, a link to the Hubs page', () => {
-    expect(hubStatus('connected', 'Living room')).toEqual({
+    expect(hubStatus('connected', false, 'Living room')).toEqual({
       label: 'Living room · connected',
       tone: 'live',
       href: '#/settings/hubs',
     });
-    expect(hubStatus('connecting', 'Hub')).toMatchObject({
+    expect(hubStatus('connecting', true, 'Hub')).toMatchObject({
       label: 'Hub · connecting…',
       tone: 'attention',
     });
-    expect(hubStatus('unreachable', 'Hub')).toMatchObject({
+    expect(hubStatus('unreachable', false, 'Hub')).toMatchObject({
       label: 'Hub · out of reach',
       tone: 'inactive',
     });
-    expect(hubStatus('unauthorized', 'Hub')).toMatchObject({
-      label: 'Hub · signed out',
-      tone: 'attention',
-    });
+  });
+
+  it('shows the name alone while connecting within the grace period, or signed out', () => {
+    for (const connection of ['connecting', 'unauthorized'] as const) {
+      expect(hubStatus(connection, false, 'Hub')).toEqual({
+        label: 'Hub',
+        tone: 'inactive',
+        href: '#/settings/hubs',
+      });
+    }
   });
 });

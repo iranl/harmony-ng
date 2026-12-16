@@ -5,13 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HubConnectionState } from '../../lib/services/hub.svelte';
 import ConnectionBanner from './ConnectionBanner.svelte';
 
-/** A connection the test moves; `retry` starts connecting, as the store does, unless refused. */
-function fakeHub(connection: HubConnectionState, refuseRetry = false) {
+/** A connection the test moves; `retry` starts connecting, as the store does, unless disposed. */
+function fakeHub(connection: HubConnectionState, disposed = false) {
   const hub = $state({
     connection,
     connectingVisible: false,
     retry: vi.fn(() => {
-      if (!refuseRetry) hub.connection = 'connecting';
+      if (!disposed) hub.connection = 'connecting';
     }),
   });
   return hub;
@@ -48,7 +48,7 @@ describe('ConnectionBanner', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('stays as it was when the store refuses the Retry', async () => {
+  it('shows no spinner when the store is already disposed and starts nothing', async () => {
     const hub = fakeHub('unreachable', true);
     render(ConnectionBanner, { hub });
     await userEvent.click(retry());

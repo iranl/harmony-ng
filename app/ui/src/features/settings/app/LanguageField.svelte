@@ -18,7 +18,7 @@
 
   let { snackbar = appSnackbar() }: Props = $props();
 
-  let failures = $state(0);
+  let value = $state<string>(getLocale());
   const options = LOCALES.map((locale) => ({ value: locale.code, label: locale.name }));
 
   async function choose(code: string): Promise<void> {
@@ -26,19 +26,17 @@
     try {
       await setLocale(code);
     } catch (error) {
-      failures += 1;
+      // Back to the language still in use, on the same select, so the focus stays on it.
+      value = getLocale();
       showFailure(snackbar, t('app_settings.language_failed', { error: errorMessage(error) }));
     }
   }
 </script>
 
-<!-- Drawn again after a failure, so the field shows the language still in use. -->
-{#key failures}
-  <SelectField
-    label={t('app_settings.language')}
-    hint={t('app_settings.language_hint')}
-    value={getLocale()}
-    {options}
-    onchange={choose}
-  />
-{/key}
+<SelectField
+  label={t('app_settings.language')}
+  hint={t('app_settings.language_hint')}
+  bind:value
+  {options}
+  onchange={choose}
+/>

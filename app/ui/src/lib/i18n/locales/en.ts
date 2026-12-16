@@ -2342,15 +2342,12 @@ const en = {
     connected: '{name} · connected',
     connecting_short: '{name} · connecting…',
     unreachable: '{name} · out of reach',
-    signed_out: '{name} · signed out',
     connecting: 'Connecting to the Hub…',
   },
   app_version: {
     title: 'This app is too old for the Hub',
     message:
-      'The Hub needs version {required} or newer of the app; this one is {current}. Reload it to get the newer version.',
-    reload: 'Reload',
-    clear_cache: 'Clear the cache and reload',
+      "The Hub needs version {required} or newer of the app; this one is {current}. Install the newer release from the project's releases page on GitHub to use this Hub.",
     continue: 'Continue anyway',
   },
   app_settings: {

@@ -2392,15 +2392,12 @@ const nl: Catalog = {
     connected: '{name} · verbonden',
     connecting_short: '{name} · verbinden…',
     unreachable: '{name} · onbereikbaar',
-    signed_out: '{name} · afgemeld',
     connecting: 'Verbinden met de Hub…',
   },
   app_version: {
     title: 'Deze app is te oud voor de Hub',
     message:
-      'De Hub heeft versie {required} of nieuwer van de app nodig; deze is {current}. Laad hem opnieuw om de nieuwe versie te krijgen.',
-    reload: 'Opnieuw laden',
-    clear_cache: 'Cache legen en opnieuw laden',
+      'De Hub heeft versie {required} of nieuwer van de app nodig; deze is {current}. Installeer de nieuwe versie vanaf de releasepagina van het project op GitHub om deze Hub te gebruiken.',
     continue: 'Toch doorgaan',
   },
   app_settings: {

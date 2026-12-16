@@ -1,7 +1,10 @@
 import { getContext, setContext } from 'svelte';
 import type { StatusTone } from './StatusDot.svelte';
 
-/** A status every screen title shows under it, a link to where it is managed. */
+/**
+ * A status the screen titles show under them, unless a screen has its own subtitle: a link to
+ * where it is managed.
+ */
 export interface ScreenStatus {
   label: string;
   tone: StatusTone;

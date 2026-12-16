@@ -107,12 +107,13 @@
 
   // The first run of a wrapped app, or after its Hub was removed: the connect screen, alone.
   const needsHub = $derived(wrapped && hubs.active === null);
-  // The Hub and its connection under every screen title, a link to the Hubs page.
+  // The Hub and its connection under the top-level screen titles, a link to the Hubs page.
   setScreenStatus(() =>
     needsHub
       ? null
       : hubStatus(
           hub.connection,
+          hub.connectingVisible,
           hub.snapshot?.hub.hub_name || hubs.active?.name || t('terms.hub'),
         ),
   );

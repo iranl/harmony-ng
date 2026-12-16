@@ -28,18 +28,21 @@ describe('LanguageField', () => {
     expect(i18n.getLocale()).toBe('fr');
   });
 
-  it('keeps the language shown when the new one cannot be loaded, and says why', async () => {
+  it('keeps the language shown and the focus when the new one cannot be loaded, and says why', async () => {
     vi.spyOn(i18n, 'setLocale').mockRejectedValueOnce(new Error('offline'));
     const snackbar = { show: vi.fn(() => 1) };
     render(LanguageField, { snackbar });
+    const field = screen.getByRole('combobox', { name: 'Language' });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'de');
+    await userEvent.selectOptions(field, 'de');
 
     expect(snackbar.show).toHaveBeenCalledWith(
       'The language could not be loaded: offline',
       expect.anything(),
     );
     expect(i18n.getLocale()).toBe('en');
-    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('en');
+    // The same select, back on the language in use: a keyboard user keeps the focus.
+    expect(field).toHaveValue('en');
+    expect(field).toHaveFocus();
   });
 });

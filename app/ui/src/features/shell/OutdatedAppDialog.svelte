@@ -1,30 +1,24 @@
 <script lang="ts">
-  import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import type { HubStore } from '../../lib/services/hub.svelte';
+  import { compareVersions } from '../../lib/services/plugins';
   import { readRequiredAppVersion } from './app-version';
 
   /**
-   * A wrapped app older than its Hub accepts (docs/UI_INVENTORY.md 2.3.05): Reload, Clear cache,
-   * or Continue anyway, which holds until the Hub asks for a newer version still. Read each time
-   * the Hub connects, so a Hub updated meanwhile is caught.
+   * A wrapped app older than its Hub accepts (docs/UI_INVENTORY.md 2.3.05). The app loads from its
+   * own bundle, so a reload cannot bring a newer one: the dialog says to install the newer release,
+   * with Continue anyway. That choice holds, until the app is closed, for that version and any
+   * older one the Hub asks. Read each time the Hub connects, so a Hub updated meanwhile is caught.
    */
   interface Props {
     hub: Pick<HubStore, 'connection'>;
     http: Pick<HubHttpClient, 'get'>;
     appVersion?: string;
-    /** Loads the page again. */
-    reload?: () => void;
   }
 
-  let {
-    hub,
-    http,
-    appVersion = __APP_VERSION__,
-    reload = () => location.reload(),
-  }: Props = $props();
+  let { hub, http, appVersion = __APP_VERSION__ }: Props = $props();
 
   let required = $state<string | null>(null);
   let accepted = $state<string | null>(null);
@@ -42,23 +36,21 @@
     );
   });
 
-  async function clearCache(): Promise<void> {
-    if ('caches' in globalThis) {
-      const names = await caches.keys().catch(() => []);
-      await Promise.allSettled(names.map((name) => caches.delete(name)));
-    }
-    reload();
+  const open = $derived(
+    required !== null && (accepted === null || compareVersions(required, accepted) > 0),
+  );
+
+  function accept(): void {
+    accepted = required;
   }
 </script>
 
 <Dialog
-  open={required !== null && required !== accepted}
+  {open}
+  variant="alert"
   title={t('app_version.title')}
   message={t('app_version.message', { required: required ?? '', current: appVersion })}
-  confirmLabel={t('app_version.reload')}
-  cancelLabel={t('app_version.continue')}
-  onconfirm={reload}
-  oncancel={() => (accepted = required)}
->
-  <Button variant="outlined" onclick={clearCache}>{t('app_version.clear_cache')}</Button>
-</Dialog>
+  confirmLabel={t('app_version.continue')}
+  onconfirm={accept}
+  oncancel={accept}
+/>

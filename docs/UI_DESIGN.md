@@ -155,8 +155,11 @@ layout with the remote scaled to the height.
   Home Assistant and restored after a reload. Old routes redirect.
 - A sub-page has a top bar (back arrow, title, at most two actions and a menu) and hides the
   bottom bar on compact screens. Back returns to where the user came from.
-- The Hub name, connection state and language are not in a permanent header. Connection shows
-  as a dot next to the screen title; Hub and language live in Settings.
+- The Hub name, connection state and language are not in a permanent header. Under the title of
+  the four tab screens, a line names the Hub and its connection in words with a dot ("Living
+  room · connected"), a link to Settings, Hubs; connecting shows only after the 2 s grace period,
+  and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
+  none. Language lives in Settings, App.
 
 ### 6.3 Where today's sections go
 

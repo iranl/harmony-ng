@@ -22,7 +22,7 @@
 
   function retry(): void {
     hub.retry();
-    // A Retry the store refused (a token it was refused) leaves the banner as it is.
+    // A store already disposed (the Hub was just removed) starts nothing: no spinner then.
     retrying = hub.connection === 'connecting';
   }
 </script>

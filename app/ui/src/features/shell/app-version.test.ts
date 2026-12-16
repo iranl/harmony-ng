@@ -9,6 +9,7 @@ describe('app version', () => {
     expect(requiredAppVersion(health, '4.0.9')).toBe('4.1.0');
     expect(requiredAppVersion(health, '4.1.0')).toBeNull();
     expect(requiredAppVersion(health, '4.10.0')).toBeNull();
+    expect(requiredAppVersion({ ...health, min_app_version: 'v4.1.0' }, '4.0.0')).toBe('v4.1.0');
     expect(requiredAppVersion({ ...health, min_app_version: 'v1.3.0' }, '4.0.0')).toBeNull();
     expect(requiredAppVersion({ status: 'ok', service: 'hub_daemon' }, '0.1.0')).toBeNull();
   });

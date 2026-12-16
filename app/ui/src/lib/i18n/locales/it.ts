@@ -2376,15 +2376,12 @@ const it: Catalog = {
     connected: '{name} · connesso',
     connecting_short: '{name} · connessione…',
     unreachable: '{name} · irraggiungibile',
-    signed_out: '{name} · disconnesso',
     connecting: 'Connessione all’Hub…',
   },
   app_version: {
     title: 'Questa app è troppo vecchia per l’Hub',
     message:
-      'L’Hub richiede la versione {required} o successiva dell’app; questa è la {current}. Ricaricala per avere la versione nuova.',
-    reload: 'Ricarica',
-    clear_cache: 'Svuota la cache e ricarica',
+      'L’Hub richiede la versione {required} o successiva dell’app; questa è la {current}. Installa la versione nuova dalla pagina delle release del progetto su GitHub per usare questo Hub.',
     continue: 'Continua comunque',
   },
   app_settings: {

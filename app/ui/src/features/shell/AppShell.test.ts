@@ -4,11 +4,12 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../lib/components/snackbar.svelte.js';
 import { setLocale } from '../../lib/i18n/index.svelte';
-import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import type { HubConnectionState, HubStore } from '../../lib/services/hub.svelte';
 import type { HubsStore } from '../../lib/services/hubs.svelte';
 import { SessionStore, type SessionHttp } from '../../lib/services/session.svelte';
 import { LocalStorageStore } from '../../lib/services/storage';
 import { hubSettingsFixture } from '../../test/fixtures/settings';
+import { snapshotFixture } from '../../test/fixtures/snapshot';
 import AppShell from './AppShell.svelte';
 import { DryRunState, type DryRunHttp } from './dry-run.svelte';
 
@@ -70,14 +71,14 @@ function minWidth(query: string): number {
   return Number(/\d+/.exec(query)?.[0] ?? 0);
 }
 
-function createHub(connection: HubConnectionState) {
+function createHub(connection: HubConnectionState, snapshot: HubStore['snapshot'] = null) {
   return {
     connection,
     configChanged: null,
     connectingVisible: false,
     resyncCount: 0,
     rfStatus: null,
-    snapshot: null,
+    snapshot,
     activityState: null,
     activityProgress: null,
     sleepTimer: null,
@@ -341,11 +342,53 @@ describe('AppShell', () => {
     expect(screen.queryByRole('heading', { name: 'Connect to your Hub' })).toBeNull();
   });
 
-  it('shows no connection banner while the Hub is connecting', async () => {
+  it('names the Hub from its snapshot, else the saved Hub, else "Hub"', async () => {
+    const wrappedHub = (hub = createHub('connected')) =>
+      renderShell(hub, undefined, undefined, {
+        wrapped: true,
+        hubs: { active: { id: 'hub-a', name: 'Den', url: 'http://a.local:8089' } },
+      });
+
+    const first = wrappedHub(createHub('connected', snapshotFixture));
+    expect(await screen.findByRole('link', { name: 'Test Hub · connected' })).toBeTruthy();
+    first.unmount();
+
+    const second = wrappedHub();
+    expect(await screen.findByRole('link', { name: 'Den · connected' })).toBeTruthy();
+    second.unmount();
+
+    renderShell();
+    expect(await screen.findByRole('link', { name: 'Hub · connected' })).toBeTruthy();
+  });
+
+  it('checks the app version against the Hub in a wrapped app, not in the page it serves', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({ status: 'ok', service: 'hub_daemon', min_app_version: '1.3.0' }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const healthReads = () =>
+      fetch.mock.calls.filter(([url]: unknown[]) => String(url).endsWith('/health')).length;
+
+    const served = renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    await tick();
+    expect(healthReads()).toBe(0);
+    served.unmount();
+
+    renderShell(createHub('connected'), undefined, undefined, {
+      wrapped: true,
+      hubs: { active: { id: 'hub-a', name: 'A', url: 'http://a.local:8089' } },
+    });
+    await waitFor(() => expect(healthReads()).toBe(1));
+    vi.unstubAllGlobals();
+  });
+
+  it('shows no connection banner nor word while the Hub is connecting, in the grace period', async () => {
     renderShell(createHub('connecting'));
 
     expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Hub' })).toHaveAttribute('href', '#/settings/hubs');
   });
 
   it('shows the sign-in card instead of the screen when the Hub refuses the socket', async () => {
