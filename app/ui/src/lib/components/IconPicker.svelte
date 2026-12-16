@@ -80,7 +80,9 @@
   }
 
   let catalog = $state.raw<CatalogIcon[]>([]);
-  let custom = $state.raw<CustomIcon[]>([]);
+  /** The Hub's lists as last read; `custom` stays `null` until the uploaded icons are read. */
+  let hubNames: string[] = [];
+  let custom = $state.raw<CustomIcon[] | null>(null);
   let failed = $state('');
   let query = $state('');
   let category = $state<IconCategory>('all');
@@ -127,7 +129,15 @@
         }
       : null,
   );
-  const matches = $derived(filterIcons(current ? [current, ...entries] : entries, category, query));
+  /** The stored icon's tile comes first, so the icon set shows without scrolling. */
+  const pinned = $derived(current ?? selected);
+  const matches = $derived(
+    filterIcons(
+      pinned ? [pinned, ...entries.filter((entry) => entry !== pinned)] : entries,
+      category,
+      query,
+    ),
+  );
   const visible = $derived(matches.slice(0, shown).map((entry) => entry.choice));
 
   // A new search or category starts again with one batch.
@@ -137,27 +147,25 @@
   });
 
   /**
-   * Reads the stock set and the Hub's lists. When the Hub cannot be read, the stock icons are
-   * still offered (drawn by the app), and the lists read before stay.
+   * Reads the stock set and the Hub's two lists, each on its own. A list the Hub cannot give
+   * keeps the one read before (none at first), and the stock icons are still offered (drawn by
+   * the app).
    */
   async function load(): Promise<void> {
     const run = ++reads;
     failed = '';
     try {
-      const hub = Promise.all([getIconNames(http), getCustomIcons(http)]).then(
-        (lists) => ({ lists }),
-        (error: unknown) => ({ error }),
-      );
-      const [stock, read] = await Promise.all([loadStockIcons(), hub]);
+      const hub = Promise.allSettled([getIconNames(http), getCustomIcons(http)]);
+      const [stock, [names, uploaded]] = await Promise.all([loadStockIcons(), hub]);
       if (run !== reads) return;
-      if ('error' in read) failed = errorMessage(read.error);
-      if ('error' in read && catalog.length > 0) return;
-      const [hubNames, uploaded] = 'lists' in read ? read.lists : [[], []];
-      custom = uploaded;
+      if (names.status === 'fulfilled') hubNames = names.value;
+      if (uploaded.status === 'fulfilled') custom = uploaded.value;
+      const error = [names, uploaded].find((read) => read.status === 'rejected');
+      if (error) failed = errorMessage(error.reason);
       catalog = buildCatalog({
         stock,
         hubNames,
-        custom: uploaded,
+        custom: custom ?? [],
         baseUrl: http.baseUrl,
         revision,
       });
@@ -232,7 +240,7 @@
   <Disclosure title={t('icon_picker.custom_title')}>
     <CustomIconForm
       {http}
-      uploaded={custom.map((icon) => icon.filename)}
+      uploaded={custom && custom.map((icon) => icon.filename)}
       onuploaded={uploadedIcon}
     />
   </Disclosure>

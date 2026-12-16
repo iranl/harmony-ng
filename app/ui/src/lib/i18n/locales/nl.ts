@@ -255,6 +255,8 @@ const nl: Catalog = {
     invert_help: 'Toont een donker logo op het donkere scherm van de afstandsbediening.',
     name: 'Pictogramnaam',
     name_taken: 'Er is al een pictogram met deze naam: uploaden vervangt het.',
+    name_unchecked:
+      'De pictogramlijst van de Hub kon niet worden gelezen: een pictogram met deze naam zou worden vervangen.',
     upload: 'Uploaden',
     replace_title: 'Pictogram {name} vervangen?',
     replace: 'Vervangen',

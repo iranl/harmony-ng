@@ -259,6 +259,8 @@ const de: Catalog = {
     invert_help: 'Zeigt ein dunkles Logo auf dem dunklen Bildschirm der Fernbedienung.',
     name: 'Symbolname',
     name_taken: 'Ein Symbol hat diesen Namen: Das Hochladen ersetzt es.',
+    name_unchecked:
+      'Die Symbolliste des Hubs konnte nicht gelesen werden: Ein Symbol mit diesem Namen würde ersetzt.',
     upload: 'Hochladen',
     replace_title: 'Symbol {name} ersetzen?',
     replace: 'Ersetzen',

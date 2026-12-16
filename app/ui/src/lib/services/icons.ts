@@ -64,8 +64,12 @@ export function deleteCustomIcon(
   });
 }
 
-/** An `<svg>` element first, after white space, an XML declaration, comments and a DOCTYPE. */
-const SVG_START = /^(?:<\?xml[^>]*>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|\s)*<svg[\s>/]/i;
+/**
+ * An `<svg>` element first, after white space, an XML declaration, comments and a DOCTYPE. A
+ * comment ends at its first `-->` only: a lazy `[\s\S]*?` inside the repeated group would try
+ * every split of a run of comments, which takes seconds when no `<svg>` follows.
+ */
+const SVG_START = /^(?:<\?xml[^>]*>|<!--(?:(?!-->)[\s\S])*-->|<!DOCTYPE[^>]*>|\s)*<svg[\s>/]/i;
 
 /**
  * An image from another site, downloaded by the Hub (admin only): the page cannot read another

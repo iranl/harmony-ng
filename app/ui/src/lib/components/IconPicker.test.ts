@@ -38,12 +38,12 @@ const own = [
 const drawn = ['M9 9h1'];
 
 /** A Hub that answers the icon routes as the fixtures say, and records the deletes. */
-function hub(options: { lists?: () => Promise<unknown> } = {}) {
+function hub(options: { lists?: (path: string) => Promise<unknown> } = {}) {
   let custom = customIconsFixture;
   // The answer is what the Hub held when asked, even when it comes late.
   const get = vi.fn(async (path: string) => {
     const answer = path === '/api/icons' ? iconNamesFixture : custom.slice();
-    await options.lists?.();
+    await options.lists?.(path);
     return answer;
   });
   const request = vi.fn(async (path: string) => {
@@ -53,7 +53,7 @@ function hub(options: { lists?: () => Promise<unknown> } = {}) {
   });
   const post = vi.fn(async () => uploadedIconFixture);
   const http = { baseUrl: '', get, request, post, getBlob: vi.fn() };
-  return { http: http as unknown as HubHttpClient & typeof http, get, request };
+  return { http: http as unknown as HubHttpClient & typeof http, get, request, post };
 }
 
 function open(value = 'tv', http = hub().http) {
@@ -83,6 +83,16 @@ const image = (name: string) =>
     .closest('label')
     ?.querySelector('img')
     ?.getAttribute('src');
+/** Opens the custom icon form and picks an image file. */
+async function chooseFile(name: string): Promise<void> {
+  await userEvent.click(screen.getByText('Add your own icon'));
+  await userEvent.upload(
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
+    new File(['png'], name, { type: 'image/png' }),
+  );
+  await screen.findByRole('button', { name: 'Upload' });
+}
+
 /** The stock set and the Hub's lists have been read. */
 const loaded = () => screen.findByRole('radio', { name: /^Kodi / });
 
@@ -91,11 +101,12 @@ describe('IconPicker', () => {
     open('fan');
 
     expect(screen.getByRole('radio', { name: 'Fan' })).toBeChecked();
+    // The stored icon first, then the others in their order.
     expect(
       tiles()
         .slice(0, 2)
         .map((tile) => tile.getAttribute('value')),
-    ).toEqual(['tv', 'fan']);
+    ).toEqual(['fan', 'tv']);
 
     await loaded();
     expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
@@ -112,6 +123,16 @@ describe('IconPicker', () => {
     // The Hub's tv.png is the app's own TV icon.
     await search('tv.png');
     expect(tiles().map((tile) => tile.getAttribute('value'))).not.toContain('tv.png');
+  });
+
+  it('shows a stored icon from far down the list first', async () => {
+    open('212.png');
+    await loaded();
+
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
+    expect(tiles()[0]).toBeChecked();
+    await category('Commands');
+    expect(tiles()[0]).toHaveAccessibleName(/^Window Blinds /);
   });
 
   it('keeps a stored icon found nowhere as the current icon, drawn as the app draws it', async () => {
@@ -199,6 +220,48 @@ describe('IconPicker', () => {
     expect(get).toHaveBeenCalledTimes(4);
   });
 
+  it('keeps the uploaded icons when only the names of the Hub’s icons cannot be read', async () => {
+    const { http, post } = hub({
+      lists: async (path) => {
+        if (path === '/api/icons') throw new HubError('http', 'Busy', { status: 503 });
+      },
+    });
+    open('tv', http);
+
+    expect(await screen.findByText(/could not be read: Busy/)).toBeInTheDocument();
+    await loaded();
+    await chooseFile('kodi.png');
+    expect(screen.getByText('An icon has this name: uploading replaces it.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Replace the icon custom_kodi.png?' }),
+    ).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('asks before any upload while the uploaded icons cannot be read', async () => {
+    const { http, post } = hub({
+      lists: async (path) => {
+        if (path !== '/api/icons') throw new HubError('http', 'Busy', { status: 503 });
+      },
+    });
+    open('tv', http);
+    const unchecked = /icon list could not be read: an icon with this name would be replaced/;
+
+    expect(await screen.findByText(/The Hub’s icons could not be read: Busy/)).toBeInTheDocument();
+    await chooseFile('new lamp.png');
+    expect(screen.getByText(unchecked)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    const dialog = screen.getByRole('dialog', {
+      name: 'Replace the icon custom_new_lamp.png?',
+    });
+    expect(within(dialog).getByText(unchecked)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
   it('keeps the icons read before when a later read fails', async () => {
     let refuse = false;
     const { http } = hub({
@@ -278,12 +341,8 @@ describe('IconPicker', () => {
     expect(revision - PAGE_LOAD).toBeGreaterThanOrEqual(0);
     expect(revision - PAGE_LOAD).toBeLessThan(100);
 
-    await userEvent.click(screen.getByText('Add your own icon'));
-    await userEvent.upload(
-      document.querySelector<HTMLInputElement>('input[type="file"]')!,
-      new File(['png'], 'living lamp.png', { type: 'image/png' }),
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await chooseFile('living lamp.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
     await waitFor(() => expect(onchange).toHaveBeenCalledWith('custom_living_lamp.png'));
     await waitFor(() => expect(image('Kodi')).not.toBe(first));

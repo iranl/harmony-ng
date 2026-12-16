@@ -25,8 +25,11 @@
    */
   interface Props {
     http: Pick<HubHttpClient, 'getBlob' | 'post'>;
-    /** The uploaded icons' file names: an upload with one of their names replaces it. */
-    uploaded: readonly string[];
+    /**
+     * The uploaded icons' file names: an upload with one of their names replaces it. `null` when
+     * the Hub's list could not be read: every upload then asks first.
+     */
+    uploaded: readonly string[] | null;
     /** Called with the stored file name once the Hub has it. */
     onuploaded: (filename: string) => void;
   }
@@ -48,7 +51,11 @@
   const cleanName = $derived(customIconName(name));
   const file = $derived(customIconFile(cleanName));
   const taken = $derived(
-    cleanName !== '' && uploaded.some((each) => iconFileKey(each) === iconFileKey(file)),
+    cleanName !== '' &&
+      (uploaded === null || uploaded.some((each) => iconFileKey(each) === iconFileKey(file))),
+  );
+  const takenHint = $derived(
+    uploaded === null ? t('icon_picker.name_unchecked') : t('icon_picker.name_taken'),
   );
   const preview = $derived(image && resizeIcon(image, invert));
   const tooLarge = $derived(preview !== null && preview.bytes > CUSTOM_ICON_MAX_BYTES);
@@ -158,7 +165,7 @@
     <TextField
       label={t('icon_picker.name')}
       autocomplete="off"
-      hint={taken ? t('icon_picker.name_taken') : undefined}
+      hint={taken ? takenHint : undefined}
       bind:value={name}
     />
     <div>
@@ -179,6 +186,7 @@
 <Dialog
   open={confirming}
   title={t('icon_picker.replace_title', { name: file })}
+  message={uploaded === null ? t('icon_picker.name_unchecked') : undefined}
   confirmLabel={t('icon_picker.replace')}
   cancelLabel={t('actions.cancel')}
   onconfirm={upload}

@@ -255,6 +255,8 @@ const fr: Catalog = {
     invert_help: 'Affiche un logo sombre sur l’écran sombre de la télécommande.',
     name: 'Nom de l’icône',
     name_taken: 'Une icône porte ce nom : l’envoi la remplace.',
+    name_unchecked:
+      'La liste des icônes du Hub n’a pas pu être lue : une icône portant ce nom serait remplacée.',
     upload: 'Envoyer',
     replace_title: 'Remplacer l’icône {name} ?',
     replace: 'Remplacer',

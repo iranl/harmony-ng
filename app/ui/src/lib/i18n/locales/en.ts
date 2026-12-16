@@ -264,6 +264,8 @@ const en = {
     invert_help: 'Shows a dark logo on the remote’s dark screen.',
     name: 'Icon name',
     name_taken: 'An icon has this name: uploading replaces it.',
+    name_unchecked:
+      "The Hub's icon list could not be read: an icon with this name would be replaced.",
     upload: 'Upload',
     replace_title: 'Replace the icon {name}?',
     replace: 'Replace',

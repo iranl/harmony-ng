@@ -82,6 +82,16 @@ describe('icon services', () => {
     },
   );
 
+  it('answers at once for a run of comments with no <svg> after it', async () => {
+    // 146 comments fill the 1024 bytes read; a lazy comment pattern took seconds for 26.
+    const answer = new Blob([`${'<!---->'.repeat(146)}x`], { type: 'image/png' });
+    const getBlob = async () => answer;
+    const start = performance.now();
+
+    expect(await fetchIconImage({ getBlob } as unknown as HubHttpClient, 'x')).toBe(answer);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
   it('has the Hub download an image from another site, waiting past its 20 s', async () => {
     const image = new Blob();
     const getBlob = vi.fn(async () => image);
