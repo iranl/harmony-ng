@@ -3,6 +3,7 @@ import { HubError, type HubHttpClient } from './http';
 import type {
   DeviceCommand,
   InstalledPlugin,
+  MacroStep,
   MarketplacePlugin,
   PluginDeviceDefinition,
   PluginPairing,
@@ -261,16 +262,17 @@ export function pluginCombinedCommands(
   pluginId: string,
   definition: PluginDeviceDefinition | undefined,
 ): DeviceCommand[] {
-  const own = { transport: 'plugin', plugin: pluginId };
   return pluginDefaultCommands(pluginId, definition).map((command) =>
     command.transport === 'macro'
-      ? {
-          ...command,
-          macroSteps: command.macroSteps?.map((step) =>
-            step.command ? { ...step, ...own } : step,
-          ),
-        }
-      : { ...command, ...own },
+      ? { ...command, macroSteps: pluginSteps(pluginId, command.macroSteps) }
+      : { ...command, transport: 'plugin', plugin: pluginId },
+  );
+}
+
+/** A sequence's steps on a Combined device: its command steps go to this plugin. */
+export function pluginSteps(pluginId: string, steps: readonly MacroStep[] = []): MacroStep[] {
+  return steps.map((step) =>
+    step.command ? { ...step, transport: 'plugin', plugin: pluginId } : step,
   );
 }
 
