@@ -1931,7 +1931,17 @@
     "activity_editor.test_help",
     "activity_editor.test_failed",
     "activity_editor.test_done",
-    "activity_editor.test_timeout"
+    "activity_editor.test_timeout",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "es": [
     "terms.activity",
@@ -3866,7 +3876,17 @@
     "activity_editor.test_help",
     "activity_editor.test_failed",
     "activity_editor.test_done",
-    "activity_editor.test_timeout"
+    "activity_editor.test_timeout",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "fr": [
     "terms.activity",
@@ -5802,7 +5822,17 @@
     "activity_editor.test_help",
     "activity_editor.test_failed",
     "activity_editor.test_done",
-    "activity_editor.test_timeout"
+    "activity_editor.test_timeout",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "it": [
     "terms.activity",
@@ -7737,7 +7767,17 @@
     "activity_editor.test_help",
     "activity_editor.test_failed",
     "activity_editor.test_done",
-    "activity_editor.test_timeout"
+    "activity_editor.test_timeout",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "nl": [
     "terms.activity",
@@ -9673,6 +9713,16 @@
     "activity_editor.test_help",
     "activity_editor.test_failed",
     "activity_editor.test_done",
-    "activity_editor.test_timeout"
+    "activity_editor.test_timeout",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ]
 }

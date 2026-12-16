@@ -28,7 +28,7 @@ served at `/app/` (`/app` is redirected there).
     "min_app_version": "1.3.0"
   }
   ```
-  `version` is this firmware's version; `min_app_version` is the oldest Android app the Hub works with.
+  `version` is this firmware's version; `min_app_version` is the oldest wrapped app release the Hub works with (the Android app, and the new app's desktop and phone builds), a plain `x.y.z` compared with the app's version. The page the Hub serves does not check it.
 
 ### 1.2 Full Hub Status
 #### `GET /api/status`
