@@ -10,6 +10,7 @@
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
+  import { untrack } from 'svelte';
   import { CommandsPartlySaved, type CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
   import { matcher, type TransportChoice } from '../devices';
@@ -34,6 +35,13 @@
     badges?: (command: ImportCode) => BadgeProps[];
     test: (code: string) => Promise<string>;
     addAll: (fields: readonly CommandFields[]) => Promise<string>;
+    /**
+     * Which of the commands the device lacks are picked (all without it). A new rule picks them
+     * again, as a SmartIR air conditioner's picker does when a mode or a temperature changes.
+     */
+    pick?: (command: ImportCode) => boolean;
+    /** The most commands one import takes, such as the 255 a remote takes of a device. */
+    maxPicks?: number;
   }
 
   let {
@@ -45,16 +53,29 @@
     badges = () => [],
     test,
     addAll,
+    pick,
+    maxPicks,
   }: Props = $props();
 
   const playPaths = phosphorPaths(playIcon);
   const sendable = ({ code }: ImportCode) => code !== '';
   const lacks = (command: ImportCode) => sendable(command) && !hasCommand(device, choice, command);
   let query = $state('');
+  const picksOf = (rule: typeof pick) =>
+    new Set(
+      commands.filter((each) => lacks(each) && (rule?.(each) ?? true)).map(({ name }) => name),
+    );
   // svelte-ignore state_referenced_locally
-  let picked = $state.raw<ReadonlySet<string>>(
-    new Set(commands.filter(lacks).map(({ name }) => name)),
-  );
+  let picked = $state.raw<ReadonlySet<string>>(picksOf(pick));
+  // A new rule picks again; a list read again after an import keeps the picks made by hand.
+  // svelte-ignore state_referenced_locally
+  let rule = pick;
+  $effect(() => {
+    if (pick === rule) return;
+    rule = pick;
+    untrack(() => (picked = picksOf(pick)));
+  });
+  const tooMany = $derived(maxPicks !== undefined && picked.size > maxPicks);
 
   const shown = $derived.by(() => {
     const matches = matcher(query);
@@ -151,8 +172,11 @@
 {:else}
   <EmptyState message={t('command_add.plugin_no_match', { query: query.trim() })} />
 {/if}
+{#if tooMany}
+  <p class="problem" role="alert">{t('command_add.import_too_many', { max: maxPicks ?? 0 })}</p>
+{/if}
 <div class="actions">
-  <Button disabled={request.busy || picked.size === 0} onclick={importPicked}>
+  <Button disabled={request.busy || picked.size === 0 || tooMany} onclick={importPicked}>
     {t('command_add.import_selected', { count: picked.size })}
   </Button>
 </div>
@@ -174,6 +198,12 @@
 
   .actions {
     justify-content: flex-end;
+  }
+
+  .problem {
+    margin: 0;
+    color: var(--error);
+    font-size: var(--size-subtitle);
   }
 
   input[type='checkbox'] {

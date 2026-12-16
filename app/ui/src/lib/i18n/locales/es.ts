@@ -707,6 +707,17 @@ const es: Catalog = {
     community_kind_raw: 'Tiempos en bruto',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Estados del aire acondicionado',
+    community_ac_help:
+      'Este archivo fija cada estado del aparato con su propio código. Elija los modos, velocidades del ventilador, oscilación y temperaturas que importar; los códigos que no fijan ningún estado, como Apagado, quedan marcados.',
+    community_ac_first:
+      'Este archivo tiene más códigos de los que admite un mando ({max} por dispositivo): elija primero los modos que importar.',
+    community_ac_modes: 'Modos',
+    community_ac_fans: 'Velocidades del ventilador',
+    community_ac_swing: 'Oscilación',
+    community_ac_min: 'Temperatura más baja',
+    community_ac_max: 'Temperatura más alta',
+    import_too_many: 'Como máximo {max} comandos de un dispositivo para un mando: elija menos.',
     partly_added: {
       one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
       other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',

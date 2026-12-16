@@ -253,7 +253,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.2.14 | Plugin settings of a plugin device | `plugin_fields.js` | ✅ `plugin-fields.js` | 7.5 | ☑ #539 |
 | 7.2.15 | Delete device; "device in use" dialog lists the activities, keys, slots and B25 keys that use it | `#btnDeleteCurrentDevice`, `decision_dialogs.js` | ✅ `components/hub-decisions.js` | 7.5 | ☑ #539 |
 | 7.2.16 | Link to the BT HID code reference | `index.html` | ❌ | 7.5 | ☑ #539 |
-| 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☐ |
+| 7.2.17 | Inputs: a name and the command that selects it, up to 32, add, remove, checked before the save; a Home Assistant device's list is shown, not edited (#549) | `app/device_inputs.js`, `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #648 |
 
 ### 7.3 Commands of a device
 
@@ -281,7 +281,7 @@ Legacy: `#view-ir`, `app/app_devices_studio.js`, `app/app_devices_irdb.js`,
 | 7.4.09 | HTTP or TCP command: method, path, body, content type, headers; TCP payload as text or hex; placeholders; test, save | `#addModeNet`, `saveNetCommand` | ❌ | 7.5 | ☑ #624 |
 | 7.4.10 | Plugin commands: catalog with filter (the default commands and, since #422, the optional ones), add one, add the defaults | `#addModePluginPresets`, `renderPluginPresetsList` | ❌ | 7.5 | ☑ #626 |
 | 7.4.11 | Plugin custom command (`PLUGIN:<id>:<cmd>`), test, save | `#addModePluginCustom` | ❌ | 7.5 | ☑ #626 |
-| 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☐ |
+| 7.4.12 | SmartIR air conditioner file: pick the modes, fan speeds, swing and temperature range, the codes that match are ticked for the import (#347) | `app/app_devices_irdb.js`, `irdb.js` `climateOptions` | ❌ (`utils/irdb.js` reads the file, no screen) | 7.5 | ☑ this PR |
 | 7.4.13 | Command sequence (macro) of a device: command steps of any of its transports, waits, holds, up to 32 steps, saved as one command (#497) | `app/app_devices_studio.js` | ❌ | 7.5 | ☑ #508 |
 
 ## 8. Bluetooth settings and hosts

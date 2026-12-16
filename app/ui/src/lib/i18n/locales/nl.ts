@@ -707,6 +707,18 @@ const nl: Catalog = {
     community_kind_raw: 'Ruwe tijden',
     community_kind_pronto: 'Pronto-hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Standen van de airco',
+    community_ac_help:
+      'Dit bestand stelt elke stand van het apparaat in met een eigen code. Kies de modi, ventilatorsnelheden, zwenking en temperaturen om te importeren; codes die geen stand instellen, zoals Uit, blijven aangevinkt.',
+    community_ac_first:
+      'Dit bestand heeft meer codes dan een afstandsbediening aankan ({max} per apparaat): kies eerst de modi om te importeren.',
+    community_ac_modes: 'Modi',
+    community_ac_fans: 'Ventilatorsnelheden',
+    community_ac_swing: 'Zwenking',
+    community_ac_min: 'Laagste temperatuur',
+    community_ac_max: 'Hoogste temperatuur',
+    import_too_many:
+      'Hoogstens {max} commando’s van een apparaat voor een afstandsbediening: kies er minder.',
     partly_added: {
       one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
       other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',

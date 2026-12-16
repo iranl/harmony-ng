@@ -716,6 +716,18 @@ const fr: Catalog = {
     community_kind_raw: 'Durées brutes',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'États du climatiseur',
+    community_ac_help:
+      'Ce fichier règle chaque état de l’appareil avec son propre code. Choisissez les modes, vitesses de ventilation, oscillations et températures à importer ; les codes qui ne règlent aucun état, comme Arrêt, restent cochés.',
+    community_ac_first:
+      'Ce fichier a plus de codes qu’une télécommande n’en prend ({max} par appareil) : choisissez d’abord les modes à importer.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Vitesses de ventilation',
+    community_ac_swing: 'Oscillation',
+    community_ac_min: 'Température la plus basse',
+    community_ac_max: 'Température la plus haute',
+    import_too_many:
+      '{max} commandes d’un appareil au plus pour une télécommande : choisissez-en moins.',
     partly_added: {
       one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
       other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',

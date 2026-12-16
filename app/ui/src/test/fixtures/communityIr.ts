@@ -144,6 +144,32 @@ export const smartIrClimateFixture = JSON.stringify({
   },
 });
 
+/** A code per state: signed timings whose last mark tells them apart. */
+const acCode = (n: number) => [9000, -4500, 560, -560, 560 + n * 10];
+
+/**
+ * A SmartIR air conditioner (codes/climate), in the shape of climate/1000.json: modes, fan
+ * speeds, a swing level for one mode, temperatures, and a state whose code another state shares.
+ */
+export const smartIrAcFixture = JSON.stringify({
+  manufacturer: 'Toyotomi',
+  supportedController: 'Broadlink',
+  commandsEncoding: 'Raw',
+  minTemperature: 16,
+  maxTemperature: 30,
+  operationModes: ['cool', 'heat', 'fan_only'],
+  fanModes: ['low', 'high'],
+  commands: {
+    off: acCode(0),
+    cool: {
+      low: { '16': acCode(1), '17': acCode(2) },
+      high: { '16': acCode(3), '17': acCode(2) },
+    },
+    heat: { low: { on: { '24': acCode(4), '30': acCode(5) } } },
+    fan_only: { high: acCode(6) },
+  },
+});
+
 export const smartIrXiaomiFixture = JSON.stringify({
   supportedController: 'Xiaomi',
   commandsEncoding: 'Raw',

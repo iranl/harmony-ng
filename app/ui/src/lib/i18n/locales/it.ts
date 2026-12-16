@@ -708,6 +708,18 @@ const it: Catalog = {
     community_kind_raw: 'Tempi grezzi',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Stati del condizionatore',
+    community_ac_help:
+      'Questo file imposta ogni stato dell’apparecchio con un proprio codice. Scegli le modalità, le velocità della ventola, l’oscillazione e le temperature da importare; i codici che non impostano alcuno stato, come Spento, restano selezionati.',
+    community_ac_first:
+      'Questo file ha più codici di quanti un telecomando ne accetti ({max} per dispositivo): scegli prima le modalità da importare.',
+    community_ac_modes: 'Modalità',
+    community_ac_fans: 'Velocità della ventola',
+    community_ac_swing: 'Oscillazione',
+    community_ac_min: 'Temperatura più bassa',
+    community_ac_max: 'Temperatura più alta',
+    import_too_many:
+      'Al massimo {max} comandi di un dispositivo per un telecomando: scegline meno.',
     partly_added: {
       one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
       other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',

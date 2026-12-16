@@ -717,6 +717,18 @@ const de: Catalog = {
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Zustände der Klimaanlage',
+    community_ac_help:
+      'Diese Datei stellt jeden Zustand des Geräts mit einem eigenen Code ein. Wählen Sie die Modi, Lüfterstufen, Schwenkung und Temperaturen für den Import; Codes, die keinen Zustand einstellen, wie Aus, bleiben angehakt.',
+    community_ac_first:
+      'Diese Datei hat mehr Codes, als eine Fernbedienung annimmt ({max} pro Gerät): Wählen Sie zuerst die Modi für den Import.',
+    community_ac_modes: 'Modi',
+    community_ac_fans: 'Lüfterstufen',
+    community_ac_swing: 'Schwenkung',
+    community_ac_min: 'Niedrigste Temperatur',
+    community_ac_max: 'Höchste Temperatur',
+    import_too_many:
+      'Höchstens {max} Befehle eines Geräts für eine Fernbedienung: Wählen Sie weniger.',
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
