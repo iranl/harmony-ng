@@ -61,12 +61,20 @@ function historyStateBase(): Record<string, unknown> {
 export interface LeaveGuardOptions {
   /** The screen's changes go to the remotes: the RF banner holds Push back while they are unsaved. */
   readonly holdsPush?: boolean;
+  /**
+   * The changes are on their way to the Hub: until it answers, leaving does not offer to discard
+   * them and the top bar's Back is off. A failed save leaves them unsaved, guarded again.
+   */
+  readonly saving?: () => boolean;
 }
 
 interface LeaveGuard {
   readonly dirty: () => boolean;
   readonly holdsPush: boolean;
+  readonly saving: () => boolean;
 }
+
+const notSaving = () => false;
 
 /**
  * A small hash router. The URL is the source of truth (`#/devices/tv-1`), so a deep route
@@ -189,8 +197,11 @@ export class Router {
    * Makes leaving the current screen ask "Discard changes?" while `dirty()` is true, until the
    * returned function removes the guard. Screens use {@link guardUnsavedChanges}.
    */
-  addLeaveGuard(dirty: () => boolean, { holdsPush = false }: LeaveGuardOptions = {}): () => void {
-    const guard: LeaveGuard = { dirty, holdsPush };
+  addLeaveGuard(
+    dirty: () => boolean,
+    { holdsPush = false, saving = notSaving }: LeaveGuardOptions = {},
+  ): () => void {
+    const guard: LeaveGuard = { dirty, holdsPush, saving };
     // Screens add theirs from an effect, which must not come to depend on the list.
     this.leaveGuards = [...untrack(() => this.leaveGuards), guard];
     return () => {
@@ -200,7 +211,12 @@ export class Router {
 
   /** True while the current screen's form has unsaved changes (a leave guard says so). */
   get unsavedChanges(): boolean {
-    return this.leaveGuards.some((guard) => guard.dirty());
+    return this.leaveGuards.some((guard) => guard.dirty() && !guard.saving());
+  }
+
+  /** True while the current screen saves its changes (a leave guard says so). */
+  get saving(): boolean {
+    return this.leaveGuards.some((guard) => guard.saving());
   }
 
   /** True while the current screen has unsaved changes that a push to the remotes would carry. */
@@ -341,7 +357,8 @@ export class Router {
   };
 
   private readonly handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-    if (!this.mustAsk()) return;
+    // A reload or a closed tab would also cut a save short: the browser asks then too.
+    if (this.discarding || !this.leaveGuards.some((guard) => guard.dirty())) return;
     event.preventDefault();
     // Chrome and Edge before 119, still in the build targets, prompt only on returnValue.
     event.returnValue = '';

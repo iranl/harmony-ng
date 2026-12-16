@@ -17,19 +17,28 @@
     title,
     backLabel,
     onback,
+    backDisabled = false,
     actions = [],
     menu,
   }: {
     title: string;
     backLabel: string;
     onback: () => void;
+    /** Back waits, as while the screen saves its changes. */
+    backDisabled?: boolean;
     actions?: readonly TopBarAction[];
     menu?: Snippet;
   } = $props();
 </script>
 
 <header class="top-bar">
-  <IconButton variant="ghost" aria-label={backLabel} icon={backIcon} onclick={onback} />
+  <IconButton
+    variant="ghost"
+    aria-label={backLabel}
+    icon={backIcon}
+    disabled={backDisabled}
+    onclick={onback}
+  />
 
   <h1 class="top-bar__title" tabindex="-1">{title}</h1>
 

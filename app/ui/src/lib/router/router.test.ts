@@ -219,6 +219,32 @@ describe('Router leave guards', () => {
     expect(app.pushHeld).toBe(true);
   });
 
+  it('leaves without asking while the changes are saved, and guards them again if the save fails', async () => {
+    const app = await started();
+    await app.navigate('/devices/tv-1');
+    let saving = true;
+    app.addLeaveGuard(() => true, { holdsPush: true, saving: () => saving });
+    expect(app.unsavedChanges).toBe(false);
+    expect(app.saving).toBe(true);
+    // Until the Hub stores them, a push would not carry them.
+    expect(app.pushHeld).toBe(true);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    // A reload would cut the save short.
+    expect(unload.defaultPrevented).toBe(true);
+
+    saving = false;
+    expect(app.saving).toBe(false);
+    await app.navigate('/settings');
+    expect(app.leavePending).toBe(true);
+
+    app.cancelLeave();
+    saving = true;
+    await app.navigate('/settings');
+    expect(app.leavePending).toBe(false);
+    expect(app.path).toBe('/settings');
+  });
+
   it('asks before navigating away, and stays on "Keep editing"', async () => {
     const app = await onForm();
 

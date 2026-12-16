@@ -106,7 +106,7 @@
     draft !== null && (dropped > 0 || JSON.stringify(draft) !== JSON.stringify(base)),
   );
 
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => saving });
 
   async function load(): Promise<void> {
     loadError = null;

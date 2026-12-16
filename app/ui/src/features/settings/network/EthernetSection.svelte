@@ -53,7 +53,7 @@
   const errors = $derived(ethernetErrors(form));
   const firstError = $derived(Object.values(errors)[0]);
   const dirty = $derived(ethernetDirty(form, saved));
-  guardUnsavedChanges(() => dirty);
+  guardUnsavedChanges(() => dirty, { saving: () => running !== null });
 
   // A static address is the Hub's next one; DHCP leaves only its mDNS name to go by.
   const addresses = $derived(

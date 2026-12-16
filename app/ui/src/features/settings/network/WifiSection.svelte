@@ -64,7 +64,7 @@
   const firstError = $derived(Object.values(errors)[0]);
   const dirty = $derived(wifiDirty(form, savedSsid));
   const countryChanged = $derived(storedCountry !== undefined && selectedCountry !== storedCountry);
-  guardUnsavedChanges(() => dirty || countryChanged);
+  guardUnsavedChanges(() => dirty || countryChanged, { saving: () => running !== null });
 
   // A new network gives the Hub another address: its mDNS name follows it.
   const addresses = $derived(hubAddresses({ hubId, mdns }));

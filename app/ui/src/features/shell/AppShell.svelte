@@ -246,6 +246,7 @@
         {title}
         backLabel={t('actions.back')}
         onback={() => router.back(backTarget)}
+        backDisabled={router.saving}
         actions={topBar.content?.actions}
         menu={topBar.content?.menu}
       />
