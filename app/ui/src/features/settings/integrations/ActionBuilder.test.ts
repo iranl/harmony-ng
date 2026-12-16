@@ -109,6 +109,23 @@ describe('ActionBuilder', () => {
     );
   });
 
+  it('holds each key as long as set, up to the 10 s the script takes, in the step and the test', async () => {
+    const { hub } = renderBuilder();
+    await chooseDevice('TV');
+    await add('PowerOn');
+    await userEvent.click(screen.getByRole('button', { name: 'Longer hold' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Longer hold' }));
+    expect(yaml()).toHaveTextContent('hold_secs: 0.2');
+
+    const hold = screen.getByRole('spinbutton', { name: 'Hold (s)' });
+    await userEvent.clear(hold);
+    await userEvent.type(hold, '25');
+    await userEvent.tab();
+    expect(yaml()).toHaveTextContent('hold_secs: 10');
+    await userEvent.click(screen.getByRole('button', { name: 'Test on the Hub' }));
+    expect(hub.sendCommand).toHaveBeenCalledWith(expect.objectContaining({ hold_secs: 10 }));
+  });
+
   it('offers Retry when the devices cannot be read', async () => {
     const { inventory } = renderBuilder(null, new Error('offline'));
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
