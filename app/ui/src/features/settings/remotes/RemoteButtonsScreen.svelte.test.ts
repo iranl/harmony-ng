@@ -387,9 +387,68 @@ describe('RemoteButtonsScreen', () => {
     };
     await waitFor(() => expect(key('Mute')).toHaveClass('pressed'));
     expect(key('Mute')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Last pressed on the remote: Mute')).toBeTruthy();
+    expect(
+      screen.getByText('Last pressed on the remote: Mute: Amp › Mute (Set here)'),
+    ).toBeTruthy();
     // Selecting it opens no editor: the key's panel shows what it does.
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  const pressed = (button: string, slot = 1, seq = 9): ButtonEvent => ({
+    type: 'button',
+    seq,
+    slot,
+    button,
+    action: 'press',
+    source: 'remote_rf',
+  });
+
+  it('keeps the selection while a key is edited, and lights the pressed one', async () => {
+    const { hub } = setup();
+    await ready();
+    await userEvent.click(key('Guide'));
+    const editor = await screen.findByRole('dialog', { name: /Guide/ });
+    hub.lastButton = pressed('VolumeMute');
+
+    const named = (name: string) =>
+      screen.getByRole('button', { name: new RegExp(`^${name}:`), hidden: true });
+    await waitFor(() => expect(named('Mute')).toHaveClass('pressed'));
+    expect(named('Guide')).toHaveClass('selected');
+    expect(named('Mute')).not.toHaveClass('selected');
+    expect(editor).toBeVisible();
+  });
+
+  it('leaves a name no picture draws alone, as a held on-screen button sends', async () => {
+    const { hub } = setup();
+    await ready();
+    hub.lastButton = pressed('InputHdmi1');
+    await Promise.resolve();
+    expect(screen.getByText('Press a key on the remote to find it here.')).toBeVisible();
+    expect(screen.queryByText(/InputHdmi1/)).toBeNull();
+  });
+
+  it('lights a key of the number pad', async () => {
+    const { hub } = setup();
+    await ready();
+    await pickActivity('Watch TV');
+    hub.lastButton = pressed('Number1');
+    const pad = within(screen.getByRole('group', { name: 'Number pad' }));
+    await waitFor(() =>
+      expect(pad.getByRole('button', { name: /^Number 1:/ })).toHaveClass('pressed'),
+    );
+  });
+
+  it("lights a Smart Keyboard's typing key", async () => {
+    const slots = rfStatusFixture.slots.map((slot) =>
+      slot.slot === 2 ? { ...slot, model: 'smart_keyboard' } : slot,
+    );
+    const { hub } = setup({ slot: '2', rfStatus: { ...rfStatusFixture, slots } });
+    await ready();
+    hub.lastButton = pressed('KeyA', 2);
+    const typing = within(screen.getByRole('group', { name: 'Keyboard' }));
+    await waitFor(() =>
+      expect(typing.getByRole('button', { name: /^Letter A:/ })).toHaveClass('pressed'),
+    );
   });
 
   it("copies another slot's mappings to this one and shows the copy", async () => {

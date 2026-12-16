@@ -234,15 +234,12 @@
     stroke-width: 7;
   }
 
-  /* Down on the physical remote now: lit, whatever the key's binding. */
-  .key.pressed > :first-child {
+  /* Down on the physical remote now: lit, whatever the key's binding (the class twice, to weigh
+     as much as `.key.bound.here`). */
+  .key.pressed.pressed > :first-child {
     fill: var(--primary);
     stroke: var(--primary);
     transition: none;
-  }
-
-  .key.pressed :is(text, .glyph) {
-    fill: var(--on-primary);
   }
 
   /* The focus ring is drawn apart from the selection: focus can be on another key. */
@@ -299,6 +296,15 @@
     pointer-events: none;
   }
 
+  .key.pressed :is(text, .glyph, .multi) {
+    fill: var(--on-primary);
+  }
+
+  .key.pressed .glyph .line {
+    fill: none;
+    stroke: var(--on-primary);
+  }
+
   @media (forced-colors: active) {
     /* Forced colours drop the fill that marks a key bound here: a thicker outline marks it. */
     .key.bound.here > :first-child {
@@ -309,7 +315,7 @@
       stroke-width: 11;
     }
 
-    .key.pressed > :first-child {
+    .key.pressed.pressed > :first-child {
       fill: Highlight;
       stroke: Highlight;
     }

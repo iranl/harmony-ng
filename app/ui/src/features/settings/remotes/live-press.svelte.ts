@@ -1,27 +1,29 @@
 import type { ButtonEvent } from '../../../lib/services/types';
 
-/** How long a released key stays lit, so a quick press is still seen (the Mac Companion's 320 ms). */
+/** How long a released key stays lit, so a quick press is still seen. */
 export const RELEASE_HOLD_MS = 320;
 /** A press whose release never came (the Hub sends none for a held key's repeats) goes dark. */
 export const PRESS_TIMEOUT_MS = 10_000;
 
 /**
  * The key a Hub `button` event (docs/API.md 10.13) names, when it is a physical key of this RF
- * slot: the Hub also sends one for every command a client or an activity sends (`source` `api`),
- * and those must not light the picture. The name is matched to one of the picture's key ids
- * without regard to case; a key the picture does not draw keeps the Hub's name.
+ * slot: the Hub also sends one for `POST /api/button-press` and for a command to an MQTT device
+ * (`source` `api`), and those must not light the picture. The name is matched to one of the
+ * picture's key ids without regard to case; a name no picture draws gives null, as a held
+ * on-screen button sends its command's name here (one that is also a key's name lights that key:
+ * the event does not tell them apart).
  */
 export function physicalKey(
   event: ButtonEvent | null | undefined,
   slot: number | undefined,
-  ids: Iterable<string> = [],
+  ids: Iterable<string>,
 ): string | null {
   if (!event || event.type !== 'button' || slot === undefined) return null;
   if (event.source !== 'remote_rf' || event.slot !== slot) return null;
   if (typeof event.button !== 'string' || event.button === '') return null;
   const wanted = event.button.toLowerCase();
   for (const id of ids) if (id.toLowerCase() === wanted) return id;
-  return event.button;
+  return null;
 }
 
 /**
@@ -45,7 +47,7 @@ export class LivePress {
   take(
     event: ButtonEvent | null | undefined,
     slot: number | undefined,
-    ids: Iterable<string> = [],
+    ids: Iterable<string>,
   ): string | null {
     if (!event || event === this.#seen) return null;
     this.#seen = event;
@@ -64,13 +66,6 @@ export class LivePress {
     // A press waits for its release; any other action (a tap told apart by the Hub) is one blink.
     this.#darken(key, event.action === 'press' ? PRESS_TIMEOUT_MS : RELEASE_HOLD_MS);
     return key;
-  }
-
-  /** Forgets the keys, as when the page turns to another slot. */
-  reset(): void {
-    clearTimeout(this.#timer);
-    this.pressed = null;
-    this.last = null;
   }
 
   dispose(): void {

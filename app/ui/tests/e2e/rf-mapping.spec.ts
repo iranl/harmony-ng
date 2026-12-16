@@ -247,3 +247,38 @@ test("keeps a Smart Keyboard's keys 48 px on a phone, its typing keys scrolling 
   await expect(frame).toHaveCSS('mask-image', 'none');
   expect(await frame.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 });
+
+test('lights a key bound here while it is down on the remote, with a readable legend', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, {
+    maps: { '1': { activities: { '-1': { VolumeMute: ampMute } } } },
+  });
+  await page.goto('/#/settings/remotes/1/buttons');
+  const mute = key(page, 'Mute');
+  await expect(mute).toHaveAccessibleName('Mute: Amplifier › Mute (Set here)');
+  const colour = (token: string) =>
+    page.evaluate((name) => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = `var(${name})`;
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    }, token);
+  const body = mute.locator('> :first-child');
+  await expect(body).toHaveCSS('fill', await colour('--primary-container'));
+
+  hub.push({
+    type: 'button',
+    slot: 1,
+    button: 'VolumeMute',
+    action: 'press',
+    source: 'remote_rf',
+  });
+  await expect(body).toHaveCSS('fill', await colour('--primary'));
+  await expect(mute.locator('.glyph')).toHaveCSS('fill', await colour('--on-primary'));
+  await expect(mute.locator('.glyph .line').first()).toHaveCSS(
+    'stroke',
+    await colour('--on-primary'),
+  );
+});

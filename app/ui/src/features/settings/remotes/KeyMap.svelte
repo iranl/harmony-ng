@@ -128,18 +128,14 @@
 
   const live = new LivePress(untrack(() => button));
   onDestroy(() => live.dispose());
-  /** Every key the pictures draw, to match the Hub's key names to. */
+  /** The keys this remote's pictures draw, to match the Hub's key names to. */
   const drawnKeys = $derived(
-    [DRAWINGS[model], NUMBER_PAD, GESTURE_PAD, KEYBOARD].flatMap((pad) =>
-      pad.keys.map((key) => key.id),
-    ),
+    [
+      ...[DRAWINGS[model], NUMBER_PAD, GESTURE_PAD],
+      ...(model === 'smart_keyboard' ? [KEYBOARD] : []),
+    ].flatMap((pad) => pad.keys.map((key) => key.id)),
   );
   const slotNumber = $derived(remote?.slot);
-  let shownSlot: number | undefined;
-  $effect(() => {
-    if (slotNumber !== shownSlot) untrack(() => live.reset());
-    shownSlot = slotNumber;
-  });
   $effect(() => {
     const event = button;
     untrack(() => {
@@ -287,7 +283,11 @@
 </div>
 
 <p class="live" aria-live="polite">
-  {live.last ? t('remote_map.live_last', { key: keyName(live.last) }) : t('remote_map.live_hint')}
+  {#if live.last}
+    {t('remote_map.live_last', { key: keyState(live.last).label })}
+  {:else if remote?.active}
+    {t('remote_map.live_hint')}
+  {/if}
 </p>
 
 <div class="columns">

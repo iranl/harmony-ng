@@ -3,14 +3,19 @@ import type { ButtonEvent } from '../../../lib/services/types';
 import { LivePress, physicalKey, PRESS_TIMEOUT_MS, RELEASE_HOLD_MS } from './live-press.svelte';
 
 let seq = 0;
-function rf(button: string, action: string, slot = 1, source = 'remote_rf'): ButtonEvent {
+function rf(
+  button: string,
+  action: ButtonEvent['action'],
+  slot = 1,
+  source = 'remote_rf',
+): ButtonEvent {
   return {
     type: 'button',
     seq: ++seq,
     ts: 1,
     slot,
     button,
-    action: action as ButtonEvent['action'],
+    action,
     source,
   };
 }
@@ -22,8 +27,9 @@ describe('physicalKey', () => {
     expect(physicalKey(rf('volumeup', 'press'), 1, ids)).toBe('VolumeUp');
   });
 
-  it("keeps the Hub's name for a key the picture does not draw", () => {
-    expect(physicalKey(rf('Sound', 'press'), 1, ids)).toBe('Sound');
+  it('ignores a name no picture draws, as a held on-screen button sends', () => {
+    expect(physicalKey(rf('InputHdmi1', 'press'), 1, ids)).toBeNull();
+    expect(physicalKey(rf('Unknown', 'press'), 1, ids)).toBeNull();
   });
 
   it("ignores another slot's keys and the commands clients send", () => {
@@ -31,6 +37,8 @@ describe('physicalKey', () => {
     expect(physicalKey(rf('VolumeUp', 'press', 1, 'api'), 1, ids)).toBeNull();
     expect(physicalKey({ ...rf('VolumeUp', 'press'), slot: undefined }, 1, ids)).toBeNull();
     expect(physicalKey(rf('VolumeUp', 'press'), undefined, ids)).toBeNull();
+    const noSlot = { ...rf('VolumeUp', 'press'), slot: undefined };
+    expect(physicalKey(noSlot, undefined, ids)).toBeNull();
     expect(physicalKey(null, 1, ids)).toBeNull();
   });
 });
@@ -87,13 +95,5 @@ describe('LivePress', () => {
     const next = rf('VolumeMute', 'press');
     expect(live.take(next, 1, ids)).toBe('VolumeMute');
     expect(live.take(next, 1, ids)).toBeNull();
-  });
-
-  it('forgets the keys on reset', () => {
-    const live = new LivePress();
-    live.take(rf('VolumeUp', 'press'), 1, ids);
-    live.reset();
-    expect(live.pressed).toBeNull();
-    expect(live.last).toBeNull();
   });
 });
