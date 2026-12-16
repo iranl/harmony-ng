@@ -83,6 +83,9 @@ python tools/root_hub_usb.py --hub-ip <YOUR_HUB_IP>
 python tools/root_hub_usb.py --wifi-ssid "YourNetworkName"   # asks for the Wi-Fi password
 ```
 
+> [!NOTE]
+> **Hub never detected on USB?** If `root_hub_usb.py` reports "Harmony Hub not detected on USB" on every cable and PC (some Standard Hubs never enumerate over USB), root it over the network instead — see **Step 2.3: LAN Rooting**.
+
 The tool automatically:
 1. Detects the Harmony Hub on USB HID (`046D:C129` or `046D:C132`).
 2. **Checks Firmware Version**: Queries `/sys/sysinfo` over USB HID and checks against the official Logitech SUS update servers (v4.15.600 for standard Hub Skin 97, v10.0.230 for Pro 2400 Skin 115). If the Hub is not running latest firmware, it prompts:
@@ -118,8 +121,13 @@ What `tools/root_hub_usb.py` needs, and when it stops:
 
 Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot`, `--no-backup` and `--backup-only` (with `--hub-ip`: only the stock backup of a Hub rooted earlier).
 
-### Step 2.3: LAN Rooting (Harmony Pro 2400)
-Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
+### Step 2.3: LAN Rooting (Harmony Pro 2400, or a Standard Hub that will not enumerate on USB)
+Root the Hub over the network with `tools/root_hub_lan.py` (shipped in the release bundle beside `root_hub_usb.py`) instead of USB HID. This is the **only** path for the Harmony Pro 2400 (no USB data port, read-only SquashFS `/`), and a working **fallback for a Standard Hub** whose Micro-USB port never enumerates on your PC (no device in Device Manager, no connect sound, and `root_hub_usb.py` reports "Harmony Hub not detected on USB" even with a known-good data cable — see [issue #458](https://github.com/iranl/harmony-ng/issues/458)).
+
+> [!IMPORTANT]
+> **The LAN tool needs an unprovisioned Hub.** The local root path it uses is only permitted while the Hub has no cloud account bound (factory-reset state). On both models the sequence below reaches that state; do **not** complete Logitech cloud login.
+
+#### Harmony Pro 2400 (Ethernet)
 
 1. **Factory reset** the Pro 2400 (clears cloud auth so the local `setup.firmware?packageremove` path is permitted).
 2. **Connect Ethernet**: Plug the Pro 2400 into your network via RJ45/PoE so `eth1` obtains an IP address.
@@ -136,6 +144,22 @@ Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only Sq
 
 > [!NOTE]
 > **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `tag_ar9331.ko` / `CONFIG_NET_DSA_AR9331`) are supported.
+
+#### Standard Hub over Wi-Fi (USB will not enumerate)
+
+A Standard Hub has no Ethernet, so it must first join your Wi-Fi, and the LAN tool needs it unprovisioned. Use the official Logitech Harmony app only to put the Hub on Wi-Fi, then stop before it binds a cloud account (confirmed working on a Standard Hub in [issue #458](https://github.com/iranl/harmony-ng/issues/458)):
+
+1. **Factory reset** the Hub (hold the reset/pair button until the LED flashes red). This clears any cloud account and returns it to the unprovisioned state the LAN tool needs.
+2. **Join Wi-Fi with the Logitech Harmony app**: in the phone app, choose **Set up a new hub**. Let it discover the Hub and join it to your 2.4 GHz Wi-Fi. When the app moves on to **sign in with your Logitech account**, it will hang (the MyHarmony cloud is EOL) — **quit the app here**. Do not log in. The Hub is now on your Wi-Fi but still unprovisioned.
+3. **Find the Hub's IP** from your router's client list (or the app's device screen before you quit).
+4. **Run the LAN root tool** against that address:
+   ```bash
+   python tools/root_hub_lan.py <YOUR_HUB_IP>
+   ```
+   It provisions offline (`mode=2`), enables XMPP, stages Dropbear and takes the stock backup, the same as for the Pro 2400 above. On a Standard Hub SSH then persists across reboots (writable `/`), so you can continue straight to **Step 2.4** and the kernel install.
+
+> [!TIP]
+> Try `root_hub_usb.py` (Step 2.2) first — it checks and updates firmware and is the tested path for Standard Hubs. Fall back to the LAN tool only when the Hub never appears on USB on any cable or PC.
 
 ### Step 2.4: Verify SSH Access
 Test SSH connectivity over your local network:
