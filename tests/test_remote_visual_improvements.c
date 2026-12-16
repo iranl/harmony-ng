@@ -260,6 +260,21 @@ int main(void) {
     handle_screen_touch_tap(60, 150);
     CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1 && drain_rf(NULL, 0, bp, 8) == 0,
           "a right-to-left swipe on VIEW_FAVORITES opens the Device Browser with no RF command sent");
+    static const ui_view_t back[] = { VIEW_DEVICE_BROWSER, VIEW_FAVORITES, VIEW_NUMPAD, VIEW_DEVICES, VIEW_ACTIVITIES };
+    for (int key = 0; key < 2; key++) {
+        bool in_order = true;
+        g_current_view = VIEW_SETTINGS;
+        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+        for (size_t i = 0; i < sizeof(back) / sizeof(back[0]); i++) {
+            g_touch_down_x = 60;
+            g_touch_down_y = 150;
+            if (key) ui_go_back();
+            else handle_screen_touch_tap(200, 150);
+            if (g_current_view != back[i]) in_order = false;
+        }
+        CHECK(in_order, key ? "Back goes from Settings to home one page at a time"
+                            : "left-to-right swipes go from Settings to home one page at a time");
+    }
     g_rf_device_count = saved_dc;
     favorites_open();
 

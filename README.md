@@ -251,6 +251,10 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
          <td align="center"><b>Commands</b><br><br><img src="docs/images/remote_commands.png" alt="Commands Screen" width="160px"></td>
          <td align="center"><b>Settings</b><br><br><img src="docs/images/remote_settings.png" alt="Settings Screen" width="160px"></td>
        </tr>
+       <tr>
+         <td align="center"><b>Number pad</b><br><br><img src="docs/images/remote_numpad.png" alt="Number Pad Screen" width="160px"></td>
+         <td align="center"><b>Favorites</b><br><br><img src="docs/images/remote_favorites.png" alt="Favorites Screen" width="160px"></td>
+       </tr>
      </table>
    </div>
 
