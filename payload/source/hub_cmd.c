@@ -926,7 +926,15 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         /* POST /api/device-power (4.4b): the reply's fields on success; on a 409 the running job
          * as well (ack_with keeps only the error of a failure) */
         cJSON *rest = NULL;
+        /* the job's Home Assistant steps go out with this route's origin (WebSocket api, MQTT
+         * mqtt) and are refused where a direct command from here would be: over MQTT they need
+         * the broker login (12.1, 12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = device_power_request(req, &rest);
+        ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
         if (r && code == 409 && rest) {
             const cJSON *b = cJSON_GetObjectItemCaseSensitive(rest, "busy");

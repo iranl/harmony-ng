@@ -610,8 +610,29 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
  * goes out (hw_action.h). Main loop only (orch_tick, under the queue lock). */
 #define ORCH_MAX_HOLDS 8
 static hw_hold_t g_held[ORCH_MAX_HOLDS];
-/* the hold came from Help: its ticks go out with origin repair, as its press (12.4) */
+/* the hold came from Help: its ticks go out with origin repair, as its press (12.4); from a
+ * device-power job: with its caller */
 static uint8_t g_held_repair[ORCH_MAX_HOLDS];
+static orch_caller_t g_held_caller[ORCH_MAX_HOLDS];
+
+static int (*s_mqtt_login)(void);
+
+void orch_set_mqtt_login(int (*fn)(void)) {
+    s_mqtt_login = fn;
+}
+
+/* The context a step's Home Assistant command goes out with (12.4 origin, 12.1 refusals): a
+ * device-power job's step with its caller's origin and route (over MQTT the broker login counts
+ * now, as for a queued MQTT job), a Help step with origin repair, any other with origin activity */
+static void step_ctx_init(ha_send_ctx_t *c, uint8_t repair, const orch_caller_t *caller) {
+    if (caller && caller->set) {
+        ha_ctx_init(c, caller->origin);
+        c->route = caller->route;
+        c->mqtt_login = caller->route == HA_ORIGIN_MQTT && (s_mqtt_login ? s_mqtt_login() : caller->mqtt_login);
+    } else {
+        ha_ctx_init(c, repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    }
+}
 
 static void hold_release(void) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
@@ -654,6 +675,7 @@ static int hold_press(const orch_step_t *step) {
     }
     uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
     g_held_repair[slot - g_held] = step->repair;
+    g_held_caller[slot - g_held] = step->caller;
     ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
     return hw_hold_press_ref(slot, step->device_id, 0,
                              step->command_id[0] ? step->command_id : NULL,
@@ -681,7 +703,7 @@ static int hold_service(uint64_t now) {
         snprintf(cmd, sizeof(cmd), "%s", g_held[i].command);
         snprintf(dev, sizeof(dev), "%s", g_held[i].target);
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, g_held_repair[i] ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+        step_ctx_init(&hctx, g_held_repair[i], &g_held_caller[i]);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int still = hw_hold_tick(&g_held[i], now);
         ha_ctx_pop(hprev);
@@ -709,7 +731,7 @@ static int hold_service(uint64_t now) {
 static int execute_step(const orch_step_t *step) {
     int rc = 0;
     ha_send_ctx_t hctx;
-    ha_ctx_init(&hctx, step->repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    step_ctx_init(&hctx, step->repair, &step->caller);
     /* the step's fixed value of a Home Assistant slider or select (12.4) */
     cJSON *step_val = step_value_load(step->value);
     hctx.value = step_val;
@@ -1443,6 +1465,32 @@ static size_t warm_hint(orch_warm_t *hint) {
     return n;
 }
 
+/* The caller of a device-power request: the calling thread's context (none: the API) */
+static void caller_take(orch_caller_t *c) {
+    const ha_send_ctx_t *x = g_ha_ctx;
+    c->set = 1;
+    c->origin = (uint8_t)(x ? x->origin : HA_ORIGIN_API);
+    c->route = (uint8_t)(x ? x->route : HA_ORIGIN_API);
+    c->mqtt_login = (uint8_t)(x && x->mqtt_login);
+}
+
+/* The first Home Assistant step of a device-power job that the caller (the calling thread's
+ * context) may not send, as a direct command from its route would be refused (12.1: port 8088,
+ * authentication off, MQTT without a broker login): its result, else 0. The other refusals (no
+ * bridge, not exported, a value) are the run's, as for an activity's step: the job sends its other
+ * steps and counts that one as not sent. */
+static int caller_refusal(const orch_step_t *steps, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        const orch_step_t *s = &steps[i];
+        if (s->type != STEP_ACT_DEVICE_CMD || !s->device_id[0] || (!s->command_id[0] && !s->command_name[0])) continue;
+        int rc = hw_device_command_ha_check_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                                s->command_name[0] ? s->command_name : NULL,
+                                                s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL);
+        if (rc == HW_ERR_HA_AUTH_OFF || rc == HW_ERR_HA_MQTT_LOGIN || rc == HW_ERR_HA_LEGACY) return rc;
+    }
+    return 0;
+}
+
 static size_t job_hand_over(const char *activity_id, orch_warm_t *hint) {
     size_t n = warm_hint(hint);
     if (g_device_job[0]) {
@@ -1477,6 +1525,20 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     int in_job = g_device_job[0] && (strcmp(g_device_job, device_id) == 0 || warm_find(device_id) >= 0);
     int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info, !in_job);
     if (rc == 0) info->step_count = n;
+    /* the job's Home Assistant steps go out with the request's origin and route (12.4), and the
+     * request is refused where a direct command from there would be (12.1); a dry run sends
+     * nothing and answers at any time */
+    orch_caller_t caller;
+    caller_take(&caller);
+    for (size_t i = 0; rc == 0 && i < n; i++) steps[i].caller = caller;
+    if (rc == 0 && !dry_run && n > 0) {
+        info->refused = caller_refusal(steps, n);
+        if (info->refused) {
+            ORCH_LOG("Orch: power %s device %s refused: a Home Assistant step its caller may not send (%d)",
+                     on ? "on" : "off", device_id, info->refused);
+            rc = -6;
+        }
+    }
     /* the device's own steps and warm-up, before a wait for another device's warm-up is added */
     uint32_t own_duration = info->duration_ms;
     size_t own_steps = n;

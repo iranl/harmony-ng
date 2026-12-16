@@ -329,6 +329,13 @@ int device_power_request(const cJSON *req, cJSON **out) {
         *out = dp_error("Device not found");
         return 404;
     }
+    if (rc == -6) {
+        /* a Home Assistant step this route may not send: answered as a direct command (12.1) */
+        const char *text = NULL;
+        int code = hw_send_result_http(info.refused, &text);
+        *out = dp_error(text ? text : "Forbidden");
+        return code ? code : 403;
+    }
     if (rc == -2) {
         char msg[128];
         if (strcmp(info.busy, "device_power") == 0)
@@ -562,7 +569,12 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     if (strcmp(clean_path, "/api/device-power") == 0 && strcmp(method, "POST") == 0) {
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         cJSON *resp = NULL;
+        /* the job's Home Assistant steps go out with origin api (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_API);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = device_power_request(req_j, &resp);
+        ha_ctx_pop(hprev);
         cJSON_Delete(req_j);
         if (resp) send_cjson_resp(client_fd, code, resp);
         else send_json_error(client_fd, 500, "out of memory");
