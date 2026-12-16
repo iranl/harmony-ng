@@ -2523,6 +2523,9 @@ const en = {
     },
     in_sync: 'in sync',
     sync_pending: 'update pending',
+    ble_connected: 'Bluetooth remote connected',
+    ble_paired: 'Bluetooth remote paired',
+    keyboard_ready: 'keyboard ready',
     bt_off: 'Bluetooth off',
     no_host: 'No host connected',
     hosts: {

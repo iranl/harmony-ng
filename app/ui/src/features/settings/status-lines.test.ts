@@ -9,6 +9,9 @@ import type { UpdateOffer } from '../../lib/services/update';
 import { mockHubHttp } from '../../test/mock-hub-http';
 import { SettingsStatus, type StatusHub } from './status-lines.svelte';
 
+/** The Bluetooth status without a Bluetooth remote, for the lines of the Harmony remotes alone. */
+const noBle = { ...btStatusFixture, remote: null };
+
 const oneRemote = {
   ...rfStatusFixture,
   slots: rfStatusFixture.slots.map((slot, index) => ({ ...slot, active: index === 0 })),
@@ -55,8 +58,8 @@ describe('SettingsStatus', () => {
     expect(http.get).toHaveBeenCalledWith('/api/plugins');
     expect(status.lines).toMatchObject({
       hub: 'Test Hub · 2.4.2',
-      remotes: 'Harmony Ultimate · 87% · in sync',
-      bluetooth: '1 host connected',
+      remotes: 'Harmony Ultimate · 87% · in sync · Bluetooth remote connected',
+      bluetooth: '1 host connected · keyboard ready',
       integrations: 'MQTT connected · 192.0.2.50 · Home Assistant',
       // The plugin list did not answer: the row says nothing rather than something wrong.
       plugins: undefined,
@@ -84,7 +87,9 @@ describe('SettingsStatus', () => {
   });
 
   it('counts the remotes when more than one is paired', () => {
-    expect(setup({ rfStatus: rfStatusFixture }).status.lines.remotes).toBe('2 remotes');
+    expect(setup({ rfStatus: rfStatusFixture, btStatus: noBle }).status.lines.remotes).toBe(
+      '2 remotes',
+    );
   });
 
   it('leaves a USB dongle out of the remotes, and names a remote without a screen alone', () => {
@@ -93,10 +98,43 @@ describe('SettingsStatus', () => {
       ({ ...rfStatusFixture, slots }) as typeof rfStatusFixture;
     const dongle = { ...companion, model: 'usb_dongle' };
 
-    expect(setup({ rfStatus: rfStatus(ultimate, dongle) }).status.lines.remotes).toBe(
+    expect(
+      setup({ rfStatus: rfStatus(ultimate, dongle), btStatus: noBle }).status.lines.remotes,
+    ).toBe('Harmony Ultimate · 87% · in sync');
+    expect(setup({ rfStatus: rfStatus(companion), btStatus: noBle }).status.lines.remotes).toBe(
+      'Harmony Companion',
+    );
+  });
+
+  it('says how the Bluetooth remote is, as the legacy badge did', () => {
+    const lines = (btStatus: StatusHub['btStatus'], rfStatus: StatusHub['rfStatus'] = oneRemote) =>
+      setup({ btStatus, rfStatus }).status.lines;
+    const paired = { ...btStatusFixture, remote: { connected: false, addr: '11:22:33:44:55:66' } };
+    const none = { ...btStatusFixture, remote: { connected: false, addr: '00:00:00:00:00:00' } };
+    const noRemote = { ...rfStatusFixture, slots: [] };
+
+    expect(lines(paired).remotes).toBe(
+      'Harmony Ultimate · 87% · in sync · Bluetooth remote paired',
+    );
+    expect(lines(none).remotes).toBe('Harmony Ultimate · 87% · in sync');
+    // No Harmony remote is no news next to a Bluetooth one; none at all says so.
+    expect(lines(btStatusFixture, noRemote).remotes).toBe('Bluetooth remote connected');
+    expect(lines(none, noRemote).remotes).toBe('No remote paired');
+    // The RF receiver off still says so; Bluetooth off has no remote to tell.
+    expect(lines(btStatusFixture, { ...rfStatusFixture, running: false }).remotes).toBe(
+      'RF receiver off · Bluetooth remote connected',
+    );
+    expect(lines({ ...btStatusFixture, running: false }).remotes).toBe(
       'Harmony Ultimate · 87% · in sync',
     );
-    expect(setup({ rfStatus: rfStatus(companion) }).status.lines.remotes).toBe('Harmony Companion');
+  });
+
+  it('says the keyboard is ready only with a host connected', () => {
+    const noHost = {
+      ...btStatusFixture,
+      hosts: btStatusFixture.hosts.map((host) => ({ ...host, connected: false })),
+    };
+    expect(setup({ btStatus: noHost }).status.lines.bluetooth).toBe('No host connected');
   });
 
   it('says nothing before the Hub has sent its state', () => {

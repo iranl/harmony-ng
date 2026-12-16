@@ -189,7 +189,7 @@ Legacy: `#view-overview` (the Settings tab), `loadDashboard`. `frontend/`: part 
 | 5.05 | Running activity, name and id | `#dashActiveActName` | ✅ Remote tab | 7.3 | ☑ #507 |
 | 5.06 | Flash storage: free, used, data cache; refresh | `#dashFlashVal`, `refreshDiskSpace` | 🟡 free space only | 7.6 System | ☑ #507 |
 | 5.07 | Software update state | `#dashUpdateBadge` | 🟡 check only | 7.6 Hub | ☑ #507 |
-| 5.08 | Shortcut cards to every setup page, with live badges (RF state, BLE remote, BT host, keyboard, MQTT, IP, plugins count, disk, active Hub) | `index.html` `#view-overview` | 🟡 setup menu without badges | 7.6 Settings list | ☐ all but the BLE remote and keyboard badges: #507 |
+| 5.08 | Shortcut cards to every setup page, with live badges (RF state, BLE remote, BT host, keyboard, MQTT, IP, plugins count, disk, active Hub) | `index.html` `#view-overview` | 🟡 setup menu without badges | 7.6 Settings list | ☑ all but the BLE remote and keyboard badges: #507; the Bluetooth remote on the Remotes row (connected or paired, from `bt_status`) and the keyboard ready on the Bluetooth row once a host is connected: #651 |
 
 ## 6. Activities setup
 

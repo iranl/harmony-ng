@@ -2561,6 +2561,9 @@ const es: Catalog = {
     },
     in_sync: 'sincronizado',
     sync_pending: 'actualización pendiente',
+    ble_connected: 'Mando Bluetooth conectado',
+    ble_paired: 'Mando Bluetooth emparejado',
+    keyboard_ready: 'teclado listo',
     bt_off: 'Bluetooth desactivado',
     no_host: 'Ningún host conectado',
     hosts: {
