@@ -1,6 +1,6 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
 
-export type StepId = 'name' | 'devices' | 'inputs' | 'sequences' | 'review';
+export type StepId = 'name' | 'devices' | 'inputs' | 'buttons' | 'sequences' | 'review';
 
 /** Each step's segment label, its question and its line of help (docs/UI_DESIGN.md 10.2). */
 export const STEP_TITLES: Record<
@@ -22,6 +22,11 @@ export const STEP_TITLES: Record<
     question: 'activity_editor.inputs_question',
     help: 'activity_editor.inputs_help',
   },
+  buttons: {
+    label: 'activity_editor.step_buttons',
+    question: 'activity_editor.buttons_question',
+    help: 'activity_editor.buttons_help',
+  },
   sequences: {
     label: 'activity_editor.step_sequences',
     question: 'activity_editor.sequences_question',
@@ -35,11 +40,9 @@ export const STEP_TITLES: Record<
 };
 
 /**
- * The wizard's steps. An activity's sequences are not one of them: Review opens them under
- * Advanced. The Buttons step (default key bindings and the control roles behind them) comes with
- * lot 07, which owns the key maps, between Inputs and Review (docs/UI_DESIGN.md 7.4). Power Off has
- * its steps only.
+ * The wizard's five steps (docs/UI_DESIGN.md 7.4). An activity's sequences are not one of them:
+ * Review opens them under Advanced. Power Off has its steps only.
  */
 export function wizardSteps(powerOff: boolean): StepId[] {
-  return powerOff ? ['sequences', 'review'] : ['name', 'devices', 'inputs', 'review'];
+  return powerOff ? ['sequences', 'review'] : ['name', 'devices', 'inputs', 'buttons', 'review'];
 }

@@ -1,6 +1,6 @@
 {
   "cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?config",
-  "id": "3ee47273-c156-4dc7-bffa-ec08c6e731f9",
+  "id": "4cbc510f-aaef-4eb0-a7a2-dd5b739d75ce",
   "code": 200,
   "msg": "OK",
   "data": {
@@ -260,7 +260,7 @@
       }
     ],
     "global": {
-      "timeStampHash": "d8778aad;1234567",
+      "timeStampHash": "749ddc3c;1234567",
       "locale": "en-US"
     },
     "content": {},

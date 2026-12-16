@@ -67,6 +67,52 @@ test('binds a key, keeps it through a live event, saves it and reverts the next 
   await expect(page.getByText('Push to remote requested.')).toBeVisible();
 });
 
+test('adds, edits and orders the on-screen buttons of an activity and of a device page', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, {
+    maps: { '1': { activities: { '-1': { VolumeMute: ampMute } } } },
+  });
+  await page.goto('/#/settings/remotes/1/buttons');
+  await page.getByLabel('Activity', { exact: true }).selectOption('Watch TV');
+
+  for (const command of ['Guide', 'Mute']) {
+    await page.getByRole('button', { name: 'Add a button' }).click();
+    const sheet = page.getByRole('dialog', { name: 'New on-screen button' });
+    await sheet.getByRole('combobox', { name: 'Command' }).selectOption(command);
+    await sheet.getByRole('button', { name: 'Save' }).click();
+  }
+  await page.getByRole('button', { name: 'More for Mute' }).click();
+  await page.getByRole('menuitem', { name: 'Move up' }).click();
+  await page
+    .getByRole('list', { name: 'On-screen buttons' })
+    .getByRole('button', { name: /^Guide/ })
+    .click();
+  await page.getByRole('dialog').getByLabel('Width').selectOption('Half width');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+
+  // The amplifier's page: its own buttons, starting from its commands.
+  await page.getByRole('tab', { name: 'Device' }).click();
+  await page.getByLabel('Device', { exact: true }).selectOption('Amplifier');
+  await page.getByRole('button', { name: 'Choose the buttons' }).click();
+  await page.getByRole('button', { name: 'More for VolumeUp' }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+
+  await page.getByRole('button', { name: 'Save to the Hub' }).click();
+  await expect(page.getByText('Remote map saved to Hub.')).toBeVisible();
+  const body = hub.posts[0]!.body as {
+    activities: Record<string, { screen_buttons?: unknown }>;
+    devices: Record<string, { screen_buttons?: unknown }>;
+  };
+  expect(body.activities['100']!.screen_buttons).toEqual([
+    { label: 'Mute', deviceId: '1', command: 'Mute' },
+    { label: 'Guide', deviceId: '1', command: 'Guide', width: '50' },
+  ]);
+  expect(body.devices['2']!.screen_buttons).toEqual(
+    expect.not.arrayContaining([expect.objectContaining({ command: 'VolumeUp' })]),
+  );
+});
+
 test('copies a slot, then previews a preset before it binds the activity only', async ({
   page,
 }) => {

@@ -1,0 +1,155 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import FormSheet from '../../../lib/components/FormSheet.svelte';
+  import SelectField from '../../../lib/components/SelectField.svelte';
+  import SwitchRow from '../../../lib/components/SwitchRow.svelte';
+  import TextField from '../../../lib/components/TextField.svelte';
+  import { t } from '../../../lib/i18n/index.svelte';
+  import {
+    commandsOf,
+    deviceById,
+    SLEEP_TIMER_MAX_MINUTES,
+    summarizeBinding,
+    type Names,
+  } from './button-map';
+  import { commandChoices, deviceOptions } from './command-options';
+  import {
+    MAX_LABEL_LENGTH,
+    screenButtonForm,
+    screenButtonFromForm,
+    type ScreenButton,
+    type ScreenButtonsAt,
+  } from './screen-buttons';
+
+  /**
+   * One on-screen button (docs/UI_INVENTORY.md 11.3.14): its label, what it sends and how the
+   * remote draws it. A device page's buttons send that device's commands, at full width.
+   */
+  interface Props {
+    /** The button as stored; `{}` for a new one. */
+    button: ScreenButton;
+    isNew: boolean;
+    at: ScreenButtonsAt;
+    /** The activities and devices an action is named by. */
+    names: Names;
+    /** The device a new button of an activity starts on. */
+    deviceId: string;
+    /** Set when the list changed under the sheet: the edit cannot be placed. */
+    error: string | null;
+    onsave: (button: ScreenButton) => void;
+    onclose: () => void;
+  }
+
+  let { button, isNew, at, names, deviceId, error, onsave, onclose }: Props = $props();
+
+  const devices = $derived(names.devices);
+
+  // The list mounts the sheet for one button: it starts from that button.
+  let form = $state(
+    untrack(() =>
+      screenButtonForm(button, devices, at.scope === 'device' ? at.deviceId : deviceId),
+    ),
+  );
+  let missing = $state(false);
+
+  const onActivity = $derived(at.scope === 'activity');
+  // An action the sheet does not offer (an activity, a layer...) is kept unless replaced.
+  const kept = untrack(() => form.action === 'kept');
+  const actions = $derived([
+    ...(kept
+      ? [
+          {
+            value: 'kept',
+            label: t('screen_buttons.action_kept', { action: summarizeBinding(button, names) }),
+          },
+        ]
+      : []),
+    { value: 'command', label: t('remotes.action_command') },
+    ...(onActivity ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }] : []),
+  ]);
+  const commands = $derived(commandsOf(deviceById(devices, form.deviceId)));
+  const placeholder = $derived(
+    form.action === 'sleep_timer'
+      ? t('remotes.action_sleep_timer')
+      : form.action === 'kept'
+        ? ''
+        : (commands[Number(form.commandIndex)]?.name ?? ''),
+  );
+
+  function submit(): void {
+    const built = screenButtonFromForm(
+      form,
+      button,
+      devices,
+      t('remotes.action_sleep_timer'),
+      at.scope === 'device' ? at.deviceId : undefined,
+    );
+    missing = built === null;
+    if (built) onsave(built);
+  }
+</script>
+
+<FormSheet
+  open
+  title={t(isNew ? 'screen_buttons.new_title' : 'screen_buttons.edit_title')}
+  closeLabel={t('actions.close')}
+  submitLabel={t('actions.save')}
+  error={missing ? t('screen_buttons.no_command') : error}
+  onsubmit={submit}
+  {onclose}
+>
+  <TextField
+    label={t('screen_buttons.label')}
+    hint={t(onActivity ? 'screen_buttons.label_hint' : 'screen_buttons.label_hint_device')}
+    maxlength={MAX_LABEL_LENGTH}
+    {placeholder}
+    bind:value={form.label}
+  />
+  {#if actions.length > 1}
+    <SelectField label={t('remotes.action_type')} bind:value={form.action} options={actions} />
+  {/if}
+  {#if form.action === 'sleep_timer'}
+    <TextField
+      type="number"
+      label={t('remotes.sleep_minutes')}
+      min={0}
+      max={SLEEP_TIMER_MAX_MINUTES}
+      bind:value={form.sleepMinutes}
+    />
+  {:else if form.action === 'command'}
+    {#if onActivity}
+      <SelectField
+        label={t('remotes.target_device')}
+        bind:value={form.deviceId}
+        options={deviceOptions(devices)}
+        onchange={(device) =>
+          (form.commandIndex = commandsOf(deviceById(devices, device))[0] ? '0' : '')}
+      />
+    {/if}
+    <SelectField
+      label={t('remotes.target_command')}
+      bind:value={form.commandIndex}
+      options={commandChoices(commands)}
+    />
+  {/if}
+  {#if onActivity}
+    <SelectField
+      label={t('screen_buttons.width')}
+      bind:value={form.width}
+      options={[
+        { value: '100', label: t('screen_buttons.width_full') },
+        { value: '50', label: t('screen_buttons.width_half') },
+        { value: '33', label: t('screen_buttons.width_third') },
+      ]}
+    />
+    <!-- The remote leaves the label out only for a button that has an icon to show. -->
+    {#if button.icon}
+      <SwitchRow
+        label={t('screen_buttons.icon_only')}
+        description={t('screen_buttons.icon_name', { icon: button.icon })}
+        bind:checked={form.iconOnly}
+      />
+    {/if}
+    <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
+  {/if}
+</FormSheet>
