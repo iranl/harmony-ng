@@ -79,12 +79,12 @@ describe('BtInput, keyboard', () => {
 
   it('says whether the target host is connected', async () => {
     setup('keyboard', undefined, memoryStore(), hostStatus(false));
-    expect(screen.getByText('· not connected')).toBeInTheDocument();
+    expect(screen.getByText('not connected')).toBeInTheDocument();
   });
 
   it('says the host is connected once the Hub reports it', async () => {
     setup('keyboard', undefined, memoryStore(), hostStatus(true));
-    expect(screen.getByText('· connected')).toBeInTheDocument();
+    expect(screen.getByText('connected')).toBeInTheDocument();
   });
 
   it('reads the Hub’s default host for a device with no link, and types there', async () => {
@@ -92,7 +92,7 @@ describe('BtInput, keyboard', () => {
       ...streamer,
       bdaddr: undefined,
     });
-    expect(screen.getByText('· connected')).toBeInTheDocument();
+    expect(screen.getByText('connected')).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: 'Text to type' }), 'hello{Enter}');
     expect(sent()).toEqual([{ action: 'bt_text', text: 'hello' }]);
