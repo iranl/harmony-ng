@@ -644,7 +644,7 @@ class Process(unittest.TestCase):
             t = pathlib.Path(tmp)
             fake_ssh = t / "bin" / "ssh"
             fake_ssh.parent.mkdir()
-            fake_ssh.write_text("#!/bin/sh\necho 'noise on stdout'\n"
+            fake_ssh.write_text(f"#!/bin/sh\necho \"$*\" >> {t / 'ssh.log'}\necho 'noise on stdout'\n"
                                 f"printf '%s' '{HOST_KEY_ERR}' >&2\nexit 255\n")
             fake_ssh.chmod(0o755)
             env = {**os.environ, "PATH": f"{fake_ssh.parent}{os.pathsep}{os.environ['PATH']}", "HOME": tmp,
@@ -653,6 +653,7 @@ class Process(unittest.TestCase):
                                   "--hub-ip", IP], env=env,
                                  input='{"id":"host_key","value":true}\n{"id":"host_key","cancel":true}\n',
                                  capture_output=True, text=True, timeout=60)
+            log = [ln for ln in (t / "ssh.log").read_text().splitlines() if ln]
         lines = res.stdout.splitlines()
         events = [json.loads(ln) for ln in lines]
         for e in events:
@@ -665,6 +666,9 @@ class Process(unittest.TestCase):
         self.assertEqual(sum(e["type"] == "prompt" for e in events), 2, "asked again after the reset")
         self.assertIn({"v": 1, "type": "log", "level": "debug", "source": "ssh", "message": "$ uname -r"}, events)
         self.assertIn("SSH host key", res.stderr, "reset_host's own text goes to stderr")
+        self.assertIn("-o BatchMode=yes", log[0])
+        self.assertIn("HostKeyAlias=", log[0], "the shared host key options")
+        self.assertTrue(log[0].endswith(f"root@{IP} uname -r"), log[0])
 
 
 class WebUi(unittest.TestCase):

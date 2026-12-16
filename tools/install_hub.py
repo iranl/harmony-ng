@@ -266,14 +266,12 @@ class Installer:
         return rc, b"".join(chunks).decode("utf-8", "replace")
 
     def ssh(self, command: str) -> subprocess.CompletedProcess[str]:
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR",
-               *ssh_hostkeys.ssh_options(self.ip)]
-        if self.key:
-            cmd += ["-i", self.key]
+        """command run as root on the Hub, with install_kernel6's ssh options (the shared host key
+        policy included); the exit status and stderr are kept for the host key check"""
+        cmd = install_kernel6.Hub(self.ip, self.key)._cmd(command)
         self.ui.debug("ssh", f"$ {command}")
         try:
-            res = subprocess.run(cmd + [f"root@{self.ip}", command], stdin=subprocess.DEVNULL,
-                                 capture_output=True, text=True, timeout=30)
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         except subprocess.TimeoutExpired:
             res = subprocess.CompletedProcess(cmd, 255, "", "timed out after 30 s")
         self.ui.debug("hub", (res.stdout + res.stderr).strip() or f"(exit status {res.returncode})")
