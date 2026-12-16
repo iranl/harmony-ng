@@ -12,6 +12,7 @@ import {
   withLayer,
   withoutLayer,
   withScreenItem,
+  withMinutes,
   withStage,
   type ActionForm,
 } from './button-map';
@@ -134,6 +135,23 @@ describe('button-map', () => {
     // A script binding comes from elsewhere: the editor keeps it as it is.
     const script = { type: 'script', script: 'lights.sh' };
     expect(buildAction(form({ action: 'script' }), { devices, existing: script })).toEqual(script);
+  });
+
+  it('reads the sleep minutes a number field gives, typed, emptied or out of range', () => {
+    const sleep = (sleepMinutes: string | number) =>
+      buildAction(form({ action: 'sleep_timer', sleepMinutes }), { devices, existing: null });
+
+    // A number field binds a number, and `null` once emptied.
+    expect(sleep(45)).toMatchObject({ minutes: 45 });
+    expect(sleep(null as unknown as number)).toEqual({
+      type: 'sleep_timer',
+      action: 'sleep_timer',
+    });
+    expect(sleep('')).not.toHaveProperty('minutes');
+    expect(sleep(0)).toMatchObject({ minutes: 0 });
+    expect(sleep(500)).toMatchObject({ minutes: 240 });
+    expect(sleep(-3)).toMatchObject({ minutes: 0 });
+    expect(withMinutes(12.6)).toEqual({ minutes: 13 });
   });
 
   it('stores None as nothing only where a default would apply otherwise', () => {

@@ -2432,12 +2432,13 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         clock_gettime(CLOCK_MONOTONIC, &ts);
         cJSON_AddNumberToObject(msg, "ts", (double)((uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL));
         if (config) {
-            /* A device with no "config" object goes as itself, but not its command list: the
-             * datagram outgrew the plugin's buffer and the fields after it were lost */
+            /* A device with no "config" object goes as itself, but not its command list nor its
+             * input list (up to 32 entries of 63-byte names): the datagram outgrew the plugin's
+             * 4 KB buffer and the fields after them were lost */
             cJSON *cfg = cJSON_CreateObject();
             const cJSON *it = NULL;
             cJSON_ArrayForEach(it, config) {
-                if (it->string && strcmp(it->string, "commands") != 0) {
+                if (it->string && strcmp(it->string, "commands") != 0 && strcmp(it->string, "inputs") != 0) {
                     cJSON_AddItemReferenceToObject(cfg, it->string, (cJSON *)it);
                 }
             }

@@ -1241,6 +1241,18 @@
                 </div>
               </div>
 
+              <!-- Inputs (every device type): a name and the command that selects it (docs/API.md 3.2).
+                   A Home Assistant device's inputs come from its input select: shown, not edited. -->
+              <div id="devEditInputsBox" style="margin-top: 10px; border-top: 1px dotted var(--border); padding-top: 8px;">
+                <strong
+                  style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent);" data-i18n="dev_inputs_title">Inputs</strong>
+                <div class="mini subtle" id="devInputsHint" style="margin-top: 2px; font-size: 10px;" data-i18n="dev_inputs_hint">The device's inputs: a
+                  name and the command that selects it. Activities and Home Assistant use these names.</div>
+                <div id="devInputsList"></div>
+                <button type="button" id="btnAddDevInput" class="btn btn-xs btn-outline" style="width: 100%; margin-top: 6px;"
+                  data-i18n="dev_inputs_add">+ Add Input</button>
+              </div>
+
               <!-- Visibility (every device type) -->
               <div style="margin-top: 10px; border-top: 1px dotted var(--border); padding-top: 8px;">
                 <div>
