@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import { btHostState, type BtHub } from '../../lib/services/bluetooth';
@@ -24,9 +25,11 @@
     ws?: BtHub;
     /** Keeps the touchpad's speed. */
     storage?: KeyValueStorage;
+    /** Takes the place of "Target: <device>", such as a host picker. */
+    target?: Snippet;
   }
 
-  let { mode, device, sender, ws = getHub(), storage = appStorage() }: Props = $props();
+  let { mode, device, sender, ws = getHub(), storage = appStorage(), target }: Props = $props();
 
   // The remote mounts this again for another activity, so one sender serves it.
   // svelte-ignore state_referenced_locally
@@ -44,12 +47,14 @@
 
 <div class="bt-input">
   <div class="target">
-    <p>
-      {t('bt_input.target', { device: device.name })}
-      {#if hostState}<span class:off={hostState !== 'bt_input.host_connected'}>
-          · {t(hostState)}
-        </span>{/if}
-    </p>
+    {#if target}
+      {@render target()}
+    {:else}
+      <p>{t('bt_input.target', { device: device.name })}</p>
+    {/if}
+    {#if hostState}
+      <p class="state" class:off={hostState !== 'bt_input.host_connected'}>{t(hostState)}</p>
+    {/if}
     <Button variant="outlined" size="small" onclick={() => void bt.releaseAll(device)}>
       {t('bt_input.release_all')}
     </Button>
@@ -74,7 +79,7 @@
   .target {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: var(--space-2);
   }
@@ -85,7 +90,11 @@
     font-size: var(--size-subtitle);
   }
 
-  .off {
+  .target .state {
+    margin-inline-end: auto;
+  }
+
+  .target .off {
     color: var(--error);
   }
 </style>
