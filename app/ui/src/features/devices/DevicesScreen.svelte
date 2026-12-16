@@ -131,6 +131,7 @@
             showDevice
             {sender}
             disabled={unreachable}
+            devices={inventory.devices ?? []}
           />
         </section>
       {/if}

@@ -2355,7 +2355,13 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "es": [
     "terms.activity",
@@ -4714,7 +4720,13 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "fr": [
     "terms.activity",
@@ -7074,7 +7086,13 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "it": [
     "terms.activity",
@@ -9433,7 +9451,13 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ],
   "nl": [
     "terms.activity",
@@ -11793,6 +11817,12 @@
     "command_add.community_kind_keycode",
     "command_add.community_kind_raw",
     "command_add.community_kind_pronto",
-    "command_add.community_kind_broadlink"
+    "command_add.community_kind_broadlink",
+    "devices.ha_kind_button",
+    "devices.ha_kind_switch",
+    "devices.ha_kind_slider",
+    "devices.ha_kind_select",
+    "devices.ha_needs_value",
+    "devices.ha_unknown_kind"
   ]
 }

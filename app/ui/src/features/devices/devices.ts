@@ -358,6 +358,88 @@ export function commandDetails(device: Device, command: DeviceCommand): string[]
   ];
 }
 
+/** The controls of a Home Assistant command (docs/API.md 12.2). */
+export const HA_KINDS = ['button', 'switch', 'slider', 'select'] as const;
+export type HaKind = (typeof HA_KINDS)[number];
+
+/**
+ * The Home Assistant command a command is: its own on a `HomeAssistant` device, or the one a
+ * Combined device's `ha` command points at (3.10), found in `devices` by the device id and
+ * command key. Null for another command, and for one whose target `devices` does not hold.
+ */
+export function haCommand(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): DeviceCommand | null {
+  if (device.type === 'HomeAssistant') return command;
+  const target = command.transport === 'ha' && isRecord(command.ha) ? command.ha : null;
+  if (!target?.device || !target.key) return null;
+  return (
+    devices
+      .find((each) => each.id === target.device && each.type === 'HomeAssistant')
+      ?.commands.map(commandOf)
+      .find((each) => isRecord(each.ha) && each.ha.key === target.key) ?? null
+  );
+}
+
+/** A Home Assistant command's control, or `unknown` for one this app does not know; none for another command. */
+export function haKind(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): HaKind | 'unknown' | null {
+  const own = haCommand(device, command, devices);
+  if (!own) return null;
+  // A command without a kind is a press, as the Hub sends it.
+  if (own.kind === undefined) return 'button';
+  return (HA_KINDS as readonly string[]).includes(own.kind) ? (own.kind as HaKind) : 'unknown';
+}
+
+/**
+ * Why a tap does not send a command, or null when it does (docs/API.md 12.2, 12.4): a slider or
+ * a select takes a value, which only a remote key or an activity step carries (the Hub refuses a
+ * send without one, 400 "value required"); a control this app does not know is never sent.
+ */
+export function unsentReason(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): MessageKey | null {
+  const kind = haKind(device, command, devices);
+  if (kind === 'slider' || kind === 'select') return 'devices.ha_needs_value';
+  return kind === 'unknown' ? 'devices.ha_unknown_kind' : null;
+}
+
+/** A command's title: a Home Assistant command's label, else its name. */
+export function commandTitle(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): string {
+  return haCommand(device, command, devices)?.label || command.name;
+}
+
+const HA_KIND_LABELS: Readonly<Record<HaKind, MessageKey>> = {
+  button: 'devices.ha_kind_button',
+  switch: 'devices.ha_kind_switch',
+  slider: 'devices.ha_kind_slider',
+  select: 'devices.ha_kind_select',
+};
+
+/** Under a Home Assistant command: its control when the catalog gives one, and why a tap does not send it. */
+export function haDetails(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): string[] {
+  const kind = haKind(device, command, devices);
+  // A command the catalog gave no kind is a press: nothing to say.
+  if (!kind || haCommand(device, command, devices)?.kind === undefined) return [];
+  const reason = unsentReason(device, command, devices);
+  return [...(kind === 'unknown' ? [] : [t(HA_KIND_LABELS[kind])]), ...(reason ? [t(reason)] : [])];
+}
+
 /** A device's commands, each with its place on the device. */
 export function deviceCommands(device: Device): CommandMatch[] {
   return device.commands.map((command, slot) => ({ device, command: commandOf(command), slot }));

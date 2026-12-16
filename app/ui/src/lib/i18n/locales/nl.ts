@@ -86,6 +86,13 @@ const nl: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plug-in',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Knop',
+    ha_kind_switch: 'Schakelaar',
+    ha_kind_slider: 'Schuifregelaar',
+    ha_kind_select: 'Keuze uit opties',
+    ha_needs_value:
+      'Heeft een waarde nodig: verstuurd door een afstandsbedieningstoets of een activiteitsstap die hem vastlegt.',
+    ha_unknown_kind: 'Een bediening die de app nog niet kan versturen.',
     state: 'Apparaatstatus',
     state_on: 'Aan',
     state_off: 'Uit',

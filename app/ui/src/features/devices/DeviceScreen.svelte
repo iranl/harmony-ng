@@ -329,6 +329,7 @@
             {sender}
             disabled={unreachable}
             onedit={admin && commandsEditable(device) ? editCommand : undefined}
+            devices={inventory.devices ?? []}
           />
         </section>
       {:else}
@@ -355,6 +356,7 @@
       disabled={unreachable}
       onclose={() => (sendAllOpen = false)}
       {http}
+      devices={inventory.devices ?? []}
     />
   {/key}
 
