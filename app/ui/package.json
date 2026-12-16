@@ -24,6 +24,7 @@
     "svelte": "5.60.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@phosphor-icons/core": "2.1.1",
     "@playwright/test": "1.65.2",
