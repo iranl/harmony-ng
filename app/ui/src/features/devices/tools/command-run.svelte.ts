@@ -4,14 +4,21 @@ import { commandOf, sendDeviceCommand } from '../../../lib/services/devices';
 import { HubError, hubUnreachable, type HubHttpClient } from '../../../lib/services/http';
 import type { Device, DeviceCommand } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
+import { unsentReason } from '../devices';
 
 /** The gap between two commands: the IR lab of `frontend/` used 800 ms, up to 10 s. */
 export const DEFAULT_GAP_MS = 800;
 export const MAX_GAP_MS = 10000;
 
-/** The commands of a device a run sends, in its order: its sequences only send the others again. */
-export function runnableCommands(device: Device): DeviceCommand[] {
-  return device.commands.map(commandOf).filter((command) => !isMacro(command));
+/**
+ * The commands of a device a run sends, in its order: its sequences only send the others again,
+ * and a Home Assistant slider or select would be refused without a value (`unsentReason`, which
+ * looks up a Combined device's `ha` commands in `devices`).
+ */
+export function runnableCommands(device: Device, devices: readonly Device[] = []): DeviceCommand[] {
+  return device.commands
+    .map(commandOf)
+    .filter((command) => !isMacro(command) && unsentReason(device, command, devices) === null);
 }
 
 /** A command with a key that stays its own when the list is read again or reordered. */

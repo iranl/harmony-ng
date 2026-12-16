@@ -86,6 +86,13 @@ const nn: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Utviding',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Knapp',
+    ha_kind_switch: 'Brytar',
+    ha_kind_slider: 'Glidebrytar',
+    ha_kind_select: 'Val mellom alternativ',
+    ha_needs_value:
+      'Tek ein verdi: blir send frå ein fjernkontrolltast eller eit aktivitetssteg som set ein.',
+    ha_unknown_kind: 'Ein kontroll denne appen ikkje kan sende enno.',
     state: 'Einingsstatus',
     state_on: 'På',
     state_off: 'Av',
@@ -710,6 +717,18 @@ const nn: Catalog = {
     community_kind_raw: 'Rå tidsverdiar',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Tilstandar for klimaanlegg',
+    community_ac_help:
+      'Denne fila set kvar tilstand for eininga med sin eigen kode. Vel modusane, viftefartane, svinginga og temperaturane som skal importerast; kodane som ikkje set nokon tilstand, som Av, er alltid kryssa av.',
+    community_ac_first:
+      'Denne fila har fleire kodar enn ein fjernkontroll tek ({max} for ei eining): vel først modusane som skal importerast.',
+    community_ac_modes: 'Modusar',
+    community_ac_fans: 'Viftefartar',
+    community_ac_swing: 'Svinging',
+    community_ac_min: 'Lågaste temperatur',
+    community_ac_max: 'Høgaste temperatur',
+    import_too_many:
+      'Ein fjernkontroll tek høgst {max} kommandoar for ei eining; etter denne importen ville han ha {total}. Vel færre.',
     partly_added: {
       one: '{count} kommando er lagd til, så avviste huben resten: {error}',
       other: '{count} kommandoar er lagde til, så avviste huben resten: {error}',

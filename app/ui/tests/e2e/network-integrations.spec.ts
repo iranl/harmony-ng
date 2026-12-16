@@ -47,15 +47,24 @@ async function fakeHub(page: Page) {
     sockets: [] as WebSocketRoute[],
   };
 
-  const mqttStatus = () => ({
-    ok: true,
-    enabled: hub.mqtt.enabled,
+  const broker = () => ({
     connected: true,
     broker: hub.mqtt.host,
     port: hub.mqtt.port,
     baseTopic: hub.mqtt.baseTopic,
-    haDiscovery: hub.mqtt.haDiscovery,
     v2: true,
+  });
+  // The snapshot's `mqtt_status` carries the two switches (docs/API.md 10.13a)...
+  const mqttStatus = () => ({
+    ok: true,
+    enabled: hub.mqtt.enabled,
+    haDiscovery: hub.mqtt.haDiscovery,
+    ...broker(),
+  });
+  // ...which `GET /api/mqtt-status` has only in `config` (8.1).
+  const mqttStatusAnswer = () => ({
+    ok: true,
+    ...broker(),
     defaultClientId: 'harmony_hub_00000000001',
     config: hub.mqtt,
   });
@@ -100,7 +109,7 @@ async function fakeHub(page: Page) {
       hub.network.wifi_fallbacks = hub.network.wifi_fallbacks.filter((s) => s !== body.ssid);
       return { ok: true };
     },
-    '/api/mqtt-status': mqttStatus,
+    '/api/mqtt-status': mqttStatusAnswer,
     '/api/mqtt-save': (body) => {
       const { password, ...rest } = body;
       Object.assign(hub.mqtt, rest);

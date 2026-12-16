@@ -132,10 +132,6 @@ function interpolate(text: string, params: Readonly<Record<string, string | numb
 }
 
 /**
- * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
- * which is English for a fallback text.
- */
-/**
  * The languages `Intl` gets for `code`, best first. Chromium has no number, date or name data for
  * Nynorsk (its ICU keeps `nn` as an accept language only), and would fall back to the browser's
  * language: Bokmål comes next instead. A browser with `nn` data keeps using it.
@@ -144,6 +140,10 @@ export function intlLocales(code: Locale = locale): Locale[] {
   return code === 'nn' ? ['nn', 'nb'] : [code];
 }
 
+/**
+ * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
+ * which is English for a fallback text.
+ */
 function selectPlural(
   message: PluralMessage,
   params: Readonly<Record<string, string | number>>,
