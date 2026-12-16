@@ -29,6 +29,8 @@ webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_webui_idle_activities.mjs
 # Legacy UI: the header links to the Hub's new app (/app/)
 webui_node_test test_webui_new_app_link.mjs
+# Neither web UI loads the Hub's root, which opens the new app (/app/)
+python3 "$SCRIPT_DIR/test_webui_root_links.py"
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source

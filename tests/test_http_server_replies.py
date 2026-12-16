@@ -19,9 +19,9 @@ own mock root (port 9100, clients bound to 127.0.0.2).
     (its files are relative), an address under /app/ with no file name opens its page, and a Hub
     without the app does not answer /app/ with the legacy page
  9  the new app is the default: / is sent to /app/ when the Hub has the app's page (plain or
-    compressed), not for good (an update to a version without the app brings the legacy web UI
-    back at /), and / keeps the legacy web UI on a Hub without it; the legacy web UI stays at
-    /index.html with its files
+    compressed), also for HEAD and with a query string, not for good (an update to a version
+    without the app brings the legacy web UI back at /), and / keeps the legacy web UI on a Hub
+    without it; the legacy web UI stays at /index.html with its files
 """
 
 import gzip
@@ -283,10 +283,10 @@ def test_default_app():
               "a Hub without the app answers / with the legacy page", repr((status, body[:40])))
         with open(os.path.join(www, "app", "index.html.gz"), "wb") as f:
             f.write(gzip.compress(b"<html>new app</html>"))
-        for method in ("GET", "HEAD"):
-            status, hdrs, body = request(method, "/")
+        for method, path in (("GET", "/"), ("HEAD", "/"), ("GET", "/?x=1")):
+            status, hdrs, body = request(method, path)
             check(status == "HTTP/1.1 302 Found" and hdrs.get("location") == "/app/" and not body,
-                  "%s / is sent to /app/" % method, repr((status, hdrs.get("location"), body[:40])))
+                  "%s %s is sent to /app/" % (method, path), repr((status, hdrs.get("location"), body[:40])))
             check(hdrs.get("cache-control") == "no-store", "the browser does not keep the redirect of /",
                   repr(hdrs.get("cache-control")))
         _, hdrs, body = request("GET", "/app/", headers={"Accept-Encoding": "gzip"})
