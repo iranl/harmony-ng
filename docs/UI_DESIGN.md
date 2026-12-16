@@ -252,10 +252,11 @@ usable.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
   controlled: IR, Bluetooth, Network, Plugin, Home Assistant. When the device has a known
   state the subtitle starts with it ("On · HDMI 1").
-- **Device page:** top bar with name, settings and power; state strip; tabs "Remote" (the same
-  keypad, sending straight to the device, outside any activity) and "Commands (N)" (searchable
-  list, tap to send, menu per command: rename, edit code, class, delete). Actions: Learn a
-  command, Import codes, Send all.
+- **Device page:** top bar with name, settings and power; a Device field to open another device
+  on the same tab, with a line under it saying how the device is controlled, its maker and its
+  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
+  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
+  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).

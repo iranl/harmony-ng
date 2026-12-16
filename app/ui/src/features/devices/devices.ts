@@ -368,6 +368,19 @@ export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
 }
 
+/**
+ * The devices a device page offers to switch to (legacy `#manageDeviceSelect`): those of the
+ * Devices tab, and the one shown even when it is hidden there, in the Hub's order.
+ */
+export function switchableDevices(devices: readonly Device[], current: Device): Device[] {
+  return devices.filter((device) => device === current || device.hideInDevicesTab !== true);
+}
+
+/** "IR · Example · Panel-1": how the device is controlled, its maker and its model. */
+export function deviceProperties(device: Device): string {
+  return [transportBadge(device), device.manufacturer, device.model].filter(Boolean).join(' · ');
+}
+
 export interface PowerState {
   readonly label: string;
   /** The status dot's tone: amber when the source cannot see the device (UI_DESIGN.md 9). */

@@ -1,0 +1,57 @@
+--- a/drivers/net/wireless/ath/ath9k/ar9003_eeprom.c
++++ b/drivers/net/wireless/ath/ath9k/ar9003_eeprom.c
+@@ -4055,6 +4055,14 @@
+ 
+ 	if (eep->baseEepHeader.featureEnable & 0x40) {
+ 		tuning_caps_param &= 0x7f;
++		/* Harmony Hub: no write when the capacitors are right (ar9003_hw_write_xtal) */
++		if (AR_SREV_9330(ah)) {
++			u32 cur = REG_READ(ah, AR_CH0_XTAL(ah));
++
++			if (MS(cur, AR_CH0_XTAL_CAPINDAC) == tuning_caps_param &&
++			    MS(cur, AR_CH0_XTAL_CAPOUTDAC) == tuning_caps_param)
++				return;
++		}
+ 		REG_RMW_FIELD(ah, AR_CH0_XTAL(ah), AR_CH0_XTAL_CAPINDAC,
+ 			      tuning_caps_param);
+ 		REG_RMW_FIELD(ah, AR_CH0_XTAL(ah), AR_CH0_XTAL_CAPOUTDAC,
+--- a/drivers/net/wireless/ath/ath9k/ar9003_phy.c
++++ b/drivers/net/wireless/ath/ath9k/ar9003_phy.c
+@@ -738,6 +738,25 @@
+ 	}
+ }
+ 
++/*
++ * Harmony Hub (AR9330): the radio table sets the load capacitors of the 40 MHz crystal (0x16290)
++ * to 0x4b on every full reset, and ar9003_hw_apply_tuning_caps() then puts them back to the
++ * EEPROM's value (0 on the Hubs seen). The CPU's clock comes from the same crystal, and on some
++ * Hubs the CPU crashed right after this write (Harmony-NG issue #426). The register keeps its
++ * value over most resets, so leave the capacitors as they are, and do not write at all when
++ * nothing else changes. After a reset that clears the register, the tuning value is applied as
++ * before.
++ */
++static void ar9003_hw_write_xtal(struct ath_hw *ah, u32 reg, u32 val)
++{
++	const u32 caps = AR_CH0_XTAL_CAPINDAC | AR_CH0_XTAL_CAPOUTDAC;
++	u32 cur = REG_READ(ah, reg);
++
++	val = (val & ~caps) | (cur & caps);
++	if (val != cur)
++		REG_WRITE(ah, reg, val);
++}
++
+ static void ar9003_hw_prog_ini(struct ath_hw *ah,
+ 			       struct ar5416IniArray *iniArr,
+ 			       int column)
+@@ -760,7 +779,10 @@
+ 		u32 reg = INI_RA(iniArr, i, 0);
+ 		u32 val = INI_RA(iniArr, i, column);
+ 
+-		REG_WRITE(ah, reg, val);
++		if (AR_SREV_9330(ah) && reg == AR_CH0_XTAL(ah))
++			ar9003_hw_write_xtal(ah, reg, val);
++		else
++			REG_WRITE(ah, reg, val);
+ 
+ 		DO_DELAY(regWrites);
+ 	}

@@ -22,6 +22,8 @@ import {
   powerState,
   stateDetails,
   transportBadge,
+  deviceProperties,
+  switchableDevices,
   transportChoices,
   type TransportChoice,
 } from './devices';
@@ -34,6 +36,29 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+  });
+});
+
+describe('device page header', () => {
+  const tv: Device = {
+    id: '1',
+    name: 'TV',
+    type: 'IR',
+    manufacturer: 'Acme',
+    model: 'P1',
+    commands: [],
+  };
+  const hidden: Device = { ...tv, id: '2', name: 'Old', hideInDevicesTab: true };
+  const plain: Device = { id: '3', name: 'Box', type: 'HTTP', commands: [] };
+
+  it('gives how a device is controlled, then its maker and model when it has them', () => {
+    expect(deviceProperties(tv)).toBe('IR · Acme · P1');
+    expect(deviceProperties(plain)).toBe('Network');
+  });
+
+  it('offers the devices of the Devices tab, and the one shown even when hidden', () => {
+    expect(switchableDevices([tv, hidden, plain], tv)).toEqual([tv, plain]);
+    expect(switchableDevices([tv, hidden, plain], hidden)).toEqual([tv, hidden, plain]);
   });
 });
 
