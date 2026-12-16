@@ -2245,7 +2245,7 @@ paths:
       tags:
         - Activities
       summary: Test sequence execution
-      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); at most 64 steps, and the steps left after 300 s are not sent.
+      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); before each command the Hub also waits the device's gap (its interDeviceDelay or key delay, at most 10 s), and a closed connection does not stop the steps; at most 64 steps, and the steps left after 300 s are not sent.
       requestBody:
         required: true
         content:

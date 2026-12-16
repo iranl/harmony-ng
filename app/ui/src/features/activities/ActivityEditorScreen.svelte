@@ -20,6 +20,7 @@
   import type { HubHttpClient } from '../../lib/services/http';
   import { getHub, type HubStore } from '../../lib/services/hub.svelte';
   import type { ActivityStep, Device } from '../../lib/services/types';
+  import { errorMessage } from '../../lib/util/errors';
   import {
     checkDraft,
     draftChanged,
@@ -32,6 +33,7 @@
   import ButtonsStep from './editor/ButtonsStep.svelte';
   import DevicesStep from './editor/DevicesStep.svelte';
   import InputsStep from './editor/InputsStep.svelte';
+  import { appLiveTest, type LiveTest } from './editor/live-test.svelte';
   import NameStep from './editor/NameStep.svelte';
   import ReviewStep from './editor/ReviewStep.svelte';
   import { openDraft, saveDraft } from './editor/persist';
@@ -51,6 +53,8 @@
     hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
+    /** The app's, so a test still running keeps the button off in a later editor. */
+    liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'>;
   }
 
   let {
@@ -59,6 +63,7 @@
     hub = getHub(),
     snackbar = appSnackbar(),
     inventory = appInventory(),
+    liveTest = appLiveTest(),
   }: Props = $props();
 
   const router = getRouter();
@@ -188,10 +193,6 @@
     else open(current + 1);
   }
 
-  function reason(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
   // Gone, the editor shows no address: a save that answers then leaves the user where they went.
   onDestroy(() => (opening += 1));
 
@@ -224,8 +225,8 @@
       if (router.leavePending) router.confirmLeave();
       else router.back('/activities');
     } catch (error) {
-      if (address === opening) saveError = { reason: reason(error), say: told.refused };
-      else showFailure(snackbar, told.failure(reason(error)));
+      if (address === opening) saveError = { reason: errorMessage(error), say: told.refused };
+      else showFailure(snackbar, told.failure(errorMessage(error)));
     } finally {
       if (address === opening) saving = false;
     }
@@ -346,7 +347,7 @@
     {:else if step === 'buttons'}
       <ButtonsStep {buttons} {draft} {devices} rfStatus={hub.rfStatus} />
     {:else if step === 'sequences'}
-      <SequencesStep bind:draft {devices} {powerOff} />
+      <SequencesStep bind:draft {devices} {powerOff} {liveTest} />
     {:else}
       <ReviewStep
         {draft}

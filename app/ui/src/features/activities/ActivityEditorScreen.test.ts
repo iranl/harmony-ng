@@ -15,6 +15,8 @@ import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type { Activity, Inventory, RemoteSlotMap, RfStatusEvent } from '../../lib/services/types';
 import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfStatus';
 import ActivityEditorScreen from './ActivityEditorScreen.svelte';
+import { appHubHttp } from '../../lib/services/app-hub';
+import { LiveTest } from './editor/live-test.svelte';
 
 const inventory: Inventory = {
   devices: [
@@ -59,6 +61,7 @@ function fakeHub(
     refuse?: boolean;
     forget?: boolean;
     dropSteps?: boolean;
+    testAnswer?: () => Promise<unknown>;
     /** The button maps of the slots, docs/API.md 7.6. */
     maps?: Record<number, RemoteSlotMap>;
     /** Slots whose map save the Hub refuses. */
@@ -88,6 +91,10 @@ function fakeHub(
         return { ok: true };
       }
       if (options.refuse) throw new HubError('http', 'Activity file too large');
+      // Test Live (docs/API.md 4.8): the steps run, nothing is stored.
+      if (path === '/api/activity-test-sequence') {
+        return options.testAnswer ? options.testAnswer() : { ok: true, executed: 1 };
+      }
       if (path === '/api/activity-delete') {
         activities = activities.filter((activity) => activity.id !== body.id);
         return { ok: true };
@@ -105,14 +112,21 @@ function fakeHub(
   return { http, saves, mapSaves, posts };
 }
 
+interface OpenOptions {
+  /** 'app' mounts the editor as the app does, on the app's Test Live. */
+  liveTest?: Pick<LiveTest, 'running' | 'waiting' | 'run'> | 'app';
+  rfStatus?: RfStatusEvent | null;
+}
+
 function open(
   params: RouteParams,
   hub = fakeHub([music]),
-  rfStatus: RfStatusEvent | null = rfStatusFixture,
+  { liveTest, rfStatus = rfStatusFixture }: OpenOptions = {},
 ) {
   const router = createRouter();
   const back = vi.spyOn(router, 'back').mockImplementation(() => undefined);
   const snackbar = new SnackbarService();
+  const http = hub.http as unknown as HubHttpClient;
   const store = {
     configChanged: null,
     configRevisions: {},
@@ -124,8 +138,9 @@ function open(
     context: routerContext(router),
     props: {
       params,
-      http: hub.http as unknown as HubHttpClient,
+      http,
       snackbar,
+      ...(liveTest !== 'app' && { liveTest: liveTest ?? new LiveTest(http, snackbar) }),
       hub: store,
       inventory: new InventoryStore(
         { ...hub.http, baseUrl: '' } as unknown as HubHttpClient,
@@ -382,6 +397,136 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves[0].stopSequence).toEqual([
       { type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, delay: 50, extra: 'kept' },
     ]);
+  });
+
+  it('tests the turn-off steps live as edited, without saving them', async () => {
+    const { http, saves, snackbar } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    const step = within(screen.getByRole('list', { name: 'Turn off' })).getByRole('listitem');
+    await userEvent.click(within(step).getAllByRole('button', { name: 'More' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      {
+        steps: [{ type: 'Command', deviceId: '1', command: 'InputCd', hold: 1300, extra: 'kept' }],
+      },
+      { timeoutMs: 12000 + 10000 + 1300 },
+    );
+    expect(snackbar.current?.message).toBe('The Hub ran the steps.');
+    expect(saves).toEqual([]);
+  });
+
+  it('keeps the button off while a test runs, on both tabs and in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const hub = fakeHub([music], {
+      testAnswer: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const liveTest = new LiveTest(hub.http as unknown as HubHttpClient, new SnackbarService());
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, hub, { liveTest });
+    await openSequences();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+
+    // Leaving the editor does not end the Hub's test: the next editor waits for it too.
+    unmount();
+    open({ id: '2' }, hub, { liveTest });
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(hub.posts).toEqual(['/api/activity-test-sequence']);
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+  });
+
+  it('uses the app’s Test Live, which a test still running keeps off in an editor opened again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const send = vi
+      .spyOn(appHubHttp, 'post')
+      .mockImplementation(() => new Promise((done) => (answer = done)));
+    const openSequences = async () => {
+      await screen.findByDisplayValue('Music');
+      await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    };
+    const { unmount } = open({ id: '2' }, fakeHub([music]), { liveTest: 'app' });
+    await openSequences();
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+    unmount();
+
+    open({ id: '2' }, fakeHub([music]), { liveTest: 'app' });
+    await openSequences();
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled();
+    expect(send).toHaveBeenCalledOnce();
+
+    answer({ ok: true, executed: 1 });
+    expect(await screen.findByRole('button', { name: 'Test live' })).toBeEnabled();
+    send.mockRestore();
+  });
+
+  it('tests the Power Off steps live', async () => {
+    const { http } = open({ id: '-1' });
+    await screen.findByText('Step 1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
+
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(
+      '/api/activity-test-sequence',
+      { steps: [{ type: 'Delay', deviceId: '0', command: '', delay: 1000 }] },
+      { timeoutMs: 12000 + 1000 },
+    );
+  });
+
+  it('offers no test for a sequence without steps', async () => {
+    open({ id: '2' }, fakeHub([{ ...music, stopSequence: [] }]));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+  });
+
+  it('says it waits for the Hub while a test without an answer may still run', async () => {
+    open({ id: '2' }, fakeHub([music]), {
+      liveTest: { running: true, waiting: true, run: vi.fn() },
+    });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+
+    expect(screen.getByRole('button', { name: 'Waiting for the Hub…' })).toBeDisabled();
+  });
+
+  it('offers no test while a step has no command, which the Hub would skip', async () => {
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(
+      screen.getByText('Sends these steps to the devices now, without saving them.'),
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Choose a command for every step to test them: the Hub skips a step without one.',
+      ),
+    ).toBeVisible();
   });
 
   it('will not save a step whose device was deleted', async () => {
@@ -790,7 +935,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
   });
 
   it('sets no keys without a paired remote', async () => {
-    const { mapSaves } = open({}, fakeHub([music]), rfStatusStoppedFixture);
+    const { mapSaves } = open({}, fakeHub([music]), { rfStatus: rfStatusStoppedFixture });
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Play');
     await next();
     await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
@@ -894,7 +1039,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
 
   it('reads the paired remotes itself before the Hub’s events give them', async () => {
     const hub = fakeHub([music], { maps: maps() });
-    open({ id: '2' }, hub, null);
+    open({ id: '2' }, hub, { rfStatus: null });
     await toButtons();
 
     expect(await screen.findByRole('combobox', { name: 'Volume' })).toBeInTheDocument();

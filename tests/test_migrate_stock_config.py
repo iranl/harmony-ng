@@ -222,6 +222,51 @@ class StockMigrationTest(unittest.TestCase):
                          [("1", "InputHdmi2"), ("1", "InputHdmi2"), ("3", "Home")])
         self.assertEqual([s["order"] for s in player["startSequence"]], [0, 1, 2])
 
+    def test_stock_activity_run_order_and_delay_units(self):
+        actions = {
+            "EnterActions": [
+                {"CommandName": "Route", "ActionOrder": 10},
+                {"CommandName": "Output", "ActionOrder": 11},
+                {"CommandName": "Input", "ActionOrder": "2"},
+                {"__type": "DelayActivityAction", "ActionOrder": 3, "Duration": 5},
+            ],
+            "LeaveActions": [
+                {"CommandName": "Off", "ActionOrder": 2},
+                {"CommandName": "Exit", "ActionOrder": 0},
+                {"__type": "DelayActivityAction", "ActionOrder": 1, "Duration": "0.5"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ActivityList.json"
+            path.write_text(json.dumps({"Activities": [{**ACTIVITY_LIST["Activities"][0], **actions}]}))
+            devices = Path(tmp) / "DeviceList.json"
+            devices.write_text(json.dumps(DEVICE_LIST))
+            result, _ = mig.migrate_stock_activities(str(path), str(devices))
+        activity = result["activities"][0]
+        start = activity["startSequence"]
+        stop = activity["stopSequence"]
+        self.assertEqual([s["command"] for s in start], ["Exit", "Exit", "InputTv", "Input", "", "Route", "Output"])
+        self.assertEqual([s["command"] for s in stop], ["Exit", "", "Off"])
+        self.assertEqual([s["order"] for s in stop], [0, 1, 2])
+        self.assertEqual((start[4]["delay"], stop[1]["delay"]), (5000, 500))
+
+    def test_stock_fallback_and_canonical_steps(self):
+        actions = [{"CommandName": "B", "ActionOrder": None, "Order": 2},
+                   {"CommandName": "A", "ActionOrder": 1},
+                   {"CommandName": "C", "ActionOrder": 2}]
+        canonical = [{"type": "Delay", "delay": 250}, {"type": "Delay", "delay": 0}]
+        result, _ = mig.sanitize_activities_json({"activities": [
+            {"id": "1", "EnterActions": actions, "LeaveActions": [
+                {"__type": "DelayActivityAction", "Duration": 3, "delay": 120},
+                {"__type": "DelayActivityAction", "Duration": "invalid"},
+                {"__type": "DelayActivityAction", "Duration": 5, "delay_ms": 0}]},
+            {"id": "2", "startSequence": canonical, "EnterActions": actions},
+        ]})
+        first, second = result["activities"]
+        self.assertEqual([s["command"] for s in first["startSequence"]], ["A", "B", "C"])
+        self.assertEqual([s["delay"] for s in first["stopSequence"]], [120, 0, 0])
+        self.assertEqual([s["delay"] for s in second["startSequence"]], [250, 0])
+
     def test_device_inputs(self):
         """InputFeature.Inputs[] becomes the device's input list (docs/API.md 3.2): an input is an
         entry, named as in stock, with the migrated name of its command (sent once or repeated), or
