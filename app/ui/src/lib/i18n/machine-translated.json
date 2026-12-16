@@ -2032,7 +2032,17 @@
     "bt_tool.replace",
     "bt_input.ps3_host",
     "bt_input.text_ps3",
-    "bt_tool.run_ps3"
+    "bt_tool.run_ps3",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "es": [
     "terms.activity",
@@ -4068,7 +4078,17 @@
     "bt_tool.replace",
     "bt_input.ps3_host",
     "bt_input.text_ps3",
-    "bt_tool.run_ps3"
+    "bt_tool.run_ps3",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "fr": [
     "terms.activity",
@@ -6105,7 +6125,17 @@
     "bt_tool.replace",
     "bt_input.ps3_host",
     "bt_input.text_ps3",
-    "bt_tool.run_ps3"
+    "bt_tool.run_ps3",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "it": [
     "terms.activity",
@@ -8141,7 +8171,17 @@
     "bt_tool.replace",
     "bt_input.ps3_host",
     "bt_input.text_ps3",
-    "bt_tool.run_ps3"
+    "bt_tool.run_ps3",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ],
   "nl": [
     "terms.activity",
@@ -10178,6 +10218,16 @@
     "bt_tool.replace",
     "bt_input.ps3_host",
     "bt_input.text_ps3",
-    "bt_tool.run_ps3"
+    "bt_tool.run_ps3",
+    "connection.connected",
+    "connection.connecting_short",
+    "connection.unreachable",
+    "connection.connecting",
+    "app_version.title",
+    "app_version.message",
+    "app_version.continue",
+    "app_settings.language",
+    "app_settings.language_hint",
+    "app_settings.language_failed"
   ]
 }
