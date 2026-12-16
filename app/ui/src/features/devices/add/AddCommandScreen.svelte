@@ -126,27 +126,35 @@
           onselect={(segment) => (btView = segment as BtView)}
           panelId={(id) => `bt-add-${id}`}
         />
+        <!-- Both stay drawn, hidden in turn: a filter or a command being typed survives a switch
+             of tab, which no leave guard sees since the address stays. -->
         <div
           class="panel"
           role="tabpanel"
-          id={`bt-add-${btView}`}
-          aria-labelledby={segmentTabId('bt-add', btView)}
+          id="bt-add-keys"
+          aria-labelledby={segmentTabId('bt-add', 'keys')}
+          hidden={btView !== 'keys'}
         >
-          {#if btView === 'keys'}
-            <BtKeyCatalog
-              {device}
-              {choice}
-              test={(code) => testBtKey(device, code)}
-              add={(command) => add(device, choice, command)}
-            />
-          {:else}
-            <BtCustomCommand
-              {device}
-              {choice}
-              test={(code) => testBtKey(device, code)}
-              add={(command) => add(device, choice, command)}
-            />
-          {/if}
+          <BtKeyCatalog
+            {device}
+            {choice}
+            test={(code) => testBtKey(device, code)}
+            add={(command) => add(device, choice, command)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="bt-add-custom"
+          aria-labelledby={segmentTabId('bt-add', 'custom')}
+          hidden={btView !== 'custom'}
+        >
+          <BtCustomCommand
+            {device}
+            {choice}
+            test={(code) => testBtKey(device, code)}
+            add={(command) => add(device, choice, command)}
+          />
         </div>
       {:else}
         <MqttCommand
@@ -167,5 +175,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .panel[hidden] {
+    display: none;
   }
 </style>
