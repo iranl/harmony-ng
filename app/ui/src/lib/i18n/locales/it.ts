@@ -553,6 +553,12 @@ const it: Catalog = {
     net_password: 'Password',
     net_token: 'Token',
     net_secret_kept: 'Se lasciato vuoto, resta quello salvato.',
+    net_secret_again:
+      'L’Hub cancella quello salvato quando cambiano host, porta o TLS: digitalo di nuovo.',
+    net_secret_required: 'Digitalo di nuovo: il nuovo indirizzo cancella quello salvato.',
+    net_user_colon: 'Niente due punti nel nome utente: l’Hub lo salverebbe vuoto.',
+    net_too_long: 'Al massimo {max} byte: l’Hub salva vuoto un testo più lungo.',
+    net_path_space: 'Niente spazi in un percorso: scrivi %20.',
     net_save_connection: 'Salva connessione',
     net_test_connection: 'Prova connessione',
     net_forget_pin: 'Dimentica la chiave fissata',

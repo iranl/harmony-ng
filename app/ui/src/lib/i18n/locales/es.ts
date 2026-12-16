@@ -551,6 +551,12 @@ const es: Catalog = {
     net_password: 'Contraseña',
     net_token: 'Token',
     net_secret_kept: 'Si se deja vacío, se conserva el guardado.',
+    net_secret_again:
+      'El Hub borra el guardado cuando cambian el host, el puerto o TLS: escríbalo de nuevo.',
+    net_secret_required: 'Escríbalo de nuevo: la nueva dirección borra el guardado.',
+    net_user_colon: 'Sin dos puntos en un nombre de usuario: el Hub lo guardaría vacío.',
+    net_too_long: 'Como máximo {max} bytes: el Hub guarda vacío un texto más largo.',
+    net_path_space: 'Sin espacios en una ruta: escriba %20.',
     net_save_connection: 'Guardar conexión',
     net_test_connection: 'Probar conexión',
     net_forget_pin: 'Olvidar la clave fijada',

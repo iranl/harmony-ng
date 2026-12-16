@@ -555,6 +555,12 @@ const en = {
     net_password: 'Password',
     net_token: 'Token',
     net_secret_kept: 'Left empty, the stored one is kept.',
+    net_secret_again:
+      'The Hub drops the stored one when the host, port or TLS changes: type it again.',
+    net_secret_required: 'Type it again: the new address drops the stored one.',
+    net_user_colon: 'No colon in a user name: the Hub would store it empty.',
+    net_too_long: 'At most {max} bytes: the Hub stores a longer text empty.',
+    net_path_space: 'No spaces in a path: write %20.',
     net_save_connection: 'Save connection',
     net_test_connection: 'Test connection',
     net_forget_pin: 'Forget pinned key',

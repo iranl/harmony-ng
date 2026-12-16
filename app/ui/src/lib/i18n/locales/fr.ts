@@ -557,6 +557,12 @@ const fr: Catalog = {
     net_password: 'Mot de passe',
     net_token: 'Jeton',
     net_secret_kept: 'Laissé vide, celui enregistré est gardé.',
+    net_secret_again:
+      'Le Hub efface celui enregistré quand l’hôte, le port ou TLS change : tapez-le à nouveau.',
+    net_secret_required: 'Tapez-le à nouveau : la nouvelle adresse efface celui enregistré.',
+    net_user_colon: 'Pas de deux-points dans un nom d’utilisateur : le Hub l’enregistrerait vide.',
+    net_too_long: '{max} octets au plus : le Hub enregistre un texte plus long vide.',
+    net_path_space: 'Pas d’espace dans un chemin : écrivez %20.',
     net_save_connection: 'Enregistrer la connexion',
     net_test_connection: 'Tester la connexion',
     net_forget_pin: 'Oublier la clé épinglée',

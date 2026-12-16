@@ -49,7 +49,8 @@ const den: Device = {
 
 /**
  * The screen on a Hub that stores the commands saved (docs/API.md 3.5) and gives them back on the
- * next read; `post` answers the other calls.
+ * next read, and keeps a device's token while its address stays (3.9); `post` answers every call
+ * but the command save.
  */
 function renderScreen(
   id: string,
@@ -69,6 +70,7 @@ function renderScreen(
   const http = mockHubHttp(
     async () => ({}),
     async (path: string, body: Record<string, string>): Promise<unknown> => {
+      if (path === '/api/device-save') keepToken(devices, body);
       if (path !== '/api/command-save') return post(path, body);
       const { deviceId, name, raw, transport: own } = body;
       const device = devices.find((each) => each.id === deviceId)!;
@@ -84,6 +86,20 @@ function renderScreen(
   /** What the shell does when the address names another transport. */
   const showTransport = (next: string) => view.rerender({ params: { id, transport: next } });
   return { ...tab, http, hub, router, showTransport };
+}
+
+/** A device saved as the Hub does it: its token dropped on another address, kept when not typed. */
+function keepToken(devices: Device[], body: Record<string, unknown>): void {
+  const device = devices.find((each) => each.id === body['deviceId']);
+  if (!device) return;
+  const moved = (['netHost', 'netPort', 'netTls'] as const).some(
+    (key) => key in body && body[key] !== (device[key] ?? (key === 'netPort' ? 0 : undefined)),
+  );
+  const { httpToken, ...fields } = body;
+  delete fields['deviceId'];
+  Object.assign(device, fields, {
+    hasHttpToken: Boolean(httpToken) || (!moved && device.hasHttpToken),
+  });
 }
 
 const status = () => screen.getByRole('status');
@@ -331,34 +347,67 @@ describe('AddCommandScreen', () => {
     it('saves the connection, keeps a secret left empty and forgets it once sent', async () => {
       const { http, inventoryHttp } = renderScreen('3030', 'http', async () => ({ ok: true }));
       const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
       expect(form.getByLabelText('Host or IP address')).toHaveValue('hue.lan');
-      expect(form.getByLabelText('Token')).toHaveAccessibleDescription(
-        'Left empty, the stored one is kept.',
-      );
-      await userEvent.type(form.getByLabelText('Port'), '8443');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      // 443 is the port a TLS device uses without one: the address stays, and so does the token.
+      await userEvent.type(form.getByLabelText('Port'), '443');
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
+      await userEvent.clear(form.getByLabelText('Port'));
+      await userEvent.clear(form.getByLabelText('Timeout (ms)'));
+      await userEvent.type(form.getByLabelText('Timeout (ms)'), '5000');
       await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/device-save', {
         deviceId: '3030',
         netHost: 'hue.lan',
-        netPort: 8443,
+        netPort: 0,
         netTls: true,
         netTlsVerify: 'pin',
-        netTimeoutMs: 3000,
+        netTimeoutMs: 5000,
         httpHeaders: [],
         httpAuthType: 'bearer',
         httpUser: '',
       });
       await waitFor(() => expect(form.getByRole('status')).toHaveTextContent('Connection saved.'));
       expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+      expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.');
 
-      await userEvent.type(form.getByLabelText('Token'), 's3cret');
+      await userEvent.type(token, 's3cret');
       await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
       expect(http.post).toHaveBeenLastCalledWith(
         '/api/device-save',
         expect.objectContaining({ httpToken: 's3cret' }),
       );
-      await waitFor(() => expect(form.getByLabelText('Token')).toHaveValue(''));
+      await waitFor(() => expect(token).toHaveValue(''));
+    });
+
+    it('asks for the token again once the address changes, and keeps it after the save', async () => {
+      const { http } = renderScreen('3030', 'http', async () => ({ ok: true }));
+      const form = within(await screen.findByRole('form', { name: 'Connection' }));
+      const token = form.getByLabelText('Token');
+      await userEvent.type(form.getByLabelText('Port'), '8443');
+      expect(token).toHaveAccessibleDescription(
+        'The Hub drops the stored one when the host, port or TLS changes: type it again.',
+      );
+
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(token).toHaveAccessibleDescription(
+        'Type it again: the new address drops the stored one.',
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      await userEvent.type(token, 's3cret');
+      await userEvent.click(form.getByRole('button', { name: 'Save connection' }));
+      expect(http.post).toHaveBeenCalledWith(
+        '/api/device-save',
+        expect.objectContaining({ netPort: 8443, httpToken: 's3cret' }),
+      );
+      // The Hub holds the new token at the new address: left empty, it is kept again.
+      await waitFor(() =>
+        expect(token).toHaveAccessibleDescription('Left empty, the stored one is kept.'),
+      );
+      expect(token).toHaveValue('');
     });
 
     it('tests the connection after saving it, and shows a refused key as a failure', async () => {
@@ -422,9 +471,16 @@ describe('AddCommandScreen', () => {
       await userEvent.clear(form.getByLabelText('Command name'));
       await userEvent.type(form.getByLabelText('Command name'), 'Scene');
       await userEvent.selectOptions(form.getByLabelText('Method'), 'PUT');
-      await userEvent.type(form.getByLabelText('Path'), '/scene/{{command}');
+      await userEvent.type(form.getByLabelText('Path'), 'scene/{{command} 2');
       await userEvent.type(form.getByLabelText('Body'), 'on');
       await userEvent.click(form.getByRole('radio', { name: /Fire once/ }));
+      await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
+      // The Hub would store a path with a space as `/`; the missing `/` it gets in front.
+      expect(form.getByLabelText('Path')).toHaveAccessibleDescription(
+        'No spaces in a path: write %20.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.type(form.getByLabelText('Path'), '{Backspace}{Backspace}');
       await userEvent.click(form.getByRole('button', { name: 'Save and test' }));
 
       expect(http.post).toHaveBeenCalledWith('/api/command-save', {

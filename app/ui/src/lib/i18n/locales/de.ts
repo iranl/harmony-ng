@@ -560,6 +560,12 @@ const de: Catalog = {
     net_password: 'Passwort',
     net_token: 'Token',
     net_secret_kept: 'Leer gelassen, bleibt der gespeicherte erhalten.',
+    net_secret_again:
+      'Der Hub löscht den gespeicherten, wenn sich Host, Port oder TLS ändern: Geben Sie ihn erneut ein.',
+    net_secret_required: 'Erneut eingeben: Die neue Adresse löscht den gespeicherten.',
+    net_user_colon: 'Kein Doppelpunkt im Benutzernamen: Der Hub würde ihn leer speichern.',
+    net_too_long: 'Höchstens {max} Bytes: Der Hub speichert einen längeren Text leer.',
+    net_path_space: 'Keine Leerzeichen im Pfad: Schreiben Sie %20.',
     net_save_connection: 'Verbindung speichern',
     net_test_connection: 'Verbindung testen',
     net_forget_pin: 'Festgehaltenen Schlüssel vergessen',

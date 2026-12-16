@@ -17,6 +17,7 @@
     netCommandFields,
     netCommandForm,
     netCommandProblems,
+    problemText,
     type NetCommandForm,
   } from './net';
   import { CreatorRequest } from './request.svelte';
@@ -93,14 +94,22 @@
         code
         placeholder="/"
         autocomplete="off"
+        error={problems.path && problemText(problems.path)}
         bind:value={form.path}
       />
     </div>
-    <TextField label={t('command_add.net_body')} rows={3} code bind:value={form.body} />
+    <TextField
+      label={t('command_add.net_body')}
+      rows={3}
+      code
+      error={problems.body && problemText(problems.body)}
+      bind:value={form.body}
+    />
     <TextField
       label={t('command_add.net_content_type')}
       code
       autocomplete="off"
+      error={problems.contentType && problemText(problems.contentType)}
       bind:value={form.contentType}
     />
     <TextField
@@ -108,7 +117,7 @@
       rows={2}
       code
       hint={t('command_add.net_headers_hint')}
-      error={problems.headers && t(problems.headers)}
+      error={problems.headers && problemText(problems.headers)}
       bind:value={form.headers}
     />
   {:else}
@@ -118,7 +127,7 @@
         code
         autocomplete="off"
         hint={form.format === 'text' ? t('command_add.net_escapes_hint') : undefined}
-        error={problems.payload && t(problems.payload)}
+        error={problems.payload && problemText(problems.payload)}
         bind:value={form.payload}
       />
       <SelectField
