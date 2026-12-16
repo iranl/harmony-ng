@@ -31,9 +31,10 @@ Power one device (POST /api/device-power, the device_power action; docs/API.md 4
   and the button events (utf8 part, #592)
 - Home Assistant devices (ha part, 12.4, with a fake bridge): a job's Home Assistant steps go out
   with the origin of the request (REST and WebSocket api, MQTT mqtt), never activity; with
-  authentication off, and over MQTT without a broker login, the request is refused as a direct
-  command from there would be (403) and nothing reaches the bridge, for a HomeAssistant device and
-  a Combined device's "ha" power command; power commands by class (a scene named "Power" is not
+  authentication off (REST, WebSocket, MQTT), and over MQTT without a broker login, the request
+  is refused as a direct command from there would be (403) and nothing reaches the bridge, for a
+  HomeAssistant device and a Combined device's "ha" power command; over MQTT the broker login is
+  read again when each step goes out; power commands by class (a scene named "Power" is not
   one, a toggle named "Flip" is: chosen, left out when the state shows the result, not sent again
   by an activity that takes the job over or a power off queued behind it, and when it cannot be
   sent the device is not counted as on); a dry run without a bridge marks the step notSent
@@ -1366,7 +1367,7 @@ def ha_cmd(key, name, kind="button", cls="action"):
 
 
 HA_LAMP = {"key": "light.dp_lamp", "name": "DP lamp", "group": "light", "state": False, "commands": [
-    ha_cmd("on", "LampOn", cls="power_on"), ha_cmd("off", "LampOff", cls="power_off")]}
+    ha_cmd("on", "LampOn", cls="power_on"), ha_cmd("off", "LampOff", cls="power_off"), ha_cmd("dim", "Dim")]}
 HA_FAN = {"key": "switch.dp_fan", "name": "DP fan", "group": "switch", "state": True, "commands": [
     ha_cmd("scene", "Power"), ha_cmd("t", "Flip", "switch", "power_toggle")]}
 
@@ -1560,6 +1561,33 @@ def ha_checks():
             check(wait_quiet(hub, headers=auth), "the job ends")
             check(sent(br.since(m0)) == [(lamp, "off", "mqtt"), (lamp, "on", "mqtt")],
                   "MQTT with a broker login: sent with origin mqtt (not activity)", br.since(m0))
+            # the broker login is read again when each step goes out: removed while the job waits,
+            # the step after the wait is refused
+            st, r = hub.http_post("/api/device-save", {"id": lamp, "powerOffSequence": [
+                {"type": "Command", "deviceId": lamp, "command": "Dim"}, {"type": "Delay", "delay": 2500},
+                {"type": "Command", "deviceId": lamp, "command": "LampOff"}]}, headers=auth)
+            check(st == 200, "the lamp's power-off sequence: Dim, a wait of 2.5 s, LampOff", r)
+            m0 = br.mark()
+            r1 = mqtt_power("l3", lamp, "off")
+            first = [k for _, k, _ in sent(br.since(m0))]
+            end = time.time() + 2
+            while time.time() < end and not first:
+                time.sleep(0.05)
+                first = [k for _, k, _ in sent(br.since(m0))]
+            st, r = hub.http_post("/api/mqtt-save", dict(mqtt_cfg, username="", password=""), headers=auth)
+            check(wait_quiet(hub, headers=auth), "the job ends")
+            time.sleep(0.3)
+            check(r1 and r1.get("state") == "started" and first == ["dim"] and st == 200 and
+                  sent(br.since(m0)) == [(lamp, "dim", "mqtt")],
+                  "MQTT: the broker login removed during the job's wait: the step after it is refused",
+                  "%s %s %s" % (r1, first, sent(br.since(m0))))
+            hub.http_post("/api/device-save", {"id": lamp, "powerOffSequence": []}, headers=auth)
+            st, r = hub.http_post("/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), headers=auth)
+            time.sleep(1.5)
+            mq.close()
+            mq = MockClient("127.0.0.1", broker.port, "dp-commander3")
+            mq.subscribe(HA_BASE + "/cmd/response")
+            time.sleep(0.3)
 
             # ---- power by class: a scene named Power is not the power command, the toggle Flip is
             st, r = power(hub, fan, "on", dry=True, headers=auth)
@@ -1638,6 +1666,7 @@ def ha_checks():
             ws2.recv_json(5)
             m = ws_ask(ws2, {"action": "device_power", "device": lamp, "power": "on", "msgId": 21})
             ws2.close()
+            rm = mqtt_power("a1", lamp, "on")
             time.sleep(1.0)
             check(st1 == 403, "authentication off: a direct command is 403", "%s %s" % (st1, r1))
             check(st2 == 403 and r2.get("ok") is False and r2.get("error") == (r1 or {}).get("error"),
@@ -1646,6 +1675,8 @@ def ha_checks():
                   "authentication off: REST power of a Combined device's ha power on answers 403", r3)
             check(m and m.get("ok") is False and m.get("code") == 403,
                   "authentication off: WebSocket device_power of a HomeAssistant device answers 403", m)
+            check(rm and rm.get("ok") is False and rm.get("code") == 403 and rm.get("error") == (r1 or {}).get("error"),
+                  "authentication off: MQTT (with a broker login) answers 403 as the direct command", rm)
             check(br.since(m0) == [], "authentication off: nothing reaches the bridge", br.since(m0))
             st, r = power(hub, lamp, "on", dry=True)
             check(st == 200 and r.get("state") == "dry_run", "authentication off: a dry run still answers (sends nothing)", r)
