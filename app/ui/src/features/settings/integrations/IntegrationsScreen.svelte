@@ -20,7 +20,7 @@
   import type { MqttStatus, MqttStatusResponse } from '../../../lib/services/types';
   import ActionBuilder from './ActionBuilder.svelte';
   import HomeAssistantSection from './HomeAssistantSection.svelte';
-  import { mqttChanges, mqttErrors, mqttForm, type MqttForm } from './mqtt-form';
+  import { mqttChanges, mqttErrors, mqttForm, mqttStatusOf, type MqttForm } from './mqtt-form';
   import TopicsReference from './TopicsReference.svelte';
   import { errorMessage } from '../../../lib/util/errors';
 
@@ -49,7 +49,7 @@
   const firstError = $derived(Object.values(errors)[0]);
 
   // The broker's state as the Hub pushes it (docs/API.md 10.13a), else as last read.
-  const live = $derived<MqttStatus | null>(hub.mqttStatus ?? saved);
+  const live = $derived<MqttStatus | null>(hub.mqttStatus ?? (saved && mqttStatusOf(saved)));
   const liveTone = $derived(live?.connected ? 'live' : live?.enabled ? 'attention' : 'inactive');
   const liveLabel = $derived(
     t(live?.connected ? 'mqtt.connected' : live?.enabled ? 'mqtt.disconnected' : 'mqtt.off'),
