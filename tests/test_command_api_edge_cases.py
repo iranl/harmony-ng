@@ -34,6 +34,7 @@ PORT = 8933
 NAME_MSG = "name must have a character other than <, > and control characters"
 NO_CODE_MSG = "The command has no code to send"
 PRONTO = "0000 006D 0000 0002 0001 0001 0001 0001"
+NAME_CODE = "0000 006D 0000 0002 0011 0011 0011 0031"  # a command name that is itself a code
 failed = 0
 
 
@@ -59,6 +60,10 @@ def devices():
         # an activity device whose power toggle has no code (section 5)
         {"id": "33", "name": "Dark TV", "type": "Television", "controlPort": 7,
          "commands": [{"id": "t1", "name": "PowerToggle", "keyCode": "", "raw": ""}]},
+        # stored commands without a code: one whose name is itself a code, one whose name is not
+        {"id": "34", "name": "Code TV", "type": "Television", "controlPort": 7,
+         "commands": [{"id": "k1", "name": NAME_CODE, "keyCode": "", "raw": ""},
+                      {"id": "k2", "name": "Fav", "keyCode": "", "raw": ""}]},
         {"id": "31", "name": "Combo", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "alpha",
          "plugins": {"alpha": {}, "beta": {}},
          "commands": [
@@ -342,6 +347,31 @@ def main():
               "a Help answer for a power toggle without a code: 409, not 200 sent", (st, r))
         st, r = hub.http_post("/api/activity/help/answer", {"device": "33", "on": False})
         check(st == 409, "the refused answer stays open (409 again, not 404)", (st, r))
+
+        # a step on a stored command without a code whose name is itself a code: the name goes out
+        # as infrared, as before the 409 row; a name that is no code keeps the step's 409
+        st, r = hub.http_post("/api/activity-save", {"id": "42", "name": "Codes", "deviceIds": [],
+                                                     "startSequence": [{"type": "Command", "deviceId": "34", "command": NAME_CODE},
+                                                                       {"type": "Command", "deviceId": "34", "command": "Fav"}],
+                                                     "stopSequence": []})
+        check(st == 200, "activity 42 with the two steps saved", (st, r))
+        wsc = hub.ws()
+        st, _ = hub.http_post("/api/activity", {"activity": "42"})
+        prog, seen = wsc.wait_for("activity_progress", 8.0, lambda m: m.get("step") == m.get("total"))
+        wsc.close()
+        check(st == 200 and wait_act("42"), "activity 42 started", st)
+        progs = [m for m in seen if m.get("type") == "activity_progress"]
+        # (leaving activity 41 powers off Dark TV, whose toggle has no code: 409 too)
+        errs = {(m.get("desc"), m.get("error")) for m in progs
+                if "error" in m and str(m.get("desc", "")).startswith("Starting:")}
+        check(errs == {("Starting: Fav", 409)},
+              "of activity 42's own steps only the one named Fav carries an error, 409 (not -2)", errs)
+        time.sleep(0.3)
+        with open(log, errors="replace") as f:
+            text = f.read()
+        check(("IR Keycode simulated: " + NAME_CODE) in text,
+              "a stored command without a code whose name is a code goes out as infrared by its name",
+              [l for l in text.splitlines() if "Code TV" in l or "IR Keycode" in l][-6:])
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))

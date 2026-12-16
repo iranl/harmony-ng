@@ -4033,7 +4033,8 @@ send failed; for a `HomeAssistant` command the code its REST send answers, 12.4:
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
 required or out of range, as for an option a later catalog dropped; `400` for a plugin command
 with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
-code, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
+as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
