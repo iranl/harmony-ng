@@ -2382,7 +2382,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "es": [
     "terms.activity",
@@ -4768,7 +4774,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "fr": [
     "terms.activity",
@@ -7155,7 +7167,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "it": [
     "terms.activity",
@@ -9541,7 +9559,13 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ],
   "nl": [
     "terms.activity",
@@ -11928,6 +11952,12 @@
     "network.country_apply",
     "network.country_applied",
     "network.country_failed",
-    "network.country_no_answer"
+    "network.country_no_answer",
+    "screen_buttons.help_favorites",
+    "screen_buttons.none_favorites",
+    "screen_buttons.favorites_on",
+    "screen_buttons.favorites_icon_only",
+    "screen_buttons.favorites_icon_only_hint",
+    "screen_buttons.add_favorite"
   ]
 }

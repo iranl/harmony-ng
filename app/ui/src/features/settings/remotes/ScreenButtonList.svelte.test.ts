@@ -49,10 +49,12 @@ function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
     },
   });
   const stored = () =>
-    (at.scope === 'activity'
-      ? state.map.activities[at.activityId]?.screen_buttons
-      : (state.map.devices?.[at.deviceId] as { screen_buttons?: ScreenButton[] } | undefined)
-          ?.screen_buttons) as ScreenButton[] | undefined;
+    (at.scope === 'device'
+      ? (state.map.devices?.[at.deviceId] as { screen_buttons?: ScreenButton[] } | undefined)
+          ?.screen_buttons
+      : state.map.activities[at.activityId]?.[
+          at.scope === 'favorites' ? 'favorites' : 'screen_buttons'
+        ]) as ScreenButton[] | undefined;
   return { state, stored, onmultipress };
 }
 
@@ -342,6 +344,35 @@ describe('ScreenButtonList', () => {
     expect(sheet()).toBeInTheDocument();
     expect(await within(sheet()).findByRole('radio', { name: /^Kodi / })).toBeInTheDocument();
     expect(stored()).toEqual([mute]);
+  });
+
+  it('edits an activity’s favourites grid: on or off, icons only, a favourite without width or sleep timer', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    const { state, stored } = setup(favorites);
+    expect(screen.getByText('No favourites yet.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Show the favourites grid' }));
+    await userEvent.click(screen.getByRole('switch', { name: /^Icons only/ }));
+    expect(state.map.activities[movieActivity.id]).toMatchObject({
+      favoritesEnabled: true,
+      favoritesIconOnly: true,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a favourite' }));
+    expect(within(sheet()).queryByLabelText('Width')).toBeNull();
+    expect(within(sheet()).queryByLabelText('Action type')).toBeNull();
+    expect(
+      within(sheet()).getByRole('switch', { name: 'Require second press to confirm' }),
+    ).toBeInTheDocument();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+    expect(stored()).toEqual([
+      { label: 'PowerToggle', deviceId: receiver.id, command: 'PowerToggle' },
+    ]);
+    // The on-screen buttons are another list.
+    expect(state.map.activities[movieActivity.id]?.screen_buttons).toBeUndefined();
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Show the favourites grid' }));
+    expect(state.map.activities[movieActivity.id]).not.toHaveProperty('favoritesEnabled');
   });
 
   it('takes the icon off, and icon-only with it', async () => {

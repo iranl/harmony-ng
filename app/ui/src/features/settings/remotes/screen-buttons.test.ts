@@ -4,12 +4,15 @@ import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
 import {
   changeScreenButtons,
   deviceScreenButtons,
+  favoritesOption,
+  MAX_SCREEN_BUTTONS,
   newButtonDevice,
   screenButtonForm,
   screenButtonFromForm,
   slotScreenEntries,
   storedScreenButtons,
   widthOf,
+  withFavoritesOption,
   withScreenButtons,
   type ScreenButton,
   type ScreenButtonsAt,
@@ -395,5 +398,34 @@ describe('the button editor', () => {
     expect(screenButtonFromForm({ ...form, width: '50' }, stored, devices, 'Sleep')?.width).toBe(
       '50',
     );
+  });
+});
+
+describe('favourites', () => {
+  const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: '1101' };
+
+  it('keeps an activity’s favourites in their own list, apart from its on-screen buttons', () => {
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    const next = withScreenButtons(map(), favorites, [fav]);
+
+    expect(next.activities['1101']?.['favorites']).toEqual([fav]);
+    expect(next.activities['1101']?.screen_buttons).toEqual(movieButtons());
+    expect(storedScreenButtons(next, favorites)).toEqual([fav]);
+    expect(storedScreenButtons(map(), favorites)).toEqual([]);
+    expect(MAX_SCREEN_BUTTONS.favorites).toBe(48);
+  });
+
+  it('reads the grid’s switches under either name, and writes them as the editor does', () => {
+    const older = {
+      activities: { '1101': { favorites_enabled: true, favorites_icon_only: true } },
+    } as unknown as RemoteSlotMap;
+    expect(favoritesOption(older, '1101', 'enabled')).toBe(true);
+    expect(favoritesOption(older, '1101', 'iconOnly')).toBe(true);
+
+    const off = withFavoritesOption(older, '1101', 'enabled', false);
+    expect(off.activities['1101']).toEqual({ favorites_icon_only: true });
+    const on = withFavoritesOption(map(), '1101', 'iconOnly', true);
+    expect(on.activities['1101']).toMatchObject({ favoritesIconOnly: true });
+    expect(favoritesOption(on, '1101', 'enabled')).toBe(false);
   });
 });
