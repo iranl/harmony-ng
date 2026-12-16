@@ -14,9 +14,11 @@ async function open(page: Page, screen: string): Promise<void> {
 /**
  * The focused element: whether it shows its focus (its outline and shadow, or those of its three
  * nearest ancestors where a ring sits on a wrapper, change once it is blurred), whether it is in
- * view, and whether something else covers its centre (a sticky bar). Null once focus left the page.
+ * view, and whether something else covers its centre (a sticky bar). Null once the focus left the
+ * page, or came back to a stop already seen by the walk named `walk`: some browsers wrap the focus
+ * around the page instead of handing it to their own controls.
  */
-function focusState(): {
+function focusState(walk: string): {
   name: string;
   ringShown: boolean;
   inView: boolean;
@@ -24,6 +26,8 @@ function focusState(): {
 } | null {
   const element = document.activeElement;
   if (!(element instanceof HTMLElement) || element === document.body) return null;
+  if (element.dataset.walk === walk) return null;
+  element.dataset.walk = walk;
   const ring = () => {
     const styles: string[] = [];
     for (let node: Element | null = element, depth = 0; node && depth < 4; depth += 1) {
@@ -55,14 +59,14 @@ function focusState(): {
 }
 
 /**
- * Presses `key` until the focus leaves the page, checking at each stop that the control shows its
+ * Presses `key` until the focus leaves the page or comes round again, checking at each stop that the control shows its
  * focus and is in view, clear of the sticky bars. Returns the names of the stops.
  */
 async function walk(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<string[]> {
   const stops: string[] = [];
   for (let press = 0; press < 80; press += 1) {
     await page.keyboard.press(key);
-    const state = await page.evaluate(focusState);
+    const state = await page.evaluate(focusState, key);
     if (state === null) return stops;
     stops.push(state.name);
     expect(state.inView && !state.covered, `${state.name} is in view`).toBe(true);
