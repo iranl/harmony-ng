@@ -287,6 +287,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── build_webui.py      # Frontend Vite builder and gzip compressor
 │   ├── compile_all.sh      # Master build script for Hub and remote binaries
 │   └── deploy_hub.py       # Hub deployment script (cross-platform Python)
+├── CONTRIBUTING.md         # Rules for issues and pull requests
 ├── docs/                   # Technical documentation
 │   ├── API.md              # Complete REST & WebSocket API specification
 │   ├── PLUGINS.md          # Plugin architecture, marketplace, and developer guide
@@ -301,7 +302,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── RNDIS_AND_NETWORK_SETUP.md # USB network (RNDIS) driver and setup guide
 │   ├── openapi.yaml        # OpenAPI 3.1 description of the HTTP API
 │   ├── index.html          # Swagger UI page for openapi.yaml (GitHub Pages)
-│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Recovery, UART, and SPI flash guide
+│   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Hub recovery: emergency boot, factory reset, serial console
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
 │   ├── UI_DESIGN.md        # Design draft of the new app (web, Android, iOS, desktop; not implemented)
@@ -465,6 +466,12 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **Plugin Architecture & Developer Guide**: [`docs/PLUGINS.md`](docs/PLUGINS.md)
 - **Ethernet & Network Setup Guide**: [`docs/ETHERNET_AND_NETWORK_SETUP.md`](docs/ETHERNET_AND_NETWORK_SETUP.md)
 - **Hub logs and log levels (set from the web UI or `POST /system`)**: [`docs/API.md`, section 1.7](docs/API.md#17-hub-logs)
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request.
 
 ---
 
