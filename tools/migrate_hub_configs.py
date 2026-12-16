@@ -472,6 +472,28 @@ def stock_activity_roles(activity_list_path: str, id_map: Dict[str, str]) -> Dic
     return out
 
 
+def _stock_activity_actions(actions: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """The Hub runs steps in array order. Stock exports can list them in creation order."""
+    def run_order(item):
+        index, action = item
+        return _int(action.get("ActionOrder", action.get("Order")), index, keep_zero=True)
+
+    steps = []
+    for _, action in sorted(enumerate(actions or []), key=run_order):
+        # Only a stock delay's Duration is in seconds. Explicit delays are already ms.
+        if action.get("__type") == "DelayActivityAction":
+            delay = next((action[k] for k in ("delay", "delay_ms", "delayMs", "Delay")
+                          if action.get(k) is not None), None)
+            if delay is None:
+                try:
+                    delay = max(0, round(float(str(action.get("Duration"))) * 1000))
+                except (ValueError, OverflowError):
+                    delay = 0
+            action = {**action, "delay": delay}
+        steps.append(action)
+    return steps
+
+
 def migrate_stock_activities(activity_list_path: str, device_list_path: Optional[str] = None,
                              warnings: Optional[List[str]] = None) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """Convert stock Logitech ActivityList.json to canonical activities.json with short IDs.
@@ -525,7 +547,7 @@ def migrate_stock_activities(activity_list_path: str, device_list_path: Optional
                 dev_ids.append(did)
 
         # Start sequence: inputs from the roles, then the stock EnterActions
-        start_seq = a.get("startSequence") or a.get("StartSequence") or a.get("EnterActions") or []
+        start_seq = a.get("startSequence") or a.get("StartSequence") or _stock_activity_actions(a.get("EnterActions"))
         norm_start = []
         for st in stock_input_steps(a, device_inputs, warnings):
             st.update({"id": 9000 + len(norm_start), "order": len(norm_start)})
@@ -552,7 +574,7 @@ def migrate_stock_activities(activity_list_path: str, device_list_path: Optional
             norm_start.append(step_obj)
 
         # Stop sequence
-        stop_seq = a.get("stopSequence") or a.get("StopSequence") or a.get("LeaveActions") or []
+        stop_seq = a.get("stopSequence") or a.get("StopSequence") or _stock_activity_actions(a.get("LeaveActions"))
         norm_stop = []
         for idx, s in enumerate(stop_seq):
             cname = s.get("command") or s.get("CommandName") or s.get("Command") or ""
@@ -571,7 +593,7 @@ def migrate_stock_activities(activity_list_path: str, device_list_path: Optional
                 "deviceId": str(s.get("DeviceId-") or s.get("DeviceId") or s.get("deviceId") or "0"),
                 "command": "Switched" if is_sw else cname,
                 "delay": del_val,
-                "order": _int(s.get("Order") or s.get("ActionOrder"), idx)
+                "order": idx
             }
             norm_stop.append(step_obj)
 
@@ -1256,7 +1278,7 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
         id_map[old_id] = new_id
 
         # Normalize startSequence
-        start_seq = a.get("startSequence") or a.get("startSteps") or a.get("EnterActions") or []
+        start_seq = a.get("startSequence") or a.get("startSteps") or _stock_activity_actions(a.get("EnterActions"))
         norm_start = []
         for idx, s in enumerate(start_seq):
             cname = s.get("command") or s.get("CommandName") or s.get("Command") or ""
@@ -1277,7 +1299,7 @@ def sanitize_activities_json(activities_obj: Dict[str, Any]) -> Tuple[Dict[str, 
             })
 
         # Normalize stopSequence
-        stop_seq = a.get("stopSequence") or a.get("stopSteps") or a.get("LeaveActions") or []
+        stop_seq = a.get("stopSequence") or a.get("stopSteps") or _stock_activity_actions(a.get("LeaveActions"))
         norm_stop = []
         for idx, s in enumerate(stop_seq):
             cname = s.get("command") or s.get("CommandName") or s.get("Command") or ""
