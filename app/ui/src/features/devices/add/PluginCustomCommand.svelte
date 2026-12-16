@@ -5,8 +5,8 @@
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { CommandFields } from '../../../lib/services/commands';
   import type { Device } from '../../../lib/services/types';
-  import { cleanCode } from '../command-codes';
-  import { commandForm, missingPlugin, typedCodeProblem } from '../command-form';
+  import { cleanCode, codePlugin } from '../command-codes';
+  import { commandForm, typedCodeProblem } from '../command-form';
   import { nameKey, type TransportChoice } from '../devices';
   import { nameInSlot } from './add-command';
   import CreatorStatus from './CreatorStatus.svelte';
@@ -28,7 +28,6 @@
 
   let { device, choice, plugin, add, test }: Props = $props();
 
-  const NOTHING = commandForm({ name: '' });
   let name = $state('');
   let code = $state('');
   let checked = $state(false);
@@ -39,10 +38,15 @@
     if (nameKey(name) === '') return 'commands.name_required';
     return nameInSlot(device, choice, name) ? 'commands.name_taken' : null;
   });
-  const codeProblem = $derived.by((): MessageKey | null => {
+  // A code naming another plugin would be saved in this one's slot, where the command's plugin
+  // wins over its code (net_device.h, `device_command_plugin_id`): it goes to that plugin's own.
+  const codeProblem = $derived.by((): string | null => {
     if (!checked) return null;
-    const form = commandForm({ name, raw: cleanCode(code) });
-    return typedCodeProblem('plugin', form) ?? missingPlugin(device, 'plugin', form, NOTHING);
+    const typed = cleanCode(code);
+    const problem = typedCodeProblem('plugin', commandForm({ name, raw: typed }));
+    if (problem) return t(problem);
+    const named = codePlugin(typed);
+    return named && named !== plugin ? t('command_add.plugin_other', { plugin: named }) : null;
   });
   guardUnsavedChanges(() => name.trim() !== '' || code.trim() !== '');
 
@@ -79,7 +83,7 @@
   <TextField
     label={t('commands.code_plugin')}
     hint={t('commands.code_hint_plugin')}
-    error={codeProblem ? t(codeProblem) : undefined}
+    error={codeProblem ?? undefined}
     code
     autocomplete="off"
     bind:value={code}

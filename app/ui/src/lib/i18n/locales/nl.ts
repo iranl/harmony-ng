@@ -627,6 +627,12 @@ const nl: Catalog = {
     archive_power: 'Aan/uit',
     archive_test: '{command} versturen',
     archive_import: 'Selectie importeren ({count})',
+    partly_added: {
+      one: '{count} commando toegevoegd, daarna weigerde de Hub de rest: {error}',
+      other: '{count} commando’s toegevoegd, daarna weigerde de Hub de rest: {error}',
+    },
+    plugin_other:
+      'Deze code is voor {plugin}: kies het transport van die plug-in om hem toe te voegen.',
   },
   remotes: {
     input_settings: 'Invoer en RF-betrouwbaarheid',

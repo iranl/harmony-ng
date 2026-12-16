@@ -627,6 +627,11 @@ const es: Catalog = {
     archive_power: 'Encendido',
     archive_test: 'Enviar {command}',
     archive_import: 'Importar selección ({count})',
+    partly_added: {
+      one: '{count} comando añadido; después el Hub rechazó el resto: {error}',
+      other: '{count} comandos añadidos; después el Hub rechazó el resto: {error}',
+    },
+    plugin_other: 'Este código es para {plugin}: elija el transporte de ese plugin para añadirlo.',
   },
   remotes: {
     input_settings: 'Entrada y fiabilidad RF',

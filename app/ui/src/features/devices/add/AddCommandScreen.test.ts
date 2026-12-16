@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../../../lib/router/router.svelte';
+import { CommandsPartlySaved } from '../../../lib/services/commands';
 import { HubError } from '../../../lib/services/http';
 import type { BtStatusEvent, Device, HubAck } from '../../../lib/services/types';
 import { btRefusedFixture, btSocket } from '../../../test/fixtures/btAck';
@@ -768,6 +769,34 @@ describe('AddCommandScreen', () => {
       await waitFor(() => expect(status()).toHaveTextContent('1 command added.'));
     });
 
+    it('adds all only the missing commands the filter shows', async () => {
+      const { http } = renderScreen('3050', 'plugin', async () => ({ ok: true, count: 1 }));
+      expect(await screen.findByRole('button', { name: 'Add all (2)' })).toBeEnabled();
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'vol');
+      await userEvent.click(screen.getByRole('button', { name: 'Add all (1)' }));
+      expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
+        deviceId: '3050',
+        commands: [{ name: 'Volume', raw: 'PLUGIN:samsung-tv:SET_VOLUME', range: [0, 100] }],
+      });
+
+      await userEvent.clear(screen.getByRole('searchbox', { name: 'Filter commands' }));
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Filter commands' }), 'home');
+      expect(screen.getByRole('button', { name: 'Add all (0)' })).toBeDisabled();
+    });
+
+    it('says how many were added when the Hub refuses a later piece, and shows them', async () => {
+      const { inventoryHttp } = renderScreen('3050', 'plugin', async () => {
+        throw new CommandsPartlySaved(1, new HubError('http', 'Request body too large'));
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Add all (2)' }));
+      await waitFor(() =>
+        expect(status()).toHaveTextContent(
+          '1 command added, then the Hub refused the rest: Request body too large',
+        ),
+      );
+      expect(inventoryHttp.get).toHaveBeenCalledTimes(2);
+    });
+
     it('says so when the plugins cannot be read', async () => {
       renderScreen('3050', 'plugin', undefined, async () => {
         throw new HubError('network', 'Hub unreachable');
@@ -781,12 +810,20 @@ describe('AddCommandScreen', () => {
       const { http } = renderScreen('3050', 'plugin');
       await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
       await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      // Another plugin's code would be sent to this one: it goes to that plugin's transport.
       await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:other:x');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByLabelText('Plugin keycode')).toHaveAccessibleDescription(
+        'This code is for other: pick that plugin’s transport to add it.',
+      );
+      expect(http.post).not.toHaveBeenCalledWith('/api/command-save', expect.anything());
+      await userEvent.clear(screen.getByLabelText('Plugin keycode'));
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'PLUGIN:samsung-tv:NETFLIX');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(http.post).toHaveBeenCalledWith('/api/command-save', {
         deviceId: '3050',
         name: 'Netflix',
-        raw: 'PLUGIN:other:x',
+        raw: 'PLUGIN:samsung-tv:NETFLIX',
       });
 
       await userEvent.type(screen.getByLabelText('Command name'), 'Hdmi1');

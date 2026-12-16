@@ -630,6 +630,11 @@ const en = {
     archive_power: 'Power',
     archive_test: 'Send {command}',
     archive_import: 'Import selected ({count})',
+    partly_added: {
+      one: '{count} command added, then the Hub refused the rest: {error}',
+      other: '{count} commands added, then the Hub refused the rest: {error}',
+    },
+    plugin_other: 'This code is for {plugin}: pick that plugin’s transport to add it.',
   },
   remotes: {
     input_settings: 'Input & RF reliability',

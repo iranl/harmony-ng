@@ -635,6 +635,12 @@ const fr: Catalog = {
     archive_power: 'Alimentation',
     archive_test: 'Envoyer {command}',
     archive_import: 'Importer la sélection ({count})',
+    partly_added: {
+      one: '{count} commande ajoutée, puis le Hub a refusé le reste : {error}',
+      other: '{count} commandes ajoutées, puis le Hub a refusé le reste : {error}',
+    },
+    plugin_other:
+      'Ce code est pour {plugin} : choisissez le transport de ce plugin pour l’ajouter.',
   },
   remotes: {
     input_settings: 'Entrée et fiabilité RF',

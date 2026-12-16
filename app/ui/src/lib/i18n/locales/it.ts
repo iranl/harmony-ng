@@ -628,6 +628,12 @@ const it: Catalog = {
     archive_power: 'Accensione',
     archive_test: 'Invia {command}',
     archive_import: 'Importa selezione ({count})',
+    partly_added: {
+      one: '{count} comando aggiunto, poi l’Hub ha rifiutato il resto: {error}',
+      other: '{count} comandi aggiunti, poi l’Hub ha rifiutato il resto: {error}',
+    },
+    plugin_other:
+      'Questo codice è per {plugin}: scegli il trasporto di quel plugin per aggiungerlo.',
   },
   remotes: {
     input_settings: 'Ingresso e affidabilità RF',
