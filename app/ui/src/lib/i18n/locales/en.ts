@@ -808,7 +808,6 @@ const en = {
     update_to: 'Update to v{version}',
     installed_badge: 'Installed',
     needs_version: 'Needs Harmony-NG {version}',
-    fit_likely: 'Likely to fit',
     fit_needs_space: 'Needs more space',
     docs: 'Documentation',
     installed_done: '{name} installed',

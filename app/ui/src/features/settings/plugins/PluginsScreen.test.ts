@@ -218,8 +218,12 @@ describe('PluginsScreen, marketplace', () => {
     ).toBeDisabled();
   });
 
-  it('shows storage fit hints when unpacked_bytes and Hub storage are known without blocking installs', async () => {
+  it('warns only when a plugin needs more space and never blocks installs', async () => {
     await openMarketplace({
+      plugins: {
+        ...pluginsFixture,
+        storage: { ...pluginsFixture.storage!, reserve_bytes: 256 * 1024 },
+      },
       marketplace: [
         { ...marketplaceFixture[0], unpacked_bytes: 500_000 },
         { ...marketplaceFixture[1], unpacked_bytes: 3_800_000 },
@@ -229,29 +233,26 @@ describe('PluginsScreen, marketplace', () => {
     });
 
     const tv = screen.getByRole('article', { name: 'Demo TV' });
-    expect(tv).toHaveTextContent('Likely to fit');
+    expect(tv).not.toHaveTextContent('Needs more space');
 
     const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
     expect(receiver).toHaveTextContent('Needs more space');
     expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
 
     const future = screen.getByRole('article', { name: 'Demo Future' });
-    expect(future).not.toHaveTextContent('Likely to fit');
     expect(future).not.toHaveTextContent('Needs more space');
 
     const wake = screen.getByRole('article', { name: 'Demo Wake' });
-    expect(wake).not.toHaveTextContent('Likely to fit');
     expect(wake).not.toHaveTextContent('Needs more space');
   });
 
-  it('omits storage fit hints when unpacked_bytes or Hub storage is absent', async () => {
+  it('omits storage fit hints when unpacked_bytes, Hub storage, or reserve_bytes is absent', async () => {
     await openMarketplace({
       plugins: { ok: true, plugins: pluginsFixture.plugins },
       marketplace: [{ ...marketplaceFixture[1], unpacked_bytes: 500_000 }],
     });
 
     const receiver = screen.getByRole('article', { name: 'Demo Receiver' });
-    expect(receiver).not.toHaveTextContent('Likely to fit');
     expect(receiver).not.toHaveTextContent('Needs more space');
     expect(within(receiver).getByRole('button', { name: 'Install' })).toBeEnabled();
   });

@@ -809,7 +809,6 @@ const it: Catalog = {
     update_to: 'Aggiorna a v{version}',
     installed_badge: 'Installato',
     needs_version: 'Richiede Harmony-NG {version}',
-    fit_likely: 'Dovrebbe entrare',
     fit_needs_space: 'Serve più spazio',
     docs: 'Documentazione',
     installed_done: '{name} installato',

@@ -91,7 +91,7 @@
       )}
       {@const fit =
         offer.kind === 'install' || offer.kind === 'update'
-          ? pluginStorageFit(entry, storage)
+          ? pluginStorageFit(entry, storage, { mode: offer.kind })
           : 'unknown'}
       {@const name = entry.name ?? entry.id}
       <PluginFrame
@@ -104,9 +104,7 @@
           .join(' · ')}
       >
         {#snippet status()}
-          {#if fit === 'fits'}
-            <Badge label={t('plugins.fit_likely')} active />
-          {:else if fit === 'needs_space'}
+          {#if fit === 'needs_space'}
             <Badge label={t('plugins.fit_needs_space')} />
           {/if}
         {/snippet}
