@@ -368,6 +368,17 @@ const subPageRoutes: readonly AppRoute[] = [
     adminOnly: true,
     load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
   },
+  {
+    // An activity's menu opens the map on that activity (docs/UI_DESIGN.md 7.4, "Buttons").
+    name: 'remote-buttons-activity',
+    pattern: '/settings/remotes/:slot/buttons/:activity',
+    tab: 'settings',
+    titleKey: 'screen.remote_buttons',
+    subPage: true,
+    parent: '/settings/remotes',
+    adminOnly: true,
+    load: () => import('../../features/settings/remotes/RemoteButtonsScreen.svelte'),
+  },
 ];
 
 const galleryRoute: AppRoute = {

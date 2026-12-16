@@ -11,6 +11,7 @@ import {
 import type { Device, DeviceCommand } from '../../lib/services/types';
 import { errorMessage } from '../../lib/util/errors';
 import type { CommandSender, SendOptions } from '../devices/command-sender.svelte';
+import { StatusSender } from '../devices/status-sender.svelte';
 import { deviceHost, fallbackCommand } from './bt-keys';
 
 /**
@@ -28,10 +29,7 @@ import { deviceHost, fallbackCommand } from './bt-keys';
  * held key that falls back is held on the saved command, whose beats the Hub repeats, and sends
  * no Bluetooth key at all: a `TARGET` line alone makes `hub_btstack` connect that host again.
  */
-export class BtSender {
-  /** The status line: the last key that went out. */
-  status = $state('');
-
+export class BtSender extends StatusSender {
   /**
    * The held keys, `host\ncode`: down on the host (only their release failing is worth saying),
    * maybe down (in flight, or no answer: let go quietly), or held on their saved command.
@@ -44,7 +42,9 @@ export class BtSender {
     private readonly ws: BtHub,
     private readonly fallback: Pick<CommandSender, 'send' | 'status'>,
     private readonly snackbar: Pick<SnackbarService, 'show'> = appSnackbar(),
-  ) {}
+  ) {
+    super();
+  }
 
   async send(device: Device, command: DeviceCommand, options: SendOptions = {}): Promise<void> {
     const { action = 'tap', label = command.name } = options;

@@ -1,4 +1,12 @@
 <script lang="ts" module>
+  import type { HubHttpClient } from '../services/http';
+
+  /** What the picker reads and writes on the Hub: the icon lists, the images, the uploads. */
+  export type IconPickerHttp = Pick<
+    HubHttpClient,
+    'baseUrl' | 'get' | 'getBlob' | 'post' | 'request'
+  >;
+
   /**
    * Starts at the page load, so a copy from an earlier visit is not reused, and moves on with each
    * upload or delete: the uploaded icons' addresses then change (icon-catalog.ts).
@@ -19,7 +27,6 @@
     type IconCategory,
   } from '../icons/icon-catalog';
   import { appHubHttp } from '../services/app-hub';
-  import type { HubHttpClient } from '../services/http';
   import {
     deleteCustomIcon,
     getCustomIcons,
@@ -49,13 +56,13 @@
     /** The app's own icons, drawn as the app draws them: shown first. */
     choices: readonly IconChoice[];
     /** The category they are listed in. */
-    choicesCategory: 'activities' | 'devices';
+    choicesCategory: Exclude<IconCategory, 'all' | 'custom'>;
     /** The stored icon. */
     value: string;
     onchange: (key: string) => void;
     /** How the app draws an item with this stored icon, for icons the Hub has no image of. */
     draw: (key: string) => readonly string[];
-    http?: Pick<HubHttpClient, 'baseUrl' | 'get' | 'getBlob' | 'post' | 'request'>;
+    http?: IconPickerHttp;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
 

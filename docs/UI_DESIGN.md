@@ -280,7 +280,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light), language, control layout, haptics, about |
+| App | theme, language | theme (system, dark, light), language, control layout, about (version, licences, support); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 

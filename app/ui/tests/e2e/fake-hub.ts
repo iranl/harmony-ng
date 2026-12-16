@@ -177,9 +177,14 @@ export async function fakeHub(
       { deviceId: '2999', command: 'Power', label: 'Old projector' },
     ],
   };
-  await page.route('**/api/ui-remote-layout', (route) =>
-    route.fulfill({ json: { ok: true, layouts: { activity_1001: layout } } }),
-  );
+  // A save replaces the stored file, as the Hub does.
+  let layouts: unknown = { ok: true, layouts: { activity_1001: layout } };
+  await page.route('**/api/ui-remote-layout', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: layouts });
+    layouts = route.request().postDataJSON() as unknown;
+    posts.push({ path: 'ui-remote-layout', body: layouts });
+    return route.fulfill({ json: { ok: true } });
+  });
   const paths = ['activity-start', 'activity-stop', 'activity-cancel', 'sleep-timer', 'ir-send'];
   for (const path of paths) {
     await page.route(`**/api/${path}`, (route) => {

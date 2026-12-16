@@ -5,19 +5,25 @@ import { initRemoteLayout, createRemoteLayoutStore } from '../../lib/design/remo
 import { appStorage } from '../../lib/services/storage';
 import AppSettingsScreen from '../settings/AppSettingsScreen.svelte';
 import { setLocale } from '../../lib/i18n/index.svelte';
+import { routerContext } from '../../lib/router/context';
+import { createRouter } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
-import type { RemoteLayouts } from '../../lib/services/remote-layouts';
+import type { LayoutButton, RemoteLayouts } from '../../lib/services/remote-layouts';
 import type { Device } from '../../lib/services/types';
 import {
+  lamp,
   movieActivity,
   radioActivity,
   receiver,
   streamer,
   remoteDevicesFixture,
+  tv,
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
 import { HOLD_BEAT_MS, REPEAT_DELAY_MS } from './key-press';
+import { activityDevices, bindKeys } from './keys';
+import { defaultOnScreenKeys } from './layout';
 import RemoteScreen from './RemoteScreen.svelte';
 
 const stops: (() => void)[] = [];
@@ -26,10 +32,12 @@ const stops: (() => void)[] = [];
 function setup({
   layouts = { ok: true, layouts: {} },
   devices = remoteDevicesFixture,
+  admin = true,
 }: {
-  /** The Hub's layouts, or the error its read fails with. */
+  /** The Hub's layouts, or the error its read fails with; a save replaces them. */
   layouts?: RemoteLayouts | Error;
   devices?: Device[];
+  admin?: boolean;
 } = {}) {
   const harness = activityHarness({ state: activityState(movieActivity.id, 2) });
   stops.push(harness.stop);
@@ -41,13 +49,22 @@ function setup({
     }
     return { activities: [movieActivity, radioActivity], currentId: movieActivity.id, state: 2 };
   });
+  const post = harness.http.post.getMockImplementation()!;
+  harness.http.post.mockImplementation(async (path: string, body?: unknown) => {
+    if (path === '/api/ui-remote-layout') layouts = structuredClone(body) as RemoteLayouts;
+    return post(path, body);
+  });
   const inventory = new InventoryStore(harness.http as unknown as InventoryHttp, harness.hub);
   render(RemoteScreen, {
-    control: harness.control,
-    inventory,
-    admin: true,
-    noHub: false,
-    http: harness.http as unknown as HubHttpClient,
+    props: {
+      control: harness.control,
+      inventory,
+      admin,
+      noHub: false,
+      http: harness.http as unknown as HubHttpClient,
+    },
+    // The on-screen buttons editor holds unsaved changes against leaving the page.
+    context: routerContext(createRouter()),
   });
   const sends = () =>
     harness.http.post.mock.calls
@@ -639,3 +656,280 @@ describe('RunningRemote', () => {
 async function findKeypad(): Promise<HTMLElement> {
   return screen.findByRole('group', { name: 'Keypad' });
 }
+
+describe('the on-screen buttons editor', () => {
+  beforeEach(async () => {
+    await setLocale('en');
+    initRemoteLayout().setPreference('standard');
+  });
+
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+
+  const tvPower = { deviceId: tv.id, command: 'PowerToggle', label: 'TV power' };
+  const mute = { deviceId: receiver.id, command: 'Mute', label: 'MUTE' };
+  const toggle = { deviceId: lamp.id, command: 'Toggle', label: 'Lamp' };
+  const gridOf = (...buttons: (LayoutButton | null)[]) => [
+    ...buttons,
+    ...Array<null>(40 - buttons.length).fill(null),
+  ];
+  const editor = () => screen.getByRole('region', { name: 'On-screen buttons' });
+  // What More keys shows for the activity without a saved layout.
+  const defaultKeys = defaultOnScreenKeys(
+    bindKeys(activityDevices(movieActivity, remoteDevicesFixture)),
+  );
+  const defaultLabels = defaultKeys.map((key) => key.label);
+  const defaultRows = defaultKeys.map(
+    ({ label, binding }) => `${label} ${binding!.device.name} › ${binding!.command.name}`,
+  );
+  const rows = () =>
+    within(within(editor()).getByRole('list', { name: 'On-screen buttons' }))
+      .getAllByRole('button', { name: /^(?!More for)/ })
+      .map((row) => row.textContent?.replace(/\s+/g, ' ').trim());
+  const saved = (http: ReturnType<typeof setup>['http']) =>
+    http.post.mock.calls
+      .filter(([path]) => path === '/api/ui-remote-layout')
+      .map(([, body]) => body);
+
+  async function openEditor(layouts: RemoteLayouts, admin = true) {
+    const harness = setup({ layouts, admin });
+    await findKeypad();
+    await harness.user.click(screen.getByRole('button', { name: 'Edit on-screen buttons' }));
+    await within(editor()).findByRole('button', { name: 'Add a button' });
+    return harness;
+  }
+
+  it('adds a button, saves it to the Hub with the other layouts, and shows it in More keys', async () => {
+    const other = { grid: gridOf(toggle) };
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: {
+        activity_1101: { grid: gridOf(tvPower, { deviceId: '9999', command: 'Power' }) },
+        device_3004: other,
+      },
+    });
+    expect(screen.queryByRole('group', { name: 'Keypad' })).toBeNull();
+    expect(await within(editor()).findByText(/^1 button was taken out/)).toBeInTheDocument();
+    // Cleaned on reading, the layout is saved clean even with nothing else changed.
+    expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeEnabled();
+    expect(rows()).toEqual(['TV power Living Room TV › PowerToggle']);
+
+    await user.click(within(editor()).getByRole('button', { name: 'Add a button' }));
+    const sheet = screen.getByRole('dialog', { name: 'New button' });
+    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Lamp');
+    await user.type(within(sheet).getByLabelText('Label'), 'Lamp');
+    await user.selectOptions(within(sheet).getByLabelText('Style'), 'Green');
+    await user.selectOptions(within(sheet).getByLabelText('Hold to repeat'), 'Always repeat');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(rows()).toEqual(['TV power Living Room TV › PowerToggle', 'Lamp Lamp › Toggle']);
+
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    // The gone button's slot takes the new one; the other layouts go back as they were.
+    expect(saved(http)).toEqual([
+      {
+        ok: true,
+        layouts: {
+          activity_1101: {
+            grid: gridOf(tvPower, { ...toggle, variant: 'accent', holdRepeat: true }),
+          },
+          device_3004: other,
+        },
+      },
+    ]);
+
+    await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
+    const onScreen = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
+      name: 'On-screen buttons',
+    });
+    expect(
+      within(onScreen)
+        .getAllByRole('button')
+        .map((key) => key.textContent),
+    ).toEqual(['TV power', 'Lamp']);
+  });
+
+  it('moves and removes buttons around the keypad’s keys, and takes the Hub’s back', async () => {
+    // Mute is a key of the keypad: unlisted, it keeps its slot.
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, mute, toggle) } },
+    });
+    expect(rows()).toEqual(['TV power Living Room TV › PowerToggle', 'Lamp Lamp › Toggle']);
+    const action = async (name: string, item: string) => {
+      await user.click(within(editor()).getByRole('button', { name: `More for ${name}` }));
+      await user.click(screen.getByRole('menuitem', { name: item }));
+    };
+
+    await action('Lamp', 'Move up');
+    expect(rows()).toEqual(['Lamp Lamp › Toggle', 'TV power Living Room TV › PowerToggle']);
+    await user.click(within(editor()).getByRole('button', { name: 'Take the Hub’s back' }));
+    expect(await within(editor()).findByText(/^TV power/)).toBeInTheDocument();
+    expect(rows()).toEqual(['TV power Living Room TV › PowerToggle', 'Lamp Lamp › Toggle']);
+
+    await action('Lamp', 'Move up');
+    await action('TV power', 'Remove');
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    expect(saved(http)).toEqual([
+      { ok: true, layouts: { activity_1101: { grid: gridOf(toggle, mute, null) } } },
+    ]);
+  });
+
+  it('edits a button in its slot, and goes back to the default layout', async () => {
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(toggle, tvPower) } },
+    });
+
+    expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+    await user.click(within(editor()).getByRole('button', { name: /^TV power/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit button' });
+    expect(within(sheet).getByLabelText('Hold to repeat')).toHaveDisplayValue(
+      'As the command says (one press)',
+    );
+    // Guide has a key of its own in More keys: the button would not show.
+    await user.selectOptions(within(sheet).getByLabelText('Command'), 'Guide');
+    expect(within(sheet).getByText(/^The keypad already has this key/)).toBeInTheDocument();
+    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'AV Receiver');
+    await user.selectOptions(within(sheet).getByLabelText('Command'), 'InputHdmi1');
+    expect(within(sheet).queryByText(/^The keypad already has this key/)).toBeNull();
+    await user.clear(within(sheet).getByLabelText('Label'));
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(rows()).toEqual(['Lamp Lamp › Toggle', 'InputHdmi1 AV Receiver › InputHdmi1']);
+
+    // The default is no layout at all: the remote follows the activity's devices again.
+    await user.click(within(editor()).getByRole('button', { name: 'Back to the default' }));
+    expect(rows()).toEqual(defaultRows);
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    expect(saved(http)).toEqual([{ ok: true, layouts: {} }]);
+  });
+
+  it('lists what More keys shows when nothing is saved, and keeps it so after a save', async () => {
+    const { http, user } = await openEditor({ ok: true, layouts: {} });
+    expect(rows()).toEqual(defaultRows);
+    expect(within(editor()).getByRole('button', { name: 'Save to the Hub' })).toBeDisabled();
+
+    await user.click(
+      within(editor()).getByRole('button', { name: `More for ${defaultLabels[1]}` }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    // The legacy default's keypad keys stay in the grid for the legacy remotes, unlisted.
+    const [{ layouts }] = saved(http) as [{ layouts: { activity_1101: { grid: unknown[] } } }];
+    expect(layouts.activity_1101.grid[0]).toMatchObject({ label: 'PWR' });
+
+    await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+    await user.click(within(await findKeypad()).getByRole('button', { name: 'More keys' }));
+    const onScreen = within(screen.getByRole('dialog', { name: 'More keys' })).getByRole('region', {
+      name: 'On-screen buttons',
+    });
+    expect(
+      within(onScreen)
+        .getAllByRole('button')
+        .map((key) => key.textContent),
+    ).toEqual([defaultLabels[1], defaultLabels[0], ...defaultLabels.slice(2)]);
+  });
+
+  it('leaves Replay and Skip out of the list in the split layout, and in the saved grid', async () => {
+    initRemoteLayout().setPreference('split');
+    const bindings = bindKeys(activityDevices(movieActivity, remoteDevicesFixture));
+    const split = defaultOnScreenKeys(bindings, true);
+    const { http, user } = await openEditor({ ok: true, layouts: {} });
+    // Playback has them in the split layout.
+    expect(rows()).toEqual(
+      split.map(
+        ({ label, binding }) => `${label} ${binding!.device.name} › ${binding!.command.name}`,
+      ),
+    );
+    const playback = defaultLabels.filter((label) => !split.some((key) => key.label === label));
+    expect(playback).toContain('Replay');
+
+    await user.click(within(editor()).getByRole('button', { name: 'Add a button' }));
+    const sheet = screen.getByRole('dialog', { name: 'New button' });
+    await user.selectOptions(within(sheet).getByLabelText('Target device'), 'Lamp');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+
+    // The layout on the Hub is every remote's: the other layout keeps Replay and Skip.
+    const [{ layouts }] = saved(http) as [{ layouts: { activity_1101: { grid: LayoutButton[] } } }];
+    const labels = layouts.activity_1101.grid.flatMap((cell) => cell?.label ?? []);
+    expect(labels).toEqual(expect.arrayContaining(playback));
+    expect(layouts.activity_1101.grid.some((cell) => cell?.command === 'Toggle')).toBe(true);
+  });
+
+  it('says More keys shows the default buttons once none is left', async () => {
+    const { user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower) } },
+    });
+    await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+
+    expect(
+      within(editor()).getByText(
+        `None listed: More keys shows the default ones, ${defaultLabels.join(', ')}, until one is added.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps an edit made while the Hub saves as unsaved, and keeps Power off meanwhile', async () => {
+    const { http, user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower, toggle) } },
+    });
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeDisabled();
+    let answer: (value: unknown) => void = () => undefined;
+    const post = http.post.getMockImplementation()!;
+    http.post.mockImplementationOnce(async (path: string, body?: unknown) => {
+      await new Promise((done) => (answer = done));
+      return post(path, body);
+    });
+
+    await user.click(within(editor()).getByRole('button', { name: 'More for Lamp' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    await user.click(within(editor()).getByRole('button', { name: 'Save to the Hub' }));
+    // The Hub has the layout and has not answered yet.
+    await vi.waitFor(() => expect(saved(http)).toHaveLength(1));
+    await user.click(within(editor()).getByRole('button', { name: 'More for TV power' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    answer(undefined);
+
+    // Once it answers, the removal is still to save: Take the Hub's back is on again.
+    const restore = within(editor()).getByRole('button', { name: 'Take the Hub’s back' });
+    await vi.waitFor(() => expect(restore).toBeEnabled());
+    expect(saved(http)[0]).toEqual({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(toggle, tvPower) } },
+    });
+    expect(rows()).toEqual(['Lamp Lamp › Toggle']);
+  });
+
+  it('asks before leaving unsaved changes, and offers no editing to the user role', async () => {
+    const { user } = await openEditor({
+      ok: true,
+      layouts: { activity_1101: { grid: gridOf(tvPower) } },
+    });
+    await user.click(within(editor()).getByRole('button', { name: /^More for TV power/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
+
+    await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Discard changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(editor()).toBeInTheDocument();
+    await user.click(within(editor()).getByRole('button', { name: 'Done' }));
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Discard changes?' })).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+    expect(await findKeypad()).toBeInTheDocument();
+
+    document.body.innerHTML = '';
+    for (const stop of stops.splice(0)) stop();
+    setup({ admin: false });
+    await findKeypad();
+    expect(screen.queryByRole('button', { name: 'Edit on-screen buttons' })).toBeNull();
+  });
+});

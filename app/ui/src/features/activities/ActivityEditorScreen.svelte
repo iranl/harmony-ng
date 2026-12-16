@@ -4,6 +4,7 @@
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
+  import type { IconPickerHttp } from '../../lib/components/IconPicker.svelte';
   import {
     appSnackbar,
     showFailure,
@@ -49,7 +50,7 @@
    * only.
    */
   interface Props extends ScreenProps {
-    http?: Pick<HubHttpClient, 'get' | 'post'>;
+    http?: Pick<HubHttpClient, 'get' | 'post'> & IconPickerHttp;
     hub?: Pick<HubStore, 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow' | 'load'>;
@@ -339,7 +340,7 @@
     {/if}
 
     {#if step === 'name'}
-      <NameStep bind:draft showErrors={tried} />
+      <NameStep bind:draft showErrors={tried} {http} />
     {:else if step === 'devices'}
       <DevicesStep bind:draft {devices} />
     {:else if step === 'inputs'}

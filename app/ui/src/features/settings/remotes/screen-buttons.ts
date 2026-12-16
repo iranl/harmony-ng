@@ -182,6 +182,8 @@ export interface ScreenButtonForm {
   /** Empty opens the remote's Sleep Timer screen; 0 cancels the timer. */
   sleepMinutes: string | number;
   width: ScreenButtonWidth;
+  /** The icon's file, as the Hub stores it (a stock or an uploaded icon); empty for none. */
+  icon: string;
   iconOnly: boolean;
   confirm: boolean;
 }
@@ -211,6 +213,7 @@ export function screenButtonForm(
     commandIndex: index >= 0 ? String(index) : '',
     sleepMinutes: button.minutes === undefined ? '' : String(button.minutes),
     width: widthOf(button),
+    icon: button.icon ?? '',
     iconOnly: Boolean(button.iconOnly),
     confirm: Boolean(button.confirm),
   };
@@ -236,7 +239,7 @@ const TARGET_FIELDS = [
 ] as const;
 
 /**
- * The button the form describes, keeping what the editor does not show (its icon, its long and
+ * The button the form describes, keeping what the editor does not show (its long and
  * double press, the fixed value of its command, an action it does not offer); `null` while it
  * names no command. An empty label takes the command's name, or `sleepLabel` for the sleep timer.
  */
@@ -278,7 +281,10 @@ export function screenButtonFromForm(
   next.label = cutLabel(form.label.trim() || name);
   if (form.width === '100') delete next.width;
   else if (widthOf(button) !== form.width) next.width = form.width;
-  if (form.iconOnly) next.iconOnly = true;
+  if (form.icon) next.icon = form.icon;
+  else delete next.icon;
+  // The remote leaves the label out only for a button that has an icon to show.
+  if (form.iconOnly && form.icon) next.iconOnly = true;
   else delete next.iconOnly;
   if (form.confirm) next.confirm = true;
   else delete next.confirm;

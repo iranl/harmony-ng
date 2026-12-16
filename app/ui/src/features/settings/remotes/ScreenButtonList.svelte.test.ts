@@ -2,7 +2,9 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
+import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemoteSlotMap } from '../../../lib/services/types';
+import { customIconsFixture, iconNamesFixture } from '../../../test/fixtures/icons';
 import { lamp, movieActivity, receiver } from '../../../test/fixtures/remote';
 import { withScreenButtons, type ScreenButton, type ScreenButtonsAt } from './screen-buttons';
 import ScreenButtonList from './ScreenButtonList.svelte';
@@ -10,6 +12,17 @@ import ScreenButtonList from './ScreenButtonList.svelte';
 const devices = [receiver, lamp];
 const movie: ScreenButtonsAt = { scope: 'activity', activityId: movieActivity.id };
 const lampPage: ScreenButtonsAt = { scope: 'device', deviceId: lamp.id };
+
+/** A Hub whose icon lists are the fixtures'. */
+const iconHttp = {
+  baseUrl: '',
+  get: vi.fn(async (path: string) =>
+    path === '/api/icons' ? iconNamesFixture : customIconsFixture,
+  ),
+  post: vi.fn(),
+  request: vi.fn(),
+  getBlob: vi.fn(),
+} as unknown as HubHttpClient;
 
 function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
   const state = $state<{ map: RemoteSlotMap }>({
@@ -32,6 +45,7 @@ function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
       names: { activities: [movieActivity], devices },
       deviceId: receiver.id,
       onmultipress,
+      iconHttp,
     },
   });
   const stored = () =>
@@ -293,11 +307,59 @@ describe('ScreenButtonList', () => {
     expect(stored()).toEqual([{ ...dim, label: 'Dimmer', deviceId: lamp.id }]);
   });
 
+  it.each([
+    ['an activity', movie, mute],
+    ['a device page', lampPage, { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' }],
+  ])('gives a button of %s any icon of the Hub or the stock set', async (_, at, button) => {
+    const { state, stored } = setup(at);
+    state.map = withScreenButtons({ activities: {}, devices: {} }, at, [button]);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: new RegExp(`^${button.label}`) }),
+    );
+    expect(within(sheet()).getByText('Icon: none')).toBeInTheDocument();
+    expect(within(sheet()).queryByRole('switch', { name: 'Icon only' })).toBeNull();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Choose an icon' }));
+    await userEvent.type(within(sheet()).getByRole('searchbox', { name: 'Search icons' }), 'kodi');
+    await userEvent.click(await within(sheet()).findByRole('radio', { name: /^Kodi / }));
+    expect(within(sheet()).getByText('Icon: Kodi')).toBeInTheDocument();
+    expect(within(sheet()).queryByRole('searchbox', { name: 'Search icons' })).toBeNull();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ ...button, icon: 'custom_kodi.png' }]);
+  });
+
+  it('keeps the sheet open on Enter in the icon search', async () => {
+    const { stored } = setup(movie, [mute]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Choose an icon' }));
+    await userEvent.type(
+      within(sheet()).getByRole('searchbox', { name: 'Search icons' }),
+      'kodi{Enter}',
+    );
+
+    expect(sheet()).toBeInTheDocument();
+    expect(await within(sheet()).findByRole('radio', { name: /^Kodi / })).toBeInTheDocument();
+    expect(stored()).toEqual([mute]);
+  });
+
+  it('takes the icon off, and icon-only with it', async () => {
+    const { stored } = setup(movie, [{ ...mute, icon: 'mute.png', iconOnly: true }]);
+
+    await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'No icon' }));
+    expect(within(sheet()).queryByRole('switch', { name: 'Icon only' })).toBeNull();
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([mute]);
+  });
+
   it('keeps a stored icon and offers its icon-only switch', async () => {
     const { stored } = setup(movie, [{ ...mute, icon: 'mute.png' }]);
 
     await userEvent.click(rows().getByRole('button', { name: /^Mute/ }));
-    expect(within(sheet()).getByText('Icon: mute.png')).toBeInTheDocument();
+    expect(within(sheet()).getByText('Icon: Mute')).toBeInTheDocument();
     await userEvent.click(within(sheet()).getByRole('switch', { name: 'Icon only' }));
     await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
 

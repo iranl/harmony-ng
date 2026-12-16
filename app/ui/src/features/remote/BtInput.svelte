@@ -43,6 +43,15 @@
   } as const satisfies Record<string, MessageKey | null>;
 
   const hostState = $derived(HOST_STATES[btHostState(ws.btStatus, deviceHost(device))]);
+
+  // One status line for the keys and for `sender`, such as the device page's Power: the one written
+  // last says what went out, a repeat of the same text included. A key that falls back writes its
+  // command's line on both, so it is said once.
+  const status = {
+    get status() {
+      return bt.statusOrder > sender.statusOrder ? bt.status : sender.status;
+    },
+  };
 </script>
 
 <div class="bt-input">
@@ -66,7 +75,7 @@
     <Touchpad {device} sender={bt} {ws} {storage} />
   {/if}
 
-  <SendStatus sender={bt} />
+  <SendStatus sender={status} />
 </div>
 
 <style>

@@ -28,7 +28,7 @@
   interface Props {
     control?: ActivityControl;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
-    /** Creating an activity is for admins (docs/API.md 11.5). */
+    /** Creating an activity and editing its on-screen buttons are for admins (docs/API.md 11.5). */
     admin?: boolean;
     /** No Hub to talk to: a wrapped app before the user added one (docs/UI_DESIGN.md 7.7). */
     noHub?: boolean;
@@ -94,6 +94,7 @@
           {devicesLine}
           notice={failure}
           {http}
+          canEdit={admin}
         />
       {/key}
     </InventoryGate>
