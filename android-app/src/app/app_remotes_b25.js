@@ -130,7 +130,12 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     if (pairedName) pairedName.textContent = name;
     if (pairedAddr) pairedAddr.textContent = bdaddr || t('val_none');
     const unpairBtn = document.getElementById('b25UnpairBtn');
-    if (unpairBtn) unpairBtn.style.display = bdaddr ? '' : 'none';
+    // hub_btstack not running cannot forget the remote: it would be pinned again at its next start
+    this.b25BtStopped = st?.running === false;
+    if (unpairBtn) {
+      unpairBtn.style.display = bdaddr ? '' : 'none';
+      unpairBtn.disabled = this.b25BtStopped;
+    }
 
     if (isScanning) {
       if (stateText) stateText.textContent = t('b25_scanning_ble');
@@ -443,6 +448,11 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
     try {
       if (btn) btn.textContent = t('saving_ellipsis');
+      // With the remote the Hub has now: a pairing or unpairing writes its address into the same
+      // file, so this copy's address may be an older one
+      const { bdaddr: _old, ...map } = this.b25MapData || {};
+      const current = await this.client.getRemoteMappings();
+      this.b25MapData = { ...map, remote: current?.remote ?? map.remote };
       await this.client.saveRemoteMappings(this.b25MapData);
       alert(t("b25_saved_hub"));
     } catch (err) {
@@ -569,7 +579,7 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     try {
       if (btn) btn.disabled = true;
       await this.client.unpairBtRemote();
-      // the editor's copy too: Save All would write the old address back
+      // the editor's copy too: the status line falls back to it
       if (this.b25MapData?.remote) delete this.b25MapData.remote.bdaddr;
       if (this.b25MapData) delete this.b25MapData.bdaddr;
       if (log) log.textContent = t('b25_unpaired');
@@ -578,7 +588,7 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     } catch (err) {
       if (log) log.textContent = t('unpair_failed') + err.message;
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn) btn.disabled = Boolean(this.b25BtStopped);
     }
   }
 

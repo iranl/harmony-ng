@@ -323,7 +323,7 @@ Legacy: `#view-remotes`, `app/app_remotes_b25.js`. `frontend/`: `views/setup/b25
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 10.01 | Status: paired name, address, state, badge | `updateB25StatusUI` | ❌ | 7.6 Remotes | ☑ #513 |
-| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log; unpair the paired one after a confirmation | `scanB25Remote`, `pairB25Remote`, `unpairB25Remote` | 🟡 scan only, no pair, no stop | 7.6 Remotes | ☑ #513 |
+| 10.02 | Scan BLE remotes, stop scan, pick one, pair, scan log; unpair the paired one after a confirmation | `scanB25Remote`, `pairB25Remote`, `unpairB25Remote` | 🟡 scan only, no pair, no stop, no unpair | 7.6 Remotes | ☑ #513, #686 |
 | 10.03 | Activity context picker | `#b25ActivitySelect` | ✅ | 7.6 Remotes | ☑ #513 |
 | 10.04 | Picture of the remote with 38 hotspots (power, input, numbers, colours, assistant keys, D-pad, volume, channel, app keys) | `index.html` `#b25ColVisual` | 🟡 list of keys | 7.6 Remotes | ☑ #513 |
 | 10.05 | Mapping modal: unmapped, device command, start activity, stop activity; clear, apply | `#b25BtnModal`, `applyB25Mapping` | ❌ read only | 7.6 Remotes | ☑ #513 |
@@ -550,7 +550,7 @@ The `frontend/` API client also defines these methods, which the legacy UI calls
 `getBtRemotePairStatus`, `getDeviceCommands`, `getHealth`, `getUiRemoteLayout`, `linkBtDevice`,
 `pairBtRemote`, `pullRfConfig`, `saveBtCommand`, `saveDeviceMqtt`, `saveDevicePower`,
 `saveRemoteMappings`, `saveSystemAction`, `saveUiRemoteLayout`, `testDeviceMqtt`, `testWifi`,
-`uploadCustomIcon`. The legacy UI's `runBtScript` has no counterpart. The `api/` modules of
+`unpairBtRemote`, `uploadCustomIcon`. The legacy UI's `runBtScript` has no counterpart. The `api/` modules of
 `frontend/` can be carried over as they are.
 
 ## 21. Only in `frontend/`

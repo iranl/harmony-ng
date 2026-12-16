@@ -53,6 +53,7 @@ const t = makeChecker('Web UI key editor: command slots of bindings');
 
 const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
 const { HarmonyClient } = await import('../android-app/src/api.js');
+const { t: t18n } = await import('../android-app/src/i18n.js');
 const INVENTORY = await new HarmonyClient().getInventory();
 const TV = INVENTORY.devices[0];
 
@@ -235,8 +236,9 @@ await t.check('unpairing the Bluetooth remote drops its address from the map Sav
   const a = b25();
   const unpairBtn = el('button', 'b25UnpairBtn');
   const modal = [el('div', 'confirmModal'), el('button', 'btnConfirmOk'), el('button', 'btnConfirmCancel')];
+  const log = el('div', 'b25PairLog');
   const addr = '11:22:33:44:55:66';
-  a.b25MapData = { remote: { name: 'Homatics B25', bdaddr: addr }, activities: { '-1': { power: { action: 'activity_stop' } } } };
+  a.b25MapData = { bdaddr: addr, remote: { name: 'Homatics B25', bdaddr: addr }, activities: { '-1': { power: { action: 'activity_stop' } } } };
   let unpaired = 0;
   a.client = { unpairBtRemote: async () => { unpaired++; }, getBtRemotePairStatus: async () => ({ state: 'standby' }) };
   a.updateB25StatusUI({ bdaddr: addr });
@@ -254,7 +256,43 @@ await t.check('unpairing the Bluetooth remote drops its address from the map Sav
   assert.equal(unpaired, 1);
   assert.deepEqual(a.b25MapData, { remote: { name: 'Homatics B25' }, activities: { '-1': { power: { action: 'activity_stop' } } } });
   assert.equal(unpairBtn.style.display, 'none');
-  [unpairBtn, ...modal].forEach(e => e.remove());
+  assert.equal(log.textContent, t18n('b25_unpaired'));
+  [unpairBtn, log, ...modal].forEach(e => e.remove());
+});
+
+await t.check('a failed unpair keeps the address and says so; no unpair while Bluetooth is off', async () => {
+  const a = b25();
+  const unpairBtn = el('button', 'b25UnpairBtn');
+  const log = el('div', 'b25PairLog');
+  const modal = [el('div', 'confirmModal'), el('button', 'btnConfirmOk'), el('button', 'btnConfirmCancel')];
+  const addr = '11:22:33:44:55:66';
+  a.b25MapData = { remote: { name: 'Homatics B25', bdaddr: addr }, activities: {} };
+  a.client = { unpairBtRemote: async () => { throw new Error('HTTP 500'); }, getBtRemotePairStatus: async () => ({ state: 'ready' }) };
+  a.updateB25StatusUI({ bdaddr: addr, running: true });
+  assert.equal(unpairBtn.disabled, false);
+  const asked = a.unpairB25Remote();
+  await tick();
+  modal[1].click();
+  await asked;
+  assert.equal(a.b25MapData.remote.bdaddr, addr);
+  assert.match(log.textContent, /HTTP 500/);
+  assert.equal(unpairBtn.disabled, false, 'the button is not offered again');
+  a.updateB25StatusUI({ bdaddr: addr, running: false });
+  assert.equal(unpairBtn.disabled, true, 'unpair offered while hub_btstack does not run');
+  [unpairBtn, log, ...modal].forEach(e => e.remove());
+});
+
+await t.check('Save All of the Bluetooth remote posts the remote the Hub has paired now', async () => {
+  const a = b25();
+  const activities = { '-1': { power: { action: 'activity_stop' } } };
+  a.b25MapData = { bdaddr: 'old', remote: { name: 'Homatics B25', bdaddr: 'old' }, activities };
+  let posted;
+  a.client = {
+    getRemoteMappings: async () => ({ remote: { name: 'Homatics B25', bdaddr: 'new' }, activities: {} }),
+    saveRemoteMappings: async m => { posted = m; }
+  };
+  await a.saveAllB25Mappings();
+  assert.deepEqual(posted, { remote: { name: 'Homatics B25', bdaddr: 'new' }, activities });
 });
 
 // Opens binding in the B25 key editor's form and builds it back from the form unchanged
