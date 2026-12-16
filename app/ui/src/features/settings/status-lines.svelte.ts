@@ -114,7 +114,7 @@ export class SettingsStatus {
     return line(slotSummary(remote, remoteName(remote)), ble);
   }
 
-  /** The Bluetooth LE remote the Hub is paired with, from the event stream. */
+  /** The Bluetooth remote the Hub is paired with, from the event stream. */
   private bleRemote(): string | undefined {
     const remote = this.hub.btStatus?.running ? this.hub.btStatus.remote : null;
     if (remote?.connected) return t('status.ble_connected');

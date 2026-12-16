@@ -58,7 +58,7 @@ describe('SettingsStatus', () => {
     expect(http.get).toHaveBeenCalledWith('/api/plugins');
     expect(status.lines).toMatchObject({
       hub: 'Test Hub · 2.4.2',
-      remotes: 'Harmony Ultimate · 87% · in sync · BLE remote connected',
+      remotes: 'Harmony Ultimate · 87% · in sync · Bluetooth remote connected',
       bluetooth: '1 host connected · keyboard ready',
       integrations: 'MQTT connected · 192.0.2.50 · Home Assistant',
       // The plugin list did not answer: the row says nothing rather than something wrong.
@@ -113,14 +113,16 @@ describe('SettingsStatus', () => {
     const none = { ...btStatusFixture, remote: { connected: false, addr: '00:00:00:00:00:00' } };
     const noRemote = { ...rfStatusFixture, slots: [] };
 
-    expect(lines(paired).remotes).toBe('Harmony Ultimate · 87% · in sync · BLE remote paired');
+    expect(lines(paired).remotes).toBe(
+      'Harmony Ultimate · 87% · in sync · Bluetooth remote paired',
+    );
     expect(lines(none).remotes).toBe('Harmony Ultimate · 87% · in sync');
     // No Harmony remote is no news next to a Bluetooth one; none at all says so.
-    expect(lines(btStatusFixture, noRemote).remotes).toBe('BLE remote connected');
+    expect(lines(btStatusFixture, noRemote).remotes).toBe('Bluetooth remote connected');
     expect(lines(none, noRemote).remotes).toBe('No remote paired');
     // The RF receiver off still says so; Bluetooth off has no remote to tell.
     expect(lines(btStatusFixture, { ...rfStatusFixture, running: false }).remotes).toBe(
-      'RF receiver off · BLE remote connected',
+      'RF receiver off · Bluetooth remote connected',
     );
     expect(lines({ ...btStatusFixture, running: false }).remotes).toBe(
       'Harmony Ultimate · 87% · in sync',
