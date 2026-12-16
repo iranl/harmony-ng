@@ -572,6 +572,10 @@ const en = {
     net_timeout_range: 'From 500 to 15000 ms.',
     net_bad_header: 'Each line is “Name: value”.',
     net_too_many_headers: 'At most 8 headers.',
+    net_header_hub: 'The Hub sets Host, Connection, Content-Length and Transfer-Encoding itself.',
+    net_header_name:
+      "A header name is letters, digits and ! # $ % & ' * + - . ^ _ ` | ~, at most 64 of them.",
+    net_header_value_long: 'A header value is at most 1,024 bytes.',
     net_command: 'New command',
     net_method: 'Method',
     net_path: 'Path',

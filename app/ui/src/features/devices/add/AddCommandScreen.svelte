@@ -89,6 +89,13 @@
   const choices = $derived(device ? creatableChoices(device) : []);
   const choice = $derived(choices.find((each) => choiceKey(each) === params['transport']));
   let btView = $state<BtView>('keys');
+  // What the transport field shows: a pick until the screen follows it, and the transport the
+  // screen is on again once "Keep editing" stays. The same select, so the focus comes back to it.
+  let shownChoice = $derived(choice ? choiceKey(choice) : '');
+  $effect(() => {
+    if (!router.leavePending) shownChoice = choice ? choiceKey(choice) : '';
+  });
+
   let pluginView = $state<PluginView>('catalogue');
   let irView = $state<IrView>('learn');
 
@@ -269,16 +276,12 @@
 {#snippet creators(device: Device, choice: TransportChoice)}
   <div class="page">
     {#if choices.length > 1}
-      <!-- The field keeps what was picked: drawn again when a leave is asked, and when "Keep
-           editing" stays, it shows the transport the screen is on. -->
-      {#key router.leavePending}
-        <SelectField
-          label={t('commands.transport_filter')}
-          options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
-          value={choiceKey(choice)}
-          onchange={pick}
-        />
-      {/key}
+      <SelectField
+        label={t('commands.transport_filter')}
+        options={choices.map((each) => ({ value: choiceKey(each), label: each.label }))}
+        bind:value={shownChoice}
+        onchange={pick}
+      />
     {/if}
     <!-- A creator belongs to one device and transport: another starts it afresh. -->
     {#key `${device.id}/${choiceKey(choice)}`}
@@ -396,21 +399,30 @@
           onselect={(segment) => (pluginView = segment as PluginView)}
           panelId={(id) => `plugin-add-${id}`}
         />
+        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
         <div
           class="panel"
           role="tabpanel"
-          id={`plugin-add-${pluginView}`}
-          aria-labelledby={segmentTabId('plugin-add', pluginView)}
+          id="plugin-add-custom"
+          aria-labelledby={segmentTabId('plugin-add', 'custom')}
+          hidden={pluginView !== 'custom'}
         >
-          {#if pluginView === 'custom'}
-            <PluginCustomCommand
-              {device}
-              {choice}
-              {plugin}
-              add={(fields) => add(device, choice, fields)}
-              test={(name) => sendPlugin(device, choice, name)}
-            />
-          {:else if catalogue?.plugin !== plugin || catalogue.commands === null}
+          <PluginCustomCommand
+            {device}
+            {choice}
+            {plugin}
+            add={(fields) => add(device, choice, fields)}
+            test={(name) => sendPlugin(device, choice, name)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="plugin-add-catalogue"
+          aria-labelledby={segmentTabId('plugin-add', 'catalogue')}
+          hidden={pluginView !== 'catalogue'}
+        >
+          {#if catalogue?.plugin !== plugin || catalogue.commands === null}
             <p class="loading" role="status">{t('app.loading')}</p>
           {:else if catalogue.error}
             <EmptyState message={t('command_add.plugin_load_failed', { error: catalogue.error })} />

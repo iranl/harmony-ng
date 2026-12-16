@@ -570,6 +570,10 @@ const it: Catalog = {
     net_timeout_range: 'Da 500 a 15000 ms.',
     net_bad_header: 'Ogni riga è «Nome: valore».',
     net_too_many_headers: 'Al massimo 8 intestazioni.',
+    net_header_hub: 'Host, Connection, Content-Length e Transfer-Encoding li imposta l’Hub.',
+    net_header_name:
+      "Un nome di intestazione ha lettere, cifre e ! # $ % & ' * + - . ^ _ ` | ~, al massimo 64.",
+    net_header_value_long: 'Un valore di intestazione ha al massimo 1.024 byte.',
     net_command: 'Nuovo comando',
     net_method: 'Metodo',
     net_path: 'Percorso',

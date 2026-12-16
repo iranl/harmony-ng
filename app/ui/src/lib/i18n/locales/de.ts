@@ -577,6 +577,10 @@ const de: Catalog = {
     net_timeout_range: 'Von 500 bis 15000 ms.',
     net_bad_header: 'Jede Zeile ist „Name: Wert“.',
     net_too_many_headers: 'Höchstens 8 Header.',
+    net_header_hub: 'Host, Connection, Content-Length und Transfer-Encoding setzt der Hub selbst.',
+    net_header_name:
+      "Ein Header-Name besteht aus Buchstaben, Ziffern und ! # $ % & ' * + - . ^ _ ` | ~, höchstens 64.",
+    net_header_value_long: 'Ein Header-Wert hat höchstens 1.024 Bytes.',
     net_command: 'Neuer Befehl',
     net_method: 'Methode',
     net_path: 'Pfad',

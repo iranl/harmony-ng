@@ -849,6 +849,24 @@ describe('AddCommandScreen', () => {
       ).toBeVisible();
     });
 
+    it('keeps a custom command being typed, and the filter, across a switch of tab', async () => {
+      renderScreen('3050', 'plugin');
+      await userEvent.type(
+        await screen.findByRole('searchbox', { name: 'Filter commands' }),
+        'vol',
+      );
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      await userEvent.type(screen.getByLabelText('Command name'), 'Netflix');
+      await userEvent.type(screen.getByLabelText('Plugin keycode'), 'NETFLIX');
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Catalogue' }));
+      expect(screen.getByRole('searchbox', { name: 'Filter commands' })).toHaveValue('vol');
+      expect(screen.getByLabelText('Command name')).not.toBeVisible();
+      await userEvent.click(screen.getByRole('tab', { name: 'Custom code' }));
+      expect(screen.getByLabelText('Command name')).toHaveValue('Netflix');
+      expect(screen.getByLabelText('Plugin keycode')).toHaveValue('NETFLIX');
+    });
+
     it('saves a custom action for the device’s plugin, then sends it', async () => {
       const { http } = renderScreen('3050', 'plugin');
       await userEvent.click(await screen.findByRole('tab', { name: 'Custom code' }));
@@ -922,9 +940,9 @@ describe('AddCommandScreen', () => {
       expect(router.leavePending).toBe(true);
       router.cancelLeave();
 
-      await waitFor(() =>
-        expect(screen.getByRole('combobox', { name: 'Transport' })).toHaveValue('mqtt'),
-      );
+      await waitFor(() => expect(transport).toHaveValue('mqtt'));
+      // The same select all along, so the dialog can give it the focus back.
+      expect(screen.getByRole('combobox', { name: 'Transport' })).toBe(transport);
       expect(window.location.hash).toBe('#/devices/3020/commands/add/mqtt');
     });
 
