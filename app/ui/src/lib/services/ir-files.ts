@@ -21,6 +21,18 @@ export type IrFileFormat = 'flipper' | 'irdb' | 'lirc' | 'smartir';
 /** What a command's code was made from; `unsupported` has none. */
 export type IrCodeKind = 'keycode' | 'raw' | 'pronto' | 'broadlink' | 'unsupported';
 
+/**
+ * A SmartIR climate file's state a code sets (`cool` › `auto` › `16`): its mode, fan speed and
+ * swing ('' when the file has none), and its temperature (null for a state without one, such as
+ * `fan_only`).
+ */
+export interface ClimateState {
+  readonly mode: string;
+  readonly fan: string;
+  readonly swing: string;
+  readonly temp: number | null;
+}
+
 export interface IrFileCommand {
   readonly name: string;
   /** A Harmony raw code, a `G:` keycode or Pronto hex; '' when the Hub cannot send it. */
@@ -28,6 +40,11 @@ export interface IrFileCommand {
   readonly kind: IrCodeKind;
   /** The file's own name of its protocol or encoding, when it gives one. */
   readonly protocol?: string;
+  /**
+   * The states of a SmartIR air conditioner a code sets: its own, and those of the codes with the
+   * same code that `uniqueCommands` left out. None for a code that sets no state (Off).
+   */
+  readonly climates?: readonly ClimateState[];
 }
 
 /** The longest command name kept (legacy `safeImportName`). */
@@ -383,13 +400,15 @@ export function parseSmartIr(text: string): IrFileCommand[] {
     return coded(rawFromBroadlink(code), 'broadlink');
   };
 
+  // A climate file (it lists `operationModes`): each nested code is a state of the unit.
+  const climate = Array.isArray(file['operationModes']);
   const out: IrFileCommand[] = [];
-  const walk = (node: Record<string, unknown>, prefix: string) => {
+  const walk = (node: Record<string, unknown>, prefix: string, path: readonly string[]) => {
     for (const [key, value] of Object.entries(node)) {
       if (/^[_$]/.test(key)) continue;
       const name = prefix ? `${prefix} ${word(key)}` : word(key);
       if (isRecord(value) && !Array.isArray(value)) {
-        walk(value, name);
+        walk(value, name, [...path, key]);
         continue;
       }
       const codes = Array.isArray(value) && value.every((each) => typeof each === 'string');
@@ -400,11 +419,28 @@ export function parseSmartIr(text: string): IrFileCommand[] {
           : null;
       if (!decoded) continue;
       const protocol = other || (decoded.kind === 'unsupported' ? controller : undefined);
-      out.push({ name: cleanName(name), ...decoded, ...(protocol && { protocol }) });
+      const state = climate && path.length > 0 ? climateState([...path, key]) : null;
+      out.push({
+        name: cleanName(name),
+        ...decoded,
+        ...(protocol && { protocol }),
+        ...(state && { climates: [state] }),
+      });
     }
   };
-  walk(commands, '');
+  walk(commands, '', []);
   return out.filter(({ name }) => name !== '');
+}
+
+/**
+ * The state a climate file's keys name (legacy `climateState`): the mode first, a number last is
+ * the temperature, the keys between are the fan speed and the swing.
+ */
+function climateState(path: readonly string[]): ClimateState {
+  const last = path[path.length - 1];
+  const temp = /^\d+(\.\d+)?$/.test(last) ? Number(last) : null;
+  const [fan = '', swing = ''] = path.slice(1, temp === null ? undefined : -1);
+  return { mode: path[0], fan, swing, temp };
 }
 
 /** Codes sent one after the other, as one raw code; none when one of them cannot be sent. */
@@ -422,13 +458,22 @@ function joined(parts: readonly Coded[]): Coded {
  * the Hub keeps one command of a name.
  */
 export function uniqueCommands(commands: readonly IrFileCommand[]): IrFileCommand[] {
-  const codes = new Set<string>();
+  const kept = new Map<string, number>();
   const names = new Set<string>();
   const out: IrFileCommand[] = [];
   for (const entry of commands) {
     const key = (entry.code ? `code:${entry.code}` : `name:${entry.name}`).toLowerCase();
-    if (codes.has(key)) continue;
-    codes.add(key);
+    const at = kept.get(key);
+    if (at !== undefined) {
+      // A state with the code of a kept state joins its states, so the picker still finds it; a
+      // code that sets no state (Off) stays one.
+      const { climates } = out[at];
+      if (climates && entry.climates) {
+        out[at] = { ...out[at], climates: [...climates, ...entry.climates] };
+      }
+      continue;
+    }
+    kept.set(key, out.length);
     let name = entry.name;
     for (let n = 2; names.has(name.toLowerCase()); n++) name = `${entry.name} ${n}`;
     names.add(name.toLowerCase());

@@ -715,6 +715,18 @@ const en = {
     community_kind_raw: 'Raw timings',
     community_kind_pronto: 'Pronto hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Air conditioner states',
+    community_ac_help:
+      'This file sets each state of the unit with its own code. Pick the modes, fan speeds, swing and temperatures to import; the codes that set no state, such as Off, are always ticked.',
+    community_ac_first:
+      'This file has more codes than a remote takes ({max} for a device): pick the modes to import first.',
+    community_ac_modes: 'Modes',
+    community_ac_fans: 'Fan speeds',
+    community_ac_swing: 'Swing',
+    community_ac_min: 'Lowest temperature',
+    community_ac_max: 'Highest temperature',
+    import_too_many:
+      'A remote takes at most {max} commands of a device; after this import it would have {total}. Pick fewer.',
     partly_added: {
       one: '{count} command added, then the Hub refused the rest: {error}',
       other: '{count} commands added, then the Hub refused the rest: {error}',
