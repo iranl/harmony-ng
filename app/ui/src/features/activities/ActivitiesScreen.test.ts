@@ -178,6 +178,24 @@ describe('ActivitiesScreen', () => {
     expect(control.powerOff).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['Starting…', 1, true],
+    ['Turning off…', 3, false],
+  ] as const)(
+    'heads the card %s during a switch, with Turn off only while it is not stopping',
+    async (overline, state, canTurnOff) => {
+      renderScreen({ running: { ...running, state } });
+
+      const card = await screen.findByRole('region', { name: 'Watch TV' });
+      expect(within(card).getByText(overline)).toBeInTheDocument();
+      expect(within(card).queryByText('Running now')).toBeNull();
+      expect(within(card).getByRole('button', { name: 'Turn off' })).toHaveProperty(
+        'disabled',
+        !canTurnOff,
+      );
+    },
+  );
+
   it('opens the remote from the running activity', async () => {
     const { navigate } = renderScreen({ running });
 
