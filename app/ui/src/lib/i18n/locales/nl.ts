@@ -659,6 +659,14 @@ const nl: Catalog = {
     learn_no_receiver: 'De IR-ontvanger van de Hub reageert niet: herstart de Hub.',
     ir_views: 'Infraroodopdrachten',
     learn_tab: 'Leren',
+    paste_tab: 'Code plakken',
+    paste_code: 'Code',
+    paste_hint:
+      'Pronto-hex, een ruwe Harmony-code (F…P…S…), een G:-keycode of tijden in microseconden (9000 -4500 …).',
+    paste_required: 'Plak eerst een code.',
+    paste_unreadable:
+      'Dit kan de Hub niet versturen: plak Pronto-hex, een ruwe code, een G:-keycode of tijden.',
+    paste_sent_as: 'Verstuurd als',
     archive_tab: 'Harmony-archief',
     archive_notice: 'Zoekt in het Logitech Harmony-IR-archief op internet (GitHub, via jsDelivr).',
     archive_open: 'Archief doorzoeken',

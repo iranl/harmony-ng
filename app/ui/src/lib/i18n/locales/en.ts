@@ -661,6 +661,14 @@ const en = {
     learn_no_receiver: 'The Hub’s IR receiver does not answer: restart the Hub.',
     ir_views: 'Infrared commands',
     learn_tab: 'Learn',
+    paste_tab: 'Paste code',
+    paste_code: 'Code',
+    paste_hint:
+      'Pronto hex, a Harmony raw code (F…P…S…), a G: keycode, or timings in microseconds (9000 -4500 …).',
+    paste_required: 'Paste a code first.',
+    paste_unreadable:
+      'The Hub cannot send this: paste Pronto hex, a raw code, a G: keycode or timings.',
+    paste_sent_as: 'Sent as',
     archive_tab: 'Harmony archive',
     archive_notice:
       'Searches the Logitech Harmony IR archive on the Internet (GitHub, through jsDelivr).',

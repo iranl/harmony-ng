@@ -47,6 +47,7 @@
   import { choiceKey, type TransportChoice } from '../devices';
   import InventoryGate from '../InventoryGate.svelte';
   import IrLearn from './IrLearn.svelte';
+  import IrPaste from './IrPaste.svelte';
   import HarmonyArchive from './HarmonyArchive.svelte';
   import CommunityIr from './CommunityIr.svelte';
   import { choicePlugin, creatableChoices, newCommandFields } from './add-command';
@@ -87,7 +88,7 @@
   const PATH = '/devices/:id/commands/add/:transport';
   type BtView = 'keys' | 'custom';
   type PluginView = 'catalogue' | 'custom';
-  type IrView = 'learn' | 'archive' | 'community';
+  type IrView = 'learn' | 'paste' | 'archive' | 'community';
 
   const router = getRouter();
   // svelte-ignore state_referenced_locally
@@ -301,6 +302,7 @@
           label={t('command_add.ir_views')}
           segments={[
             { id: 'learn', label: t('command_add.learn_tab') },
+            { id: 'paste', label: t('command_add.paste_tab') },
             { id: 'archive', label: t('command_add.archive_tab') },
             { id: 'community', label: t('command_add.community_tab') },
           ]}
@@ -322,6 +324,20 @@
             {choice}
             learn={learnCode}
             test={(code) => testLearned(device, code)}
+            add={(fields) => add(device, choice, fields)}
+          />
+        </div>
+        <div
+          class="panel"
+          role="tabpanel"
+          id="ir-add-paste"
+          aria-labelledby={segmentTabId('ir-add', 'paste')}
+          hidden={irView !== 'paste'}
+        >
+          <IrPaste
+            {device}
+            {choice}
+            test={(code) => blast(device, code)}
             add={(fields) => add(device, choice, fields)}
           />
         </div>

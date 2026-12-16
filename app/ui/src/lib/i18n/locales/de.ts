@@ -668,6 +668,14 @@ const de: Catalog = {
     learn_no_receiver: 'Der IR-Empfänger des Hubs antwortet nicht: starten Sie den Hub neu.',
     ir_views: 'Infrarot-Befehle',
     learn_tab: 'Lernen',
+    paste_tab: 'Code einfügen',
+    paste_code: 'Code',
+    paste_hint:
+      'Pronto-Hex, ein Harmony-Rohcode (F…P…S…), ein G:-Keycode oder Zeiten in Mikrosekunden (9000 -4500 …).',
+    paste_required: 'Fügen Sie zuerst einen Code ein.',
+    paste_unreadable:
+      'Das kann der Hub nicht senden: Fügen Sie Pronto-Hex, einen Rohcode, einen G:-Keycode oder Zeiten ein.',
+    paste_sent_as: 'Gesendet als',
     archive_tab: 'Harmony-Archiv',
     archive_notice:
       'Durchsucht das Logitech-Harmony-IR-Archiv im Internet (GitHub, über jsDelivr).',
