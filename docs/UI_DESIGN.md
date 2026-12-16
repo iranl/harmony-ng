@@ -444,7 +444,7 @@ need USB or SSH and exist only in the desktop app.
 
 ## 16. Budget
 
-- Everything the web app needs is in the Hub's image: one page, its scripts and stylesheets,
+- Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
   load (the page, what it loads and one translation), under 700 KiB for the whole app with
   every translation, which the Hub stores gzipped on its flash.
