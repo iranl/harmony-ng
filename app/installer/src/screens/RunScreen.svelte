@@ -43,7 +43,7 @@
 
 <StepList steps={install.steps} />
 
-{#if current?.state === 'running' && current.percent !== null}
+{#if current && current.percent !== null}
   <Progress
     variant="stepped"
     value={current.percent}

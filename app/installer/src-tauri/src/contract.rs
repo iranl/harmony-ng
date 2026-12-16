@@ -378,6 +378,16 @@ mod tests {
             cancel: true,
         };
         assert!(prompt(PromptKind::Confirm).accepts(&cancel));
+        let not_cancelled = Reply::Cancel {
+            id: "p".into(),
+            cancel: false,
+        };
+        assert!(!prompt(PromptKind::Confirm).accepts(&not_cancelled));
+        let other_cancel = Reply::Cancel {
+            id: "q".into(),
+            cancel: true,
+        };
+        assert!(!prompt(PromptKind::Confirm).accepts(&other_cancel));
     }
 
     #[test]

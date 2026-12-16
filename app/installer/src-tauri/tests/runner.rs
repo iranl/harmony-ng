@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hng_installer::contract::{
     AnswerValue, Event, PromptEvent, Reply, ReplyError, ResultStatus, StepId, StepStatus,
@@ -272,8 +272,11 @@ fn reports_an_exit_without_a_result() {
 fn cancel_stops_a_busy_installer() {
     let fake = start("hang");
     assert!(matches!(fake.next(), Output::Event { .. }));
+    let asked = Instant::now();
     fake.run.cancel();
     assert_eq!(fake.rest(), vec![Output::Stopped]);
+    // SIGINT ends it, not the kill that follows the grace period.
+    assert!(asked.elapsed() < Duration::from_secs(4));
     assert!(!fake.run.is_running());
     assert_eq!(
         fake.run.answer(&Reply::Cancel {
@@ -290,4 +293,14 @@ fn shutdown_ends_the_installer_before_returning() {
     fake.next();
     fake.run.shutdown();
     assert!(!fake.run.is_running());
+}
+
+#[test]
+fn dropping_the_run_stops_the_installer() {
+    let fake = start("hang");
+    fake.next();
+    let Started { run, outputs } = fake;
+    drop(run);
+    let output = outputs.recv_timeout(TIMEOUT).expect("an output");
+    assert_eq!(output, Output::Stopped);
 }

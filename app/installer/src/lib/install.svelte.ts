@@ -147,7 +147,8 @@ export class Install {
                 id: step.id,
                 state: STEP_STATES[event.status],
                 message: event.message,
-                percent: event.status === 'progress' ? (event.percent ?? null) : null,
+                // The backend refuses a percentage on any status but progress.
+                percent: event.percent ?? null,
               }
             : step,
         );

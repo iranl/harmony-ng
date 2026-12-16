@@ -116,6 +116,24 @@ mod tests {
     }
 
     #[test]
+    fn checks_a_reply_against_the_latest_prompt_of_that_id() {
+        let mut session = Session::default();
+        session.record_event(
+            &parse_line(r#"{"v":1,"type":"prompt","id":"p","kind":"confirm","label":"Go?"}"#)
+                .unwrap(),
+        );
+        session.record_event(
+            &parse_line(r#"{"v":1,"type":"prompt","id":"p","kind":"text","label":"Name"}"#)
+                .unwrap(),
+        );
+        assert!(session.take_reply(&answer("p", "Hub")).is_ok());
+        assert_eq!(
+            session.take_reply(&answer("p", "again")),
+            Err(ReplyError::NoSuchPrompt("p".into()))
+        );
+    }
+
+    #[test]
     fn refuses_a_reply_that_does_not_fit() {
         let mut session = Session::default();
         session.record_event(

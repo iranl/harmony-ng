@@ -204,11 +204,13 @@ describe('Install', () => {
     const backend = fakeBackend();
     const install = await started(backend);
     backend.emit(step('detect', 'done'));
+    backend.emit(step('root', 'failed'));
     backend.start.mockImplementationOnce(async (_script, handler) => {
       handler(step('detect', 'skipped'));
     });
     await install.start();
     expect(install.steps.find((s) => s.id === 'detect')?.state).toBe('skipped');
+    expect(install.steps.find((s) => s.id === 'root')?.state).toBe('waiting');
   });
 
   it('reports a start that fails on the start screen', async () => {
