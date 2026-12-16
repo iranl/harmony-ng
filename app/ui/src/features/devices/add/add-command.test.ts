@@ -29,6 +29,7 @@ describe('new commands', () => {
   it('offers the transports the screen has creators for, in the device’s order', () => {
     expect(creatableChoices(box)).toEqual([bt]);
     expect(creatableChoices(combined).map(choiceKey)).toEqual([
+      'ir',
       'bt',
       'mqtt',
       'plugin:kodi',
@@ -44,7 +45,10 @@ describe('new commands', () => {
     expect(creatableChoices({ ...box, type: 'MQTT' })).toEqual([
       { transport: 'mqtt', label: 'MQTT' },
     ]);
-    expect(creatableChoices(inventoryFixture.devices[0])).toEqual([]);
+    expect(creatableChoices(inventoryFixture.devices[0])).toEqual([
+      { transport: 'ir', label: 'IR' },
+    ]);
+    expect(creatableChoices(inventoryFixture.devices.find(({ id }) => id === '2005')!)).toEqual([]);
   });
 
   it('gives every kind of device its one transport, and Home Assistant none', () => {
