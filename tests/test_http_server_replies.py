@@ -269,11 +269,8 @@ def test_default_app():
     with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
         www = os.path.join(hub.data_dir, "www")
         os.makedirs(os.path.join(www, "assets"), exist_ok=True)
-        os.makedirs(os.path.join(www, "app"), exist_ok=True)
-        for page in ("index.html", "app/index.html"):
-            for name in (page, page + ".gz"):
-                if os.path.exists(os.path.join(www, name)):
-                    os.unlink(os.path.join(www, name))
+        if os.path.exists(os.path.join(www, "index.html.gz")):
+            os.unlink(os.path.join(www, "index.html.gz"))
         with open(os.path.join(www, "index.html"), "w") as f:
             f.write("<html>legacy</html>")
         with open(os.path.join(www, "assets", "index-legacy.js"), "w") as f:
@@ -281,7 +278,10 @@ def test_default_app():
         status, _, body = request("GET", "/")
         check(status.startswith("HTTP/1.1 200") and b"legacy" in body,
               "a Hub without the app answers / with the legacy page", repr((status, body[:40])))
-        with open(os.path.join(www, "app", "index.html.gz"), "wb") as f:
+        # compressed only, in /cache/www, as an update installs it (/data/harmony/www links there)
+        cache_app = os.path.join(hub.mock_dir, "cache", "www", "app")
+        os.makedirs(cache_app, exist_ok=True)
+        with open(os.path.join(cache_app, "index.html.gz"), "wb") as f:
             f.write(gzip.compress(b"<html>new app</html>"))
         for method, path in (("GET", "/"), ("HEAD", "/"), ("GET", "/?x=1")):
             status, hdrs, body = request(method, path)

@@ -109,6 +109,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
 | 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☑ #378 |
 | 2.1.09 | Each view has an address (`#<view>`): Back returns to the previous view, a reload reopens it | `switchTab` (`app_activities_state.js`), `popstate` in `app_core.js` | ✅ `router.js` | 6.2 routes | ☑ #378 |
+| 2.1.10 | "New app" link in the header to the active Hub's new app (`/app/`), opened in a new tab; hidden while no Hub is chosen | `index.html` `#newAppLink`, `setNewAppLink` (`app/app_activities_state.js`) | ❌ | 7.6 App | ☑ #700, the other way: Settings, App, About links to the legacy web UI (`/index.html`) |
 
 ### 2.2 Banners and overlays (above every view)
 
