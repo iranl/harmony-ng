@@ -19,7 +19,7 @@ function store(preference: ThemePreference = 'system') {
 }
 
 describe('ThemeField', () => {
-  it('offers System, Dark and Light, on the saved choice', () => {
+  it('offers System, Dark, Light and Signature, on the saved choice', () => {
     render(ThemeField, { theme: store('light').theme });
 
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
@@ -27,6 +27,7 @@ describe('ThemeField', () => {
       'system',
       'dark',
       'light',
+      'signature',
     ]);
     expect(screen.getByRole('radio', { name: /^System/ })).toHaveAccessibleDescription(
       'Follows the device’s light or dark setting.',
@@ -43,6 +44,12 @@ describe('ThemeField', () => {
     expect(root.dataset.theme).toBe('light');
     expect(storage.get(THEME_STORAGE_KEY)).toBe('light');
     expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Signature' }));
+    expect(root.dataset.theme).toBe('signature');
+    expect(root.style.colorScheme).toBe('dark');
+    expect(storage.get(THEME_STORAGE_KEY)).toBe('signature');
+    expect(store('signature').root.dataset.theme).toBe('signature');
 
     await userEvent.click(screen.getByRole('radio', { name: /^System/ }));
     // No media query in the test: the system theme is the dark default.

@@ -218,3 +218,25 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Signature keeps opaque controls over a soft wash of colour. */
+[data-theme='signature'] {
+  --canvas: #0a1017;
+  --shell-background:
+    radial-gradient(ellipse 105% 30rem at 0 0, #123c40, transparent),
+    radial-gradient(ellipse 95% 32rem at 100% 100%, #112645, transparent), var(--canvas);
+  --nav: #0d1822;
+  --card: #151f2b;
+  --key: #202e3e;
+  --key-raised: #2a4054;
+  --divider: #293949;
+  --outline: #7791a6;
+  --text: #f3f7fb;
+  --text-variant: #a2b2c4;
+  --primary: #59e1c5;
+  --on-primary: #052822;
+  --primary-container: #114941;
+  --on-primary-container: #b6ffed;
+  --running: #123a38;
+  --live: #66efbd;
+}
