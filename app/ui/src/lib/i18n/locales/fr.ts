@@ -2584,6 +2584,9 @@ const fr: Catalog = {
     },
     in_sync: 'synchronisée',
     sync_pending: 'mise à jour en attente',
+    ble_connected: 'Télécommande Bluetooth connectée',
+    ble_paired: 'Télécommande Bluetooth appairée',
+    keyboard_ready: 'clavier prêt',
     bt_off: 'Bluetooth désactivé',
     no_host: 'Aucun hôte connecté',
     hosts: {

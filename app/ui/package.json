@@ -18,7 +18,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "size": "node scripts/size-budget.mjs"
+    "size": "node scripts/size-budget.mjs",
+    "contract:hub": "node scripts/contract-hub.mjs"
   },
   "dependencies": {
     "svelte": "5.60.0"
