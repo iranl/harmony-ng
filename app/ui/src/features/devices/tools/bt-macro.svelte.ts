@@ -198,6 +198,11 @@ export class BtMacroRun {
     this.finish({ kind: 'stopped' });
   }
 
+  /** Forgets how the last run ended; a run on its way goes on. */
+  forget(): void {
+    if (!this.running) this.outcome = null;
+  }
+
   private finish(outcome: BtMacroOutcome): void {
     this.running = false;
     this.outcome = outcome;

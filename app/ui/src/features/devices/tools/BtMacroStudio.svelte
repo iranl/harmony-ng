@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
@@ -97,11 +98,36 @@
     if (outcome.kind === 'done') return t('bt_tool.run_done');
     if (outcome.kind === 'stopped') return t('bt_tool.run_stopped');
     if (outcome.kind === 'blocked') {
-      const reason = t(BLOCKED[outcome.reason], { host: target?.name ?? '' });
+      const reason = t(BLOCKED[outcome.reason], { host: runHost });
       return t('bt_tool.run_failed', { step: outcome.step, error: reason });
     }
     const message = outcome.kind === 'failed' ? 'bt_tool.run_failed' : 'bt_tool.run_unsure';
     return t(message, { step: outcome.step, error: outcome.error });
+  });
+
+  /**
+   * The status line: a run's progress, or how it failed, before why Run is off, which would hide
+   * the step it ended on when its host went away. A run that ended well gives way to it.
+   */
+  const statusLine = $derived.by(() => {
+    const ended = run.outcome?.kind;
+    if (run.running || (ended && ended !== 'done' && ended !== 'stopped')) return progress;
+    return blockedMessage || progress;
+  });
+
+  /** The host the run went to, by name: the screen may move to another when it goes away. */
+  let runHost = $state('');
+
+  function start(): void {
+    if (!steps) return;
+    runHost = target?.name ?? '';
+    void run.start(steps, gapMs, host);
+  }
+
+  // How a run ended is about its script and host: another one forgets it.
+  $effect(() => {
+    void [script, host];
+    untrack(() => run.forget());
   });
 
   let deviceId = $state('');
@@ -179,15 +205,12 @@
     {#if run.running}
       <Button variant="tonal" onclick={() => run.stop()}>{t('bt_tool.stop')}</Button>
     {:else}
-      <Button
-        disabled={!steps || !gapValid || !!blocked}
-        onclick={() => steps && void run.start(steps, gapMs, host)}
-      >
+      <Button disabled={!steps || !gapValid || !!blocked} onclick={start}>
         {t('bt_tool.run')}
       </Button>
     {/if}
   </div>
-  <p class="progress" role="status">{blockedMessage || progress}</p>
+  <p class="progress" role="status">{statusLine}</p>
 
   {#if canSave && devices.length > 0}
     <form class="save" onsubmit={save}>

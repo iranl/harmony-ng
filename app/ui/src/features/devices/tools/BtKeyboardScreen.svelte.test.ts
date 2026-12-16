@@ -201,6 +201,43 @@ describe('BtKeyboardScreen', () => {
     expect(keys()).toEqual([]);
   });
 
+  it('names the step and host a run ended on when its host went away', async () => {
+    const { hub, keys, user } = setup();
+    hub.btStatus = btStatusFixture;
+    await screen.findByRole('option', { name: 'Media Player (connected)' });
+    const script = screen.getByRole('textbox', { name: 'Script' });
+    await user.type(script, 'KEY a{Enter}WAIT 100{Enter}KEY b');
+    const gap = screen.getByRole('spinbutton', { name: 'Gap between steps (ms)' });
+    await user.clear(gap);
+    await user.type(gap, '0');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(screen.getByText('Step 2 of 3')).toBeInTheDocument();
+
+    // Media Player goes away: the screen moves to Television, which is not connected either.
+    hub.btStatus = {
+      ...btStatusFixture,
+      host: { ...btStatusFixture.host, connected: false },
+      hosts: btStatusFixture.hosts.map((each) => ({ ...each, connected: false })),
+    };
+
+    expect(
+      await screen.findByText(
+        'Step 3 not sent: Media Player is not connected: the Hub would type nothing of this macro. Connect it first.',
+      ),
+    ).toBeInTheDocument();
+    expect(keys()).toEqual([
+      { action: 'bt_key', key: 'a', keyAction: 'tap', target: 'AA:BB:CC:DD:EE:FF' },
+    ]);
+
+    // Another script forgets how the run ended: the line says why Run is off.
+    await user.type(script, '{Enter}KEY c');
+    expect(
+      screen.getByText(
+        'Television is not connected: the Hub would type nothing of this macro. Connect it first.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('stops the macro when the screen goes', async () => {
     const { keys, view, user } = setup();
     await screen.findByRole('option', { name: 'Television' });
