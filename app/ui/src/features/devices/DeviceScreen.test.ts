@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Router } from '../../lib/router/router.svelte';
+import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import type { Device, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture } from '../../test/fixtures/deviceState';
+import { remoteDevicesFixture } from '../../test/fixtures/remote';
 import DeviceScreenHost from '../../test/harness/DeviceScreenHost.svelte';
 import { devicesTab } from '../../test/harness/devices-tab.svelte';
 
@@ -128,33 +129,132 @@ describe('DeviceScreen', () => {
     expect(screen.getByRole('heading', { name: 'Device' })).toBeTruthy();
   });
 
-  it('keeps a place for the remote, and moves to Commands from it', async () => {
-    renderDevice('#/devices/2001');
+  describe('Remote tab', () => {
+    const remoteTab = () => devicesTab(remoteDevicesFixture);
+    const keypad = () => screen.findByRole('group', { name: 'Keypad' });
 
-    const tabs = await screen.findByRole('tablist', { name: 'Device views' });
-    expect(within(tabs).getByRole('tab', { name: 'Remote' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByRole('tabpanel')).toHaveTextContent(
-      'The remote for this device is not available yet.',
-    );
+    it('sends the keypad’s keys straight to the device, outside any activity', async () => {
+      const { http } = renderDevice('#/devices/3001', { tab: remoteTab() });
 
-    const entries = window.history.length;
-    const navigate = vi.spyOn(Router.prototype, 'navigate');
-    await userEvent.click(screen.getByRole('button', { name: 'Show commands' }));
+      const tabs = await screen.findByRole('tablist', { name: 'Device views' });
+      expect(within(tabs).getByRole('tab', { name: 'Remote' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await userEvent.click(within(await keypad()).getByRole('button', { name: 'Mute' }));
 
-    await waitFor(() => expect(window.location.hash).toBe('#/devices/2001/commands'));
-    // A tab, not a page: the list stays the way back, and the focus stays on the page.
-    expect(window.history.length).toBe(entries);
-    expect(navigate).toHaveBeenCalledWith('/devices/2001/commands', {
-      replace: true,
-      keepFocus: true,
+      expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+        deviceId: '3001',
+        command: 'Mute',
+        live: true,
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Mute → AV Receiver · Mute');
+      // The keys of the device alone: the TV's channels are not its.
+      expect(within(await keypad()).getByRole('button', { name: 'Channel up' })).toBeDisabled();
+      expect(screen.queryByRole('tab', { name: 'Keyboard' })).toBeNull();
     });
-    // The button went with its panel: the focus moves to the tab now shown, not to the page.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Commands (3)' })),
-    );
+
+    it('offers a Bluetooth device’s keyboard and touchpad', async () => {
+      renderDevice('#/devices/3002', { tab: remoteTab() });
+
+      await userEvent.click(await screen.findByRole('tab', { name: 'Keyboard' }));
+      const modes = screen.getByRole('tablist', { name: 'Remote mode' });
+      expect(within(modes).getByRole('tab', { name: 'Keyboard' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByText('Target: Streaming Box')).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Keyboard' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Touchpad' })).toBeInTheDocument();
+    });
+
+    it('puts the device’s own saved buttons in More keys, and those of the next device', async () => {
+      const tab = remoteTab();
+      const button = (deviceId: string, command: string, label: string) => ({
+        deviceId,
+        command,
+        label,
+      });
+      tab.http.get.mockResolvedValue({
+        ok: true,
+        layouts: {
+          // A button of another device is not this device's to send.
+          device_3001: {
+            grid: [button('3001', 'InputHdmi1', 'HDMI 1'), button('3003', 'Source', 'TV')],
+          },
+          device_3002: { grid: [button('3002', 'SkipBack', 'Skip back')] },
+          activity_3001: { grid: [button('3001', 'Back', 'From the activity')] },
+        },
+      });
+      const { rerender } = renderDevice('#/devices/3001', { tab });
+      // Opens More keys and waits for the on-screen buttons the layout gives.
+      const expectOnScreen = async (labels: string[]) => {
+        await userEvent.click(within(await keypad()).getByRole('button', { name: 'More keys' }));
+        const sheet = screen.getByRole('dialog', { name: 'More keys' });
+        const region = within(sheet).getByRole('region', { name: 'On-screen buttons' });
+        await waitFor(() =>
+          expect(
+            within(region)
+              .getAllByRole('button')
+              .map((key) => key.textContent),
+          ).toEqual(labels),
+        );
+        await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+      };
+
+      await expectOnScreen(['HDMI 1']);
+      expect(tab.http.get).toHaveBeenCalledWith('/api/ui-remote-layout');
+
+      await rerender({ params: { id: '3002' } });
+      expect(await screen.findByRole('heading', { name: 'Streaming Box' })).toBeTruthy();
+      await expectOnScreen(['Skip back']);
+    });
+
+    it('says what Power sent in the keyboard and touchpad modes too', async () => {
+      renderDevice('#/devices/2002');
+      await userEvent.click(await screen.findByRole('tab', { name: 'Keyboard' }));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Power on or off' }));
+
+      expect(await screen.findByText('Sent PowerToggle to Media Player')).toBeInTheDocument();
+    });
+
+    it('splits the keypad as the Control layout setting says, for the device alone', async () => {
+      initRemoteLayout().setPreference('split');
+      try {
+        const { http, rerender } = renderDevice('#/devices/3001', { tab: remoteTab() });
+        const pad = within(await keypad());
+
+        await userEvent.click(pad.getByRole('button', { name: 'Mute' }));
+        expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+          deviceId: '3001',
+          command: 'Mute',
+          live: true,
+        });
+        // Said once (the key under the mouse is previewed too, on screen only).
+        const said = screen.getAllByRole('status').map((line) => line.textContent);
+        expect(said.filter((text) => text === 'Mute → AV Receiver · Mute')).toHaveLength(1);
+        await userEvent.click(pad.getByRole('tab', { name: 'Playback' }));
+        expect(pad.getByRole('tabpanel')).toHaveAccessibleName('Playback');
+
+        // Another device starts on Navigation again.
+        await rerender({ params: { id: '3002' } });
+        await screen.findByRole('heading', { name: 'Streaming Box' });
+        expect(within(await keypad()).getByRole('tabpanel')).toHaveAccessibleName('Navigation');
+      } finally {
+        initRemoteLayout().setPreference('standard');
+      }
+    });
+
+    it('starts another device on its buttons', async () => {
+      const { rerender } = renderDevice('#/devices/3002', { tab: remoteTab() });
+      await userEvent.click(await screen.findByRole('tab', { name: 'Touchpad' }));
+
+      await rerender({ params: { id: '3001' } });
+      await rerender({ params: { id: '3002' } });
+
+      expect(await keypad()).toBeInTheDocument();
+    });
   });
 
   it('says on the Remote tab which power command went out', async () => {

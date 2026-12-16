@@ -101,9 +101,6 @@ const it: Catalog = {
     power: 'Alimentazione',
     turn_on: 'Accendi',
     toggle_power: 'Accendi o spegni',
-    remote_later:
-      'Il telecomando di questo dispositivo non è ancora disponibile. Invia i suoi comandi da Comandi.',
-    show_commands: 'Mostra comandi',
     edit_command: 'Modifica {command}',
     commands_matching: {
       one: '{shown} di {count} comando',

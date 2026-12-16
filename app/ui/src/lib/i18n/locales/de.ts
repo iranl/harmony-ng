@@ -102,9 +102,6 @@ const de: Catalog = {
     power: 'Ein/Aus',
     turn_on: 'Einschalten',
     toggle_power: 'Ein- oder ausschalten',
-    remote_later:
-      'Die Fernbedienung für dieses Gerät ist noch nicht verfügbar. Senden Sie seine Befehle unter Befehle.',
-    show_commands: 'Befehle anzeigen',
     edit_command: '{command} bearbeiten',
     commands_matching: {
       one: '{shown} von {count} Befehl',

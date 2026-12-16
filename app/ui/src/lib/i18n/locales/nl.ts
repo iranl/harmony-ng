@@ -101,9 +101,6 @@ const nl: Catalog = {
     power: 'Aan/uit',
     turn_on: 'Inschakelen',
     toggle_power: 'In- of uitschakelen',
-    remote_later:
-      'De afstandsbediening voor dit apparaat is nog niet beschikbaar. Verstuur de opdrachten via Opdrachten.',
-    show_commands: 'Opdrachten tonen',
     edit_command: '{command} bewerken',
     commands_matching: {
       one: '{shown} van {count} opdracht',

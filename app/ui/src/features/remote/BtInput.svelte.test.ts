@@ -36,7 +36,7 @@ function setup(
       action,
       ...payload,
     }));
-  return { ws, http, sent, view, user: userEvent.setup() };
+  return { ws, http, sender, sent, view, user: userEvent.setup() };
 }
 
 const keyboard = () => screen.getByRole('group', { name: 'Keyboard' });
@@ -238,7 +238,23 @@ describe('BtInput, keyboard', () => {
       command: 'Back',
       live: true,
     });
-    expect(screen.getByText('Back → Streaming Box · Back')).toBeInTheDocument();
+    // Said once: the key's line is its command's.
+    expect(screen.getAllByText('Back → Streaming Box · Back')).toHaveLength(1);
+  });
+
+  it('says what went out last, from the keys or from the device’s sender, a repeat included', async () => {
+    const { sender, user } = setup('keyboard');
+    const line = () => screen.getByText(/→|^Sent /);
+
+    await sender.send(streamer, { name: 'PlayPause' });
+    expect(line()).toHaveTextContent('Sent PlayPause to Streaming Box');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(line()).toHaveTextContent('Back → Streaming Box');
+    // The same command again: its line comes back, though its text did not change.
+    await sender.send(streamer, { name: 'PlayPause' });
+    expect(line()).toHaveTextContent('Sent PlayPause to Streaming Box');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(line()).toHaveTextContent('Back → Streaming Box');
   });
 
   it('says why a key with nothing to fall back to was not sent', async () => {
