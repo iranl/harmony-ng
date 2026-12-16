@@ -1255,7 +1255,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   // The base topic is a setting of the Hub: read each time the MQTT panel opens
   async refreshMqttTopicPreview() {
     const st = await this.client.getMqttStatus().catch(() => null);
-    this.mqttBaseTopic = st?.baseTopic || null;
+    this.mqttBaseTopic = st?.reportedBaseTopic || null;
     const devId = document.getElementById('manageDeviceSelect')?.value;
     const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
     if (dev) this.updateMqttTopicPreview(dev);

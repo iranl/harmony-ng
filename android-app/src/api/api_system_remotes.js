@@ -233,6 +233,8 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       broker: data.broker || data.host || cfg.host || '',
       port: data.port || cfg.port || 1883,
       baseTopic: data.baseTopic || cfg.baseTopic || 'harmony/hub',
+      /* only what the Hub said, null without: no default to show as the Hub's topic */
+      reportedBaseTopic: data.baseTopic || cfg.baseTopic || null,
       config: {
         enabled: Boolean(cfg.enabled),
         host: data.broker || data.host || cfg.host || '',
