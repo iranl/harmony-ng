@@ -111,7 +111,13 @@
     const target = targets[Number(value)];
     if (!target) return;
     steps = steps.map((step, i) =>
-      i === index ? { ...commandStep(target), hold: step.hold ?? 0 } : step,
+      i === index
+        ? {
+            ...commandStep(target),
+            hold: step.hold ?? 0,
+            ...(step.stopOnError && { stopOnError: true }),
+          }
+        : step,
     );
   }
 

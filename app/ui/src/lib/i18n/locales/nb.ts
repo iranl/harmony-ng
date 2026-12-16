@@ -2749,6 +2749,11 @@ const nb: Catalog = {
     unnamed: 'Bluetooth-fjernkontroll',
     pair: 'Par',
     pairing_with: 'Parer med {addr}: fjernkontrollen har 2 minutter på å koble seg til.',
+    unpair: 'Opphev paring',
+    unpair_title: 'Oppheve paringen med {name}?',
+    unpair_message:
+      'Huben glemmer denne fjernkontrollen til den pares igjen. Tastetilordningen beholdes.',
+    unpaired: 'Paringen er opphevet: huben har glemt fjernkontrollen.',
     failed: 'Bluetooth-fjernkontroll: {error}',
     mapping: 'Tastetilordning',
     load_failed: 'Kunne ikke lese tastetilordningen: {error}',

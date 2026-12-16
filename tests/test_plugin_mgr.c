@@ -251,6 +251,16 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"L\", \"range\": [100, 1]}]}}", "range" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irKeyCode\": \"\"}]}}", "irKeyCode" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irWhen\": \"a b\"}]}}", "irWhen" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": []}]}}", "needs 1 to" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [7]}]}}", "must be an object" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"Typo\"}]}]}}", "not in default_commands" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"M\"}]}]}}", "is a macro too" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"transport\": \"plugin\"}]}]}}", "names no command" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\"}]}]}}", "needs a delay" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\", \"delay\": 120001}]}]}}", "needs a delay" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}], \"optional_commands\": [{\"name\": \"O\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"O\"}]}]}}", "not in default_commands" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"transport\": \"macro\", \"macroSteps\": [{\"command\": \"H\", \"stopOnError\": \"yes\"}]}]}}", "true or false" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\"}, {\"name\": \"M\", \"macroSteps\": [{\"command\": \"H\"}]}]}}", "needs \"transport\"" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": \"libbearssl.so.0\"}", "must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"../lib/x.so\"]}", "bad library name" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"libnope.so.0\"]}", "does not have" },
@@ -299,11 +309,39 @@ int main(void) {
     unlink("/tmp/test_iralt.tar.gz");
     printf("[+] default_commands with irKeyCode and irWhen: installed.\n");
 
+    /* The sequence of docs/PLUGINS.md is accepted, its step names in any case; 33 steps are not */
+    for (int nsteps = 32; nsteps <= 33; nsteps++) {
+        char man[4096];
+        int l = snprintf(man, sizeof(man),
+                         "{\"id\": \"seq\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
+                         "\"default_commands\": [{\"name\": \"PortCheck\"}, {\"name\": \"Home\"},"
+                         " {\"name\": \"WakeAndHome\", \"transport\": \"macro\", \"macroSteps\": ["
+                         "{\"type\": \"command\", \"command\": \"portcheck\", \"stopOnError\": true},"
+                         " {\"type\": \"delay\", \"delay\": 500}");
+        for (int i = 2; i < nsteps; i++)
+            l += snprintf(man + l, sizeof(man) - (size_t)l, ", {\"type\": \"command\", \"command\": \"Home\"}");
+        snprintf(man + l, sizeof(man) - (size_t)l, "]}]}}");
+        make_src("seq", "1", "exec sleep 300");
+        write_file(SRC "/manifest.json", man, 0);
+        pack("/tmp/test_seq.tar.gz");
+        rc = plugin_mgr_install_archive("/tmp/test_seq.tar.gz", NULL, err, sizeof(err));
+        if (rc != (nsteps > 32 ? -1 : 0) || (rc && !strstr(err, "needs 1 to 32"))) {
+            fprintf(stderr, "sequence of %d steps: rc=%d err=%s\n", nsteps, rc, err);
+            assert(0);
+        }
+        if (rc == 0) plugin_mgr_uninstall("seq");
+    }
+    unlink("/tmp/test_seq.tar.gz");
+    printf("[+] default_commands with a command sequence: 32 steps installed, 33 refused.\n");
+
     /* Valid optional_commands with range, irKeyCode and irWhen are accepted */
     make_src("optcmd", "1", "exec sleep 300");
     write_file(SRC "/manifest.json",
                "{\"id\": \"optcmd\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
-               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"optional_commands\": ["
+               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"default_commands\": [{\"name\": \"Home\"}],"
+               " \"optional_commands\": ["
+               "{\"name\": \"GoHome\", \"transport\": \"macro\", \"macroSteps\": [{\"type\": \"delay\", \"delay\": 120000},"
+               " {\"command\": \"Home\"}]},"
                "{\"name\": \"Optical\", \"keyCode\": \"PLUGIN:optcmd:KEY_OPTICAL\", \"range\": [0, 10],"
                " \"irKeyCode\": \"G:GoVideoO1 32 Bit:()(0xE0E07D82)():3\", \"irWhen\": \"hdmi_via_ir\"}]}}", 0);
     pack("/tmp/test_optcmd.tar.gz");
@@ -312,7 +350,7 @@ int main(void) {
     assert(rc == 0);
     plugin_mgr_uninstall("optcmd");
     unlink("/tmp/test_optcmd.tar.gz");
-    printf("[+] optional_commands with range, irKeyCode and irWhen: installed.\n");
+    printf("[+] optional_commands with range, irKeyCode, irWhen and a sequence of default_commands: installed.\n");
 
     /* A library the Hub has (HARMONY_PLUGIN_LIB_DIR) is accepted */
     sh("mkdir -p " ROOT "/lib && : > " ROOT "/lib/libok.so.0");

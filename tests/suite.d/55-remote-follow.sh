@@ -22,6 +22,21 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap
     "$SCRIPT_DIR/test_rf_keymap_layer.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -Wl,--wrap=fopen -lpthread -lm
 "$BUILD_DIR/test_rf_keymap_layer"
+# A client acting as a remote slot (docs/API.md 4.12, 4.13): the key and the favorite are looked up as the
+# remote's (fallback, layer, numpad), press only, the command handed back unsent; unbound sends nothing
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_api" \
+    "$SCRIPT_DIR/test_rf_keymap_api.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -Wl,--wrap=fopen -lpthread -lm
+"$BUILD_DIR/test_rf_keymap_api"
+# hub_rf's internal routes of it on its real API server (port 9652), each request sent as hub_daemon sends it
+build_test -Wall -O2 -DRF_API_PORT=9652 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_api_keys" \
+    "$SCRIPT_DIR/test_rf_api_keys.c" "$REPO_ROOT"/payload/source/{rf_api,rf_state,rf_keymap,cJSON}.c \
+    -Wl,--wrap=fopen -Wl,--wrap=http_post_local -lpthread -lm
+timeout 60 "$BUILD_DIR/test_rf_api_keys"
+# and hub_daemon's side with a fake hub_rf: REST routes, WebSocket acks, button events, roles (ports 9650, 9651)
+python3 "$SCRIPT_DIR/test_activity_keys_api.py"
+# keys and favorites bound to a Home Assistant device: REST, WebSocket and MQTT acks (ports 9653, 9654)
+python3 "$SCRIPT_DIR/test_activity_keys_ha.py"
 # tests/run_tests.sh builds the RF loopback test with its own stubs for rf_api.c: it must still link (it is
 # not run here, it binds hub_rf's port)
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_loopback_links" \

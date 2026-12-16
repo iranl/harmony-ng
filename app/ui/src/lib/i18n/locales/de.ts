@@ -2804,6 +2804,11 @@ const de: Catalog = {
     unnamed: 'Bluetooth-Fernbedienung',
     pair: 'Koppeln',
     pairing_with: 'Kopplung mit {addr}: Die Fernbedienung hat 2 Minuten, um sich zu verbinden.',
+    unpair: 'Entkoppeln',
+    unpair_title: '{name} entkoppeln?',
+    unpair_message:
+      'Der Hub vergisst diese Fernbedienung, bis sie erneut gekoppelt wird. Ihre Tastenbelegung bleibt erhalten.',
+    unpaired: 'Fernbedienung entkoppelt: Der Hub hat sie vergessen.',
     failed: 'Bluetooth-Fernbedienung: {error}',
     mapping: 'Tastenbelegung',
     load_failed: 'Die Tastenbelegung konnte nicht gelesen werden: {error}',

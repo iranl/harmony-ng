@@ -928,7 +928,7 @@ When the first probe finds A, B or C, the app offers a watch: "Unplug the Hub, w
 
 #### 7.5.5 The network way in
 
-The docs describe the Hub's first access over the network: `tools/root_hub_lan.py <address>` (`docs/FIRST_INSTALL_HUB.md` Step 2.3, `README.md:56-58`). The docs present it for the Harmony Pro 2400, which has no USB data port: it is the Pro 2400's only way in. A standard Hub goes over USB by default; when the USB diagnosis does not find it (7.5.3), the app offers the network way in too (7.7.2): it worked on a standard Hub that was never seen over USB on stock (#458, O-R0004, 4.15.600), confirmed on that one Hub so far, and the app says so. The conditions, on both models:
+The docs describe the Hub's first access over the network: `tools/root_hub_lan.py <address>` (`docs/FIRST_INSTALL_HUB.md` Step 2.3, `README.md:56-58`). The docs present it for the Harmony Pro 2400, which has no USB data port (it is the Pro 2400's only way in), and as the fallback for a standard Hub that never shows up on USB (#458). A standard Hub goes over USB by default; when the USB diagnosis does not find it (7.5.3), the app offers the network way in too (7.7.2): it worked on a standard Hub that was never seen over USB on stock (#458, O-R0004, 4.15.600), confirmed on that one Hub so far, and the app says so. The conditions, on both models:
 - a factory reset first (`docs/FIRST_INSTALL_HUB.md`, Step 2.3: it clears the cloud login, so the local path is permitted);
 - on a standard Hub, then only the Wi-Fi setup in the Harmony app, quitting it before the login (the Pro 2400 takes its address over Ethernet);
 - the Hub on the same network as this computer, its address known, port 5222 or 8088 answering.

@@ -29,10 +29,12 @@ info:
     every route that is not in this list (all other routes are admin only):
     `GET` `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`,
     `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`,
-    `/api/icons/archive`, `/assets/icons.tar.gz`, `/api/custom-icons`, `/api/ui-remote-layout`;
+    `/api/icons/archive`, `/assets/icons.tar.gz`, `/api/custom-icons`, `/api/ui-remote-layout`,
+    `/api/activity-keys`, `/api/favorites`;
     `POST` `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/poweroff`,
     `/api/activity-stop`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`,
-    `/api/button-press`, `/api/mqtt-publish`, `/api/bt-mouse`, `/api/v1/bt/mouse`.
+    `/api/button-press`, `/api/mqtt-publish`, `/api/bt-mouse`, `/api/v1/bt/mouse`,
+    `/api/activity-key`, `/api/favorite`.
     The other names of `/api/activity-cancel` (`/api/activity-reset`, `/api/interlock-reset`)
     are not in the list and need the admin role.
 
@@ -183,6 +185,8 @@ paths:
           update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          activity_key: {reply: ack, fields: [slot, button, cmdAction], description: "As POST /api/activity-key (cmdAction is its action). The ack carries what the key resolved to; a refusal also carries reason"}
+          favorite: {reply: ack, fields: [slot, label], description: "As POST /api/favorite. The ack carries what the favorite resolved to; a refusal also carries reason"}
         pushed:
           activity_state:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
@@ -201,7 +205,7 @@ paths:
             description: MQTT client state, sent when it changes (docs/API.md 10.13a)
             example: {type: mqtt_status, seq: 23, ts: 1762387200, enabled: true, connected: true, broker: 192.168.1.50, port: 1883, baseTopic: harmony/hub, haDiscovery: true}
           button:
-            description: First press and release of a physical key on an RF remote, with the mapped device command when any. Also sent for keys of a Bluetooth remote (source bt_remote), for POST /api/button-press (the source the caller gave, else api) and for a command sent to an MQTT-type device (source api); slot is present only for a key of an RF remote.
+            description: First press and release of a physical key on an RF remote, with the mapped device command when any. Also sent for keys of a Bluetooth remote (source bt_remote), for a key a client presses for a remote slot (source activity_key, POST /api/activity-key; tap, press and release), for POST /api/button-press (the source the caller gave, else api) and for a command sent to an MQTT-type device (source api); slot is present only for a key of an RF remote or a slot.
             example: {type: button, seq: 22, ts: 1762387200, slot: 1, button: VolumeUp, action: press, source: remote_rf, deviceId: "70321456", command: VolumeUp}
           ir_received:
             description: One learned IR signal while the capture mode is on (POST /api/ir-capture). timings are signed microseconds (+ mark, - space) of one frame ending with the gap; modulation is the measured carrier in Hz or null.
@@ -219,7 +223,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +260,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1469,6 +1473,7 @@ paths:
                       plugin: {type: string}
                       delay: {type: integer, minimum: 0, maximum: 120000}
                       hold: {type: integer, minimum: 0, maximum: 10000}
+                      stopOnError: {type: boolean, default: false, description: "Ends the sequence at this step when its command could not be sent (also: no paired Bluetooth host, no MQTT broker) or its plugin answered ok false within 2 s; no answer does not end it"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1775,6 +1780,234 @@ paths:
         '503':
           description: A Home Assistant toggle with no bridge connected; the question stays open
 
+  /api/activity-key:
+    post:
+      tags:
+        - Activities
+      summary: Press a key of a remote slot in the running activity
+      description: |
+        The key is looked up as the slot's remote's (hub_rf, the same code): the slot's key layer,
+        the running activity's binding, then the map's "-1", "default" or only activity, and
+        numpadDevice (unless numpadDisabled) for the number keys. Only the press of a binding
+        runs (never longPress or doublePress). hub_daemon runs what the binding asks for, as the
+        client's request: a device command as send_command, an activity start or stop and Help
+        as start_activity, stop_activity and activity_help, a sleep timer as POST /api/sleep-timer;
+        the answer is theirs (reason failed with their code when refused). A hold or release
+        with no key held does nothing (kind none). Once a hold comes more than 2 s after the
+        key's last press or hold, the key repeats no more until its next press; a release up to
+        10 s after the key's last press or hold sends the release of the command the press sent
+        (not a new lookup), a later one nothing.
+        A tap, press or release gives a button event with source activity_key. Capability
+        activity_keys. See docs/API.md 4.12 for the key names (no RF remote has SkipForward or
+        SkipBackward: only a map that binds them).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                  default: 1
+                button:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,63}$'
+                  description: Key name of the map (VolumeUp, ChannelUp, Number5, Play, ...)
+                action:
+                  type: string
+                  enum: [tap, press, down, hold, repeat, release, up]
+                  default: tap
+              required: [button]
+            example:
+              slot: 1
+              button: ChannelUp
+      responses:
+        '200':
+          description: What the key resolved to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyResult'
+              example:
+                ok: true
+                slot: 1
+                button: ChannelUp
+                kind: command
+                deviceId: "6"
+                command: ChannelUp
+        '400':
+          description: invalid_slot, or bad_request (no button, a name with other characters, another action or one that is not text)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map (the slot has no button map; never for the release of a held key)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: unbound (nothing runs, nothing was sent) or no_activity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable (hub_rf not running)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/activity-keys:
+    get:
+      tags:
+        - Activities
+      summary: Keys whose press runs something now
+      description: The keys of the slot's layer, running activity and fallback entry, the number keys numpadDevice has a command for, and PowerOffActivity while an activity runs; sorted by name. docs/API.md 4.12.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 6, default: 1}
+      responses:
+        '200':
+          description: The key list
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "2"
+                layer: null
+                keys: [ChannelDown, ChannelUp, Number0, PowerOffActivity, VolumeUp]
+        '400':
+          description: invalid_slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/favorites:
+    get:
+      tags:
+        - Activities
+      summary: Favorites of an activity
+      description: The favorites of the activity (the running one when left out) in the slot's map; enabled is the activity's favoritesEnabled. Capability favorites. docs/API.md 4.13.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 6, default: 1}
+        - name: activity
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: The favorites
+          content:
+            application/json:
+              example:
+                ok: true
+                activity: "2"
+                enabled: true
+                favorites:
+                  - label: BBC One
+                    icon: bbc_one.png
+                    deviceId: "6"
+                    command: Channel101
+        '400':
+          description: invalid_slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: no_activity (nothing runs and no activity given)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+  /api/favorite:
+    post:
+      tags:
+        - Activities
+      summary: Run a favorite of the running activity by its label
+      description: The running activity's favorite of that label (ASCII case ignored; the first of equal labels), as a tap of the remote's button. No fallback entry. No button event. docs/API.md 4.13.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                  default: 1
+                label:
+                  type: string
+              required: [label]
+            example:
+              label: BBC One
+      responses:
+        '200':
+          description: What the favorite resolved to
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyResult'
+        '400':
+          description: invalid_slot or bad_request (no label)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '404':
+          description: no_map, or unknown_favorite (the running activity has no favorite with that label)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '409':
+          description: no_activity, or unbound (the favorite runs nothing)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
+        '503':
+          description: rf_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRefusal'
   /api/poweroff:
     post:
       tags:
@@ -5600,3 +5833,30 @@ components:
         OAuth2 Bearer Token Authentication.
         Supports in-memory session tokens (`hht_...` generated via `/api/auth/token`) and persistent Personal Access Tokens (`pat_...` generated via `/api/auth/tokens`).
         Supply header `Authorization: Bearer <token>`.
+  schemas:
+    KeyResult:
+      type: object
+      description: What an activity key or favorite resolved to (docs/API.md 4.12)
+      properties:
+        ok: {type: boolean, const: true}
+        slot: {type: integer}
+        button: {type: string, description: The key (activity keys)}
+        label: {type: string, description: The favorite (favorites)}
+        kind:
+          type: string
+          enum: [command, activity_start, activity_stop, help, sleep_timer, layer, none]
+          description: none for a hold or release that sends nothing (no key held, a hold more than 2 s late, a release more than 10 s late, a press that sent no command), and for a layer toggle while an activity switch is under way (the key is bound; nothing turned)
+        deviceId: {type: string, description: kind command}
+        command: {type: string, description: kind command}
+        activity: {type: string, description: kind activity_start}
+        minutes: {type: integer, description: kind sleep_timer}
+      required: [ok, slot, kind]
+    KeyRefusal:
+      type: object
+      properties:
+        ok: {type: boolean, const: false}
+        reason:
+          type: string
+          enum: [invalid_slot, bad_request, no_map, no_activity, unbound, unknown_favorite, rf_unavailable, failed]
+        error: {type: string, description: For people}
+      required: [ok, reason, error]

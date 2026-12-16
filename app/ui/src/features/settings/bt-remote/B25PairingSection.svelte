@@ -12,21 +12,24 @@
 
   /**
    * The remote's status and pairing (docs/UI_INVENTORY.md 10.01 and 10.02): scan for the remotes
-   * in range, stop the scan, pick one and pair it. The line under the buttons says where it stands.
+   * in range, stop the scan, pick one and pair it, unpair the paired one. The line under the
+   * buttons says where it stands. Scan and Unpair need the Bluetooth service: without it the Hub
+   * would forget the remote only until the service starts again.
    */
   interface Props {
     status: BtRemoteStatus | null;
     name: string;
     /** The pinned remote's address, '' when none is. */
     pinned: string;
-    /** What the last pairing request did, until the next scan. */
+    /** What the last pairing or unpairing request did, until the next scan. */
     note: string | null;
     onscan: () => void;
     onstop: () => void;
     onpair: (addr: string) => void;
+    onunpair: () => void;
   }
 
-  let { status, name, pinned, note, onscan, onstop, onpair }: Props = $props();
+  let { status, name, pinned, note, onscan, onstop, onpair, onunpair }: Props = $props();
 
   let chosen = $state('');
 
@@ -82,6 +85,9 @@
       <Button variant="outlined" onclick={onstop}>{t('b25.stop_scan')}</Button>
     {:else}
       <Button variant="tonal" disabled={!running} onclick={onscan}>{t('b25.scan')}</Button>
+    {/if}
+    {#if pinned}
+      <Button variant="outlined" disabled={!running} onclick={onunpair}>{t('b25.unpair')}</Button>
     {/if}
   </div>
   {#if scanning}

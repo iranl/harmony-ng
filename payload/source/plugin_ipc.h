@@ -42,6 +42,14 @@ int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const cha
 int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
                           char *out_reason, size_t reason_sz);
 
+/* The same without waiting, for the thread that runs plugin_ipc_poll() (the main loop): a wait
+ * there would keep out the reply it waits for. Returns 0 if the reply arrived (as above, the
+ * request is done with), 1 while it is outstanding, -1 for an unknown req_id. */
+int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, size_t reason_sz);
+
+/* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
+void plugin_ipc_forget(const char *req_id);
+
 #ifdef __cplusplus
 }
 #endif
