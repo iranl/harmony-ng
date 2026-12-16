@@ -41,3 +41,21 @@ assert.equal(await (await hubFetch('/health')).text(), 'web');
 globalThis.Capacitor.getPlatform = () => 'web';
 assert.equal(await (await hubFetch(url)).text(), 'web');
 assert.equal(webCalls, 2);
+
+// A late native result must not trigger a retry after the caller has cancelled.
+globalThis.Capacitor.getPlatform = () => 'android';
+const waiting = new AbortController();
+let finish;
+reply = new Promise(resolve => { finish = resolve; });
+const pending = hubFetch(url, { ...options, signal: waiting.signal });
+waiting.abort();
+await assert.rejects(pending, { name: 'AbortError' });
+finish({ status: 200, data: 'late' });
+assert.equal(calls.length, 4);
+assert.equal(webCalls, 2);
+
+reply = { status: 204, data: '' };
+const empty = await hubFetch(url, options);
+assert.equal(empty.status, 204);
+assert.equal(empty.body, null);
+assert.equal(calls.length, 5);
