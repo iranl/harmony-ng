@@ -1230,6 +1230,11 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them (the device
+  was stored as "Device"). Nothing is changed. An entry of a `commands` list with such a name is
+  dropped, as one without a name or one that is not an object (no `400`). On a stored device the
+  list replaces its commands, so such an entry deletes that command.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1371,6 +1376,9 @@ Adds or updates a single command for a device.
   of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them, and such a
+  command was dropped. Nothing is changed.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
   commands on a Combined device without `commandId` or `transport`, and `"catalog being
   applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
@@ -1393,7 +1401,8 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  without `name`, with a `name` of only `<`, `>` and control characters, or without `raw` (or
+  `code`) is skipped; on a Combined device an entry with
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
@@ -1581,6 +1590,12 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   keeps its transport unless its new code plainly belongs to another listed one (a learned IR
   code saved over a plugin command goes on IR); a new command takes its code's transport when
   listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+  A plugin command's plugin is the request's `plugin`, else the one of the `PLUGIN:<id>` code
+  sent, else the stored command's `plugin`, else the one of its stored code (a rename without
+  `raw` keeps it, as the sender reads it), else the device's. A save by name (no `commandId`, no
+  `oldName`; a batch entry without `commandId`) takes as the stored command the one plugin
+  command of that name, also when a command of another transport has the name too; when plugins
+  have one each, the device's plugin decides.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
@@ -1840,6 +1855,9 @@ Saves activity configuration with start and stop sequence steps.
     `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and
+  control characters"}` when `name` has only those characters: names are stored without them (the
+  activity was stored as "Activity"). Nothing is changed.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
@@ -1932,7 +1950,8 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   (`403` authentication off or MQTT without a broker login, `409` not exported, `400`, `503` no
   bridge), and the question stays open for another answer. So does a plugin toggle with a
   `range` (5.1): it needs a value the answer does not give, so it answers `400` "value required
-  (the command has a range)" and nothing goes out.
+  (the command has a range)" and nothing goes out. So does an infrared toggle without a code:
+  `409` "The command has no code to send" (5.1).
 
 ---
 
@@ -2099,11 +2118,20 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
-  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`.
+  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
+  without a code (`409` below) does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
   request has neither a device command nor a code.
+- **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
+  command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
+  and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
+  answers `200`, 3.5). The WebSocket and MQTT `send_command` answer it with code `409` too when
+  they send the command at once (a single command with no repeat or hold while no job runs,
+  10.3); one they queue (in a list, with repeats or a hold, or behind a running job) is acked
+  `"ok": true` when it is queued, and is then not sent. The Hub logs one line for a `tap` or
+  `press` of such a command, none for its `hold` or `release`.
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
   when the send failed: an unknown device or command, a code the encoder does not understand, or
   a transmit error (the text is the same for a Bluetooth or MQTT device).
@@ -3734,7 +3762,8 @@ A list, repeats or a hold run as a job of the command sequencer, one job after t
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
-command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
+command, 409 queue full (and `not exported by Home Assistant`, and `The command has no code to
+send` for an infrared command without a code sent at once, 5.1), 500 `IR transmit failed` for a
 single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
 once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
@@ -4018,7 +4047,9 @@ A step whose command could not be sent (unknown device -5, unknown command -6, I
 send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
 required or out of range, as for an option a later catalog dropped; `400` for a plugin command
-with a `range`, which needs a value no step gives, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
+code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
+as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
@@ -5652,7 +5683,8 @@ range", "value required (the command has a range)", "send queue full", "the comm
 is not on the device's list", "Multiple commands match that name; specify commandId or
 transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
 devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
-integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+integration's error, "The command has no code to send", "IR transmit failed", "Bluetooth key
+not handed to hub_btstack", the
 texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
 `refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
 "HTTP <status>", "timed out".
