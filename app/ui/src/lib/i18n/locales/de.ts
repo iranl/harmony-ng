@@ -667,13 +667,13 @@ const de: Catalog = {
       'Die Fernbedienung zeigt die ersten {max} der {count} Befehle von {device}.',
     limit: 'Diese Liste nimmt höchstens {count} Tasten auf.',
     slot_full:
-      'Die Fernbedienung erhält {room} Bildschirmtasten und Favoriten für alle Aktivitäten zusammen, diese hat {count}: Die letzten, der zuletzt aufgeführten Aktivitäten, kommen nicht an.',
+      'Die Fernbedienung erhält höchstens {room} Bildschirmtasten und Favoriten für alle Aktivitäten zusammen, diese hat {count}. Einige kommen vielleicht nicht an: zuerst die Favoriten, dann die Bildschirmtasten der zuletzt gespeicherten Aktivitäten.',
     new_title: 'Neue Bildschirmtaste',
     edit_title: 'Bildschirmtaste',
     label: 'Beschriftung',
     label_hint: 'Leer gelassen, trägt die Taste den Namen ihres Befehls.',
     label_hint_device:
-      'Leer gelassen, trägt die Taste den Namen ihres Befehls. Eine Geräteseite zeigt höchstens 22 Zeichen, ohne Akzente.',
+      'Leer gelassen, trägt die Taste den Namen ihres Befehls. Eine Geräteseite zeigt höchstens 22 Zeichen, nur einfaches ASCII: Akzente oder andere Schriften erscheinen als Leerzeichen.',
     width: 'Breite',
     width_full: 'Volle Breite',
     width_half: 'Halbe Breite',

@@ -655,13 +655,13 @@ const en = {
     device_default_capped: 'The remote shows the first {max} of the {count} commands of {device}.',
     limit: 'This list takes {count} buttons at most.',
     slot_full:
-      'The remote gets {room} on-screen buttons and favourites for all activities together, and this remote has {count}: the last ones, of the activities listed last, will not reach it.',
+      'The remote gets at most {room} on-screen buttons and favourites for all activities together, and this remote has {count}. Some may not reach it: the favourites first, then the on-screen buttons of the activities stored last.',
     new_title: 'New on-screen button',
     edit_title: 'On-screen button',
     label: 'Label',
     label_hint: 'Left empty, the button is named after its command.',
     label_hint_device:
-      'Left empty, the button is named after its command. A device page shows 22 characters at most, without accents.',
+      'Left empty, the button is named after its command. A device page shows 22 characters at most, plain ASCII only: an accent or another script shows as blanks.',
     width: 'Width',
     width_full: 'Full width',
     width_half: 'Half width',

@@ -136,25 +136,38 @@ describe('ScreenButtonList', () => {
   it('stops adding at the remote’s limit', () => {
     setup(
       movie,
-      Array.from({ length: 240 }, (_, i) => ({ ...mute, label: `B${i}` })),
+      Array.from({ length: 239 }, (_, i) => ({ ...mute, label: `B${i}` })),
     );
 
     expect(screen.getByRole('button', { name: 'Add a button' })).toBeDisabled();
-    expect(screen.getByText('This list takes 240 buttons at most.')).toBeInTheDocument();
+    expect(screen.getByText('This list takes 239 buttons at most.')).toBeInTheDocument();
   });
 
-  it('says when the slot’s activities have more buttons than one push sends', async () => {
-    const { state } = setup(movie, [mute]);
-    expect(screen.queryByText(/The remote gets 240/)).toBeNull();
-
-    const many = Array.from({ length: 150 }, (_, i) => ({ ...mute, label: `B${i}` }));
+  it('says when the slot’s activities may have more buttons than one push sends', async () => {
+    const buttons = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ ...mute, label: `B${i}` }));
+    const { state } = setup(movie, buttons(139));
     state.map = {
-      activities: { [movieActivity.id]: { screen_buttons: many }, '9': { screen_buttons: many } },
+      activities: {
+        [movieActivity.id]: { screen_buttons: buttons(139) },
+        '9': { screen_buttons: buttons(100) },
+      },
+      devices: {},
+    };
+    // At the room, all of them fit.
+    await vi.waitFor(() => expect(screen.getByText('B138')).toBeInTheDocument());
+    expect(screen.queryByText(/The remote gets at most/)).toBeNull();
+
+    state.map = {
+      activities: {
+        [movieActivity.id]: { screen_buttons: buttons(139) },
+        '9': { screen_buttons: buttons(101) },
+      },
       devices: {},
     };
     expect(
       await screen.findByText(
-        'The remote gets 240 on-screen buttons and favourites for all activities together, and this remote has 300: the last ones, of the activities listed last, will not reach it.',
+        'The remote gets at most 239 on-screen buttons and favourites for all activities together, and this remote has 240. Some may not reach it: the favourites first, then the on-screen buttons of the activities stored last.',
       ),
     ).toBeInTheDocument();
   });
@@ -216,21 +229,40 @@ describe('ScreenButtonList', () => {
   });
 
   it('caps a device page’s note at the 255 commands the Hub sends', () => {
-    const big = { ...lamp, commands: Array.from({ length: 300 }, (_, i) => `Cmd${i}`) };
-    render(ScreenButtonList, {
-      props: {
-        map: { activities: {}, devices: {} },
-        at: lampPage,
-        devices: [big],
-        names: { activities: [], devices: [big] },
-        deviceId: big.id,
-        onmultipress: null,
-      },
-    });
+    const page = (count: number) => {
+      document.body.innerHTML = '';
+      const big = { ...lamp, commands: Array.from({ length: count }, (_, i) => `Cmd${i}`) };
+      render(ScreenButtonList, {
+        props: {
+          map: { activities: {}, devices: {} },
+          at: lampPage,
+          devices: [big],
+          names: { activities: [], devices: [big] },
+          deviceId: big.id,
+          onmultipress: null,
+        },
+      });
+    };
 
+    page(255);
+    expect(screen.getByText('The remote shows all 255 commands of Lamp.')).toBeInTheDocument();
+    page(256);
     expect(
-      screen.getByText('The remote shows the first 255 of the 300 commands of Lamp.'),
+      screen.getByText('The remote shows the first 255 of the 256 commands of Lamp.'),
     ).toBeInTheDocument();
+  });
+
+  it('keeps the fixed value of a device page’s button that names no device, on a label edit', async () => {
+    const { state, stored } = setup(lampPage);
+    const dim: ScreenButton = { label: 'Dim', command: 'Toggle', value: 40 };
+    state.map = withScreenButtons({ activities: {}, devices: {} }, lampPage, [dim]);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Dim/ }));
+    await userEvent.clear(within(sheet()).getByLabelText('Label'));
+    await userEvent.type(within(sheet()).getByLabelText('Label'), 'Dimmer');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+
+    expect(stored()).toEqual([{ ...dim, label: 'Dimmer', deviceId: lamp.id }]);
   });
 
   it('keeps a stored icon and offers its icon-only switch', async () => {

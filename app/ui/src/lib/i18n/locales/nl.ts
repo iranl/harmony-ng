@@ -661,13 +661,13 @@ const nl: Catalog = {
       'De afstandsbediening toont de eerste {max} van de {count} commando’s van {device}.',
     limit: 'Deze lijst neemt hoogstens {count} knoppen.',
     slot_full:
-      'De afstandsbediening krijgt {room} schermknoppen en favorieten voor alle activiteiten samen, en deze heeft er {count}: de laatste, van de laatst vermelde activiteiten, komen er niet aan.',
+      'De afstandsbediening krijgt hoogstens {room} schermknoppen en favorieten voor alle activiteiten samen, en deze heeft er {count}. Sommige komen er misschien niet aan: eerst de favorieten, dan de schermknoppen van de laatst opgeslagen activiteiten.',
     new_title: 'Nieuwe schermknop',
     edit_title: 'Schermknop',
     label: 'Label',
     label_hint: 'Leeg gelaten krijgt de knop de naam van zijn opdracht.',
     label_hint_device:
-      'Leeg gelaten krijgt de knop de naam van zijn commando. Een apparaatpagina toont hoogstens 22 tekens, zonder accenten.',
+      'Leeg gelaten krijgt de knop de naam van zijn commando. Een apparaatpagina toont hoogstens 22 tekens, alleen gewone ASCII: een accent of een ander schrift verschijnt als spaties.',
     width: 'Breedte',
     width_full: 'Volle breedte',
     width_half: 'Halve breedte',

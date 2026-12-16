@@ -665,13 +665,13 @@ const fr: Catalog = {
       'La télécommande affiche les {max} premières des {count} commandes de {device}.',
     limit: 'Cette liste prend {count} boutons au plus.',
     slot_full:
-      'La télécommande reçoit {room} boutons à l’écran et favoris pour toutes les activités ensemble, et celle-ci en a {count} : les derniers, ceux des dernières activités de la liste, ne lui parviendront pas.',
+      'La télécommande reçoit au plus {room} boutons à l’écran et favoris pour toutes les activités ensemble, et celle-ci en a {count}. Certains peuvent ne pas lui parvenir : d’abord les favoris, puis les boutons à l’écran des activités enregistrées en dernier.',
     new_title: 'Nouveau bouton à l’écran',
     edit_title: 'Bouton à l’écran',
     label: 'Libellé',
     label_hint: 'Laissé vide, le bouton prend le nom de sa commande.',
     label_hint_device:
-      'Laissé vide, le bouton prend le nom de sa commande. Une page d’appareil affiche 22 caractères au plus, sans accents.',
+      'Laissé vide, le bouton prend le nom de sa commande. Une page d’appareil affiche 22 caractères au plus, en ASCII simple : un accent ou une autre écriture s’affiche en blancs.',
     width: 'Largeur',
     width_full: 'Pleine largeur',
     width_half: 'Demi-largeur',

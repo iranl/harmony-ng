@@ -28,11 +28,15 @@ export type ScreenButtonsAt =
 
 /** Entries of a configuration push (RF_BUTTON_LIST_MAX). */
 const PUSH_ENTRIES = 255;
-/** The start, stop and Help keys the push puts first (RF_BUTTON_TRIGGERS_MAX). */
-const TRIGGER_KEYS = 15;
+/**
+ * The start, stop and Help keys the push puts first, at most: RF_BUTTON_TRIGGERS_MAX, plus the
+ * PwrOff stop key the Hub adds when no activity maps it. Most slots send far fewer.
+ */
+const TRIGGER_KEYS = 16;
 /**
  * The room the push leaves for on-screen buttons and favourites, of every activity of the slot
- * together: the Hub leaves out what comes after (rf_button_list.c).
+ * together, when it has every trigger key (rf_button_list.c): past it, some may not be sent, the
+ * favourites first, then the on-screen buttons of the activities stored last.
  */
 export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
 /**
@@ -40,7 +44,10 @@ export const SLOT_SCREEN_ROOM = PUSH_ENTRIES - TRIGGER_KEYS;
  * ({@link SLOT_SCREEN_ROOM}), a device page sends at most 255 commands (rf_config_push.c).
  */
 export const MAX_SCREEN_BUTTONS = { activity: SLOT_SCREEN_ROOM, device: PUSH_ENTRIES } as const;
-/** The longest label the legacy editor takes, in characters. */
+/**
+ * The longest label the legacy editor takes, in characters (code points); the field's `maxlength`
+ * counts UTF-16 units, so it stops a label of emoji earlier, which does no harm.
+ */
 export const MAX_LABEL_LENGTH = 32;
 
 /** `text` cut to `MAX_LABEL_LENGTH` characters, never inside one (a lone surrogate is no JSON the Hub takes). */
@@ -183,7 +190,8 @@ export function screenButtonForm(
   devices: readonly Device[],
   deviceId: string,
 ): ScreenButtonForm {
-  const target = button.deviceId ?? deviceId;
+  // The Hub reads `targetDevice` when a button has no `deviceId` (rf_keymap.c).
+  const target = button.deviceId ?? button.targetDevice ?? deviceId;
   const commands = commandsOf(deviceById(devices, target));
   const index = button.command ? commandIndex(commands, button) : commands.length > 0 ? 0 : -1;
   return {

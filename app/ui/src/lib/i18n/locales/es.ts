@@ -656,13 +656,13 @@ const es: Catalog = {
       'El mando muestra los primeros {max} de los {count} comandos de {device}.',
     limit: 'Esta lista admite {count} botones como máximo.',
     slot_full:
-      'El mando recibe {room} botones en pantalla y favoritos para todas las actividades juntas, y este tiene {count}: los últimos, de las últimas actividades de la lista, no le llegarán.',
+      'El mando recibe como máximo {room} botones en pantalla y favoritos para todas las actividades juntas, y este tiene {count}. Puede que algunos no le lleguen: primero los favoritos, luego los botones en pantalla de las actividades guardadas al final.',
     new_title: 'Nuevo botón en pantalla',
     edit_title: 'Botón en pantalla',
     label: 'Etiqueta',
     label_hint: 'Si se deja vacía, el botón lleva el nombre de su comando.',
     label_hint_device:
-      'Si se deja vacío, el botón lleva el nombre de su comando. Una página de dispositivo muestra 22 caracteres como máximo, sin acentos.',
+      'Si se deja vacío, el botón lleva el nombre de su comando. Una página de dispositivo muestra 22 caracteres como máximo, solo ASCII simple: un acento u otra escritura se ve como espacios.',
     width: 'Ancho',
     width_full: 'Ancho completo',
     width_half: 'Medio ancho',

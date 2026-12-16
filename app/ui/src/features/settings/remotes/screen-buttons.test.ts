@@ -167,6 +167,21 @@ describe('the button editor', () => {
     expect(screenButtonFromForm(form, stored, devices, 'Sleep')).not.toHaveProperty('value');
   });
 
+  it('opens a button stored with targetDevice on its device, and keeps it there', () => {
+    const stored: ScreenButton = {
+      label: 'On',
+      targetDevice: combined.id,
+      command: 'PowerOn',
+      value: 2,
+    };
+    const form = screenButtonForm(stored, devices, receiver.id);
+
+    expect(form).toMatchObject({ deviceId: combined.id, commandIndex: '0' });
+    expect(
+      screenButtonFromForm({ ...form, label: 'Power' }, stored, devices, 'Sleep'),
+    ).toMatchObject({ label: 'Power', deviceId: combined.id, command: 'PowerOn', value: 2 });
+  });
+
   it('drops the value on the same name over the other transport', () => {
     const stored: ScreenButton = {
       label: 'On',
