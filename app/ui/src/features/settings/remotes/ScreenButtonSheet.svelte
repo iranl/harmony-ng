@@ -18,6 +18,7 @@
   } from './button-map';
   import { commandChoices, deviceOptions } from './command-options';
   import {
+    isSleepTimer,
     MAX_LABEL_LENGTH,
     screenButtonForm,
     screenButtonFromForm,
@@ -90,7 +91,8 @@
         ]
       : []),
     { value: 'command', label: t('remotes.action_command') },
-    ...(onActivity && !favourite
+    // A favourite sends a command; one stored with the sleep timer keeps it as a choice.
+    ...(onActivity && (!favourite || isSleepTimer(button))
       ? [{ value: 'sleep_timer', label: t('remotes.action_sleep_timer') }]
       : []),
   ]);

@@ -6,7 +6,7 @@ import type {
   RemoteSlotMap,
 } from '../../../lib/services/types';
 import { isRecord } from '../../../lib/util/guards';
-import { withActivityKey } from './binding-source';
+import { FAVORITES_OPTIONS, withActivityKey } from './binding-source';
 import { actionKindOf, commandsOf, deviceById, keptValue, withMinutes } from './button-map';
 
 /**
@@ -115,16 +115,20 @@ export function deviceScreenButtons(device: Device | null): ScreenButton[] {
     }));
 }
 
-/** The map with `at`'s list set; `null` gives a device page back the device's commands. */
+/**
+ * The map with `at`'s list set; `null` gives a device page back the device's commands. An
+ * activity's list goes through withActivityKey(), so the fallback entry stays the one the Hub
+ * reads; the first favourite turns the grid on, as the Hub sends none while it is off.
+ */
 export function withScreenButtons(
   map: RemoteSlotMap,
   at: ScreenButtonsAt,
   list: ScreenButton[] | null,
 ): RemoteSlotMap {
   if (at.scope !== 'device') {
-    const activities = { ...map.activities };
-    activities[at.activityId] = { ...activities[at.activityId], [listKey(at)]: list ?? [] };
-    return { ...map, activities };
+    const first = at.scope === 'favorites' && !storedScreenButtons(map, at)?.length;
+    const next = withActivityKey(map, at.activityId, listKey(at), list ?? []);
+    return first && list?.length ? withFavoritesOption(next, at.activityId, 'enabled', true) : next;
   }
   // A device page holds key bindings and this list, which its type has no room for.
   const devices: Record<string, Record<string, unknown>> = { ...map.devices };
@@ -304,12 +308,6 @@ export function screenButtonFromForm(
   else delete next.confirm;
   return next;
 }
-
-/** The switches of an activity's favourites grid, under their names in the map. */
-const FAVORITES_OPTIONS = {
-  enabled: ['favoritesEnabled', 'favorites_enabled'],
-  iconOnly: ['favoritesIconOnly', 'favorites_icon_only'],
-} as const;
 
 export type FavoritesOption = keyof typeof FAVORITES_OPTIONS;
 

@@ -415,6 +415,36 @@ describe('favourites', () => {
     expect(MAX_SCREEN_BUTTONS.favorites).toBe(48);
   });
 
+  it('turns the grid on with the first favourite only, as the Hub sends none while it is off', () => {
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    const first = withScreenButtons(map(), favorites, [fav]);
+    expect(favoritesOption(first, '1101', 'enabled')).toBe(true);
+
+    // Turned off on purpose, the grid stays off when more are added or one is removed.
+    const off = withFavoritesOption(first, '1101', 'enabled', false);
+    expect(favoritesOption(withScreenButtons(off, favorites, [fav, fav]), '1101', 'enabled')).toBe(
+      false,
+    );
+    expect(favoritesOption(withScreenButtons(off, favorites, []), '1101', 'enabled')).toBe(false);
+    // An on-screen button leaves the grid alone.
+    expect(favoritesOption(withScreenButtons(map(), movie, []), '1101', 'enabled')).toBe(false);
+  });
+
+  it('keeps the fallback entry when a list fills a second activity', () => {
+    // 1101 is the only activity, so the Hub falls back to it; filling 1102 writes it out as -1.
+    const fav: ScreenButton = { label: 'Toggle', deviceId: lamp.id, command: 'Toggle' };
+    for (const at of [
+      { scope: 'favorites', activityId: '1102' },
+      { scope: 'activity', activityId: '1102' },
+    ] as const) {
+      const next = withScreenButtons(map(), at, [fav]);
+      expect(next.activities['-1']).toEqual({
+        Mute: { action: 'device_cmd', deviceId: receiver.id, command: 'Mute' },
+      });
+      expect(storedScreenButtons(next, at)).toEqual([fav]);
+    }
+  });
+
   it('reads the grid’s switches under either name, and writes them as the editor does', () => {
     const older = {
       activities: { '1101': { favorites_enabled: true, favorites_icon_only: true } },

@@ -27,7 +27,13 @@ const iconHttp = {
 function setup(at: ScreenButtonsAt, buttons?: ScreenButton[]) {
   const state = $state<{ map: RemoteSlotMap }>({
     map: {
-      activities: buttons ? { [movieActivity.id]: { screen_buttons: buttons } } : {},
+      activities: buttons
+        ? {
+            [movieActivity.id]: {
+              [at.scope === 'favorites' ? 'favorites' : 'screen_buttons']: buttons,
+            },
+          }
+        : {},
       devices: {},
     },
   });
@@ -373,6 +379,20 @@ describe('ScreenButtonList', () => {
 
     await userEvent.click(screen.getByRole('switch', { name: 'Show the favourites grid' }));
     expect(state.map.activities[movieActivity.id]).not.toHaveProperty('favoritesEnabled');
+  });
+
+  it('keeps the sleep timer of a stored favourite as a choice, and can make it a command', async () => {
+    const favorites: ScreenButtonsAt = { scope: 'favorites', activityId: movieActivity.id };
+    const { stored } = setup(favorites, [{ label: 'Sleep', action: 'sleep_timer', minutes: 30 }]);
+
+    await userEvent.click(
+      within(screen.getByRole('list', { name: 'Favorites' })).getByRole('button', {
+        name: /^Sleep/,
+      }),
+    );
+    await userEvent.selectOptions(within(sheet()).getByLabelText('Action type'), 'Device command');
+    await userEvent.click(within(sheet()).getByRole('button', { name: 'Save' }));
+    expect(stored()).toEqual([{ label: 'Sleep', deviceId: receiver.id, command: 'PowerToggle' }]);
   });
 
   it('takes the icon off, and icon-only with it', async () => {
