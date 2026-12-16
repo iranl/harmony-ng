@@ -1,0 +1,93 @@
+import type { InstallerCatalog } from './en';
+
+const fr: InstallerCatalog = {
+  start: {
+    title: 'Installer Harmony-NG sur un Hub',
+    intro:
+      'Harmony-NG remplace le logiciel d’un Logitech Harmony Hub. Le firmware d’origine est sauvegardé et vérifié avant toute écriture sur le Hub.',
+    needs: 'Ce qu’il vous faut',
+    need_link: 'Un câble USB de données, ou le Hub sur le même réseau que cet ordinateur',
+    need_wifi: 'Le nom et le mot de passe du réseau Wi-Fi que le Hub doit rejoindre',
+    need_power: 'Le Hub branché pendant toute l’installation',
+    python: 'Python {version} sur cet ordinateur',
+    script: 'Installateur : {path}',
+    script_missing:
+      'install_hub.py est introuvable à côté de cette app. Choisissez-le dans le dossier tools de la version de Harmony-NG.',
+    choose_script: 'Choisir install_hub.py',
+    python_missing:
+      'Python 3.13 ou plus récent est nécessaire et n’a pas été trouvé. Installez-le depuis python.org, puis rouvrez cette app.',
+    python_too_old:
+      'Python {version} est trop ancien. Installez Python 3.13 ou plus récent depuis python.org, puis rouvrez cette app.',
+    begin: 'Commencer',
+    stopped: 'L’installation a été arrêtée. Recommencez pour reprendre là où elle s’est arrêtée.',
+  },
+  steps: {
+    label: 'Étapes de l’installation',
+    detect: 'Trouver le Hub',
+    wifi: 'Wi-Fi',
+    root: 'Ouvrir le Hub',
+    backup: 'Sauvegarder le firmware d’origine',
+    deploy: 'Installer Harmony-NG',
+    kernel6: 'Linux 6.18 (facultatif)',
+    verify: 'Vérifier le Hub',
+  },
+  status: {
+    waiting: 'En attente',
+    running: 'En cours',
+    percent: '{percent} %',
+    done: 'Terminé',
+    skipped: 'Ignoré',
+    failed: 'Échec',
+  },
+  run: {
+    title: 'Installation de Harmony-NG',
+    progress: 'Progression de {step}',
+    writing: 'Harmony-NG est en cours d’écriture sur le Hub : laissez-le branché.',
+  },
+  prompt: {
+    submit: 'Continuer',
+    yes: 'Oui',
+    no: 'Non',
+    choose: 'Choisissez une option.',
+    send_failed: 'La réponse n’a pas pu être envoyée : {error}',
+  },
+  stop: {
+    title: 'Arrêter l’installation ?',
+    message:
+      'Harmony-NG est en cours d’écriture sur le Hub. Arrêter maintenant peut le laisser à moitié installé : recommencez pour terminer. La sauvegarde du firmware d’origine est conservée.',
+    confirm: 'Arrêter',
+    keep: 'Continuer l’installation',
+  },
+  done: {
+    title: 'Harmony-NG est installé',
+    address: 'Adresse du Hub',
+    open_web_ui: 'Ouvrir l’interface web',
+    backup: 'Sauvegarde du firmware d’origine',
+    backup_hint: 'Gardez-la : elle remet le firmware d’origine sur le Hub.',
+  },
+  failed: {
+    title: 'L’installation s’est arrêtée',
+    step: 'À l’étape {step}',
+    retry_hint: 'Réessayer reprend là où l’installation s’est arrêtée.',
+    export_log: 'Exporter le journal',
+    log_file: 'harmony-ng-installation.log',
+    log_saved: 'Journal enregistré dans {path}',
+    log_failed: 'Le journal n’a pas pu être enregistré : {error}',
+    invalid_line: 'L’installateur a envoyé une ligne que cette app ne sait pas lire.',
+    unsupported_version:
+      'Cet installateur est plus récent que cette app. Utilisez l’app de la même version de Harmony-NG.',
+    no_result: 'L’installateur s’est arrêté sans dire comment l’installation s’est terminée.',
+    io: 'Les messages de l’installateur n’ont pas pu être lus.',
+  },
+  errors: {
+    python_missing: 'Python 3.13 ou plus récent est introuvable.',
+    python_too_old:
+      'Python {version} est trop ancien : l’installateur demande 3.13 ou plus récent.',
+    script_missing: '{path} est introuvable.',
+    busy: 'Une installation est déjà en cours.',
+    spawn: 'L’installateur n’a pas pu démarrer : {detail}',
+    unknown: 'Un problème est survenu : {detail}',
+  },
+};
+
+export default fr;

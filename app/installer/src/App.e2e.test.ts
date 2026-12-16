@@ -1,0 +1,264 @@
+/**
+ * The whole window over the real IPC layer (lib/backend.ts), with Tauri's IPC mocked: the mock
+ * plays the backend's side of the contract as the fake installer (tests/fake_install_hub.py)
+ * would, so each test walks a scenario through the screens the way a user does.
+ */
+import type { Channel } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import App from './App.svelte';
+import type { InstallEvent, Output, Reply } from './lib/backend';
+import { READY } from './test/fake-backend';
+
+/** What the installer sends, up to and including each prompt; the next part waits for its answer. */
+type Scenario = Output[][];
+
+const ev = (event: InstallEvent): Output => ({ kind: 'event', event });
+const stepOut = (
+  id: Extract<InstallEvent, { type: 'step' }>['id'],
+  status: Extract<InstallEvent, { type: 'step' }>['status'],
+  message: string,
+  percent?: number,
+) => ev({ type: 'step', id, status, message, percent });
+
+const OK: Scenario = [
+  [
+    stepOut('detect', 'start', 'Looking for a Hub'),
+    ev({
+      type: 'prompt',
+      id: 'link',
+      kind: 'choice',
+      label: 'How is the Hub connected?',
+      choices: [
+        { value: 'usb', label: 'USB cable' },
+        { value: 'lan', label: 'Network (LAN)' },
+      ],
+    }),
+  ],
+  [
+    stepOut('detect', 'done', 'Harmony Hub found (USB)'),
+    stepOut('wifi', 'start', 'Wi-Fi details for the Hub'),
+    ev({ type: 'prompt', id: 'wifi_password', kind: 'secret', label: 'Wi-Fi password' }),
+  ],
+  [
+    stepOut('wifi', 'done', 'Hub joins Home'),
+    stepOut('root', 'done', 'Root shell open'),
+    stepOut('backup', 'progress', 'Saving the stock firmware', 50),
+    stepOut('backup', 'done', 'Stock backup verified'),
+    ev({
+      type: 'prompt',
+      id: 'deploy',
+      kind: 'confirm',
+      label: 'Install Harmony-NG on this Hub now?',
+    }),
+  ],
+  [
+    stepOut('deploy', 'start', 'Copying Harmony-NG to the Hub'),
+    stepOut('deploy', 'done', 'Harmony-NG installed'),
+    stepOut('kernel6', 'skipped', 'Linux 6.18 not requested'),
+    stepOut('verify', 'done', 'The web UI answers'),
+    ev({
+      type: 'result',
+      status: 'ok',
+      hub: { address: '192.0.2.10', web_ui: 'http://192.0.2.10/app/' },
+      backup: '/home/user/harmony-ng-backups/hub-stock.tar',
+    }),
+  ],
+];
+
+const FAIL_ROOT: Scenario = [
+  [
+    stepOut('detect', 'done', 'Harmony Hub found (USB)'),
+    stepOut('wifi', 'skipped', 'Wi-Fi already set'),
+    stepOut('root', 'failed', 'The Hub did not answer'),
+    ev({
+      type: 'result',
+      status: 'failed',
+      error: {
+        step: 'root',
+        code: 'usb_timeout',
+        message: 'The Hub did not answer on USB.',
+        hint: 'Unplug the Hub, wait 10 seconds, plug it in again and retry.',
+      },
+    }),
+  ],
+];
+
+const RESUME: Scenario = [
+  [
+    stepOut('detect', 'done', 'Harmony Hub found (LAN)'),
+    stepOut('wifi', 'skipped', 'Already done on this Hub'),
+    stepOut('root', 'skipped', 'Already done on this Hub'),
+    stepOut('backup', 'skipped', 'Already done on this Hub'),
+    stepOut('deploy', 'progress', 'Copying Harmony-NG to the Hub', 60),
+  ],
+];
+
+interface Ipc {
+  calls: { cmd: string; args: unknown }[];
+  replies: Reply[];
+}
+
+/** Mocks the IPC: each `start` plays the next scenario of `runs`. */
+function mockBackend(...runs: Scenario[]): Ipc {
+  const ipc: Ipc = { calls: [], replies: [] };
+  let channel: Channel<Output> | null = null;
+  let parts: Output[][] = [];
+
+  function playNext(): void {
+    const part = parts.shift() ?? [];
+    for (const output of part) channel?.onmessage(output);
+  }
+
+  mockIPC(
+    (cmd, args) => {
+      ipc.calls.push({ cmd, args });
+      const payload = args as Record<string, unknown>;
+      switch (cmd) {
+        case 'setup':
+          return READY;
+        case 'start':
+          channel = payload.onOutput as Channel<Output>;
+          parts = [...(runs.shift() ?? [])];
+          // As the backend does: the outputs come after the command returns.
+          queueMicrotask(playNext);
+          return null;
+        case 'answer': {
+          const reply = payload.reply as Reply;
+          ipc.replies.push(reply);
+          if ('cancel' in reply) {
+            queueMicrotask(() => channel?.onmessage(ev({ type: 'result', status: 'cancelled' })));
+          } else {
+            queueMicrotask(playNext);
+          }
+          return null;
+        }
+        case 'cancel':
+          queueMicrotask(() => channel?.onmessage({ kind: 'stopped' }));
+          return null;
+        case 'plugin:dialog|save':
+          return '/home/user/harmony-ng-install.log';
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  // The event mock leaves out what unlistening calls when the window unmounts.
+  Object.assign(window.__TAURI_EVENT_PLUGIN_INTERNALS__, { unregisterListener: () => {} });
+  return ipc;
+}
+
+function commands(ipc: Ipc, cmd: string): unknown[] {
+  return ipc.calls.filter((call) => call.cmd === cmd).map((call) => call.args);
+}
+
+async function startInstall(): Promise<void> {
+  render(App);
+  await userEvent.click(await screen.findByRole('button', { name: 'Start' }));
+}
+
+afterEach(async () => {
+  // Unmount, and let the window unlisten, while the mocks still answer.
+  cleanup();
+  await new Promise((resolve) => setTimeout(resolve));
+  clearMocks();
+});
+
+describe('the installer window', () => {
+  it('installs from start to done, answering every kind of prompt', async () => {
+    const ipc = mockBackend(OK);
+    await startInstall();
+    expect(commands(ipc, 'start')[0]).toMatchObject({ script: READY.script });
+
+    const link = await screen.findByRole('dialog', { name: 'Find the Hub' });
+    await userEvent.click(within(link).getByRole('radio', { name: 'USB cable' }));
+    await userEvent.click(within(link).getByRole('button', { name: 'Continue' }));
+
+    const wifi = await screen.findByRole('dialog', { name: 'Wi-Fi' });
+    await userEvent.type(within(wifi).getByLabelText('Wi-Fi password'), 'hunter2{Enter}');
+
+    const deploy = await screen.findByRole('dialog', { name: 'Back up the original firmware' });
+    expect(within(deploy).getByText('Install Harmony-NG on this Hub now?')).toBeInTheDocument();
+    await userEvent.click(within(deploy).getByRole('button', { name: 'Yes' }));
+
+    expect(await screen.findByRole('heading', { name: 'Harmony-NG is installed' })).toHaveFocus();
+    expect(ipc.replies).toEqual([
+      { id: 'link', value: 'usb' },
+      { id: 'wifi_password', value: 'hunter2' },
+      { id: 'deploy', value: true },
+    ]);
+    expect(screen.getByText('/home/user/harmony-ng-backups/hub-stock.tar')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open the web UI' }));
+    expect(commands(ipc, 'plugin:opener|open_url')).toEqual([
+      expect.objectContaining({ url: 'http://192.0.2.10/app/' }),
+    ]);
+  });
+
+  it('fails at root, exports the log, and retries into a resumed run', async () => {
+    const ipc = mockBackend(FAIL_ROOT, RESUME);
+    await startInstall();
+    expect(await screen.findByRole('heading', { name: 'The install stopped' })).toBeInTheDocument();
+    expect(screen.getByText('At the step Open the Hub')).toBeInTheDocument();
+    expect(screen.getByText(/plug it in again and retry/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export log' }));
+    expect(commands(ipc, 'export_log')).toEqual([{ path: '/home/user/harmony-ng-install.log' }]);
+    expect(await screen.findByText(/Log saved to/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Installing Harmony-NG' }),
+    ).toBeInTheDocument();
+    const steps = screen.getByRole('list', { name: 'Install steps' });
+    expect(await within(steps).findAllByText('Skipped')).toHaveLength(3);
+    expect(within(steps).getByText('60%')).toBeInTheDocument();
+  });
+
+  it('cancels at the Wi-Fi prompt and offers to start again', async () => {
+    const ipc = mockBackend(OK);
+    await startInstall();
+    const link = await screen.findByRole('dialog', { name: 'Find the Hub' });
+    await userEvent.click(within(link).getByRole('radio', { name: 'USB cable' }));
+    await userEvent.click(within(link).getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('dialog', { name: 'Wi-Fi' });
+    await userEvent.keyboard('{Escape}');
+
+    expect(ipc.replies.at(-1)).toEqual({ id: 'wifi_password', cancel: true });
+    expect(await screen.findByText(/continue where it stopped/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+  });
+
+  it('asks before stopping while the Hub is written, from Cancel or from closing the window', async () => {
+    const ipc = mockBackend(RESUME);
+    await startInstall();
+    await screen.findByText('60%');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep installing' }));
+    expect(commands(ipc, 'cancel')).toHaveLength(0);
+
+    await emit('close-requested');
+    await tick();
+    const closing = await screen.findByRole('alertdialog', { name: 'Stop the install?' });
+    await userEvent.click(within(closing).getByRole('button', { name: 'Stop' }));
+    expect(commands(ipc, 'quit')).toHaveLength(1);
+    expect(commands(ipc, 'cancel')).toHaveLength(0);
+  });
+
+  it('stops from a prompt sheet without asking', async () => {
+    const ipc = mockBackend(OK);
+    await startInstall();
+    const sheet = await screen.findByRole('dialog', { name: 'Find the Hub' });
+    // The sheet covers the run's Cancel button; its own Cancel cancels the prompt, which stops
+    // the run cleanly.
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(ipc.replies.at(-1)).toEqual({ id: 'link', cancel: true });
+    expect(await screen.findByText(/continue where it stopped/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+});

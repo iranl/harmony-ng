@@ -1,0 +1,93 @@
+import type { InstallerCatalog } from './en';
+
+const nl: InstallerCatalog = {
+  start: {
+    title: 'Harmony-NG op een Hub installeren',
+    intro:
+      'Harmony-NG vervangt de software van een Logitech Harmony Hub. De originele firmware wordt bewaard en gecontroleerd voordat er iets naar de Hub wordt geschreven.',
+    needs: 'Wat u nodig hebt',
+    need_link: 'Een USB-datakabel, of de Hub op hetzelfde netwerk als deze computer',
+    need_wifi: 'De naam en het wachtwoord van het wifi-netwerk waarmee de Hub verbinding maakt',
+    need_power: 'De Hub aangesloten tijdens de hele installatie',
+    python: 'Python {version} op deze computer',
+    script: 'Installatieprogramma: {path}',
+    script_missing:
+      'install_hub.py is niet naast deze app gevonden. Kies het in de map tools van de Harmony-NG-release.',
+    choose_script: 'install_hub.py kiezen',
+    python_missing:
+      'Python 3.13 of nieuwer is nodig en is niet gevonden. Installeer het via python.org en open deze app opnieuw.',
+    python_too_old:
+      'Python {version} is te oud. Installeer Python 3.13 of nieuwer via python.org en open deze app opnieuw.',
+    begin: 'Starten',
+    stopped: 'De installatie is gestopt. Start opnieuw om verder te gaan waar ze stopte.',
+  },
+  steps: {
+    label: 'Installatiestappen',
+    detect: 'De Hub zoeken',
+    wifi: 'Wifi',
+    root: 'De Hub openen',
+    backup: 'Originele firmware bewaren',
+    deploy: 'Harmony-NG installeren',
+    kernel6: 'Linux 6.18 (optioneel)',
+    verify: 'De Hub controleren',
+  },
+  status: {
+    waiting: 'Wacht',
+    running: 'Bezig',
+    percent: '{percent}%',
+    done: 'Klaar',
+    skipped: 'Overgeslagen',
+    failed: 'Mislukt',
+  },
+  run: {
+    title: 'Harmony-NG wordt geïnstalleerd',
+    progress: 'Voortgang van {step}',
+    writing: 'Harmony-NG wordt naar de Hub geschreven: laat hem aangesloten.',
+  },
+  prompt: {
+    submit: 'Doorgaan',
+    yes: 'Ja',
+    no: 'Nee',
+    choose: 'Kies een optie.',
+    send_failed: 'Het antwoord kon niet worden verstuurd: {error}',
+  },
+  stop: {
+    title: 'De installatie stoppen?',
+    message:
+      'Harmony-NG wordt naar de Hub geschreven. Nu stoppen kan hem half geïnstalleerd achterlaten: start opnieuw om af te ronden. De back-up van de originele firmware blijft bewaard.',
+    confirm: 'Stoppen',
+    keep: 'Verder installeren',
+  },
+  done: {
+    title: 'Harmony-NG is geïnstalleerd',
+    address: 'Adres van de Hub',
+    open_web_ui: 'De webinterface openen',
+    backup: 'Back-up van de originele firmware',
+    backup_hint: 'Bewaar hem: daarmee zet u de originele firmware terug op de Hub.',
+  },
+  failed: {
+    title: 'De installatie is gestopt',
+    step: 'Bij de stap {step}',
+    retry_hint: 'Opnieuw proberen gaat verder waar de installatie stopte.',
+    export_log: 'Logboek exporteren',
+    log_file: 'harmony-ng-installatie.log',
+    log_saved: 'Logboek opgeslagen in {path}',
+    log_failed: 'Het logboek kon niet worden opgeslagen: {error}',
+    invalid_line: 'Het installatieprogramma stuurde een regel die deze app niet kan lezen.',
+    unsupported_version:
+      'Dit installatieprogramma is nieuwer dan deze app. Gebruik de app uit dezelfde Harmony-NG-release.',
+    no_result: 'Het installatieprogramma stopte zonder te melden hoe de installatie afliep.',
+    io: 'De berichten van het installatieprogramma konden niet worden gelezen.',
+  },
+  errors: {
+    python_missing: 'Python 3.13 of nieuwer is niet gevonden.',
+    python_too_old:
+      'Python {version} is te oud: het installatieprogramma heeft 3.13 of nieuwer nodig.',
+    script_missing: '{path} is niet gevonden.',
+    busy: 'Er loopt al een installatie.',
+    spawn: 'Het installatieprogramma kon niet starten: {detail}',
+    unknown: 'Er ging iets mis: {detail}',
+  },
+};
+
+export default nl;

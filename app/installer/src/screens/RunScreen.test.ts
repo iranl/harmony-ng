@@ -1,0 +1,118 @@
+import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import { Install } from '../lib/install.svelte';
+import { fakeBackend, step } from '../test/fake-backend';
+import RunScreen from './RunScreen.svelte';
+
+async function running() {
+  const backend = fakeBackend();
+  const install = new Install(backend);
+  await install.load();
+  await install.start();
+  render(RunScreen, { install });
+  return { backend, install };
+}
+
+function row(name: string): HTMLElement {
+  const steps = screen.getByRole('list', { name: 'Install steps' });
+  const item = within(steps)
+    .getAllByRole('listitem')
+    .find((li) => li.textContent?.includes(name));
+  if (!item) throw new Error(`no step ${name}`);
+  return item;
+}
+
+describe('RunScreen', () => {
+  it('lists every step with its live status', async () => {
+    const { backend } = await running();
+    backend.emit(step('detect', 'done'));
+    backend.emit(step('wifi', 'skipped'));
+    backend.emit(step('root', 'failed'));
+    backend.emit(step('backup', 'progress', 40));
+    await tick();
+    expect(
+      within(screen.getByRole('list', { name: 'Install steps' })).getAllByRole('listitem'),
+    ).toHaveLength(7);
+    expect(row('Find the Hub')).toHaveTextContent('Done');
+    expect(row('Find the Hub')).toHaveTextContent('detect done');
+    expect(row('Wi-Fi')).toHaveTextContent('Skipped');
+    expect(row('Open the Hub')).toHaveTextContent('Failed');
+    expect(row('Back up the original firmware')).toHaveTextContent('40%');
+    expect(row('Check the Hub')).toHaveTextContent('Waiting');
+    backend.emit(step('backup', 'start'));
+    await tick();
+    expect(row('Back up the original firmware')).toHaveTextContent('In progress');
+  });
+
+  it('shows the progress of the running step and of the install', async () => {
+    const { backend } = await running();
+    backend.emit(step('detect', 'done'));
+    backend.emit(step('backup', 'progress', 75));
+    await tick();
+    const bar = screen.getByRole('progressbar', {
+      name: 'Progress of Back up the original firmware',
+    });
+    expect(bar).toHaveAttribute('aria-valuenow', '75');
+    expect(screen.getByRole('progressbar', { name: 'Install steps' })).toHaveAttribute(
+      'aria-valuenow',
+      '1',
+    );
+    backend.emit(step('backup', 'start'));
+    await tick();
+    expect(screen.queryByRole('progressbar', { name: /Progress of/ })).not.toBeInTheDocument();
+  });
+
+  it('announces the step that moves to screen readers', async () => {
+    const { backend } = await running();
+    backend.emit(step('root', 'start'));
+    await tick();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Open the Hub: root start',
+    );
+  });
+
+  it('warns while the Hub is being written', async () => {
+    const { backend } = await running();
+    expect(screen.queryByText(/keep it plugged in/)).not.toBeInTheDocument();
+    backend.emit(step('deploy', 'start'));
+    await tick();
+    expect(
+      await screen.findByText(/being written to the Hub: keep it plugged in/),
+    ).toBeInTheDocument();
+  });
+
+  it('cancels from its Cancel button', async () => {
+    const { backend } = await running();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(backend.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('shows a prompt as a sheet titled with its step and sends the answer', async () => {
+    const { backend } = await running();
+    backend.emit(step('wifi', 'start'));
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'wifi_ssid', kind: 'text', label: 'Wi-Fi network name' },
+    });
+    await tick();
+    const sheet = screen.getByRole('dialog', { name: 'Wi-Fi' });
+    await userEvent.type(within(sheet).getByLabelText('Wi-Fi network name'), 'Home');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    expect(backend.answer).toHaveBeenCalledWith({ id: 'wifi_ssid', value: 'Home' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the sheet open with the reason when an answer is refused', async () => {
+    const { backend } = await running();
+    backend.answer.mockRejectedValueOnce({ code: 'reply', detail: 'the installer is not running' });
+    backend.emit({
+      kind: 'event',
+      event: { type: 'prompt', id: 'deploy', kind: 'confirm', label: 'Install now?' },
+    });
+    await tick();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the installer is not running');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});

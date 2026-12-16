@@ -1,0 +1,83 @@
+<script lang="ts">
+  import Button from '@ui/lib/components/Button.svelte';
+  import FormSheet from '@ui/lib/components/FormSheet.svelte';
+  import RadioGroup from '@ui/lib/components/RadioGroup.svelte';
+  import TextField from '@ui/lib/components/TextField.svelte';
+  import { t } from '@ui/lib/i18n/index.svelte';
+  import type { PromptEvent, Reply } from '../lib/backend';
+  import { ti } from '../lib/i18n/index.svelte';
+
+  interface Props {
+    prompt: PromptEvent;
+    /** The sheet's title: the step the prompt belongs to. */
+    title: string;
+    /** Why the last answer was not sent. */
+    error?: string | null;
+    onreply: (reply: Reply) => void;
+  }
+
+  let { prompt, title, error = null, onreply }: Props = $props();
+
+  let value = $state<string | number | undefined>();
+  let missingChoice = $state(false);
+
+  // A new prompt starts from its default; a secret is never kept once sent.
+  $effect.pre(() => {
+    value = prompt.default ?? (prompt.kind === 'choice' ? undefined : '');
+    missingChoice = false;
+  });
+
+  const options = $derived(
+    (prompt.choices ?? []).map((choice) => ({ value: choice.value, label: choice.label })),
+  );
+
+  function submit(): void {
+    if (prompt.kind === 'confirm') {
+      onreply({ id: prompt.id, value: true });
+      return;
+    }
+    if (prompt.kind === 'choice' && value === undefined) {
+      missingChoice = true;
+      return;
+    }
+    onreply({ id: prompt.id, value: String(value ?? '') });
+    if (prompt.kind === 'secret') value = '';
+  }
+
+  function cancel(): void {
+    onreply({ id: prompt.id, cancel: true });
+  }
+</script>
+
+<FormSheet
+  open
+  {title}
+  closeLabel={t('actions.cancel')}
+  message={prompt.kind === 'confirm' ? prompt.label : undefined}
+  submitLabel={prompt.kind === 'confirm' ? ti('prompt.yes') : ti('prompt.submit')}
+  error={missingChoice ? ti('prompt.choose') : error}
+  onsubmit={submit}
+  onclose={cancel}
+>
+  {#if prompt.kind === 'text'}
+    <TextField label={prompt.label} bind:value autocomplete="off" />
+  {:else if prompt.kind === 'secret'}
+    <TextField
+      label={prompt.label}
+      type="password"
+      bind:value
+      autocomplete="off"
+      showPasswordLabel={t('actions.show_password')}
+      hidePasswordLabel={t('actions.hide_password')}
+    />
+  {:else if prompt.kind === 'choice'}
+    <RadioGroup label={prompt.label} {options} bind:value />
+  {/if}
+  {#snippet actions()}
+    {#if prompt.kind === 'confirm'}
+      <Button variant="outlined" onclick={() => onreply({ id: prompt.id, value: false })}>
+        {ti('prompt.no')}
+      </Button>
+    {/if}
+  {/snippet}
+</FormSheet>
