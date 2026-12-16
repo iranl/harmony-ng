@@ -187,6 +187,26 @@ describe('HubStore', () => {
     expect(store.activityState?.state).toBe(1);
   });
 
+  it('holds file reloads through editing and delivers every changed file on blur', async () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    const field = document.createElement('input');
+    document.body.append(field);
+    field.focus();
+    socket.message({ ...configChangedFixture, seq: 43 });
+    socket.message({ ...configChangedFixture, seq: 44 });
+    socket.message({ ...configChangedMultipleFixture, seq: 45 });
+    expect(store.configChanged).toBeNull();
+    expect(store.configRevisions.devices).toBeUndefined();
+    field.remove();
+    await vi.waitFor(() => expect(store.configRevisions.devices).toBe(2));
+    expect(store.configChanged?.seq).toBe(45);
+    expect(store.configChanged?.files).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+  });
+
   it('counts the config_changed events that named each file', () => {
     const { store } = createStore();
     store.start();
