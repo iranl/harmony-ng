@@ -1,20 +1,36 @@
-import { expect, it } from 'vitest';
-import { matchesPlugin } from './library';
+import { describe, expect, it } from 'vitest';
+import { runningPlugin, stoppedPlugin } from '../../../test/fixtures/plugins';
+import type { MarketplacePlugin } from '../../../lib/services/types';
+import { pluginMatcher } from './library';
 
-it('uses plugin kinds, including the default for old installed manifests', () => {
-  const entry = { id: 'old-remote' };
-  expect(matchesPlugin({ ...entry, manifest: {} }, 'device', '')).toBe(true);
-  expect(matchesPlugin({ ...entry, manifest: { kind: 'remote' } }, 'remote', '')).toBe(true);
-  expect(matchesPlugin(entry, 'remote', '')).toBe(false);
-  expect(matchesPlugin(entry, 'device', '')).toBe(false);
-  expect(matchesPlugin({ ...entry, kind: 'other' }, 'device', '')).toBe(false);
-  expect(
-    matchesPlugin({ ...entry, kind: 'remote', manifest: { kind: 'device' } }, 'remote', ''),
-  ).toBe(false);
-});
+const entry: MarketplacePlugin = {
+  id: 'acme-box',
+  name: 'Media Box',
+  author: 'Bérénice',
+  description: 'Plays films.',
+  version: '3.4.5',
+  device_definition: { device_type: 'box', display_name: 'Streamer' },
+};
 
-it('searches across words and metadata without accents, case or separators', () => {
-  const row = { id: 'demo-tv', manifest: { author: 'René' } };
-  expect(matchesPlugin(row, '', 'rene DEMO_tv')).toBe(true);
-  expect(matchesPlugin(row, '', 'rene projector')).toBe(false);
+describe('pluginMatcher', () => {
+  it.each(['media', 'acme-box', 'films', 'berenice', 'streamer', '3.4.5'])(
+    'finds a marketplace plugin by "%s"',
+    (query) => expect(pluginMatcher(query)(entry)).toBe(true),
+  );
+
+  it("finds an installed plugin by its manifest's author", () => {
+    const plugin = { ...runningPlugin, manifest: { author: 'René' } };
+    expect(pluginMatcher('rene')(plugin)).toBe(true);
+    expect(pluginMatcher('rene')(stoppedPlugin)).toBe(false);
+  });
+
+  it('ignores case and accents on both sides, and wants every word', () => {
+    expect(pluginMatcher('  BOX bérénice ')(entry)).toBe(true);
+    expect(pluginMatcher('box projector')(entry)).toBe(false);
+  });
+
+  it('matches everything when empty, and never a missing field', () => {
+    expect(pluginMatcher(' ')(stoppedPlugin)).toBe(true);
+    expect(pluginMatcher('undefined')(stoppedPlugin)).toBe(false);
+  });
 });

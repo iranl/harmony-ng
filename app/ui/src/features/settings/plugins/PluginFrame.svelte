@@ -1,6 +1,4 @@
 <script lang="ts">
-  import Icon from '../../../lib/components/Icon.svelte';
-  import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import type { Snippet } from 'svelte';
 
   /**
@@ -23,7 +21,6 @@
 
 <article class="card" aria-labelledby={id}>
   <header class="head">
-    <Icon paths={deviceIconPaths({ name })} />
     <h3 class="name" {id}>{name}</h3>
     {@render status?.()}
   </header>

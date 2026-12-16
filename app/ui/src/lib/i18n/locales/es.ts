@@ -1076,19 +1076,11 @@ const es: Catalog = {
     turn_off_failed:
       'El dry-run sigue activo: el Hub no ha podido desactivarlo. Inténtalo de nuevo.',
   },
-  library: {
-    kind: 'Tipo de complemento',
-    search: 'Buscar complementos',
-    devices: 'Dispositivos',
-    remotes: 'Mandos',
-    none: 'No hay coincidencias',
-    reset: 'Quitar filtros',
-    all: 'Todos',
-    grid: 'Vista de cuadrícula',
-    list: 'Vista de lista',
-  },
   plugins: {
     tabs: 'Vistas de plugins',
+    search: 'Buscar plugins',
+    no_match: 'Ningún plugin coincide',
+    one_column: 'Una columna',
     installed: 'Instalados',
     marketplace: 'Marketplace',
     repositories: 'Repositorios',

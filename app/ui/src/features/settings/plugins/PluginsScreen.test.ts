@@ -50,15 +50,34 @@ describe('PluginsScreen, installed', () => {
     expect(gets(http)).toEqual(['/api/plugins']);
   });
 
-  it('filters the cards locally and clears the filter', async () => {
+  it('searches the cards as they are typed, reads nothing again and says when none match', async () => {
     const http = renderScreen();
     await screen.findByRole('article', { name: 'Demo TV' });
-    await userEvent.type(screen.getByRole('searchbox'), 'wake');
+    const search = screen.getByRole('searchbox', { name: 'Search plugins' });
+    await userEvent.type(search, 'wake');
     expect(screen.getAllByRole('article')).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByRole('article', { name: 'Demo TV' })).toBeVisible();
+    expect(screen.queryByText('No matching plugins')).toBeNull();
+    await userEvent.type(search, ' projector');
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByText('No matching plugins')).toHaveAttribute('role', 'status');
+    await userEvent.clear(search);
+    expect(screen.getAllByRole('article')).toHaveLength(3);
     expect(gets(http)).toEqual(['/api/plugins']);
   });
+
+  it('shows the cards in one column when asked, on both lists', async () => {
+    renderScreen();
+    const card = await screen.findByRole('article', { name: 'Demo TV' });
+    const toggle = screen.getByRole('button', { name: 'One column' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(card.parentElement).toHaveClass('one-column');
+    await userEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
+    const entry = await screen.findByRole('article', { name: 'Demo Receiver' });
+    expect(entry.parentElement).toHaveClass('one-column');
+  });
+
   it('runs the lifecycle actions and reads the list again', async () => {
     const http = renderScreen();
     const tv = await screen.findByRole('article', { name: 'Demo TV' });
@@ -183,6 +202,18 @@ describe('PluginsScreen, marketplace', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(gets(http)).toContain('/api/plugins/marketplace?refresh=1');
+  });
+
+  it('searches the catalog, and says when none match', async () => {
+    renderScreen();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Marketplace' }));
+    await screen.findByRole('article', { name: 'Demo Receiver' });
+    const search = screen.getByRole('searchbox', { name: 'Search plugins' });
+    await userEvent.type(search, 'receiver');
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    await userEvent.type(search, ' x9');
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByText('No matching plugins')).toBeVisible();
   });
 
   it('installs, falls back to the browser download, and goes back to the installed list', async () => {
