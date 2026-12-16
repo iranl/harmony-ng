@@ -20,10 +20,12 @@
     getActivities,
     isPowerOffEntry,
     POWER_OFF_ID,
-    powerOff,
     saveActivity,
-    startActivity,
   } from '../../lib/services/activities';
+  import {
+    getActivityControl,
+    type ActivityControl,
+  } from '../../lib/services/activity-control.svelte';
   import { appHubHttp, appInventory, appSession } from '../../lib/services/app-hub';
   import { followConfigChanges } from '../../lib/services/config-changes.svelte';
   import type { InventoryStore } from '../../lib/services/inventory.svelte';
@@ -41,17 +43,17 @@
   /**
    * The Activities tab (docs/UI_DESIGN.md 7.4, docs/UI_INVENTORY.md 6.01 to 6.06 and 6.15 to
    * 6.17): what runs, every activity with Run or Turn off, and for admins the way to create,
-   * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only.
+   * edit, duplicate, reorder, re-icon and delete them. The `user` role runs them only. Starts and
+   * power offs go through the app's activity control, as on the Remote tab: the activity banner
+   * follows them and reports a refusal, with Retry.
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<
-      HubStore,
-      'activityState' | 'configChanged' | 'staleFiles' | 'markFresh' | 'expectTransition'
-    >;
+    hub?: Pick<HubStore, 'activityState' | 'configChanged' | 'staleFiles' | 'markFresh'>;
     session?: Pick<SessionStore, 'role'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
+    control?: Pick<ActivityControl, 'startActivity' | 'powerOff'>;
   }
 
   let {
@@ -60,6 +62,7 @@
     session = appSession(),
     snackbar = appSnackbar(),
     inventory = appInventory(),
+    control = getActivityControl(),
   }: Props = $props();
 
   const router = getRouter();
@@ -145,27 +148,7 @@
     else void act(load, (why) => t('activities.refresh_failed', { reason: why }));
   }
 
-  function start(activity: Activity): void {
-    void act(
-      () => startActivity(http, activity.id),
-      (why) => t('activities.start_failed', { name: activity.name, reason: why }),
-      (answer) => {
-        if (answer.state === 'queued')
-          snackbar.show(t('activities.queued', { name: activity.name }));
-        else hub.expectTransition();
-      },
-    );
-  }
-
-  function turnOff(): void {
-    void act(
-      () => powerOff(http),
-      (why) => t('activities.turn_off_failed', { reason: why }),
-      (answer) => {
-        if (answer.state !== 'queued') hub.expectTransition();
-      },
-    );
-  }
+  const turnOff = (): void => void control.powerOff();
 
   function saveChanges(
     changes: Array<{ activity: Activity; patch: { order?: number; icon?: string } }>,
@@ -294,7 +277,7 @@
               {canEdit}
               first={index === 0}
               last={index === entries.length - 1}
-              onstart={() => start(activity)}
+              onstart={() => void control.startActivity(activity.id)}
               onturnoff={turnOff}
               onaction={(action) => onaction(activity, index, action)}
             />

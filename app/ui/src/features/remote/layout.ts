@@ -77,10 +77,15 @@ export function onScreenKeys(
   layout: RemoteLayout | undefined,
   devices: readonly Device[],
   bindings: KeyBindings,
+  split = false,
 ): RemoteKey[] {
   // Every role has a key of its own but these, and Power: the header's Power ends the activity.
+  // Playback already has Replay and Skip in the split layout.
+  const defaults = DEFAULT_ON_SCREEN.filter(
+    (role) => !split || (role !== 'replay' && role !== 'skip'),
+  );
   const placed = (Object.keys(bindings) as KeyRole[])
-    .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .filter((role) => role !== 'power' && !defaults.includes(role))
     .flatMap((role) => bindings[role] ?? []);
   const grid = layout?.grid ?? [];
   const saved = isOldActivityDefault(grid, devices)
@@ -91,5 +96,5 @@ export function onScreenKeys(
         return binding && !placed.some((other) => sameCommand(binding, other)) ? [key] : [];
       });
   if (saved.length > 0) return saved;
-  return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
+  return defaults.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
 }

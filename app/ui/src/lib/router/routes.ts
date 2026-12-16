@@ -158,6 +158,16 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/devices/tools/IrLabScreen.svelte'),
   },
   {
+    // Bluetooth keys, text and mouse are open to every role; saving a macro is the admin's.
+    name: 'bt-keyboard',
+    pattern: '/devices/tools/bt-keyboard',
+    tab: 'devices',
+    titleKey: 'screen.bt_keyboard',
+    subPage: true,
+    parent: '/devices',
+    load: () => import('../../features/devices/tools/BtKeyboardScreen.svelte'),
+  },
+  {
     // The IR capture mode is admin only (docs/API.md 5.5).
     name: 'capture-monitor',
     pattern: '/devices/tools/capture',
@@ -186,6 +196,17 @@ const subPageRoutes: readonly AppRoute[] = [
     subPage: true,
     parent: '/devices',
     load: loadDeviceScreen,
+  },
+  {
+    // The creators of a device's commands, on one of its transports (a combined device's key).
+    name: 'device-command-add',
+    pattern: '/devices/:id/commands/add/:transport',
+    tab: 'devices',
+    titleKey: 'command_add.title',
+    subPage: true,
+    parent: '/devices/:id/commands',
+    adminOnly: true,
+    load: () => import('../../features/devices/add/AddCommandScreen.svelte'),
   },
   {
     name: 'device-settings',
@@ -392,8 +413,8 @@ export const redirects: readonly Redirect[] = [
   },
   {
     from: '/bt-keyboard',
-    to: '/remote',
-    reason: 'The Bluetooth keyboard is a mode of the Remote tab.',
+    to: '/devices/tools/bt-keyboard',
+    reason: 'The Bluetooth keyboard page, with its host picker and macros, is a device tool.',
   },
   {
     from: '/control',

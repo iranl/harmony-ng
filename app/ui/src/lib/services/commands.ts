@@ -1,6 +1,6 @@
 import { commandSlot } from './devices';
 import { HubError, type HubHttpClient } from './http';
-import type { CommandClass, DeviceCommand, MacroStep } from './types';
+import type { CommandClass, DeviceCommand, HttpHeader, MacroStep } from './types';
 
 type CommandsHttp = Pick<HubHttpClient, 'post'>;
 
@@ -54,6 +54,18 @@ export interface CommandFields {
    */
   readonly transport?: string;
   readonly plugin?: string;
+  /** An HTTP command's request, or a TCP command's payload (3.9); such a command has no code. */
+  readonly httpMethod?: string;
+  readonly httpPath?: string;
+  readonly httpBody?: string;
+  readonly httpContentType?: string;
+  readonly httpHeaders?: readonly HttpHeader[];
+  readonly tcpPayload?: string;
+  readonly tcpFormat?: 'text' | 'hex';
+  /** A plugin command's value range and infrared alternative, from its manifest (3.5). */
+  readonly range?: readonly number[];
+  readonly irKeyCode?: string;
+  readonly irWhen?: string;
 }
 
 /**
@@ -96,6 +108,85 @@ export function saveCommand(
     },
     saved?.id === undefined ? '' : String(saved.id),
   );
+}
+
+/**
+ * The most commands one batch request carries, in bytes of JSON: the Hub takes a body of at most
+ * 64 KiB (http_server.c, `HTTP_BODY_MAX`) and answers 413 above; the rest of the body needs room
+ * too (legacy `postBatchPieces`).
+ */
+export const BATCH_PIECE_BYTES = 60_000;
+
+/** Commands in pieces of at most `limit` bytes of JSON, in order; a larger one goes alone. */
+export function batchPieces<T>(commands: readonly T[], limit = BATCH_PIECE_BYTES): T[][] {
+  const encoder = new TextEncoder();
+  const pieces: T[][] = [];
+  let size = 0;
+  for (const command of commands) {
+    const bytes = encoder.encode(JSON.stringify(command)).length + 1;
+    const last = pieces.at(-1);
+    if (last && size + bytes <= limit) {
+      last.push(command);
+      size += bytes;
+    } else {
+      pieces.push([command]);
+      size = bytes;
+    }
+  }
+  return pieces;
+}
+
+/**
+ * The Hub refused a piece of a batch after storing the ones before: the first `stored` commands
+ * are in. A screen may give it its own `message`, for the status line.
+ */
+export class CommandsPartlySaved extends Error {
+  constructor(
+    readonly stored: number,
+    cause: unknown,
+    message = `The Hub stored ${stored} commands, then refused the rest`,
+  ) {
+    super(message, { cause });
+    this.name = 'CommandsPartlySaved';
+  }
+}
+
+/**
+ * Adds commands (docs/API.md 3.6) and resolves to how many the Hub stored; it skips an entry
+ * without a name or a code. Each piece of {@link batchPieces} is one atomic write: when a later
+ * one fails, {@link CommandsPartlySaved} says how many are in. `200 {"ok": false}`: no such
+ * device, nothing stored by that piece.
+ */
+export async function saveCommands(
+  http: CommandsHttp,
+  deviceId: string,
+  commands: readonly CommandFields[],
+): Promise<number> {
+  let stored = 0;
+  for (const piece of batchPieces(commands)) {
+    try {
+      stored += await saveBatchPiece(http, deviceId, piece);
+    } catch (failure) {
+      if (stored === 0) throw failure;
+      throw new CommandsPartlySaved(stored, failure);
+    }
+  }
+  return stored;
+}
+
+async function saveBatchPiece(
+  http: CommandsHttp,
+  deviceId: string,
+  commands: readonly CommandFields[],
+): Promise<number> {
+  const reply = await http.post<{ ok?: boolean; count?: number } | null>('/api/commands-batch', {
+    deviceId,
+    commands,
+  });
+  if (reply?.ok === false) {
+    throw new HubError('http', 'The Hub did not store the commands', { status: 200, data: reply });
+  }
+  return reply?.count ?? 0;
 }
 
 /** Deletes a command, or a sequence, picked by its name and its slot (docs/API.md 3.7). */

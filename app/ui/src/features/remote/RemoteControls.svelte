@@ -3,6 +3,7 @@
   import SegmentedTabs from '../../lib/components/SegmentedTabs.svelte';
   import { segmentTabId } from '../../lib/components/segmented-tabs';
   import Sheet from '../../lib/components/Sheet.svelte';
+  import { initRemoteLayout } from '../../lib/design/remote-layout.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../lib/services/http';
   import { getRemoteLayouts, type RemoteLayout } from '../../lib/services/remote-layouts';
@@ -53,7 +54,9 @@
 
   let layout = $state<RemoteLayout | undefined>();
   let layoutError = $state<string | null>(null);
-  const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings));
+  const controlLayout = initRemoteLayout();
+  const split = $derived(controlLayout.preference === 'split');
+  const onScreen = $derived(onScreenKeys(layout, buttonDevices, bindings, split));
 
   /**
    * The saved buttons. The remote is mounted again for another activity or device, so one read
@@ -94,6 +97,7 @@
   {#if mode === 'buttons'}
     <div class="keypad-column">
       <Keypad
+        {split}
         {bindings}
         {sender}
         onmore={wide.current ? undefined : () => (moreOpen = true)}

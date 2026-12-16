@@ -127,3 +127,63 @@ export async function deleteActivity(http: ActivitiesHttp, id: string): Promise<
     throw new HubError('http', 'The Hub has no such activity', { status: 200, data: reply });
   }
 }
+
+/** How long the Hub takes at most per step of a Test Live (docs/API.md 4.8). */
+const TEST_DELAY_CAP_MS = 3000;
+const TEST_HOLD_CAP_MS = 10000;
+/**
+ * The gap the Hub waits before each command: the device's `interDeviceDelay` when the device
+ * changes, which goes up to 10 s, a shorter key delay when it stays the same.
+ */
+const TEST_GAP_CAP_MS = 10000;
+/** The Hub sends no step after 300 s; the step it started then still runs to its end. */
+const TEST_RUN_CAP_MS = 300000;
+/** Margin for the request and the signals themselves. */
+const TEST_ANSWER_MS = 12000;
+/** Step types the Hub only counts, with no gap or delay. */
+const NOT_SENT = new Set(['switched', 'activityswitched']);
+
+/** A step's delay or hold in milliseconds, cut to `cap`. */
+function cappedMs(ms: number | undefined, cap: number): number {
+  return Number.isFinite(ms) ? Math.min(Math.max(ms ?? 0, 0), cap) : 0;
+}
+
+/** The longest the Hub can take on one step: its delay, then the gap and the hold of a command. */
+function stepMaxMs(step: ActivityStep): number {
+  const type = step.type.toLowerCase();
+  if (NOT_SENT.has(type)) return 0;
+  const delay = cappedMs(step.delay, TEST_DELAY_CAP_MS);
+  if (type === 'delay') return delay;
+  return delay + TEST_GAP_CAP_MS + cappedMs(step.hold, TEST_HOLD_CAP_MS);
+}
+
+/**
+ * How long to wait for a Test Live answer. The Hub answers once every step ran, and goes on
+ * sending when the request gives up, so the wait is the longest the steps can take, gaps
+ * included, not the delays and holds alone: a shorter wait would let a second test start while
+ * the Hub still sends the first. The Hub answers as soon as it is done, so a long wait costs
+ * nothing on short steps.
+ */
+export function testSequenceTimeoutMs(steps: readonly ActivityStep[]): number {
+  const run = steps.reduce((sum, step) => sum + stepMaxMs(step), 0);
+  const lastStepMs = TEST_DELAY_CAP_MS + TEST_GAP_CAP_MS;
+  return TEST_ANSWER_MS + Math.min(run, TEST_RUN_CAP_MS + lastStepMs);
+}
+
+/**
+ * docs/API.md 4.8, Test Live: the Hub sends the steps at once, outside any activity and without
+ * saving them, and answers once they ran. Its `executed` is left out: a command with a delay
+ * counts twice there, so it is no number of steps to show.
+ */
+export async function testSequence(
+  http: ActivitiesHttp,
+  steps: readonly ActivityStep[],
+): Promise<void> {
+  await http.post(
+    '/api/activity-test-sequence',
+    { steps },
+    {
+      timeoutMs: testSequenceTimeoutMs(steps),
+    },
+  );
+}
