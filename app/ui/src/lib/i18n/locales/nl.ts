@@ -487,6 +487,14 @@ const nl: Catalog = {
     locked_hint:
       'Connect en Disconnect regelen de Bluetooth-verbinding: ze kunnen niet worden hernoemd of verwijderd.',
     port_0: 'Standaard (apparaatinstelling)',
+    transport_filter: 'Transport',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Dit apparaat heeft nog geen opdracht via dit transport.',
+    ir_alt_on: 'Via infrarood verzonden: {field} staat aan',
+    ir_alt_off: 'Via infrarood zodra {field} aan staat',
+    ir_alt_note:
+      'Infraroodalternatief: {code}, in plaats daarvan verzonden zolang {field} aan staat.',
+    test_ir_alt: 'Infrarood testen',
   },
   remotes: {
     input_settings: 'Invoer en RF-betrouwbaarheid',

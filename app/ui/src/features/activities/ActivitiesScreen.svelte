@@ -45,7 +45,10 @@
    */
   interface Props {
     http?: Pick<HubHttpClient, 'get' | 'post'>;
-    hub?: Pick<HubStore, 'activityState' | 'configChanged' | 'staleFiles' | 'markFresh'>;
+    hub?: Pick<
+      HubStore,
+      'activityState' | 'configChanged' | 'staleFiles' | 'markFresh' | 'expectTransition'
+    >;
     session?: Pick<SessionStore, 'role'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
@@ -149,6 +152,7 @@
       (answer) => {
         if (answer.state === 'queued')
           snackbar.show(t('activities.queued', { name: activity.name }));
+        else hub.expectTransition();
       },
     );
   }
@@ -157,6 +161,9 @@
     void act(
       () => powerOff(http),
       (why) => t('activities.turn_off_failed', { reason: why }),
+      (answer) => {
+        if (answer.state !== 'queued') hub.expectTransition();
+      },
     );
   }
 

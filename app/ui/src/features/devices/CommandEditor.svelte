@@ -37,6 +37,7 @@
   import {
     commandTransport,
     holdClassOptions,
+    irAlternative,
     isLockedCommand,
     nameKey,
     nameTaken,
@@ -74,6 +75,7 @@
 
   const transport = $derived(command ? commandTransport(device, command) : 'ir');
   const locked = $derived(command !== null && isLockedCommand(device, command));
+  const irAlt = $derived(command && irAlternative(device, command));
   const portOptions = $derived(
     COMMAND_PORTS.map((port) => ({
       value: String(port),
@@ -190,6 +192,14 @@
     });
   }
 
+  /** A plugin command's infrared alternative goes out as an infrared command of the device would. */
+  function testIrAlternative(code: string): void {
+    void run(async () => {
+      await sendIrCode(http, code, testPress(device, form));
+      return t('commands.code_sent');
+    });
+  }
+
   function remove(saved: DeviceCommand): void {
     confirming = false;
     void run(async () => {
@@ -266,6 +276,9 @@
       />
     </div>
   {/if}
+  {#if irAlt}
+    <p class="note">{t('commands.ir_alt_note', { code: irAlt.code, field: irAlt.field })}</p>
+  {/if}
   {#if locked}
     <p class="note">{t('commands.locked_hint')}</p>
   {:else if transport !== 'ir'}
@@ -279,6 +292,12 @@
       {#if !locked}
         <Button variant="text" disabled={busy} onclick={() => (confirming = true)}>
           {t('actions.delete')}
+        </Button>
+      {/if}
+      {#if irAlt}
+        {@const code = irAlt.code}
+        <Button variant="outlined" disabled={busy} onclick={() => testIrAlternative(code)}>
+          {t('commands.test_ir_alt')}
         </Button>
       {/if}
       <Button variant="outlined" disabled={busy} onclick={() => test(saved)}>

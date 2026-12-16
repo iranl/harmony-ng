@@ -493,6 +493,13 @@ const fr: Catalog = {
     locked_hint:
       'Connect et Disconnect gèrent la liaison Bluetooth : elles ne peuvent être ni renommées ni supprimées.',
     port_0: 'Par défaut (réglage de l’appareil)',
+    transport_filter: 'Transport',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Cet appareil n’a encore aucune commande sur ce transport.',
+    ir_alt_on: 'Envoyée en infrarouge : {field} est activé',
+    ir_alt_off: 'En infrarouge une fois {field} activé',
+    ir_alt_note: 'Alternative infrarouge : {code}, envoyée à la place tant que {field} est activé.',
+    test_ir_alt: 'Tester l’infrarouge',
   },
   remotes: {
     input_settings: 'Entrée et fiabilité RF',

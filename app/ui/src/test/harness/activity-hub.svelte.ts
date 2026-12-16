@@ -84,6 +84,7 @@ export function activityHarness(
     configChanged: null,
     configRevisions: {},
     staleFiles: [],
+    expectTransition: vi.fn(),
     markFresh: vi.fn((files: readonly ConfigFileName[]) => {
       hub.staleFiles = hub.staleFiles.filter((file) => !files.includes(file));
     }),
