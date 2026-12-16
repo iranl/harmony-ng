@@ -6,6 +6,8 @@ import { SnackbarService } from '../../lib/components/snackbar.svelte.js';
 import { routerContext } from '../../lib/router/context';
 import { createRouter } from '../../lib/router/router.svelte';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
+import { ActivityControl } from '../../lib/services/activity-control.svelte';
+import { HubStore, type HubStoreHttp } from '../../lib/services/hub.svelte';
 import { InventoryStore } from '../../lib/services/inventory.svelte';
 import type {
   ActivitiesResponse,
@@ -13,6 +15,7 @@ import type {
   Inventory,
   UserRole,
 } from '../../lib/services/types';
+import { FakeWebSocket } from '../../test/fixtures/fakeWebSocket';
 import ActivitiesScreen from './ActivitiesScreen.svelte';
 
 const inventory: Inventory = {
@@ -64,6 +67,8 @@ interface Options {
   activities?: ActivitiesResponse;
   running?: ActivityStateEvent | null;
   fail?: boolean;
+  /** A real store: the screen then goes through a real activity control, as in the app. */
+  hub?: HubStore;
 }
 
 function renderScreen(options: Options = {}) {
@@ -82,12 +87,13 @@ function renderScreen(options: Options = {}) {
   const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
   const snackbar = new SnackbarService();
   const control = { startActivity: vi.fn(async () => {}), powerOff: vi.fn(async () => {}) };
-  const hub = {
+  const hub = options.hub ?? {
     activityState: options.running ?? null,
     configChanged: null,
     configRevisions: {},
     staleFiles: [],
     markFresh: vi.fn(),
+    expectTransition: vi.fn(),
   };
   render(ActivitiesScreen, {
     context: routerContext(router),
@@ -97,7 +103,9 @@ function renderScreen(options: Options = {}) {
       session: { role: options.role ?? 'admin' },
       hub,
       inventory: new InventoryStore({ ...http, baseUrl: '' } as unknown as HubHttpClient, hub),
-      control,
+      control: options.hub
+        ? new ActivityControl(options.hub, http as unknown as HubHttpClient)
+        : control,
     },
   });
   return { http, posts, navigate, snackbar, control };
@@ -113,9 +121,31 @@ const running: ActivityStateEvent = {
   queued: '2',
 };
 
+const stores: HubStore[] = [];
+
 afterEach(() => {
   document.body.innerHTML = '';
+  for (const store of stores.splice(0)) store.dispose();
+  FakeWebSocket.reset();
 });
+
+/** A real store whose socket is down while REST answers: the fallback reads `GET /api/activity`. */
+function socketDownStore(fetchState: () => Promise<unknown>): HubStore {
+  FakeWebSocket.reset();
+  const http = { baseUrl: '', checkHealth: async () => true, get: fetchState };
+  const store = new HubStore({
+    http: http as unknown as HubStoreHttp,
+    webSocketUrl: 'ws://hub.example:8089/ws',
+    socketFactory: (url) => new FakeWebSocket(url),
+    visibility: null,
+    pollIntervalMs: 10,
+    reconnect: { initialDelayMs: 60000, maxDelayMs: 60000, factor: 2, jitter: 0 },
+  });
+  stores.push(store);
+  store.start();
+  FakeWebSocket.instances[0].fail();
+  return store;
+}
 
 describe('ActivitiesScreen', () => {
   it('lists each activity with its devices and step counts, old text steps included', async () => {
@@ -168,6 +198,47 @@ describe('ActivitiesScreen', () => {
     // The activity banner follows the start and says why the Hub refused it: not this screen.
     expect(posts).toEqual([]);
     expect(snackbar.current).toBeNull();
+  });
+
+  it('follows a start the Hub took while the socket is down', async () => {
+    const states = [1, 2] as const;
+    const fetchState = vi.fn(async () => ({
+      activity: '1',
+      state: states[Math.min(fetchState.mock.calls.length - 1, 1)],
+      busy: false,
+      sending: false,
+      queued: null,
+    }));
+    renderScreen({ hub: socketDownStore(fetchState) });
+
+    expect(await screen.findByRole('heading', { name: 'Everything’s off' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start Watch TV' }));
+
+    const card = await screen.findByRole('region', { name: 'Watch TV' });
+    await vi.waitFor(() => expect(within(card).getByText('Running now')).toBeInTheDocument());
+    expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
+  });
+
+  it('follows a power off the Hub took while the socket is down', async () => {
+    const answers = [
+      { activity: '1', state: 3 },
+      { activity: '-1', state: 0 },
+    ] as const;
+    const fetchState = vi.fn(async () => ({
+      ...answers[Math.min(fetchState.mock.calls.length - 1, 1)],
+      busy: false,
+      sending: false,
+      queued: null,
+    }));
+    renderScreen({ activities: list('1', 2), hub: socketDownStore(fetchState) });
+
+    const card = await screen.findByRole('region', { name: 'Watch TV' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Turn off' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Everything’s off' }, { timeout: 2000 }),
+    ).toBeInTheDocument();
+    expect(fetchState).toHaveBeenCalledWith('/api/activity', { timeoutMs: 3000 });
   });
 
   it('opens the editor, a copy and the Power Off steps', async () => {

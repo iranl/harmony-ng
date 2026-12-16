@@ -496,6 +496,13 @@ const de: Catalog = {
     locked_hint:
       'Connect und Disconnect steuern die Bluetooth-Verbindung: Sie können weder umbenannt noch gelöscht werden.',
     port_0: 'Standard (Geräteeinstellung)',
+    transport_filter: 'Übertragung',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Dieses Gerät hat noch keinen Befehl über diese Übertragung.',
+    ir_alt_on: 'Wird per Infrarot gesendet: {field} ist an',
+    ir_alt_off: 'Per Infrarot, sobald {field} an ist',
+    ir_alt_note: 'Infrarot-Alternative: {code}, wird stattdessen gesendet, solange {field} an ist.',
+    test_ir_alt: 'Infrarot testen',
   },
   remotes: {
     input_settings: 'Eingabe & RF-Zuverlässigkeit',

@@ -492,6 +492,13 @@ const en = {
     locked_hint:
       'Connect and Disconnect run the Bluetooth link: they cannot be renamed or deleted.',
     port_0: 'Default (device setting)',
+    transport_filter: 'Transport',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'This device has no command on this transport yet.',
+    ir_alt_on: 'Sent as infrared: {field} is on',
+    ir_alt_off: 'Infrared once {field} is on',
+    ir_alt_note: 'Infrared alternative: {code}, sent instead while {field} is on.',
+    test_ir_alt: 'Test infrared',
   },
   remotes: {
     input_settings: 'Input & RF reliability',
