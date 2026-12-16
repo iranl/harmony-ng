@@ -1174,8 +1174,10 @@ const es: Catalog = {
     key_failed: '{key} no enviada: {error}',
     key_kept:
       '{key} → {device}, que no está conectado: el Hub lo vuelve a conectar y solo guarda la primera tecla',
-    key_unsure: 'Puede que {key} no haya llegado a {device}: el Hub no respondió a tiempo.',
+    key_unsure: 'Puede que {key} no haya llegado a {device}: el Hub no respondió.',
     release_failed: '{key} puede seguir pulsada en {device}: {error}. «Soltar todo» la suelta.',
+    no_keyboard_page:
+      'El host de {device} no tiene página de teclado: no admite letras ni texto, solo las teclas que tienen una tecla multimedia.',
     navigation: 'Navegación',
     media: 'Multimedia',
     keyboard: 'Teclado',
@@ -1203,6 +1205,8 @@ const es: Catalog = {
     text_too_long: 'Como mucho {max} bytes; acorta el texto.',
     text_untypeable: 'El Hub no puede escribir estos caracteres: {chars}',
     text_not_connected: 'No enviado: {device} no está conectado. El texto se queda aquí.',
+    text_no_keyboard:
+      'No enviado: el host de {device} no tiene página de teclado. El texto se queda aquí.',
     text_sent: 'Escrito en {device}',
     text_failed: 'Texto no enviado: {error}',
     clear: 'Borrar',

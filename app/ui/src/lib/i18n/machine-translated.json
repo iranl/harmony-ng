@@ -1977,7 +1977,9 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_input.no_keyboard_page",
+    "bt_input.text_no_keyboard"
   ],
   "es": [
     "terms.activity",
@@ -3958,7 +3960,9 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_input.no_keyboard_page",
+    "bt_input.text_no_keyboard"
   ],
   "fr": [
     "terms.activity",
@@ -5940,7 +5944,9 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_input.no_keyboard_page",
+    "bt_input.text_no_keyboard"
   ],
   "it": [
     "terms.activity",
@@ -7921,7 +7927,9 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_input.no_keyboard_page",
+    "bt_input.text_no_keyboard"
   ],
   "nl": [
     "terms.activity",
@@ -9903,6 +9911,8 @@
     "bt_input.no_mouse_page",
     "bt_input.host_connected",
     "bt_input.host_disconnected",
-    "bt_input.host_stopped"
+    "bt_input.host_stopped",
+    "bt_input.no_keyboard_page",
+    "bt_input.text_no_keyboard"
   ]
 }

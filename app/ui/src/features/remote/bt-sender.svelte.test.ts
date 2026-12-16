@@ -95,7 +95,7 @@ describe('BtSender', () => {
       // A toggle sent twice would undo itself.
       expect(fallback.send).not.toHaveBeenCalled();
       expect(snackbar.show).toHaveBeenCalledWith(
-        'Play/pause may not have reached Streaming Box: the Hub did not answer in time.',
+        'Play/pause may not have reached Streaming Box: no answer from the Hub.',
       );
     },
   );
@@ -123,6 +123,15 @@ describe('BtSender', () => {
     expect(sender.status).toBe(
       'F5 → Streaming Box, which is not connected: the Hub connects it again and keeps only the first key',
     );
+  });
+
+  it('sends to the Hub’s default host, connected, for a device with no link', async () => {
+    const { sender, fallback, keys } = setup(undefined, btStatusFixture);
+
+    await sender.send({ ...streamer, bdaddr: undefined }, { name: 'play_pause' });
+
+    expect(keys()).toEqual([{ key: 'play_pause', keyAction: 'tap' }]);
+    expect(fallback.send).not.toHaveBeenCalled();
   });
 
   it('sends the key to a connected host, though the device has a saved command', async () => {

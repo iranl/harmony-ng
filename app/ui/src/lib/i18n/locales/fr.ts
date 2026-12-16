@@ -1188,9 +1188,11 @@ const fr: Catalog = {
     key_failed: '{key} non envoyée : {error}',
     key_kept:
       '{key} → {device}, qui n’est pas connecté : le Hub le reconnecte et ne garde que la première touche',
-    key_unsure: '{key} n’est peut-être pas arrivée sur {device} : le Hub n’a pas répondu à temps.',
+    key_unsure: '{key} n’est peut-être pas arrivée sur {device} : pas de réponse du Hub.',
     release_failed:
       '{key} est peut-être encore enfoncée sur {device} : {error}. « Tout relâcher » la libère.',
+    no_keyboard_page:
+      'L’hôte de {device} n’a pas de page clavier : il ne prend ni lettres ni texte, seulement les touches qui ont une touche média.',
     navigation: 'Navigation',
     media: 'Média',
     keyboard: 'Clavier',
@@ -1218,6 +1220,8 @@ const fr: Catalog = {
     text_too_long: '{max} octets au plus ; raccourcissez le texte.',
     text_untypeable: 'Le Hub ne sait pas taper ces caractères : {chars}',
     text_not_connected: 'Non envoyé : {device} n’est pas connecté. Le texte reste ici.',
+    text_no_keyboard:
+      'Non envoyé : l’hôte de {device} n’a pas de page clavier. Le texte reste ici.',
     text_sent: 'Tapé sur {device}',
     text_failed: 'Texte non envoyé : {error}',
     clear: 'Effacer',

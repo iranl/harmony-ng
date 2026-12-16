@@ -1176,9 +1176,11 @@ const it: Catalog = {
     key_sent: '{key} → {device}',
     key_failed: '{key} non inviato: {error}',
     key_kept: '{key} → {device}, non connesso: l’Hub lo ricollega e tiene solo il primo tasto',
-    key_unsure: '{key} potrebbe non essere arrivato a {device}: l’Hub non ha risposto in tempo.',
+    key_unsure: '{key} potrebbe non essere arrivato a {device}: nessuna risposta dall’Hub.',
     release_failed:
       '{key} potrebbe essere ancora premuto su {device}: {error}. «Rilascia tutto» lo rilascia.',
+    no_keyboard_page:
+      'L’host di {device} non ha la pagina tastiera: non accetta lettere né testo, solo i tasti che hanno un tasto multimediale.',
     navigation: 'Navigazione',
     media: 'Multimedia',
     keyboard: 'Tastiera',
@@ -1206,6 +1208,8 @@ const it: Catalog = {
     text_too_long: 'Al massimo {max} byte; accorcia il testo.',
     text_untypeable: 'L’Hub non sa digitare questi caratteri: {chars}',
     text_not_connected: 'Non inviato: {device} non è connesso. Il testo resta qui.',
+    text_no_keyboard:
+      'Non inviato: l’host di {device} non ha la pagina tastiera. Il testo resta qui.',
     text_sent: 'Digitato su {device}',
     text_failed: 'Testo non inviato: {error}',
     clear: 'Cancella',

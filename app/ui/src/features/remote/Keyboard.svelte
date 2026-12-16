@@ -8,11 +8,12 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
-  import type { BtHub } from '../../lib/services/bluetooth';
+  import { btHostTakesKeyboard, type BtHub } from '../../lib/services/bluetooth';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import type { SendOptions } from '../devices/command-sender.svelte';
   import {
     btRemoteKey,
+    deviceHost,
     KEYBOARD_ROWS,
     MEDIA_KEYS,
     MODIFIER_LABELS,
@@ -45,6 +46,9 @@
     right: phosphorPaths(rightIcon),
   };
 
+  // Such a host takes only the keys that have a media key of the same meaning.
+  const takesKeyboard = $derived(btHostTakesKeyboard(ws.btStatus, deviceHost(device)));
+
   const modifiers = new SvelteSet<BtModifier>();
 
   function toggle(modifier: BtModifier): void {
@@ -69,6 +73,11 @@
 </script>
 
 <div class="keyboard">
+  {#if !takesKeyboard}
+    <p class="no-keyboard" role="status">
+      {t('bt_input.no_keyboard_page', { device: device.name })}
+    </p>
+  {/if}
   <BtTextField {device} {ws} />
 
   <div class="blocks">
@@ -142,6 +151,12 @@
 {/snippet}
 
 <style>
+  .no-keyboard {
+    margin: 0;
+    color: var(--error);
+    font-size: var(--size-subtitle);
+  }
+
   .keyboard {
     display: flex;
     flex-direction: column;

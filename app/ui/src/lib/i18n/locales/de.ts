@@ -1199,10 +1199,11 @@ const de: Catalog = {
     key_failed: '{key} nicht gesendet: {error}',
     key_kept:
       '{key} → {device}, nicht verbunden: Der Hub verbindet es erneut und behält nur die erste Taste',
-    key_unsure:
-      '{key} ist vielleicht nicht bei {device} angekommen: Der Hub hat nicht rechtzeitig geantwortet.',
+    key_unsure: '{key} ist vielleicht nicht bei {device} angekommen: keine Antwort vom Hub.',
     release_failed:
       '{key} ist auf {device} vielleicht noch gedrückt: {error}. „Alle loslassen“ löst sie.',
+    no_keyboard_page:
+      'Der Host von {device} hat keine Tastaturseite: Er nimmt keine Buchstaben und keinen Text, nur Tasten mit einer Medientaste.',
     navigation: 'Navigation',
     media: 'Medien',
     keyboard: 'Tastatur',
@@ -1230,6 +1231,8 @@ const de: Catalog = {
     text_too_long: 'Höchstens {max} Bytes; kürzen Sie den Text.',
     text_untypeable: 'Diese Zeichen kann der Hub nicht tippen: {chars}',
     text_not_connected: 'Nicht gesendet: {device} ist nicht verbunden. Der Text bleibt hier.',
+    text_no_keyboard:
+      'Nicht gesendet: Der Host von {device} hat keine Tastaturseite. Der Text bleibt hier.',
     text_sent: 'Auf {device} getippt',
     text_failed: 'Text nicht gesendet: {error}',
     clear: 'Leeren',

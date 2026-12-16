@@ -6,6 +6,7 @@
   import {
     BT_TEXT_MAX_BYTES,
     btHostState,
+    btHostTakesKeyboard,
     sendBtText,
     untypeableChars,
     type BtHub,
@@ -17,8 +18,8 @@
   /**
    * Types a text on the device's host (UI_INVENTORY 3.17, 9.06): Send empties the box once the Hub
    * took the text, Clear empties it without sending. `hub_btstack` drops a text for a host that is
-   * not connected, and skips the characters it has no key for, both without a word: the box keeps
-   * the text then, and names those characters before anything is sent.
+   * not connected or has no keyboard page, and skips the characters it has no key for, all without
+   * a word: the box keeps the text then, and names those characters before anything is sent.
    */
   interface Props {
     device: Device;
@@ -49,8 +50,13 @@
   async function send(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (!text || error || sending) return;
-    if (btHostState(ws.btStatus, deviceHost(device)) === 'disconnected') {
+    const host = deviceHost(device);
+    if (btHostState(ws.btStatus, host) === 'disconnected') {
       status = t('bt_input.text_not_connected', { device: device.name });
+      return;
+    }
+    if (!btHostTakesKeyboard(ws.btStatus, host)) {
+      status = t('bt_input.text_no_keyboard', { device: device.name });
       return;
     }
     const sent = text;
