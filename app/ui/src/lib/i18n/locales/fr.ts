@@ -1548,7 +1548,10 @@ const fr: Catalog = {
     test_help: 'Envoie ces étapes aux appareils maintenant, sans les enregistrer.',
     test_done: 'Le Hub a exécuté les étapes.',
     test_failed: 'Le test n’a pas abouti : {reason}',
-    test_timeout: 'Le Hub n’a pas répondu à temps : il envoie peut-être encore les étapes.',
+    test_unanswered:
+      'Pas de réponse du Hub : il envoie peut-être encore les étapes. « Tester en direct » revient une fois qu’elles seraient terminées.',
+    test_incomplete:
+      'Choisissez une commande pour chaque étape pour les tester : le Hub saute une étape sans commande.',
     no_steps: 'Aucune étape.',
     add_command: 'Ajouter une commande',
     add_delay: 'Ajouter un délai',

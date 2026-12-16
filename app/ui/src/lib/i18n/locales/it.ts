@@ -1537,7 +1537,10 @@ const it: Catalog = {
     test_help: 'Invia subito questi passaggi ai dispositivi, senza salvarli.',
     test_done: 'L’Hub ha eseguito i passaggi.',
     test_failed: 'La prova non è riuscita: {reason}',
-    test_timeout: 'L’Hub non ha risposto in tempo: potrebbe ancora inviare i passaggi.',
+    test_unanswered:
+      'Nessuna risposta dall’Hub: potrebbe ancora inviare i passaggi. «Prova dal vivo» torna quando sarebbero finiti.',
+    test_incomplete:
+      'Scegli un comando per ogni passo per provarli: l’Hub salta un passo senza comando.',
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',
     add_delay: 'Aggiungi una pausa',

@@ -5,6 +5,7 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { ActivityStep, Device } from '../../../lib/services/types';
   import type { ActivityDraft } from '../draft';
+  import { commandMissing } from '../sequence';
   import type { LiveTest } from './live-test.svelte';
   import SequenceList from './SequenceList.svelte';
 
@@ -76,16 +77,19 @@
 {/if}
 
 {#snippet test(steps: ActivityStep[])}
+  {@const incomplete = steps.some(commandMissing)}
   <div class="test">
     <Button
       variant="outlined"
       size="small"
-      disabled={steps.length === 0 || liveTest.running}
+      disabled={steps.length === 0 || incomplete || liveTest.running}
       onclick={() => void liveTest.run(steps)}
     >
       {t(liveTest.running ? 'activity_editor.testing' : 'activity_editor.test_live')}
     </Button>
-    <p class="help">{t('activity_editor.test_help')}</p>
+    <p class="help">
+      {t(incomplete ? 'activity_editor.test_incomplete' : 'activity_editor.test_help')}
+    </p>
   </div>
 {/snippet}
 

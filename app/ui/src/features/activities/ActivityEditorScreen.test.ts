@@ -410,6 +410,24 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
   });
 
+  it('offers no test while a step has no command, which the Hub would skip', async () => {
+    open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Advanced/ }));
+    expect(
+      screen.getByText('Sends these steps to the devices now, without saving them.'),
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a command' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Choose a command for every step to test them: the Hub skips a step without one.',
+      ),
+    ).toBeVisible();
+  });
+
   it('will not save a step whose device was deleted', async () => {
     const broken = { ...music, startSequence: [{ type: 'Command', deviceId: '9', command: 'X' }] };
     const { saves } = open({ id: '2' }, fakeHub([broken]));

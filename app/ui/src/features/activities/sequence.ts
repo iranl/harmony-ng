@@ -27,6 +27,11 @@ export function stepKind(step: ActivityStep): StepKind {
   return 'command';
 }
 
+/** A command step without its command, as "Add a command" leaves it: the Hub skips it. */
+export function commandMissing(step: ActivityStep): boolean {
+  return stepKind(step) === 'command' && !step.command;
+}
+
 export function commandStep(deviceId: string, command: string): ActivityStep {
   return { type: 'Command', deviceId, command };
 }

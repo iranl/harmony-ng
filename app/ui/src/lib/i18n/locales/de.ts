@@ -1557,8 +1557,10 @@ const de: Catalog = {
     test_help: 'Sendet diese Schritte jetzt an die Geräte, ohne sie zu speichern.',
     test_done: 'Der Hub hat die Schritte ausgeführt.',
     test_failed: 'Der Test ist fehlgeschlagen: {reason}',
-    test_timeout:
-      'Der Hub hat nicht rechtzeitig geantwortet: Er sendet die Schritte vielleicht noch.',
+    test_unanswered:
+      'Keine Antwort vom Hub: Er sendet die Schritte vielleicht noch. „Live testen“ ist wieder verfügbar, sobald sie vorbei wären.',
+    test_incomplete:
+      'Wähle für jeden Schritt einen Befehl, um sie zu testen: Der Hub überspringt einen Schritt ohne Befehl.',
     no_steps: 'Keine Schritte.',
     add_command: 'Befehl hinzufügen',
     add_delay: 'Pause hinzufügen',

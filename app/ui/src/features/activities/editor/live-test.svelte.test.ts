@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
 import type { ActivitiesHttp } from '../../../lib/services/activities';
 import { HubError } from '../../../lib/services/http';
@@ -13,6 +13,8 @@ function setup(answer: () => Promise<unknown>) {
 }
 
 describe('LiveTest', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('sends the steps and says the Hub ran them', async () => {
     const { http, snackbar, test } = setup(async () => ({ ok: true, executed: 1 }));
 
@@ -61,15 +63,41 @@ describe('LiveTest', () => {
     expect(http.post).toHaveBeenCalledTimes(2);
   });
 
-  it('says the Hub may still be sending when it did not answer in time', async () => {
+  it.each([
+    ['did not answer in time', new HubError('timeout', 'The Hub did not answer within 22000 ms')],
+    ['dropped the connection', new HubError('network', 'Cannot reach the Hub')],
+  ])('says the Hub may still be sending when it %s', async (_, error) => {
     const { snackbar, test } = setup(async () => {
-      throw new HubError('timeout', 'The Hub did not answer within 22000 ms');
+      throw error;
     });
 
-    await test.run(steps);
-    expect(snackbar.current?.message).toBe(
-      'The Hub did not answer in time: it may still be sending the steps.',
+    void test.run(steps);
+    await vi.waitFor(() =>
+      expect(snackbar.current?.message).toBe(
+        'No answer from the Hub: it may still be sending the steps. “Test live” comes back once they would be over.',
+      ),
     );
+  });
+
+  it('allows no second test without an answer until the first would be over', async () => {
+    vi.useFakeTimers();
+    const { http, test } = setup(async () => {
+      await new Promise((done) => setTimeout(done, 5000));
+      throw new HubError('network', 'Cannot reach the Hub');
+    });
+
+    const first = test.run(steps);
+    // The connection drops 5 s in; the steps may run up to 22 s from the start.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(test.running).toBe(true);
+    await test.run(steps);
+    expect(http.post).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(16999);
+    expect(test.running).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await first;
+    expect(test.running).toBe(false);
   });
 
   it('is one for the whole app', () => {

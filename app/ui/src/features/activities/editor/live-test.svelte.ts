@@ -5,9 +5,13 @@ import {
   type SnackbarService,
 } from '../../../lib/components/snackbar.svelte.js';
 import { t } from '../../../lib/i18n/index.svelte';
-import { testSequence, type ActivitiesHttp } from '../../../lib/services/activities';
+import {
+  testSequence,
+  testSequenceTimeoutMs,
+  type ActivitiesHttp,
+} from '../../../lib/services/activities';
 import { appHubHttp, appHubs } from '../../../lib/services/app-hub';
-import { HubError } from '../../../lib/services/http';
+import { hubUnreachable } from '../../../lib/services/http';
 import type { ActivityStep } from '../../../lib/services/types';
 import { errorMessage } from '../../../lib/util/errors';
 
@@ -37,23 +41,32 @@ export class LiveTest {
     const hub = this.hub();
     if (this.busy.has(hub) || steps.length === 0) return;
     this.busy.add(hub);
+    const started = Date.now();
     try {
       await testSequence(this.http, steps);
       if (this.hub() === hub) this.snackbar.show(t('activity_editor.test_done'));
     } catch (error) {
-      if (this.hub() !== hub) return;
-      // The Hub goes on sending when the request gives up: the test may well be running.
-      const timedOut = error instanceof HubError && error.kind === 'timeout';
-      showFailure(
-        this.snackbar,
-        timedOut
-          ? t('activity_editor.test_timeout')
-          : t('activity_editor.test_failed', { reason: errorMessage(error) }),
-      );
+      // Without an answer the client cannot tell whether the steps arrived; once they did, the
+      // Hub sends them all, even after the request gave up or the connection dropped.
+      const unanswered = hubUnreachable(error);
+      if (this.hub() === hub) {
+        showFailure(
+          this.snackbar,
+          unanswered
+            ? t('activity_editor.test_unanswered')
+            : t('activity_editor.test_failed', { reason: errorMessage(error) }),
+        );
+      }
+      // No second test on that Hub until this one would be over: their keys would mix.
+      if (unanswered) await sleep(testSequenceTimeoutMs(steps) - (Date.now() - started));
     } finally {
       this.busy.delete(hub);
     }
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, Math.max(0, ms)));
 }
 
 let instance: LiveTest | undefined;
