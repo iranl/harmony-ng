@@ -11,6 +11,7 @@ import {
   summarizeBinding,
   withLayer,
   withoutLayer,
+  withRenamedLayer,
   withScreenItem,
   withMinutes,
   withStage,
@@ -49,6 +50,33 @@ describe('button-map', () => {
     );
     expect(withLayer(map, 'gaming').layers?.['gaming']).toEqual({ Select: { command: 'Ok' } });
     expect(Object.keys(withoutLayer(map, 'gaming').layers ?? {})).toEqual(['kodi']);
+  });
+
+  it('renames a layer in its place, and the keys that toggle it follow', () => {
+    const toggle = (layer: string) => ({ action: 'layer_toggle', layer });
+    const map = {
+      activities: {
+        '100': {
+          Red: toggle('kodi'),
+          Blue: { ...toggle('tv'), longPress: toggle('kodi') },
+          screen_buttons: [{ label: 'Kodi', ...toggle('kodi') }],
+        },
+      },
+      devices: { '7': { Green: toggle('kodi') } },
+      layers: { tv: {}, kodi: { Yellow: toggle('kodi') }, music: {} },
+    } as unknown as RemoteSlotMap;
+    const before = structuredClone(map);
+
+    const next = withRenamedLayer(map, 'kodi', 'media');
+    expect(Object.keys(next.layers ?? {})).toEqual(['tv', 'media', 'music']);
+    expect(next.activities['100']).toEqual({
+      Red: toggle('media'),
+      Blue: { ...toggle('tv'), longPress: toggle('media') },
+      screen_buttons: [{ label: 'Kodi', ...toggle('media') }],
+    });
+    expect(next.devices).toEqual({ '7': { Green: toggle('media') } });
+    expect(next.layers?.['media']).toEqual({ Yellow: toggle('media') });
+    expect(map).toEqual(before);
   });
 
   it('starts the form from the first device, its first command and the first startable activity', () => {

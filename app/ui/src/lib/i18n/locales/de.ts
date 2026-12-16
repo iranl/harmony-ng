@@ -87,6 +87,13 @@ const de: Catalog = {
     transport_mqtt: 'MQTT',
     transport_plugin: 'Plugin',
     transport_ha: 'Home Assistant',
+    ha_kind_button: 'Taste',
+    ha_kind_switch: 'Schalter',
+    ha_kind_slider: 'Schieberegler',
+    ha_kind_select: 'Auswahl aus Optionen',
+    ha_needs_value:
+      'Braucht einen Wert: gesendet von einer Fernbedienungstaste oder einem Aktivitätsschritt, der ihn festlegt.',
+    ha_unknown_kind: 'Ein Bedienelement, das die App noch nicht senden kann.',
     state: 'Gerätezustand',
     state_on: 'An',
     state_off: 'Aus',
@@ -717,6 +724,18 @@ const de: Catalog = {
     community_kind_raw: 'Rohe Zeiten',
     community_kind_pronto: 'Pronto-Hex',
     community_kind_broadlink: 'Broadlink, 38 kHz',
+    community_ac_title: 'Zustände der Klimaanlage',
+    community_ac_help:
+      'Diese Datei stellt jeden Zustand des Geräts mit einem eigenen Code ein. Wählen Sie die Modi, Lüfterstufen, Schwenkung und Temperaturen für den Import; Codes, die keinen Zustand einstellen, wie Aus, bleiben angehakt.',
+    community_ac_first:
+      'Diese Datei hat mehr Codes, als eine Fernbedienung annimmt ({max} pro Gerät): Wählen Sie zuerst die Modi für den Import.',
+    community_ac_modes: 'Modi',
+    community_ac_fans: 'Lüfterstufen',
+    community_ac_swing: 'Schwenkung',
+    community_ac_min: 'Niedrigste Temperatur',
+    community_ac_max: 'Höchste Temperatur',
+    import_too_many:
+      'Eine Fernbedienung nimmt höchstens {max} Befehle eines Geräts; nach diesem Import hätte es {total}. Wählen Sie weniger.',
     partly_added: {
       one: '{count} Befehl hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
       other: '{count} Befehle hinzugefügt, dann hat der Hub den Rest abgelehnt: {error}',
@@ -725,6 +744,12 @@ const de: Catalog = {
       'Dieser Code ist für {plugin}: Wählen Sie den Transport dieses Plugins, um ihn hinzuzufügen.',
   },
   remotes: {
+    rename_layer: 'Umbenennen',
+    rename_layer_title: 'Ebene {name} umbenennen',
+    layer_name: 'Name der Ebene',
+    layer_rename_hint:
+      'Die Tasten, die die Ebene umschalten, folgen ihrem neuen Namen. Ein Skript, das sie per Namen einschaltet (/api/rf/layer), braucht den neuen.',
+    layer_exists: 'Eine Ebene mit diesem Namen gibt es schon.',
     input_settings: 'Eingabe & RF-Zuverlässigkeit',
     key_ack_label: 'Tasten-ACK & Wiederholung',
     key_ack_desc: 'Drücken und Loslassen per RF bestätigen und bei Verlust einmal wiederholen.',
@@ -775,6 +800,10 @@ const de: Catalog = {
     unmapped: 'Nicht belegt',
   },
   remote_map: {
+    clear_map: 'Belegung löschen',
+    clear_map_title: 'Belegung von Slot {slot} löschen?',
+    clear_map_message:
+      'Alle Tasten, Bildschirmtasten, Favoriten und Ebenen dieses Slots werden im Editor entfernt. Der Hub behält seine Belegung bis zum Speichern; Zurücksetzen holt sie zurück.',
     slot: 'Fernbedienungsplatz',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Platzes lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',

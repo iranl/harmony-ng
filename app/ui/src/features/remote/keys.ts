@@ -7,6 +7,8 @@ import { readSequence } from '../activities/sequence';
 export interface KeyBinding {
   readonly device: Device;
   readonly command: DeviceCommand;
+  /** The fixed value a saved button sends with a Home Assistant command (docs/API.md 12.4). */
+  readonly value?: number | string;
 }
 
 /** A key of the remote: its caption (also its name), what it sends and how a hold acts. */

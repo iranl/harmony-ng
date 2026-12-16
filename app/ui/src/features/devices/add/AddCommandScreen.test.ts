@@ -16,6 +16,8 @@ import {
   flipperTreeFixture,
   irdbCsvFixture,
   irdbIndexFixture,
+  smartIrAcFixture,
+  smartIrDocFixture,
 } from '../../../test/fixtures/communityIr';
 import {
   archiveCodesetFixture,
@@ -94,7 +96,28 @@ const communityFiles: [string, () => Response][] = [
   ['/Samsung_BN59-01315J.ir', () => new Response(flipperFixture)],
   ['/irdb@master/codes/index', () => new Response(irdbIndexFixture)],
   ['/irdb@master/codes/LG/TV/4,-1.csv', () => new Response(irdbCsvFixture)],
+  ['/SmartIR@master/docs/CLIMATE.md', () => new Response(smartIrDocFixture)],
+  ['.md', () => new Response('')],
+  ['/codes/climate/1000.json', () => new Response(smartIrAcFixture)],
+  ['/codes/climate/1020.json', () => new Response(bigAcFile())],
 ];
+
+/** An air conditioner with more codes than a remote takes: 2 fan speeds of 140 temperatures. */
+function bigAcFile(): string {
+  const temps = (offset: number) =>
+    Object.fromEntries(
+      Array.from({ length: 140 }, (_, n) => [
+        String(16 + n / 10),
+        [9000, -4500, 560, -560, 600 + offset + n],
+      ]),
+    );
+  return JSON.stringify({
+    supportedController: 'Broadlink',
+    commandsEncoding: 'Raw',
+    operationModes: ['cool'],
+    commands: { off: [9000, -4500, 560, -560, 560], cool: { low: temps(0), high: temps(500) } },
+  });
+}
 const communityDownload = vi.fn(async (url: string | URL | Request) => {
   const served = communityFiles.find(([end]) => decodeURI(String(url)).endsWith(end));
   return served ? served[1]() : new Response('', { status: 404 });
@@ -304,6 +327,125 @@ describe('AddCommandScreen', () => {
     async function openTab(): Promise<void> {
       await userEvent.click(await screen.findByRole('tab', { name: 'Community databases' }));
     }
+
+    /** Opens a SmartIR climate file of the doc fixture: `Toyotomi` (1000) or `Panasonic` (1020). */
+    async function openSmartIr(brand: string): Promise<void> {
+      await openTab();
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Database' }), 'smartir');
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Brand, model or file' }), brand);
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const [file] = await within(await screen.findByRole('list', { name: 'Files' })).findAllByRole(
+        'button',
+      );
+      await userEvent.click(file);
+      await screen.findByRole('list', { name: /^Commands of / });
+    }
+
+    const checked = () =>
+      within(screen.getByRole('list', { name: /^Commands of / }))
+        .getAllByRole('checkbox')
+        .filter((box) => (box as HTMLInputElement).checked)
+        .map((box) => box.getAttribute('aria-label'));
+
+    it('picks an air conditioner’s codes by mode, fan speed, swing and temperature', async () => {
+      renderScreen('2001', 'ir');
+      await openSmartIr('toyotomi');
+      const modes = screen.getByRole('group', { name: 'Modes' });
+      expect(
+        within(modes)
+          .getAllByRole('button')
+          .map((chip) => chip.textContent?.trim()),
+      ).toEqual(['cool', 'heat', 'fan only']);
+      expect(screen.getByRole('button', { name: 'Import selected (7)' })).toBeEnabled();
+
+      await userEvent.click(within(modes).getByRole('button', { name: 'cool' }));
+      expect(checked()).toEqual(['Off', 'Heat Low On 24', 'Heat Low On 30', 'Fan only High']);
+
+      const max = screen.getByRole('spinbutton', { name: 'Highest temperature' });
+      await userEvent.clear(max);
+      await userEvent.type(max, '25');
+      await userEvent.tab();
+      expect(checked()).toEqual(['Off', 'Heat Low On 24', 'Fan only High']);
+
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Swing' })).getByRole('button', { name: 'on' }),
+      );
+      expect(checked()).toEqual(['Off', 'Fan only High']);
+    });
+
+    it('starts with no mode for a file larger than a remote takes, and keeps an import within it', async () => {
+      renderScreen('2001', 'ir');
+      await openSmartIr('panasonic');
+      expect(
+        screen.getByText(
+          'This file has more codes than a remote takes (255 for a device): pick the modes to import first.',
+        ),
+      ).toBeVisible();
+      expect(checked()).toEqual(['Off']);
+
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Modes' })).getByRole('button', { name: 'cool' }),
+      );
+      // The TV has 3 commands already.
+      expect(
+        screen.getByText(
+          'A remote takes at most 255 commands of a device; after this import it would have 284. Pick fewer.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Import selected (281)' })).toBeDisabled();
+
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Fan speeds' })).getByRole('button', {
+          name: 'high',
+        }),
+      );
+      expect(screen.getByRole('button', { name: 'Import selected (141)' })).toBeEnabled();
+    });
+
+    it('counts the commands the device has already, less the ones the import replaces', async () => {
+      const full: Device = {
+        id: '3099',
+        name: 'Big AC',
+        type: 'IR',
+        commands: Array.from({ length: 120 }, (_, n) => ({ name: `C${n}`, keyCode: 'x' })),
+      };
+      renderScreen('3099', 'ir', undefined, undefined, { extra: [full] });
+      await openSmartIr('panasonic');
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Modes' })).getByRole('button', { name: 'cool' }),
+      );
+      await userEvent.click(
+        within(screen.getByRole('group', { name: 'Fan speeds' })).getByRole('button', {
+          name: 'high',
+        }),
+      );
+      // 120 + 141 picks.
+      expect(
+        screen.getByText(
+          'A remote takes at most 255 commands of a device; after this import it would have 261. Pick fewer.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Import selected (141)' })).toBeDisabled();
+    });
+
+    it('takes an emptied temperature back to the file’s own limit', async () => {
+      renderScreen('2001', 'ir');
+      await openSmartIr('toyotomi');
+      const max = screen.getByRole('spinbutton', { name: 'Highest temperature' });
+      await userEvent.clear(max);
+      await userEvent.type(max, '25');
+      await userEvent.tab();
+      expect(checked()).not.toContain('Heat Low On 30');
+
+      await userEvent.clear(max);
+      await userEvent.tab();
+      expect(max).toHaveValue(30);
+      expect(checked()).toContain('Heat Low On 30');
+      // Emptied while already at the file's limit, it shows the limit again.
+      await userEvent.clear(max);
+      await userEvent.tab();
+      expect(max).toHaveValue(30);
+    });
 
     it('reads a database only on a search, and lists the files that match', async () => {
       communityDownload.mockClear();

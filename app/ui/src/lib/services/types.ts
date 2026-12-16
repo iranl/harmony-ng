@@ -691,6 +691,17 @@ export interface DeviceCommand {
    * section 6), such as `input` for a scene of a Home Assistant device.
    */
   class?: string;
+  /** A Home Assistant command's text for the UIs (docs/API.md 12.2). */
+  label?: string;
+  /** A Home Assistant command's control: `button`, `switch`, `slider` or `select` (12.2). */
+  kind?: string;
+  /** A `select` command's choices (12.2). */
+  options?: string[];
+  /**
+   * A Home Assistant device's command: its `key`. A Combined device's `ha` command (3.10): the
+   * `HomeAssistant` device and command key it points at.
+   */
+  ha?: { device?: string; key?: string; exported?: boolean };
   [key: string]: unknown;
 }
 
@@ -1212,8 +1223,8 @@ export interface MqttConfig {
   has_password: boolean;
 }
 
-/** `GET /api/mqtt-status` (docs/API.md 8.1). */
-export interface MqttStatusResponse extends MqttStatus {
+/** `GET /api/mqtt-status` (docs/API.md 8.1): `enabled` and `haDiscovery` are only in `config`. */
+export interface MqttStatusResponse extends Omit<MqttStatus, 'enabled' | 'haDiscovery'> {
   /** The id a first save stores when it sends none. */
   defaultClientId?: string;
   config?: Partial<MqttConfig>;

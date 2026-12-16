@@ -184,8 +184,8 @@ export function formCommand(
 const SLOT_FIELDS = ['commandId', 'transport', 'plugin'] as const;
 
 /**
- * The button the form describes, keeping what the editor does not show; null while it names no
- * command. An empty label, an auto hold and the dark style are left out, as the legacy remote
+ * The button the form describes, keeping what the editor does not show (a fixed value only with
+ * its own command); null while it names no command. An empty label, an auto hold and the dark style are left out, as the legacy remote
  * reads them: the command's name, the command's own repeat, no style.
  */
 export function layoutButtonFromForm(
@@ -198,6 +198,10 @@ export function layoutButtonFromForm(
   const next: LayoutButton = { ...button, deviceId: form.deviceId, command: command.name };
   for (const field of SLOT_FIELDS) delete next[field];
   Object.assign(next, commandSlot(command));
+  // A fixed value (docs/API.md 12.4) stays while the button names the same command, the same one
+  // of a name on two transports: another command would get a value that is not its own.
+  const was = button && layoutButtonForm(button, devices, '');
+  if (was?.deviceId !== form.deviceId || was.commandIndex !== form.commandIndex) delete next.value;
   const label = form.label.trim();
   if (label) next.label = label;
   else delete next.label;

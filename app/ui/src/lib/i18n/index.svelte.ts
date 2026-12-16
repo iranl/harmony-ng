@@ -13,7 +13,7 @@ import en, { type Catalog, type Message, type MessageKey, type PluralMessage } f
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -32,6 +32,8 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'fr', name: 'Français' },
   { code: 'it', name: 'Italiano' },
   { code: 'nl', name: 'Nederlands' },
+  { code: 'nb', name: 'Norsk bokmål' },
+  { code: 'nn', name: 'Norsk nynorsk' },
 ];
 
 /** Key within the app storage prefix. */
@@ -52,6 +54,8 @@ const loaders: Record<OtherLocale, () => Promise<{ default: Catalog }>> = {
   fr: () => import('./locales/fr'),
   it: () => import('./locales/it'),
   nl: () => import('./locales/nl'),
+  nb: () => import('./locales/nb'),
+  nn: () => import('./locales/nn'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
@@ -128,6 +132,15 @@ function interpolate(text: string, params: Readonly<Record<string, string | numb
 }
 
 /**
+ * The languages `Intl` gets for `code`, best first. Chromium has no number, date or name data for
+ * Nynorsk (its ICU keeps `nn` as an accept language only), and would fall back to the browser's
+ * language: Bokmål comes next instead. A browser with `nn` data keeps using it.
+ */
+export function intlLocales(code: Locale = locale): Locale[] {
+  return code === 'nn' ? ['nn', 'nb'] : [code];
+}
+
+/**
  * Picks the plural form with the rules of `rulesLocale`: the language the text is written in,
  * which is English for a fallback text.
  */
@@ -143,7 +156,7 @@ function selectPlural(
     }
     return interpolate(message.other, params);
   }
-  const category = new Intl.PluralRules(rulesLocale).select(count);
+  const category = new Intl.PluralRules(intlLocales(rulesLocale)).select(count);
   return interpolate(message[category] ?? message.other, params);
 }
 
@@ -241,6 +254,12 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
+/** A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål. */
+function baseLanguage(tag: string): string {
+  const base = tag.toLowerCase().split('-')[0];
+  return base === 'no' ? 'nb' : base;
+}
+
 /**
  * The first browser language the app has, else English (`fr-CA` → `fr`). Reactive when read
  * from a component, once `initLocale()` listens to the browser's changes.
@@ -250,7 +269,7 @@ export function detectBrowserLocale(): Locale {
   if (typeof navigator === 'undefined') return DEFAULT_LOCALE;
   const tags = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const tag of tags) {
-    const base = tag.toLowerCase().split('-')[0];
+    const base = baseLanguage(tag);
     if (isLocale(base)) return base;
   }
   return DEFAULT_LOCALE;
@@ -264,7 +283,7 @@ export function detectBrowserLocale(): Locale {
  * the stored choice untouched, and the error is rethrown. The language `initLocale()` is still
  * loading is the one exception: it is applied (not stored) when no later request was applied.
  *
- * @throws when `next` is not one of the six supported language codes, or when its catalogue
+ * @throws when `next` is not one of the supported language codes, or when its catalogue
  * cannot be loaded.
  */
 export async function setLocale(next: Locale): Promise<void> {
@@ -329,12 +348,12 @@ export async function initLocale(): Promise<Locale> {
 
 /** Number in the current language, e.g. `1 234` in French and `1,234` in English. */
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat(locale, options).format(value);
+  return new Intl.NumberFormat(intlLocales(), options).format(value);
 }
 
 /** Date in the current language; pass `options` to choose date, time or both. */
 export function formatDate(value: Date | number, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale, options).format(value);
+  return new Intl.DateTimeFormat(intlLocales(), options).format(value);
 }
 
 /** Relative time, e.g. `formatRelativeTime(-2, 'hour')` → "2 hours ago". */
@@ -343,13 +362,13 @@ export function formatRelativeTime(
   unit: Intl.RelativeTimeFormatUnit,
   options?: Intl.RelativeTimeFormatOptions,
 ): string {
-  return new Intl.RelativeTimeFormat(locale, options).format(value, unit);
+  return new Intl.RelativeTimeFormat(intlLocales(), options).format(value, unit);
 }
 
 /** A country's name in the current language (`DE` is "Germany"), or the code when `Intl` has none. */
 export function formatRegion(code: string): string {
   try {
-    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+    return new Intl.DisplayNames(intlLocales(), { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }

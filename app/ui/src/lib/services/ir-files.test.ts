@@ -3,6 +3,7 @@ import {
   flipperFixture,
   irdbCsvFixture,
   lircFixture,
+  smartIrAcFixture,
   smartIrClimateFixture,
   smartIrMediaFixture,
   smartIrXiaomiFixture,
@@ -191,8 +192,18 @@ describe('community infrared files', () => {
     const raw = rawFromSignedTimings([9000, -4500, 560, -560, 560]);
     expect(parseSmartIr(smartIrClimateFixture)).toEqual([
       { name: 'Off', code: raw, kind: 'raw' },
-      { name: 'Cool Auto 16', code: raw, kind: 'raw' },
-      { name: 'Fan only Low', code: raw, kind: 'raw' },
+      {
+        name: 'Cool Auto 16',
+        code: raw,
+        kind: 'raw',
+        climates: [{ mode: 'cool', fan: 'auto', swing: '', temp: 16 }],
+      },
+      {
+        name: 'Fan only Low',
+        code: raw,
+        kind: 'raw',
+        climates: [{ mode: 'fan_only', fan: 'low', swing: '', temp: null }],
+      },
     ]);
     expect(parseSmartIr(smartIrXiaomiFixture)).toEqual([
       // Raw text that holds no timings: the controller it is for, which is no Broadlink.
@@ -203,6 +214,31 @@ describe('community infrared files', () => {
     ]);
     expect(parseSmartIr('not json')).toEqual([]);
     expect(parseSmartIr('{"commands": 3}')).toEqual([]);
+  });
+
+  it('gives each state of an air conditioner file, and joins the states of a shared code', () => {
+    const states = parseIrFile('smartir', smartIrAcFixture).map(({ name, climates }) => [
+      name,
+      climates,
+    ]);
+    expect(states).toEqual([
+      ['Off', undefined],
+      ['Cool Low 16', [{ mode: 'cool', fan: 'low', swing: '', temp: 16 }]],
+      [
+        'Cool Low 17',
+        [
+          { mode: 'cool', fan: 'low', swing: '', temp: 17 },
+          // Cool High 17 has the same code: one command sets both states.
+          { mode: 'cool', fan: 'high', swing: '', temp: 17 },
+        ],
+      ],
+      ['Cool High 16', [{ mode: 'cool', fan: 'high', swing: '', temp: 16 }]],
+      ['Heat Low On 24', [{ mode: 'heat', fan: 'low', swing: 'on', temp: 24 }]],
+      ['Heat Low On 30', [{ mode: 'heat', fan: 'low', swing: 'on', temp: 30 }]],
+      ['Fan only High', [{ mode: 'fan_only', fan: 'high', swing: '', temp: null }]],
+    ]);
+    // A file without operationModes sets no states.
+    expect(parseSmartIr(smartIrMediaFixture).some(({ climates }) => climates)).toBe(false);
   });
 
   it('keeps one command per code, and makes names unique as the Hub needs', () => {

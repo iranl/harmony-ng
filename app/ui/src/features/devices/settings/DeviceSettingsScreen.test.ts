@@ -477,16 +477,23 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     expect(http.post).toHaveBeenCalledWith('/api/bt-link-device', { deviceId: '2002', bdaddr: '' });
   });
 
-  it('pairs a new host for this device, with no device to choose', async () => {
+  it('pairs a new host for this device, with no device to choose, and the pages it gets', async () => {
     const { http } = setup('2002');
     await screen.findByRole('button', { name: 'Start pairing' });
     expect(screen.queryByRole('combobox', { name: 'Device' })).toBeNull();
 
+    // The HID pages the host gets (docs/UI_INVENTORY.md 8.08), as on Settings, Bluetooth.
+    await userEvent.click(screen.getByRole('button', { name: 'Mouse' }));
     await userEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
 
     expect(http.post).toHaveBeenCalledWith(
       '/api/bt-pairing',
-      expect.objectContaining({ enable: true, deviceId: '2002', profile: 'keyboard' }),
+      expect.objectContaining({
+        enable: true,
+        deviceId: '2002',
+        profile: 'keyboard',
+        pages: ['keyboard', 'media'],
+      }),
     );
   });
 
