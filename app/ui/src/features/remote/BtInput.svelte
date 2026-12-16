@@ -1,12 +1,13 @@
 <script lang="ts">
   import Button from '../../lib/components/Button.svelte';
-  import { t } from '../../lib/i18n/index.svelte';
-  import type { BtSocket } from '../../lib/services/bluetooth';
+  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { btHostState, type BtHub } from '../../lib/services/bluetooth';
   import { getHub } from '../../lib/services/hub.svelte';
   import { appStorage, type KeyValueStorage } from '../../lib/services/storage';
   import type { Device } from '../../lib/services/types';
   import type { CommandSender } from '../devices/command-sender.svelte';
   import SendStatus from '../devices/SendStatus.svelte';
+  import { deviceHost } from './bt-keys';
   import { BtSender } from './bt-sender.svelte';
   import Keyboard from './Keyboard.svelte';
   import Touchpad from './Touchpad.svelte';
@@ -20,7 +21,7 @@
     mode: 'keyboard' | 'touchpad';
     device: Device;
     sender: CommandSender;
-    ws?: BtSocket;
+    ws?: BtHub;
     /** Keeps the touchpad's speed. */
     storage?: KeyValueStorage;
   }
@@ -30,11 +31,25 @@
   // The remote mounts this again for another activity, so one sender serves it.
   // svelte-ignore state_referenced_locally
   const bt = new BtSender(ws, sender);
+
+  const HOST_STATES = {
+    unknown: null,
+    stopped: 'bt_input.host_stopped',
+    connected: 'bt_input.host_connected',
+    disconnected: 'bt_input.host_disconnected',
+  } as const satisfies Record<string, MessageKey | null>;
+
+  const hostState = $derived(HOST_STATES[btHostState(ws.btStatus, deviceHost(device))]);
 </script>
 
 <div class="bt-input">
   <div class="target">
-    <p>{t('bt_input.target', { device: device.name })}</p>
+    <p>
+      {t('bt_input.target', { device: device.name })}
+      {#if hostState}<span class:off={hostState !== 'bt_input.host_connected'}>
+          · {t(hostState)}
+        </span>{/if}
+    </p>
     <Button variant="outlined" size="small" onclick={() => void bt.releaseAll(device)}>
       {t('bt_input.release_all')}
     </Button>
@@ -68,5 +83,9 @@
     margin: 0;
     color: var(--text-variant);
     font-size: var(--size-subtitle);
+  }
+
+  .off {
+    color: var(--error);
   }
 </style>

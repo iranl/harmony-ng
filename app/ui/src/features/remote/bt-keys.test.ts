@@ -37,6 +37,20 @@ function hubKeyNames(): Set<string> {
   return new Set([...named, ...parsed]);
 }
 
+/** The names `send_host_named_key` sends with `send_host_consumer_report`. */
+function hubConsumerNames(): Set<string> {
+  const lines = readFileSync(
+    resolve(process.cwd(), '../../payload/source/hub_btstack/bt_hid.c'),
+    'utf8',
+  ).split('\n');
+  return new Set(
+    lines
+      .filter((line) => line.includes('send_host_consumer_report(0x'))
+      .flatMap((line) => [...line.matchAll(/strcasecmp\(name, "([^"]+)"\)/g)])
+      .map((match) => match[1].toLowerCase()),
+  );
+}
+
 const allKeys = [
   ...KEYBOARD_ROWS.flatMap((row) => row.keys),
   ...Object.values(NAV_KEYS),
@@ -54,11 +68,19 @@ describe('Bluetooth keys', () => {
     expect(allKeys.filter(({ code }) => !known.has(code)).map(({ code }) => code)).toEqual([]);
   });
 
-  it('has the full keyboard: Esc, F1 to F12, Ins, Del, Home, End, Page up and down', () => {
+  it('marks the keys hub_btstack sends as consumer keys, which take no modifier', () => {
+    const consumer = hubConsumerNames();
+    const wrong = allKeys.filter((key) => consumer.has(key.code) !== (key.consumer ?? false));
+    expect(wrong.map(({ code }) => code)).toEqual([]);
+  });
+
+  it('has the full keyboard: Esc, F1 to F12, Ins, Del, End, Page up and down', () => {
     const codes = KEYBOARD_ROWS.flatMap((row) => row.keys.map(({ code }) => code));
-    for (const code of ['escape', 'f1', 'f12', 'insert', 'delete', 'home', 'end', 'pageup']) {
+    for (const code of ['escape', 'f1', 'f12', 'insert', 'delete', 'end', 'pageup']) {
       expect(codes).toContain(code);
     }
+    // hub_btstack's `home` is Android's Home key, not the keyboard's: it is in the D-pad block.
+    expect(codes).not.toContain('home');
     expect(codes).toContain('pagedown');
     expect(new Set(codes).size).toBe(codes.length);
     expect(KEYBOARD_ROWS.flatMap((row) => [...(row.before ?? []), ...(row.after ?? [])])).toEqual([

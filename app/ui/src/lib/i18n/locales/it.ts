@@ -1207,13 +1207,22 @@ const it: Catalog = {
   },
   bt_input: {
     target: 'Destinazione: {device}',
+    host_connected: 'connesso',
+    host_disconnected: 'non connesso',
+    host_stopped: 'Bluetooth spento',
     release_all: 'Rilascia tutto',
     released: 'Tutti i tasti rilasciati su {device}',
     release_all_failed: 'Impossibile rilasciare i tasti: {error}',
     key_sent: '{key} → {device}',
     key_failed: '{key} non inviato: {error}',
+    key_kept: '{key} → {device}, non connesso: l’Hub lo ricollega e tiene solo il primo tasto',
+    key_unsure: '{key} potrebbe non essere arrivato a {device}: nessuna risposta dall’Hub.',
     release_failed:
       '{key} potrebbe essere ancora premuto su {device}: {error}. «Rilascia tutto» lo rilascia.',
+    no_keyboard_page:
+      'L’host di {device} non ha la pagina tastiera: non accetta lettere né testo, solo i tasti che hanno un tasto multimediale.',
+    ps3_host:
+      'L’host di {device} è una PlayStation 3: accetta solo i tasti del suo BD Remote (cifre, frecce, Invio, Indietro, Menu), e nessuna lettera.',
     navigation: 'Navigazione',
     media: 'Multimedia',
     keyboard: 'Tastiera',
@@ -1225,7 +1234,6 @@ const it: Catalog = {
     key_caps_lock: 'Bloc Maiusc',
     key_enter: 'Invio',
     key_space: 'Spazio',
-    key_home: 'Home',
     key_end: 'Fine',
     key_page_up: 'Pag su',
     key_page_down: 'Pag giù',
@@ -1237,8 +1245,15 @@ const it: Catalog = {
     key_alt: 'Alt',
     key_win: 'Win',
     text_label: 'Testo da digitare',
-    text_hint: 'Digitato sull’host come sulla sua tastiera.',
+    text_hint:
+      'Digitato come su una tastiera inglese USA: imposta il layout dell’host su inglese USA.',
     text_too_long: 'Al massimo {max} byte; accorcia il testo.',
+    text_untypeable: 'L’Hub non sa digitare questi caratteri: {chars}',
+    text_not_connected: 'Non inviato: {device} non è connesso. Il testo resta qui.',
+    text_no_keyboard:
+      'Non inviato: l’host di {device} non ha la pagina tastiera. Il testo resta qui.',
+    text_ps3:
+      'Non inviato: l’host di {device} è una PlayStation 3, che accetta solo le cifre di un testo. Il testo resta qui.',
     text_sent: 'Digitato su {device}',
     text_failed: 'Testo non inviato: {error}',
     clear: 'Cancella',
@@ -1246,6 +1261,7 @@ const it: Catalog = {
     touchpad: 'Touchpad',
     touchpad_hint:
       'Trascina per muovere, tocca per fare clic. Scorri sul bordo destro o con due dita.',
+    no_mouse_page: 'L’host di {device} non ha la pagina mouse: ignora il touchpad.',
     scroll_zone: 'Scorri',
     mouse_left: 'Clic sinistro',
     mouse_middle: 'Clic centrale',
