@@ -492,6 +492,13 @@ const en = {
     locked_hint:
       'Connect and Disconnect run the Bluetooth link: they cannot be renamed or deleted.',
     port_0: 'Default (device setting)',
+    transport_filter: 'Transport',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'This device has no command on this transport yet.',
+    ir_alt_on: 'Sent as infrared: {field} is on',
+    ir_alt_off: 'Infrared once {field} is on',
+    ir_alt_note: 'Infrared alternative: {code}, sent instead while {field} is on.',
+    test_ir_alt: 'Test infrared',
   },
   remotes: {
     input_settings: 'Input & RF reliability',
@@ -2337,6 +2344,23 @@ const en = {
       'From the next restart the Hub uses its flash again, with the data as they were at the set-up. Later changes stay on the stick.',
     load_failed: 'Could not read the USB storage: {error}',
     action_failed: 'The Hub refused: {error}',
+  },
+  connection: {
+    connected: '{name} · connected',
+    connecting_short: '{name} · connecting…',
+    unreachable: '{name} · out of reach',
+    connecting: 'Connecting to the Hub…',
+  },
+  app_version: {
+    title: 'This app is too old for the Hub',
+    message:
+      "The Hub needs version {required} or newer of the app; this one is {current}. Install the newer release from the project's releases page on GitHub to use this Hub.",
+    continue: 'Continue anyway',
+  },
+  app_settings: {
+    language: 'Language',
+    language_hint: 'Kept on this device.',
+    language_failed: 'The language could not be loaded: {error}',
   },
   errors: {
     generic: 'Something went wrong: {error}',

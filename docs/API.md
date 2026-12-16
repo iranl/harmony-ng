@@ -28,7 +28,7 @@ served at `/app/` (`/app` is redirected there).
     "min_app_version": "1.3.0"
   }
   ```
-  `version` is this firmware's version; `min_app_version` is the oldest Android app the Hub works with.
+  `version` is this firmware's version; `min_app_version` is the oldest wrapped app release the Hub works with (the Android app, and the new app's desktop and phone builds), a plain `x.y.z` compared with the app's version. The page the Hub serves does not check it.
 
 ### 1.2 Full Hub Status
 #### `GET /api/status`
@@ -43,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_power"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -122,6 +122,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
     and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events),
+    `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2; a
+    reported `input` must be one of them, another one is dropped: 13.4),
     `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
@@ -1104,12 +1106,17 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
 
   A command carries its code as `keyCode` and as `raw`, and `"isMacro": true` when it is a macro.
-  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13).
+  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13), and
+  `inputs` when it has a list (3.2, `[{"name": "HDMI 2", "command": "InputHdmi2"}, ...]`). A
+  `HomeAssistant` device stores no list: `GET /api/inventory` and `GET /api/devices` give it
+  `inputs` made from the `options` of its input `select` (12.2), in the same shape, so a client
+  reads one format for every device. A device without a list has no `inputs` field.
 - **Response `404`**: `{"ok": false, "error": "DeviceList not found"}` when the list cannot be loaded.
 
 #### `GET /api/devices`
 Returns `devices.json` as stored (`{"devices": [...]}`), `404` when it cannot be read. The
-credentials of HTTP devices are hidden as in `GET /api/inventory`.
+credentials of HTTP devices are hidden and the `inputs` of `HomeAssistant` devices added as in
+`GET /api/inventory`.
 
 ### 3.2 Save Device
 #### `POST /api/device-save` or `POST /ir/device`
@@ -1199,12 +1206,48 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
+  device's inputs, a name and the command that selects it, as
+  `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
+  list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
+  to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
+  and `>` are allowed, unlike in device and command names: they are text, and every client that
+  shows a name escapes them), does not start or end with a space, and is unique
+  without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
+  case) and is stored as that command's saved name. The list is checked against the device as it
+  is after the save, so it may name a command the same save adds. The `Connect` and
+  `Disconnect` commands the Hub adds to a Bluetooth device after the save do not count: an entry
+  naming them is refused on the save that first makes the device a Bluetooth device, and taken on
+  a later save. A list that breaks a rule is
+  refused with `400` naming the entry (`"inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a
+  command of the device"`, `"inputs[1] \"tv\": the name is used twice (case ignored)"`, `"inputs:
+  at most 32 entries (this list has 33)"`), and nothing is changed. `null`, `""` or `[]` removes
+  the list; left out, the stored list is kept. A command renamed later (`command-save` with
+  `oldName` or `commandId`, or a `device-save` whose `commands` list keeps the command's `id`)
+  keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
+  name: a save that swaps two names, or gives the old name to another command, leaves each entry
+  on its own command; an entry whose command had no `id`, or whose `id` is gone, keeps its name. A command deleted later (`command-delete`, or
+  a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
+  and logs one line each. The loader does the same with a stored list (a file edited by hand or
+  written by older firmware): an entry it cannot store is left out with one log line, the rest of
+  the file loads. Firmware older than this field (no capability `device_inputs`) keeps only the
+  device fields it knows: after a downgrade the lists are lost the next time it writes the
+  devices file, and come back only by setting them again (or by importing a bundle made before).
+  A `HomeAssistant` device stores no list (below). A command an entry names fires
+  once while its key is held when its `commandClass` is `auto` (or not set), as `Input*` and
+  `Source*` commands do (design section 6, `docs/INPUT_MODEL.md` section 4); an explicit
+  `repeatable` still repeats. An entry holds no value: one may name a command that needs a value
+  (a plugin command with a `range`, a Combined device's Home Assistant `slider` or `select`), and a
+  client that sends that command without a value is answered `400` "value required", as for any
+  send of it (5.1, 12.4).
 - **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
   `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
   `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
   `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
+  Its `inputs` are the `options` of its input `select` (12.2): a save may send them back as
+  `GET /api/inventory` gives them, and is refused (`400`) when they differ.
   A Combined device's `ha` commands follow 3.10.
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
@@ -1231,6 +1274,11 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them (the device
+  was stored as "Device"). Nothing is changed. An entry of a `commands` list with such a name is
+  dropped, as one without a name or one that is not an object (no `400`). On a stored device the
+  list replaces its commands, so such an entry deletes that command.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1259,7 +1307,7 @@ when `hub_rf` does not answer, when that file exists. Any other slot does not co
 activities deleted earlier, so a new activity given the id starts without them; named layers stay) from the maps; a device
 delete removes its page and pages of devices deleted earlier. Both only once the configuration in
 memory no longer has the activity or device. The maps are written compact (as the editors save
-them, so a large map stays under the 200000 bytes `GET /api/rf-mapping` reads), to a temporary
+them, so a large map stays under the 262144 bytes `GET /api/rf-mapping` and `hub_rf` read), to a temporary
 file compared with the map once more right before the rename: an editor save in the meantime is
 read again instead of being overwritten (one in the last instant before the rename can still be
 lost: the editors take no lock). The web remote layouts (`web_remote_layouts.json`) are not
@@ -1336,12 +1384,13 @@ Adds or updates a single command for a device.
     updates/renames that exact command while preserving its `id`.
   - `oldName`: the present name of a command to rename (to `name`). On a Combined device with
     multiple same-named commands, specify `commandId` or `transport` (and `plugin` if two
-    plugins share the name), else `409 Conflict` is returned.
+    plugins share the name), else `409 Conflict` is returned. A rename (by `oldName` or
+    `commandId`) keeps the device's `inputs` entries that named the command: they follow it (3.2).
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
     Combined device, or `"macro"` for a device command sequence (`macroSteps`).
   - `commandClass`: optional hold behavior class: `"auto"` (protocol default — IR/BT repeat while
-    held, HTTP/TCP/MQTT/Plugin/Macro fire once unless overridden; a Home Assistant command follows
-    its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
+    held, HTTP/TCP/MQTT/Plugin/Macro and the commands the device's `inputs` name fire once unless overridden;
+    a Home Assistant command follows its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override.
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
@@ -1372,6 +1421,9 @@ Adds or updates a single command for a device.
   of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and control
+  characters"}` when `name` has only those characters: names are stored without them, and such a
+  command was dropped. Nothing is changed.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
   commands on a Combined device without `commandId` or `transport`, and `"catalog being
   applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
@@ -1394,7 +1446,8 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  without `name`, with a `name` of only `<`, `>` and control characters, or without `raw` (or
+  `code`) is skipped; on a Combined device an entry with
   `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
@@ -1428,7 +1481,7 @@ Deletes a command by `commandId` or name from a device.
   `name` is accepted for `command`, `id` for `deviceId`. Optional `commandId`, `transport`, and
   `plugin` disambiguate same-named commands on a Combined device.
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when the device or the
-  command does not exist.
+  command does not exist. The device's `inputs` entries that named the command go with it (3.2).
 - **Response `400`**: `{"ok": false, "error": "the commands of a Home Assistant device come from
   its catalog"}` for a `HomeAssistant` device (12.3): its commands leave with the catalog.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `command` matches multiple
@@ -1582,6 +1635,12 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   keeps its transport unless its new code plainly belongs to another listed one (a learned IR
   code saved over a plugin command goes on IR); a new command takes its code's transport when
   listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+  A plugin command's plugin is the request's `plugin`, else the one of the `PLUGIN:<id>` code
+  sent, else the stored command's `plugin`, else the one of its stored code (a rename without
+  `raw` keeps it, as the sender reads it), else the device's. A save by name (no `commandId`, no
+  `oldName`; a batch entry without `commandId`) takes as the stored command the one plugin
+  command of that name, also when a command of another transport has the name too; when plugins
+  have one each, the device's plugin decides.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
@@ -2044,6 +2103,9 @@ Saves activity configuration with start and stop sequence steps.
     `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
+- **Response `400`**: `{"ok": false, "error": "name must have a character other than <, > and
+  control characters"}` when `name` has only those characters: names are stored without them (the
+  activity was stored as "Activity"). Nothing is changed.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
@@ -2137,7 +2199,8 @@ Answers the question for one device of the last Help. `"on": false` sends that d
   (`403` authentication off or MQTT without a broker login, `409` not exported, `400`, `503` no
   bridge), and the question stays open for another answer. So does a plugin toggle with a
   `range` (5.1): it needs a value the answer does not give, so it answers `400` "value required
-  (the command has a range)" and nothing goes out.
+  (the command has a range)" and nothing goes out. So does an infrared toggle without a code:
+  `409` "The command has no code to send" (5.1).
 
 ---
 
@@ -2304,11 +2367,20 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Other names**: `device_id`, `device` or `id` for `deviceId`; for `action`, `down` = `press`,
   `repeat` = `hold`, `up` = `release`.
 - **Duplicate filter**: a second `tap` or `press` of the same command of the same device that
-  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`.
+  arrives within 90 ms of the first is not sent, and is still answered `"ok": true`. A command
+  without a code (`409` below) does not count as the first.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "command": "PowerToggle"}` (`deviceId`
   and `command` as far as the request had them; a raw Pronto request gets `{"ok": true}`)
 - **Error `400`**: `{"ok": false, "error": "Missing deviceId/command or pronto code"}` when the
   request has neither a device command nor a code.
+- **Error `409`**: `{"ok": false, "error": "The command has no code to send"}` for an infrared
+  command whose `keyCode` and `raw` are empty; nothing is sent. The same by name, by `commandId`
+  and for a retry within 90 ms (a `hold` or `release` that the command's class skips still
+  answers `200`, 3.5). The WebSocket and MQTT `send_command` answer it with code `409` too when
+  they send the command at once (a single command with no repeat or hold while no job runs,
+  10.3); one they queue (in a list, with repeats or a hold, or behind a running job) is acked
+  `"ok": true` when it is queued, and is then not sent. The Hub logs one line for a `tap` or
+  `press` of such a command, none for its `hold` or `release`.
 - **Error `500`**: `{"ok": false, "deviceId": "70321456", "command": "PowerToggle", "error": "IR transmit failed"}`
   when the send failed: an unknown device or command, a code the encoder does not understand, or
   a transmit error (the text is the same for a Bluetooth or MQTT device).
@@ -2702,7 +2774,9 @@ Stops a running BLE remote scan. Reply `{"ok": true, "state": "idle", "message":
 Pairs with target BLE remote MAC address.
 - **Request Body**: `{"bdaddr": "11:22:33:44:55:66"}`
 - **Response `200 OK`**: `{"ok": true, "message": "Pair command issued to BTstack"}`. The answer is
-  the same without `bdaddr`; nothing is done then.
+  the same without `bdaddr`; nothing is done then. The address is also written into
+  `bt_remote_map.json` (compact), unless the map would then reach 262144 bytes, the size the Hub
+  reads (6.7): the map is kept as it was then, and `hub_btstack` keeps the address in its own file.
 
 The Hub connects only to the remote paired this way (the scan lists the remotes in range, the pair
 request pins one). With no remote pinned it does not scan and does not connect to any BLE device on
@@ -2718,12 +2792,14 @@ pair the remote again with this request. Remote buttons count only on an encrypt
 Forgets the pinned BLE remote: removes its address from `bt_remote_map.json`, and `hub_btstack`
 disconnects it, deletes its target file, its LE bond and its stored HOGD record, then stays idle.
 The Classic Bluetooth hosts (link keys, `devices.json`) are not touched.
-- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote)
+- **Response `200 OK`**: `{"ok": true, "state": "standby", "map_cleared": true, "message": "Bluetooth remote forgotten"}` (`map_cleared` false when the map named no remote, or could not be written: also when, printed
+  compact, it would reach 262144 bytes)
 
 ### 6.7 Remote Key Mappings
 #### `GET /api/remote-mapping`
 Returns physical key bindings for BLE remote: the stored `bt_remote_map.json`. Without a map file
 the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "activities": {}}`.
+A stored map of 262144 bytes or more answers `500` with `{"ok": false, "error": "..."}`, not that empty map: `hub_btstack` does not load it either, and an editor must not save over it.
 
 #### `POST /api/remote-mapping-save`
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept. A binding of a Home Assistant `slider` or `select` command carries its fixed `value` (12.4 "Fixed values in bindings"); a value the command does not take answers `400` "value out of range: <binding> (device <id>, command <name>)", naming the binding (`activities.-1.Up`). A binding without a value is saved.
@@ -3327,6 +3403,7 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
   keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
+- **Response `413`**: the copy would be 262144 bytes or more. The copy for a destination without a screen is printed again, compact (a number written short in the source, such as `1e9`, can come out longer). Nothing is written.
 - **Response `200 OK`**:
   ```json
   {
@@ -3342,13 +3419,19 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
   settings to a destination without a screen or from a source without stored settings. Nothing is
   written.
-- **Response `500`**: the destination file could not be written.
+- **Response `500`**: the destination file could not be written, or the source's mapping file is 262144 bytes or more (what the Hub reads, as for `GET /api/rf-mapping`); nothing is written then.
 
 #### `POST /api/ui-remote-layout`
-Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none.
+Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none, and `500` with `{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more.
 
 Answers of the mapping routes of this section: `GET /api/rf-mapping` returns the stored file as it
-is, or `{"ok": true, "mappings": []}` when the slot has none. `POST /api/rf-mapping-save` and
+is, or `{"ok": true, "mappings": []}` when the slot has none, and `500` with
+`{"ok": false, "error": "..."}` when the stored file is 262144 bytes or more. A save (`413`) and an
+import (9.2) refuse such a map, and `hub_rf` does not load it: the remote has no bindings from it.
+An editor must not offer to save over it as an empty map. At its start `hub_daemon` rewrites a
+stored slot map, `bt_remote_map.json` or `web_remote_layouts.json` of 262144 bytes or more (up to
+500000, what `hub_rf` and `hub_btstack` took before) compact when it then fits, and logs it: older versions wrote
+some maps indented, about 1.7 times their compact size. A map that does not fit is left and logged. `POST /api/rf-mapping-save` and
 `POST /api/ui-remote-layout` answer `{"ok": true}`, `500` when the file could not be written. In
 the body of `rf-mapping-save` a top-level `"slot"` of `2` to `6` wins over the query; the save marks the slot
 as waiting for a push (`sync_pending`, 7.1).
@@ -3438,7 +3521,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
-| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
+| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when its command names do not fit one packet (`inputs` does not count: it goes whole in part 1 only) |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
 | `<base>/device_command` | no | 1 | proposed, not published yet: `device_command` (section 14), one per command the Hub sends to a device |
 | `<base>/cmd` | in | 1 | command request (below) |
@@ -3448,9 +3531,10 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 
 `inventory_version` is the first 8 hex digits of the SHA-256 over the device and activity files. A
 device chunk is republished only when its own content changed, a removed device gets an empty
-retained payload on `inventory/<deviceId>` (the `inventory/<deviceId>/<n>` parts of a device that
-was split are not cleared, nor surplus parts when a device shrinks), and the index is published
-last. At most 64 devices are published; a device that is split has 120 command names per part.
+retained payload on `inventory/<deviceId>` and on the parts the Hub published for it, a device
+that changes between one topic and parts has the topics of its old form cleared, and so have the
+surplus parts of a device that shrinks (the Hub knows the parts it published since it started: the
+parts of a run before a restart are not cleared), and the index is published last. At most 64 devices are published; a device that is split has 120 command names per part.
 Retained topics are republished on every
 (re)connect from the bus's last payloads. While the broker is down events are dropped (nothing is
 queued) and the retained state is resent on reconnect. The client uses a keepalive of 30 s and a
@@ -3784,7 +3868,11 @@ file, give the device another id in the file (and in the sections that name it),
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.
 - Every section is checked before anything is written: `devices` must be an object with a `devices`
-  array, `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
+  array, and the `inputs` of a device the import writes (not one it leaves out, such as a device of
+  type `HomeAssistant` without `ha.key`, 12.3) must follow the rules of a save (3.2): one that a save would
+  refuse refuses the import (`400`, `"Import refused, nothing was changed: device 3: inputs[1]
+  \"X\": command \"Nope\" is not a command of the device"`); a valid list is stored in its checked
+  form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
   `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout` and `users` JSON objects
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
   different numbers from 1 to 6 (written as `a b c d e f`). `network`, `wifi`, `auth` and `hub_id` are
@@ -3802,10 +3890,14 @@ file, give the device another id in the file (and in the sections that name it),
   `{"ok": false, "message": "Import failed"}`.
 - **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
   Hub writes it (3.6, measured after the Hub's own clean-up, which for example stores every code
-  as both `keyCode` and `raw`); nothing was written, and no other section of a bundle is applied.
-  These two sections are written in the Hub's own layout (indented, as every later save writes
-  them). A bundle from a Hub that was already over the limit restores once its `devices` section
-  is taken out.
+  as both `keyCode` and `raw`), or a `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map` or
+  `ui_remote_layout` section 262144 bytes or more as written (the limit of their saves, 7.6, and
+  of their readers); nothing was written, and no other section of a bundle is applied.
+  `devices` and `activities` are written in the Hub's own layout (indented, as every later save
+  writes them), the map and layout sections compact, also one sent as (indented) text: a map
+  exported on its own (9.1) that is over the limit only because it was stored indented restores.
+  A bundle from a Hub that was already over a limit restores once the section over it (`devices`,
+  `activities`, or a map or layout section) is taken out.
 - **Response `500`**: a file could not be written.
 
 ---
@@ -3925,7 +4017,8 @@ A list, repeats or a hold run as a job of the command sequencer, one job after t
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
-command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
+command, 409 queue full (and `not exported by Home Assistant`, and `The command has no code to
+send` for an infrared command without a code sent at once, 5.1), 500 `IR transmit failed` for a
 single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
 once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
@@ -4185,6 +4278,7 @@ Admin only. The ack carries every field of the answer of `POST /api/device-state
 too:
 ```json
 {"type": "ack", "action": "device_state", "msgId": 85, "ok": true, "accepted": 1, "rejected": []}
+{"type": "ack", "action": "device_state", "msgId": 88, "ok": true, "accepted": 1, "rejected": [], "inputs_dropped": [{"device": "3", "error": "input is not one of the device's inputs"}]}
 {"type": "ack", "action": "device_state", "msgId": 86, "ok": false, "code": 409, "error": "seq not newer", "last_seq": 17}
 {"type": "ack", "action": "device_state", "msgId": 87, "ok": false, "code": 429, "error": "too many reports", "retry_after": 1}
 ```
@@ -4230,7 +4324,9 @@ A step whose command could not be sent (unknown device -5, unknown command -6, I
 send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
 Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
 required or out of range, as for an option a later catalog dropped; `400` for a plugin command
-with a `range`, which needs a value no step gives, 5.1) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+with a `range`, which needs a value no step gives, 5.1; `409` for an infrared command without a
+code, 5.1, unless its name is itself a code: a name that starts with `F` or `0000 ` then goes out
+as that code, as a step naming no stored command does) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
@@ -4401,7 +4497,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack", "device_power"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4909,7 +5005,11 @@ always the whole catalog: what it does not list is no longer exported.
     1 to 16 distinct strings of 1 to 31 bytes. A media player's sources become the `options` of
     one `select` command with class `input` and `stateField` `input`: the sources of 1 to 31
     bytes without `<`, `>` or control characters, distinct, the first 16 in Home Assistant's
-    order. The others are left out; a media player with none left gets no such command.
+    order. The others are left out; a media player with none left gets no such command. The
+    `options` of a device's input `select` are its input names: the first exported `select`
+    of class `input`, or, without a class, with `stateField` `input`. They are the names as
+    Home Assistant gives them (two may differ only in case; a lookup takes the exact one first): `GET /api/inventory` shows them as the device's
+    `inputs` (3.1), each with that command, and the Hub stores no other list for it.
   - `class` (optional): the command class of design section 6, as one of `power_on`,
     `power_off`, `power_toggle`, `input`, `wake`, `toggle`, `step`, `action`. Without it the class
     follows the name (section 6). The Hub uses the class, never the name alone, to choose a
@@ -5520,7 +5620,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
 | `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
-| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only. A list per device is agreed (`inputs`, a name and the command that selects it; roadmap 3.14, `docs/ACTIVITY_FSM_DESIGN.md` section 5): once a Hub has it, `input` must be one of its names, and another name refuses that device's entry |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). When the device has an input list (its own `inputs`, 3.2, or a `HomeAssistant` device's view, capability `device_inputs`), `input` must be one of its names, from either reporter (`ha`, or a plugin's state datagram), compared without case for ASCII letters (the exact name first). Another name is dropped: the entry is applied with `input` null, `available`, `power` and the display fields as reported, and the answer names the device in `inputs_dropped` with `"error": "input is not one of the device's inputs"` (below). An `input` that breaks the rule above (empty, longer than 63 bytes, not a string, not UTF-8 text) still rejects the entry, list or not. A name equal to one of the list only without case is stored, and given out, as the list spells it (a report of `"hdmi 1"` is read back as `"HDMI 1"`). When the list changes, a stored input follows it: given out as the list now spells it (a `device_state` event; `since` stays, the input is the same), or `null` (a `device_state` event; `since` moves) when the list no longer has the name; the rest of the state is kept until the next report. A read right after the save (`GET /api/device-state`, the snapshot, the MQTT list) already gives the input that way. A device without a list takes any text that keeps the rule above: there is nothing to compare it with |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
@@ -5566,10 +5666,21 @@ An entry is rejected when the device does not exist, its `stateSource` does not 
 reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only; a device
 the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a value is out of range
 or missing (`available` and `power`), or `input` or `app` is not UTF-8 text without control
-characters; the other entries are applied. The first reason found is
-given. A device of the reporter whose entry is rejected is not applied: like a device left out it
-goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
-that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
+characters; the other entries are applied. The first reason found is given. A device of the
+reporter whose entry is rejected is not applied: like a device left out it goes to `unknown`
+(rule 1). `age` (13.5) counts from the last report that applied an entry of that device.
+
+An entry whose `input` is not one of the names of a device that has an input list (see the
+`input` row above) is not rejected: it is applied with `input` null and counted in `accepted`,
+and the answer lists the device in `inputs_dropped`, left out when no input was dropped:
+`{"ok": true, "accepted": 1, "rejected": [], "inputs_dropped": [{"device": "3", "error": "input is not one of the device's inputs"}]}`.
+The input is checked only for an entry the reporter owns: a device whose `stateSource` does not
+match is rejected with that reason and is never in `inputs_dropped`. The WebSocket `ack` and the
+reply of the `device_state` action on `<base>/cmd` carry the list like the REST answer;
+`<base>/device_state/report` has no reply and a plugin's state datagram gets no answer: for
+those the Hub logs the dropped input (on MQTT a warning at most once a minute).
+
+Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
 object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in
 `rejected`.
 
@@ -5871,7 +5982,8 @@ range", "value required (the command has a range)", "send queue full", "the comm
 is not on the device's list", "Multiple commands match that name; specify commandId or
 transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
 devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
-integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", the
+integration's error, "The command has no code to send", "IR transmit failed", "Bluetooth key
+not handed to hub_btstack", the
 texts of a Bluetooth `NACK` with its reason word (`no_host`, `link_closed`, `queue_full`,
 `refused`, `not_sent`, 6.9), "plugin not running", "plugin busy", "MQTT broker not connected",
 "HTTP <status>", "timed out".

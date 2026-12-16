@@ -11,7 +11,7 @@ import {
   irProtocol,
   type IrProtocol,
 } from './command-codes';
-import { commandPlugin, holdClassOf } from './devices';
+import { commandPlugin, devicePlugins, holdClassOf } from './devices';
 import { CONTROL_PORTS } from './settings/device-form';
 
 /**
@@ -160,10 +160,7 @@ export function missingPlugin(
     return null;
   }
   const named = codePlugin(code);
-  const own = typeof device.plugin === 'string' && device.plugin ? [device.plugin] : [];
-  const keys = Object.keys(device.plugins ?? {});
-  const listed = keys.length > 0 ? keys : own;
-  return named && !listed.includes(named) ? 'commands.plugin_not_on_device' : null;
+  return named && !devicePlugins(device).includes(named) ? 'commands.plugin_not_on_device' : null;
 }
 
 /** What a save sends: the fields of the command's transport only, the code when it changed. */

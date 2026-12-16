@@ -496,6 +496,13 @@ const de: Catalog = {
     locked_hint:
       'Connect und Disconnect steuern die Bluetooth-Verbindung: Sie können weder umbenannt noch gelöscht werden.',
     port_0: 'Standard (Geräteeinstellung)',
+    transport_filter: 'Übertragung',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Dieses Gerät hat noch keinen Befehl über diese Übertragung.',
+    ir_alt_on: 'Wird per Infrarot gesendet: {field} ist an',
+    ir_alt_off: 'Per Infrarot, sobald {field} an ist',
+    ir_alt_note: 'Infrarot-Alternative: {code}, wird stattdessen gesendet, solange {field} an ist.',
+    test_ir_alt: 'Infrarot testen',
   },
   remotes: {
     input_settings: 'Eingabe & RF-Zuverlässigkeit',
@@ -2408,6 +2415,23 @@ const de: Catalog = {
       'Ab dem nächsten Neustart nutzt der Hub wieder seinen Flash-Speicher, mit den Daten vom Zeitpunkt der Einrichtung. Spätere Änderungen bleiben auf dem Stick.',
     load_failed: 'Der USB-Speicher konnte nicht gelesen werden: {error}',
     action_failed: 'Der Hub hat abgelehnt: {error}',
+  },
+  connection: {
+    connected: '{name} · verbunden',
+    connecting_short: '{name} · verbindet…',
+    unreachable: '{name} · nicht erreichbar',
+    connecting: 'Verbindung zum Hub…',
+  },
+  app_version: {
+    title: 'Diese App ist zu alt für den Hub',
+    message:
+      'Der Hub braucht die App in Version {required} oder neuer; diese ist {current}. Installieren Sie die neuere Version von der Release-Seite des Projekts auf GitHub, um diesen Hub zu nutzen.',
+    continue: 'Trotzdem fortfahren',
+  },
+  app_settings: {
+    language: 'Sprache',
+    language_hint: 'Wird auf diesem Gerät gespeichert.',
+    language_failed: 'Die Sprache konnte nicht geladen werden: {error}',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

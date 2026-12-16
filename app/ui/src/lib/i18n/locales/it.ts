@@ -490,6 +490,13 @@ const it: Catalog = {
     locked_hint:
       'Connect e Disconnect gestiscono il collegamento Bluetooth: non possono essere rinominati né eliminati.',
     port_0: 'Predefinito (impostazione del dispositivo)',
+    transport_filter: 'Trasporto',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Questo dispositivo non ha ancora comandi su questo trasporto.',
+    ir_alt_on: 'Inviato via infrarossi: {field} è attivo',
+    ir_alt_off: 'Via infrarossi quando {field} è attivo',
+    ir_alt_note: 'Alternativa a infrarossi: {code}, inviata al suo posto finché {field} è attivo.',
+    test_ir_alt: 'Prova infrarossi',
   },
   remotes: {
     input_settings: 'Ingresso e affidabilità RF',
@@ -2371,6 +2378,23 @@ const it: Catalog = {
       'Dal prossimo riavvio l’Hub usa di nuovo la sua memoria flash, con i dati com’erano alla configurazione. Le modifiche successive restano sulla chiavetta.',
     load_failed: 'Impossibile leggere l’archiviazione USB: {error}',
     action_failed: 'L’Hub ha rifiutato: {error}',
+  },
+  connection: {
+    connected: '{name} · connesso',
+    connecting_short: '{name} · connessione…',
+    unreachable: '{name} · irraggiungibile',
+    connecting: 'Connessione all’Hub…',
+  },
+  app_version: {
+    title: 'Questa app è troppo vecchia per l’Hub',
+    message:
+      'L’Hub richiede la versione {required} o successiva dell’app; questa è la {current}. Installa la versione nuova dalla pagina delle release del progetto su GitHub per usare questo Hub.',
+    continue: 'Continua comunque',
+  },
+  app_settings: {
+    language: 'Lingua',
+    language_hint: 'Salvata su questo dispositivo.',
+    language_failed: 'Impossibile caricare la lingua: {error}',
   },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',

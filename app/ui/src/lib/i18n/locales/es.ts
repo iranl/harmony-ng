@@ -487,6 +487,14 @@ const es: Catalog = {
     locked_hint:
       'Connect y Disconnect gestionan el enlace Bluetooth: no se pueden renombrar ni eliminar.',
     port_0: 'Predeterminado (ajuste del dispositivo)',
+    transport_filter: 'Transporte',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Este dispositivo aún no tiene comandos en este transporte.',
+    ir_alt_on: 'Se envía por infrarrojos: {field} está activado',
+    ir_alt_off: 'Por infrarrojos cuando {field} esté activado',
+    ir_alt_note:
+      'Alternativa infrarroja: {code}, enviada en su lugar mientras {field} esté activado.',
+    test_ir_alt: 'Probar infrarrojo',
   },
   remotes: {
     input_settings: 'Entrada y fiabilidad RF',
@@ -2372,6 +2380,23 @@ const es: Catalog = {
       'Desde el próximo reinicio el Hub vuelve a usar su memoria flash, con los datos tal como estaban al configurarlo. Los cambios posteriores quedan en la memoria USB.',
     load_failed: 'No se pudo leer el almacenamiento USB: {error}',
     action_failed: 'El Hub lo rechazó: {error}',
+  },
+  connection: {
+    connected: '{name} · conectado',
+    connecting_short: '{name} · conectando…',
+    unreachable: '{name} · inaccesible',
+    connecting: 'Conectando con el Hub…',
+  },
+  app_version: {
+    title: 'Esta app es demasiado antigua para el Hub',
+    message:
+      'El Hub necesita la versión {required} o posterior de la app; esta es la {current}. Instala la versión nueva desde la página de versiones del proyecto en GitHub para usar este Hub.',
+    continue: 'Continuar de todos modos',
+  },
+  app_settings: {
+    language: 'Idioma',
+    language_hint: 'Se guarda en este dispositivo.',
+    language_failed: 'No se pudo cargar el idioma: {error}',
   },
   errors: {
     generic: 'Algo ha ido mal: {error}',

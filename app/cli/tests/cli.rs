@@ -46,6 +46,106 @@ fn version_command_prints_json_with_the_global_flag() {
     assert!(value["git_describe"].is_string());
 }
 
+/// A staging archive with the published v4.0.0 manifest and its signature
+/// (`app/core/tests/fixtures/release`), `edit` applied to the manifest, and
+/// none of its files.
+fn bundle_of_the_v4_0_0_manifest(edit: impl FnOnce(&mut Vec<u8>)) -> tempfile::TempDir {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/release");
+    let mut manifest = std::fs::read(fixtures.join("manifest-4.0.0.json")).expect("the manifest");
+    edit(&mut manifest);
+    let signature = std::fs::read(fixtures.join("manifest-4.0.0.json.sig")).expect("its signature");
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let file =
+        std::fs::File::create(dir.path().join("ota-staging-v4.0.0.tar.gz")).expect("the bundle");
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+        file,
+        flate2::Compression::fast(),
+    ));
+    for (name, content) in [
+        ("manifest.json", manifest),
+        ("manifest.json.sig", signature),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        archive
+            .append_data(&mut header, name, content.as_slice())
+            .expect("an entry");
+    }
+    archive.into_inner().expect("tar").finish().expect("gzip");
+    dir
+}
+
+fn release_error(args: &[&str], code: i32) -> Value {
+    let assert = hng()
+        .args(["--json", "release", "verify"])
+        .args(args)
+        .assert()
+        .code(code);
+    let output = assert.get_output();
+    assert!(output.stdout.is_empty());
+    serde_json::from_slice(&output.stderr).expect("the error is JSON")
+}
+
+#[test]
+fn release_verify_checks_the_project_signature_then_the_files() {
+    let dir = bundle_of_the_v4_0_0_manifest(|_| {});
+    let bundle = dir.path().join("ota-staging-v4.0.0.tar.gz");
+
+    let error = release_error(&[bundle.to_str().expect("UTF-8")], 10);
+
+    assert_eq!(error["kind"], "verification_failed");
+    assert_eq!(error["exit_code"], 10);
+    // the signature passed: the bundle only lacks the files
+    assert!(error["message"]
+        .as_str()
+        .expect("a message")
+        .starts_with("release.file_missing"));
+}
+
+#[test]
+fn release_verify_refuses_a_changed_manifest() {
+    let dir = bundle_of_the_v4_0_0_manifest(|manifest| {
+        let text = String::from_utf8(manifest.clone()).expect("UTF-8");
+        *manifest = text.replacen("4.0.0", "4.0.9", 1).into_bytes();
+    });
+    let bundle = dir.path().join("ota-staging-v4.0.0.tar.gz");
+
+    hng()
+        .args(["release", "verify"])
+        .arg(&bundle)
+        .assert()
+        .code(10)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "hng: verification failed: release.signature_invalid",
+        ));
+}
+
+#[test]
+fn release_verify_reports_an_unreadable_bundle_and_invalid_arguments() {
+    let error = release_error(&["/nonexistent/ota-staging-v4.0.0.tar.gz"], 4);
+    assert_eq!(error["kind"], "io");
+
+    for args in [
+        &["--channel", "pr:0"][..],
+        &["--platform", "v3"],
+        &["--release", "4.0.0-beta"],
+        &["--release", "4.0.0", "--platform", "v4"],
+        &["--channel", "nightly", "--source", "https://mirror.example"],
+        &["bundle.tar.gz", "--source", "https://mirror.example"],
+    ] {
+        assert_eq!(
+            release_error(args, 2)["kind"],
+            "invalid_arguments",
+            "{args:?}"
+        );
+    }
+}
+
 #[test]
 fn hub_status_returns_the_not_implemented_exit_code() {
     hng()

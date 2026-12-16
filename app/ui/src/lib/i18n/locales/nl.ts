@@ -487,6 +487,14 @@ const nl: Catalog = {
     locked_hint:
       'Connect en Disconnect regelen de Bluetooth-verbinding: ze kunnen niet worden hernoemd of verwijderd.',
     port_0: 'Standaard (apparaatinstelling)',
+    transport_filter: 'Transport',
+    plugin_transport: 'Plugin {plugin}',
+    none_on_transport: 'Dit apparaat heeft nog geen opdracht via dit transport.',
+    ir_alt_on: 'Via infrarood verzonden: {field} staat aan',
+    ir_alt_off: 'Via infrarood zodra {field} aan staat',
+    ir_alt_note:
+      'Infraroodalternatief: {code}, in plaats daarvan verzonden zolang {field} aan staat.',
+    test_ir_alt: 'Infrarood testen',
   },
   remotes: {
     input_settings: 'Invoer en RF-betrouwbaarheid',
@@ -2387,6 +2395,23 @@ const nl: Catalog = {
       'Vanaf de volgende herstart gebruikt de Hub weer zijn flashgeheugen, met de gegevens zoals ze bij het instellen waren. Latere wijzigingen blijven op de stick.',
     load_failed: 'De USB-opslag kon niet worden gelezen: {error}',
     action_failed: 'De Hub weigerde: {error}',
+  },
+  connection: {
+    connected: '{name} · verbonden',
+    connecting_short: '{name} · verbinden…',
+    unreachable: '{name} · onbereikbaar',
+    connecting: 'Verbinden met de Hub…',
+  },
+  app_version: {
+    title: 'Deze app is te oud voor de Hub',
+    message:
+      'De Hub heeft versie {required} of nieuwer van de app nodig; deze is {current}. Installeer de nieuwe versie vanaf de releasepagina van het project op GitHub om deze Hub te gebruiken.',
+    continue: 'Toch doorgaan',
+  },
+  app_settings: {
+    language: 'Taal',
+    language_hint: 'Bewaard op dit apparaat.',
+    language_failed: 'De taal kon niet worden geladen: {error}',
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
