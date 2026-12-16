@@ -803,7 +803,7 @@ const nn: Catalog = {
       'Ingen fjernkontroll er para med huben. Du kan likevel setje opp tastane på kva plass som helst: ein fjernkontroll som blir para der seinare, brukar dei.',
     no_buttons: 'Ingen tastar er tilordna.',
     setup_here: 'Ingen tastar er tilordna. Tilordne tastar nedanfor.',
-    setup_empty: 'Ingen tastar er tilordna. Kopier frå ein annan plass, eller set opp tastane her.',
+    setup_empty: 'Ingen tastar er tilordna. Kopier frå ein annan plass eller set opp tastar her.',
     slot_empty:
       'Ingen fjernkontroll på plass {slot} enno: desse tastane gjeld fjernkontrollen som blir para der.',
     load_failed: 'Tastetilordninga for plassen kunne ikkje lesast: {error}',
