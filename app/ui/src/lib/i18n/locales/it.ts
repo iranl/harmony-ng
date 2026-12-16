@@ -1552,10 +1552,12 @@ const it: Catalog = {
     buttons_proposed:
       'Abbiamo compilato questi campi in base ai dispositivi scelti. {set} tasti su {total} impostati.',
     buttons_where: 'Salvato con l’attività nella mappa dei tasti di {slots}.',
-    no_remotes:
-      'Nessun telecomando abbinato. Dopo, i suoi tasti si impostano qui o in Impostazioni, Telecomandi.',
     map_unreadable: 'Non è stato possibile leggere i tasti di {slot}: {reason}',
-    saved_without_buttons: '{name} salvata, ma non i tasti di {slots}: {reason}',
+    no_remotes:
+      'Nessun telecomando Harmony è associato. Quando lo sarà, i suoi tasti si potranno impostare qui o in Impostazioni, Telecomandi.',
+    control_no_remotes: 'Nessun telecomando Harmony associato',
+    saved_without_buttons: '{name} salvata, ma non tutti i suoi tasti: {reasons}',
+    slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'Non è stato possibile leggere i telecomandi abbinati: {reason}',
     no_steps: 'Nessun passo.',
     add_command: 'Aggiungi un comando',

@@ -1563,10 +1563,12 @@ const fr: Catalog = {
     buttons_proposed:
       'Nous avons rempli ces choix d’après les appareils choisis. {set} touches sur {total} définies.',
     buttons_where: 'Enregistré avec l’activité, dans la carte des touches de {slots}.',
-    no_remotes:
-      'Aucune télécommande n’est appairée. Ensuite, ses touches se règlent ici ou dans Réglages, Télécommandes.',
     map_unreadable: 'Les touches de {slot} n’ont pas pu être lues : {reason}',
-    saved_without_buttons: '{name} enregistrée, mais pas les touches de {slots} : {reason}',
+    no_remotes:
+      'Aucune télécommande Harmony n’est appairée. Une fois qu’une le sera, ses touches se règlent ici ou dans Réglages, Télécommandes.',
+    control_no_remotes: 'Aucune télécommande Harmony appairée',
+    saved_without_buttons: '{name} enregistrée, mais pas toutes ses touches : {reasons}',
+    slot_reason: '{slot} : {reason}',
     remotes_unreadable: 'Les télécommandes appairées n’ont pas pu être lues : {reason}',
     no_steps: 'Aucune étape.',
     add_command: 'Ajouter une commande',

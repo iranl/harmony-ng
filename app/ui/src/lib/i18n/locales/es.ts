@@ -1547,10 +1547,12 @@ const es: Catalog = {
     buttons_proposed:
       'Lo hemos rellenado a partir de los dispositivos elegidos. {set} de {total} teclas asignadas.',
     buttons_where: 'Se guarda con la actividad en el mapa de teclas de {slots}.',
-    no_remotes:
-      'No hay ningún mando emparejado. Cuando lo haya, sus teclas se podrán asignar aquí o en Ajustes, Mandos.',
     map_unreadable: 'No se pudieron leer las teclas de {slot}: {reason}',
-    saved_without_buttons: '{name} guardada, pero no las teclas de {slots}: {reason}',
+    no_remotes:
+      'No hay ningún mando Harmony emparejado. Cuando lo haya, sus teclas se podrán configurar aquí o en Ajustes, Mandos.',
+    control_no_remotes: 'Ningún mando Harmony emparejado',
+    saved_without_buttons: '{name} guardada, pero no todas sus teclas: {reasons}',
+    slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'No se pudieron leer los mandos emparejados: {reason}',
     no_steps: 'Sin pasos.',
     add_command: 'Añadir un comando',

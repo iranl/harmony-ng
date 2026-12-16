@@ -1560,10 +1560,12 @@ const nl: Catalog = {
     buttons_proposed:
       'We hebben dit ingevuld op basis van de gekozen apparaten. {set} van {total} toetsen ingesteld.',
     buttons_where: 'Wordt met de activiteit opgeslagen in de toetsindeling van {slots}.',
-    no_remotes:
-      'Er is geen afstandsbediening gekoppeld. Daarna stel je de toetsen hier of in Instellingen, Afstandsbedieningen in.',
     map_unreadable: 'De toetsen van {slot} konden niet worden gelezen: {reason}',
-    saved_without_buttons: '{name} opgeslagen, maar niet de toetsen van {slots}: {reason}',
+    no_remotes:
+      'Er is geen Harmony-afstandsbediening gekoppeld. Zodra er een is, stel je de toetsen hier in of bij Instellingen, Afstandsbedieningen.',
+    control_no_remotes: 'Geen Harmony-afstandsbediening gekoppeld',
+    saved_without_buttons: '{name} opgeslagen, maar niet al zijn toetsen: {reasons}',
+    slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'De gekoppelde afstandsbedieningen konden niet worden gelezen: {reason}',
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',

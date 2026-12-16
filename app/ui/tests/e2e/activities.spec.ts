@@ -163,7 +163,9 @@ test('creates an activity in five steps and finds it in the list', async ({ page
     {
       path: 'rf-mapping-save',
       body: {
+        // The remote's only activity: an empty "-1" keeps it from being every one's fallback.
         activities: {
+          '-1': {},
           '11': {
             VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '1', command: 'VolumeUp' },
             VolumeDown: {

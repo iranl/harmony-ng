@@ -1532,10 +1532,12 @@ const en = {
     control_unchanged: 'The remotes’ keys stay as they are',
     buttons_proposed: 'We filled these in from the devices you picked. {set} of {total} keys set.',
     buttons_where: 'Saved with the activity, to the button map of {slots}.',
-    no_remotes:
-      'No remote is paired. Once one is, its keys can be set here or in Settings, Remotes.',
     map_unreadable: 'The keys of {slot} could not be read: {reason}',
-    saved_without_buttons: '{name} saved, but not the keys of {slots}: {reason}',
+    no_remotes:
+      'No Harmony remote is paired. Once one is, its keys can be set here or in Settings, Remotes.',
+    control_no_remotes: 'No Harmony remote is paired',
+    saved_without_buttons: '{name} saved, but not all its keys: {reasons}',
+    slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'The paired remotes could not be read: {reason}',
     no_steps: 'No steps.',
     add_command: 'Add a command',

@@ -175,7 +175,6 @@
   function open(index: number): void {
     advanced = false;
     if (steps[index] === 'inputs') proposeOnce();
-    if (steps[index] === 'buttons' && draft) buttons.proposeOnce(draft, devices);
     current = index;
     reached = Math.max(reached, index);
   }
@@ -235,16 +234,17 @@
   async function save(): Promise<void> {
     if (!draft || blocked || saving) return;
     const changes = draft;
-    // What the Hub stored is the new starting point, with the id it gave a new activity. Its
-    // keys go to the remotes' maps after it: a new activity has no id before.
+    // What the Hub stored is the new starting point. The keys, taken now (the user may open
+    // another activity before the answer), go to the remotes after it: a new one has no id before.
+    const keys = buttons.plan(changes, devices);
     await write(
       async () => {
         const stored = await saveDraft(http, changes);
-        await buttons.apply(stored.id, changes, devices);
+        await keys.apply(stored.id);
         return draftFromActivity(stored);
       },
       {
-        done: (stored) => buttons.savedMessage(stored.name),
+        done: (stored) => keys.message(stored.name),
         refused: (why) => t('activity_editor.save_failed', { reason: why }),
         failure: (why) => t('activities.save_failed_named', { name: changes.name, reason: why }),
       },
@@ -353,7 +353,7 @@
         {devices}
         {problems}
         {powerOff}
-        buttons={buttons.summary(devices)}
+        {buttons}
         onopen={(id) => (steps.includes(id) ? open(steps.indexOf(id)) : (advanced = true))}
       />
     {/if}

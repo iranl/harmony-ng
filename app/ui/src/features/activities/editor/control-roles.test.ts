@@ -8,10 +8,23 @@ import {
   roleCount,
   roleDevices,
   roleKeys,
+  withActivitiesSection,
   withRoles,
 } from './control-roles';
 
-const devices = [receiver, streamer, tv, lamp];
+/** A combined device (docs/API.md 3.10): VolumeUp over infrared and over a plugin. */
+const combined: Device = {
+  id: '3009',
+  name: 'Samsung TV',
+  type: 'IR',
+  commands: [
+    { id: 'a1', name: 'VolumeUp', transport: 'ir' },
+    { id: 'b2', name: 'VolumeUp', transport: 'plugin', plugin: 'samsung-tv' },
+    { id: 'c3', name: 'VolumeDown', transport: 'ir' },
+  ],
+};
+const devices = [receiver, streamer, tv, lamp, combined];
+const volume = (id: string) => ({ ...keepRoles(), volume: id });
 const bind = (deviceId: string, command: string) => ({
   type: 'command',
   action: 'device_cmd',
@@ -86,9 +99,16 @@ describe('control roles', () => {
   it('leaves a key the device has no command for, and a map it binds nothing in', () => {
     const empty: RemoteSlotMap = { activities: {} };
     expect(withRoles(empty, '9', { ...keepRoles(), channels: lamp.id }, devices)).toBe(empty);
-    expect(
-      withRoles(empty, '9', { ...keepRoles(), volume: receiver.id }, devices).activities,
-    ).toHaveProperty('9.VolumeUp');
+    // The activity becomes the map's only one: an empty "-1" keeps it from being every
+    // activity's fallback.
+    expect(withRoles(empty, '9', volume(receiver.id), devices).activities).toEqual({
+      '-1': {},
+      '9': {
+        VolumeUp: bind(receiver.id, 'VolumeUp'),
+        VolumeDown: bind(receiver.id, 'VolumeDown'),
+        VolumeMute: bind(receiver.id, 'Mute'),
+      },
+    });
 
     const kept = withRoles(
       { activities: { '9': { Guide: bind(tv.id, 'Guide') } } },
@@ -112,8 +132,130 @@ describe('control roles', () => {
       },
     };
 
-    expect(roleDevices(map, '1101', 'volume')).toEqual([receiver.id, tv.id]);
-    expect(roleDevices(map, '1101', 'navigation')).toEqual([]);
-    expect(roleDevices(map, '42', 'volume')).toEqual([]);
+    expect(roleDevices(map, '1101', 'volume', devices)).toEqual([receiver.id, tv.id]);
+    expect(roleDevices(map, '1101', 'navigation', devices)).toEqual([]);
+  });
+
+  it('finds the role’s keys as the Hub does: the fallback entry, the number pad device', () => {
+    const map: RemoteSlotMap = {
+      activities: {
+        '-1': { VolumeUp: bind(receiver.id, 'VolumeUp'), Guide: { action: 'layer_toggle' } },
+        '1101': { numpadDevice: tv.id },
+      },
+    };
+
+    expect(roleDevices(map, '1101', 'volume', devices)).toEqual([receiver.id]);
+    // Number keys go to the number pad device's commands of their name.
+    expect(roleDevices(map, '1101', 'numbers', devices)).toEqual([tv.id]);
+    // A key bound to something else than a device command sends to no device.
+    expect(roleDevices(map, '1101', 'navigation', devices)).toEqual([]);
+  });
+
+  it('leaves a key that already sends that command, whatever its transport, and writes nothing', () => {
+    const onPlugin = {
+      type: 'command',
+      action: 'device_cmd',
+      deviceId: combined.id,
+      command: 'VolumeUp',
+      commandId: 'b2',
+      transport: 'plugin',
+      plugin: 'samsung-tv',
+      value: 0.5,
+    };
+    const map: RemoteSlotMap = {
+      activities: {
+        '-1': { VolumeDown: { deviceId: combined.id, command: 'VolumeDown' } },
+        '7': { VolumeUp: onPlugin },
+      },
+    };
+
+    // VolumeDown comes from the fallback entry, without "type", and already does what is asked.
+    expect(withRoles(map, '7', volume(combined.id), devices)).toBe(map);
+  });
+
+  it('writes the command’s reference, and keeps confirm, multi-press and a fixed value', () => {
+    const map: RemoteSlotMap = {
+      activities: {
+        '-1': {},
+        '7': {
+          VolumeUp: {
+            ...bind(receiver.id, 'VolumeUp'),
+            confirm: true,
+            doublePress: bind(tv.id, 'Mute'),
+            longPressMs: 900,
+          },
+          VolumeDown: { ...bind(combined.id, 'VolumeUp'), commandId: 'b2', value: 3 },
+        },
+      },
+    };
+    const next = withRoles(map, '7', volume(combined.id), devices).activities['7']!;
+
+    expect(next['VolumeUp']).toEqual({
+      ...bind(combined.id, 'VolumeUp'),
+      commandId: 'a1',
+      transport: 'ir',
+      confirm: true,
+      doublePress: bind(tv.id, 'Mute'),
+      longPressMs: 900,
+    });
+    expect(next['VolumeDown']).toEqual({
+      ...bind(combined.id, 'VolumeDown'),
+      commandId: 'c3',
+      transport: 'ir',
+    });
+    // The same command again keeps its value.
+    const again = withRoles(
+      { activities: { '-1': {}, '7': { VolumeMute: { ...bind(receiver.id, 'Mute'), value: 4 } } } },
+      '7',
+      volume(receiver.id),
+      devices,
+    );
+    expect(again.activities['7']!['VolumeMute']).toEqual({
+      ...bind(receiver.id, 'Mute'),
+      value: 4,
+    });
+  });
+
+  it('leaves a key bound by hand to something else than a device command', () => {
+    const layer = { action: 'layer_toggle', layer: 'tv' };
+    const map: RemoteSlotMap = {
+      activities: {
+        '-1': {},
+        '7': { VolumeUp: layer, VolumeDown: {}, VolumeMute: { type: 'none' } },
+      },
+    };
+
+    expect(withRoles(map, '7', volume(receiver.id), devices)).toBe(map);
+    // A key with only a long press gets its press.
+    const held = { longPress: bind(tv.id, 'Mute') };
+    const next = withRoles(
+      { activities: { '-1': {}, '7': { VolumeUp: held } } },
+      '7',
+      volume(receiver.id),
+      devices,
+    );
+    expect(next.activities['7']!['VolumeUp']).toEqual({
+      ...bind(receiver.id, 'VolumeUp'),
+      ...held,
+    });
+  });
+
+  it('moves an older map’s activities into "activities", unchanged', () => {
+    const older = {
+      activities: {},
+      devices: { [tv.id]: {} },
+      '-1': { VolumeUp: bind(tv.id, 'VolumeUp') },
+      '1101': { Guide: bind(tv.id, 'Guide') },
+    } as RemoteSlotMap;
+
+    expect(withActivitiesSection(older)).toEqual({
+      activities: {
+        '-1': { VolumeUp: bind(tv.id, 'VolumeUp') },
+        '1101': { Guide: bind(tv.id, 'Guide') },
+      },
+      devices: { [tv.id]: {} },
+    });
+    const current: RemoteSlotMap = { activities: { '1': {} } };
+    expect(withActivitiesSection(current)).toBe(current);
   });
 });

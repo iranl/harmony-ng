@@ -14,6 +14,7 @@
     type ProblemCode,
   } from '../draft';
   import { activityIconName } from '../icons';
+  import type { ActivityButtons } from './activity-buttons.svelte';
 
   /**
    * What will be saved, each part a way back to its step, and what the checks found before the
@@ -24,8 +25,8 @@
     devices: Device[];
     problems: DraftProblem[];
     powerOff: boolean;
-    /** What the Buttons step sets on the remotes. */
-    buttons: string;
+    /** The Buttons step's choice, of the draft's devices. */
+    buttons: Pick<ActivityButtons, 'summary'>;
     onopen: (step: 'name' | 'devices' | 'inputs' | 'buttons' | 'sequences') => void;
   }
 
@@ -101,7 +102,7 @@
       />
       <ListRow
         title={t('activity_editor.step_buttons')}
-        subtitle={buttons}
+        subtitle={buttons.summary(draftDevices(draft, devices))}
         chevron
         onclick={() => onopen('buttons')}
       />

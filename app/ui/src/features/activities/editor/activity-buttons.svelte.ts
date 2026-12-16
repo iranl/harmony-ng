@@ -10,6 +10,7 @@ import {
   CONTROL_ROLES,
   keepRoles,
   proposeRoles,
+  withActivitiesSection,
   withRoles,
   type ControlRole,
   type RoleChoice,
@@ -38,10 +39,66 @@ export interface SlotFailure {
 }
 
 /**
+ * What a save writes into the remotes' maps, taken when it starts: the user may open another
+ * activity before the Hub answers, and the editor's state is then that activity's.
+ */
+export class ButtonsWrite {
+  /** The remotes the write could not reach, and why. */
+  failures: SlotFailure[] = [];
+
+  constructor(
+    private readonly http: MapHttp,
+    /** Null writes nothing. */
+    private readonly choice: RoleChoice | null,
+    /** The draft's devices. */
+    private readonly devices: readonly Device[],
+    /** The paired remotes: a role can be picked only once they are known. */
+    private readonly slots: readonly RfSlot[],
+    /** Called once the activity is saved and its keys written or told. */
+    private readonly written: () => void,
+  ) {}
+
+  /**
+   * Writes the roles into each paired remote's map, read again first. The activity is saved by
+   * then, so a failure stops nothing else: it is told by {@link message}. A map of the older
+   * layout gets its activities moved into `activities` first (withActivitiesSection()).
+   */
+  async apply(activityId: string): Promise<void> {
+    if (this.choice === null) return;
+    try {
+      await this.write(activityId, this.choice);
+    } finally {
+      this.written();
+    }
+  }
+
+  private async write(activityId: string, choice: RoleChoice): Promise<void> {
+    for (const slot of this.slots) {
+      try {
+        const map = withActivitiesSection(await getButtonMap(this.http, slot.slot));
+        const next = withRoles(map, activityId, choice, this.devices);
+        if (next !== map) await saveButtonMap(this.http, slot.slot, next);
+      } catch (error) {
+        this.failures.push({ slot, reason: errorMessage(error) });
+      }
+    }
+  }
+
+  /** "Watch TV saved", or which remotes did not take its keys, and why. */
+  message(name: string): string {
+    if (this.failures.length === 0) return t('activity_editor.saved', { name });
+    const each = this.failures.map(({ slot, reason }) =>
+      t('activity_editor.slot_reason', { slot: slotLabel(slot), reason }),
+    );
+    return t('activity_editor.saved_without_buttons', { name, reasons: each.join('; ') });
+  }
+}
+
+/**
  * The editor's Buttons step (docs/UI_DESIGN.md 7.4): the control roles chosen for the activity,
- * written into the button map of every paired remote once the Hub has stored the activity (a new
- * one has no id before). The maps are read to show what the keys do now, and read again at the
- * write, so a change another client made meanwhile stays.
+ * written into the button map of every paired Harmony remote once the Hub has stored the
+ * activity (a new one has no id before). The maps are read to show what the keys do now, and read
+ * again at the write, so a change another client made meanwhile stays.
  */
 export class ActivityButtons {
   choice = $state<RoleChoice>(keepRoles());
@@ -55,12 +112,14 @@ export class ActivityButtons {
   /** Whether a save would write anything. */
   changed = $derived(CONTROL_ROLES.some((role) => this.choice[role] !== ''));
 
-  /** The paired remotes the roles go to. */
-  private slots: readonly RfSlot[] = [];
-  /** The remotes the last {@link apply} could not write. */
-  private unset: SlotFailure[] = [];
+  /** The paired remotes the roles go to; null until known. */
+  slots = $state.raw<readonly RfSlot[] | null>(null);
   private proposedFor: string | null = null;
+  /** The last proposal: a role that differs from it was picked by hand. */
+  private proposal: RoleChoice | null = null;
   private reads = 0;
+  /** Counts the activities opened ({@link reset}). */
+  private opened = 0;
 
   constructor(private readonly http: MapHttp) {}
 
@@ -71,7 +130,8 @@ export class ActivityButtons {
     const maps = await Promise.all(
       slots.map(async (slot): Promise<SlotMap> => {
         try {
-          return { slot, map: await getButtonMap(this.http, slot.slot), error: null };
+          const map = withActivitiesSection(await getButtonMap(this.http, slot.slot));
+          return { slot, map, error: null };
         } catch (error) {
           return { slot, map: null, error: errorMessage(error) };
         }
@@ -92,20 +152,27 @@ export class ActivityButtons {
   }
 
   /**
-   * Proposes the roles once per set of devices, for an activity the Hub does not have yet: an
-   * existing one keeps its keys until a role is picked.
+   * Proposes the roles once per set of devices, for an activity the Hub does not have yet and
+   * once a remote is known to be paired: an existing one keeps its keys until a role is picked. A
+   * role picked by hand, on a device the activity still has, stays.
    */
   proposeOnce(draft: ActivityDraft, all: readonly Device[]): void {
-    if (draft.id !== undefined) return;
+    if (draft.id !== undefined || !this.slots?.length) return;
     const devices = draftDevices(draft, all);
     const key = devices.map((device) => device.id).join('\n');
     if (key === this.proposedFor) return;
     this.proposedFor = key;
     const proposal = proposeRoles(devices);
     if (!CONTROL_ROLES.some((role) => proposal[role] !== '')) return;
+    const has = (id: string) => devices.some((device) => String(device.id) === id);
+    const byHand = (role: ControlRole) =>
+      this.proposal !== null && this.choice[role] !== this.proposal[role] && has(this.choice[role]);
     // Undo goes back to the choice from before the first proposal, not the one before.
     this.beforeProposal ??= $state.snapshot(this.choice);
-    this.choice = proposal;
+    this.proposal = proposal;
+    this.choice = Object.fromEntries(
+      CONTROL_ROLES.map((role) => [role, byHand(role) ? this.choice[role] : proposal[role]]),
+    ) as RoleChoice;
   }
 
   undo(): void {
@@ -116,50 +183,29 @@ export class ActivityButtons {
   /** Another activity: nothing chosen, nothing read. */
   reset(): void {
     this.reads += 1;
+    this.opened += 1;
     this.choice = keepRoles();
     this.beforeProposal = this.maps = this.proposedFor = this.status = this.statusError = null;
-    this.slots = [];
+    this.proposal = this.slots = null;
   }
 
   /**
-   * Writes the chosen roles into each paired remote's map, read again first, with the devices
-   * the draft still has, then starts over from no choice. The remotes whose map was not written
-   * are kept for {@link savedMessage}: the activity is saved by then, so a failure stops nothing
-   * else.
+   * What a save writes, taken now. Once written, or told in the snackbar, nothing is left to save:
+   * the choice starts over, unless another activity was opened meanwhile (it is that one's then).
    */
-  async apply(activityId: string, draft: ActivityDraft, all: readonly Device[]): Promise<void> {
-    this.unset = [];
-    if (!this.changed) return;
-    const choice = $state.snapshot(this.choice);
-    const devices = draftDevices(draft, all);
-    for (const slot of this.slots) {
-      try {
-        const map = await getButtonMap(this.http, slot.slot);
-        const next = withRoles(map, activityId, choice, devices);
-        if (JSON.stringify(next) !== JSON.stringify(map)) {
-          await saveButtonMap(this.http, slot.slot, next);
-        }
-      } catch (error) {
-        this.unset.push({ slot, reason: errorMessage(error) });
-      }
-    }
-    // Written, or told in the snackbar: nothing is left to save or to discard.
-    this.choice = keepRoles();
-    this.beforeProposal = null;
-  }
-
-  /** "Watch TV saved", or which remotes did not take its keys, and why. */
-  savedMessage(name: string): string {
-    if (this.unset.length === 0) return t('activity_editor.saved', { name });
-    return t('activity_editor.saved_without_buttons', {
-      name,
-      slots: this.unset.map(({ slot }) => slotLabel(slot)).join(', '),
-      reason: this.unset[0]!.reason,
+  plan(draft: ActivityDraft, all: readonly Device[]): ButtonsWrite {
+    const choice = this.changed ? ($state.snapshot(this.choice) as RoleChoice) : null;
+    const opened = this.opened;
+    return new ButtonsWrite(this.http, choice, draftDevices(draft, all), this.slots ?? [], () => {
+      if (opened !== this.opened) return;
+      this.choice = keepRoles();
+      this.beforeProposal = null;
     });
   }
 
-  /** "Volume: AV Receiver · Playback: Streaming Box", for Review. */
+  /** "Volume: AV Receiver · Playback: Streaming Box", for Review, from the draft's devices. */
   summary(devices: readonly Device[]): string {
+    if (this.slots?.length === 0) return t('activity_editor.control_no_remotes');
     const parts = CONTROL_ROLES.flatMap((role) => {
       const device = devices.find((each) => String(each.id) === this.choice[role]);
       return device ? [`${t(ROLE_LABELS[role])}: ${device.name}`] : [];

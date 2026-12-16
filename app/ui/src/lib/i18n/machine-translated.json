@@ -1941,10 +1941,12 @@
     "activity_editor.control_unchanged",
     "activity_editor.buttons_proposed",
     "activity_editor.buttons_where",
-    "activity_editor.no_remotes",
     "activity_editor.map_unreadable",
+    "activity_editor.remotes_unreadable",
+    "activity_editor.no_remotes",
+    "activity_editor.control_no_remotes",
     "activity_editor.saved_without_buttons",
-    "activity_editor.remotes_unreadable"
+    "activity_editor.slot_reason"
   ],
   "es": [
     "terms.activity",
@@ -3889,10 +3891,12 @@
     "activity_editor.control_unchanged",
     "activity_editor.buttons_proposed",
     "activity_editor.buttons_where",
-    "activity_editor.no_remotes",
     "activity_editor.map_unreadable",
+    "activity_editor.remotes_unreadable",
+    "activity_editor.no_remotes",
+    "activity_editor.control_no_remotes",
     "activity_editor.saved_without_buttons",
-    "activity_editor.remotes_unreadable"
+    "activity_editor.slot_reason"
   ],
   "fr": [
     "terms.activity",
@@ -5838,10 +5842,12 @@
     "activity_editor.control_unchanged",
     "activity_editor.buttons_proposed",
     "activity_editor.buttons_where",
-    "activity_editor.no_remotes",
     "activity_editor.map_unreadable",
+    "activity_editor.remotes_unreadable",
+    "activity_editor.no_remotes",
+    "activity_editor.control_no_remotes",
     "activity_editor.saved_without_buttons",
-    "activity_editor.remotes_unreadable"
+    "activity_editor.slot_reason"
   ],
   "it": [
     "terms.activity",
@@ -7786,10 +7792,12 @@
     "activity_editor.control_unchanged",
     "activity_editor.buttons_proposed",
     "activity_editor.buttons_where",
-    "activity_editor.no_remotes",
     "activity_editor.map_unreadable",
+    "activity_editor.remotes_unreadable",
+    "activity_editor.no_remotes",
+    "activity_editor.control_no_remotes",
     "activity_editor.saved_without_buttons",
-    "activity_editor.remotes_unreadable"
+    "activity_editor.slot_reason"
   ],
   "nl": [
     "terms.activity",
@@ -9735,9 +9743,11 @@
     "activity_editor.control_unchanged",
     "activity_editor.buttons_proposed",
     "activity_editor.buttons_where",
-    "activity_editor.no_remotes",
     "activity_editor.map_unreadable",
+    "activity_editor.remotes_unreadable",
+    "activity_editor.no_remotes",
+    "activity_editor.control_no_remotes",
     "activity_editor.saved_without_buttons",
-    "activity_editor.remotes_unreadable"
+    "activity_editor.slot_reason"
   ]
 }

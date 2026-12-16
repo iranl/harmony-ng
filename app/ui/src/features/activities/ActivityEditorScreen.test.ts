@@ -230,7 +230,8 @@ describe('ActivityEditorScreen, a new activity', () => {
         stopSequence: [],
       },
     ]);
-    // Its keys go to both paired remotes, under the id the Hub gave the activity.
+    // Its keys go to both paired remotes, under the id the Hub gave the activity. As the
+    // remote's only activity, it would be every activity's fallback: an empty "-1" keeps it its own.
     const bind = (deviceId: string, command: string) => ({
       type: 'command',
       action: 'device_cmd',
@@ -251,7 +252,7 @@ describe('ActivityEditorScreen, a new activity', () => {
     expect(mapSaves).toEqual(
       [1, 2].map((slot) => ({
         slot,
-        map: { activities: { '11': keys }, devices: {}, layers: {} },
+        map: { activities: { '-1': {}, '11': keys }, devices: {}, layers: {} },
       })),
     );
     expect(snackbar.current?.message).toBe('Play saved');
@@ -725,7 +726,8 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
       {
         slot: 1,
         keys: {
-          VolumeUp: { ...volume, command: 'VolumeUp' },
+          // Already the receiver's VolumeUp: left as it was stored.
+          VolumeUp: amp('VolumeUp'),
           Guide: amp('InputCd'),
           VolumeDown: { ...volume, command: 'VolumeDown' },
           VolumeMute: { ...volume, command: 'Mute' },
@@ -755,7 +757,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     expect(saves).toHaveLength(1);
     expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
     expect(snackbar.current?.message).toBe(
-      'Music saved, but not the keys of Slot 2 · Harmony Companion: Mapping too large',
+      'Music saved, but not all its keys: Slot 2 · Harmony Companion: Mapping too large',
     );
     expect(back).toHaveBeenCalledWith('/activities');
   });
@@ -783,7 +785,7 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
 
     expect(mapSaves.map(({ slot }) => slot)).toEqual([1]);
     expect(snackbar.current?.message).toBe(
-      'Music saved, but not the keys of Slot 2 · Harmony Companion: Cannot reach the Hub',
+      'Music saved, but not all its keys: Slot 2 · Harmony Companion: Cannot reach the Hub',
     );
   });
 
@@ -795,11 +797,99 @@ describe('ActivityEditorScreen, the Buttons step of an existing activity', () =>
     await next();
     await next('Next: Buttons');
 
-    expect(screen.getByText(/^No remote is paired\./)).toBeInTheDocument();
+    expect(screen.getByText(/^No Harmony remote is paired\./)).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Volume' })).toBeNull();
     await next('Next: Review');
+    // Nothing is proposed for remotes that are not there.
+    expect(screen.getByText('No Harmony remote is paired')).toBeInTheDocument();
     await next('Save activity');
     expect(mapSaves).toEqual([]);
+  });
+
+  it('offers a device for a role only when it has a command for one of its keys', async () => {
+    open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Lamp' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
+
+    const names = (role: string) =>
+      within(screen.getByRole('combobox', { name: role }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    expect(names('Volume')).toEqual(['Keep as it is', 'Receiver · 3 keys', 'TV · 1 key']);
+    expect(names('Channels')).toEqual(['Keep as it is', 'TV · 2 keys']);
+  });
+
+  it('shows in Review only the roles of devices the activity still has', async () => {
+    open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Devices and roles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Receiver' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+
+    expect(screen.queryByText(/Volume: Receiver/)).toBeNull();
+    expect(screen.getByText('The remotes’ keys stay as they are')).toBeInTheDocument();
+  });
+
+  it('asks before leaving with only a role picked', async () => {
+    const { router } = open({ id: '2' }, fakeHub([music], { maps: maps() }));
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+
+    await router.navigate('/devices');
+    expect(router.leavePending).toBe(true);
+  });
+
+  /** Music and Movie night, Music's save held until `answer()`; the maps' saves go through. */
+  function heldSave() {
+    const movie: Activity = { ...music, id: '4', name: 'Movie night', order: 3 };
+    const hub = fakeHub([music, movie], { maps: maps() });
+    const store = hub.http.post.getMockImplementation()!;
+    let answer: () => void = () => undefined;
+    hub.http.post.mockImplementation((path, body) =>
+      path.startsWith('/api/rf-mapping')
+        ? store(path, body)
+        : new Promise((done) => (answer = () => done(store(path, body)))),
+    );
+    return { ...open({ id: '2' }, hub), answer: () => answer() };
+  }
+
+  it('writes the keys picked when the save started, once another activity is open', async () => {
+    const { rerender, answer, mapSaves, snackbar } = heldSave();
+    await toButtons();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    await rerender({ params: { id: '4' } });
+    await screen.findByDisplayValue('Movie night');
+
+    answer();
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music saved'));
+    expect(mapSaves.map(({ slot, map }) => [slot, Object.keys(map.activities)])).toEqual([
+      [1, ['2']],
+      [2, ['2']],
+    ]);
+    expect(mapSaves[1]!.map.activities['2']!['VolumeDown']).toMatchObject({ deviceId: '1' });
+  });
+
+  it('leaves the keys picked in another activity, opened during a save without keys', async () => {
+    const { rerender, answer, mapSaves, snackbar } = heldSave();
+    await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save activity');
+    await rerender({ params: { id: '4' } });
+    await screen.findByDisplayValue('Movie night');
+    await userEvent.click(screen.getByRole('button', { name: 'Buttons' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Volume' }), '1');
+
+    answer();
+    await vi.waitFor(() => expect(snackbar.current?.message).toBe('Music room saved'));
+    expect(mapSaves).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
   });
 
   it('reads the paired remotes itself before the Hub’s events give them', async () => {

@@ -1572,10 +1572,12 @@ const de: Catalog = {
     buttons_proposed:
       'Wir haben dies anhand der gewählten Geräte ausgefüllt. {set} von {total} Tasten belegt.',
     buttons_where: 'Wird mit der Aktivität in der Tastenbelegung von {slots} gespeichert.',
-    no_remotes:
-      'Keine Fernbedienung gekoppelt. Danach lassen sich ihre Tasten hier oder unter Einstellungen, Fernbedienungen belegen.',
     map_unreadable: 'Die Tasten von {slot} konnten nicht gelesen werden: {reason}',
-    saved_without_buttons: '{name} gespeichert, aber nicht die Tasten von {slots}: {reason}',
+    no_remotes:
+      'Keine Harmony-Fernbedienung ist gekoppelt. Sobald eine gekoppelt ist, lassen sich ihre Tasten hier oder unter Einstellungen, Fernbedienungen festlegen.',
+    control_no_remotes: 'Keine Harmony-Fernbedienung gekoppelt',
+    saved_without_buttons: '{name} gespeichert, aber nicht alle Tasten: {reasons}',
+    slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'Die gekoppelten Fernbedienungen konnten nicht gelesen werden: {reason}',
     no_steps: 'Keine Schritte.',
     add_command: 'Befehl hinzufügen',

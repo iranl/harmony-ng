@@ -19,9 +19,10 @@
 
   /**
    * The Buttons step (docs/UI_DESIGN.md 7.4): which of the activity's devices takes the volume,
-   * the navigation, the playback, the channels and the number keys of every paired remote. A new
-   * activity starts from a proposal, with Undo; an existing one keeps its keys until a role is
-   * picked, and says what each role's keys do now on each remote.
+   * the navigation, the playback, the channels and the number keys of every paired Harmony
+   * remote. A new activity starts from a proposal, once the remotes are known, with Undo; an
+   * existing one keeps its keys until a role is picked, and says what each role's keys do now on
+   * each remote, as the Hub finds them.
    */
   interface Props {
     buttons: ActivityButtons;
@@ -46,9 +47,13 @@
   // svelte-ignore state_referenced_locally
   if (rfStatus === null && buttons.status === null) void buttons.readStatus();
 
+  // The proposal waits for the paired remotes: with none, nothing would be written.
   $effect(() => {
     if (slotKey === null) return;
-    untrack(() => void buttons.load(slots ?? []));
+    untrack(() => {
+      void buttons.load(slots ?? []);
+      buttons.proposeOnce(draft, devices);
+    });
   });
 
   const nameOf = (id: string) => devices.find((device) => String(device.id) === id)?.name ?? id;
@@ -83,7 +88,7 @@
     const id = draft.id;
     if (id === undefined || !buttons.maps) return undefined;
     const now = buttons.maps.flatMap(({ slot, map }) =>
-      map ? [{ slot, names: roleDevices(map, id, role).map(nameOf).join(', ') }] : [],
+      map ? [{ slot, names: roleDevices(map, id, role, devices).map(nameOf).join(', ') }] : [],
     );
     if (now.length === 0) return undefined;
     if (now.every((each) => each.names === now[0]!.names)) {

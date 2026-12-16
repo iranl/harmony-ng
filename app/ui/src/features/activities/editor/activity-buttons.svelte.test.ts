@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { HubHttpClient } from '../../../lib/services/http';
 import type { RemoteSlotMap, RfSlot } from '../../../lib/services/types';
-import { movieActivity, receiver, remoteDevicesFixture, tv } from '../../../test/fixtures/remote';
+import {
+  movieActivity,
+  receiver,
+  remoteDevicesFixture,
+  streamer,
+  tv,
+} from '../../../test/fixtures/remote';
 import { draftFromActivity, type ActivityDraft } from '../draft';
 import { ActivityButtons } from './activity-buttons.svelte';
 import { keepRoles } from './control-roles';
@@ -32,12 +38,17 @@ describe('ActivityButtons', () => {
     await setLocale('en');
   });
 
-  it('proposes roles once per set of devices, and only for a new activity', () => {
+  it('proposes roles once per set of devices, for a new activity and a paired remote only', async () => {
     const { buttons } = setup();
-
-    buttons.proposeOnce(draftFromActivity(movieActivity), devices);
+    buttons.proposeOnce(newDraft(), devices);
+    expect(buttons.choice).toEqual(keepRoles());
+    await buttons.load([]);
+    buttons.proposeOnce(newDraft(), devices);
     expect(buttons.choice).toEqual(keepRoles());
 
+    await buttons.load([elite]);
+    buttons.proposeOnce(draftFromActivity(movieActivity), devices);
+    expect(buttons.choice).toEqual(keepRoles());
     buttons.proposeOnce(newDraft(), devices);
     expect(buttons.choice.volume).toBe(receiver.id);
     buttons.choice.volume = '';
@@ -46,8 +57,22 @@ describe('ActivityButtons', () => {
     expect(buttons.choice.volume).toBe('');
   });
 
-  it('undoes back to the choice from before the first proposal', () => {
+  it('keeps a role picked by hand when the devices change, on a device still there', async () => {
     const { buttons } = setup();
+    await buttons.load([elite]);
+    buttons.proposeOnce(newDraft(), devices);
+    buttons.choice.channels = receiver.id;
+    buttons.choice.navigation = tv.id;
+
+    buttons.proposeOnce({ ...newDraft(), deviceIds: [receiver.id, streamer.id] }, devices);
+    // Channels stays on the receiver; navigation was on the TV, which the activity left.
+    expect(buttons.choice.channels).toBe(receiver.id);
+    expect(buttons.choice.navigation).toBe(streamer.id);
+  });
+
+  it('undoes back to the choice from before the first proposal', async () => {
+    const { buttons } = setup();
+    await buttons.load([elite]);
     buttons.choice.channels = tv.id;
     buttons.proposeOnce(newDraft(), devices);
     buttons.proposeOnce({ ...newDraft(), deviceIds: [receiver.id] }, devices);
@@ -78,39 +103,41 @@ describe('ActivityButtons', () => {
 
   it('writes nothing when no role is picked, and nothing to a map that would not change', async () => {
     const bound = {
-      VolumeUp: {
-        type: 'command',
-        action: 'device_cmd',
-        deviceId: receiver.id,
-        command: 'VolumeUp',
-      },
-      VolumeDown: {
-        type: 'command',
-        action: 'device_cmd',
-        deviceId: receiver.id,
-        command: 'VolumeDown',
-      },
+      VolumeUp: { deviceId: receiver.id, command: 'VolumeUp' },
+      VolumeDown: { command: 'VolumeDown', action: 'device_cmd', deviceId: receiver.id },
       VolumeMute: { type: 'command', action: 'device_cmd', deviceId: receiver.id, command: 'Mute' },
     };
-    const { saved, buttons } = setup({
-      1: { activities: { '7': bound }, devices: {}, layers: {} },
-    });
+    const { saved, buttons } = setup({ 1: { activities: { '-1': {}, '7': bound } } });
     await buttons.load([elite, companion]);
 
-    await buttons.apply('7', newDraft(), devices);
+    await buttons.plan(newDraft(), devices).apply('7');
     expect(saved).toEqual([]);
 
     buttons.choice.volume = receiver.id;
-    await buttons.apply('7', newDraft(), devices);
-    expect(saved).toEqual([
-      {
-        path: '/api/rf-mapping-save?slot=2',
-        body: { activities: { '7': bound }, devices: {}, layers: {} },
-      },
-    ]);
-    expect(buttons.savedMessage('Movie')).toBe('Movie saved');
+    const keys = buttons.plan(newDraft(), devices);
+    await keys.apply('7');
+    expect(saved.map(({ path }) => path)).toEqual(['/api/rf-mapping-save?slot=2']);
+    expect(keys.message('Movie')).toBe('Movie saved');
     // Written: nothing is left to save.
     expect(buttons.changed).toBe(false);
+  });
+
+  it('writes what was chosen when the save started, and leaves the next activity’s choice', async () => {
+    const { saved, buttons } = setup();
+    await buttons.load([elite]);
+    buttons.choice.volume = receiver.id;
+    const keys = buttons.plan(newDraft(), devices);
+
+    // Another activity opened before the Hub answered the save, and a role picked there.
+    buttons.reset();
+    buttons.choice.channels = tv.id;
+    await keys.apply('7');
+
+    expect(saved).toHaveLength(1);
+    const written = (saved[0]!.body as RemoteSlotMap).activities['7']!;
+    expect(written).toHaveProperty('VolumeUp');
+    expect(written).not.toHaveProperty('ChannelUp');
+    expect(buttons.choice).toEqual({ ...keepRoles(), channels: tv.id });
   });
 
   it('writes no device the draft no longer has', async () => {
@@ -118,30 +145,50 @@ describe('ActivityButtons', () => {
     await buttons.load([elite]);
     buttons.choice.channels = tv.id;
 
-    await buttons.apply('7', { ...newDraft(), deviceIds: [receiver.id] }, devices);
+    await buttons.plan({ ...newDraft(), deviceIds: [receiver.id] }, devices).apply('7');
     expect(saved).toEqual([]);
   });
 
-  it('names each remote it could not write, and the first reason', async () => {
+  it('names each remote it could not write, with its reason', async () => {
     const { http, buttons } = setup();
     await buttons.load([elite, companion]);
     buttons.choice.volume = receiver.id;
-    http.post.mockRejectedValue(new Error('Mapping too large'));
+    http.post
+      .mockRejectedValueOnce(new Error('Mapping too large'))
+      .mockRejectedValueOnce(new Error('Remote map is corrupt'));
 
-    await buttons.apply('7', newDraft(), devices);
-    expect(buttons.savedMessage('Movie')).toBe(
-      'Movie saved, but not the keys of Slot 1 · Harmony Elite, Slot 2 · Harmony Companion: Mapping too large',
+    const keys = buttons.plan(newDraft(), devices);
+    await keys.apply('7');
+    expect(keys.message('Movie')).toBe(
+      'Movie saved, but not all its keys: Slot 1 · Harmony Elite: Mapping too large; Slot 2 · Harmony Companion: Remote map is corrupt',
     );
   });
 
-  it('reads the RF status for the step, and says why it could not', async () => {
+  it('sums up the draft’s devices only, and says when no remote is paired', async () => {
+    const { buttons } = setup();
+    buttons.choice.volume = receiver.id;
+    buttons.choice.channels = tv.id;
+    expect(buttons.summary([receiver])).toBe('Volume: AV Receiver');
+
+    await buttons.load([]);
+    expect(buttons.summary([receiver])).toBe('No Harmony remote is paired');
+  });
+
+  it('reads the RF status for the step, drops an answer from before a reset, and says why it could not', async () => {
     const { http, buttons } = setup();
     http.get.mockResolvedValueOnce({ slots: [elite] } as unknown as RemoteSlotMap);
     await buttons.readStatus();
     expect(buttons.status).toEqual({ slots: [elite] });
 
+    let answer: (status: RemoteSlotMap) => void = () => undefined;
+    http.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     buttons.reset();
+    const late = buttons.readStatus();
+    buttons.reset();
+    answer({ slots: [companion] } as unknown as RemoteSlotMap);
+    await late;
     expect(buttons.status).toBeNull();
+
     http.get.mockRejectedValueOnce(new Error('Cannot reach the Hub'));
     await buttons.readStatus();
     expect(buttons.statusError).toBe('Cannot reach the Hub');

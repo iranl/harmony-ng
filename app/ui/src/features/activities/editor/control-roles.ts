@@ -1,5 +1,12 @@
+import { commandIndex, commandSlot } from '../../../lib/services/devices';
 import type { Device, RemoteKeyBinding, RemoteSlotMap } from '../../../lib/services/types';
-import { presetBinding, presetChanges } from '../../settings/remotes/presets';
+import {
+  hasOwnPress,
+  resolveBinding,
+  withActivityKey,
+} from '../../settings/remotes/binding-source';
+import { commandsOf, keptValue, type MapContext } from '../../settings/remotes/button-map';
+import { presetChanges } from '../../settings/remotes/presets';
 import { isDisplay } from '../draft';
 
 /**
@@ -99,13 +106,82 @@ export function roleCount(
   return { set, total };
 }
 
-/** What a key keeps of its binding when a role rebinds its press: its long and double press. */
-const KEPT = ['longPress', 'doublePress', 'longPressMs', 'doublePressMs'] as const;
+/** What a key keeps of its binding when a role rebinds its press: its multi-press and confirm. */
+const KEPT = ['longPress', 'doublePress', 'longPressMs', 'doublePressMs', 'confirm'] as const;
+
+const activityAt = (activityId: string): MapContext => ({
+  scope: 'activity',
+  activityId,
+  deviceId: '',
+  layer: '',
+});
+
+const isEntry = (value: unknown): value is RemoteKeyBinding =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Whether a binding's press sends a device command (docs/API.md 7.6). */
+function sendsCommand(binding: RemoteKeyBinding): boolean {
+  const action = binding.action ?? binding.type;
+  return action === undefined
+    ? typeof binding.command === 'string'
+    : action === 'device_cmd' || action === 'command';
+}
 
 /**
- * The map with the activity's keys of each chosen role bound to that device, as the presets bind
- * them (a key already on that command keeps its fixed value). A key the device has no command for
- * keeps its binding; a rebound key keeps its long and double press. The map it was given is left as it was, and returned when no key changes.
+ * Whether a role may bind the key: one bound by hand to something else than a device command
+ * (a layer, a script, nothing at all with `{}` or `none`) stays as it is. A key with only a long
+ * or double press gets its press.
+ */
+function rebindable(old: unknown): boolean {
+  if (old === undefined) return true;
+  if (!isEntry(old)) return false;
+  if (hasOwnPress(old)) return sendsCommand(old);
+  return isEntry(old.longPress) || isEntry(old.doublePress);
+}
+
+/**
+ * The key bound to the device's command named `command`, with its reference (one name can be on
+ * two transports, docs/API.md 3.10); null when what the key sends now (`current`, its own
+ * binding or the one the Hub falls back to) is already a command of that name to the device,
+ * whatever its transport, and the key is left as it is.
+ */
+function roleBinding(
+  old: unknown,
+  current: RemoteKeyBinding | null,
+  device: Device,
+  command: string,
+): RemoteKeyBinding | null {
+  const deviceId = String(device.id);
+  const commands = commandsOf(device);
+  const at = commandIndex(commands, { command });
+  const target = commands[at];
+  if (!target) return null;
+  if (current && hasOwnPress(current) && sendsCommand(current)) {
+    const sent = String(current.deviceId ?? current.targetDevice ?? '') === deviceId;
+    if (sent && commands[commandIndex(commands, current)]?.name === target.name) return null;
+  }
+  const prev = isEntry(old) ? old : null;
+  const kept = Object.fromEntries(
+    KEPT.flatMap((field) => (prev?.[field] !== undefined ? [[field, prev[field]]] : [])),
+  );
+  return {
+    type: 'command',
+    action: 'device_cmd',
+    deviceId,
+    command: target.name,
+    ...commandSlot(target),
+    // A fixed value (docs/API.md 12.4) stays on the same command only.
+    ...(prev && commandIndex(commands, prev) === at ? keptValue(prev, deviceId, target.name) : {}),
+    ...kept,
+  };
+}
+
+/**
+ * The map with the activity's keys of each chosen role bound to that device. A key the device has
+ * no command for, one that already sends that command, and one bound by hand to something else
+ * than a device command keep their binding; a rebound key keeps its multi-press and confirm. The
+ * fallback entry stays the one the Hub reads (withActivityKey()). The map it was given is left as
+ * it was, and returned when no key changes.
  */
 export function withRoles(
   map: RemoteSlotMap,
@@ -113,31 +189,59 @@ export function withRoles(
   choice: RoleChoice,
   devices: readonly Device[],
 ): RemoteSlotMap {
-  const entry: Record<string, unknown> = { ...map.activities[activityId] };
-  let bound = 0;
+  let next = map;
+  const at = activityAt(activityId);
   for (const role of CONTROL_ROLES) {
     const device = deviceOf(devices, choice[role]);
     if (!device) continue;
     for (const { key, command } of roleKeys(role, device)) {
-      const old = (entry[key] ?? null) as RemoteKeyBinding | null;
-      const kept = Object.fromEntries(
-        KEPT.flatMap((field) => (old?.[field] ? [[field, old[field]]] : [])),
-      );
-      const binding = presetBinding(device, String(device.id), { command, replaces: old });
-      entry[key] = { ...binding, ...kept };
-      bound += 1;
+      const old = next.activities[activityId]?.[key];
+      if (!rebindable(old)) continue;
+      const current = resolveBinding(next, at, key, devices).binding;
+      const binding = roleBinding(old, current, device, command);
+      if (binding) next = withActivityKey(next, activityId, key, binding);
     }
   }
-  if (bound === 0) return map;
-  return { ...map, activities: { ...map.activities, [activityId]: entry } };
+  return next;
 }
 
-/** The devices the activity's own bindings of the role's keys send to, in key order. */
-export function roleDevices(map: RemoteSlotMap, activityId: string, role: ControlRole): string[] {
-  const entry = map.activities[activityId] ?? {};
+/** Top-level sections of a slot's map that are no activity (docs/API.md 7.6, is_map_section()). */
+const MAP_SECTIONS = new Set(['activities', 'devices', 'layers', 'remote']);
+
+/**
+ * The map with its activities in an `activities` object. A map of the older layout keeps them at
+ * the top level, which the Hub reads only while the map has no `activities` object (rf_keymap.c):
+ * an `activities` object written beside them would hide them all. They are moved, unchanged; a
+ * map of the current layout is returned as it is.
+ */
+export function withActivitiesSection(map: RemoteSlotMap): RemoteSlotMap {
+  if (Object.keys(map.activities).length > 0) return map;
+  const older = Object.entries(map).filter(
+    ([key, value]) => !MAP_SECTIONS.has(key) && isEntry(value),
+  );
+  if (older.length === 0) return map;
+  const activities = Object.fromEntries(older) as RemoteSlotMap['activities'];
+  const next: RemoteSlotMap = { ...map, activities };
+  for (const [key] of older) delete next[key];
+  return next;
+}
+
+/**
+ * The devices the role's keys send to while the activity runs, in key order, found as the Hub
+ * finds them: the activity's own binding, the number pad device, the fallback entry, a command
+ * named like the key (resolveBinding()).
+ */
+export function roleDevices(
+  map: RemoteSlotMap,
+  activityId: string,
+  role: ControlRole,
+  devices: readonly Device[],
+): string[] {
+  const at = activityAt(activityId);
   const ids = ROLE_KEYS[role].flatMap((key) => {
-    const binding = entry[key] as RemoteKeyBinding | undefined;
-    const id = binding?.deviceId ?? binding?.targetDevice;
+    const { binding } = resolveBinding(map, at, key, devices);
+    const id =
+      binding && sendsCommand(binding) ? (binding.deviceId ?? binding.targetDevice) : undefined;
     return id === undefined ? [] : [String(id)];
   });
   return [...new Set(ids)];
