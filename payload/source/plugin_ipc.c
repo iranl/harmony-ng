@@ -257,6 +257,37 @@ int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
     return rc;
 }
 
+int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, size_t reason_sz) {
+    if (!req_id || !req_id[0]) return -1;
+    int rc = -1;
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < PLUGIN_IPC_MAX_PENDING; i++) {
+        if (!s_reqs[i].used || strcmp(s_reqs[i].id, req_id) != 0) continue;
+        rc = 1;
+        if (s_reqs[i].done) {
+            if (out_ok) *out_ok = s_reqs[i].ok;
+            if (out_reason && reason_sz > 0) snprintf(out_reason, reason_sz, "%s", s_reqs[i].reason);
+            s_reqs[i].used = 0;
+            rc = 0;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&s_lock);
+    return rc;
+}
+
+void plugin_ipc_forget(const char *req_id) {
+    if (!req_id || !req_id[0]) return;
+    pthread_mutex_lock(&s_lock);
+    for (int i = 0; i < PLUGIN_IPC_MAX_PENDING; i++) {
+        if (s_reqs[i].used && strcmp(s_reqs[i].id, req_id) == 0) {
+            s_reqs[i].used = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
 static void handle_reply_datagram(const cJSON *obj) {
     const cJSON *jid = cJSON_GetObjectItemCaseSensitive(obj, "id");
     const cJSON *jok = cJSON_GetObjectItemCaseSensitive(obj, "ok");
@@ -299,6 +330,15 @@ static void handle_state_datagram(const cJSON *obj) {
             const char *err = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error")) : NULL;
             printf("[!] Plugin '%s' state report: %d entry(s) rejected (first %s: %s)\n",
                    reporter, cJSON_GetArraySize(rej), dev ? dev : "?", err ? err : "?");
+        }
+        /* entries applied with input null: the plugin has no answer to read, so the log says it */
+        const cJSON *drop = cJSON_GetObjectItemCaseSensitive(ans, "inputs_dropped");
+        if (cJSON_IsArray(drop) && cJSON_GetArraySize(drop) > 0) {
+            const cJSON *first = cJSON_GetArrayItem(drop, 0);
+            const char *dev = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "device")) : NULL;
+            const char *err = first ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(first, "error")) : NULL;
+            printf("[!] Plugin '%s' state report: input of %d device(s) dropped, input null (first %s: %s)\n",
+                   reporter, cJSON_GetArraySize(drop), dev ? dev : "?", err ? err : "?");
         }
     }
     cJSON_Delete(ans);

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { emptyButtonMap } from './button-map';
   import Banner from '../../../lib/components/Banner.svelte';
   import Button from '../../../lib/components/Button.svelte';
+  import Dialog from '../../../lib/components/Dialog.svelte';
   import EmptyState from '../../../lib/components/EmptyState.svelte';
   import SaveBar from '../../../lib/components/SaveBar.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
@@ -40,6 +42,7 @@
     RfStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
+  import { OFF_ID } from './binding-source';
   import CopySlotSheet from './CopySlotSheet.svelte';
   import KeyMap from './KeyMap.svelte';
   import { remoteModel } from './remote-drawings';
@@ -80,6 +83,8 @@
   const pushable = $derived(remoteModel(remote) === 'touch');
 
   let activities = $state<Activity[]>([]);
+  /** The activity the map shows: the address's at first, kept when another slot is picked. */
+  let activityId = $state(untrack(() => params['activity'] ?? OFF_ID));
   let config = $state<RemoteSlotConfig>({});
   /** The map as the Hub stored it, as text: Revert parses it, the page compares the draft to it. */
   let stored = $state<string | null>(null);
@@ -89,6 +94,7 @@
   let busy = $state<'push' | 'copy' | null>(null);
   let copyError = $state<string | null>(null);
   let copying = $state(false);
+  let clearing = $state(false);
   /** Each read of the slot: an answer for an older one is dropped. */
   let reads = 0;
 
@@ -109,6 +115,9 @@
       ]);
       if (run !== reads) return;
       activities = Array.isArray(list?.activities) ? list.activities : [];
+      // An old link may name a deleted activity: the map opens on Off rather than store keys
+      // under that id.
+      if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
       config = settings as RemoteSlotConfig;
       stored = JSON.stringify(map);
       draft = map;
@@ -121,6 +130,16 @@
       throw new Error(loadError, { cause: error });
     }
   }
+
+  // The shell keeps this page when only the address's activity changes: the map follows it. Before
+  // the first read, load() checks it against the activities.
+  $effect(() => {
+    const asked = params['activity'] ?? OFF_ID;
+    untrack(() => {
+      const known = stored === null || activities.some(({ id }) => String(id) === asked);
+      activityId = known ? asked : OFF_ID;
+    });
+  });
 
   // The shell keeps this page when only the slot changes: the next slot starts afresh.
   $effect(() => {
@@ -175,6 +194,21 @@
     }
   }
 
+  const offerSetup = $derived(
+    !!remote && isRemote(remote) && !!draft && !dirty && !saving && emptyButtonMap(draft),
+  );
+
+  // Unpaired slots can hold saved maps. Keep manual copy available in the
+  // toolbar, but only suggest it when another remote is paired.
+  const suggestCopy = $derived(
+    offerSetup && slots.some((other) => other.slot !== slot && isRemote(other)),
+  );
+
+  function openCopy(): void {
+    copyError = null;
+    copying = true;
+  }
+
   async function copy(from: number, what: SlotCopy): Promise<void> {
     busy = 'copy';
     copyError = null;
@@ -210,19 +244,24 @@
           value: String(candidate.slot),
           label: slotLabel(candidate),
         }))}
-        onchange={(value) => void router.navigate(`/settings/remotes/${value}/buttons`)}
+        onchange={(value) =>
+          void router.navigate(
+            `/settings/remotes/${value}/buttons${activityId === OFF_ID ? '' : `/${encodeURIComponent(activityId)}`}`,
+          )}
       />
       <div class="actions">
+        {#if !suggestCopy}
+          <Button size="small" variant="outlined" disabled={!draft || saving} onclick={openCopy}>
+            {t('remote_map.copy')}
+          </Button>
+        {/if}
         <Button
           size="small"
           variant="outlined"
           disabled={!draft || saving}
-          onclick={() => {
-            copyError = null;
-            copying = true;
-          }}
+          onclick={() => (clearing = true)}
         >
-          {t('remote_map.copy')}
+          {t('remote_map.clear_map')}
         </Button>
         {#if pushable}
           <Button
@@ -242,6 +281,13 @@
       <Banner tone="info" message={t('remote_map.no_remote_paired')} />
     {:else if remote && !remote.active}
       <p class="note">{t('remote_map.slot_empty', { slot })}</p>
+    {/if}
+    {#if offerSetup}
+      <Banner
+        tone="warning"
+        message={suggestCopy ? t('remote_map.setup_empty') : t('remote_map.setup_here')}
+        action={suggestCopy ? { label: t('remote_map.copy'), onclick: openCopy } : undefined}
+      />
     {/if}
     {#if dirty && pushable}
       <p class="note">{t('remote_map.push_after_save')}</p>
@@ -271,6 +317,7 @@
         devices={inventory.devices ?? []}
         {http}
         {loadRenderer}
+        bind:activityId
       />
       <SaveBar
         label={t('remote_map.save')}
@@ -293,6 +340,21 @@
       <p class="note">{t('app.loading')}</p>
     {/if}
   </div>
+  <!-- The editor's copy only: Save writes it, Revert brings the Hub's map back (#342). -->
+  <Dialog
+    open={clearing}
+    destructive
+    title={t('remote_map.clear_map_title', { slot })}
+    message={t('remote_map.clear_map_message')}
+    confirmLabel={t('remote_map.clear_map')}
+    cancelLabel={t('actions.cancel')}
+    onconfirm={() => {
+      clearing = false;
+      // getButtonMap() gives every map its layers: an empty map read back is this one.
+      draft = { activities: {}, devices: {}, layers: {} };
+    }}
+    oncancel={() => (clearing = false)}
+  />
   {#if copying}
     <CopySlotSheet
       {slot}

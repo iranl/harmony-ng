@@ -567,6 +567,31 @@ describe('CommandEditor', () => {
     expect(router.leavePending).toBe(false);
   });
 
+  it('shows a plugin command’s infrared alternative and tests it', async () => {
+    const hdmi: DeviceCommand = {
+      id: 'c_5',
+      name: 'HDMI 1',
+      transport: 'plugin',
+      plugin: 'lgtv',
+      keyCode: 'PLUGIN:lgtv:hdmi1',
+      irKeyCode: 'G:NEC1:(1)()():3',
+      irWhen: 'useIr',
+    };
+    const { post } = renderEditor(hdmi);
+    const sheet = within(dialog('HDMI 1'));
+    expect(
+      sheet.getByText('Infrared alternative: G:NEC1:(1)()():3, sent instead while useIr is on.'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Test infrared' }));
+
+    expect(post).toHaveBeenCalledWith('/api/ir-send', {
+      pronto: 'G:NEC1:(1)()():3',
+      port: 2,
+      repeats: 1,
+    });
+  });
+
   it('is closed without a command', () => {
     renderEditor(null);
 

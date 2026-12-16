@@ -10,6 +10,8 @@ import type { RadioOption } from '../../lib/components/RadioGroup.svelte';
 import { isMacro } from '../../lib/services/commands';
 import { codePlugin, sentOverBluetooth } from './command-codes';
 import type { HubStore } from '../../lib/services/hub.svelte';
+import { isRecord } from '../../lib/util/guards';
+import { flagOn } from './plugin-config';
 import type {
   CommandClass,
   Device,
@@ -45,6 +47,154 @@ const COMBINED_TRANSPORT_LABELS: Readonly<Record<CombinedTransport, MessageKey>>
 
 export function combinedTransportLabel(transport: CombinedTransport): string {
   return t(COMBINED_TRANSPORT_LABELS[transport]);
+}
+
+/** A transport a combined device's chips offer: the ones it can tick, and `ha` its commands may name. */
+export type ChoiceTransport = CombinedTransport | 'ha';
+
+function isChoiceTransport(name: string): name is ChoiceTransport {
+  return combinedTransport(name) !== undefined;
+}
+
+function choiceLabel(transport: ChoiceTransport): string {
+  return transport === 'ha' ? t('devices.transport_ha') : combinedTransportLabel(transport);
+}
+
+/** The plugins of a combined device: its `plugins` map, else its one `plugin` (docs/API.md 3.10). */
+export function devicePlugins(device: Device): string[] {
+  if (isRecord(device.plugins) && Object.keys(device.plugins).length > 0) {
+    return Object.keys(device.plugins);
+  }
+  return typeof device.plugin === 'string' && device.plugin ? [device.plugin] : [];
+}
+
+/**
+ * The plugin id a device names as `plugin` or as a `plugin:<id>` type (net_device.h,
+ * `device_command_plugin_id`), else none.
+ */
+function ownPlugin(device: Device): string {
+  if (typeof device.plugin === 'string' && device.plugin)
+    return device.plugin.replace(/^plugin:/i, '');
+  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+}
+
+/** Whether a device has that plugin, as the Hub's `device_has_plugin_id` reads it (net_device.h). */
+function hasPlugin(device: Device, plugin: string): boolean {
+  if (!plugin) return false;
+  return (
+    (isRecord(device.plugins) && Object.hasOwn(device.plugins, plugin)) ||
+    ownPlugin(device) === plugin
+  );
+}
+
+/**
+ * One transport of a combined device, the list and the editors work on (legacy
+ * `#combinedTransportRow`): each plugin apart when it has several. Its `transport` and `plugin`
+ * are what a new command is saved with.
+ */
+export interface TransportChoice {
+  readonly transport: ChoiceTransport;
+  readonly plugin?: string;
+  readonly label: string;
+}
+
+/**
+ * The transports a combined device lists, in its order, `ha` included (its commands are sent since
+ * #553); none for another device. The raw name stays, so HTTP and TCP keep a chip each.
+ */
+export function transportChoices(device: Device): TransportChoice[] {
+  if (device.type !== 'Combined') return [];
+  const plugins = devicePlugins(device);
+  return (device.transports ?? []).filter(isChoiceTransport).flatMap((transport) =>
+    transport === 'plugin' && plugins.length > 1
+      ? plugins.map((plugin) => ({
+          transport,
+          plugin,
+          label: t('commands.plugin_transport', { plugin }),
+        }))
+      : [{ transport, label: choiceLabel(transport) }],
+  );
+}
+
+/** The transport a new command goes over on a device of one kind. */
+const OWN_CHOICES: Readonly<Partial<Record<DeviceTransport, CombinedTransport>>> = {
+  ir: 'ir',
+  bluetooth: 'bt',
+  mqtt: 'mqtt',
+  plugin: 'plugin',
+};
+
+/**
+ * The transports a new command of the device can go over: a combined device's, else the one of
+ * its kind; none for a Home Assistant device, whose commands the integration exports (12.3).
+ */
+export function addChoices(device: Device): TransportChoice[] {
+  if (device.type === 'Combined') return transportChoices(device);
+  const kind = deviceTransports(device)[0];
+  const transport =
+    kind === 'network' ? (device.type === 'TCP' ? 'tcp' : 'http') : OWN_CHOICES[kind];
+  return transport ? [{ transport, label: combinedTransportLabel(transport) }] : [];
+}
+
+export function choiceKey({ transport, plugin }: TransportChoice): string {
+  return plugin ? `${transport}:${plugin}` : transport;
+}
+
+/** A pick while the device still offers it among several, else none. */
+export function keptChoice(
+  choices: readonly TransportChoice[],
+  picked: TransportChoice | null,
+): TransportChoice | null {
+  if (picked === null || choices.length < 2) return null;
+  const key = choiceKey(picked);
+  return choices.find((choice) => choiceKey(choice) === key) ?? null;
+}
+
+/**
+ * Whether a combined device's command sits on that transport, in the slot the Hub gives it
+ * (`slotOf`): its own, or the device's first for one that names none (3.10). A sequence sits on none.
+ */
+export function onTransport(
+  device: Device,
+  command: DeviceCommand,
+  choice: TransportChoice,
+): boolean {
+  return (
+    slotOf(device, command) === choice.transport &&
+    (choice.plugin === undefined || commandPlugin(device, command) === choice.plugin)
+  );
+}
+
+/** A plugin command's infrared alternative (docs/API.md 3.5): its code, and the setting that turns it on. */
+export interface IrAlternative {
+  readonly code: string;
+  readonly field: string;
+  /** The setting is on: the command goes out as infrared. */
+  readonly on: boolean;
+}
+
+/**
+ * The infrared alternative of a command, read against the settings of its plugin: on a combined
+ * device its own plugin's, else the device's (legacy `plugin_fields.js`, `irAltBadgeHtml`). On a
+ * combined device it is never on for a command the Hub refuses first (hw_action.c): one off the
+ * plugin slot, its transport unlisted included, or whose plugin the device does not have.
+ */
+export function irAlternative(device: Device, command: DeviceCommand): IrAlternative | null {
+  const { irKeyCode: code, irWhen: field } = command;
+  if (typeof code !== 'string' || !code || typeof field !== 'string' || !field) return null;
+  if (device.type === 'Combined') {
+    const plugin = commandPlugin(device, command);
+    if (slotOf(device, command) !== 'plugin' || !hasPlugin(device, plugin)) {
+      return { code, field, on: false };
+    }
+    const own = isRecord(device.plugins) ? device.plugins[plugin] : undefined;
+    return { code, field, on: flagIn(isRecord(own) ? own : device.config, field) };
+  }
+  return { code, field, on: flagIn(device.config, field) };
+}
+
+function flagIn(config: unknown, field: string): boolean {
+  return isRecord(config) && flagOn(config[field]);
 }
 
 /** The badge of a device row: its transports, primary first ("Network · IR" when combined). */
@@ -108,10 +258,7 @@ export function commandPlugin(device: Device, command: DeviceCommand): string {
   if (typeof command.plugin === 'string' && command.plugin) return command.plugin;
   const named = codePlugin(command.keyCode || command.raw || '');
   if (named) return named;
-  // The device's, as `plugin` or as a `plugin:<id>` type (net_device.h, `device_command_plugin_id`).
-  if (typeof device.plugin === 'string' && device.plugin)
-    return device.plugin.replace(/^plugin:/i, '');
-  return /^plugin:(.+)$/i.exec(device.type ?? '')?.[1] ?? '';
+  return ownPlugin(device);
 }
 
 /**
@@ -195,15 +342,102 @@ export function holdClassOptions(): RadioOption[] {
   }));
 }
 
-/** Under a command: its steps when it is a sequence, and its hold behaviour when overridden. */
-export function commandDetails(command: DeviceCommand): string[] {
+/**
+ * Under a command: its steps when it is a sequence, its hold behaviour when overridden, and
+ * whether its infrared alternative is in use, which its lit badge also shows.
+ */
+export function commandDetails(device: Device, command: DeviceCommand): string[] {
   const holdClass = holdClassOf(command);
+  const ir = irAlternative(device, command);
   return [
     ...(isMacro(command)
       ? [t('commands.macro_steps_count', { count: command.macroSteps?.length ?? 0 })]
       : []),
     ...(holdClass === 'auto' ? [] : [t(HOLD_CLASSES[holdClass])]),
+    ...(ir ? [t(ir.on ? 'commands.ir_alt_on' : 'commands.ir_alt_off', { field: ir.field })] : []),
   ];
+}
+
+/** The controls of a Home Assistant command (docs/API.md 12.2). */
+export const HA_KINDS = ['button', 'switch', 'slider', 'select'] as const;
+export type HaKind = (typeof HA_KINDS)[number];
+
+/**
+ * The Home Assistant command a command is: its own on a `HomeAssistant` device, or the one a
+ * Combined device's `ha` command points at (3.10), found in `devices` by the device id and
+ * command key. Null for another command, and for one whose target `devices` does not hold.
+ */
+export function haCommand(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): DeviceCommand | null {
+  if (device.type === 'HomeAssistant') return command;
+  const target = command.transport === 'ha' && isRecord(command.ha) ? command.ha : null;
+  if (!target?.device || !target.key) return null;
+  return (
+    devices
+      .find((each) => each.id === target.device && each.type === 'HomeAssistant')
+      ?.commands.map(commandOf)
+      .find((each) => isRecord(each.ha) && each.ha.key === target.key) ?? null
+  );
+}
+
+/** A Home Assistant command's control, or `unknown` for one this app does not know; none for another command. */
+export function haKind(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): HaKind | 'unknown' | null {
+  const own = haCommand(device, command, devices);
+  if (!own) return null;
+  // A command without a kind is a press, as the Hub sends it.
+  if (own.kind === undefined) return 'button';
+  return (HA_KINDS as readonly string[]).includes(own.kind) ? (own.kind as HaKind) : 'unknown';
+}
+
+/**
+ * Why a tap does not send a command, or null when it does (docs/API.md 12.2, 12.4): a slider or
+ * a select takes a value, which only a remote key or an activity step carries (the Hub refuses a
+ * send without one, 400 "value required"); a control this app does not know is never sent.
+ */
+export function unsentReason(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): MessageKey | null {
+  const kind = haKind(device, command, devices);
+  if (kind === 'slider' || kind === 'select') return 'devices.ha_needs_value';
+  return kind === 'unknown' ? 'devices.ha_unknown_kind' : null;
+}
+
+/** A command's title: a Home Assistant command's label, else its name. */
+export function commandTitle(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): string {
+  return haCommand(device, command, devices)?.label || command.name;
+}
+
+const HA_KIND_LABELS: Readonly<Record<HaKind, MessageKey>> = {
+  button: 'devices.ha_kind_button',
+  switch: 'devices.ha_kind_switch',
+  slider: 'devices.ha_kind_slider',
+  select: 'devices.ha_kind_select',
+};
+
+/** Under a Home Assistant command: its control when the catalog gives one, and why a tap does not send it. */
+export function haDetails(
+  device: Device,
+  command: DeviceCommand,
+  devices: readonly Device[],
+): string[] {
+  const kind = haKind(device, command, devices);
+  // A command the catalog gave no kind is a press: nothing to say.
+  if (!kind || haCommand(device, command, devices)?.kind === undefined) return [];
+  const reason = unsentReason(device, command, devices);
+  return [...(kind === 'unknown' ? [] : [t(HA_KIND_LABELS[kind])]), ...(reason ? [t(reason)] : [])];
 }
 
 /** A device's commands, each with its place on the device. */
@@ -214,6 +448,19 @@ export function deviceCommands(device: Device): CommandMatch[] {
 /** The Devices tab leaves out the devices set to "Hide in Devices tab" (docs/API.md 3.2). */
 export function shownDevices(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.hideInDevicesTab !== true);
+}
+
+/**
+ * The devices a device page offers to switch to (legacy `#manageDeviceSelect`): those of the
+ * Devices tab, and the one shown even when it is hidden there, in the Hub's order.
+ */
+export function switchableDevices(devices: readonly Device[], current: Device): Device[] {
+  return devices.filter((device) => device === current || device.hideInDevicesTab !== true);
+}
+
+/** "IR · Example · Panel-1": how the device is controlled, its maker and its model. */
+export function deviceProperties(device: Device): string {
+  return [transportBadge(device), device.manufacturer, device.model].filter(Boolean).join(' · ');
 }
 
 export interface PowerState {
@@ -315,12 +562,28 @@ export interface CommandMatch {
 }
 
 /**
+ * Whether a command matches a search: by its name, or by the title it is shown with (a Home
+ * Assistant command's label, `commandTitle`, found through `all` for a Combined device's `ha`
+ * command).
+ */
+export function commandMatches(
+  matches: (text: string | undefined) => boolean,
+  device: Device,
+  command: DeviceCommand,
+  all: readonly Device[],
+): boolean {
+  return matches(command.name) || matches(commandTitle(device, command, all));
+}
+
+/**
  * The devices whose name, maker or model match, and every matching command of the devices. An
- * empty search lists every device and no command.
+ * empty search lists every device and no command. `all` is every device of the Hub, for the label
+ * of a Combined device's `ha` command.
  */
 export function searchDevices(
   devices: readonly Device[],
   query: string,
+  all: readonly Device[] = devices,
 ): { devices: Device[]; commands: CommandMatch[] } {
   const matches = matcher(query);
   return {
@@ -331,7 +594,9 @@ export function searchDevices(
       query.trim() === ''
         ? []
         : devices.flatMap((device) =>
-            deviceCommands(device).filter(({ command }) => matches(command.name)),
+            deviceCommands(device).filter(({ command }) =>
+              commandMatches(matches, device, command, all),
+            ),
           ),
   };
 }

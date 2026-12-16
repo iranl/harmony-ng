@@ -11,7 +11,7 @@
   import { ROW_ICONS } from './row-icons';
   import { readSequence } from './sequence';
 
-  export type ActivityAction = 'edit' | 'icon' | 'duplicate' | 'up' | 'down' | 'delete';
+  export type ActivityAction = 'edit' | 'buttons' | 'icon' | 'duplicate' | 'up' | 'down' | 'delete';
 
   /**
    * One activity of the list (docs/UI_INVENTORY.md 6.03, 6.04): its devices and steps, Start or,
@@ -23,6 +23,8 @@
     running: boolean;
     busy: boolean;
     canEdit: boolean;
+    /** Whether a Harmony remote is paired, whose keys the Buttons entry edits. */
+    hasRemote: boolean;
     first: boolean;
     last: boolean;
     onstart: () => void;
@@ -36,6 +38,7 @@
     running,
     busy,
     canEdit,
+    hasRemote,
     first,
     last,
     onstart,
@@ -60,6 +63,7 @@
 
   const items = $derived<MenuItem[]>([
     { id: 'edit', label: t('activities.edit') },
+    ...(hasRemote ? [{ id: 'buttons', label: t('activities.buttons') }] : []),
     { id: 'icon', label: t('activities.change_icon') },
     { id: 'duplicate', label: t('activities.duplicate') },
     { id: 'up', label: t('activities.move_up'), disabled: first },

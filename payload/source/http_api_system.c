@@ -21,6 +21,7 @@
 #include "http_api_ota.h"
 #include "hub_cmd.h"
 #include "hub_log.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,6 +161,8 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         char fw_now[128];
         hub_info_firmware(fw_now, sizeof(fw_now));
         cJSON_AddStringToObject(st, "firmware", fw_now);
+        uint32_t kib = hub_info_mem_total_kb();
+        if (kib) cJSON_AddNumberToObject(st, "mem_total_kb", kib);
         hub_info_add_status_fields(st, &cs);
         cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
         cJSON_AddNumberToObject(st, "state", (int)orch_get_state());
@@ -949,8 +952,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "hub_name");
             if (item && cJSON_IsString(item) && item->valuestring && item->valuestring[0]) {
-                strncpy(s.hub_name, item->valuestring, sizeof(s.hub_name) - 1);
-                s.hub_name[sizeof(s.hub_name) - 1] = '\0';
+                utf8_copy(s.hub_name, sizeof(s.hub_name), item->valuestring);
             }
             item = cJSON_GetObjectItemCaseSensitive(p, "ntp_server");
             if (item && cJSON_IsString(item) && item->valuestring) {

@@ -698,7 +698,7 @@ fn an_unknown_host_key_is_refused_unless_the_caller_records_it() {
 }
 
 #[test]
-fn a_refused_key_is_an_authentication_error() {
+fn a_refused_key_is_a_device_refusal() {
     let fixture = Fixture::new();
     let device = fixture.device(1);
     let stranger = KeyPair::generate("stranger").expect("a key is made");
@@ -714,6 +714,7 @@ fn a_refused_key_is_an_authentication_error() {
     .expect("the key is refused");
 
     assert_eq!(error.kind(), "ssh_authentication");
+    assert_eq!(error.exit_code(), 14);
     assert!(
         error.to_string().contains(&stranger.fingerprint()),
         "{error}"
@@ -1047,4 +1048,119 @@ fn a_confirmed_change_replaces_only_the_key_the_user_saw() {
         .err()
         .expect("the old key is replaced");
     assert_eq!(error.kind(), "host_key_changed");
+}
+
+/// Connects as a first access that does not know the unit id: the target's
+/// one is a provisional name.
+fn connect_later(fixture: &Fixture, device: &FakeDevice) -> Result<Session, Error> {
+    let target = Target {
+        unit_id: "provisional".to_owned(),
+        ..device.target()
+    };
+    Session::connect(
+        &target,
+        &fixture.key,
+        &fixture.host_keys,
+        NewHostKey::RecordLater,
+        &limits(),
+    )
+}
+
+#[test]
+fn a_record_later_session_records_its_key_under_the_unit_id_read_after_login() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let records = fixture.folder.path().join("ssh").join("known_hosts");
+
+    // The step's observation or dry run: connect, read, close.
+    let session = connect_later(&fixture, &device).expect("logged in");
+    assert_eq!(session.host_key(), fingerprint_of(1));
+    session.close().expect("closed");
+    assert!(!records.exists(), "nothing is recorded");
+
+    let session = connect_later(&fixture, &device).expect("logged in");
+    assert_eq!(session.record_host_key(UNIT_ID).expect("recorded"), None);
+    session.close().expect("closed");
+
+    assert_eq!(
+        fixture.host_keys.recorded(UNIT_ID).expect("readable"),
+        Some(fingerprint_of(1))
+    );
+    assert_eq!(
+        fixture.host_keys.recorded("provisional").expect("readable"),
+        None
+    );
+    fixture
+        .connect_as(&device, NewHostKey::Refuse)
+        .expect("the key is now known")
+        .close()
+        .expect("closed");
+}
+
+#[test]
+fn a_record_later_session_replaces_the_key_of_a_reset_device() {
+    let fixture = Fixture::new();
+    let old = fixture.device(1);
+    let reset = fixture.device(2);
+    fixture
+        .connect(&old)
+        .expect("first access")
+        .close()
+        .expect("closed");
+
+    // The device came back from its factory reset with a new key: let in,
+    // with nothing changed until the step records it.
+    let session = connect_later(&fixture, &reset).expect("logged in");
+    assert_eq!(
+        fixture.host_keys.recorded(UNIT_ID).expect("readable"),
+        Some(fingerprint_of(1))
+    );
+    assert_eq!(
+        session.record_host_key(UNIT_ID).expect("replaced"),
+        Some(fingerprint_of(1))
+    );
+    session.close().expect("closed");
+
+    fixture
+        .connect_as(&reset, NewHostKey::Refuse)
+        .expect("the new key is recorded")
+        .close()
+        .expect("closed");
+    let error = fixture
+        .connect_as(&old, NewHostKey::Refuse)
+        .err()
+        .expect("the old key is replaced");
+    assert_eq!(error.kind(), "host_key_changed");
+}
+
+#[test]
+fn a_record_later_session_refused_by_the_device_records_nothing() {
+    let fixture = Fixture::new();
+    let stranger = FakeDevice::start(9, &KeyPair::generate("other").expect("a key is made"));
+    let records = fixture.folder.path().join("ssh").join("known_hosts");
+
+    let error = connect_later(&fixture, &stranger)
+        .err()
+        .expect("the key is refused");
+
+    assert_eq!(error.kind(), "ssh_authentication");
+    assert_eq!(error.exit_code(), 14);
+    assert!(!records.exists(), "nothing is recorded");
+}
+
+#[test]
+fn only_a_record_later_session_records_its_key_afterwards() {
+    let fixture = Fixture::new();
+    let device = fixture.device(1);
+    let session = fixture.connect(&device).expect("first access");
+
+    let error = session
+        .record_host_key("hub-other")
+        .expect_err("the key was checked under the target's unit id");
+
+    assert_eq!(error.kind(), "invalid_arguments");
+    assert_eq!(
+        fixture.host_keys.recorded("hub-other").expect("readable"),
+        None
+    );
 }

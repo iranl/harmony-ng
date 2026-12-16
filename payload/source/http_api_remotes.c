@@ -33,10 +33,14 @@ static int query_slot(const char *query, const char *name, int def) {
     return def;
 }
 
+#include "hw_action.h"
+
 /* The key map and layout saves store the body itself as the file. Their readers load at most
- * REMOTE_MAP_FILE_MAX bytes of valid JSON and fall back to an empty default otherwise, so a
+ * REMOTE_MAP_FILE_MAX - 1 bytes of valid JSON (GET answers 500 for a larger stored file), so a
  * body they would not load is refused: NULL when the body is fine, else the error (*code). */
 #define REMOTE_MAP_FILE_MAX (256 * 1024) /* = the HTTP limit of these routes (http_server.c) */
+/* the refusal text of map_body_problem(), per worker thread */
+static __thread char t_map_why[256];
 static const char *map_body_problem(const char *body, int *code) {
     *code = 400;
     if (!body || !body[0]) return "Request body required";
@@ -46,12 +50,17 @@ static const char *map_body_problem(const char *body, int *code) {
     }
     cJSON *j = cJSON_ParseWithOpts(body, NULL, 1);
     int ok = cJSON_IsObject(j);
+    /* a key, screen button or favourite (any stage or layer) on a Home Assistant slider or select
+     * carries a fixed value the command takes (12.4 "Fixed values in bindings") */
+    const char *problem = ok ? NULL : "Body must be a JSON object";
+    if (ok && hw_bindings_value_check(j, t_map_why, sizeof(t_map_why)) != 0) problem = t_map_why;
     cJSON_Delete(j);
-    return ok ? NULL : "Body must be a JSON object";
+    return problem;
 }
 #include <sys/un.h>
-#include "hw_action.h"
 #include "hub_key_channel.h"
+#include "ha_command.h"
+#include "hub_cmd.h"
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -137,6 +146,10 @@ static void map_save_end(int saved) {
     ha_bridge_drop_pages();
 }
 
+/* REMOTE_MAP_FILE_MAX is defined again above, as in remote_slots.h: the build fails when the two
+ * values differ (a different definition alone only warns) */
+_Static_assert(REMOTE_MAP_FILE_MAX == REMOTE_MAP_FILE_MAX_HEADER, "REMOTE_MAP_FILE_MAX must be the one of remote_slots.h");
+
 int http_api_remotes_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -161,7 +174,19 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             fseek(f, 0, SEEK_END);
             long sz = ftell(f);
             fseek(f, 0, SEEK_SET);
-            if (sz > 0 && sz < REMOTE_MAP_FILE_MAX) {
+            if (sz >= REMOTE_MAP_FILE_MAX) {
+                /* hub_btstack does not load it either: the empty default map here would invite
+                 * the editor to save over it */
+                fclose(f);
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored Bluetooth remote map is %ld bytes: the Hub reads maps below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
+                         sz, REMOTE_MAP_FILE_MAX);
+                send_json_error(client_fd, 500, msg);
+                close(client_fd);
+                return 1;
+            }
+            if (sz > 0) {
                 char *buf = (char *)malloc((size_t)sz + 1);
                 if (buf) {
                     size_t nr = fread(buf, 1, (size_t)sz, f);
@@ -203,7 +228,19 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             fseek(f, 0, SEEK_END);
             long sz = ftell(f);
             fseek(f, 0, SEEK_SET);
-            if (sz > 0 && sz < REMOTE_MAP_FILE_MAX) {
+            if (sz >= REMOTE_MAP_FILE_MAX) {
+                /* hub_rf does not load it either: an empty map here would invite an editor to
+                 * save over it */
+                fclose(f);
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored map of slot %d is %ld bytes: the Hub reads maps below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
+                         slot, sz, REMOTE_MAP_FILE_MAX);
+                send_json_error(client_fd, 500, msg);
+                close(client_fd);
+                return 1;
+            }
+            if (sz > 0) {
                 char *buf = (char *)malloc((size_t)sz + 1);
                 if (buf) {
                     size_t nr = fread(buf, 1, (size_t)sz, f);
@@ -359,13 +396,20 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                             }
                             cJSON_DeleteItemFromObject(rem, "bdaddr");
                             cJSON_AddStringToObject(rem, "bdaddr", bdaddr);
-                            char *up = cJSON_Print(mj);
-                            if (up) {
+                            /* compact, as the editor saves it: the readers load less than REMOTE_MAP_FILE_MAX */
+                            char *up = cJSON_PrintUnformatted(mj);
+                            if (up && strlen(up) >= REMOTE_MAP_FILE_MAX) {
+                                /* with the address the map would be one the Hub does not read: kept
+                                 * as it is (hub_btstack keeps the address in its own target file) */
+                                fprintf(stderr, "[!] bt_remote_map.json kept without the new address: with it the map "
+                                        "would be %zu bytes, the Hub reads maps below %d bytes\n",
+                                        strlen(up), REMOTE_MAP_FILE_MAX);
+                            } else if (up) {
                                 if (write_file_atomic(config_store_path("bt_remote_map.json"), up) != 0) {
                                     fprintf(stderr, "[-] Could not save bt_remote_map.json (flash full?)\n");
                                 }
-                                free(up);
                             }
+                            free(up);
                             cJSON_Delete(mj);
                         }
                     }
@@ -404,11 +448,13 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             cJSON *rem = mj ? cJSON_GetObjectItemCaseSensitive(mj, "remote") : NULL;
             if (rem && cJSON_GetObjectItemCaseSensitive(rem, "bdaddr")) {
                 cJSON_DeleteItemFromObject(rem, "bdaddr");
-                char *up = cJSON_Print(mj);
-                if (up) {
+                char *up = cJSON_PrintUnformatted(mj); /* compact, as the editor saves it */
+                if (up && strlen(up) >= REMOTE_MAP_FILE_MAX) /* printed larger (numbers): not written */
+                    fprintf(stderr, "[!] bt_remote_map.json kept: without the address it would be %zu bytes, "
+                            "the Hub reads maps below %d bytes\n", strlen(up), REMOTE_MAP_FILE_MAX);
+                else if (up)
                     map_cleared = (write_file_atomic(config_store_path("bt_remote_map.json"), up) == 0);
-                    free(up);
-                }
+                free(up);
             }
             cJSON_Delete(mj);
         }
@@ -456,6 +502,60 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "changed", emitted ? 1 : 0);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Routes: POST /api/activity-key, POST /api/favorite (docs/API.md 4.12, 4.13): a key or a
+     * favorite of the running activity, as a remote slot's; the WebSocket actions activity_key
+     * and favorite (hub_cmd.c) */
+    if ((strcmp(clean_path, "/api/activity-key") == 0 || strcmp(clean_path, "/api/favorite") == 0) &&
+        strcmp(method, "POST") == 0) {
+        cJSON *bj = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        int code;
+        if (!cJSON_IsObject(bj)) {
+            code = 400;
+            resp = cJSON_CreateObject();
+            if (resp) {
+                cJSON_AddBoolToObject(resp, "ok", 0);
+                cJSON_AddStringToObject(resp, "reason", "bad_request");
+                cJSON_AddStringToObject(resp, "error", "the body must be a JSON object");
+            }
+        } else {
+            /* the route's role was checked before (11.5): the send runs as the admin's */
+            code = hub_cmd_activity_key_rest(bj, strcmp(clean_path, "/api/favorite") == 0, 2 /* ROLE_ADMIN */, &resp);
+        }
+        cJSON_Delete(bj);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Routes: GET /api/activity-keys?slot=N, GET /api/favorites?slot=N[&activity=ID] */
+    if ((strcmp(clean_path, "/api/activity-keys") == 0 || strcmp(clean_path, "/api/favorites") == 0) &&
+        strcmp(method, "GET") == 0) {
+        char sv[8] = "", act[64] = "";
+        http_query_param(query, "slot", sv, sizeof(sv));
+        int slot = !sv[0] ? 1 : (sv[0] >= '1' && sv[0] <= '0' + REMOTE_SLOT_MAX && sv[1] == '\0') ? sv[0] - '0' : 0;
+        int favs = strcmp(clean_path, "/api/favorites") == 0;
+        if (favs) http_query_param(query, "activity", act, sizeof(act));
+        cJSON *resp = NULL;
+        int code = hub_cmd_key_list(slot, favs, act[0] ? act : NULL, &resp);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* hub_rf's internal routes of the activity keys and favorites: hub_rf runs the key and hands
+     * the device command back unsent, for hub_daemon to send (hub_cmd.c). Not passed on. */
+    if (strcmp(clean_path, "/api/rf/key-run") == 0 || strcmp(clean_path, "/api/rf/key-list") == 0 ||
+        strcmp(clean_path, "/api/rf/favorite-list") == 0) {
+        send_json_error(client_fd, 404, "Not found");
         close(client_fd);
         return 1;
     }
@@ -757,9 +857,26 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             snprintf(src_name, sizeof(src_name), "remote_slot%d_map.json", from_slot);
             snprintf(dst_name, sizeof(dst_name), "remote_slot%d_map.json", to_slot);
             size_t flen = 0;
-            char *content = read_file_text_alloc(config_store_path(src_name), 500000, &flen);
+            /* a source map the Hub does not load is not copied as an empty one */
+            struct stat src_st;
+            if (stat(config_store_path(src_name), &src_st) == 0 && src_st.st_size >= REMOTE_MAP_FILE_MAX) {
+                cJSON_Delete(src_cfg);
+                map_save_end(0);
+                send_json_error(client_fd, 500, "The source slot's map is too large for the Hub to read");
+                close(client_fd);
+                return 1;
+            }
+            char *content = read_file_text_alloc(config_store_path(src_name), REMOTE_MAP_FILE_MAX - 1, &flen);
             if (!content && from_slot == 1) {
-                content = read_file_text_alloc(config_store_path("elite_remote_map.json"), 500000, &flen);
+                content = read_file_text_alloc(config_store_path("elite_remote_map.json"), REMOTE_MAP_FILE_MAX - 1, &flen);
+                if (!content && stat(config_store_path("elite_remote_map.json"), &src_st) == 0) {
+                    /* there but not read (too large): not copied as an empty map either */
+                    cJSON_Delete(src_cfg);
+                    map_save_end(0);
+                    send_json_error(client_fd, 500, "The source slot's map is too large for the Hub to read");
+                    close(client_fd);
+                    return 1;
+                }
             }
             if (!content) {
                 content = strdup("{\"activities\":{},\"devices\":{}}");
@@ -789,7 +906,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                         }
                     }
                     cJSON_DeleteItemFromObjectCaseSensitive(mj, "devices");
-                    char *clean = cJSON_Print(mj);
+                    char *clean = cJSON_PrintUnformatted(mj);
                     cJSON_Delete(mj);
                     if (clean) {
                         free(content);
@@ -798,12 +915,16 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                     }
                 }
             }
-            int wrc = write_file_atomic(config_store_path(dst_name), content);
+            /* the copy without the screen keys is printed again (compact): a number written short in
+             * the source (1e9) can come out longer */
+            int too_big = strlen(content) >= REMOTE_MAP_FILE_MAX;
+            int wrc = too_big ? -1 : write_file_atomic(config_store_path(dst_name), content);
             free(content);
             if (wrc != 0) {
                 cJSON_Delete(src_cfg);
                 map_save_end(0);
-                send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
+                if (too_big) send_json_error(client_fd, 413, "Mapping too large");
+                else send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
                 close(client_fd);
                 return 1;
             }
@@ -869,7 +990,19 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             return 1;
         } else if (strcmp(method, "GET") == 0) {
             size_t flen = 0;
-            char *buf = read_file_text_alloc(config_store_path("web_remote_layouts.json"), REMOTE_MAP_FILE_MAX, &flen);
+            char *buf = read_file_text_alloc(config_store_path("web_remote_layouts.json"), REMOTE_MAP_FILE_MAX - 1, &flen);
+            struct stat lst;
+            if (!buf && stat(config_store_path("web_remote_layouts.json"), &lst) == 0 && lst.st_size >= REMOTE_MAP_FILE_MAX) {
+                /* the size a save and a restore refuse: not served, and not the empty default
+                 * either (a save of it would drop every layout) */
+                char msg[224];
+                snprintf(msg, sizeof(msg), "The stored remote layouts are %ld bytes: the Hub reads them below %d bytes "
+                         "(export a backup, make that part smaller and restore it)",
+                         (long)lst.st_size, REMOTE_MAP_FILE_MAX);
+                send_json_error(client_fd, 500, msg);
+                close(client_fd);
+                return 1;
+            }
             if (buf) {
                 cJSON *mj = cJSON_Parse(buf);
                 free(buf);
@@ -1585,8 +1718,15 @@ static void key_channel_handle(const char *msg) {
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
     j = cJSON_GetObjectItemCaseSensitive(o, "buttonEvent");
     int btn_event = (j && (cJSON_IsTrue(j) || (cJSON_IsNumber(j) && j->valueint != 0))) ? 1 : 0;
+    /* the binding's fixed value of a Home Assistant slider or select (12.4): a number or a text,
+     * kept until the send is done */
+    j = cJSON_GetObjectItemCaseSensitive(o, "value");
+    cJSON *key_value = (j && (cJSON_IsNumber(j) || cJSON_IsString(j))) ? cJSON_Duplicate(j, 1) : NULL;
     cJSON_Delete(o);
-    if (!button[0] || !action[0]) return;
+    if (!button[0] || !action[0]) {
+        cJSON_Delete(key_value);
+        return;
+    }
 
     if (s_last_seq && seq > s_last_seq + 1) {
         printf("[!] Key channel: %u key event(s) before #%u never arrived\n", seq - s_last_seq - 1, seq);
@@ -1598,6 +1738,7 @@ static void key_channel_handle(const char *msg) {
     uint64_t age = (ts && now > ts) ? now - ts : 0;
     if (!is_release && age > HUB_KEY_STALE_MS) {
         printf("[*] Key channel: #%u %s %s skipped, %llu ms old\n", seq, button, action, (unsigned long long)age);
+        cJSON_Delete(key_value);
         return;
     }
 
@@ -1610,11 +1751,20 @@ static void key_channel_handle(const char *msg) {
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
+        /* a Home Assistant command: origin remote with its slot; the key never waits (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
+        hctx.slot = slot;
+        hctx.value = key_value;
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
                                             cmd[0] ? cmd : NULL,
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        ha_ctx_pop(hprev);
+        cJSON_Delete(key_value);
+        key_value = NULL;
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
@@ -1640,6 +1790,7 @@ static void key_channel_handle(const char *msg) {
             hub_events_emit(HUB_EV_BUTTON, ev);
         }
     }
+    cJSON_Delete(key_value); /* NULL once the send above took it */
 }
 
 static void *key_channel_thread(void *arg) {

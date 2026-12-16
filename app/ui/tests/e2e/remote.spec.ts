@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { activityState, completed, fakeHub, step } from './fake-hub.ts';
 
 const banner = (page: Page) => page.getByRole('region', { name: 'Activities' });
@@ -272,4 +272,64 @@ test('shows More keys beside the keypad on a wide window, and previews the key u
 
   await keypad(page).getByRole('button', { name: 'Mute' }).hover();
   await expect(page.getByText('Mute → Amplifier · Mute')).toBeVisible();
+});
+
+test('edits the on-screen buttons of the running activity and saves them to the Hub', async ({
+  page,
+}) => {
+  const hub = await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  await page.getByRole('button', { name: 'Edit on-screen buttons' }).click();
+
+  const editor = page.getByRole('region', { name: 'On-screen buttons' });
+  await expect(editor.getByText(/^1 button was taken out/)).toBeVisible();
+  await expect(editor.getByRole('list', { name: 'On-screen buttons' })).toContainText('TV input');
+  await editor.getByRole('button', { name: 'Add a button' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New button' });
+  await sheet.getByLabel('Command').selectOption('PowerToggle');
+  await sheet.getByLabel('Label').fill('TV power');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await editor.getByRole('button', { name: 'Save to the Hub' }).click();
+
+  await expect
+    .poll(() => hub.posts.filter(({ path }) => path === 'ui-remote-layout').length)
+    .toBe(1);
+  const { body } = hub.posts.find(({ path }) => path === 'ui-remote-layout')!;
+  const grid = (body as { layouts: { activity_1001: { grid: unknown[] } } }).layouts.activity_1001
+    .grid;
+  expect(grid).toHaveLength(40);
+  expect(grid.slice(0, 2)).toEqual([
+    { deviceId: '2001', command: 'Source', label: 'TV input' },
+    { deviceId: '2001', command: 'PowerToggle', label: 'TV power' },
+  ]);
+
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('group', { name: 'Keypad' })).toBeVisible();
+});
+
+test('keeps the keypad’s layout on a phone at 125 % text, and stacks it, in reading order, past it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await fakeHub(page, activityState('1001', 2));
+  await page.goto('/#/remote');
+  const volumeDown = keypad(page).getByRole('button', { name: 'Volume down' });
+  const back = keypad(page).getByRole('button', { name: 'Back' });
+  const channelUp = keypad(page).getByRole('button', { name: 'Channel up' });
+  const box = async (key: Locator) => (await key.boundingBox())!;
+
+  // Up to about 125 %, the rockers stay on either side of the keys between them.
+  await page.addStyleTag({ content: 'html { font-size: 125%; }' });
+  expect((await box(volumeDown)).x).toBeLessThan((await box(back)).x);
+  expect((await box(back)).x).toBeLessThan((await box(channelUp)).x);
+
+  // At 200 %, the rockers share a row above those keys, and Tab goes VOL, CH, then the keys.
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  expect((await box(back)).y).toBeGreaterThan((await box(channelUp)).y);
+  await volumeDown.focus();
+  await page.keyboard.press('Tab');
+  await expect(channelUp).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(back).toBeFocused();
 });

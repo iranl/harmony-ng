@@ -36,6 +36,10 @@ export default defineConfig({
     // The licences of the packages in the bundle (Svelte, the Phosphor icons...), served next to
     // the app: their MIT licences ask for the notice to come with the copies.
     license: { fileName: 'licenses.txt' },
+    // One stylesheet for the whole app instead of one per lazy chunk (70 files on 16/12, most
+    // under 1 KiB): gzip does better on one file than on many small ones, and the Hub's update
+    // package holds each file in whole 4 KB pages of /tmp. The page loads it with index.html.
+    cssCodeSplit: false,
   },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {

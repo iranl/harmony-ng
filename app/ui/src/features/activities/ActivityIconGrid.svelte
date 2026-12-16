@@ -1,8 +1,7 @@
 <script lang="ts">
   import IconChoiceGrid from '../../lib/components/IconChoiceGrid.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { activityIconPaths } from '../../lib/icons/item-icons';
-  import { activityIconName, ICON_CHOICES, iconChoice } from './icons';
+  import { activityIconChoices, ICON_CHOICES, iconChoice, type IconActivity } from './icons';
 
   /**
    * The activity icons as one choice, each drawn as the remotes will draw it for this activity. A
@@ -12,8 +11,7 @@
     /** Accessible name of the group. */
     label: string;
     value: string;
-    /** The activity's name and type, which the remotes fall back to (Custom, an unknown icon). */
-    activity: { name: string; type?: string };
+    activity: IconActivity;
     onchange: (key: string) => void;
   }
 
@@ -21,11 +19,9 @@
 
   const known = $derived(iconChoice(value) !== undefined);
   const choices = $derived(
-    (known ? ICON_CHOICES : [value, ...ICON_CHOICES]).map((key) => ({
-      key,
-      label: known || key !== value ? activityIconName(key) : t('activity_icons.current'),
-      paths: activityIconPaths({ ...activity, icon: key }),
-    })),
+    activityIconChoices(activity, known ? ICON_CHOICES : [value, ...ICON_CHOICES]).map((choice) =>
+      known || choice.key !== value ? choice : { ...choice, label: t('activity_icons.current') },
+    ),
   );
 </script>
 

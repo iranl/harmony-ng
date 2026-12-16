@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import { APP_STORAGE_PREFIX } from '../services/storage';
 
 /**
@@ -45,13 +54,24 @@ async function freshModule() {
   return i18n;
 }
 
+/**
+ * Each test loads the module afresh, and each copy's `initLocale()` listens to `languagechange`:
+ * the listeners are taken off after the test, so an earlier copy does not answer later events.
+ */
+let listen: MockInstance<typeof window.addEventListener>;
+
 beforeEach(() => {
+  listen = vi.spyOn(window, 'addEventListener');
   vi.resetModules();
   for (const key of Object.keys(loads)) delete loads[key];
   localStorage.clear();
 });
 
 afterEach(() => {
+  for (const [type, listener] of listen.mock.calls) {
+    if (type === 'languagechange' && listener) window.removeEventListener(type, listener);
+  }
+  listen.mockRestore();
   vi.doUnmock('./locales/de');
   vi.doUnmock('./locales/fr');
   vi.doUnmock('./locales/it');
@@ -99,6 +119,124 @@ describe('concurrent language changes', () => {
     expect(i18n.t('actions.save')).toBe('Save');
     expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
     expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('listens to the browser language once, however often start-up runs', async () => {
+    const i18n = await freshModule();
+
+    await i18n.initLocale();
+    await i18n.initLocale();
+
+    expect(listen.mock.calls.filter(([type]) => type === 'languagechange')).toHaveLength(1);
+  });
+
+  it('keeps a language picked while it loads when the browser language changes', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+    onTestFinished(() => languages.mockRestore());
+    const itGate = gate();
+    const frGate = gate();
+    const deGate = gate();
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    const i18n = await freshModule();
+    itGate.resolve();
+    deGate.resolve();
+    await i18n.initLocale();
+
+    const picked = i18n.setLocale('fr');
+    languages.mockReturnValue(['de-DE']);
+    window.dispatchEvent(new Event('languagechange'));
+    frGate.resolve();
+    await picked;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(i18n.getLocale()).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('fr');
+    expect(loads.de).toBeUndefined();
+  });
+
+  it('keeps the latest pick when an earlier one ends before a browser language change', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-GB']);
+    onTestFinished(() => languages.mockRestore());
+    const deGate = gate();
+    const frGate = gate();
+    const itGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+    itGate.resolve();
+    await i18n.initLocale();
+
+    const replaced = i18n.setLocale('de');
+    const picked = i18n.setLocale('fr');
+    deGate.resolve();
+    await replaced;
+    languages.mockReturnValue(['it-IT']);
+    window.dispatchEvent(new Event('languagechange'));
+    frGate.resolve();
+    await picked;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(i18n.getLocale()).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('fr');
+  });
+
+  it('keeps the saved language when the browser language cannot be loaded', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+    const deGate = gate();
+    const itGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+    deGate.resolve();
+    await i18n.setLocale('de');
+
+    const failure = expect(i18n.followBrowserLocale()).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1, it: 1 }));
+    itGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('de');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
+  it('applies a language picked while the browser language still loads', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+    const frGate = gate();
+    const itGate = gate();
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+
+    const browser = i18n.followBrowserLocale();
+    const picked = i18n.setLocale('fr');
+    await vi.waitFor(() => expect(loads).toEqual({ fr: 1, it: 1 }));
+    frGate.resolve();
+    await picked;
+    itGate.resolve();
+    await browser;
+
+    expect(i18n.getLocale()).toBe('fr');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('fr');
+    expect(i18n.isFollowingBrowser()).toBe(false);
+  });
+
+  it('does not follow the browser when the saved language fails at start-up', async () => {
+    const deGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    const i18n = await freshModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    const failure = expect(i18n.initLocale()).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1 }));
+    deGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('en');
+    expect(i18n.isFollowingBrowser()).toBe(false);
   });
 
   it('still applies an earlier language when a later request fails', async () => {

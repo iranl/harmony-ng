@@ -1,6 +1,5 @@
 import type { MessageKey } from '../../../lib/i18n/index.svelte';
-
-const bytes = (text: string) => new TextEncoder().encode(text).length;
+import { byteLength as bytes } from '../../../lib/util/text';
 
 /**
  * Why the Hub would refuse this account name (docs/API.md 11.1): empty, 32 bytes or more, or a

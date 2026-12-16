@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { deviceIconChoices, deviceIconName } from './device-icons';
+import { deviceIconPaths } from '../../lib/icons/item-icons';
+import { deviceIconChoices, deviceIconName, drawDeviceIcon } from './device-icons';
 
 describe('device icons', () => {
   it('offers the 23 icons of the legacy device wizard, brands by their name', () => {
-    const choices = deviceIconChoices('tv');
+    const choices = deviceIconChoices();
 
     expect(choices).toHaveLength(23);
     expect(choices.slice(0, 3).map((choice) => choice.label)).toEqual([
@@ -14,11 +15,14 @@ describe('device icons', () => {
     expect(deviceIconName('apple')).toBe('Apple TV');
   });
 
-  it('keeps an icon the list lacks as the first choice, by its stored value', () => {
-    const [current] = deviceIconChoices('custom_lamp.png');
+  it('names an icon the list lacks by its file name', () => {
+    expect(deviceIconName('custom_living-lamp.png')).toBe('Living lamp');
+    expect(deviceIconName('bulb_on.png')).toBe('Bulb on');
+  });
 
-    expect(current).toMatchObject({ key: 'custom_lamp.png', label: 'Current icon' });
-    expect(deviceIconName('custom_lamp.png')).toBe('custom_lamp.png');
+  it('draws a stored file by its own name, the generic device when it names nothing', () => {
+    expect(drawDeviceIcon('bulb_on.png')).toEqual(drawDeviceIcon('light'));
+    expect(drawDeviceIcon('custom_x.png')).toEqual(deviceIconPaths({ icon: '', name: 'Device' }));
   });
 
   it('draws each icon as the remotes do, the generic device for one they have no picture for', () => {

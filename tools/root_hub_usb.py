@@ -43,7 +43,8 @@ DROPBEAR_MIPS_PATH = BIN_DIR / "dropbearmulti_mips"
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from tools.harmony_hid import HarmonyHid, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS, usb_open_failure_message
+from tools.harmony_hid import (HarmonyHid, HidErrorResponse, HUB_PID, HUB_PRO_PID, ALL_HUB_PIDS,
+                               usb_open_failure_message)
 
 # Shared SSH host key policy (tools/ssh_hostkeys.py, next to this file)
 if str(SCRIPT_DIR) not in sys.path:
@@ -236,6 +237,22 @@ def find_dropbear_binary() -> pathlib.Path:
         if c.is_file():
             return c
     raise FileNotFoundError(f"MIPS Dropbear binary missing. Checked: {[str(c) for c in candidates]}")
+
+
+def wifi_refused_message(ssid: str, err: HidErrorResponse) -> str:
+    """What a refused Wi-Fi write means. The stock firmware tries the network before it answers
+    the write of the settings and refuses the write when it cannot join: on 2026-12-10 a Hub on
+    4.15.330 refused a mistyped password so ("Write at offset 0/74 ... code 0x00"), and this tool
+    ended in a traceback. Other codes say nothing about the network. A refused open is a Hub that
+    offers no Wi-Fi setup over USB."""
+    if err.cmd == 0x03 and err.code == 0x00:
+        return (f"[-] The Hub could not join '{ssid}' and did not take the settings ({err}).\n"
+                "    The usual cause is the password: it is case-sensitive, and nothing shows as you\n"
+                "    type it. Also check that this is a 2.4 GHz network and that the Hub is in reach\n"
+                "    of the router, and that --wifi-enc matches it (an open network needs its own value).\n"
+                "    Nothing was rooted: run the same command again and type the password carefully.")
+    return (f"[-] The Hub refused the Wi-Fi setup over USB ({err}).\n"
+            "    Unplug it, wait five seconds, plug it in again and run the same command again.")
 
 
 def build_payload(pubkey_str: str) -> bytes:
@@ -971,7 +988,12 @@ def main() -> None:
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except HidErrorResponse as e:
+                print(wifi_refused_message(target_ssid, e))
+                sys.exit(1)
+            if not sent:
                 print("[-] Error: Failed to send Wi-Fi credentials over USB HID.")
                 sys.exit(1)
 

@@ -60,6 +60,8 @@ const POWER_STEP_LISTS = new Set(['powerOnStepsList', 'powerOffStepsList']);
 // that device (the Hub ignores their deviceId, which the migration stores as "0"), so the power
 // dialog shows that device, locked; it used to show the first device in the list, whose commands
 // a new step then offered. Activity steps keep their own device, else the first one.
+import { keptValue } from './binding_value.js';
+
 export function stepDeviceChoice(containerId, initialData, devices, powerSeqOwnerId) {
   if (POWER_STEP_LISTS.has(containerId) && powerSeqOwnerId) {
     return { devId: String(powerSeqOwnerId), locked: true };
@@ -288,6 +290,17 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
 
     const row = document.createElement('div');
     row.className = 'queue-row';
+    // A fixed value (12.4) the editor does not show: kept while the step names the same command.
+    // A device's own power step goes to that device whatever deviceId it stored ("0", or none):
+    // its value is compared with the owner the row shows (stepDeviceChoice), taken now, as the
+    // dialog clears powerSeqOwnerId when it closes
+    if (initialData && initialData.value !== undefined && initialData.value !== null) {
+      row.dataset.stepValue = JSON.stringify(initialData.value);
+      row.dataset.valueDev = POWER_STEP_LISTS.has(containerId) && this.powerSeqOwnerId
+        ? String(this.powerSeqOwnerId)
+        : String(initialData.deviceId ?? '');
+      row.dataset.valueCmd = String(initialData.command ?? '');
+    }
     const initCmd = initialData?.command || '';
     const initCmdId = initialData?.commandId || '';
     const isSwitchedExplicit = (type === 'Switched' || initCmd === 'Switched' || initialData?.type === 'Switched');
@@ -473,6 +486,10 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
             ...(cmdId ? { commandId: String(cmdId) } : {}),
             ...(cmdTr ? { transport: String(cmdTr) } : {}),
             ...(cmdPlug ? { plugin: String(cmdPlug) } : {}),
+            ...(row.dataset?.stepValue !== undefined
+              ? keptValue({ deviceId: row.dataset.valueDev, command: row.dataset.valueCmd,
+                value: JSON.parse(row.dataset.stepValue) }, did, cmd)
+              : {}),
             delay: 0
           };
           if (pressSel?.value === 'hold') {

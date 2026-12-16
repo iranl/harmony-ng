@@ -133,6 +133,8 @@
 <style>
   .list-row {
     display: flex;
+    /* A trailing control with no room beside the text (large text) goes under it. */
+    flex-wrap: wrap;
     align-items: center;
     width: 100%;
     min-height: var(--row-min);
@@ -159,7 +161,7 @@
 
   .row-action {
     display: flex;
-    flex: 1;
+    flex: 1 1 8rem;
     align-items: center;
     gap: var(--space-3);
     min-width: 0;
@@ -253,9 +255,13 @@
   }
 
   .trailing {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
+    max-width: 100%;
+    margin-left: auto;
     padding-right: var(--space-4);
     color: var(--text-variant);
     font-size: var(--size-label);

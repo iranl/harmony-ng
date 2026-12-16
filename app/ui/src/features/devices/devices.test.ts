@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import type { Device, DeviceStateEntry } from '../../lib/services/types';
+import { haCombinedFixture, haLightsFixture } from '../../test/fixtures/haDevices';
+import type { Device, DeviceCommand, DeviceStateEntry } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
 import { inventoryFixture } from '../../test/fixtures/inventory';
 import {
   commandBadge,
+  commandDetails,
   commandKey,
   commandPlugin,
   commandsEditable,
   commandTransport,
   deviceCommands,
   deviceSubtitle,
+  irAlternative,
+  keptChoice,
+  onTransport,
   isLockedCommand,
   nameTaken,
   sendsByCode,
@@ -18,6 +23,15 @@ import {
   powerState,
   stateDetails,
   transportBadge,
+  commandTitle,
+  haCommand,
+  haDetails,
+  haKind,
+  unsentReason,
+  deviceProperties,
+  switchableDevices,
+  transportChoices,
+  type TransportChoice,
 } from './devices';
 
 const devices: readonly Device[] = inventoryFixture.devices;
@@ -28,6 +42,29 @@ describe('shownDevices', () => {
   it('leaves out the devices hidden from the Devices tab', () => {
     expect(shownDevices(devices)).not.toContain(projector);
     expect(shownDevices(devices)).toHaveLength(4);
+  });
+});
+
+describe('device page header', () => {
+  const tv: Device = {
+    id: '1',
+    name: 'TV',
+    type: 'IR',
+    manufacturer: 'Acme',
+    model: 'P1',
+    commands: [],
+  };
+  const hidden: Device = { ...tv, id: '2', name: 'Old', hideInDevicesTab: true };
+  const plain: Device = { id: '3', name: 'Box', type: 'HTTP', commands: [] };
+
+  it('gives how a device is controlled, then its maker and model when it has them', () => {
+    expect(deviceProperties(tv)).toBe('IR · Acme · P1');
+    expect(deviceProperties(plain)).toBe('Network');
+  });
+
+  it('offers the devices of the Devices tab, and the one shown even when hidden', () => {
+    expect(switchableDevices([tv, hidden, plain], tv)).toEqual([tv, plain]);
+    expect(switchableDevices([tv, hidden, plain], hidden)).toEqual([tv, hidden, plain]);
   });
 });
 
@@ -310,5 +347,190 @@ describe('command rules', () => {
       expect(commandsEditable({ ...irTv, type: 'HomeAssistant' })).toBe(false);
       expect(commandsEditable(receiver)).toBe(true);
     });
+  });
+});
+
+describe('combined transports', () => {
+  const tvBox: Device = {
+    id: '4',
+    name: 'TV',
+    type: 'Combined',
+    transports: ['plugin', 'ir', 'ha'],
+    plugin: 'kodi',
+    plugins: { kodi: { cec: '1' }, lgtv: { cec: false } },
+    commands: [],
+  };
+  const choice = (transport: TransportChoice['transport'], plugin?: string): TransportChoice => ({
+    transport,
+    ...(plugin && { plugin }),
+    label: '',
+  });
+
+  it('lists the device’s transports in its order, each plugin apart', () => {
+    expect(transportChoices(tvBox)).toEqual([
+      { transport: 'plugin', plugin: 'kodi', label: 'Plugin kodi' },
+      { transport: 'plugin', plugin: 'lgtv', label: 'Plugin lgtv' },
+      { transport: 'ir', label: 'IR' },
+      { transport: 'ha', label: 'Home Assistant' },
+    ]);
+    // HTTP and TCP keep a chip each; a name the Hub does not know gets none.
+    expect(
+      transportChoices({ ...tvBox, transports: ['http', 'tcp', 'zigbee'] }).map((c) => c.transport),
+    ).toEqual(['http', 'tcp']);
+    expect(transportChoices({ ...tvBox, plugins: undefined })[0]).toEqual({
+      transport: 'plugin',
+      label: 'Plugin',
+    });
+    expect(transportChoices(tv)).toEqual([]);
+  });
+
+  it('puts a command on its own transport and plugin, or on the device’s first', () => {
+    const play = { name: 'Play', transport: 'plugin', keyCode: 'PLUGIN:lgtv:play' };
+
+    expect(commandPlugin(tvBox, play)).toBe('lgtv');
+    expect(onTransport(tvBox, play, choice('plugin', 'lgtv'))).toBe(true);
+    expect(onTransport(tvBox, play, choice('plugin', 'kodi'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Mute' }, choice('plugin'))).toBe(true);
+    expect(onTransport(tvBox, { name: 'Movie', transport: 'macro' }, choice('plugin'))).toBe(false);
+    // A transport the device no longer lists puts the command in no slot of its chips.
+    expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('plugin'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Ping', transport: 'mqtt' }, choice('ir'))).toBe(false);
+    expect(onTransport(tvBox, { name: 'Lights', transport: 'ha' }, choice('ha'))).toBe(true);
+    expect(onTransport(tvBox, { name: 'Lights', transport: 'ha' }, choice('ir'))).toBe(false);
+  });
+
+  it('keeps a pick only while the device offers it among several', () => {
+    const choices = transportChoices(tvBox);
+    expect(keptChoice(choices, choice('plugin', 'lgtv'))).toBe(choices[1]);
+    expect(keptChoice(choices, choice('mqtt'))).toBeNull();
+    expect(keptChoice(choices, null)).toBeNull();
+    expect(keptChoice(choices.slice(3), choice('ir'))).toBeNull();
+  });
+
+  it('reads an infrared alternative against its own plugin’s settings', () => {
+    const input = {
+      name: 'Input',
+      transport: 'plugin',
+      irKeyCode: 'G:NEC1:(5)()():3',
+      irWhen: 'cec',
+    };
+
+    expect(irAlternative(tvBox, { ...input, plugin: 'kodi' })).toEqual({
+      code: 'G:NEC1:(5)()():3',
+      field: 'cec',
+      on: true,
+    });
+    expect(irAlternative(tvBox, { ...input, plugin: 'lgtv' })?.on).toBe(false);
+    expect(irAlternative({ ...tv, config: { cec: true } }, input)?.on).toBe(true);
+    expect(irAlternative(tv, { ...input, irWhen: '' })).toBeNull();
+    expect(irAlternative(tv, { ...input, irKeyCode: '' })).toBeNull();
+    // A setting the Hub reads as off: "false" and "0" are off, "TRUE" on.
+    const kodi = (cec: unknown): Device => ({ ...tvBox, plugins: { kodi: { cec } } });
+    expect(irAlternative(kodi('false'), { ...input, plugin: 'kodi' })?.on).toBe(false);
+    expect(irAlternative(kodi('0'), { ...input, plugin: 'kodi' })?.on).toBe(false);
+    expect(irAlternative(kodi('TRUE'), { ...input, plugin: 'kodi' })?.on).toBe(true);
+    // A plugin on the device with no settings of its own falls back on the device's.
+    const roku: Device = { ...tvBox, plugin: 'plugin:roku', config: { cec: 1 } };
+    expect(irAlternative(roku, { ...input, plugin: 'roku' })?.on).toBe(true);
+    // The Hub refuses these before it reads the alternative: off the device, off its list, off
+    // the plugin slot.
+    expect(irAlternative({ ...tvBox, config: { cec: 1 } }, { ...input, plugin: 'roku' })).toEqual({
+      code: 'G:NEC1:(5)()():3',
+      field: 'cec',
+      on: false,
+    });
+    expect(
+      irAlternative({ ...tvBox, transports: ['ir', 'ha'] }, { ...input, plugin: 'kodi' })?.on,
+    ).toBe(false);
+    expect(irAlternative(tvBox, { ...input, plugin: 'kodi', transport: 'ir' })?.on).toBe(false);
+    // A plugin other than the primary one is a key of `plugins` only, and is on the device.
+    const both: Device = { ...tvBox, plugins: { kodi: { cec: false }, lgtv: { cec: true } } };
+    expect(irAlternative(both, { ...input, plugin: 'lgtv' })?.on).toBe(true);
+    // A device listing `plugin` with no plugin at all has none for the command either.
+    const bare: Device = {
+      ...tvBox,
+      transports: ['plugin', 'ir'],
+      plugin: undefined,
+      plugins: undefined,
+      config: { cec: true },
+    };
+    expect(irAlternative(bare, input)?.on).toBe(false);
+    expect(commandDetails(tvBox, { ...input, plugin: 'kodi' })).toEqual([
+      'Sent as infrared: cec is on',
+    ]);
+  });
+});
+
+describe('Home Assistant commands', () => {
+  const lights = haLightsFixture;
+  const combined = haCombinedFixture;
+  const devices = [lights, combined];
+  const [toggle, dim, brightness, scene, colour] = lights.commands as DeviceCommand[];
+  const [powerOn, ha, dimmer] = combined.commands as DeviceCommand[];
+
+  it('finds the command a Combined device’s ha command points at, by device and key', () => {
+    expect(haCommand(lights, toggle, [])).toBe(toggle);
+    expect(haCommand(combined, ha, devices)).toBe(toggle);
+    expect(haCommand(combined, dimmer, devices)).toBe(brightness);
+    // Not a Home Assistant command, a target that is not here, a key the device lacks.
+    expect(haCommand(combined, powerOn, devices)).toBeNull();
+    expect(haCommand(combined, ha, [])).toBeNull();
+    expect(haCommand(combined, { ...ha, ha: { device: '21', key: 'gone' } }, devices)).toBeNull();
+    expect(haCommand(combined, { ...ha, ha: { device: '30', key: 'toggle' } }, devices)).toBeNull();
+  });
+
+  it('gives each its control, a press without one, and unknown for another', () => {
+    expect([toggle, dim, brightness, scene, colour].map((c) => haKind(lights, c, []))).toEqual([
+      'switch',
+      'button',
+      'slider',
+      'select',
+      'unknown',
+    ]);
+    expect(haKind(lights, { name: 'Old' }, [])).toBe('button');
+    expect(haKind(combined, dimmer, devices)).toBe('slider');
+    expect(haKind(combined, powerOn, devices)).toBeNull();
+  });
+
+  it('sends no slider or select without a value, and no control it does not know', () => {
+    expect(unsentReason(lights, toggle, [])).toBeNull();
+    expect(unsentReason(lights, dim, [])).toBeNull();
+    expect(unsentReason(lights, brightness, [])).toBe('devices.ha_needs_value');
+    expect(unsentReason(lights, scene, [])).toBe('devices.ha_needs_value');
+    expect(unsentReason(lights, colour, [])).toBe('devices.ha_unknown_kind');
+    expect(unsentReason(combined, dimmer, devices)).toBe('devices.ha_needs_value');
+    // Without the list, a Combined device's ha command is sent as before: the Hub decides.
+    expect(unsentReason(combined, dimmer, [])).toBeNull();
+    expect(unsentReason(combined, powerOn, devices)).toBeNull();
+  });
+
+  it('finds a command by the label it is shown with, as well as by its name', () => {
+    const found = (query: string) =>
+      searchDevices([lights, combined], query).commands.map(({ device, command }) =>
+        commandTitle(device, command, devices),
+      );
+    // "Dim +" by its label, and the Combined device's "Dimmer", shown as its target's label.
+    expect(found('dim')).toEqual(['Dim +', 'Brightness']);
+    expect(found('brightnessup')).toEqual(['Dim +']);
+    // A Combined device's ha command, by its target's label; the list it searches may leave
+    // that device out, as the Devices tab leaves out hidden ones.
+    expect(
+      searchDevices([combined], 'toggle', devices).commands.map(({ command }) => command.name),
+    ).toEqual(['Lights']);
+  });
+
+  it('shows the label and the control, and why a tap does not send', () => {
+    expect(commandTitle(lights, dim, [])).toBe('Dim +');
+    expect(commandTitle(combined, ha, devices)).toBe('Toggle');
+    expect(commandTitle(combined, powerOn, devices)).toBe('PowerOn');
+    expect(commandTitle(lights, { name: 'Bare' }, [])).toBe('Bare');
+    expect(haDetails(lights, toggle, [])).toEqual(['Switch']);
+    expect(haDetails(lights, brightness, [])).toEqual([
+      'Slider',
+      'Takes a value: sent from a remote key or an activity step that sets one.',
+    ]);
+    expect(haDetails(lights, colour, [])).toEqual(['A control this app cannot send yet.']);
+    expect(haDetails(lights, { name: 'Old' }, [])).toEqual([]);
+    expect(haDetails(combined, powerOn, devices)).toEqual([]);
   });
 });

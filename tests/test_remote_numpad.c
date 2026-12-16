@@ -190,9 +190,10 @@ int main(void) {
     touch(200, 150, 60, 150);
     CHECK(g_current_view == VIEW_SETTINGS, "a right-to-left swipe on settings stays at the end");
     touch(60, 150, 200, 150);
-    CHECK(g_current_view == VIEW_ACTIVITIES, "left-to-right from settings categories returns to home");
-    touch(200, 150, 60, 150); /* home -> commands */
-    touch(200, 150, 60, 150); /* commands -> pad */
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev == -1,
+          "left-to-right from settings categories returns to the device browser");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_NUMPAD, "left-to-right from the device browser returns to the pad");
     touch(60, 150, 200, 150);
     CHECK(g_current_view == VIEW_DEVICES, "left-to-right from pad returns to commands");
     touch(60, 150, 200, 150);

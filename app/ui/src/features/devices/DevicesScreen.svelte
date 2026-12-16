@@ -1,5 +1,6 @@
 <script lang="ts">
   import flaskIcon from '@phosphor-icons/core/assets/regular/flask.svg?raw';
+  import keyboardIcon from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
   import plusIcon from '@phosphor-icons/core/assets/regular/plus.svg?raw';
   import waveformIcon from '@phosphor-icons/core/assets/regular/waveform.svg?raw';
@@ -65,7 +66,7 @@
   let query = $state('');
   const searching = $derived(query.trim() !== '');
   const shown = $derived(shownDevices(inventory.devices ?? []));
-  const results = $derived(searchDevices(shown, query));
+  const results = $derived(searchDevices(shown, query, inventory.devices ?? shown));
   const unreachable = $derived(hub.connection === 'unreachable');
   const devicesPaths = phosphorPaths(devicesIcon);
   const searchPaths = phosphorPaths(searchIcon);
@@ -73,6 +74,7 @@
   // The user role sends commands only: the Hub refuses it a new device (docs/API.md 11.5).
   const canAdd = $derived(session.role !== 'user');
   const labPaths = phosphorPaths(flaskIcon);
+  const keyboardPaths = phosphorPaths(keyboardIcon);
   const capturePaths = phosphorPaths(waveformIcon);
 </script>
 
@@ -129,6 +131,7 @@
             showDevice
             {sender}
             disabled={unreachable}
+            devices={inventory.devices ?? []}
           />
         </section>
       {/if}
@@ -151,6 +154,12 @@
           t('ir_tools.lab_subtitle'),
           '/devices/tools/ir-lab',
           labPaths,
+        )}
+        {@render toolRow(
+          t('screen.bt_keyboard'),
+          t('bt_tool.subtitle'),
+          '/devices/tools/bt-keyboard',
+          keyboardPaths,
         )}
         <!-- The capture mode is admin only (docs/API.md 5.5). -->
         {#if session.role === 'admin'}

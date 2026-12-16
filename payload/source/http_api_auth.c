@@ -3,6 +3,7 @@
 #include "http_util.h"
 #include "sha256.h"
 #include "http_api_ota.h"
+#include "utf8_cut.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +92,13 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         cJSON_AddBoolToObject(resp, "authenticated", current_role != ROLE_NONE);
         cJSON_AddStringToObject(resp, "username", current_user[0] ? current_user : (current_role != ROLE_NONE ? "admin" : "anonymous"));
         cJSON_AddStringToObject(resp, "role", current_role == ROLE_USER ? "user" : (current_role == ROLE_ADMIN ? "admin" : "anonymous"));
+        /* Policy facts, not a credential's remaining lifetime or a refresh grant: the request
+         * guard and auth_enabled stay authoritative. One raw node instead of a tree per poll. */
+        char lifecycle[128];
+        snprintf(lifecycle, sizeof(lifecycle),
+                 "{\"version\":1,\"session_ttl_seconds\":%d,\"session_sliding\":false,\"pat_expires\":false}",
+                 AUTH_SESSION_TTL);
+        cJSON_AddRawToObject(resp, "lifecycle", lifecycle);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -314,7 +322,7 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         if (params) {
             cJSON *jn = cJSON_GetObjectItemCaseSensitive(params, "name");
             cJSON *jr = cJSON_GetObjectItemCaseSensitive(params, "role");
-            if (jn && cJSON_IsString(jn) && jn->valuestring[0]) snprintf(tname, sizeof(tname), "%s", jn->valuestring);
+            if (jn && cJSON_IsString(jn) && jn->valuestring[0]) utf8_copy(tname, sizeof(tname), jn->valuestring);
             if (jr && cJSON_IsString(jr) && strcasecmp(jr->valuestring, "user") == 0) trole = "user";
         }
 

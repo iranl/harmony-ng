@@ -62,6 +62,7 @@ stateDiagram-v2
 | **HTTP REST** (`/api/ir-send`, `/ir/send`) | `action`: `tap` (default), `press`/`down`, `hold`/`repeat`, `release`/`up`, or `hold_secs` | Direct target selection or explicit `action` | `live: true` skips inter-device/inter-key gaps. |
 | **WebSocket** (`send_command`, `ir_send`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` / `num_repeats` | Same as HTTP / `hub_cmd` | Multi-command/repeated requests use `hub_mqtt_queue_commands_ref()`. |
 | **MQTT** (`<base>/cmd`, `<base>/send_command`, `<base>/command/<dev>/<cmd>`) | `action` (`tap`/`press`/`hold`/`release`) or `hold_secs` (`hold` defaults to `0.5 s` if `hold_secs` omitted) | Same as `hub_cmd` | Enforces `commandClass` (`fire_once` commands never repeat). |
+| **Activity keys** (`POST /api/activity-key`, `POST /api/favorite`, `activity_key` and `favorite` on WebSocket and MQTT `<base>/cmd`) | `action` (`cmdAction`): `tap` (default), `press`, `hold`, `release` of a remote slot's key | None: the press binding only (`longPress` and `doublePress` never run) | Looked up by `rf_keymap.c` as the slot's physical key (layer, running activity, fallback entries, `numpadDevice`); the held key is the slot's, shared with its remote. API.md 4.12, 4.13. |
 | **Logitech HBUS Shim** (`holdAction`) | `press`, `hold`, `release` | N/A (legacy protocol) | Routes through `hw_device_command_send_action()`. |
 
 ## 4. Command Classes (`commandClass`)
@@ -78,10 +79,16 @@ Every device command has an effective command class that governs how `PRESS`, `R
     - `MQTT` device pulses
     - `BT` `Connect` / `Disconnect` / `BT_CONNECT` / `BT_DISCONNECT`
     - Commands whose name is a toggle/power/input action (`PowerToggle`, `PowerOn`, `PowerOff`, `Mute`, `Input*`, `Toggle*`)
+    - Commands named by an entry of the device's `inputs` (docs/API.md 3.2), whatever their name
   - **Defaults to `repeatable`** for:
     - Infrared commands (`ir`)
     - Bluetooth HID keys (`bt`)
     - Plugin commands (`plugin`) without a `fire_once` name heuristic
+  - **Always `repeatable` here** for a Home Assistant command (a `HomeAssistant` device's
+    command, or a Combined device's `ha` command, docs/API.md 12.3), whatever its name: its
+    press, holds and release go to the bridge, where its own class decides (12.4: only a `step`
+    command ticks while held, at most every 300 ms; any other is sent once on the press, and a
+    hold or release sends nothing). An explicit `"commandClass"` still counts.
 
 Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per command in the device editor (`devices.json`).
 
@@ -95,13 +102,16 @@ Users can override `"commandClass"` to `"repeatable"` or `"fire_once"` per comma
 | **HTTP / TCP (`http`, `tcp`)** | Single async request | Single async request | No-op | No-op | Same (always one-shot) |
 | **BLE Adv (`BLE_ADV:`)** | Single `adv <hex>` | Single `adv <hex>` | No-op | No-op | Same (always one-shot) |
 | **MQTT Device (`mqtt`)** | Pulse `"1"` then `"0"` | Pulse `"1"` then `"0"` | No-op | No-op | Same (always one-shot) |
+| **Home Assistant (`ha`)** | One `ha_command` (waits for the result only for a REST, WebSocket or MQTT tap, 12.4) | One `ha_command` | Another `ha_command` only for a `step` command, one in flight, at most every 300 ms | Nothing sent; the held key ends | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` (only with an explicit `"commandClass"`) |
 | **Device Macro (`macro`)** | Run `macroSteps` asynchronously | Run `macroSteps` asynchronously | No-op | No-op (unless explicitly cancellable) | Same (`fire_once` by default) |
 
 ## 6. Device Command Macros (`macroSteps`)
 
 A device command with `"transport": "macro"` and `"macroSteps": [...]` combines existing commands of **that same device** (including commands across different transports of a `Combined` device such as IR + BT + HTTP + TCP + Plugin + MQTT) with waits and hold durations:
 - **Step types**:
-  - `{"type": "command", "commandId": "<id>", "command": "<name>", "transport": "<tr?>", "plugin": "<pid?>", "hold": <0..10000 ms>}`
+  - `{"type": "command", "commandId": "<id>", "command": "<name>", "transport": "<tr?>", "plugin": "<pid?>", "hold": <0..10000 ms>, "stopOnError": <true?>}`
   - `{"type": "delay", "delay": <0..120000 ms>}`
 - **Execution**: Non-blocking (`hw_macro.c`), ticked by `hub_daemon` alongside `orchestrator.c`, using `hw_hold` for `hold > 0`.
+- **`stopOnError`**: the sequence ends at this step when its command could not be sent or its plugin replied `"ok": false` within 2 s (docs/API.md 3.5). The wait does not block the main loop. A held step is released as soon as its press is refused. When its command is deleted from the device, the sequence is cut off at this step. An activity that started the sequence goes on: it only starts sequences and does not wait for them or see how they end.
+- **Duplicate filter**: a step is never dropped as a duplicate press (the 90 ms filter is for the pulses of a remote), so the same command twice in a row goes out twice.
 - **Guards**: Maximum `32` steps per macro; macro-in-macro recursion is forbidden at sanitization and runtime.

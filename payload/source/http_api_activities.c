@@ -6,6 +6,7 @@
 #include "config_sanitize.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "ha_command.h"
 #include "ws_server.h"
 #include "hub_ws.h"
 #include "sleep_timer.h"
@@ -203,7 +204,7 @@ int activity_help_start(const cJSON *req, cJSON **out) {
     cJSON_AddStringToObject(resp, "activity", act_id);
     cJSON *arr = cJSON_AddArrayToObject(resp, "toggleDevices");
     for (size_t i = 0; i < n; i++) {
-        char name[128];
+        char name[256]; /* a device name whole: the sanitizer keeps up to 255 bytes */
         device_name(toggles[i].device_id, name, sizeof(name));
         cJSON *d = cJSON_CreateObject();
         cJSON_AddStringToObject(d, "id", toggles[i].device_id);
@@ -226,6 +227,8 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
     if (cJSON_IsFalse(jon) || (cJSON_IsNumber(jon) && jon->valuedouble == 0)) on = 0;
 
     char cmd[64] = {0};
+    orch_toggle_t taken;
+    memset(&taken, 0, sizeof(taken));
     char current[32];
     snprintf(current, sizeof(current), "%s", orch_get_current_activity());
     pthread_mutex_lock(&s_help_lock);
@@ -243,6 +246,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         if (strcmp(s_help_toggles[i].device_id, dev_id) != 0) continue;
         /* One answer per device, so a repeated "No" cannot toggle it back off */
         snprintf(cmd, sizeof(cmd), "%s", s_help_toggles[i].command);
+        taken = s_help_toggles[i];
         s_help_toggles[i] = s_help_toggles[--s_help_toggle_count];
         break;
     }
@@ -251,10 +255,127 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         *out = help_error("Device is not waiting for a Help answer");
         return 404;
     }
-    if (!on) hw_device_command_send(dev_id, cmd);
+    if (!on) {
+        /* A Home Assistant power toggle goes out with origin repair (12.4), but on the route the
+         * answer came in by: one device command the caller chose, so 12.1's refusals apply (over
+         * MQTT without a broker login it is refused). A refused toggle stays waiting for an
+         * answer by another way. */
+        ha_send_ctx_t hctx;
+        ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int rc = hw_device_command_send(dev_id, cmd);
+        ha_ctx_pop(hprev);
+        const char *text = NULL;
+        int code = hw_send_result_http(rc, &text);
+        if (code != 0 && code != 200) {
+            pthread_mutex_lock(&s_help_lock);
+            if (strcmp(s_help_activity, current) == 0 &&
+                s_help_toggle_count < sizeof(s_help_toggles) / sizeof(s_help_toggles[0]))
+                s_help_toggles[s_help_toggle_count++] = taken;
+            pthread_mutex_unlock(&s_help_lock);
+            *out = help_error(text ? text : "not sent");
+            return code;
+        }
+    }
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddBoolToObject(resp, "success", 1);
     cJSON_AddBoolToObject(resp, "sent", !on);
+    *out = resp;
+    return 200;
+}
+
+/* An error reply of POST /api/device-power, in the ok / error form of the newer routes */
+static cJSON *dp_error(const char *msg) {
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddBoolToObject(e, "ok", 0);
+    cJSON_AddStringToObject(e, "error", msg);
+    return e;
+}
+
+int device_power_request(const cJSON *req, cJSON **out) {
+    *out = NULL;
+    if (!req || !cJSON_IsObject(req)) {
+        *out = dp_error("JSON object required");
+        return 400;
+    }
+    char dev_id[32] = {0};
+    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(req, "device");
+    if (cJSON_IsString(jdev) && jdev->valuestring && strlen(jdev->valuestring) < sizeof(dev_id)) {
+        snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
+    } else if (cJSON_IsNumber(jdev) && jdev->valuedouble >= 0 && jdev->valuedouble <= 2147483647.0 &&
+               jdev->valuedouble == (double)(long)jdev->valuedouble) {
+        snprintf(dev_id, sizeof(dev_id), "%ld", (long)jdev->valuedouble);
+    }
+    if (!dev_id[0]) {
+        *out = dp_error(jdev ? "device is not a device id" : "device required (a device id)");
+        return 400;
+    }
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "power");
+    int on = -1;
+    if (cJSON_IsString(jp) && strcmp(jp->valuestring, "on") == 0) on = 1;
+    else if (cJSON_IsString(jp) && strcmp(jp->valuestring, "off") == 0) on = 0;
+    if (on < 0) {
+        *out = dp_error("power must be \"on\" or \"off\"");
+        return 400;
+    }
+    const cJSON *jd = cJSON_GetObjectItemCaseSensitive(req, "dry_run");
+    int dry_run = cJSON_IsTrue(jd) || (cJSON_IsNumber(jd) && jd->valuedouble > 0) ||
+                  (cJSON_IsString(jd) && (strcmp(jd->valuestring, "true") == 0 || strcmp(jd->valuestring, "1") == 0));
+
+    orch_device_power_info_t info;
+    cJSON *steps = NULL;
+    int rc = orch_power_device(dev_id, on, dry_run, &info, &steps);
+    if (rc == -5) {
+        *out = dp_error("Device not found");
+        return 404;
+    }
+    if (rc == -6) {
+        /* a Home Assistant step this route may not send: answered as a direct command (12.1) */
+        const char *text = NULL;
+        int code = hw_send_result_http(info.refused, &text);
+        *out = dp_error(text ? text : "Forbidden");
+        return code ? code : 403;
+    }
+    if (rc == -2) {
+        char msg[128];
+        if (strcmp(info.busy, "device_power") == 0)
+            snprintf(msg, sizeof(msg), "Busy: device %s is being powered", info.busy_id);
+        else
+            snprintf(msg, sizeof(msg), "Busy: activity %s is being switched or its commands are being sent", info.busy_id);
+        cJSON *e = dp_error(msg);
+        cJSON_AddStringToObject(e, "busy", info.busy);
+        cJSON_AddStringToObject(e, "busyId", info.busy_id);
+        *out = e;
+        return 409;
+    }
+    if (rc != 0) {
+        cJSON_Delete(steps);
+        *out = dp_error("Could not build the device's power steps");
+        return 500;
+    }
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp) {
+        cJSON_Delete(steps);
+        return 500; /* out of memory: the caller answers 500 when *out is NULL */
+    }
+    cJSON_AddBoolToObject(resp, "ok", 1);
+    cJSON_AddStringToObject(resp, "device", dev_id);
+    cJSON_AddStringToObject(resp, "name", info.name);
+    cJSON_AddStringToObject(resp, "power", on ? "on" : "off");
+    cJSON_AddStringToObject(resp, "state", dry_run           ? "dry_run"
+                                           : info.running      ? "running"
+                                           : info.step_count > 0 ? "started"
+                                                                 : "nothing_to_send");
+    /* the job that runs the request: the new one, or the running one that already powers the
+     * device that way; null when nothing runs for it */
+    if (info.job_id) cJSON_AddNumberToObject(resp, "jobId", info.job_id);
+    else cJSON_AddNullToObject(resp, "jobId");
+    if (info.reason[0]) cJSON_AddStringToObject(resp, "reason", info.reason);
+    else cJSON_AddNullToObject(resp, "reason");
+    if (info.power_state[0]) cJSON_AddStringToObject(resp, "powerState", info.power_state);
+    else cJSON_AddNullToObject(resp, "powerState");
+    cJSON_AddNumberToObject(resp, "durationMs", info.duration_ms);
+    cJSON_AddItemToObject(resp, "steps", steps ? steps : cJSON_CreateArray());
     *out = resp;
     return 200;
 }
@@ -443,6 +564,25 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         return 1;
     }
 
+    /* Route: POST /api/device-power: {"device": id, "power": "on"|"off", "dry_run"} runs the
+       steps an activity switch would send to power that one device (docs/API.md 4.4b) */
+    if (strcmp(clean_path, "/api/device-power") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *resp = NULL;
+        /* the job's Home Assistant steps go out with origin api (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_API);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        int code = device_power_request(req_j, &resp);
+        ha_ctx_pop(hprev);
+        cJSON_Delete(req_j);
+        if (resp) send_cjson_resp(client_fd, code, resp);
+        else send_json_error(client_fd, 500, "out of memory");
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: /api/sleep-timer (issue #338). GET: the timer's state. POST {"minutes": 1..240}:
        starts it for the running activity, or replaces its deadline; an optional "activity" makes
        it 409 unless the Hub is in (or going to) that activity; {"minutes": 0} cancels it.
@@ -556,6 +696,14 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
 
             cJSON *p_name = cJSON_GetObjectItemCaseSensitive(params, "name");
             const char *name_str = (p_name && cJSON_IsString(p_name)) ? p_name->valuestring : "";
+            /* a name the sanitizer cleans to nothing (only '<', '>' and control characters) was
+             * stored as "Activity"; command_names_same() is 0 for such a name */
+            if (name_str[0] && !command_names_same(name_str, name_str)) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "name must have a character other than <, > and control characters");
+                close(client_fd);
+                return 1;
+            }
 
             cJSON *p_type = cJSON_GetObjectItemCaseSensitive(params, "type");
             const char *type_str = (p_type && cJSON_IsString(p_type)) ? p_type->valuestring : "Custom";
@@ -639,6 +787,27 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         }
                     }
                 }
+            }
+
+            /* a step on a Home Assistant slider or select that gives a fixed value must give one
+             * the command takes (12.4 "Fixed values in bindings"); a step without one saves (the
+             * editors write none, nor does the text form) and sends nothing at its turn */
+            char vwhy[256];
+            const char *vprob = NULL;
+            if (hw_steps_value_check(enter_steps, NULL, "startSequence", vwhy, sizeof(vwhy)) != 0 ||
+                hw_steps_value_check(leave_steps, NULL, "stopSequence", vwhy, sizeof(vwhy)) != 0)
+                vprob = vwhy;
+            /* a value is stored only where it is used (a step on a Home Assistant slider or select) */
+            hw_steps_drop_unused_values(enter_steps, NULL);
+            hw_steps_drop_unused_values(leave_steps, NULL);
+            if (vprob) {
+                cJSON_Delete(dev_ids_arr);
+                cJSON_Delete(enter_steps);
+                cJSON_Delete(leave_steps);
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
             }
 
             /* held until the new list is saved: another save cannot slip in between. Refused at
@@ -810,6 +979,18 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 close(client_fd);
                 return 1;
             }
+            /* the values of Home Assistant steps, as a save checks them: nothing runs */
+            char vwhy[256];
+            const char *vprob = (step_arr && cJSON_IsArray(step_arr) &&
+                                 hw_steps_value_check(step_arr, NULL, "steps", vwhy, sizeof(vwhy)) != 0)
+                                    ? vwhy : NULL;
+            if (vprob) {
+                if (step_arr != p_steps) cJSON_Delete(step_arr);
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, vprob);
+                close(client_fd);
+                return 1;
+            }
             if (step_arr && cJSON_IsArray(step_arr)) {
                 /* a whole request takes at most TEST_LIVE_MAX_MS (as the MQTT sequencer): with
                  * holds, 64 steps could keep a worker 64 x 13 s */
@@ -855,6 +1036,12 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                     if (cJSON_IsNumber(jhold)) hold_ms = hw_hold_clamp_ms((long)jhold->valuedouble);
                     else if (cJSON_IsString(jhold) && jhold->valuestring) hold_ms = hw_hold_clamp_ms(atol(jhold->valuestring));
 
+                    /* a Home Assistant command goes with origin api, the step's fixed value, and is
+                     * not waited for (12.4) */
+                    ha_send_ctx_t hctx;
+                    ha_ctx_init(&hctx, HA_ORIGIN_API);
+                    hctx.value = cJSON_GetObjectItemCaseSensitive(st, "value");
+                    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
                     t_now = hw_hold_now_ms();
                     if (hold_ms > 0 && t_now + hold_ms > t_end) hold_ms = t_now < t_end ? (uint32_t)(t_end - t_now) : 1;
                     if (dev_buf[0] && cmd[0] && hold_ms > 0 && strcasecmp(type, "BTCommand") != 0) {
@@ -864,6 +1051,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         hw_device_command_send(dev_buf, cmd);
                         executed++;
                     }
+                    ha_ctx_pop(hprev);
                 }
             }
             if (step_arr && step_arr != p_steps) cJSON_Delete(step_arr);

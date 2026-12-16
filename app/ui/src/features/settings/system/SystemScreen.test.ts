@@ -164,6 +164,8 @@ describe('SystemScreen', () => {
     expect(
       await screen.findByText('The Hub did not answer: refresh to try again.'),
     ).toBeInTheDocument();
+    // No empty list, which a screen reader would still announce.
+    expect(screen.queryByRole('list', { name: 'System' })).toBeNull();
     http.get.mockImplementationOnce(async () => info);
     await userEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[1]);
     expect(await screen.findByText('6.18.65-harmony')).toBeInTheDocument();

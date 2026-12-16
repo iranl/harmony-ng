@@ -213,7 +213,12 @@ def gain_root_over_usb(
             target_pass = wifi_password(args, target_ssid)
 
             print(f"[*] Provisioning Wi-Fi SSID '{target_ssid}' over USB HID...")
-            if not hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc):
+            try:
+                sent = hid.provision_wifi(target_ssid, target_pass or "", args.wifi_enc)
+            except root_hub_usb.HidErrorResponse as e:
+                print(root_hub_usb.wifi_refused_message(target_ssid, e))
+                raise RuntimeError("the Hub did not take the Wi-Fi settings.") from e
+            if not sent:
                 raise RuntimeError("Failed to send Wi-Fi credentials over USB HID.")
 
             print("[+] Wi-Fi credentials accepted by Hub.")
@@ -480,8 +485,15 @@ def restore_stock_configuration(
 
     # Step 5: Clean reboot
     print("\n[*] [Step 5/5] Rebooting Harmony Hub into stock Logitech firmware...")
-    run_ssh_cmd(target, "reboot -f 2>/dev/null &", ssh_opts, timeout=5)
-    print("[+] Reboot signal delivered successfully!")
+    try:
+        run_ssh_cmd(target, "reboot -f 2>/dev/null &", ssh_opts, timeout=5)
+    except subprocess.TimeoutExpired:
+        # reboot -f stops the Hub before ssh sees the session end: the restore has already
+        # succeeded (the data is written and flushed), so this is no failure
+        pass
+    print("[+] The Hub is restarting on the stock Logitech firmware (back in about a minute).")
+    # a connection lost just before the command looks the same as one the reboot cut
+    print("    If it is not back within two minutes, unplug it and plug it in again.")
 
 
 def confirm_prompt(backup_file: pathlib.Path, pure_stock: bool) -> bool:
