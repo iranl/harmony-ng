@@ -73,6 +73,21 @@ describe('sendDeviceCommand', () => {
     });
   });
 
+  it('sends a fixed value with the command when one is given', async () => {
+    const http = { post: vi.fn(async () => ({ ok: true })) };
+    const client = http as unknown as HubHttpClient;
+
+    await sendDeviceCommand(client, '23', { name: 'Input', transport: 'ha' }, { value: 'HDMI 2' });
+
+    expect(http.post).toHaveBeenCalledWith('/api/ir-send', {
+      deviceId: '23',
+      command: 'Input',
+      transport: 'ha',
+      value: 'HDMI 2',
+      live: true,
+    });
+  });
+
   it('names the part of a held key, and leaves a tap as the route default', async () => {
     const http = {
       post: vi.fn(async (path: string, body: unknown, options?: unknown) => ({

@@ -85,6 +85,36 @@ describe('onScreenKeys', () => {
     expect(key?.binding?.command).toEqual({ id: 'c_2', name: 'Play', transport: 'ir' });
   });
 
+  it('keeps the fixed value of a Home Assistant command only, as the legacy remote sends it', () => {
+    const lounge: Device = {
+      id: '23',
+      name: 'Lounge',
+      type: 'HomeAssistant',
+      commands: [{ name: 'Input' }],
+    };
+    const combined: Device = {
+      id: '24',
+      name: 'TV',
+      type: 'IR',
+      commands: [
+        { id: 'c_1', name: 'Volume', transport: 'ha' },
+        { id: 'c_2', name: 'Sleep', transport: 'ir' },
+      ],
+    };
+    const devices = [lounge, combined];
+    const grid = [
+      { deviceId: '23', command: 'Input', label: 'HDMI 2', value: 'HDMI 2' },
+      { deviceId: '24', command: 'Volume', commandId: 'c_1', value: 40 },
+      // A value left on another command is not sent (docs/API.md 12.4).
+      { deviceId: '24', command: 'Sleep', commandId: 'c_2', value: 1 },
+      { deviceId: '23', command: 'Input', label: 'Odd', value: { not: 'a value' } },
+    ];
+
+    expect(
+      onScreenKeys({ grid }, devices, bindKeys(devices)).map(({ binding }) => binding?.value),
+    ).toEqual(['HDMI 2', 40, undefined, undefined]);
+  });
+
   it('makes the default again of a layout an older legacy remote saved from every device', () => {
     // Saved as it was made for every device: the keypad of devices the activity has not.
     const grid = legacyDefaultGrid(remoteDevicesFixture);
