@@ -123,7 +123,8 @@
   gap: 12px;
   box-sizing: border-box;
 }
-.row > :empty {
+/* an <input> or <textarea> is always :empty: without the exceptions a field directly in a row is hidden */
+.row > :empty:not(input):not(textarea) {
   display: none;
 }
 @media (max-width: 520px) {
