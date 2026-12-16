@@ -576,6 +576,7 @@ describe('AppShell', () => {
       refresh: vi.fn(),
     });
 
+    expect(await screen.findByRole('combobox', { name: 'Control layout' })).toBeTruthy();
     expect(await screen.findByRole('combobox', { name: 'Language' })).toBeTruthy();
     expect(screen.queryByText(adminOnlyText)).toBeNull();
   });

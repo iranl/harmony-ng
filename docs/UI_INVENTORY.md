@@ -98,7 +98,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.01 | Three bottom tabs: Activities (running remote), Devices, Settings | `index.html` `.app-nav-tabs` | ✅ Remote, Devices, Setup | 6.2 four tabs | ☑ #378: replaced by the four tabs Remote, Activities, Devices and Settings (UI_DESIGN 6.2) |
 | 2.1.02 | Side drawer listing every section with a subtitle (15 entries) | `index.html` `#appDrawer` | ❌ setup menu instead | 6.2, 7.6 Settings list | ☑ #491 (the list), #507 (the status lines): replaced by the Settings list, one row per section with its status line (UI_DESIGN 7.6) |
 | 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☑ #378: the top bar of every sub-page has Back |
-| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631: on Settings, App, not in a header (UI_DESIGN 6.2) |
+| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631: on Settings, App, not in a header (UI_DESIGN 6.2); "System" follows the browser language |
 | 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 Hub line under the tab titles | ☑ #631: under the title of the four tab screens (Remote, Activities, Devices, Settings), the Hub's name and connection, a link to Settings, Hubs; in every app, not only the native one. A screen with its own subtitle keeps it: the Remote tab shows the line only while loading, out of reach or switching, as its off and unknown screens have their own subtitle and a running activity its own title. Sub-pages show none (UI_DESIGN 6.2) |
 | 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☑ #491 |
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
@@ -166,9 +166,9 @@ Legacy: `#view-control`, `renderControlView`. `frontend/`: `views/devices.js`.
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☐ list and device page: #508; the device-scoped remote comes with the remote engine (lots 05, 06) |
+| 4.01 | Device picker; the same remote engine with scope `device` | `renderControlView` | ✅ list, then the device | 7.5 | ☑ list and device page: #508; the device-scoped remote: #639 |
 | 4.02 | Devices with "Hide in Devices tab" left out; message when all are hidden or none exist | `renderControlView` | ✅ | 7.5 | ☑ #508 |
-| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☐ Commands with search: #508; Remote, Keypad, Keyboard and Mouse plug into the device page with the remote engine (lots 05, 06); the Keyboard and Touchpad components: #617 |
+| 4.03 | Remote, Commands, Keypad, Keyboard, Mouse for the device | `remote/engine_*.js` | 🟡 Remote, Commands, BT input; no Keypad, no search in Commands | 7.5 | ☑ Commands with search: #508; Remote, its number pad (the legacy Keypad, in More keys as on the activity remote), Keyboard and Touchpad: #639, with the components of #617 |
 
 ## 5. Dashboard
 
@@ -198,16 +198,16 @@ Legacy: `#view-activities`, `app/app_activities_view.js`, `app/app_activities_ed
 | 6.04 | Run or Turn off button on each card | `loadActivitiesView` | ❌ start from the Remote tab only | 7.4 | ☑ #510 |
 | 6.05 | Power Off entry in the list (its Turn off button fails: section 22) | `loadActivitiesView` | ❌ | 7.4 | ☑ #510 |
 | 6.06 | Change the icon from the card, saved at once | `loadActivitiesView` (`.btn-act-icon`) | ❌ in the editor only | 7.4 | ☑ #510 |
-| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step, the control roles on every paired Harmony remote (the RF remotes; the Homatics B25 keeps its own map): #625 |
-| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☐ name, order, the 28 icons: #510 |
+| 6.07 | Editor in three tabs (profile, turn-on, turn-off) | `#actEditTabsNav` | 🟡 one page | 7.4 editor | ☑ #510: a wizard (name and icon, devices and roles, inputs, review), the sequences under Advanced; its Buttons step, the control roles on every paired Harmony remote (the RF remotes; the Homatics B25 keeps its own map): #625; the list's Buttons entry opens a paired remote's map on the activity (7.4): #641 |
+| 6.08 | Editor tab 1: name, display order (0 to 99), icon (list of 28 and full picker) | `openActivityEditor` | 🟡 no display order | 7.4 editor | ☑ name, order, the 28 icons: #510; the full icon picker ("More icons", also behind the list's Change icon, 6.06): #641 |
 | 6.09 | Editor tab 1: participating devices with power order (earlier, later, remove) | `openActivityEditor` | 🟡 devices without order | 7.4 | ☑ #510 |
 | 6.10 | Editor tab 2 and 3: turn-on and turn-off sequences | `renderSequenceList` | ✅ | 7.4 | ☑ #510 |
 | 6.11 | Step types: command (tap or hold, hold seconds), delay (ms), Switched (marks the activity started early, the rest runs in the background) | `addSequenceStep` | 🟡 no Switched step | 7.4 | ☑ #510 |
 | 6.12 | Move a step up or down, delete a step | `addSequenceStep` | ✅ | 7.4 | ☑ #510 |
-| 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☐ |
+| 6.13 | Test Live for the turn-on and the turn-off sequence (runs the steps on the Hub) | `testLiveSequence` (`/api/activity-test-sequence`) | 🟡 turn-on sequence only | 7.4 | ☑ #616 |
 | 6.14 | Reads sequences stored as text lines (`Delay\|...`, `Switched`, `IRCommand\|<device>\|<command>`) | `openActivityEditor` | ❌ typed steps only | 7.4 | ☑ #510 |
 | 6.15 | Save, Cancel, Delete with confirmation | `saveCurrentActivity`, `deleteCurrentActivity` | ✅ | 7.4 | ☑ #510 |
-| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ |
+| 6.16 | Transition simulator: pick from and to, shows the phases (exit, power off, power on, warm-up, enter, switch point), deferred tail, timeline and step count | `simulateActivityTransition` | ❌ | 7.4 | ☐ lot 09: waits for the phase 3 engine (roadmap 3.2, 3.10), whose preview the simulator shows |
 | 6.17 | Hidden for the `user` role: New, Edit, icon buttons | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #510 |
 
 ## 7. Devices setup (Device Studio)
@@ -373,7 +373,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.11 | Capacitive keys reserved for physical navigation | `selectRemoteButton` | ✅ | 7.4 | ☑ #540 |
 | 11.3.12 | Mapping modal actions: none, command, start activity, stop activity, help | `#remoteBtnModal` | ✅ | 7.4 | ☑ #540 |
 | 11.3.13 | ~~Mapping modal actions: sequence, script (`KEY ...`)~~ Dropped: the Hub runs neither from a remote key (`rf_keymap.c` has no script or sequence action). Sequence: removed in #473. Custom Script: offered by the legacy page, never run by the Hub. The new app shows a stored one, read-only with a note, keeps it on save and lets the key be cleared or rebound | `#remoteSequenceFields`, `#remoteScriptFields` | ❌ | 7.4 | ☑ #540 |
-| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☐ add, label, move, remove on the slot page: #619; the icon comes with the icon picker (lot 17) |
+| 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☑ add, label, move, remove on the slot page: #619; the icon, from the full icon picker, with icon only once it has one: #641 |
 | 11.3.15 | Preset: map navigation and volume from a device | `autoMapRemotePreset` | ❌ | 7.4 | ☑ #540 |
 | 11.3.16 | Preset: map the number keys from a device | `autoMapRemoteNumbers` | ✅ | 7.4 | ☑ #540 |
 | 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☐ slot page: #540 |

@@ -2139,9 +2139,13 @@ Executes a test sequence immediately without modifying activity state.
   `sequence` is accepted for `steps`, also as text: JSON text of the steps (what the web UIs send,
   `JSON.stringify` of the list) when it starts with `[`, else text lines (4.6). Each delay is cut
   to 3000 ms. A command step that also has a `delay` counts twice in `executed`. A `Command` step
-  with a `hold` (4.6) holds its key that long (at most 10000 ms) before the next step, so the
-  answer comes after every delay and hold: the web UIs wait 12 s plus the delays and holds of the
-  steps. A test runs for at most 300 s: the steps left after that are not sent.
+  with a `hold` (4.6) holds its key that long (at most 10000 ms) before the next step. Before each
+  command the Hub also waits the device's gap: its `interDeviceDelay` (500 ms by default, at most
+  10000) when the device changes, its key delay when it stays the same. The answer comes after
+  every delay, gap and hold, and a closed connection does not stop the steps: a client should wait
+  as long as the steps can take, as the app does (12 s plus, for each step, its delay, and for a
+  command 10 s of gap and its hold). A test sends no step after 300 s: the steps left are not
+  sent, and the one it started then still ends (its delay and gap).
 - **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`); nothing is run.
 
 ### 4.9 Activity Progress Webhook

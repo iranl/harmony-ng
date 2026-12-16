@@ -2,7 +2,7 @@
   import gearIcon from '@phosphor-icons/core/assets/regular/gear-six.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import searchIcon from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import Chip from '../../lib/components/Chip.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -61,9 +61,9 @@
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
     hub?: Pick<HubStore, 'connection' | 'deviceStates'>;
     session?: Pick<SessionStore, 'role'>;
-    sender?: Pick<CommandSender, 'send' | 'status'>;
-    /** The client the command editors save with. */
-    http?: Pick<HubHttpClient, 'post'>;
+    sender?: CommandSender;
+    /** The client the command editors save with, and the remote reads its layout with. */
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
   }
 
   let {
@@ -180,18 +180,12 @@
     if (device && command) void sender.send(device, command);
   }
 
-  /**
-   * Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays where it
-   * is. From a button inside the panel that goes away (`focusTab`), it moves to the tab shown.
-   */
-  async function show(next: View, focusTab = false): Promise<void> {
+  /** Shows a tab. A tab, not a page: Back still leaves the device, and the focus stays. */
+  async function show(next: View): Promise<void> {
     await router.navigate(fillPattern(VIEW_PATHS[next], params), {
       replace: true,
       keepFocus: true,
     });
-    if (!focusTab) return;
-    await tick();
-    document.getElementById(segmentTabId('device-view', next))?.focus();
   }
 
   useTopBar(() => {
@@ -261,7 +255,10 @@
     aria-labelledby={segmentTabId('device-view', view)}
   >
     {#if view === 'remote'}
-      <DeviceRemote {device} onshowcommands={() => void show('commands', true)} />
+      <!-- The remote of another device starts afresh: its modes, its layout. -->
+      {#key device.id}
+        <DeviceRemote {device} {http} {sender} />
+      {/key}
     {:else if commands.length === 0}
       <EmptyState message={t('devices.no_commands')} action={addTo ? addButton : undefined} />
     {:else}
@@ -320,8 +317,10 @@
       {/if}
     {/if}
   </div>
-  <!-- Outside the panel: a power press from the top bar is announced on either tab. -->
-  <SendStatus {sender} />
+  <!-- The Remote tab has its own line, under the keypad. -->
+  {#if view === 'commands'}
+    <SendStatus {sender} />
+  {/if}
 
   <!-- A run, and what it said, belong to one device. -->
   {#key device.id}

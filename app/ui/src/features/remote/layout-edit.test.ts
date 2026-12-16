@@ -205,7 +205,7 @@ describe('the default layout', () => {
 
   it('lists the buttons More keys shows without a saved layout, and keeps the legacy keys', () => {
     const grid = defaultGrid(scope, bindings);
-    const listed = onScreenSlots(grid, devices, bindings, keypadCell).map(
+    const listed = onScreenSlots(grid, devices, bindings, { keypadCell }).map(
       (slot) => grid[slot]!.label,
     );
 

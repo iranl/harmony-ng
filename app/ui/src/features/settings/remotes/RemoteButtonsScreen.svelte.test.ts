@@ -36,6 +36,7 @@ const ampMute = { type: 'command', action: 'device_cmd', deviceId: '2', command:
 
 function setup({
   slot = '1',
+  activity = undefined as string | undefined,
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
@@ -69,9 +70,9 @@ function setup({
   const snackbar = { show: vi.fn() };
   const loadRenderer = vi.fn();
   const router = createRouter();
-  render(RemoteButtonsScreen, {
+  const { rerender } = render(RemoteButtonsScreen, {
     props: {
-      params: { slot },
+      params: { slot, ...(activity && { activity }) },
       http: http as unknown as HubHttpClient,
       hub,
       inventory: { devices, follow: () => undefined },
@@ -80,7 +81,7 @@ function setup({
     },
     context: routerContext(router),
   });
-  return { http, posts, hub, snackbar, loadRenderer, hubMap, router };
+  return { http, posts, hub, snackbar, loadRenderer, hubMap, router, rerender };
 }
 
 const key = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}:`) });
@@ -109,6 +110,50 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Off'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(save()).toBeDisabled();
+  });
+
+  it('opens on the activity the address names, as an activity’s Buttons entry asks', async () => {
+    setup({
+      activity: '100',
+      map: { activities: { '-1': { VolumeMute: ampMute }, '100': { VolumeMute: tvMute } } },
+    });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    expect(key('Mute')).toHaveAccessibleName('Mute: TV › Mute (Set here)');
+  });
+
+  it('keeps the activity when another slot is picked', async () => {
+    const { router } = setup({ activity: '100' });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await ready();
+
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenCalledWith('/settings/remotes/2/buttons/100');
+
+    await pickActivity('Off / Idle (Default)');
+    await userEvent.selectOptions(screen.getByLabelText('Remote slot'), '2');
+    expect(navigate).toHaveBeenLastCalledWith('/settings/remotes/2/buttons');
+  });
+
+  it('follows the address when only its activity changes', async () => {
+    const { rerender } = setup({ activity: '100' });
+    await ready();
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+
+    await rerender({ params: { slot: '1', activity: '-1' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+    await rerender({ params: { slot: '1', activity: '100' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Watch TV');
+    await rerender({ params: { slot: '1', activity: '999' } });
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
+  });
+
+  it('opens on Off for an activity the Hub no longer has', async () => {
+    setup({ activity: '999' });
+    await ready();
+
+    expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {

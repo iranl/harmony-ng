@@ -23,6 +23,10 @@ async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [{ id: 'tv-1', name: 'TV', type: 'IR', commands: [] }] } }),
   );
+  // The device page's remote reads the saved layouts: none.
+  await page.route('**/api/ui-remote-layout', (route) =>
+    route.fulfill({ json: { ok: true, layouts: {} } }),
+  );
   // The Activities tab reads its list: a Hub without activities.
   await page.route('**/api/activities', (route) =>
     route.fulfill({ json: { activities: [], currentId: '-1', state: 0 } }),
@@ -89,7 +93,8 @@ for (const layout of layouts) {
       await page.goto('/#/devices/tv-1');
       // The device page titles itself with the device's name once the inventory is read.
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+      // The top bar's Back: the remote's keypad has a Back key too.
+      await expect(page.getByRole('banner').getByRole('button', { name: 'Back' })).toBeVisible();
       if (layout.name === 'compact') {
         await expect(page.locator('.bottom-bar')).toHaveCount(0);
       }
@@ -97,7 +102,7 @@ for (const layout of layouts) {
       await page.reload();
       await expect(page.getByRole('heading', { name: 'TV', exact: true })).toBeVisible();
 
-      await page.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/#\/devices$/);
       await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
 

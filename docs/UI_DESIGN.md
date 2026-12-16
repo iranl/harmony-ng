@@ -207,8 +207,16 @@ Top to bottom:
 5. **Status line:** what the last key did, "OK → Shield · Select"; on desktop it previews the
    key under the pointer.
 
-**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Guide,
-Info, DVR, Exit, record and stop, colour keys, number pad, then "All device commands" and
+**Control layout** (Settings → App) defaults to Standard, the keypad above. The optional
+Navigation + playback layout has two tabs. Navigation shows the D-pad and Page up/down
+when available. Playback has transport, Replay, Skip and channel controls. Volume, Mute,
+Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab or swipe
+horizontally to switch pages. Changing pages releases held keys. The app remembers the
+choice locally as `remote-layout` without changing the Hub.
+
+**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
+when Home is on the keypad and both are bound, available Page up/down keys, Guide,
+Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
 "Send log".
 
 **Switch activity** (sheet): the other activities, and "Turn everything off" on the power
@@ -272,7 +280,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light), language, haptics, about |
+| App | theme, language | theme (system, dark, light), language, control layout, about (version, licences, support); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -342,7 +350,8 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 - Feedback: the key brightens, the device vibrates briefly where it can, the status line shows
   what was sent. A failed send is a snackbar.
 - Keyboard users: every key is a button with a name; arrow keys, Enter, Backspace and Escape
-  map to D-pad, OK and Back when the keypad has focus; media keys map to transport.
+  map to D-pad, OK and Back when the keypad has focus. PageUp and PageDown map to Page up and Page down
+  when bound, otherwise they scroll normally. Media keys map to transport.
 
 ### 10.2 Flows
 

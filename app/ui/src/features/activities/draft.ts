@@ -2,6 +2,7 @@ import { POWER_OFF_ID, type ActivitySaveRequest } from '../../lib/services/activ
 import { commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
 import {
+  commandMissing,
   commandStep,
   RAW_BT,
   readSequence,
@@ -274,12 +275,12 @@ function checkSequence(
     if (kind === 'switched' && ++switched === 2) {
       problems.push({ level: 'warning', code: 'switched_twice', ...at });
     }
-    if (kind !== 'command') return;
-    const command = step.command ?? '';
-    if (command === '') {
+    if (commandMissing(step)) {
       problems.push({ level: 'error', code: 'step_command_missing', ...at });
       return;
     }
+    if (kind !== 'command') return;
+    const command = step.command ?? '';
     if (RAW_BT.test(command) || devices === null) return;
     const device = devices.find((candidate) => candidate.id === step.deviceId);
     if (!device) {

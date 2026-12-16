@@ -40,6 +40,7 @@
     RfStatus,
   } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
+  import { OFF_ID } from './binding-source';
   import CopySlotSheet from './CopySlotSheet.svelte';
   import KeyMap from './KeyMap.svelte';
   import { remoteModel } from './remote-drawings';
@@ -80,6 +81,8 @@
   const pushable = $derived(remoteModel(remote) === 'touch');
 
   let activities = $state<Activity[]>([]);
+  /** The activity the map shows: the address's at first, kept when another slot is picked. */
+  let activityId = $state(untrack(() => params['activity'] ?? OFF_ID));
   let config = $state<RemoteSlotConfig>({});
   /** The map as the Hub stored it, as text: Revert parses it, the page compares the draft to it. */
   let stored = $state<string | null>(null);
@@ -109,6 +112,9 @@
       ]);
       if (run !== reads) return;
       activities = Array.isArray(list?.activities) ? list.activities : [];
+      // An old link may name a deleted activity: the map opens on Off rather than store keys
+      // under that id.
+      if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
       config = settings as RemoteSlotConfig;
       stored = JSON.stringify(map);
       draft = map;
@@ -121,6 +127,16 @@
       throw new Error(loadError, { cause: error });
     }
   }
+
+  // The shell keeps this page when only the address's activity changes: the map follows it. Before
+  // the first read, load() checks it against the activities.
+  $effect(() => {
+    const asked = params['activity'] ?? OFF_ID;
+    untrack(() => {
+      const known = stored === null || activities.some(({ id }) => String(id) === asked);
+      activityId = known ? asked : OFF_ID;
+    });
+  });
 
   // The shell keeps this page when only the slot changes: the next slot starts afresh.
   $effect(() => {
@@ -210,7 +226,10 @@
           value: String(candidate.slot),
           label: slotLabel(candidate),
         }))}
-        onchange={(value) => void router.navigate(`/settings/remotes/${value}/buttons`)}
+        onchange={(value) =>
+          void router.navigate(
+            `/settings/remotes/${value}/buttons${activityId === OFF_ID ? '' : `/${encodeURIComponent(activityId)}`}`,
+          )}
       />
       <div class="actions">
         <Button
@@ -271,6 +290,7 @@
         devices={inventory.devices ?? []}
         {http}
         {loadRenderer}
+        bind:activityId
       />
       <SaveBar
         label={t('remote_map.save')}

@@ -54,11 +54,13 @@
     inventory: readonly Device[];
     /** The keys of the keypad and More keys: a button that sends one of them is not listed. */
     bindings: KeyBindings;
+    /** The split layout: Playback has Replay and Skip, so they are not listed (kept in the grid). */
+    split?: boolean;
     fallback: DefaultLayout;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
-    /** The layout the Hub holds once saved: the remote shows it at once. */
-    onsaved: (layout: RemoteLayout | undefined) => void;
+    /** The layout the Hub holds once saved. */
+    onsaved?: (layout: RemoteLayout | undefined) => void;
     onclose: () => void;
   }
 
@@ -68,6 +70,7 @@
     devices,
     inventory,
     bindings,
+    split = false,
     fallback,
     http = appHubHttp,
     snackbar = appSnackbar(),
@@ -91,10 +94,12 @@
   let confirmingClose = $state(false);
 
   const slots = $derived(
-    draft ? onScreenSlots(draft, inventory, bindings, fallback.keypadCell) : [],
+    draft
+      ? onScreenSlots(draft, inventory, bindings, { split, keypadCell: fallback.keypadCell })
+      : [],
   );
   /** What More keys shows when no button is listed. */
-  const defaults = $derived(defaultOnScreenKeys(bindings).map((key) => key.label));
+  const defaults = $derived(defaultOnScreenKeys(bindings, split).map((key) => key.label));
   const full = $derived(draft !== null && !draft.includes(null));
   // A grid cleaned on reading is saved clean, even when nothing else changed.
   const dirty = $derived(
@@ -136,7 +141,7 @@
       base = sent;
       dropped = 0;
       snackbar.show(t('remote_edit.saved'));
-      onsaved(stored);
+      onsaved?.(stored);
     } catch (error) {
       showFailure(snackbar, t('remote_edit.save_failed', { error: errorMessage(error) }));
     } finally {
@@ -252,7 +257,7 @@
     button={editing.opened}
     {devices}
     {inventory}
-    shown={(button) => onScreenSlots([button], inventory, bindings).length > 0}
+    shown={(button) => onScreenSlots([button], inventory, bindings, { split }).length > 0}
     onsave={put}
     onclose={() => (editing = null)}
   />

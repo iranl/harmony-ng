@@ -120,8 +120,9 @@
 }
 
 /*
- * First paint on a light system: initTheme() sets data-theme from a module script (the CSP rules
- * out an inline one), so until it runs the light tokens come from the media query.
+ * First paint on a light system: a saved Dark or Light is set by public/theme-boot.js before it,
+ * but "system" waits for initTheme() in a module script (the CSP rules out an inline one), so
+ * until it runs the light tokens come from the media query.
  */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {

@@ -65,6 +65,18 @@ function sameCommand(a: KeyBinding, b: KeyBinding): boolean {
   );
 }
 
+/** How a remote shows its on-screen buttons. */
+export interface OnScreenOptions {
+  /** The split layout: Playback has Replay and Skip, so More keys leaves them out. */
+  split?: boolean;
+  /** A key of the keypad left where a default layout put it (legacyKeypadCell()). */
+  keypadCell?: (button: LayoutButton, slot: number) => boolean;
+}
+
+/** The default on-screen buttons a remote shows: Playback has Replay and Skip when split. */
+const shownDefaults = (split: boolean): KeyRole[] =>
+  DEFAULT_ON_SCREEN.filter((role) => !split || (role !== 'replay' && role !== 'skip'));
+
 /**
  * The slots of a saved grid that are on-screen buttons: those whose device and command are still
  * on the Hub (UI_INVENTORY 3.13), in their order.
@@ -77,12 +89,13 @@ export function onScreenSlots(
   grid: readonly (LayoutButton | null | undefined)[],
   devices: readonly Device[],
   bindings: KeyBindings,
-  /** A key of the keypad left where a default layout put it (legacyKeypadCell()). */
-  keypadCell: (button: LayoutButton, slot: number) => boolean = () => false,
+  { split = false, keypadCell = () => false }: OnScreenOptions = {},
 ): number[] {
-  // Every role has a key of its own but these, and Power: the header's Power ends the activity.
+  // Every role has a key of its own but the defaults shown, and Power: the header's Power ends
+  // the activity.
+  const defaults = shownDefaults(split);
   const placed = (Object.keys(bindings) as KeyRole[])
-    .filter((role) => role !== 'power' && !DEFAULT_ON_SCREEN.includes(role))
+    .filter((role) => role !== 'power' && !defaults.includes(role))
     .flatMap((role) => bindings[role] ?? []);
   return grid.flatMap((button, slot) => {
     const binding =
@@ -100,18 +113,20 @@ export function onScreenKeys(
   layout: RemoteLayout | undefined,
   devices: readonly Device[],
   bindings: KeyBindings,
-  keypadCell?: (button: LayoutButton, slot: number) => boolean,
+  options: OnScreenOptions = {},
 ): RemoteKey[] {
   const grid = layout?.grid ?? [];
   const saved = isOldActivityDefault(grid, devices)
     ? []
-    : onScreenSlots(grid, devices, bindings, keypadCell).flatMap(
+    : onScreenSlots(grid, devices, bindings, options).flatMap(
         (slot) => savedKey(grid[slot]!, devices) ?? [],
       );
-  return saved.length > 0 ? saved : defaultOnScreenKeys(bindings);
+  return saved.length > 0 ? saved : defaultOnScreenKeys(bindings, options.split);
 }
 
 /** The on-screen buttons of a remote without a saved layout, or with none left in it. */
-export function defaultOnScreenKeys(bindings: KeyBindings): RemoteKey[] {
-  return DEFAULT_ON_SCREEN.filter((role) => bindings[role]).map((role) => roleKey(role, bindings));
+export function defaultOnScreenKeys(bindings: KeyBindings, split = false): RemoteKey[] {
+  return shownDefaults(split)
+    .filter((role) => bindings[role])
+    .map((role) => roleKey(role, bindings));
 }
