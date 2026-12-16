@@ -223,6 +223,23 @@ export function formFor(
   };
 }
 
+/**
+ * The fixed value (docs/API.md 12.4) of `prev` when it still names `deviceId` and `command`:
+ * an edit keeps it, a binding to another command drops it (it was that command's value).
+ */
+export function keptValue(
+  prev:
+    | { deviceId?: string; targetDevice?: string; command?: string; value?: number | string }
+    | null
+    | undefined,
+  deviceId: string,
+  command: string,
+): { value?: number | string } {
+  if (!prev || prev.value === undefined || prev.value === null) return {};
+  const prevDevice = prev.deviceId ?? prev.targetDevice;
+  return prevDevice === deviceId && prev.command === command ? { value: prev.value } : {};
+}
+
 /** The action the form describes. */
 export function buildAction(
   form: ActionForm,
@@ -254,6 +271,10 @@ export function buildAction(
         deviceId: form.deviceId,
         command: command.name,
         ...commandSlot(command),
+        // the same slot only: one name can be on two transports of a combined device
+        ...(existing && commandIndex(commandsOf(device), existing) === Number(form.commandIndex)
+          ? keptValue(existing, form.deviceId, command.name)
+          : {}),
       };
     }
     case 'activity_start':
@@ -278,10 +299,22 @@ export function buildAction(
         action: 'layer_toggle',
         ...(form.layer ? { layer: form.layer } : {}),
         ...(form.layerOnDevice && form.layerOnCommand
-          ? { on: { deviceId: form.layerOnDevice, command: form.layerOnCommand } }
+          ? {
+              on: {
+                deviceId: form.layerOnDevice,
+                command: form.layerOnCommand,
+                ...keptValue(existing?.on, form.layerOnDevice, form.layerOnCommand),
+              },
+            }
           : {}),
         ...(form.layerOffDevice && form.layerOffCommand
-          ? { off: { deviceId: form.layerOffDevice, command: form.layerOffCommand } }
+          ? {
+              off: {
+                deviceId: form.layerOffDevice,
+                command: form.layerOffCommand,
+                ...keptValue(existing?.off, form.layerOffDevice, form.layerOffCommand),
+              },
+            }
           : {}),
       };
     case 'script':

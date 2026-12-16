@@ -1,5 +1,6 @@
+import { commandIndex } from '../../../lib/services/devices';
 import type { Device, RemoteKeyBinding } from '../../../lib/services/types';
-import { commandsOf } from './button-map';
+import { commandsOf, keptValue } from './button-map';
 
 /**
  * The presets of the button map (docs/UI_INVENTORY.md 11.3.15 and 11.3.16): each key takes the
@@ -83,13 +84,28 @@ export function presetChanges(
   });
 }
 
-/** The binding a preset gives a key. */
-export const presetBinding = (deviceId: string, command: string): RemoteKeyBinding => ({
-  type: 'command',
-  action: 'device_cmd',
-  deviceId,
-  command,
-});
+/**
+ * The binding a preset gives a key: the change's command, by name (the first of that name). A key
+ * whose own binding already names that device and command keeps its fixed value (docs/API.md
+ * 12.4), as the editor and the legacy auto-map do; on a combined device only when it names the
+ * same one of a repeated name (commandIndex). Another command drops it.
+ */
+export function presetBinding(
+  device: Device | null,
+  deviceId: string,
+  { command, replaces }: Pick<PresetChange, 'command' | 'replaces'>,
+): RemoteKeyBinding {
+  const commands = commandsOf(device);
+  const at = commandIndex(commands, { command });
+  const same = at >= 0 && replaces !== null && commandIndex(commands, replaces) === at;
+  return {
+    type: 'command',
+    action: 'device_cmd',
+    deviceId,
+    command,
+    ...(same ? keptValue(replaces, deviceId, command) : {}),
+  };
+}
 
 /** The device the number preset offers first: the first one with all ten digits. */
 export function numbersDevice(devices: readonly Device[]): Device | undefined {

@@ -27,6 +27,7 @@
   import ButtonMapContext from './ButtonMapContext.svelte';
   import {
     copyOf,
+    deviceById,
     isValidLayerName,
     keyMapOf,
     screenItemDraft,
@@ -184,8 +185,10 @@
   );
 
   function applyPreset(device: string, changes: PresetChange[]): void {
+    // a key already bound to the same command keeps its fixed value (presetBinding)
+    const bound = deviceById(devices, device);
     map = changes.reduce(
-      (next, change) => withBinding(next, at, change.key, presetBinding(device, change.command)),
+      (next, change) => withBinding(next, at, change.key, presetBinding(bound, device, change)),
       map,
     );
     preset = null;

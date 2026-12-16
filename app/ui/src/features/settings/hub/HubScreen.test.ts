@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
+import { setLocale } from '../../../lib/i18n/index.svelte';
 import { routerContext } from '../../../lib/router/context';
 import { createRouter } from '../../../lib/router/router.svelte';
 import { HubError } from '../../../lib/services/http';
@@ -44,6 +45,27 @@ afterEach(() => {
 });
 
 describe('HubScreen', () => {
+  it('keeps what was typed and chosen when the language changes (UI_INVENTORY 19.06)', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const name = await screen.findByRole('textbox', { name: 'Hub name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Den');
+    await userEvent.click(screen.getByRole('radio', { name: 'Amber' }));
+
+    try {
+      await setLocale('fr');
+      // Only the texts change: the same field, with its value, and the same choice.
+      expect(await screen.findByRole('textbox', { name: 'Nom du Hub' })).toBe(name);
+      expect(name).toHaveValue('Den');
+      expect(screen.getByRole('radio', { name: 'Orange' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+      expect(http.post).not.toHaveBeenCalled();
+    } finally {
+      await setLocale('en');
+    }
+  });
+
   it('saves only what changed, then shows what the Hub stored', async () => {
     const { http, stored } = fakeHub();
     renderScreen(http);

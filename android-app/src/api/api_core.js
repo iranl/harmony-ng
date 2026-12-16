@@ -326,21 +326,34 @@ export class HarmonyClientCore {
         return reject(new Error('WS offline'));
       }
       const msgId = this.nextWsMsgId();
+      /* Every error after the frame went out carries wsSent: the Hub may have got the request
+         (no answer in time, or the connection closed before the answer), so a caller that would
+         send it again over HTTP could run it twice. 'WS offline' and a send that threw have no
+         wsSent: the Hub never got the request. */
       const timer = setTimeout(() => {
         this.wsPendingReqs.delete(msgId);
-        reject(new Error('WS timeout'));
+        const err = new Error('WS timeout');
+        err.wsSent = true;
+        reject(err);
       }, 4000);
       this.wsPendingReqs.set(msgId, {
         resolve: (res) => {
           clearTimeout(timer);
           if (res && res.ok === false) {
-            reject(new Error(res.error || 'WS command failed'));
+            // the Hub got the request and refused it, or it failed there: hubAnswered tells a
+            // caller not to send it again over HTTP (that could run it twice)
+            const err = new Error(res.error || 'WS command failed');
+            err.hubAnswered = true;
+            err.wsSent = true;
+            if (res.code !== undefined) err.code = res.code;
+            reject(err);
           } else {
             resolve(res);
           }
         },
         reject: (err) => {
           clearTimeout(timer);
+          if (err && typeof err === 'object') err.wsSent = true;
           reject(err);
         }
       });
