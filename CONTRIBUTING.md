@@ -17,11 +17,18 @@ Thank you for helping. These rules keep reviews quick and Hubs working. For ques
   it warranted. Mark the pull request as ready when you want a review.
 - **CI is green and there are no conflicts with `main`.** Merge `main` into your branch when it
   conflicts. A pull request that fails either is not up for review. If a failure is not caused by
-  your change, say so in a comment.
+  your change, say so in a comment. On your first pull requests from a fork, CI starts once a
+  maintainer approves the run; until then, nothing is missing on your side.
+- **Keep "Allow edits by maintainers" enabled** so maintainers can merge `main` or fix a small
+  typo without another review round.
+- **Commit messages.** `main` uses [Conventional Commits](https://www.conventionalcommits.org/)
+  (`fix(webui): ...`, `feat(bluetooth): ...`, `docs: ...`). Since pull requests are merged with
+  their commits, use that format.
 - **Say what you tested.** Name the Hub or remote model, the kernel and what you tried. If you did not
   test on hardware, write that plainly; it is no reason to refuse a pull request.
-- **Link the issue.** Write `Closes #123` only when the fix is confirmed, for example by the
-  reporter or on your own device. Otherwise write `Refs #123`.
+- **Link the issue.** Write `Closes #123` when you checked that the change fixes what the issue
+  reports, on a device or with a test that reproduces it. When the cause is a guess, or the
+  reporter still has to confirm it, write `Refs #123`.
 
 ### After a review
 
@@ -47,6 +54,7 @@ Maintainers set these to show who acts next:
 | `needs Hub test` | Waits for a test on a Hub or remote |
 | `blocked` | Waits for another pull request or issue |
 | `ready to merge` | Reviewed, nothing left to fix |
+| `api change` | Changes the API: `docs/API.md` and clients may need an update |
 
 ## Code and documentation
 
@@ -73,11 +81,11 @@ in your place without reading what it says.
 
 Never put these in code, documentation, pull requests, comments, logs or screenshots:
 
-- private IP addresses, MAC addresses and RF addresses of your devices;
-- passwords, tokens, Wi-Fi names and SSH private keys;
+- private IP addresses, MAC addresses, serial numbers and RF addresses of your devices;
+- passwords, tokens, account e-mail addresses, Wi-Fi names and SSH private keys;
 - backups of a Hub or remote, which contain all of these.
 
-Use placeholders such as `<HUB_IP>`, and read a log before you post it.
+Use placeholders such as `<HUB_IP>`, and read a log or a screenshot before you post it.
 
 ## Device safety
 
@@ -96,4 +104,6 @@ A mistake here can leave someone with a Hub that only a soldering iron brings ba
 ## License
 
 The project is under the [MIT License](LICENSE). By contributing you agree that your contribution is
-published under it. Name the source and license of any code, icon or data you bring in.
+published under it. Name the source and license of any code, icon or data you bring in. Files from
+Logitech's firmware (images, icons, Bluetooth key files, binaries) do not go into the repository; the
+tools copy them from the user's own Hub instead.

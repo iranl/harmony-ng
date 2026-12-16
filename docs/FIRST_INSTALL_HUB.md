@@ -300,7 +300,7 @@ Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one da
 python tools/install_kernel6.py <YOUR_HUB_IP>
 ```
 
-If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recovering from a Failed Linux 6.18 Kernel Install](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
+If a kernel installation or update was interrupted by a power cut and the Hub no longer boots, see [Recover a Hub whose kernel does not start](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md#6-recover-a-hub-whose-kernel-does-not-start) (`tools/uboot_mm_load.py` with `kernel6/harmony-hub-recovery.uImage`).
 
 On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era Harmony-NG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
 
@@ -360,7 +360,7 @@ It removes harmony-ng's data only. The stock firmware's own data stays (`/data/r
 1. **Unplug the micro-USB cable** from the back of the Hub.
 2. **Press and hold the Pair/Reset button** on the rear of the Hub.
 3. While holding the button, **plug the micro-USB cable into your PC**.
-4. Keep holding until the front LED flashes red rapidly (15–20 s on the stock kernel, 25 s or more on Linux 6.18), then release.
+4. Keep holding until the front LED flashes red rapidly (15–20 s on the stock kernel, about 20 to 30 s on Linux 6.18; go by the light), then release.
 5. On a stock-kernel Hub, the Hub formats the writable overlay (`/data` and `/cache`) and reboots to pristine stock SquashFS firmware (~30–45s); the front LED pulses red slowly.
 6. On a Linux 6.18 Hub, the Hub erases the whole `data` partition (`/data` and `/cache`, including Harmony-NG, icons, plugins, rescue BusyBox, Wi-Fi config, and SSH keys) and boots into the Linux 6.18 base system with USB Ethernet (`192.168.7.1`) and USB setup (`046D:C129`) active. To get back in over SSH:
    - Install your SSH public key (and optionally Wi-Fi) over USB: `python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub`

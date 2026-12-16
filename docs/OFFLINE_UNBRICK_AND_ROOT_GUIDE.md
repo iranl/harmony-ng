@@ -9,15 +9,16 @@ For the screen remotes, see [section 8](#8-screen-remotes).
 
 > [!IMPORTANT]
 > Start with the first step that fits, and go on only when it does not help. **Do not open the Hub
-> before you have tried the hardware factory reset.** Only a Hub whose kernel does not start needs the
-> serial console.
+> before you have tried the hardware factory reset.** You only need the serial console if the kernel
+> does not start, you cannot log in, or a Pro 2400 was reset.
 
 ## 1. Which way back?
 
 | What you see | What to do |
 |---|---|
 | The Hub runs, but is not on your network (new router, changed password) | Set the Wi-Fi over USB: [ETHERNET_AND_NETWORK_SETUP.md](ETHERNET_AND_NETWORK_SETUP.md), section 5. Nothing is erased. |
-| The Hub keeps restarting, or the web UI is gone | Wait for the emergency boot and log in over SSH: [section 2](#2-emergency-boot-ssh-without-harmony-ng) |
+| The web UI is gone | Log in over SSH and deploy again ([section 2, step 4](#2-emergency-boot-ssh-without-harmony-ng)) |
+| No SSH either, or the Hub keeps restarting | Wait for the emergency boot and log in over SSH: [section 2](#2-emergency-boot-ssh-without-harmony-ng) |
 | No SSH, a lost SSH key, or a broken configuration | Hardware factory reset: [section 3](#3-hardware-factory-reset), then [section 4](#4-after-the-reset) |
 | A kernel installation or update was cut, or the light and USB stay dead and the reset does nothing | Recovery over the serial console: [section 6](#6-recover-a-hub-whose-kernel-does-not-start) |
 | You want the Logitech firmware back | `tools/rollback_kernel6.py`: [section 4](#option-b-back-to-the-stock-firmware) |
@@ -37,6 +38,8 @@ therefore does **not** bring the Logitech firmware back; only the backup made at
 
 Run the commands below from the unpacked Hub release bundle, or from a git checkout. Where the two
 differ, the text says so. `tools/uboot_catch.py` is not in the bundle: run it from a git checkout.
+`tools/set_wifi_usb.py` and `tools/root_hub_lan.py` are in the bundle from the first release after
+v4.0.0; with an older bundle, download them from `main` into the bundle's `tools/` folder.
 
 ---
 
@@ -65,6 +68,9 @@ Wi-Fi over USB; that works in an emergency boot too, unless you turned the USB s
 
 ## 3. Hardware factory reset
 
+If the web UI still opens, download a backup from it first (**Backup & Restore**): the reset erases
+everything.
+
 This erases the whole `data` partition: Harmony-NG, devices, activities, accounts, plugins, Wi-Fi and
 SSH keys. The Linux 6.18 system stays. Data you moved to a USB stick stays on the stick.
 
@@ -76,8 +82,9 @@ SSH keys. The Linux 6.18 system stays. Data you moved to a USB stick stays on th
 2. Press and hold the **Pair/Reset** button on the back.
 3. Keep holding it and plug the cable in, into a computer you can leave connected.
 4. **Keep holding until the front light flashes red fast.** Go by the light, not by a clock: the Hub
-   looks at the button only after its drivers are loaded (about 20 s after power-on) and it must
-   then stay pressed for 5 s more.
+   looks at the button only after its drivers are loaded (about 10 to 20 s after power-on) and it
+   must then stay pressed for 5 s more. The red flash lasts about 2 s before the Hub restarts;
+   releasing later does no harm.
 5. Release the button and leave the Hub powered. It restarts, erases the partition and starts the 6.18
    base system.
 
@@ -103,9 +110,12 @@ ssh -i ~/.ssh/harmony_owner_ed25519 root@192.168.7.1 "uname -a"
 ```
 
 - No key yet: `ssh-keygen -t ed25519 -f ~/.ssh/harmony_owner_ed25519`. Other key types are refused.
-- The Hub made a new host key. When SSH says that the host key changed, run `ssh-keygen -R 192.168.7.1`
-  (and the same for its Wi-Fi address), or pass `--reset-host-key` to the tool you run.
-- A Hub without any key takes the password login of `root` with the Hub's unit id as the password.
+- The Hub made a new host key. For `ssh` itself: `ssh-keygen -R 192.168.7.1` (and the same for its
+  Wi-Fi address). For the tools (`deploy_hub.py`, `backup_hub.py`, `rollback_kernel6.py`,
+  `install_kernel6.py`): add `--reset-host-key`.
+- A Hub without any key takes a plain `ssh` password login of `root` with the Hub's unit id as the
+  password (for example, the Hub ID shown in the web UI earlier, or from `mfg.bin` in the switch
+  backup). Note that `deploy_hub.py` requires key-based SSH (`BatchMode=yes`).
 - On Linux, USB access needs the udev rule of [FIRST_INSTALL_HUB.md](FIRST_INSTALL_HUB.md), or `sudo`.
 
 Do not run `tools/root_hub_usb.py` or `tools/restore_stock.py`: both are for the stock firmware.
@@ -116,7 +126,8 @@ Do not run `tools/root_hub_usb.py` or `tools/restore_stock.py`: both are for the
 python deploy_hub.py 192.168.7.1        # git checkout: python build/deploy_hub.py 192.168.7.1
 ```
 
-The kernel and root file system are still there, so this is all. Then restore the configuration file
+The kernel and root file system are still there, so this is all (if the bundle's system images differ
+from the Hub's, `deploy_hub.py` first offers to write them). Then restore the configuration file
 you saved on the web UI's **Backup** page (`http://<HUB_IP>:8089`).
 
 **Bluetooth:** the Bluetooth chip's three stock files (`csr8811-*.psr`) are on the `data` partition, and the
@@ -233,7 +244,9 @@ then needs the backup of the switch.
 
 ### Step 2: Check the network and your key
 
-Open a serial terminal (115200 8N1) on the same port. The recovery system shows:
+`uboot_mm_load.py` shows the first 60 s of the boot and exits, so the recovery banner normally appears
+in its output. Open a serial terminal (115200 8N1) on the same port only if you need the shell
+afterwards (press Enter to get a prompt):
 
 ```text
 === Harmony Hub 6.18.x-harmony Emergency Recovery (RAM) ===
@@ -273,6 +286,13 @@ bootm 0x9f010000
 This is for one boot and writes nothing to flash. The system starts as usual, with Bluetooth and RF off. The
 6.18 system ignores `init=/bin/sh`.
 
+To add your SSH public key from the serial shell:
+
+```sh
+mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh
+echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
+```
+
 ---
 
 ## 7. Harmony Pro 2400
@@ -290,10 +310,12 @@ and step 3 of section 6 do not work on it.
   ```sh
   ifconfig eth1 up
   udhcpc -i eth1
+  mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh
+  echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
   ```
 
-  Then run `deploy_hub.py` against the address it prints. The login is the password login of section 4
-  until you put your key in `/home/root/.ssh/authorized_keys`.
+  Then run `deploy_hub.py` against the address `udhcpc` prints (`deploy_hub.py` requires key-based
+  SSH and does not prompt for a password).
 - **The kernel does not start**: the recovery image only has the USB network, so it gives a Pro 2400 a serial
   shell but no way to run `install_kernel6.py`. There is no documented way back yet; ask on
   [Discord](https://discord.gg/jRBYkZa4sG) or in an issue before you try anything else.
