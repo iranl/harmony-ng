@@ -98,8 +98,8 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.1.01 | Three bottom tabs: Activities (running remote), Devices, Settings | `index.html` `.app-nav-tabs` | ✅ Remote, Devices, Setup | 6.2 four tabs | ☑ #378: replaced by the four tabs Remote, Activities, Devices and Settings (UI_DESIGN 6.2) |
 | 2.1.02 | Side drawer listing every section with a subtitle (15 entries) | `index.html` `#appDrawer` | ❌ setup menu instead | 6.2, 7.6 Settings list | ☑ #491: replaced by the Settings list, one row per section with its status line (UI_DESIGN 7.6) |
 | 2.1.03 | "Back to Settings" button on every setup page | `index.html` each `view-panel` | ✅ | 6.2 sub-page top bar | ☑ #378: the top bar of every sub-page has Back |
-| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #PR: on Settings, App, not in a header (UI_DESIGN 6.2) |
-| 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 dot next to title | ☑ #PR: under every screen title, the Hub's name and connection, a link to Settings, Hubs; in every app, not only the native one |
+| 2.1.04 | Language picker in the header and in the drawer (EN, DE, FR, NL, ES, IT), saved in `localStorage` | `index.html` `#langSelect`, `i18n.js` | ✅ | 7.6 App | ☑ #631: on Settings, App, not in a header (UI_DESIGN 6.2) |
+| 2.1.05 | Hub status pill: name of the active Hub, online dot; 📱 a tap opens Hub management | `index.html` `#hubStatusPill`, `app/app_events_nav.js` | 🟡 `components/status-pill.js`, no tap action | 6.2 dot next to title | ☑ #631: under every screen title, the Hub's name and connection, a link to Settings, Hubs; in every app, not only the native one |
 | 2.1.06 | Account button: user name and Logout, shown when sign-in is on | `index.html` `#btnAuthSession`, `app/app_auth_users.js` | 🟡 no header button: user and Log out are in Setup, Users | 7.7, 7.6 Users and access | ☑ #491 |
 | 2.1.07 | User role badge in the header (`admin` or `user`) | `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☑ #491 |
 | 2.1.08 | Layout switches on window width (mobile tabs, desktop columns) | `css/*.css` | ✅ | 6.1 | ☑ #378 |
@@ -116,7 +116,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.2.05 | Pending push banner: Hub config changed, list of pending changes per slot, "Push to Remote" | `#remoteSyncPendingBanner`, `checkBanners` | ❌ | 9 | ☑ #506 |
 | 2.2.06 | RF OTA banner: firmware sent to a remote, percent and bar | `#rfOtaTopBanner` | ❌ | 9 | ☑ #506 |
 | 2.2.07 | Dry-run banner: IR and MQTT sends are dropped, "Disable Dry-Run" | `#hubDryRunBanner` | ✅ `main.js` | 9 | ☑ #500 |
-| 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☑ #PR: "Connecting to the Hub…" after the grace period; Unreachable with Retry, busy while the Hub is asked again (the banner itself: #378) |
+| 2.2.08 | Hub offline banner: reconnecting, "Retry Connection" with spinner | `#hubOfflineBanner`, `setHubStatus` | 🟡 status pill only | 9, 10.3 | ☑ #631: "Connecting to the Hub…" after the grace period; Unreachable with Retry, busy while the Hub is asked again (the banner itself: #378) |
 | 2.2.09 | Toasts | `#toastContainer`, `app/app_icons_ui.js` | ✅ `components/toast.js` | 8 | ☑ #376, #502 |
 | 2.2.10 | Sleep timer next to Power Off while an activity runs: 15 min to 4 h, the time left, cancel (#346) | `index.html` `#bannerSleepTimer`, `app/app_activities_state.js` `updateSleepTimerControl` | ❌ | 7.3 | ☑ #509 |
 
@@ -128,7 +128,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | 2.3.02 | 📱 Haptic tap on remote buttons | `remote/engine_base.js` (`@capacitor/haptics`) | ✅ | 15 | ☐ |
 | 2.3.03 | Settings kept in Capacitor Preferences on Android, `localStorage` in a browser | `storage.js` | ✅ `storage.js` | 15 | ☐ |
 | 2.3.04 | Status bar colour from the `theme-color` meta (`@capacitor/status-bar` is a dependency, imported nowhere) | `index.html` | ✅ same meta | 15 | ☐ |
-| 2.3.05 | 📱 App too old for the Hub (`/health` `min_app_version`): modal with Reload, Clear cache, Continue anyway | `showOutdatedAppModal` | ❌ | 15 | ☑ #PR: in wrapped apps only, as the legacy check was native only; the app's release against `min_app_version` |
+| 2.3.05 | 📱 App too old for the Hub (`/health` `min_app_version`): modal with Reload, Clear cache, Continue anyway | `showOutdatedAppModal` | ❌ | 15 | ☑ #631: in wrapped apps only, as the legacy check was native only; the app's release against `min_app_version` |
 
 ## 3. Remote tab (running activity)
 
