@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initRemoteLayout, createRemoteLayoutStore } from '../../lib/design/remote-layout.svelte';
+import { appStorage } from '../../lib/services/storage';
+import AppSettingsScreen from '../settings/AppSettingsScreen.svelte';
 import { setLocale } from '../../lib/i18n/index.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
@@ -10,6 +13,7 @@ import {
   movieActivity,
   radioActivity,
   receiver,
+  streamer,
   remoteDevicesFixture,
 } from '../../test/fixtures/remote';
 import { activityHarness, activityState } from '../../test/harness/activity-hub.svelte';
@@ -54,12 +58,196 @@ function setup({
 
 describe('RunningRemote', () => {
   beforeEach(async () => {
+    initRemoteLayout().setPreference('standard');
     await setLocale('en');
   });
 
   afterEach(() => {
     vi.useRealTimers();
     for (const stop of stops.splice(0)) stop();
+  });
+
+  it('remembers the layout from App settings and keeps volume, mute and Exit on both pages', async () => {
+    const settings = render(AppSettingsScreen);
+    const choice = await screen.findByRole('combobox', { name: 'Control layout' });
+    expect(choice).toHaveValue('standard');
+    await userEvent.setup().selectOptions(choice, 'split');
+    expect(createRemoteLayoutStore(appStorage()).preference).toBe('split');
+    settings.unmount();
+    const { user, sends } = setup();
+    const keypad = within(await findKeypad());
+    expect(screen.queryByRole('combobox', { name: 'Control layout' })).toBeNull();
+    expect(keypad.getByRole('tabpanel', { name: 'Navigation' })).toBeVisible();
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
+    expect(keypad.queryByRole('button', { name: 'Page up' })).toBeNull();
+    expect(keypad.queryByRole('button', { name: 'Page down' })).toBeNull();
+    const volume = keypad.getByRole('group', { name: 'Vol' });
+    expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
+    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
+    expect(keypad.getByRole('tabpanel', { name: 'Playback' })).toBeVisible();
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
+    await user.click(within(volume).getByRole('button', { name: 'Mute' }));
+    expect(sends().at(-1)?.command).toBe('Mute');
+    await user.click(keypad.getByRole('button', { name: 'More keys' }));
+    const more = within(screen.getByRole('dialog', { name: 'More keys' }));
+    expect(more.getByRole('button', { name: 'Menu' })).toBeEnabled();
+    expect(more.queryByRole('button', { name: 'Replay' })).toBeNull();
+  });
+
+  it('falls back to standard for an invalid stored value', () => {
+    appStorage().set('remote-layout', 'unknown');
+    expect(createRemoteLayoutStore(appStorage()).preference).toBe('standard');
+  });
+
+  it('uses Menu in place of Home when only Menu is bound', async () => {
+    initRemoteLayout().setPreference('split');
+    setup({ devices: [{ ...streamer, commands: ['Menu'] }] });
+    const keypad = within(await findKeypad());
+    expect(keypad.getByRole('button', { name: 'Menu' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Home' })).toBeNull();
+  });
+
+  it.each(['standard', 'split'] as const)(
+    'keeps saved PageUp reachable alongside TV ChannelUp in %s',
+    async (layout) => {
+      initRemoteLayout().setPreference(layout);
+      const { user, sends } = setup({
+        devices: remoteDevicesFixture.map((d) =>
+          d.id === streamer.id ? { ...d, commands: ['PageUp', 'PageDown'] } : d,
+        ),
+        layouts: {
+          ok: true,
+          layouts: { activity_1101: { grid: [{ deviceId: streamer.id, command: 'PageUp' }] } },
+        },
+      });
+      const keypad = await findKeypad();
+      if (layout === 'split')
+        expect(within(keypad).getByRole('button', { name: 'Page up' })).toBeEnabled();
+      await fireEvent.keyDown(keypad, { key: 'PageDown' });
+      await fireEvent.keyUp(keypad, { key: 'PageDown' });
+      await user.click(within(keypad).getByRole('button', { name: 'More keys' }));
+      const more = within(screen.getByRole('dialog', { name: 'More keys' }));
+      await user.click(more.getByRole('button', { name: 'Page up' }));
+      await user.click(more.getByRole('button', { name: 'Page down' }));
+      expect(sends().map(({ command }) => command)).toEqual(['PageDown', 'PageUp', 'PageDown']);
+    },
+  );
+
+  it.each(['standard', 'split'] as const)(
+    'leaves unbound page keys to the browser in %s',
+    async (layout) => {
+      initRemoteLayout().setPreference(layout);
+      const { sends } = setup();
+      const keypad = await findKeypad();
+      for (const key of ['PageDown', 'PageUp']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        await fireEvent(keypad, event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(sends()).toEqual([]);
+    },
+  );
+
+  it('distinguishes a swipe within OK from a tap and only pages on long horizontal swipes', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const keypad = within(await findKeypad());
+    const stage = keypad.getByRole('tabpanel');
+    const ok = keypad.getByRole('button', { name: 'OK' });
+    async function drag(target: HTMLElement, dx: number, dy: number) {
+      const start = { identifier: 7, clientX: 150, clientY: 100 };
+      const end = { identifier: 7, clientX: 150 + dx, clientY: 100 + dy };
+      await fireEvent.pointerDown(target, { button: 0 });
+      await fireEvent.touchStart(target, { changedTouches: [start] });
+      await fireEvent.touchMove(target, { changedTouches: [end] });
+      await fireEvent.pointerUp(target, { button: 0 });
+      await fireEvent.touchEnd(target, { changedTouches: [end] });
+    }
+    await drag(stage, -40, 0);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(stage, -80, 110);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(ok, -80, 5);
+    expect(stage).toHaveAccessibleName('Playback');
+    expect(sends()).toEqual([]);
+    await drag(stage, 80, 0);
+    expect(stage).toHaveAccessibleName('Navigation');
+    await drag(keypad.getByRole('button', { name: 'OK' }), 5, 1);
+    await drag(keypad.getByRole('button', { name: 'OK' }), 20, 40);
+    expect(sends().map((s) => s.command)).toEqual(['Select', 'Select']);
+  });
+
+  it('accepts a fresh swipe when a tab switch detached the original touch target', async () => {
+    initRemoteLayout().setPreference('split');
+    const { user } = setup();
+    const keypad = within(await findKeypad());
+    const ok = keypad.getByRole('button', { name: 'OK' });
+    const first = { identifier: 1, clientX: 120, clientY: 90 };
+    await fireEvent.touchStart(ok, { changedTouches: [first] });
+    await user.click(keypad.getByRole('tab', { name: 'Playback' }));
+    expect(ok).not.toBeInTheDocument();
+    await fireEvent.touchEnd(ok, { changedTouches: [first] });
+    const stage = keypad.getByRole('tabpanel', { name: 'Playback' });
+    await fireEvent.touchStart(stage, { changedTouches: [{ ...first, identifier: 2 }] });
+    await fireEvent.touchEnd(stage, {
+      changedTouches: [{ ...first, identifier: 2, clientX: 230 }],
+    });
+    expect(stage).toHaveAccessibleName('Navigation');
+  });
+
+  it('clears a cancelled swipe without paging and takes Enter on the stage as OK', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const stage = within(await findKeypad()).getByRole('tabpanel');
+    await fireEvent.keyDown(stage, { key: 'Enter' });
+    await fireEvent.keyUp(stage, { key: 'Enter' });
+    expect(sends().map((s) => s.command)).toEqual(['Select']);
+    const start = { identifier: 1, clientX: 150, clientY: 100 };
+    const end = { ...start, clientX: 50 };
+    await fireEvent.touchStart(stage, { changedTouches: [start] });
+    await fireEvent.touchMove(stage, { changedTouches: [end] });
+    await fireEvent.touchCancel(stage, { changedTouches: [end] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchStart(stage, { changedTouches: [{ ...start, identifier: 2 }] });
+    await fireEvent.touchEnd(stage, { changedTouches: [{ ...end, identifier: 2 }] });
+    expect(stage).toHaveAccessibleName('Playback');
+  });
+
+  it('tracks only the finger that started on the stage while volume is held', async () => {
+    initRemoteLayout().setPreference('split');
+    setup();
+    const stage = within(await findKeypad()).getByRole('tabpanel');
+    const volume = { identifier: 1, clientX: 317, clientY: 625 };
+    const tap = { identifier: 2, clientX: 76, clientY: 561 };
+    await fireEvent.touchStart(stage, { touches: [volume, tap], changedTouches: [tap] });
+    await fireEvent.touchEnd(stage, { changedTouches: [tap] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchStart(stage, { changedTouches: [volume] });
+    await fireEvent.touchStart(stage, { changedTouches: [tap] });
+    await fireEvent.touchEnd(stage, { changedTouches: [tap] });
+    expect(stage).toHaveAccessibleName('Navigation');
+    await fireEvent.touchEnd(stage, { changedTouches: [{ ...volume, clientX: 180 }] });
+    expect(stage).toHaveAccessibleName('Playback');
+  });
+
+  it('releases a held key on a page change without sending tab navigation to the hub', async () => {
+    initRemoteLayout().setPreference('split');
+    const { sends } = setup();
+    const keypad = await findKeypad();
+    const navigation = within(keypad).getByRole('tab', { name: 'Navigation' });
+    vi.useFakeTimers();
+    await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+    await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS);
+    await fireEvent.keyDown(navigation, { key: 'ArrowRight' });
+    await fireEvent.keyUp(navigation, { key: 'ArrowRight' });
+    await vi.advanceTimersByTimeAsync(HOLD_BEAT_MS * 2);
+    expect(within(keypad).getByRole('tab', { name: 'Playback' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(sends().map(({ action }) => action)).toEqual(['press', 'release']);
   });
 
   it('heads the remote with the activity, its devices and Power, which turns it off at once', async () => {

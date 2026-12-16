@@ -32,6 +32,15 @@ function summary(bindings: KeyBindings): Record<string, string> {
 }
 
 describe('bindKeys', () => {
+  it('offers explicit page keys while retaining the legacy channel fallback', () => {
+    const box: Device = { ...streamer, commands: ['PageUp', 'PageDown'] };
+    const bindings = bindKeys([box]);
+    expect(bindings.pageUp?.command.name).toBe('PageUp');
+    expect(bindings.pageDown?.command.name).toBe('PageDown');
+    expect(bindings.channelUp?.command.name).toBe('PageUp');
+    expect(bindings.channelDown?.command.name).toBe('PageDown');
+  });
+
   it('takes navigation from the source, sound from the receiver and channels from the TV', () => {
     expect(summary(bindKeys([receiver, streamer, tv]))).toEqual({
       power: 'Living Room TV: PowerToggle',
