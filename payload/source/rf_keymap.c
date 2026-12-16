@@ -112,8 +112,9 @@ static void held_keep_unlocked(uint8_t slot, const char *button, const char *dev
             if (!s_held[slot][i].button[0]) h = &s_held[slot][i];
         }
     }
-    /* full of presses whose release never came: the one with the oldest frame goes (a key still
-     * held has a frame at least every 300 ms) */
+    /* full of presses whose release never came: the one with the oldest frame goes (a remote's
+     * held key has a frame at least every 300 ms; an API key held by its press alone may go, and
+     * its release then sends nothing) */
     if (!h) {
         h = &s_held[slot][0];
         for (int i = 1; i < HELD_KEYS_PER_SLOT; i++) {

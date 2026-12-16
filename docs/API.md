@@ -2238,8 +2238,10 @@ a script) sends what the remote sends without copying the key map's rules. Capab
     keys of the Smart Keyboard, bound only in a map that names them.
   - `action`: `tap` (default), `press` (or `down`), `hold` (or `repeat`), `release` (or `up`).
     A `press` keeps the key held for the slot, a `hold` repeats the held key and a `release` ends
-    it, as a remote's key does. A `hold` more than 2 s after the key's last press or hold repeats
-    nothing (send a `hold` at least every 2 s to keep a key repeating). A `release` up to 10 s
+    it, as a remote's key does. Send a `hold` at least every 2 s to keep a key repeating: once a
+    `hold` comes more than 2 s after the key's last press or hold, the key repeats no more until
+    its next press (that `hold` and the ones after it send nothing), and its `release` still
+    ends it. A `release` up to 10 s
     after the key's last press or hold ends it: it sends the release of the command the press
     sent, even when the activity or the layer has changed since (a Bluetooth key stays held on
     its host until its release, at most 10 s). A later `release` sends nothing: by then the Hub
@@ -2265,8 +2267,9 @@ a script) sends what the remote sends without copying the key map's rules. Capab
   answered here when it is handed to the bridge; the WebSocket and MQTT actions (10.7f) wait for
   its result. Off (`PowerOffActivity`) and Help with no activity running are `no_activity`.
 - **Response `200 OK`** (what the key resolved to; `kind` `command`, `activity_start`,
-  `activity_stop`, `help`, `sleep_timer`, `layer`, or `none` for a `hold` or `release` with no
-  key held and for a layer toggle during an activity switch):
+  `activity_stop`, `help`, `sleep_timer`, `layer`, or `none` for a `hold` or `release` that
+  sends nothing (no key held, a late `hold`, a `release` more than 10 s late, a press that sent
+  no command) and for a layer toggle during an activity switch):
   ```json
   {"ok": true, "slot": 1, "button": "VolumeUp", "kind": "command", "deviceId": "4", "command": "VolumeUp"}
   {"ok": true, "slot": 1, "button": "Red", "kind": "activity_start", "activity": "2"}
