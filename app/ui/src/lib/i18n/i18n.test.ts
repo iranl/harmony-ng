@@ -3,6 +3,7 @@ import {
   formatDate,
   formatNumber,
   followBrowserLocale,
+  formatRegion,
   formatRelativeTime,
   getLocale,
   initLocale,
@@ -260,5 +261,12 @@ describe('formatting', () => {
       }),
     ).toBe('31. Dezember 2024');
     expect(formatRelativeTime(-2, 'hour')).toBe('vor 2 Stunden');
+  });
+
+  it('names a country in the current language, and gives back a code it cannot read', async () => {
+    expect(formatRegion('DE')).toBe('Germany');
+    await setLocale('fr');
+    expect(formatRegion('DE')).toBe('Allemagne');
+    expect(formatRegion('not a code')).toBe('not a code');
   });
 });

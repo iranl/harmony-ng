@@ -26,6 +26,7 @@ async function fakeHub(page: Page) {
       wifi_ip: '192.0.2.10',
       wifi_ssid: 'HomeNet',
       wifi_fallbacks: [] as string[],
+      wifi_country: '',
       config: { eth_mode: 'dhcp', eth_netmask: '255.255.255.0', usb_wifi_setup: true },
       ifconfig: 'ath0      Link encap:Ethernet  HWaddr 02:00:00:00:00:02\n',
     } as Record<string, unknown> & { wifi_fallbacks: string[]; config: Record<string, unknown> },
@@ -90,6 +91,10 @@ async function fakeHub(page: Page) {
       hub.network.wifi_fallbacks = [String(hub.network.wifi_ssid)];
       hub.network.wifi_ssid = body.ssid;
       return { ok: true, message: 'Wi-Fi settings verified and applied' };
+    },
+    '/api/wifi-country': (body) => {
+      hub.network.wifi_country = body.country;
+      return { ok: true, country: body.country };
     },
     '/api/wifi-forget': (body) => {
       hub.network.wifi_fallbacks = hub.network.wifi_fallbacks.filter((s) => s !== body.ssid);
@@ -253,6 +258,19 @@ test.describe('Network page', () => {
       .click();
     await expect(page.getByText('None.')).toBeVisible();
     expect(hub.posts.at(-1)).toEqual({ path: '/api/wifi-forget', body: { ssid: 'HomeNet' } });
+  });
+
+  test('sets the Wi-Fi country, named in the language of the page', async ({ page }) => {
+    const hub = await fakeHub(page);
+    await page.goto('/#/settings/network');
+    const country = page.getByRole('combobox', { name: 'Country or region' });
+    await expect(country).toHaveValue('');
+    await country.selectOption({ label: 'Norway (NO)' });
+    await page.getByRole('button', { name: 'Apply country' }).click();
+
+    await expect(page.getByText('Wi-Fi country updated.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply country' })).toBeDisabled();
+    expect(hub.posts.at(-1)).toEqual({ path: '/api/wifi-country', body: { country: 'NO' } });
   });
 });
 

@@ -346,6 +346,15 @@ export function formatRelativeTime(
   return new Intl.RelativeTimeFormat(locale, options).format(value, unit);
 }
 
+/** A country's name in the current language (`DE` is "Germany"), or the code when `Intl` has none. */
+export function formatRegion(code: string): string {
+  try {
+    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /**
  * Tests only: render with `testCatalog` (for example `pseudoCatalog` from `./pseudo`) instead of
  * the selected language, to catch hard-coded text; `null` goes back to the selected language.

@@ -26,6 +26,7 @@ export const networkStatusFixture = {
   wifi_ssid: 'HomeNet',
   wifi_usb_adapter: false,
   wifi_fallbacks: ['OldNet'],
+  wifi_country: '',
   config: {
     eth_enabled: true,
     eth_fallback_wifi: true,

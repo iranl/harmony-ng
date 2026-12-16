@@ -45,6 +45,35 @@ jobs:
             echo "kernel=false" >> "$GITHUB_OUTPUT"
           fi
 
+  ui-inventory:
+    # A pull request that changes the legacy UI changes its row of docs/UI_INVENTORY.md, the
+    # parity list of roadmap phase 5; one that changes no function carries no-inventory-change.
+    name: UI Inventory
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Legacy UI changed without the inventory?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # the checkout is the merge of the pull request into main: its first parent is main
+          files=$(git diff --name-only HEAD^1 HEAD)
+          grep -qE '^android-app/(src/|index\.html$)' <<< "$files" || exit 0
+          grep -qx 'docs/UI_INVENTORY.md' <<< "$files" && exit 0
+          # the labels as they are now, not as the event had them: a label set later counts on a re-run
+          labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+          grep -qx 'no-inventory-change' <<< "$labels" && exit 0
+          echo "::error::This pull request changes android-app/src or android-app/index.html but not docs/UI_INVENTORY.md. Change the row of the function (or add one); if no function changed, say so in the pull request: a maintainer sets the label no-inventory-change and re-runs this job."
+          exit 1
+
   check-version-sync:
     name: Check Version Consistency
     runs-on: ubuntu-latest

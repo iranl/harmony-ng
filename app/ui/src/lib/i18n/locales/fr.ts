@@ -1718,6 +1718,25 @@ const fr: Catalog = {
     save_failed_named: 'Impossible d’enregistrer {name} : {reason}',
     copy_name: '{name} (copie)',
   },
+  device_inputs: {
+    help: 'Les entrées qu’une activité peut choisir sur cet appareil, chacune avec la commande qui la sélectionne.',
+    ha: 'Home Assistant fournit les entrées de cet appareil : les options de sa liste de sources.',
+    none: 'Aucune entrée pour l’instant.',
+    row: 'Entrée {n}',
+    name: 'Nom de l’entrée',
+    command: 'Commande',
+    command_choose: 'Choisir une commande',
+    add: 'Ajouter une entrée',
+    remove: 'Retirer l’entrée {n}',
+    too_many: '{max} entrées au plus.',
+    name_required: 'Nommez l’entrée.',
+    name_long: '{max} octets au plus.',
+    name_control: 'Pas de caractère de contrôle dans un nom.',
+    name_taken: 'Une autre entrée porte ce nom.',
+    command_required: 'Choisissez la commande qui sélectionne cette entrée.',
+    command_missing: 'L’appareil n’a pas de commande de ce nom.',
+    invalid: 'Corrigez d’abord les entrées.',
+  },
   device_settings: {
     details: 'Détails',
     name: 'Nom',
@@ -1805,8 +1824,6 @@ const fr: Catalog = {
     probe_port_invalid: 'Indiquez un port de 1 à 65535.',
     probe_url_invalid: 'Indiquez une adresse http://.',
     inputs: 'Entrées',
-    no_inputs:
-      'Aucune : les commandes nommées Input… sont les entrées que les activités peuvent choisir.',
     visibility: 'Visibilité et émetteurs',
     hide_on_remote: 'Masquer sur la télécommande',
     hide_on_remote_detail:
@@ -2417,6 +2434,16 @@ const fr: Catalog = {
     wifi_saved: 'Enregistré : le Hub rejoindra {ssid} à son prochain démarrage.',
     wifi_joined: 'Le Hub a rejoint {ssid}.',
     wifi_failed: 'Le Hub est resté sur son réseau : {error}',
+    country: 'Pays ou région',
+    country_world: 'Par défaut (monde)',
+    country_hint:
+      'Définissez votre pays pour activer ses canaux Wi-Fi, comme les canaux 12 et 13 hors des États-Unis.',
+    country_with_network:
+      'Le nouveau pays accompagne le réseau : Tester, Enregistrer et appliquer et Enregistrer et redémarrer essaient les deux ensemble. Appliquer le pays le règle seul.',
+    country_apply: 'Appliquer le pays',
+    country_applied: 'Pays Wi-Fi mis à jour.',
+    country_failed: 'Le Hub a gardé son pays : {error}',
+    country_no_answer: 'Pas de réponse du Hub. Rouvrez cette page pour voir quel pays il a gardé.',
     error_ssid_empty: 'Saisissez le nom du réseau.',
     error_ssid: 'Le nom doit faire de 1 à 32 octets, sans retour à la ligne.',
     error_password:
@@ -2564,6 +2591,9 @@ const fr: Catalog = {
     },
     in_sync: 'synchronisée',
     sync_pending: 'mise à jour en attente',
+    ble_connected: 'Télécommande Bluetooth connectée',
+    ble_paired: 'Télécommande Bluetooth appairée',
+    keyboard_ready: 'clavier prêt',
     bt_off: 'Bluetooth désactivé',
     no_host: 'Aucun hôte connecté',
     hosts: {
