@@ -6,7 +6,7 @@
   import {
     BT_TEXT_MAX_BYTES,
     btHostState,
-    btHostTakesKeyboard,
+    btHostKeys,
     sendBtText,
     untypeableChars,
     type BtHub,
@@ -55,8 +55,10 @@
       status = t('bt_input.text_not_connected', { device: device.name });
       return;
     }
-    if (!btHostTakesKeyboard(ws.btStatus, host)) {
-      status = t('bt_input.text_no_keyboard', { device: device.name });
+    const keys = btHostKeys(ws.btStatus, host);
+    if (keys !== 'keyboard') {
+      const why = keys === 'ps3' ? 'bt_input.text_ps3' : 'bt_input.text_no_keyboard';
+      status = t(why, { device: device.name });
       return;
     }
     const sent = text;

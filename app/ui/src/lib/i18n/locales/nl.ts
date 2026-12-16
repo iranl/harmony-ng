@@ -1197,6 +1197,8 @@ const nl: Catalog = {
       '{key} is op {device} misschien nog ingedrukt: {error}. ‘Alles loslaten’ laat hem los.',
     no_keyboard_page:
       'De host van {device} heeft geen toetsenbordpagina: hij neemt geen letters en geen tekst, alleen toetsen met een mediatoets.',
+    ps3_host:
+      'De host van {device} is een PlayStation 3: hij neemt alleen de toetsen van zijn BD Remote (cijfers, pijlen, Enter, Terug, Menu), en geen letters.',
     navigation: 'Navigatie',
     media: 'Media',
     keyboard: 'Toetsenbord',
@@ -1226,6 +1228,8 @@ const nl: Catalog = {
     text_not_connected: 'Niet verzonden: {device} is niet verbonden. De tekst blijft hier.',
     text_no_keyboard:
       'Niet verzonden: de host van {device} heeft geen toetsenbordpagina. De tekst blijft hier.',
+    text_ps3:
+      'Niet verzonden: de host van {device} is een PlayStation 3, die geen tekst neemt. De tekst blijft hier.',
     text_sent: 'Getypt op {device}',
     text_failed: 'Tekst niet verzonden: {error}',
     clear: 'Wissen',

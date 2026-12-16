@@ -8,7 +8,7 @@
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { phosphorPaths } from '../../lib/icons/phosphor';
-  import { btHostTakesKeyboard, type BtHub } from '../../lib/services/bluetooth';
+  import { btHostKeys, type BtHub } from '../../lib/services/bluetooth';
   import type { Device, DeviceCommand } from '../../lib/services/types';
   import type { SendOptions } from '../devices/command-sender.svelte';
   import {
@@ -46,8 +46,8 @@
     right: phosphorPaths(rightIcon),
   };
 
-  // Such a host takes only the keys that have a media key of the same meaning.
-  const takesKeyboard = $derived(btHostTakesKeyboard(ws.btStatus, deviceHost(device)));
+  // A media or PS3 host takes only some keys: the line says which.
+  const hostKeys = $derived(btHostKeys(ws.btStatus, deviceHost(device)));
 
   const modifiers = new SvelteSet<BtModifier>();
 
@@ -73,9 +73,11 @@
 </script>
 
 <div class="keyboard">
-  {#if !takesKeyboard}
+  {#if hostKeys !== 'keyboard'}
     <p class="no-keyboard" role="status">
-      {t('bt_input.no_keyboard_page', { device: device.name })}
+      {t(hostKeys === 'ps3' ? 'bt_input.ps3_host' : 'bt_input.no_keyboard_page', {
+        device: device.name,
+      })}
     </p>
   {/if}
   <BtTextField {device} {ws} />

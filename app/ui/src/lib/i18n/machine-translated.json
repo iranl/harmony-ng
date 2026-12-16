@@ -1986,7 +1986,9 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "es": [
     "terms.activity",
@@ -3976,7 +3978,9 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "fr": [
     "terms.activity",
@@ -5967,7 +5971,9 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "it": [
     "terms.activity",
@@ -7957,7 +7963,9 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ],
   "nl": [
     "terms.activity",
@@ -9948,6 +9956,8 @@
     "commands.ir_alt_on",
     "commands.ir_alt_off",
     "commands.ir_alt_note",
-    "commands.test_ir_alt"
+    "commands.test_ir_alt",
+    "bt_input.ps3_host",
+    "bt_input.text_ps3"
   ]
 }

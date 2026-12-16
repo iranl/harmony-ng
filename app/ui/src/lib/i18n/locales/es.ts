@@ -1186,6 +1186,8 @@ const es: Catalog = {
     release_failed: '{key} puede seguir pulsada en {device}: {error}. «Soltar todo» la suelta.',
     no_keyboard_page:
       'El host de {device} no tiene página de teclado: no admite letras ni texto, solo las teclas que tienen una tecla multimedia.',
+    ps3_host:
+      'El host de {device} es una PlayStation 3: solo admite las teclas de su BD Remote (dígitos, flechas, Intro, Atrás, Menú), y ninguna letra.',
     navigation: 'Navegación',
     media: 'Multimedia',
     keyboard: 'Teclado',
@@ -1215,6 +1217,8 @@ const es: Catalog = {
     text_not_connected: 'No enviado: {device} no está conectado. El texto se queda aquí.',
     text_no_keyboard:
       'No enviado: el host de {device} no tiene página de teclado. El texto se queda aquí.',
+    text_ps3:
+      'No enviado: el host de {device} es una PlayStation 3, que no admite texto. El texto se queda aquí.',
     text_sent: 'Escrito en {device}',
     text_failed: 'Texto no enviado: {error}',
     clear: 'Borrar',
