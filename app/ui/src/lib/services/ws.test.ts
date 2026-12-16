@@ -327,6 +327,57 @@ describe('HubWsClient', () => {
     expect(fetchState).toHaveBeenCalledTimes(1);
   });
 
+  it('follows a transition the Hub took over REST while the socket was down', async () => {
+    vi.useFakeTimers();
+    const states = [1, 1, 2] as const;
+    const fetchState = vi.fn(async () => ({
+      activity: '1001',
+      state: states[Math.min(fetchState.mock.calls.length - 1, 2)],
+      busy: false,
+      sending: false,
+      queued: null,
+    }));
+    const events: ActivityStateEvent[] = [];
+    const client = createClient({
+      transitionPoll: { fetch: fetchState, intervalMs: 1000 },
+      reconnect: { initialDelayMs: 60000 },
+    });
+    client.on('activity_state', (event) => events.push(event));
+    client.connect();
+    FakeWebSocket.instances[0].fail();
+
+    // Settled before the request: nothing to follow yet.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchState).not.toHaveBeenCalled();
+
+    client.expectTransition();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(events.map(({ state }) => state)).toEqual([1, 1, 2]);
+
+    // Running: the poll stops.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchState).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves a transition to the open socket, which brings its events', async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn(async () => ({
+      activity: '1001',
+      state: 1 as const,
+      busy: true,
+      sending: true,
+      queued: null,
+    }));
+    const client = createClient({ transitionPoll: { fetch: fetchState, intervalMs: 1000 } });
+    client.connect();
+    FakeWebSocket.instances[0].open();
+
+    client.expectTransition();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(fetchState).not.toHaveBeenCalled();
+  });
+
   it('sends a frame only while the socket is open', () => {
     const client = createClient();
     expect(client.send({ action: 'ping' })).toBe(false);

@@ -264,6 +264,16 @@ export class HubWsClient {
     if (this.transitionActive) this.poller.start();
   }
 
+  /**
+   * The Hub took a transition over REST while the socket is down: no event says it started, so
+   * the REST fallback follows it until the Hub reports a settled state (UI_INVENTORY 19.05). An
+   * open socket brings the transition's events itself.
+   */
+  expectTransition(): void {
+    if (this.isOpen) return;
+    this.setTransition(1);
+  }
+
   unwatchTransitions(): void {
     this.options.transitionPoll = null;
     this.poller.stop();
