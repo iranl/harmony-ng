@@ -1398,7 +1398,8 @@ Adds or updates a single command for a device.
     or delays:
     - Command step: `{"type": "command", "command": "...", "commandId": "...", "transport": "...", "plugin": "...", "hold": 1500, "stopOnError": true}` (`hold` optional, `0..10000` ms).
       `stopOnError` (optional, default `false`) ends the sequence at this step when the command
-      could not be sent (for example, its plugin is not running) or its plugin answered `"ok": false`
+      could not be sent (its plugin is not running, a Bluetooth device has no paired host, no MQTT
+      broker is connected) or its plugin answered `"ok": false`
       (the reply datagram of docs/PLUGINS.md, waited for up to 2 s; a held step is released as
       soon as its press is refused, else the reply is waited for up to 2 s after its release). A
       plugin that does not answer in time does not end it, and a device's own answer (HTTP, TCP,

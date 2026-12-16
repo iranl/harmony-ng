@@ -377,7 +377,9 @@ A `default_commands` or `optional_commands` entry with `"transport": "macro"` is
 
 - 1 to 32 steps. A command step names an entry of `default_commands` that is not a sequence itself; leave `transport`, `plugin` and `commandId` out, the Hub fills them in. The install is refused otherwise.
 - `"stopOnError": true` ends the sequence when the command cannot be sent to the plugin or the plugin replies `"ok": false` (see [the reply datagram](#optional-reply-datagram-to-harmony_hub_socket)) within 2 s. Without a reply in that time the sequence goes on, so a command made to guard the following steps must reply.
-- Firmware older than this feature sends the entry to the plugin as a plain command: set `min_harmony_version`.
+- On a device made from a template, a command name exists once: when the template has its own command (infrared, HTTP) with the name of one of yours, that one can take its place, and a step with that name sends it. `stopOnError` then waits for no reply.
+- A `delay` is 1 to 120000 ms.
+- Firmware older than this feature sends the entry to the plugin as a plain command: set `min_harmony_version`. Development builds made after v4.0.0 that have sequences but not this feature run the sequence without `stopOnError`.
 
 ---
 

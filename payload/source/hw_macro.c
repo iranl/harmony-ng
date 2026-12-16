@@ -317,9 +317,11 @@ void hw_macro_tick(void) {
 
             if (st.stop_on_error) plugin_ipc_track_begin();
             ha_send_ctx_t *hprev = caller_push(&caller, &hctx);
+            g_macro_step = 1;
             int rc = st.hold_ms > 0
                 ? hw_hold_press_ref(&h, dev_id, 0, cid, cmd, tr, plug, st.hold_ms, now)
                 : hw_device_command_send_ref(dev_id, 0, cid, cmd, tr, plug, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+            g_macro_step = 0;
             ha_ctx_pop(hprev);
             if (st.stop_on_error) {
                 plugin_ipc_track_end();

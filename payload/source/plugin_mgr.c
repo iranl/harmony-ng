@@ -1603,7 +1603,8 @@ static int check_manifest_macro(const cJSON *defaults, const cJSON *c, const cha
             break;
         }
         if (type && strcmp(type, "delay") == 0) {
-            if (!cJSON_IsNumber(delay) || delay->valuedouble <= 0) snprintf(why, sizeof(why), "a delay step needs a delay in ms");
+            if (!cJSON_IsNumber(delay) || delay->valuedouble <= 0 || delay->valuedouble > STEP_DELAY_MAX_MS)
+                snprintf(why, sizeof(why), "a delay step needs a delay of 1 to %d ms", STEP_DELAY_MAX_MS);
         } else if (!cmd || !cmd[0]) {
             snprintf(why, sizeof(why), "a step names no command");
         } else if (stop && !cJSON_IsBool(stop)) {

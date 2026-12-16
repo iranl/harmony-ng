@@ -93,6 +93,13 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             "       {\"type\":\"command\",\"commandId\":\"m_http\",\"command\":\"DimLights\",\"transport\":\"http\"},"
             "       {\"type\":\"command\",\"commandId\":\"m_bt\",\"command\":\"Home\",\"transport\":\"bt\"}"
             "     ]}"
+            "   ]},"
+            "  {\"id\":\"nohost\",\"name\":\"NoHost\",\"type\":\"Combined\",\"transports\":[\"bt\",\"http\",\"mqtt\"],"
+            "   \"interDeviceDelay\":0,\"interKeyDelay\":0,\"holdInterKeyDelay\":0,"
+            "   \"commands\":["
+            "     {\"id\":\"n_bt\",\"name\":\"Home\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:HOME\"},"
+            "     {\"id\":\"n_mqtt\",\"name\":\"Scene\",\"transport\":\"mqtt\"},"
+            "     {\"id\":\"n_http\",\"name\":\"DimLights\",\"transport\":\"http\",\"httpMethod\":\"POST\",\"httpPath\":\"/dim\"}"
             "   ]}"
             "]}");
     }
@@ -493,6 +500,59 @@ static void test_macro_waiting_request_freed(int plug) {
     usleep(120 * 1000);
 }
 
+/* A guard step right after the same command was sent by someone else: the duplicate filter must not
+ * drop it, or the steps it guards run without its reply */
+static void test_macro_guard_after_tap(int plug) {
+    uint64_t took = 0;
+    char buf[4096];
+    assert(hw_device_command_send("combo", "Play") == 0);
+    assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) > 0);
+    assert(run_stop_macro(plug, 0, 0, 0, 1, &took) == 0);
+    /* the filter still works for other callers */
+    assert(hw_device_command_send("combo", "Play") == 0 && hw_device_command_send("combo", "Play") == 0);
+    assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) > 0);
+    assert(recv(plug, buf, sizeof(buf), MSG_DONTWAIT) < 0);
+    usleep(120 * 1000);
+}
+
+static int s_mqtt_rc;
+static int mqtt_button(const char *device_id, const char *dev_name, const char *command) {
+    (void)device_id; (void)dev_name; (void)command;
+    return s_mqtt_rc;
+}
+
+/* Runs one step (stopOnError as given), then HTTP DimLights; returns whether DimLights went out */
+static int run_unsent(const char *step_id, int stop) {
+    char json[300];
+    snprintf(json, sizeof(json), "{\"id\":\"m_u\",\"name\":\"U\",\"transport\":\"macro\",\"macroSteps\":["
+             "{\"commandId\":\"%s\"%s},{\"commandId\":\"n_http\"}]}", step_id, stop ? ",\"stopOnError\":true" : "");
+    cJSON *m = cJSON_Parse(json);
+    s_ev_count = 0;
+    assert(m && hw_macro_start("nohost", m) == 0);
+    cJSON_Delete(m);
+    for (int i = 0; i < 50 && hw_macro_active_count() > 0; i++) hw_macro_tick();
+    assert(hw_macro_active_count() == 0);
+    return s_ev_count;
+}
+
+/* Sends that are skipped without an error for other callers end the sequence at stopOnError */
+static void test_macro_skipped_sends(void) {
+    hw_set_mqtt_button_handler(mqtt_button);
+    assert(run_unsent("n_bt", 1) == 0); /* no host paired */
+    assert(run_unsent("n_bt", 0) == 1);
+    s_mqtt_rc = -1; /* no broker */
+    assert(run_unsent("n_mqtt", 1) == 0);
+    assert(run_unsent("n_mqtt", 0) == 1);
+    s_mqtt_rc = 0;
+    assert(run_unsent("n_mqtt", 1) == 1);
+    /* an activity step or key press still skips them without an error */
+    s_mqtt_rc = -1;
+    assert(hw_device_command_send("nohost", "Home") == 0);
+    assert(hw_device_command_send("nohost", "Scene") == 0);
+    hw_set_mqtt_button_handler(NULL);
+    printf("[+] test_macro_skipped_sends: no Bluetooth host and no broker count as not sent.\n");
+}
+
 static void test_macro_stop_on_error(void) {
     int dry = g_dry_run;
     uint64_t took = 0;
@@ -517,12 +577,18 @@ static void test_macro_stop_on_error(void) {
     assert(run_stop_macro(plug, 0, 0, 0, 0, &took) == 1);   /* without the flag nothing stops it */
 
     test_macro_waiting_request_freed(plug);
+    test_macro_guard_after_tap(plug);
+    test_macro_skipped_sends();
 
     /* the plugin does not run: the send fails */
     close(plug);
     unlink(PLUG_SOCK);
-    assert(run_stop_macro(-1, -1, 0, 0, 1, &took) == 0);
-    assert(run_stop_macro(-1, -1, 0, 200, 1, &took) == 0);
+    for (int hold = 0; hold <= 200; hold += 200) {
+        char id[64];
+        assert(run_stop_macro(-1, -1, 0, hold, 1, &took) == 0);
+        hw_plugin_last_req_id(id, sizeof(id)); /* the failed send's request is not kept */
+        assert(id[0] && plugin_ipc_check_reply(id, NULL, NULL, 0) == -1);
+    }
     assert(run_stop_macro(-1, -1, 0, 0, 0, &took) == 1);
 
     plugin_ipc_shutdown();
