@@ -67,7 +67,11 @@ describe('BtSender', () => {
 
     await sender.send(streamer, { name: 'back' }, { label: 'Back' });
 
-    expect(fallback.send).toHaveBeenCalledWith(streamer, { name: 'Back' }, { label: 'Back' });
+    expect(fallback.send).toHaveBeenCalledWith(
+      streamer,
+      { name: 'Back' },
+      { action: 'tap', label: 'Back' },
+    );
     expect(snackbar.show).not.toHaveBeenCalled();
     expect(sender.status).toBe('Back → Streaming Box (fallback)');
   });
@@ -79,7 +83,11 @@ describe('BtSender', () => {
 
       await sender.send(streamer, { name: 'select' }, { action: 'press', label: 'OK' });
 
-      expect(fallback.send).toHaveBeenCalledWith(streamer, { name: 'Select' }, { label: 'OK' });
+      expect(fallback.send).toHaveBeenCalledWith(
+        streamer,
+        { name: 'Select' },
+        { action: 'press', label: 'OK' },
+      );
     },
   );
 
@@ -109,7 +117,7 @@ describe('BtSender', () => {
     expect(fallback.send).toHaveBeenCalledWith(
       streamer,
       { name: 'PlayPause' },
-      { label: 'Play/pause' },
+      { action: 'tap', label: 'Play/pause' },
     );
     expect(sender.status).toBe('PlayPause → Streaming Box (fallback)');
   });
@@ -172,16 +180,78 @@ describe('BtSender', () => {
     );
   });
 
-  it('lets go quietly a key whose press failed', async () => {
-    const { sender, snackbar, keys } = setup(refused);
+  it.each(['timeout', 'closed'] as const)(
+    'lets go quietly a key whose press may have gone out (%s)',
+    async (kind) => {
+      const { sender, snackbar, keys } = setup(() => Promise.reject(new HubWsError(kind, kind)));
+
+      await sender.send(streamer, { name: 'f5' }, { action: 'press', label: 'F5' });
+      snackbar.show.mockClear();
+      await sender.send(streamer, { name: 'f5' }, { action: 'release', label: 'F5' });
+
+      // The press may have reached the host after all.
+      expect(keys().map((payload) => payload.keyAction)).toEqual(['down', 'up']);
+      expect(snackbar.show).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sends no release for a key whose press never left', async () => {
+    const { sender, keys } = setup(refused);
 
     await sender.send(streamer, { name: 'f5' }, { action: 'press', label: 'F5' });
-    snackbar.show.mockClear();
     await sender.send(streamer, { name: 'f5' }, { action: 'release', label: 'F5' });
 
-    // The release goes anyway: the press may have reached the host after all.
+    expect(keys().map((payload) => payload.keyAction)).toEqual(['down']);
+  });
+
+  const hold = async (sender: BtSender) => {
+    for (const action of ['press', 'hold', 'hold', 'hold', 'release'] as const) {
+      await sender.send(streamer, { name: 'up' }, { action, label: 'Up' });
+    }
+  };
+  const holdOnSaved = ['press', 'hold', 'hold', 'hold', 'release'].map((action) => [
+    streamer,
+    { name: 'DirectionUp' },
+    { action, label: 'Up' },
+  ]);
+
+  it('holds the saved command, and sends no key, while the host is not connected', async () => {
+    const { sender, fallback, ws } = setup(undefined, btStatusFixture);
+
+    await hold(sender);
+
+    expect(fallback.send.mock.calls).toEqual(holdOnSaved);
+    expect(ws.sendAction).not.toHaveBeenCalled();
+  });
+
+  it('holds the saved command when the Hub refuses the press, and sends no release', async () => {
+    const { sender, fallback, keys } = setup(refused);
+
+    await hold(sender);
+
+    expect(fallback.send.mock.calls).toEqual(holdOnSaved);
+    expect(keys()).toEqual([{ key: 'up', keyAction: 'down', target: host }]);
+  });
+
+  it('taps the saved command for a refused press already let go', async () => {
+    const answers: (() => void)[] = [];
+    const { sender, fallback, keys } = setup(
+      (action) => new Promise((resolve) => answers.push(() => resolve(btRefusedFixture(action)))),
+    );
+
+    const press = sender.send(streamer, { name: 'up' }, { action: 'press', label: 'Up' });
+    const release = sender.send(streamer, { name: 'up' }, { action: 'release' });
+    answers.forEach((answer) => answer());
+    await Promise.all([press, release]);
+
+    // The release went while the press was on the way: the key may be down.
     expect(keys().map((payload) => payload.keyAction)).toEqual(['down', 'up']);
-    expect(snackbar.show).not.toHaveBeenCalled();
+
+    expect(fallback.send).toHaveBeenCalledWith(
+      streamer,
+      { name: 'DirectionUp' },
+      { action: 'tap', label: 'Up' },
+    );
   });
 
   it('keeps the status of the latest press when an earlier one answers last', async () => {
